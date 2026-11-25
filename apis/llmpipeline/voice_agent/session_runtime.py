@@ -39,6 +39,7 @@ from .events import (
     VoiceSessionEvents,
     configuration_error_code,
     error_code_for_source,
+    milliseconds,
 )
 from .llm_adapter import VoiceEngineLLM
 from .metadata import VoiceJobClaims
@@ -147,6 +148,15 @@ def _pipeline_configuration_problems(
 
 
 @dataclass
+class VoiceConnectionTiming:
+    started_at_ms: int | None = None
+    connect_ms: int | None = None
+    settings_ms: int | None = None
+    joined_at: float | None = None
+    agent_started_at: float | None = None
+
+
+@dataclass
 class VoiceSession:
     """One joined call, shared by the pipeline and realtime engines."""
 
@@ -157,6 +167,7 @@ class VoiceSession:
     events: VoiceSessionEvents
     lifecycle: VoiceConversationLifecycle
     caller_identity: str
+    timing: VoiceConnectionTiming = field(default_factory=VoiceConnectionTiming)
     agent_session: AgentSession | None = None
     realtime_usage: RealtimeUsageRecorder | None = None
     stt_usage: StreamingSTTUsageRecorder | None = None
@@ -310,6 +321,7 @@ async def _join(
             ctx.wait_for_participant(identity=session.caller_identity),
             timeout=CALLER_JOIN_TIMEOUT_SECONDS,
         )
+        session.timing.joined_at = time.perf_counter()
         logger.info(
             "[voice-timing] participant ready room=%s total_ms=%d",
             ctx.room.name,
@@ -385,12 +397,51 @@ async def _start_agent_session(
     return True
 
 
+def _publish_connection_timing(session: VoiceSession, engine: str) -> None:
+    ready_at = session.timing.agent_started_at or time.perf_counter()
+    joined_at = session.timing.joined_at
+
+    def elapsed(start: float | None, end: float) -> int | None:
+        return milliseconds(end - start) if start is not None else None
+
+    dispatch_wait_ms = None
+    if session.timing.started_at_ms is not None and session.claims.dispatched_at_ms is not None:
+        dispatch_wait_ms = max(0, session.timing.started_at_ms - session.claims.dispatched_at_ms)
+
+    timing = {
+        "dispatch_wait_ms": dispatch_wait_ms,
+        "connect_ms": session.timing.connect_ms,
+        "settings_ms": session.timing.settings_ms,
+        "caller_join_ms": elapsed(session.started_at, joined_at)
+        if joined_at is not None
+        else None,
+        "agent_start_ms": elapsed(joined_at, ready_at),
+        "total_ms": elapsed(session.started_at, ready_at),
+    }
+    session.events.connection_timing(timing)
+    logger.info(
+        "[voice-timing] connection engine=%s room=%s dispatch_wait_ms=%s "
+        "connect_ms=%s settings_ms=%s caller_join_ms=%s agent_start_ms=%s total_ms=%s",
+        engine,
+        session.ctx.room.name,
+        timing["dispatch_wait_ms"],
+        timing["connect_ms"],
+        timing["settings_ms"],
+        timing["caller_join_ms"],
+        timing["agent_start_ms"],
+        timing["total_ms"],
+    )
+
+
 async def run_session(
     ctx: JobContext,
     claims: VoiceJobClaims,
     agent_settings: dict,
     *,
     started_at: float | None = None,
+    started_at_ms: int | None = None,
+    connect_ms: int | None = None,
+    settings_ms: int | None = None,
 ) -> None:
     """Validate the engine, join the room, run the call, and clean up once."""
 
@@ -424,6 +475,11 @@ async def run_session(
         events=events,
         lifecycle=lifecycle,
         caller_identity=f"user-{claims.user_id}",
+        timing=VoiceConnectionTiming(
+            started_at_ms=started_at_ms,
+            connect_ms=connect_ms,
+            settings_ms=settings_ms,
+        ),
     )
 
     def _on_participant_disconnected(participant: RemoteParticipant) -> None:
@@ -555,11 +611,8 @@ async def run_pipeline_session(session: VoiceSession) -> None:
             ),
         ):
             return
-        logger.info(
-            "[voice-timing] session started engine=pipeline room=%s total_ms=%d",
-            session.ctx.room.name,
-            round((time.perf_counter() - session.started_at) * 1000),
-        )
+        session.timing.agent_started_at = time.perf_counter()
+        _publish_connection_timing(session, "pipeline")
         introduction = introduction_for(agent_settings)
         if introduction:
             session.agent_session.say(introduction, add_to_chat_ctx=False)
@@ -637,11 +690,8 @@ async def run_realtime_session(
             ),
         ):
             return
-        logger.info(
-            "[voice-timing] session started engine=realtime room=%s total_ms=%d",
-            session.ctx.room.name,
-            round((time.perf_counter() - session.started_at) * 1000),
-        )
+        session.timing.agent_started_at = time.perf_counter()
+        _publish_connection_timing(session, "realtime")
         introduction = introduction_for(agent_settings)
         if introduction:
             session.agent_session.generate_reply(

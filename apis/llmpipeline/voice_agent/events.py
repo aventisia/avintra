@@ -156,6 +156,16 @@ class VoiceSessionEvents:
             _AGENT_STATES.get(previous or "", previous),
         )
 
+    def connection_timing(self, timing: dict[str, int | None]) -> None:
+        """Publish the startup stages once the agent session is ready to talk."""
+
+        self._emit(
+            "timing",
+            stage="connection",
+            durationMs=timing.get("total_ms"),
+            voice_connection_timing=timing,
+        )
+
     def user_state(self, state: str) -> None:
         """Reflect microphone activity before LiveKit commits the caller's turn.
 

@@ -369,6 +369,7 @@ From `apis/llmpipeline`:
 ./venv/Scripts/python.exe -m pytest tests/test_voice_reconciler.py -q
 ./venv/Scripts/python.exe -m pytest tests/test_voice_realtime.py -q
 ./venv/Scripts/python.exe -m pytest tests/test_voice_latency.py -q
+./venv/Scripts/python.exe -m pytest tests/test_voice_connection.py -q
 ```
 
 On Linux/macOS use `./venv/bin/python`. The settings-resolution harness runs
@@ -451,6 +452,62 @@ The BYOK ElevenLabs key on the test flow allows three concurrent TTS requests.
 Calls beyond that stay connected, but some turns log
 `concurrent_limit_exceeded` and lose audio; that is a provider quota, not a
 session leak.
+
+## Connection time
+
+Pressing Start has five measurable stages. Each is logged as one
+`[voice-timing]` line and the worker publishes the same numbers on the
+`avintra.voice` data topic as a `timing` event with `stage=connection`:
+
+| Stage | Source | Field |
+| --- | --- | --- |
+| Session creation | WorkspaceAPIs `[voice-timing] workspace session` | `total_ms` split into `settings_ms`, `db_ms`, `pipeline_ms` |
+| Token issuance and room dispatch | llmpipeline `[voice-timing] session ready` | `verify_ms`, `worker_token_ms`, `room_ms`, `dispatch_ms`, `token_ms` |
+| Worker dispatch to job start | worker `[voice-timing] entrypoint` and `connection` | `dispatch_wait_ms` |
+| Worker room join | worker `[voice-timing] connection` | `connect_ms`, then `caller_join_ms` from job start to the caller appearing |
+| Agent startup | worker `[voice-timing] connection` | `agent_start_ms`; `total_ms` is the worker's own total |
+
+`voice_agent.connection` is the release check. It creates, joins, and waits for
+the agent's `connection` event per call, prints a per-stage table, and exits
+non-zero when fewer than five calls measured or the p95 total exceeds 5000 ms:
+
+```sh
+./venv/Scripts/python.exe -m voice_agent.connection \
+  --flow-version-id <flow-version-id> --sessions 5
+```
+
+Results below are from local `test`-mode pipeline calls on 2026-11-25, on an AMD
+Ryzen 5 5600H (6 cores / 12 threads), 15.3 GB RAM, Windows, worker pool at its
+default of two idle processes, WorkspaceAPIs pointed at `http://127.0.0.1:4003`.
+
+| Runs | Session creation | Worker dispatch | Worker room join | Caller join wait | Agent startup | Total |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5 | 63 / 75 | 211 / 214 | 610 / 724 | 641 / 749 | 23 / 27 | 946 / 1043 |
+
+Every value is p50 / p95 in milliseconds. The pass leaves the 5000 ms target with
+most of its budget unused; the remaining cost is LiveKit's dispatch and room
+join, not the application. Earlier runs on the same worker measured p95 totals
+between 796 ms and 2400 ms; the 2400 ms run carried one 1.2 s first-call create
+after a service restart, so expect a warm-up outlier on the first call of a run.
+
+Run the check against a worker whose pool has finished warming. A job process
+imports the whole LangGraph/LiteLLM stack before it can accept a job: importing
+`voice_agent.agent` alone takes 17.7 s on this host, so the pool takes 22-27 s
+after `dekit restart llmpipeline_apis` before two idle processes exist. A call
+created inside that window is not served even after 120 s; wait for
+`[voice-timing] job process prewarmed` twice before measuring. Each call
+consumes one warm process and a replacement takes the same tens of seconds, so
+`--interval` (default 25 s) must not outrun the pool. Size
+`LIVEKIT_NUM_IDLE_PROCESSES` from the concurrent starts the deployment must
+serve: a burst of five starts needs five idle processes and roughly 0.5 GB RSS
+each, and Linux replaces them far faster than Windows.
+
+On Windows, pointing a service at `http://localhost:<port>` when the server
+listens on IPv4 only adds about 2.1 s to the first connection after an idle
+period, inside the caller's Start. `LLMPIPELINE_API_BASE_URL` in
+`apis/WorcBackend-legacy/WorkspaceAPIs/.env.local` therefore uses
+`http://127.0.0.1:4003`; this showed up as an intermittent 2 s create p95 before
+the change.
 
 ## Latency measurement
 

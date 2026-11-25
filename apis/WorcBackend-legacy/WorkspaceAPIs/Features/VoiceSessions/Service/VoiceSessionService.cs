@@ -76,10 +76,12 @@ public sealed class VoiceSessionService : IVoiceSessionService
         if (!Enum.TryParse<VoiceAgentSettingsMode>(voiceSessionRequestDto.Mode, true, out var mode))
             return serviceResponse.Update("Voice session mode must be 'test' or 'live'.", 422);
 
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         var resolution = await _settingsResolver.ResolveAsync(
             voiceSessionRequestDto.FlowVersionId,
             mode,
             cancellationToken);
+        var settingsMs = stopwatch.ElapsedMilliseconds;
 
         var settings = resolution.Settings;
         if (resolution.Status != VoiceAgentSettingsResolutionStatus.Success || settings is null)
@@ -123,6 +125,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
             return serviceResponse.Update("Failed to create voice session.", 500);
         }
 
+        var dbMs = stopwatch.ElapsedMilliseconds - settingsMs;
         VoiceSessionDto? session;
         try
         {
@@ -142,6 +145,14 @@ public sealed class VoiceSessionService : IVoiceSessionService
             _logger.LogError(exception, "Voice session bootstrap request failed for user {UserId}.", _userId);
             session = null;
         }
+
+        _logger.LogInformation(
+            "[voice-timing] workspace session user={UserId} settings_ms={SettingsMs} db_ms={DbMs} pipeline_ms={PipelineMs} total_ms={TotalMs}",
+            _userId,
+            settingsMs,
+            dbMs,
+            stopwatch.ElapsedMilliseconds - settingsMs - dbMs,
+            stopwatch.ElapsedMilliseconds);
 
         if (session is null)
         {
