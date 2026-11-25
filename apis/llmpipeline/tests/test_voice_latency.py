@@ -12,11 +12,13 @@ import asyncio
 import pytest
 
 from voice_agent.latency import (
+    end_to_end_values,
     load_timings,
     parse_configs,
     percentile,
     stage_values,
     summarize,
+    verdicts,
 )
 
 PIPELINE_TIMING = {
@@ -60,13 +62,13 @@ def test_pipeline_stages_report_speech_end_relative_values() -> None:
     }
 
 
-def test_realtime_falls_back_to_ttft_for_first_token_and_end_to_end() -> None:
+def test_realtime_falls_back_to_ttft_for_first_token_only() -> None:
     assert stage_values(REALTIME_TIMING) == {
         "stt": None,
         "endpointing": None,
         "first_token": 420,
         "first_audio": None,
-        "end_to_end": 420,
+        "end_to_end": None,
     }
 
 
@@ -81,13 +83,45 @@ def test_summarize_renders_p50_p95_and_skips_missing_stages() -> None:
 
     assert rows[0].startswith("| Configuration | Turns | STT p50 / p95 (ms)")
     assert "| batch | 2 | 100 / 300 | 250 / 250 | 500 / 500 | 800 / 800 | 1350 / 1350 |" in rows
-    assert "| realtime | 1 | - | - | 420 / 420 | - | 420 / 420 |" in rows
+    assert "| realtime | 1 | - | - | 420 / 420 | - | - |" in rows
 
 
 def test_parse_configs_reads_one_conversation_list_per_engine() -> None:
     configs = parse_configs(["batch=a,b", "realtime=c"])
 
     assert configs == {"batch": ["a", "b"], "realtime": ["c"]}
+
+
+def test_verdicts_require_ten_measured_turns_and_compare_p95_to_the_target() -> None:
+    meeting = [dict(PIPELINE_TIMING, caller_to_speaking_ms=700)] * 10
+    missing = [dict(PIPELINE_TIMING, caller_to_speaking_ms=900)] * 10
+    short = [dict(PIPELINE_TIMING, caller_to_speaking_ms=700)] * 9
+
+    assert verdicts({"batch": meeting}) == [
+        "batch: p95 end-to-end 700 ms meets the 800 ms target."
+    ]
+    assert verdicts({"batch": missing}) == [
+        "batch: p95 end-to-end 900 ms exceeds the 800 ms target."
+    ]
+    assert verdicts({"batch": short}) == [
+        "batch: 9 turns with an end-to-end measurement;"
+        " record at least 10 before quoting."
+    ]
+    assert verdicts({"batch": short[:1]}) == [
+        "batch: 1 turn with an end-to-end measurement;"
+        " record at least 10 before quoting."
+    ]
+
+
+def test_verdicts_do_not_count_turns_without_an_end_to_end_reference() -> None:
+    timings = [dict(PIPELINE_TIMING, caller_to_speaking_ms=700)] * 10
+    timings.append(dict(PIPELINE_TIMING, caller_to_speaking_ms=None))
+    timings.append(REALTIME_TIMING)
+
+    assert end_to_end_values(timings) == [700] * 10
+    assert verdicts({"batch": timings}) == [
+        "batch: p95 end-to-end 700 ms meets the 800 ms target."
+    ]
 
 
 def test_load_timings_rejects_a_non_uuid_before_querying() -> None:
