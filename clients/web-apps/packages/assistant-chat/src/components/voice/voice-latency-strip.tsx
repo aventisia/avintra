@@ -66,7 +66,8 @@ export type VoiceLatencyStripProps = {
 
 /**
  * Per-turn timing by stage. The claim is caller speech end to first audio
- * (realtime has no caller-speech reference, so its TTFT stands in) against 800 ms.
+ * against 800 ms; for realtime it runs from the provider's speech-stop signal,
+ * which excludes the provider's own turn-detection silence.
  */
 export const VoiceLatencyStrip = ({ latency, className }: VoiceLatencyStripProps) => {
   const rows = getRows(latency).filter(
