@@ -261,10 +261,13 @@ Every event carries `type`, `conversationId`, and `timestamp`.
 
 Pipeline `voice_turn_timing` contains `stt_ms`, `llm_first_token_ms`,
 `tts_first_audio_ms`, `turn_total_ms`, `endpointing_ms` (caller stopped to final
-transcript), and `caller_to_speaking_ms` (caller stopped to first audio).
-Realtime timing leaves those fields `null` and fills `ttft_ms` and `duration_ms`
-from `RealtimeModelMetrics`. A failed or interrupted turn can leave individual
-fields `null`.
+transcript), and `caller_to_speaking_ms` (caller stopped to first audio). Realtime
+leaves `stt_ms`, `llm_first_token_ms`, and `turn_total_ms` `null`, fills
+`tts_first_audio_ms` and `caller_to_speaking_ms` from caller speech end to the
+agent's first `speaking` state, fills `endpointing_ms` from caller speech end to
+the final transcript, and adds `ttft_ms` and `duration_ms` from
+`RealtimeModelMetrics`. A failed or interrupted turn can leave individual fields
+`null`; a turn with no caller-stop reference falls back to the final transcript.
 
 Error codes come from `voice_agent/contracts.py`:
 
@@ -460,8 +463,12 @@ these fields per stage:
 | Endpointing | `endpointing_ms` — caller stopped speaking to final transcript |
 | STT | `stt_ms` — final speech-to-text call duration |
 | First token | `llm_first_token_ms` (realtime: `ttft_ms`) |
-| First audio | `tts_first_audio_ms` |
-| End-to-end | `caller_to_speaking_ms` (realtime: finalized caller transcript to agent `speaking`) |
+| First audio | `tts_first_audio_ms` — caller stopped speaking to first audio frame (realtime: provider speech-stop to agent `speaking`, excluding the provider's turn-detection silence) |
+| End-to-end | `caller_to_speaking_ms` — caller stopped speaking to first audio (realtime falls back to the finalized caller transcript when LiveKit reports no caller stop) |
+
+Provider `ttft_ms` is not a caller-stop measurement, so the benchmark never uses it
+as the end-to-end value. A turn with no caller-stop or final-transcript reference
+counts as unmeasured.
 
 Target: p95 end-to-end ≤ 800 ms over at least ten representative turns per
 configuration. Split the result by stage before optimizing: provider and network
@@ -484,11 +491,29 @@ realtime) with at least ten turns each, then from `apis/llmpipeline`:
   batch=<conversationId,...> streaming=<conversationId,...> realtime=<conversationId,...>
 ```
 
+Batch and streaming are both `engineMode=pipeline`: batch uses any non-realtime
+STT model through LiveKit's `StreamAdapter`, streaming uses `elevenlabs` with
+`scribe_v2_realtime`. Realtime is `engineMode=realtime`. Record the baseline with
+the shipping `preemptiveGeneration` value (on for new agents), so the result
+matches what the product does.
+
 Conversation ids come from `run_Conversations` (`Channel = Voice`); both `test`
-and `live` calls persist timing. The script prints the table below. Realtime
-records first audio from the finalized caller transcript to the agent's first
-`speaking` state; it also reports provider `ttft_ms` as end-to-end because it has
-no caller-speech-end reference.
+and `live` calls persist timing. The script prints the table below, then one
+verdict per configuration: whether its p95 meets the 800 ms target, or that it
+has fewer than ten measured turns. It exits non-zero for an incomplete sample, so
+a partial run is never quoted.
+
+Realtime has no worker VAD. It records LiveKit's `user_state_changed` listening
+event — the provider's own speech-stop signal — to the agent's first `speaking`
+state, and falls back to the finalized caller transcript when no stop was
+reported. The provider's turn-detection silence happens before that event, so
+realtime first audio under-reports the caller's acoustic wait by that window, and
+its `endpointing_ms` is near zero because the provider reports the stop and the
+final transcript together. Provider `ttft_ms` stays first-token only.
+
+Record the run conditions beside the table — date, host, network, the
+STT/LLM/TTS provider and model for the pipeline rows, the realtime provider and
+model, and `preemptiveGeneration`.
 
 | Configuration | Turns | STT p50 / p95 (ms) | Endpointing p50 / p95 (ms) | First token p50 / p95 (ms) | First audio p50 / p95 (ms) | End-to-end p50 / p95 (ms) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -497,7 +522,7 @@ no caller-speech-end reference.
 | realtime | — | — | — | — | — | — |
 
 The table is not yet recorded on this checkout. Fill it from a local stack run
-before quoting a latency number.
+with the conditions above before quoting a latency number.
 
 ## Remaining manual checks
 
@@ -510,8 +535,8 @@ before quoting a latency number.
    status, persisted messages, and one BYOK usage row per call.
 4. Run the same calls for a pipeline agent and confirm the pipeline path,
    interim captions, and `voice_turn_timing` are unchanged.
-5. Run at least ten turns per configuration and fill the benchmark table. Until
-   then, do not quote an 800 ms result.
+5. Run at least ten turns per configuration, record the conditions, and fill the
+   benchmark table. Until then, do not quote an 800 ms result.
 
 ## Known v1 limits
 

@@ -462,6 +462,9 @@ class _FakeUsageRecorder:
         self.timing = None
         return timing
 
+    def discard_response_timing(self) -> None:
+        self.timing = None
+
     async def flush(self) -> None:
         self.flushes += 1
 
@@ -1020,6 +1023,137 @@ def test_live_realtime_persists_finalized_items_in_spoken_order(
 
     [lifecycle] = voice_persistence.lifecycles
     assert lifecycle.failed is False
+
+
+def test_live_realtime_turn_measures_from_caller_speech_end(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+
+    def on_start(session) -> None:
+        session.handlers["user_state_changed"](
+            SimpleNamespace(old_state="listening", new_state="speaking")
+        )
+        session.handlers["user_state_changed"](
+            SimpleNamespace(old_state="speaking", new_state="listening")
+        )
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="hello there")
+        )
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(new_state="speaking", old_state="thinking")
+        )
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["Hi."], id="agent-1")
+            )
+        )
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
+
+    _fake_agent_session(monkeypatch, on_start=on_start)
+    _realtime_model(monkeypatch)
+    _history_loader(monkeypatch)
+
+    asyncio.run(run_session(ctx, _claims(), _realtime_settings()))
+
+    [writer] = voice_persistence.writers
+    timing = writer.items[0][3]
+    assert timing["endpointing_ms"] is not None
+    assert timing["caller_to_speaking_ms"] is not None
+    assert timing["caller_to_speaking_ms"] >= timing["endpointing_ms"]
+
+
+def test_live_realtime_later_turn_without_a_stop_uses_its_own_transcript(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+
+    def on_start(session) -> None:
+        session.handlers["user_state_changed"](
+            SimpleNamespace(old_state="listening", new_state="speaking")
+        )
+        session.handlers["user_state_changed"](
+            SimpleNamespace(old_state="speaking", new_state="listening")
+        )
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="first question")
+        )
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(new_state="speaking", old_state="thinking")
+        )
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["First."], id="agent-1")
+            )
+        )
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="second question")
+        )
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(new_state="speaking", old_state="thinking")
+        )
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["Second."], id="agent-2")
+            )
+        )
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
+
+    _fake_agent_session(monkeypatch, on_start=on_start)
+    _realtime_model(monkeypatch)
+    _history_loader(monkeypatch)
+
+    asyncio.run(run_session(ctx, _claims(), _realtime_settings()))
+
+    [writer] = voice_persistence.writers
+    first = writer.items[0][3]
+    second = writer.items[1][3]
+    assert first["endpointing_ms"] is not None
+    assert second["endpointing_ms"] is None
+    assert second["caller_to_speaking_ms"] is not None
+
+
+def test_live_realtime_late_provider_metrics_do_not_land_on_the_next_turn(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+
+    def on_start(session) -> None:
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="first question")
+        )
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(new_state="speaking", old_state="thinking")
+        )
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["First."], id="agent-1")
+            )
+        )
+        _FakeUsageRecorder.instances[0].timing = {"ttft_ms": 250, "duration_ms": 900}
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="second question")
+        )
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(new_state="speaking", old_state="thinking")
+        )
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["Second."], id="agent-2")
+            )
+        )
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
+
+    _fake_agent_session(monkeypatch, on_start=on_start)
+    _realtime_model(monkeypatch)
+    _history_loader(monkeypatch)
+
+    asyncio.run(run_session(ctx, _claims(), _realtime_settings()))
+
+    [writer] = voice_persistence.writers
+    assert writer.items[0][3]["ttft_ms"] is None
+    assert writer.items[1][3]["ttft_ms"] is None
+    assert writer.items[1][3]["duration_ms"] is None
 
 
 def test_live_realtime_seeds_the_agent_with_persisted_history(

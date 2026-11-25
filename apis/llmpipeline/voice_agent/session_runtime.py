@@ -166,6 +166,7 @@ class VoiceSession:
     close_failed: bool = False
     close_code: str | None = None
     failed: bool = False
+    realtime_caller_stopped_at: float | None = None
     realtime_caller_final_at: float | None = None
     realtime_first_audio_at: float | None = None
 
@@ -192,6 +193,9 @@ class VoiceSession:
     def on_user_input_transcribed(self, event) -> None:
         if event.is_final:
             if event.transcript.strip():
+                if self.realtime_usage is not None:
+                    self.realtime_usage.discard_response_timing()
+                self.realtime_caller_stopped_at = self.events.take_caller_stopped_at()
                 self.realtime_caller_final_at = time.perf_counter()
                 self.realtime_first_audio_at = None
             self.events.caller_transcript(event.transcript)
@@ -209,32 +213,40 @@ class VoiceSession:
 
         timing = None
         if item.role == "assistant" and self.realtime_usage is not None:
-            first_audio_ms = self._take_realtime_first_audio_ms()
+            # IMPORTANT NOTE: LiveKit emits the assistant item after playout, so
+            # the first-audio mark is already set; provider metrics can arrive
+            # later and are dropped at the next caller turn, not carried over.
+            (
+                caller_stopped_at,
+                caller_final_at,
+                first_audio_at,
+            ) = self._consume_realtime_turn_marks()
             response_timing = self.realtime_usage.take_response_timing() or {}
-            if first_audio_ms is not None or response_timing:
+            if first_audio_at is not None or response_timing:
                 timing = self.events.realtime_response_timing(
-                    response_timing, first_audio_ms=first_audio_ms
+                    response_timing,
+                    caller_stopped_at=caller_stopped_at,
+                    caller_final_at=caller_final_at,
+                    first_audio_at=first_audio_at,
                 )
 
         if self.realtime_transcript is not None:
             self.realtime_transcript.add(item.role, text, item.id, timing)
 
-    def _take_realtime_first_audio_ms(self) -> int | None:
-        if (
-            self.realtime_caller_final_at is None
-            or self.realtime_first_audio_at is None
-        ):
-            return None
-        elapsed_ms = max(
-            0,
-            round(
-                (self.realtime_first_audio_at - self.realtime_caller_final_at)
-                * 1000
-            ),
+    def _consume_realtime_turn_marks(
+        self,
+    ) -> tuple[float | None, float | None, float | None]:
+        if self.realtime_first_audio_at is None:
+            return None, None, None
+        marks = (
+            self.realtime_caller_stopped_at,
+            self.realtime_caller_final_at,
+            self.realtime_first_audio_at,
         )
+        self.realtime_caller_stopped_at = None
         self.realtime_caller_final_at = None
         self.realtime_first_audio_at = None
-        return elapsed_ms
+        return marks
 
     def on_metrics_collected(self, event) -> None:
         if self.realtime_usage is not None:
