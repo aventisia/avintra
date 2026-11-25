@@ -34,6 +34,7 @@ from livekit.plugins import silero
 from app.core.config import env, livekit_server_ws_url, settings
 from app.core.logger import logger
 
+from .events import milliseconds
 from .metadata import VoiceSessionRejected, parse_job_metadata, validate_job
 from .session_runtime import delete_room, run_session
 from .settings_client import fetch_settings
@@ -81,6 +82,7 @@ class VoiceWorker:
 
 async def entrypoint(ctx: JobContext) -> None:
     started_at = time.perf_counter()
+    started_at_ms = round(time.time() * 1000)
 
     # IMPORTANT NOTE: only local metadata validation runs before connect. Joining
     # the room first keeps settings, credential, and model setup off the caller's
@@ -100,20 +102,47 @@ async def entrypoint(ctx: JobContext) -> None:
         return
 
     room_name = ctx.job.room.name
-    logger.info("[voice-timing] entrypoint room=%s", room_name)
+    dispatch_wait_ms = (
+        max(0, started_at_ms - claims.dispatched_at_ms)
+        if claims.dispatched_at_ms is not None
+        else None
+    )
+    logger.info(
+        "[voice-timing] entrypoint room=%s dispatch_wait_ms=%s",
+        room_name,
+        dispatch_wait_ms,
+    )
 
     def _log_track_subscribed(_track, _publication, participant) -> None:
         logger.info(
             "[voice-timing] audio subscribed participant=%s total_ms=%d",
             participant.identity,
-            round((time.perf_counter() - started_at) * 1000),
+            milliseconds(time.perf_counter() - started_at),
         )
 
     ctx.room.on("track_subscribed", _log_track_subscribed)
     connect_started_at = time.perf_counter()
-    connect_task = asyncio.create_task(ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY))
-    settings_started_at = time.perf_counter()
-    settings_task = asyncio.create_task(fetch_settings(claims))
+    connect_ms: int | None = None
+    settings_ms: int | None = None
+
+    async def _connect() -> None:
+        nonlocal connect_ms
+        task_started_at = time.perf_counter()
+        try:
+            await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
+        finally:
+            connect_ms = milliseconds(time.perf_counter() - task_started_at)
+
+    async def _fetch_settings() -> dict:
+        nonlocal settings_ms
+        task_started_at = time.perf_counter()
+        try:
+            return await fetch_settings(claims)
+        finally:
+            settings_ms = milliseconds(time.perf_counter() - task_started_at)
+
+    connect_task = asyncio.create_task(_connect())
+    settings_task = asyncio.create_task(_fetch_settings())
 
     try:
         agent_settings = await _prepare_session(
@@ -131,12 +160,20 @@ async def entrypoint(ctx: JobContext) -> None:
         return
 
     logger.info(
-        "[voice-timing] prepared room=%s total_ms=%d settings_ms=%d",
+        "[voice-timing] prepared room=%s total_ms=%d settings_ms=%s",
         room_name,
-        round((time.perf_counter() - started_at) * 1000),
-        round((time.perf_counter() - settings_started_at) * 1000),
+        milliseconds(time.perf_counter() - started_at),
+        settings_ms,
     )
-    await run_session(ctx, claims, agent_settings, started_at=started_at)
+    await run_session(
+        ctx,
+        claims,
+        agent_settings,
+        started_at=started_at,
+        started_at_ms=started_at_ms,
+        connect_ms=connect_ms,
+        settings_ms=settings_ms,
+    )
 
 
 async def _cancel_tasks(*tasks: asyncio.Task) -> None:
@@ -176,7 +213,7 @@ async def _prepare_session(
         logger.info(
             "[voice-timing] connected room=%s connect_ms=%d",
             room_name,
-            round((time.perf_counter() - connect_started_at) * 1000),
+            milliseconds(time.perf_counter() - connect_started_at),
         )
     except Exception as error:
         logger.warning("[voice-agent] early connect failed: %s", error)
@@ -206,11 +243,16 @@ def prewarm(proc: JobProcess) -> None:
     # dumps each request body (whole audio files included) to stdout and the worker
     # stalls on the pipe. Warnings and errors still come through.
     logging.getLogger("LiteLLM").setLevel(logging.WARNING)
+    started_at = time.perf_counter()
     try:
         _warm_audio_resampler()
     except Exception:
         logger.warning("[voice-agent] audio resampler warm-up failed", exc_info=True)
     proc.userdata["vad"] = silero.VAD.load()
+    logger.info(
+        "[voice-timing] job process prewarmed init_ms=%d",
+        round((time.perf_counter() - started_at) * 1000),
+    )
 
 
 def voice_worker_configured() -> bool:

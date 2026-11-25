@@ -368,11 +368,28 @@ class _FakeEntrypointContext:
 
 
 def _patch_entrypoint(monkeypatch, fetch_settings):
-    claims = object()
+    claims = SimpleNamespace(dispatched_at_ms=None)
     sessions: list[dict] = []
 
-    async def run_session(_ctx, _claims, agent_settings, *, started_at):
-        sessions.append({"settings": agent_settings, "started_at": started_at})
+    async def run_session(
+        _ctx,
+        _claims,
+        agent_settings,
+        *,
+        started_at,
+        started_at_ms,
+        connect_ms,
+        settings_ms,
+    ):
+        sessions.append(
+            {
+                "settings": agent_settings,
+                "started_at": started_at,
+                "started_at_ms": started_at_ms,
+                "connect_ms": connect_ms,
+                "settings_ms": settings_ms,
+            }
+        )
 
     monkeypatch.setattr(agent, "parse_job_metadata", lambda _raw: claims)
     monkeypatch.setattr(agent, "validate_job", lambda *_args, **_kwargs: None)
