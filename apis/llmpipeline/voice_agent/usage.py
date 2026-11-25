@@ -82,6 +82,11 @@ class RealtimeUsageRecorder:
         self._response_timing = None
         return timing
 
+    def discard_response_timing(self) -> None:
+        """Drop provider timing that arrived after its turn was persisted."""
+
+        self._response_timing = None
+
     async def flush(self) -> None:
         """Post everything consumed since the last flush; never raise."""
 

@@ -41,9 +41,13 @@ LiveKit's preemptive LLM and TTS generation for pipeline agents only; realtime i
 
 Turn timing adds `endpointing_ms` (caller stopped to final transcript) and
 `caller_to_speaking_ms` (caller stopped to first audio) beside the existing
-`stt_ms`, `llm_first_token_ms`, `tts_first_audio_ms`, and `turn_total_ms`. The
-p50/p95 benchmark built on these fields is in
-`app/features/voice_sessions/README.md`.
+`stt_ms`, `llm_first_token_ms`, `tts_first_audio_ms`, and `turn_total_ms`. Realtime
+fills `endpointing_ms` and `caller_to_speaking_ms` from the provider's speech-stop
+signal (LiveKit `user_state_changed`) and falls back to the finalized caller
+transcript when no stop was reported; the provider's turn-detection silence is
+not observable, so realtime first audio under-reports it. Its provider `ttft_ms`
+and `duration_ms` stay alongside as provider data. The p50/p95 benchmark built on
+these fields is in `app/features/voice_sessions/README.md`.
 
 ## Realtime providers
 

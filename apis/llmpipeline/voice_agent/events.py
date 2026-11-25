@@ -183,6 +183,13 @@ class VoiceSessionEvents:
         if self._state == "processing":
             self._set_state("listening", "processing")
 
+    def take_caller_stopped_at(self) -> float | None:
+        """Return LiveKit's caller stop speaking for the current turn, once."""
+
+        stopped_at = self._caller_stopped_at
+        self._caller_stopped_at = None
+        return stopped_at
+
     def _set_state(self, stable: str, previous: str | None) -> None:
         if stable == self._state:
             return
@@ -216,16 +223,31 @@ class VoiceSessionEvents:
         self._emit("transcript.final", role="assistant", text=text, turnId=turn_id)
 
     def realtime_response_timing(
-        self, timing: dict[str, int], first_audio_ms: int | None = None
+        self,
+        timing: dict[str, int],
+        *,
+        caller_stopped_at: float | None = None,
+        caller_final_at: float | None = None,
+        first_audio_at: float | None = None,
     ) -> dict[str, int | None]:
-        """Publish a realtime response's provider latency in the turn format."""
+        """Publish a realtime response's latency against the caller's speech end.
 
+        The provider's ``ttft_ms`` has no caller-speech-end reference, so it stays
+        provider data. First audio and end-to-end come from the call's own
+        timestamps, falling back to the final transcript when caller VAD reported
+        no stop.
+        """
+
+        reference_at = (
+            caller_stopped_at if caller_stopped_at is not None else caller_final_at
+        )
+        first_audio_ms = _elapsed_ms(reference_at, first_audio_at)
         voice_timing: dict[str, int | None] = {
             "stt_ms": None,
             "llm_first_token_ms": None,
             "tts_first_audio_ms": first_audio_ms,
             "turn_total_ms": None,
-            "endpointing_ms": None,
+            "endpointing_ms": _elapsed_ms(caller_stopped_at, caller_final_at),
             "caller_to_speaking_ms": first_audio_ms,
             "ttft_ms": timing.get("ttft_ms"),
             "duration_ms": timing.get("duration_ms"),

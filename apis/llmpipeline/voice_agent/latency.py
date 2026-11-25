@@ -6,9 +6,13 @@ the conversation ids from ``run_Conversations`` (live calls persist timing):
     ./venv/Scripts/python.exe -m voice_agent.latency \
         batch=<conversationId,...> streaming=<conversationId,...> realtime=<conversationId,...>
 
-Paste the printed table into ``app/features/voice_sessions/README.md``. Realtime
-has no caller-speech-end reference, so its provider ``ttft_ms`` is reported as
-both the first-token and the end-to-end value.
+Paste the printed table into ``app/features/voice_sessions/README.md`` and record
+the run conditions there beside it (date, host, network, STT/LLM/TTS provider and
+model, realtime provider and model, preemptive generation). Realtime measures
+from the provider's speech-stop signal, which excludes the provider's own
+turn-detection silence, and falls back to the finalized caller transcript
+otherwise. A configuration with fewer than ten measured end-to-end turns exits
+non-zero, so an incomplete sample is never quoted.
 """
 
 from __future__ import annotations
@@ -25,6 +29,9 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.core.database import get_db_session_context
 from app.features.langgraph.checkpoint.models import ConversationMessage
+
+MIN_REPORTED_TURNS = 10
+TARGET_P95_END_TO_END_MS = 800
 
 STAGES: tuple[tuple[str, str], ...] = (
     ("STT", "stt"),
@@ -47,14 +54,13 @@ def stage_values(timing: dict[str, Any]) -> dict[str, float | None]:
 
     first_token = _number(timing, "llm_first_token_ms")
     ttft = _number(timing, "ttft_ms")
-    end_to_end = _number(timing, "caller_to_speaking_ms")
 
     return {
         "stt": _number(timing, "stt_ms"),
         "endpointing": _number(timing, "endpointing_ms"),
         "first_token": first_token if first_token is not None else ttft,
         "first_audio": _number(timing, "tts_first_audio_ms"),
-        "end_to_end": end_to_end if end_to_end is not None else ttft,
+        "end_to_end": _number(timing, "caller_to_speaking_ms"),
     }
 
 
@@ -88,6 +94,48 @@ def summarize(config_timings: dict[str, Sequence[dict[str, Any]]]) -> str:
         lines.append("| " + " | ".join(cells) + " |")
 
     return "\n".join(lines)
+
+
+def end_to_end_values(timings: Sequence[dict[str, Any]]) -> list[float]:
+    """Measured end-to-end values; turns without a reference are not counted."""
+
+    values: list[float] = []
+    for timing in timings:
+        value = stage_values(timing)["end_to_end"]
+        if value is not None:
+            values.append(value)
+    return values
+
+
+def verdicts(config_timings: dict[str, Sequence[dict[str, Any]]]) -> list[str]:
+    """Report whether each configuration meets the README target."""
+
+    lines: list[str] = []
+    for name, timings in config_timings.items():
+        values = end_to_end_values(timings)
+        if len(values) < MIN_REPORTED_TURNS:
+            turns = "turn" if len(values) == 1 else "turns"
+            lines.append(
+                f"{name}: {len(values)} {turns} with an end-to-end measurement;"
+                f" record at least {MIN_REPORTED_TURNS} before quoting."
+            )
+            continue
+        p95 = percentile(values, 95)
+        outcome = "meets" if p95 <= TARGET_P95_END_TO_END_MS else "exceeds"
+        lines.append(
+            f"{name}: p95 end-to-end {p95} ms {outcome} the"
+            f" {TARGET_P95_END_TO_END_MS} ms target."
+        )
+    return lines
+
+
+def has_full_sample(config_timings: dict[str, Sequence[dict[str, Any]]]) -> bool:
+    """Whether every configuration has enough measured turns to be quoted."""
+
+    return all(
+        len(end_to_end_values(timings)) >= MIN_REPORTED_TURNS
+        for timings in config_timings.values()
+    )
 
 
 def _parse_conversation_ids(conversation_ids: Sequence[str]) -> list[UUID]:
@@ -134,12 +182,13 @@ def parse_configs(pairs: Iterable[str]) -> dict[str, list[str]]:
     return configs
 
 
-async def report(configs: dict[str, list[str]]) -> str:
-    timings = {
-        name: await load_timings(conversation_ids)
-        for name, conversation_ids in configs.items()
-    }
-    return summarize(timings)
+async def load_config_timings(
+    configs: dict[str, list[str]],
+) -> dict[str, list[dict[str, Any]]]:
+    loaded = await asyncio.gather(
+        *(load_timings(conversation_ids) for conversation_ids in configs.values())
+    )
+    return dict(zip(configs, loaded))
 
 
 def main() -> None:
@@ -150,7 +199,15 @@ def main() -> None:
         metavar="<name>=<conversationId,...>",
         help="One configuration per engine, for example batch=<id>,<id> realtime=<id>.",
     )
-    print(asyncio.run(report(parse_configs(parser.parse_args().configs))))
+    timings = asyncio.run(
+        load_config_timings(parse_configs(parser.parse_args().configs))
+    )
+    print(summarize(timings))
+    print()
+    for line in verdicts(timings):
+        print(line)
+    if not has_full_sample(timings):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
