@@ -37,6 +37,7 @@ class VoiceJobClaims:
     worker_token: str
     username: str = ""
     email: str = ""
+    dispatched_at_ms: int | None = None
 
 
 def parse_job_metadata(raw: str) -> VoiceJobClaims:
@@ -57,6 +58,7 @@ def parse_job_metadata(raw: str) -> VoiceJobClaims:
         space_id=_optional_text(payload, "space_id"),
         env_type=_text(payload, "env_type"),
         worker_token=_text(payload, "worker_token"),
+        dispatched_at_ms=_optional_int(payload, "dispatched_at_ms"),
     )
 
     if claims.mode not in VOICE_SESSION_MODES:
@@ -136,6 +138,13 @@ def _text(payload: dict, key: str) -> str:
 def _optional_text(payload: dict, key: str) -> str:
     value = payload.get(key)
     return value if isinstance(value, str) else ""
+
+
+def _optional_int(payload: dict, key: str) -> int | None:
+    value = payload.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
 
 
 def _uuid(payload: dict, key: str) -> UUID:
