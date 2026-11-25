@@ -54,25 +54,27 @@ def build_dispatch_metadata(
     user: User,
     room_name: str,
     worker_token: str,
+    *,
+    dispatched_at_ms: int | None = None,
 ) -> str:
     """Serializes the validated binding the worker must accept before any provider call."""
 
-    return json.dumps(
-        {
-            "version": DISPATCH_METADATA_VERSION,
-            "room_name": room_name,
-            "flow_version_id": str(request.flow_version_id),
-            "flow_id": str(request.flow_id),
-            "tenant_id": str(user.tenant_id),
-            "user_id": str(user.user_id),
-            "conversation_id": str(request.conversation_id),
-            "mode": request.mode,
-            "space_id": user.space_id or "",
-            "env_type": user.env_type,
-            "worker_token": worker_token,
-        },
-        separators=(",", ":"),
-    )
+    payload = {
+        "version": DISPATCH_METADATA_VERSION,
+        "room_name": room_name,
+        "flow_version_id": str(request.flow_version_id),
+        "flow_id": str(request.flow_id),
+        "tenant_id": str(user.tenant_id),
+        "user_id": str(user.user_id),
+        "conversation_id": str(request.conversation_id),
+        "mode": request.mode,
+        "space_id": user.space_id or "",
+        "env_type": user.env_type,
+        "worker_token": worker_token,
+    }
+    if dispatched_at_ms is not None:
+        payload["dispatched_at_ms"] = dispatched_at_ms
+    return json.dumps(payload, separators=(",", ":"))
 
 
 async def verify_voice_conversation(request: VoiceSessionRequest, user: User) -> None:
@@ -110,21 +112,20 @@ async def create_session(request: VoiceSessionRequest, user: User) -> VoiceSessi
 
     started_at = time.perf_counter()
     http_url, ws_url, api_key, api_secret = livekit_config()
+    verify_started_at = time.perf_counter()
     await verify_voice_conversation(request, user)
+    verify_ms = round((time.perf_counter() - verify_started_at) * 1000)
     room_name = f"voice-{request.conversation_id}-{uuid4().hex[:8]}"
-    metadata = build_dispatch_metadata(
-        request,
+    worker_token_started_at = time.perf_counter()
+    worker_token = issue_worker_token(
         user,
-        room_name,
-        issue_worker_token(
-            user,
-            room_name=room_name,
-            flow_version_id=request.flow_version_id,
-            flow_id=request.flow_id,
-            conversation_id=request.conversation_id,
-            mode=request.mode,
-        ),
+        room_name=room_name,
+        flow_version_id=request.flow_version_id,
+        flow_id=request.flow_id,
+        conversation_id=request.conversation_id,
+        mode=request.mode,
     )
+    worker_token_ms = round((time.perf_counter() - worker_token_started_at) * 1000)
 
     async with LiveKitAPI(url=http_url, api_key=api_key, api_secret=api_secret) as livekit:
         room_started_at = time.perf_counter()
@@ -136,6 +137,13 @@ async def create_session(request: VoiceSessionRequest, user: User) -> VoiceSessi
             )
         )
         room_ms = round((time.perf_counter() - room_started_at) * 1000)
+        metadata = build_dispatch_metadata(
+            request,
+            user,
+            room_name,
+            worker_token,
+            dispatched_at_ms=round(time.time() * 1000),
+        )
         dispatch_started_at = time.perf_counter()
         try:
             await livekit.agent_dispatch.create_dispatch(
@@ -175,8 +183,11 @@ async def create_session(request: VoiceSessionRequest, user: User) -> VoiceSessi
         .to_jwt()
     )
     logger.info(
-        "[voice-timing] session ready room=%s room_ms=%d dispatch_ms=%d token_ms=%d total_ms=%d",
+        "[voice-timing] session ready room=%s verify_ms=%d worker_token_ms=%d "
+        "room_ms=%d dispatch_ms=%d token_ms=%d total_ms=%d",
         room_name,
+        verify_ms,
+        worker_token_ms,
         room_ms,
         dispatch_ms,
         round((time.perf_counter() - token_started_at) * 1000),
