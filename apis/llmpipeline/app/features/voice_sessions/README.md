@@ -551,8 +551,9 @@ realtime) with at least ten turns each, then from `apis/llmpipeline`:
 Batch and streaming are both `engineMode=pipeline`: batch uses any non-realtime
 STT model through LiveKit's `StreamAdapter`, streaming uses `elevenlabs` with
 `scribe_v2_realtime`. Realtime is `engineMode=realtime`. Record the baseline with
-the shipping `preemptiveGeneration` value (on for new agents), so the result
-matches what the product does.
+`preemptiveGeneration=true`, the shipping value for new agents, so the result
+matches what the product does. A pipeline row with it off is a comparison run,
+not the baseline.
 
 Conversation ids come from `run_Conversations` (`Channel = Voice`); both `test`
 and `live` calls persist timing. The script prints the table below, then one
