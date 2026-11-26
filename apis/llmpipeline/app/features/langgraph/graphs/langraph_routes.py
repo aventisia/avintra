@@ -41,6 +41,7 @@ class TranscriptWebhookRequest(BaseModel):
     """Request body for a transcript webhook delivery."""
 
     webhook_url: str
+    redaction: dict[str, Any] | None = None
 
 
 # -----------------------------------------------------------
@@ -336,6 +337,8 @@ async def deliver_transcript_webhook_route(
             session,
             conversation_id,
             webhook_url,
+            user,
+            request.redaction,
         )
 
     return {"delivered": delivered}

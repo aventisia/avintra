@@ -149,6 +149,61 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual("API", settings.Pronunciations[0].Term);
         });
 
+        failures += Run("Redaction settings resolve from the voice node", () =>
+        {
+            var defaults = VoiceAgentSettingsFactory.Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("{}"));
+
+            AssertEqual(true, defaults.Redaction.Enabled);
+            AssertEqual(5, defaults.Redaction.Categories.Count);
+
+            var configured = VoiceAgentSettingsFactory.Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""
+                {
+                  "__RedactionEnabled__Voice": false,
+                  "__RedactionCategories__Voice": ["email", "passport"]
+                }
+                """));
+
+            AssertEqual(false, configured.Redaction.Enabled);
+            AssertEqual("email", configured.Redaction.Categories[0]);
+            AssertEqual(1, configured.Redaction.Categories.Count);
+        });
+
+        failures += Run("Webhook redaction policy reads the persisted voice node", () =>
+        {
+            const string graph = """
+            {
+              "nodes": [
+                {
+                  "id": "voice",
+                  "type": "aiNode",
+                  "data": {
+                    "name": "CreateVoiceAIAgent",
+                    "inputs": [
+                      { "key": "__RedactionEnabled__Voice", "value": false },
+                      { "key": "__RedactionCategories__Voice", "value": ["phone"] }
+                    ]
+                  }
+                }
+              ],
+              "edges": []
+            }
+            """;
+
+            var policy = VoiceAgentGraphHelpers.GetRedactionSettings(graph);
+
+            AssertEqual(false, policy.Enabled);
+            AssertEqual("phone", policy.Categories[0]);
+            AssertEqual(1, policy.Categories.Count);
+        });
+
         failures += Run("Voice node extraction fails closed when missing", () =>
         {
             var parsed = new ReactFlowDataModel

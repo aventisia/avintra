@@ -332,6 +332,12 @@ public static class InitialNodesAndEdgesUtil
             new { Key = "__EscalationFallback__Voice", Value = (object?)"reprompt" },
             new { Key = "__TranscriptWebhookEnabled__Voice", Value = (object?)false },
             new { Key = "__TranscriptWebhookUrl__Voice", Value = (object?)"" },
+            new { Key = "__RedactionEnabled__Voice", Value = (object?)true },
+            new
+            {
+                Key = "__RedactionCategories__Voice",
+                Value = (object?)new[] { "email", "phone", "credit_card", "ssn", "iban" }
+            },
             new { Key = "__SfxToolCallCueEnabled__Voice", Value = (object?)false },
             new { Key = "__SfxToolCallCueUrl__Voice", Value = (object?)"" },
             new { Key = "__SfxAmbienceEnabled__Voice", Value = (object?)false },

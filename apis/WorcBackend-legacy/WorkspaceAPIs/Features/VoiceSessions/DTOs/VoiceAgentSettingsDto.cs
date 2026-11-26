@@ -96,6 +96,10 @@ public sealed class VoiceAgentSettingsDto
     /// <summary>The optional manager-agent reference retained for compatibility.</summary>
     [JsonPropertyName("managerAgentTarget")]
     public string? ManagerAgentTarget { get; init; }
+
+    /// <summary>The personal-data policy applied to voice transcripts and webhook payloads.</summary>
+    [JsonPropertyName("redaction")]
+    public VoiceRedactionSettings Redaction { get; init; } = new();
 }
 
 /// <summary>Provider and model settings for one voice pipeline component.</summary>

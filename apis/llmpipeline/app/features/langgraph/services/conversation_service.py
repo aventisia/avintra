@@ -18,6 +18,7 @@ from app.features.langgraph.checkpoint.persistence import (
 )
 from app.features.langgraph.graphs.message_builder import build_messages
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
+from app.features.redaction import RedactionPolicy
 
 
 def _flow_version_id(request: LLMRequest) -> str:
@@ -26,6 +27,12 @@ def _flow_version_id(request: LLMRequest) -> str:
     # IMPORTANT NOTE: legacy chat requests send only the parent flow id, which voice
     # turns must never record as a version.
     return "" if request.is_voice_agent else (request.ref_id or "")
+
+
+def _redaction_policy(request: LLMRequest) -> RedactionPolicy | None:
+    if request.redaction is None:
+        return None
+    return RedactionPolicy.from_settings(request.redaction)
 
 
 class ConversationService:
@@ -115,6 +122,7 @@ class ConversationService:
                 conversation_id=conversation_id,
                 message=message,
                 metadata=metadata,
+                redaction_policy=_redaction_policy(request),
             )
 
             if message_id is not None and persisted_ids is not None:
@@ -165,6 +173,7 @@ class ConversationService:
                 content=content,
                 frames=frames,
                 decisions=decisions,
+                redaction_policy=_redaction_policy(request),
             )
 
             await db_session.flush()

@@ -19,6 +19,7 @@ const TOGGLE_NAMES = {
   variables: "__VariablesEnabled__Voice",
   escalation: "__EscalationEnabled__Voice",
   transcriptWebhook: "__TranscriptWebhookEnabled__Voice",
+  redaction: "__RedactionEnabled__Voice",
   sfx: "__SfxEnabled__Voice",
   sfxToolCallCue: "__SfxToolCallCueEnabled__Voice",
   sfxAmbience: "__SfxAmbienceEnabled__Voice",
@@ -32,6 +33,7 @@ const CONFIG_FIELD_NAMES = {
     "__EscalationFallback__Voice",
   ],
   transcriptWebhook: ["__TranscriptWebhookUrl__Voice", "__TranscriptWebhookSecret__Voice"],
+  redaction: ["__RedactionCategories__Voice"],
   sfx: ["__SfxToolCallCueUrl__Voice", "__SfxAmbienceUrl__Voice"],
   comingSoon: ["__VirtualAvatar__Voice", "__ScreenShare__Voice", "__CameraFeed__Voice"],
 } as const;
@@ -107,12 +109,14 @@ export const VoiceFeaturesTab = () => {
   const variablesEnabled = watch(TOGGLE_NAMES.variables) === true;
   const escalationEnabled = watch(TOGGLE_NAMES.escalation) === true;
   const webhookEnabled = watch(TOGGLE_NAMES.transcriptWebhook) === true;
+  const redactionEnabled = watch(TOGGLE_NAMES.redaction) === true;
   const sfxEnabled = watch(TOGGLE_NAMES.sfx) === true;
 
   const variablesValue = watch("__Variables__Voice");
   const escalationDestination = watch("__EscalationDestination__Voice");
   const escalationCondition = watch("__EscalationCondition__Voice");
   const webhookUrl = watch("__TranscriptWebhookUrl__Voice");
+  const redactionCategories = watch("__RedactionCategories__Voice");
   const cueUrl = watch("__SfxToolCallCueUrl__Voice");
   const ambienceUrl = watch("__SfxAmbienceUrl__Voice");
   const cueToggle = watch(TOGGLE_NAMES.sfxToolCallCue);
@@ -121,6 +125,7 @@ export const VoiceFeaturesTab = () => {
   const variablesToggle = fieldByName.get(TOGGLE_NAMES.variables);
   const escalationToggle = fieldByName.get(TOGGLE_NAMES.escalation);
   const webhookToggle = fieldByName.get(TOGGLE_NAMES.transcriptWebhook);
+  const redactionToggle = fieldByName.get(TOGGLE_NAMES.redaction);
   const sfxToggle = fieldByName.get(TOGGLE_NAMES.sfx);
 
   const renderConfigField = (name: string, disabled = false) => {
@@ -199,6 +204,29 @@ export const VoiceFeaturesTab = () => {
           Delivery runs once after archive; failures are logged and never interrupt the
           conversation. The secret is stored with the flow for a later runtime change; requests are
           not signed yet.
+        </p>
+      </VoiceFeatureCard>
+
+      <VoiceFeatureCard
+        title="Personal Data Redaction"
+        description="Replace emails, phone numbers, card numbers, SSNs, and IBANs in the transcript before it is saved or sent to the webhook."
+        toggleName={TOGGLE_NAMES.redaction}
+        toggleDescription={redactionToggle?.description}
+        fieldNames={[...CONFIG_FIELD_NAMES.redaction, TOGGLE_NAMES.redaction]}
+        badge={
+          redactionEnabled ? (
+            <Badge variant="outline">
+              {Array.isArray(redactionCategories) && redactionCategories.length > 0
+                ? `${redactionCategories.length} categories`
+                : "All categories"}
+            </Badge>
+          ) : null
+        }
+      >
+        {renderConfigField("__RedactionCategories__Voice", !redactionEnabled)}
+        <p className="text-2xs text-muted-foreground">
+          Redacted values appear as [REDACTED:category]. Recording redaction applies once call
+          recording is available.
         </p>
       </VoiceFeatureCard>
 

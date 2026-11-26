@@ -128,6 +128,12 @@ def test_compose_transcript_payload_includes_transcript_and_agent():
         {"role": "user", "content": "Hi"},
         {"role": "assistant", "content": "Hello"},
     ]
+    assert payload["redaction"] == {
+        "redacted": False,
+        "categories": {},
+        "total": 0,
+        "source": "default",
+    }
     assert "ended_at" in payload
 
 
