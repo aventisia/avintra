@@ -23,6 +23,7 @@ from app.features.litellm.tts import litellm_tts_provider
 from voice_agent.metadata import VoiceJobClaims
 from voice_agent.stt_adapter import build_user
 from voice_agent.tts_adapter import (
+    FIRST_SEGMENT_MAX_CHARS,
     SAMPLE_RATE,
     LiteLLMTTS,
     SentenceBuffer,
@@ -132,6 +133,62 @@ def test_complete_sentences_flush_in_order_without_empty_entries():
     assert buffer.push(" are you?  ") == ["How are you?"]
     assert buffer.push("   ") == []
     assert buffer.flush() == []
+
+
+def test_first_segment_cuts_at_the_earliest_clause_boundary():
+    buffer = SentenceBuffer()
+
+    assert buffer.push("For employees in Pune, the leave") == [
+        "For employees in Pune,"
+    ]
+    assert buffer.push(" entitlement is fifteen days. ") == [
+        "the leave entitlement is fifteen days."
+    ]
+
+
+def test_short_leading_clause_and_later_commas_keep_sentences_together():
+    buffer = SentenceBuffer()
+
+    assert buffer.push("Sure, I can help. Later,") == ["Sure, I can help."]
+    assert buffer.push(" choose any option. ") == ["Later, choose any option."]
+
+
+def test_first_segment_limit_does_not_split_the_second_sentence():
+    buffer = SentenceBuffer()
+    first = "For employees in Pune, this sentence keeps running really well past eighty characters before it finally ends."
+    second = "Second sentence that is over eighty characters long and must stay whole."
+
+    chunks = buffer.push(first + " " + second + " ")
+
+    assert chunks == [
+        "For employees in Pune,",
+        "this sentence keeps running really well past eighty characters before it finally ends.",
+        second,
+    ]
+
+
+def test_first_segment_without_punctuation_is_cut_at_its_own_limit():
+    text = " ".join(f"word{index}" for index in range(30))
+    buffer = SentenceBuffer()
+
+    chunks = buffer.push(text)
+    chunks.extend(buffer.flush())
+
+    assert len(chunks[0]) <= FIRST_SEGMENT_MAX_CHARS
+    assert " ".join(chunks) == text
+
+
+def test_second_utterance_gets_its_own_first_segment_cut():
+    buffer = SentenceBuffer()
+
+    assert buffer.push("For employees in Pune, the leave") == [
+        "For employees in Pune,"
+    ]
+    assert buffer.flush() == ["the leave"]
+
+    assert buffer.push("For employees in Pune, the leave") == [
+        "For employees in Pune,"
+    ]
 
 
 def test_unpunctuated_text_is_cut_at_the_safe_max_without_reordering_words():
