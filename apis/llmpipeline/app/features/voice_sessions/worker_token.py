@@ -30,6 +30,7 @@ def issue_worker_token(
     flow_id: UUID | str,
     conversation_id: UUID | str,
     mode: str,
+    recording_consent: bool = False,
     ttl_seconds: int = WORKER_TOKEN_TTL_SECONDS,
 ) -> str:
     """Mints the worker's short-lived settings credential for one caller and session."""
@@ -47,6 +48,7 @@ def issue_worker_token(
             "conversation_id": str(conversation_id),
             "room_name": room_name,
             "mode": mode,
+            "recording_consent": recording_consent,
             "space_id": user.space_id or "",
             "env_type": user.env_type,
             "iss": _audience(),

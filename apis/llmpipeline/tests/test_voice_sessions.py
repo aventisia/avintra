@@ -141,6 +141,30 @@ def test_job_metadata_binds_the_caller():
     assert claims.env_type == "dev"
 
 
+def test_job_metadata_binds_recording_consent():
+    claims = parse_job_metadata(
+        _metadata(
+            recording_consent=True,
+            worker_token=_worker_token(recording_consent=True),
+        )
+    )
+
+    assert claims.recording_consent is True
+
+    with pytest.raises(VoiceSessionRejected):
+        parse_job_metadata(_metadata(recording_consent=True))
+
+
+def test_recording_consent_strict_bool():
+    with pytest.raises(VoiceSessionRejected):
+        parse_job_metadata(
+            _metadata(
+                recording_consent="true",
+                worker_token=_worker_token(recording_consent="true"),
+            )
+        )
+
+
 def test_job_metadata_rejects_another_tenant():
     with pytest.raises(VoiceSessionRejected):
         parse_job_metadata(_metadata(tenant_id=str(OTHER_TENANT_ID)))

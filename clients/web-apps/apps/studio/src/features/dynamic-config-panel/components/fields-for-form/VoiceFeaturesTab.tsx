@@ -225,8 +225,8 @@ export const VoiceFeaturesTab = () => {
       >
         {renderConfigField("__RedactionCategories__Voice", !redactionEnabled)}
         <p className="text-2xs text-muted-foreground">
-          Redacted values appear as [REDACTED:category]. Recording redaction applies once call
-          recording is available.
+          Redacted values appear as [REDACTED:category]. Audio recordings are not redacted; call
+          recording is controlled in the Privacy tab.
         </p>
       </VoiceFeatureCard>
 
