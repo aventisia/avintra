@@ -72,8 +72,13 @@ The test console reads the saved engine mode and model label through
 
 ## Shared settings
 
-`__PreemptiveGeneration__Voice` applies to pipeline calls only; realtime uses
-provider turn detection. Noise cancellation is limited to `none` and `auto`:
+`__PreemptiveGeneration__Voice` is the Engine tab's "Preemptive generation"
+switch, shown for both engine modes and disabled in realtime. It is the same
+setting the generic node panel lists under Voice Sessions. Only pipeline
+sessions apply it; realtime sessions use the provider's turn detection and
+ignore the saved value. A node saved before the switch existed shows it on but
+runs with it off until its next save stores the on default. Noise cancellation
+is limited to `none` and `auto`:
 
 - `auto` maps to browser noise suppression, echo cancellation, and auto gain
   control in `@avplatform/voice-client`.
