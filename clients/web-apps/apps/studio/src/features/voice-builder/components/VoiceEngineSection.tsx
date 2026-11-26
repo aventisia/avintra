@@ -1,3 +1,4 @@
+import { SwitchField } from "@avplatform/ui/form";
 import { BrainIcon, EarIcon, LightningIcon, SpeakerHighIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useFormContext } from "react-hook-form";
@@ -11,6 +12,7 @@ import { VoiceBuilderSection } from "./VoiceBuilderSection";
 import { VoiceEngineModePicker } from "./VoiceEngineModePicker";
 import { VoiceOutputFields } from "./VoiceOutputFields";
 import { VoiceStage } from "./VoiceStage";
+import { VoiceTabHeading } from "./VoiceTabHeading";
 import { VoiceTtsSection } from "./VoiceTtsSection";
 
 type VoiceEngineSectionProps = {
@@ -104,6 +106,16 @@ export const VoiceEngineSection = ({ renderModelField }: VoiceEngineSectionProps
           </>
         )}
       </ol>
+      <div className="space-y-2 border-t border-line pt-4">
+        <VoiceTabHeading label="Turn handling" title="When the agent starts preparing a reply" />
+        <SwitchField
+          name={VOICE_FIELDS.preemptiveGeneration}
+          label="Preemptive generation"
+          description="Starts preparing the reply before the caller finishes speaking, cutting the wait to the first spoken word. Pipeline sessions only; realtime sessions use the provider's turn detection and ignore this setting."
+          size="sm"
+          disabled={engineMode === "realtime"}
+        />
+      </div>
     </VoiceBuilderSection>
   );
 };
