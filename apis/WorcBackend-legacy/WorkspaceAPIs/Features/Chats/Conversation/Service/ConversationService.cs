@@ -1,3 +1,5 @@
+using WorkspaceAPIs.Features.VoiceSessions.Helpers;
+
 namespace WorkspaceAPIs.Services;
 
 public class ConversationService : IConversationService
@@ -8,6 +10,7 @@ public class ConversationService : IConversationService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IResourceUserAccessService _resourceUserAccessService;
     private readonly EnvironmentConfig _environmentConfig;
+    private readonly IServiceProvider _serviceProvider;
     private readonly Guid _userId;
     private readonly string _accessToken;
 
@@ -16,7 +19,8 @@ public class ConversationService : IConversationService
         IUnitOfWork unitOfWork,
         IHttpContextAccessor httpContextAccessor,
         IResourceUserAccessService resourceUserAccessService,
-        EnvironmentConfig environmentConfig)
+        EnvironmentConfig environmentConfig,
+        IServiceProvider serviceProvider)
     {
         // Extract current user id from http context (Fallback to empty guid if not available)
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -26,6 +30,7 @@ public class ConversationService : IConversationService
         _unitOfWork = unitOfWork;
         _resourceUserAccessService = resourceUserAccessService;
         _environmentConfig = environmentConfig;
+        _serviceProvider = serviceProvider;
     }
 
     // Retrieves active conversations for a specific flow version.
@@ -978,6 +983,9 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
+            if (!await DeleteVoiceRecordingsAsync(new[] { conversation }))
+                return serviceResponse;
+
             // Delete entity
             _unitOfWork.ConversationRepo.Delete(conversation);
 
@@ -1026,6 +1034,9 @@ public class ConversationService : IConversationService
             if (conversations.Count == 0)
                 return serviceResponse.Update("Conversations not found", 404);
 
+            if (!await DeleteVoiceRecordingsAsync(conversations))
+                return serviceResponse.Update("Failed to delete voice recordings", 500);
+
             _unitOfWork.ConversationRepo.Delete(conversations);
 
             if (!await _unitOfWork.SaveAsync())
@@ -1038,5 +1049,40 @@ public class ConversationService : IConversationService
             _logger.LogError(ex, "Error occurred while deleting conversations for UserId {UserId}", _userId);
             return serviceResponse;
         }
+    }
+
+    private async Task<bool> DeleteVoiceRecordingsAsync(IEnumerable<Conversation> conversations)
+    {
+        var voiceConversations = conversations
+            .Where(conversation => conversation.Channel == ConversationChannelEnum.Voice)
+            .ToList();
+        if (voiceConversations.Count == 0)
+            return true;
+
+        IAzureBlobStorageService blobStorage;
+        try
+        {
+            // IMPORTANT NOTE: the storage client is resolved lazily because its
+            // constructor throws when no Azure connection string is configured.
+            blobStorage = _serviceProvider.GetRequiredService<IAzureBlobStorageService>();
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "[DeleteConversation] Voice recording storage is unavailable.");
+            return true;
+        }
+
+        foreach (var conversation in voiceConversations)
+        {
+            if (!await VoiceRecordingHelpers.TryDeleteRecordingAsync(blobStorage, conversation.TenantId, conversation.Id))
+            {
+                _logger.LogError(
+                    "[DeleteConversation] Failed to delete the voice recording. ConversationId: {ConversationId}",
+                    conversation.Id);
+                return false;
+            }
+        }
+
+        return true;
     }
 }

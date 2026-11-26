@@ -5,6 +5,8 @@ export type VoiceNoiseCancellation = "none" | "auto" | "standard" | "telephony";
 export type VoiceSessionRequest = {
   flowVersionId: string;
   mode: VoiceSessionMode;
+  /** The caller opted in to recording for this call; omitted or false keeps it off. */
+  recordingConsent?: boolean;
 };
 
 export type VoiceSessionResponse = {

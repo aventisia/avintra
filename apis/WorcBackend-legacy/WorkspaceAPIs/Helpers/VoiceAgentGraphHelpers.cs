@@ -62,6 +62,11 @@ public static class VoiceAgentGraphHelpers
     public const string PreemptiveGenerationKey = "__PreemptiveGeneration__Voice";
 
     /// <summary>
+    /// Input key holding the call-recording flag.
+    /// </summary>
+    public const string CallRecordingKey = "__CallRecording__Voice";
+
+    /// <summary>
     /// Input key holding the noise-cancellation mode.
     /// </summary>
     public const string NoiseCancellationKey = "__NoiseCancellation__Voice";
@@ -585,6 +590,19 @@ public static class VoiceAgentGraphHelpers
         var firstSpeaker = GetInputString(voiceNode, FirstSpeakerKey);
 
         return string.Equals(firstSpeaker, "ai", StringComparison.OrdinalIgnoreCase) ? "ai" : "human";
+    }
+
+    /// <summary>
+    /// Reports whether call recording is enabled for a persisted VoiceAgent graph.
+    /// </summary>
+    /// <param name="reactFlowObject">The persisted ReactFlow object JSON.</param>
+    /// <returns><c>true</c> only when the toggle is explicitly enabled.</returns>
+    public static bool GetCallRecording(string? reactFlowObject)
+    {
+        var parsedFlow = TryParseFlow(reactFlowObject);
+        var voiceNode = FindVoiceAgentNode(parsedFlow);
+
+        return GetInputBool(voiceNode, CallRecordingKey) == true;
     }
 
     /// <summary>
