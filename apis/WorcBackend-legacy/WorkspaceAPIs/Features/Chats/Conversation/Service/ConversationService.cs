@@ -605,9 +605,19 @@ public class ConversationService : IConversationService
             if (string.IsNullOrWhiteSpace(webhookUrl))
                 return;
 
+            var redaction = VoiceAgentGraphHelpers.GetRedactionSettings(flowVersion.ReactFlowObject);
+
             var endpoint = $"{_environmentConfig.LlmPipelineApiBaseUrl}/api/chat/conversations/{conversation.Id}/transcript-webhook";
             var jsonContent = new StringContent(
-                System.Text.Json.JsonSerializer.Serialize(new { webhook_url = webhookUrl }),
+                System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    webhook_url = webhookUrl,
+                    redaction = new
+                    {
+                        enabled = redaction.Enabled,
+                        categories = redaction.Categories,
+                    },
+                }),
                 Encoding.UTF8,
                 "application/json");
 

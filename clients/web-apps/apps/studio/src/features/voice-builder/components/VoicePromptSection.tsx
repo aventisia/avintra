@@ -30,7 +30,7 @@ import { VoiceTabHeading } from "./VoiceTabHeading";
 import { VoiceVariablesEditor } from "./VoiceVariablesEditor";
 
 type VoicePromptSectionProps = {
-  renderField: (name: string) => ReactNode;
+  renderField: (name: string, disabled?: boolean) => ReactNode;
   /** Renders a persona or instructions field without the Variables popover button. */
   renderPromptField: (name: string) => ReactNode;
 };

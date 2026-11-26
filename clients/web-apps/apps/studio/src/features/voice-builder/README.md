@@ -6,7 +6,7 @@ the saved graph is the only source of runtime settings.
 ## Layout and gating
 
 `VoiceBuilderForm` binds the node config form to the voice node and shows its
-settings in tabs: Prompt, Engine, Context, Tools, and Pronunciation
+settings in tabs: Prompt, Engine, Context, Tools, Pronunciation, and Privacy
 (`VOICE_BUILDER_SECTION_META`). A tab that fails a required readiness check
 carries a dot.
 
@@ -69,6 +69,15 @@ The test console reads the saved engine mode and model label through
   settings could not be loaded, and a preview button that cannot play says why.
   Spinners expose an accessible name, and a failed preview is announced to
   screen readers.
+
+## Personal data
+
+The Privacy tab edits `__RedactionEnabled__Voice` and `__RedactionCategories__Voice`.
+Redaction is on by default; an empty category list means every category. The
+runtime replaces matching values with `[REDACTED:category]` before a transcript
+is persisted or delivered to its webhook, and records per-category counts for
+audit. The same fields also appear in the generic node panel's Features tab,
+which only the version-history view of a voice agent still uses.
 
 ## Shared settings
 

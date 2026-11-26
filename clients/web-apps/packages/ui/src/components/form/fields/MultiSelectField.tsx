@@ -86,7 +86,7 @@ const MultiSelectField = ({
             }
           >
             <FormControl>
-              <MultiSelectorTrigger size={size} ref={field.ref} {...props}>
+              <MultiSelectorTrigger size={size} ref={field.ref} {...props} disabled={disabled}>
                 <MultiSelectorInput
                   fieldSize={size}
                   disabled={disabled}
