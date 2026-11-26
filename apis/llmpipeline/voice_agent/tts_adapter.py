@@ -1,10 +1,11 @@
 """In-process LiteLLM speech synthesis for one LiveKit voice session.
 
-Chat deltas are buffered into complete sentences so the first sentence is
-spoken while the rest of the answer is still streaming. A sentence cut at the
-safe maximum keeps providers that never emit punctuation speaking. LiveKit
-cancels this stream on interruption, which cancels the in-flight provider call
-and the queued playback.
+Chat deltas are buffered into complete sentences so speech starts while the rest
+of the answer is still streaming. The first segment also cuts at the earliest
+clause boundary so audio starts before a long first sentence completes. A
+sentence cut at the safe maximum keeps providers that never emit punctuation
+speaking. LiveKit cancels this stream on interruption, which cancels the
+in-flight provider call and the queued playback.
 """
 
 from __future__ import annotations
@@ -29,8 +30,11 @@ from .metadata import VoiceJobClaims
 
 SAMPLE_RATE = 24000
 MAX_SENTENCE_CHARS = 200
+FIRST_SEGMENT_MAX_CHARS = 80
+FIRST_SEGMENT_MIN_CLAUSE_CHARS = 12
 
 _SENTENCE_BOUNDARY = re.compile(r"[.!?…]+[\"'”’)\]]*\s+|[。！？｡]+")
+_CLAUSE_BOUNDARY = re.compile(r"[,;:—–]\s+")
 
 SynthesizeSpeech = Callable[[TTSRequest, User], Awaitable[TTSResponse]]
 
@@ -41,30 +45,48 @@ class SentenceBuffer:
     def __init__(self, max_chars: int = MAX_SENTENCE_CHARS) -> None:
         self._max_chars = max_chars
         self._buffer = ""
+        self._spoke_first = False
 
     def push(self, text: str) -> list[str]:
         self._buffer += text
         sentences: list[str] = []
 
         while True:
+            limit = (
+                min(FIRST_SEGMENT_MAX_CHARS, self._max_chars)
+                if not self._spoke_first
+                else self._max_chars
+            )
             boundary = _SENTENCE_BOUNDARY.search(self._buffer)
-            if boundary and boundary.end() <= self._max_chars:
+            if not self._spoke_first:
+                clause = _CLAUSE_BOUNDARY.search(self._buffer)
+                if (
+                    clause is not None
+                    and len(self._buffer[: clause.end()].strip())
+                    >= FIRST_SEGMENT_MIN_CLAUSE_CHARS
+                    and (boundary is None or clause.start() < boundary.start())
+                ):
+                    boundary = clause
+
+            if boundary and boundary.end() <= limit:
                 sentence = self._buffer[: boundary.end()].strip()
                 self._buffer = self._buffer[boundary.end() :]
                 if sentence:
                     sentences.append(sentence)
+                    self._spoke_first = True
                 continue
 
-            if len(self._buffer) >= self._max_chars:
-                cut = self._buffer.rfind(" ", 0, self._max_chars)
+            if len(self._buffer) >= limit:
+                cut = self._buffer.rfind(" ", 0, limit)
                 if cut > 0:
                     sentence = self._buffer[:cut].strip()
                     self._buffer = self._buffer[cut + 1 :]
                 else:
-                    sentence = self._buffer[: self._max_chars].strip()
-                    self._buffer = self._buffer[self._max_chars :]
+                    sentence = self._buffer[:limit].strip()
+                    self._buffer = self._buffer[limit :]
                 if sentence:
                     sentences.append(sentence)
+                    self._spoke_first = True
                 continue
 
             return sentences
@@ -72,6 +94,7 @@ class SentenceBuffer:
     def flush(self) -> list[str]:
         sentence = self._buffer.strip()
         self._buffer = ""
+        self._spoke_first = False
         return [sentence] if sentence else []
 
 
