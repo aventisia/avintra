@@ -1,7 +1,14 @@
 import json
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+)
+from langchain_core.messages.utils import message_chunk_to_message
 
 from app.core.logger import logger
 from app.features.langgraph.providers.web_search import without_search_blocks
@@ -12,6 +19,7 @@ def create_model_node(
     model: BaseChatModel,
     skill_prompt: str | None = None,
     max_short_term_turns: int | None = None,
+    stream: bool = True,
 ):
     """
     Build an async model invocation node for a LangGraph chat workflow.
@@ -29,6 +37,9 @@ def create_model_node(
         max_short_term_turns: Optional cap on the number of most recent
             conversation turns (user+assistant) sent to the model. All system
             messages are always retained. ``None`` or ``0`` means no limit.
+        stream: Stream tokens through the model so callers can react before
+            the full answer exists. Structured-output runnables return parsed
+            objects instead of token chunks, so they keep the non-streaming path.
     """
 
     async def call_model(state: ChatState):
@@ -44,7 +55,11 @@ def create_model_node(
             len(messages),
         )
 
-        response = await model.ainvoke(messages)
+        if stream:
+            response = await _streamed_response(model, messages)
+        else:
+            response = await model.ainvoke(messages)
+
         if isinstance(response, dict):
             # IMPORTANT NOTE: structured output returns a plain dict, which graph state cannot hold.
             response = AIMessage(content=json.dumps(response, ensure_ascii=False))
@@ -90,6 +105,27 @@ def _is_blank_text_block(block) -> bool:
         and block.get("type") == "text"
         and not str(block.get("text") or "").strip()
     )
+
+
+async def _streamed_response(model: BaseChatModel, messages: list) -> BaseMessage:
+    """Aggregate streamed chunks into one message while forwarding token events."""
+
+    aggregated: AIMessageChunk | None = None
+    try:
+        async for chunk in model.astream(messages):
+            aggregated = chunk if aggregated is None else aggregated + chunk
+    except Exception as error:
+        # IMPORTANT NOTE: models without streaming support must still answer.
+        logger.warning(
+            "Streaming failed, falling back to ainvoke. error=%s detail=%s",
+            type(error).__name__,
+            error,
+        )
+        return await model.ainvoke(messages)
+
+    if aggregated is None:
+        return await model.ainvoke(messages)
+    return message_chunk_to_message(aggregated)
 
 
 def _inject_skill_prompt(messages, skill_prompt: str) -> list:
