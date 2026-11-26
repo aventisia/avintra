@@ -274,7 +274,7 @@
       "type": "switch",
       "name": "__PreemptiveGeneration__Voice",
       "label": "Preemptive Generation",
-      "description": "Starts preparing a reply before the caller finishes speaking, cutting the wait to the first spoken word. Pipeline agents only.",
+      "description": "Starts preparing a reply before the caller finishes speaking, cutting the wait to the first spoken word. Pipeline sessions only; realtime sessions use the provider's turn detection and ignore this setting.",
       "defaultValue": true,
       "required": false,
       "category": "Voice Sessions"
