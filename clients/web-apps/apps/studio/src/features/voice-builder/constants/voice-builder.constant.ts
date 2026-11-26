@@ -2,6 +2,7 @@ import {
   BookOpenTextIcon,
   ChatTextIcon,
   CpuIcon,
+  ShieldCheckIcon,
   SpeakerHighIcon,
   WrenchIcon,
 } from "@phosphor-icons/react";
@@ -30,6 +31,8 @@ export const VOICE_FIELDS = {
   realtimeVoiceConfig: "__VoiceConfig__RealtimeVoice",
   variablesEnabled: "__VariablesEnabled__Voice",
   variables: "__Variables__Voice",
+  redactionEnabled: "__RedactionEnabled__Voice",
+  redactionCategories: "__RedactionCategories__Voice",
   knowledgeBases: "__KbConfig__Voice",
   skills: "__SkillsConfig__Voice",
   memory: "__MemoryConfig__Voice",
@@ -93,6 +96,12 @@ export const VOICE_BUILDER_SECTION_META: Record<VoiceBuilderSectionId, VoiceBuil
     label: "Pronunciation",
     description: "Say names, terms, and acronyms the way you want.",
     icon: SpeakerHighIcon,
+  },
+  privacy: {
+    id: "privacy",
+    label: "Privacy",
+    description: "Personal data removed from transcripts before they are stored or delivered.",
+    icon: ShieldCheckIcon,
   },
 };
 

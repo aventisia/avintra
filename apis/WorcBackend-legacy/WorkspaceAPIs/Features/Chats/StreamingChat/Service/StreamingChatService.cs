@@ -815,6 +815,13 @@ public class StreamingChatService : IStreamingChatService
             max_short_term_turns = maxShortTermTurns,
             pronunciations,
             sfx,
+            redaction = isVoiceAgent && voiceSettings is not null
+                ? new
+                {
+                    enabled = voiceSettings.Redaction.Enabled,
+                    categories = voiceSettings.Redaction.Categories,
+                }
+                : null,
             flow_version_id = flowVersion.Id.ToString(),
             channel = ToChannelName(isVoiceAgent ? ConversationChannelEnum.Voice : ConversationChannelEnum.Chat),
             ref_type = "Agent",

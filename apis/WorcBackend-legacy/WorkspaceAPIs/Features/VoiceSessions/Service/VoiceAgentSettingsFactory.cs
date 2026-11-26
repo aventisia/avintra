@@ -65,6 +65,7 @@ public static class VoiceAgentSettingsFactory
             Pronunciations = ReadPronunciations(nodeConfig),
             SoundEffects = ReadSoundEffects(nodeConfig),
             ManagerAgentTarget = GetString(nodeConfig, VoiceAgentGraphHelpers.ManagerAgentKey),
+            Redaction = ReadRedaction(nodeConfig),
         };
     }
 
@@ -229,6 +230,13 @@ public static class VoiceAgentSettingsFactory
             .Where(value => value.Term.Length > 0 && value.Pronunciation.Length > 0)
             .ToList();
     }
+
+    private static VoiceRedactionSettings ReadRedaction(JsonObject nodeConfig) =>
+        VoiceRedactionSettings.Effective(new VoiceRedactionSettings
+        {
+            Enabled = GetBool(nodeConfig, VoiceAgentGraphHelpers.RedactionEnabledKey) != false,
+            Categories = ReadStringArray(nodeConfig, VoiceAgentGraphHelpers.RedactionCategoriesKey),
+        });
 
     private static VoiceSoundEffectsSettingsDto? ReadSoundEffects(JsonObject nodeConfig)
     {

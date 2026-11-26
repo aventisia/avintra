@@ -108,6 +108,7 @@ def build_voice_llm_request(
         source_threshold=knowledge_base.get("sourceThreshold") if kb_names else None,
         skill_names=agent_settings.get("skills") or None,
         max_short_term_turns=memory.get("maxShortTermTurns"),
+        redaction=agent_settings.get("redaction"),
         flow_version_id=str(claims.flow_version_id),
         channel="voice",
         ref_type="Agent",

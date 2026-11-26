@@ -172,6 +172,16 @@ public static class VoiceAgentGraphHelpers
     public const string TranscriptWebhookEnabledKey = "__TranscriptWebhookEnabled__Voice";
 
     /// <summary>
+    /// Input key holding the personal-data redaction enabled flag.
+    /// </summary>
+    public const string RedactionEnabledKey = "__RedactionEnabled__Voice";
+
+    /// <summary>
+    /// Input key holding the personal-data categories to redact.
+    /// </summary>
+    public const string RedactionCategoriesKey = "__RedactionCategories__Voice";
+
+    /// <summary>
     /// Input key holding the tool-call cue enabled flag.
     /// </summary>
     public const string SfxToolCallCueEnabledKey = "__SfxToolCallCueEnabled__Voice";
@@ -619,6 +629,23 @@ public static class VoiceAgentGraphHelpers
     }
 
     /// <summary>
+    /// Reads the personal-data redaction policy from a persisted VoiceAgent ReactFlow object.
+    /// </summary>
+    /// <param name="reactFlowObject">The persisted ReactFlow object JSON.</param>
+    /// <returns>The effective redaction policy.</returns>
+    public static VoiceRedactionSettings GetRedactionSettings(string? reactFlowObject)
+    {
+        var parsedFlow = TryParseFlow(reactFlowObject);
+        var voiceNode = FindVoiceAgentNode(parsedFlow);
+
+        return VoiceRedactionSettings.Effective(new VoiceRedactionSettings
+        {
+            Enabled = GetInputBool(voiceNode, RedactionEnabledKey) != false,
+            Categories = GetInputStringArray(voiceNode, RedactionCategoriesKey),
+        });
+    }
+
+    /// <summary>
     /// Normalizes a template VoiceAgent schema to the single-node shape while preserving all
     /// other fields. Falls back to the default VoiceAgent graph when no Voice AI node is
     /// present or the schema is unparseable.
@@ -762,6 +789,20 @@ public static class VoiceAgentGraphHelpers
             return element.ValueKind == JsonValueKind.String ? element.GetString() : element.ToString();
 
         return input.Value.ToString();
+    }
+
+    private static List<string> GetInputStringArray(ReactFlowNodeModel? node, string key)
+    {
+        var input = node?.Data?.Inputs?.FirstOrDefault(i =>
+            string.Equals(i.Key, key, StringComparison.OrdinalIgnoreCase));
+        if (input?.Value is not JsonElement element || element.ValueKind != JsonValueKind.Array)
+            return [];
+
+        return [.. element.EnumerateArray()
+            .Where(item => item.ValueKind == JsonValueKind.String)
+            .Select(item => item.GetString())
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value!)];
     }
 
     private static bool? GetInputBool(ReactFlowNodeModel? node, string key)

@@ -133,6 +133,11 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
     { key: "__TranscriptWebhookEnabled__Voice", value: false },
     { key: "__TranscriptWebhookUrl__Voice", value: "" },
     { key: "__TranscriptWebhookSecret__Voice", value: "" },
+    { key: "__RedactionEnabled__Voice", value: true },
+    {
+      key: "__RedactionCategories__Voice",
+      value: ["email", "phone", "credit_card", "ssn", "iban"],
+    },
     { key: "__SfxToolCallCueEnabled__Voice", value: false },
     { key: "__SfxToolCallCueUrl__Voice", value: "" },
     { key: "__SfxAmbienceEnabled__Voice", value: false },
