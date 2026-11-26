@@ -95,6 +95,10 @@ class Settings(BaseSettings):
     LIVEKIT_API_SECRET: str = ""
     LIVEKIT_AGENT_NAME: str = "avintra-voice-agent"
 
+    # Call recording: LiveKit Egress uploads the mixed call audio to this Azure
+    # Blob Storage account. Unset disables recording while keeping calls usable.
+    AZURE_BLOB_STORAGE_CONNECTION_STRING: str = ""
+
     # Corsair sidecar configuration
     # URL of the Corsair sidecar (llmpipeline calls this directly for Corsair tools).
     # The sidecar is backend-only and private; no auth header is required.

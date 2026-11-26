@@ -1,3 +1,5 @@
+using WorkspaceAPIs.Features.VoiceSessions.Helpers;
+
 namespace WorkspaceAPIs.Jobs
 {
     /// <summary>
@@ -8,15 +10,18 @@ namespace WorkspaceAPIs.Jobs
     {
         private readonly WorkspaceInternalDbContext _workspaceInternalDbContext;
         private readonly WorkspaceDbContext _workspaceDbContext;
+        private readonly IServiceProvider _serviceProvider;
         private readonly ILogger<TenantHistoryCleanupJob> _logger;
 
         public TenantHistoryCleanupJob(
             WorkspaceInternalDbContext workspaceInternalDbContext,
             WorkspaceDbContext workspaceDbContext,
+            IServiceProvider serviceProvider,
             ILogger<TenantHistoryCleanupJob> logger)
         {
             _workspaceInternalDbContext = workspaceInternalDbContext;
             _workspaceDbContext = workspaceDbContext;
+            _serviceProvider = serviceProvider;
             _logger = logger;
         }
 
@@ -103,10 +108,8 @@ namespace WorkspaceAPIs.Jobs
             }
         }
 
-        /// <summary>Deletes voice conversations and their messages after the tenant retention window.</summary>
         private async Task PurgeVoiceConversationsAsync(Guid tenantId, DateTime cutoff)
         {
-            // IMPORTANT NOTE: recordings have no storage path yet; delete their stored objects here once they do.
             var retentionEnd = cutoff.AddDays(1);
             while (true)
             {
@@ -124,6 +127,9 @@ namespace WorkspaceAPIs.Jobs
                 if (conversationIds.Count == 0)
                     return;
 
+                if (!await DeleteRecordingsAsync(tenantId, conversationIds))
+                    return;
+
                 await using var transaction = await _workspaceDbContext.Database.BeginTransactionAsync();
 
                 await _workspaceDbContext.ConversationMessages
@@ -138,6 +144,46 @@ namespace WorkspaceAPIs.Jobs
 
                 await transaction.CommitAsync();
             }
+        }
+
+        // IMPORTANT NOTE: fail-closed — false keeps the batch for the next run, so PII blobs are never orphaned by retention
+        private async Task<bool> DeleteRecordingsAsync(Guid tenantId, IReadOnlyCollection<Guid> conversationIds)
+        {
+            IAzureBlobStorageService blobStorage;
+            try
+            {
+                // IMPORTANT NOTE: the storage client is resolved lazily because its
+                // constructor throws when no Azure connection string is configured.
+                blobStorage = _serviceProvider.GetRequiredService<IAzureBlobStorageService>();
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Voice recording storage is unavailable; skipping the recording purge for tenant {TenantId}.",
+                    tenantId);
+                return false;
+            }
+
+            foreach (var conversationId in conversationIds)
+            {
+                var blobName = VoiceRecordingHelpers.BlobName(tenantId, conversationId);
+                try
+                {
+                    if (await blobStorage.FileExistsAsync(VoiceRecordingHelpers.ContainerName, blobName))
+                        await blobStorage.DeleteFileAsync(VoiceRecordingHelpers.ContainerName, blobName);
+                }
+                catch (Exception exception)
+                {
+                    _logger.LogError(
+                        exception,
+                        "Failed to delete the voice recording for conversation {ConversationId}.",
+                        conversationId);
+                    return false;
+                }
+            }
+
+            return true;
         }
     }
 }

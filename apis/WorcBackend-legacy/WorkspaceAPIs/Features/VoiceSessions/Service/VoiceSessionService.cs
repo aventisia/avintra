@@ -1,4 +1,5 @@
 using WorkspaceAPIs.Features.VoiceSessions.DTOs;
+using WorkspaceAPIs.Features.VoiceSessions.Helpers;
 
 namespace WorkspaceAPIs.Features.VoiceSessions.Service;
 
@@ -15,6 +16,13 @@ public interface IVoiceSessionService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Returns a short-lived download URL for one of the caller's voice recordings.
+    /// </summary>
+    Task<ServiceResponse<VoiceRecordingDto>> GetRecordingAsync(
+        Guid conversationId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Marks the caller's active voice conversation ended so it stops counting against the session cap.
     /// </summary>
     Task<ServiceResponse<bool>> EndSessionAsync(
@@ -25,6 +33,7 @@ public interface IVoiceSessionService
 /// <inheritdoc />
 public sealed class VoiceSessionService : IVoiceSessionService
 {
+    private const int RecordingUrlLifetimeMinutes = 5;
     private static readonly TimeSpan VoiceSessionFreshness = TimeSpan.FromMinutes(3);
     private static readonly JsonSerializerOptions PipelineJsonOptions = new()
     {
@@ -36,6 +45,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
     private readonly ICurrentTenantService _currentTenantService;
     private readonly EnvironmentConfig _environmentConfig;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<VoiceSessionService> _logger;
     private readonly int _maxActiveVoiceSessionsPerUser;
     private readonly Guid _userId;
@@ -48,6 +58,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         ICurrentTenantService currentTenantService,
         EnvironmentConfig environmentConfig,
         IHttpClientFactory httpClientFactory,
+        IServiceProvider serviceProvider,
         ILogger<VoiceSessionService> logger,
         IHttpContextAccessor httpContextAccessor)
     {
@@ -56,6 +67,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         _currentTenantService = currentTenantService;
         _environmentConfig = environmentConfig;
         _httpClientFactory = httpClientFactory;
+        _serviceProvider = serviceProvider;
         _logger = logger;
         _maxActiveVoiceSessionsPerUser = Math.Max(1, environmentConfig.MaxActiveVoiceSessionsPerUser);
         _userId = Guid.TryParse(
@@ -86,6 +98,10 @@ public sealed class VoiceSessionService : IVoiceSessionService
         var settings = resolution.Settings;
         if (resolution.Status != VoiceAgentSettingsResolutionStatus.Success || settings is null)
             return serviceResponse.Update(resolution.Message, resolution.ToHttpStatusCode());
+
+        var recordingConsent = settings.CallRecording && voiceSessionRequestDto.RecordingConsent;
+        if (recordingConsent)
+            recordingConsent = await EnsureRecordingContainerAsync();
 
         var conversation = CreateVoiceConversation(voiceSessionRequestDto.FlowVersionId);
         var freshAfter = DateTimeOffset.UtcNow - VoiceSessionFreshness;
@@ -129,7 +145,12 @@ public sealed class VoiceSessionService : IVoiceSessionService
         VoiceSessionDto? session;
         try
         {
-            session = await RequestPipelineSessionAsync(settings, conversation.Id, mode, cancellationToken);
+            session = await RequestPipelineSessionAsync(
+                settings,
+                conversation.Id,
+                mode,
+                recordingConsent,
+                cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -163,6 +184,56 @@ public sealed class VoiceSessionService : IVoiceSessionService
         }
 
         return serviceResponse.Update("Voice session created.", 200, session);
+    }
+
+    /// <inheritdoc />
+    public async Task<ServiceResponse<VoiceRecordingDto>> GetRecordingAsync(
+        Guid conversationId,
+        CancellationToken cancellationToken = default)
+    {
+        var serviceResponse = ServiceResponse<VoiceRecordingDto>.Create("Failed to get voice recording.", 500);
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var conversation = await _unitOfWork.ConversationRepo
+            .GetByConditionAsync(existing =>
+                existing.Id == conversationId &&
+                existing.TenantId == tenantId &&
+                existing.UserId == _userId &&
+                existing.Channel == ConversationChannelEnum.Voice)
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (conversation is null)
+            return serviceResponse.Update("Voice recording not found.", 404);
+
+        var blobName = VoiceRecordingHelpers.BlobName(tenantId, conversationId);
+        try
+        {
+            // IMPORTANT NOTE: the storage client is resolved lazily because its
+            // constructor throws when no Azure connection string is configured.
+            if (!await BlobStorage.FileExistsAsync(VoiceRecordingHelpers.ContainerName, blobName))
+                return serviceResponse.Update("Voice recording not found.", 404);
+
+            var url = BlobStorage.GenerateSasToken(
+                VoiceRecordingHelpers.ContainerName,
+                blobName,
+                RecordingUrlLifetimeMinutes);
+            if (string.IsNullOrWhiteSpace(url))
+                return serviceResponse;
+
+            return serviceResponse.Update(
+                "Voice recording retrieved.",
+                200,
+                new VoiceRecordingDto
+                {
+                    Url = url,
+                    ExpiresIn = RecordingUrlLifetimeMinutes * 60,
+                });
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Failed to read voice recording for conversation {ConversationId}.", conversationId);
+            return serviceResponse;
+        }
     }
 
     /// <inheritdoc />
@@ -216,6 +287,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         VoiceAgentSettingsDto settings,
         Guid conversationId,
         VoiceAgentSettingsMode mode,
+        bool recordingConsent,
         CancellationToken cancellationToken)
     {
         var payload = new
@@ -224,6 +296,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
             flow_id = settings.FlowId,
             conversation_id = conversationId,
             mode = mode == VoiceAgentSettingsMode.Test ? "test" : "live",
+            recording_consent = recordingConsent,
         };
         using var content = new StringContent(
             System.Text.Json.JsonSerializer.Serialize(payload),
@@ -272,6 +345,27 @@ public sealed class VoiceSessionService : IVoiceSessionService
             NoiseCancellation = settings.NoiseCancellation,
         };
     }
+
+    private async Task<bool> EnsureRecordingContainerAsync()
+    {
+        try
+        {
+            // IMPORTANT NOTE: LiveKit egress cannot create the destination container,
+            // so it is prepared before the worker starts its recording.
+            await BlobStorage.CreateContainerAsync(VoiceRecordingHelpers.ContainerName);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(
+                exception,
+                "Voice recording storage is unavailable; the session will not be recorded.");
+            return false;
+        }
+    }
+
+    private IAzureBlobStorageService BlobStorage =>
+        _serviceProvider.GetRequiredService<IAzureBlobStorageService>();
 
     private sealed class LlmPipelineVoiceSession
     {

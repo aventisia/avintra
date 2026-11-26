@@ -57,6 +57,17 @@ public class VoiceSessionsController : BaseApiController
     }
 
     /// <summary>
+    /// Retrieves a short-lived download URL for one of the caller's voice recordings.
+    /// </summary>
+    [HttpGet("sessions/{conversationId:guid}/recording")]
+    public async Task<ActionResult<ServiceResponse<VoiceRecordingDto>>> GetRecording(Guid conversationId)
+    {
+        return ResultHelper(await _voiceSessionService.GetRecordingAsync(
+            conversationId,
+            HttpContext.RequestAborted));
+    }
+
+    /// <summary>
     /// Ends one of the caller's voice sessions.
     /// </summary>
     [HttpPost("sessions/{conversationId:guid}/end")]

@@ -127,6 +127,29 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual("none", enhanced.NoiseCancellation);
         });
 
+        failures += Run("Call recording defaults off and resolves the toggle", () =>
+        {
+            var defaults = VoiceAgentSettingsFactory.Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("{}"));
+            var configured = VoiceAgentSettingsFactory.Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""{ "__CallRecording__Voice": true }"""));
+            var malformed = VoiceAgentSettingsFactory.Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""{ "__CallRecording__Voice": "not-a-bool" }"""));
+
+            AssertEqual(false, defaults.CallRecording);
+            AssertEqual(true, configured.CallRecording);
+            AssertEqual(false, malformed.CallRecording);
+        });
+
         failures += Run("Malformed pronunciation entries are ignored", () =>
         {
             var settings = VoiceAgentSettingsFactory.Create(

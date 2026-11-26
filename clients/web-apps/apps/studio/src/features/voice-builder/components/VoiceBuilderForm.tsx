@@ -48,8 +48,11 @@ export const VoiceBuilderForm = () => {
   const activeVoiceConfigName =
     engineMode === "realtime" ? VOICE_FIELDS.realtimeVoiceConfig : VOICE_FIELDS.pipelineVoiceConfig;
   const activeVoiceConfig = useWatch({ control: form.control, name: activeVoiceConfigName });
+  const callRecording =
+    useWatch({ control: form.control, name: VOICE_FIELDS.callRecording }) === true;
 
   const setPendingChecks = useVoiceBuilderStore((state) => state.setPendingChecks);
+  const setCallRecording = useVoiceBuilderStore((state) => state.setCallRecording);
   const bumpConfigRevision = useVoiceBuilderStore((state) => state.bumpConfigRevision);
   const resetVoiceBuilder = useVoiceBuilderStore((state) => state.reset);
   const pendingKey = isFormReady
@@ -60,6 +63,8 @@ export const VoiceBuilderForm = () => {
     : null;
 
   useEffect(() => resetVoiceBuilder, [resetVoiceBuilder]);
+
+  useEffect(() => setCallRecording(callRecording), [callRecording, setCallRecording]);
 
   useEffect(() => {
     if (pendingKey === null) return;

@@ -28,6 +28,7 @@ class VoiceSessionRequest(BaseModel):
     flow_id: UUID
     conversation_id: UUID
     mode: VoiceSessionMode
+    recording_consent: bool = False
 
 
 class VoiceSessionResponse(BaseModel):
