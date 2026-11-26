@@ -18,7 +18,15 @@ import json
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langchain_core.tools import tool
 from livekit.agents import llm
 
@@ -545,6 +553,11 @@ class _ScriptedPlanner:
         return AIMessage(content=json.dumps(self._selections.pop(0)))
 
 
+def _split_once(text: str) -> list[str]:
+    head, _, tail = text.partition(" ")
+    return [head + (" " if tail else "")] + ([tail] if tail else [])
+
+
 class _ScriptedModel:
     def __init__(self, replies: list[AIMessage]):
         self._replies = list(replies)
@@ -558,6 +571,39 @@ class _ScriptedModel:
     async def ainvoke(self, messages):
         self.calls.append(list(messages))
         return self._replies.pop(0)
+
+    async def astream(self, messages):
+        reply = await self.ainvoke(messages)
+        text = reply.content if isinstance(reply.content, str) else ""
+        if not text:
+            yield AIMessageChunk(
+                content="",
+                tool_calls=reply.tool_calls,
+                id=reply.id,
+            )
+            return
+        for piece in _split_once(text):
+            yield AIMessageChunk(content=piece, id=reply.id)
+
+
+class _StreamingScriptedModel(BaseChatModel):
+    replies: list[AIMessage]
+
+    @property
+    def _llm_type(self) -> str:
+        return "streaming-scripted"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        return ChatResult(
+            generations=[ChatGeneration(message=self.replies.pop(0))]
+        )
+
+    async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
+        reply = self.replies.pop(0)
+        for piece in _split_once(str(reply.content)):
+            yield ChatGenerationChunk(
+                message=AIMessageChunk(content=piece, id=reply.id)
+            )
 
 
 class _RecordingConversationService(ConversationService):
@@ -851,6 +897,28 @@ class TestRealEngineTurn:
         )
         assert len(recorder.transcripts) == 1
         assert session.commits > 0
+
+    def test_text_reply_forwards_each_streamed_chunk_as_a_delta(self, monkeypatch):
+        _patch_session(monkeypatch, _FakeSession())
+        planner = _ScriptedPlanner([])
+        conversation = _StreamingScriptedModel(
+            replies=[AIMessage(id="ai-1", content="Hello there.")]
+        )
+        _patch_models(monkeypatch, planner, conversation)
+
+        service = _engine_service(_RecordingConversationService(), _demo_tool([]))
+        settings = _agent_settings(tools=[], skills=[], knowledgeBase={"names": []})
+        bridge = VoiceChatBridge(
+            _claims(),
+            settings,
+            service=service,
+            retrieve_kb=_noop_kb,
+        )
+
+        frames = _collect_with_timeout(bridge.stream_turn("hello"))
+
+        deltas = [frame.text for frame in frames if frame.kind == "delta"]
+        assert deltas == ["Hello ", "there."]
 
     def test_human_approval_pauses_and_fails_closed(self, monkeypatch):
         _patch_session(monkeypatch, _FakeSession())
