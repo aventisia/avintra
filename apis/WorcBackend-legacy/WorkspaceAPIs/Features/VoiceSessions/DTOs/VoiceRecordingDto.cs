@@ -1,0 +1,15 @@
+namespace WorkspaceAPIs.Features.VoiceSessions.DTOs;
+
+/// <summary>
+/// A short-lived download URL for one voice conversation recording.
+/// </summary>
+public sealed class VoiceRecordingDto
+{
+    /// <summary>The read-only recording URL.</summary>
+    [JsonPropertyName("url")]
+    public string Url { get; init; } = string.Empty;
+
+    /// <summary>The URL lifetime in seconds.</summary>
+    [JsonPropertyName("expiresIn")]
+    public int ExpiresIn { get; init; }
+}

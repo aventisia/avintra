@@ -35,6 +35,7 @@ class VoiceJobClaims:
     space_id: str
     env_type: str
     worker_token: str
+    recording_consent: bool = False
     username: str = ""
     email: str = ""
     dispatched_at_ms: int | None = None
@@ -58,6 +59,7 @@ def parse_job_metadata(raw: str) -> VoiceJobClaims:
         space_id=_optional_text(payload, "space_id"),
         env_type=_text(payload, "env_type"),
         worker_token=_text(payload, "worker_token"),
+        recording_consent=_optional_bool(payload, "recording_consent"),
         dispatched_at_ms=_optional_int(payload, "dispatched_at_ms"),
     )
 
@@ -117,6 +119,7 @@ def _verify_worker_token(claims: VoiceJobClaims) -> dict:
         "conversation_id": claims.conversation_id,
         "room_name": claims.room_name,
         "mode": claims.mode,
+        "recording_consent": claims.recording_consent,
         "space_id": claims.space_id,
         "env_type": claims.env_type,
     }
@@ -145,6 +148,11 @@ def _optional_int(payload: dict, key: str) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value
+
+
+def _optional_bool(payload: dict, key: str) -> bool:
+    value = payload.get(key)
+    return value if isinstance(value, bool) else False
 
 
 def _uuid(payload: dict, key: str) -> UUID:

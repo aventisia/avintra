@@ -29,6 +29,9 @@ export interface AssistChatDto {
   /** VoiceAgent introduction played once per conversation. */
   voiceIntroduction?: string;
 
+  /** Whether the VoiceAgent asks the caller to consent to recording. */
+  callRecording?: boolean;
+
   /** List of conversations (ordered by most recent first) */
   conversations: ConversationSummaryDto[];
 

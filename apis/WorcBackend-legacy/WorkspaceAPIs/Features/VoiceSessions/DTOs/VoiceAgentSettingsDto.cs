@@ -25,6 +25,10 @@ public sealed class VoiceAgentSettingsDto
     [JsonPropertyName("preemptiveGeneration")]
     public bool PreemptiveGeneration { get; init; }
 
+    /// <summary>Whether call recording is enabled for this agent.</summary>
+    [JsonPropertyName("callRecording")]
+    public bool CallRecording { get; init; }
+
     /// <summary>The resolved noise-cancellation mode: none or auto.</summary>
     [JsonPropertyName("noiseCancellation")]
     public string NoiseCancellation { get; init; } = "none";

@@ -43,6 +43,11 @@ from .events import (
 )
 from .llm_adapter import VoiceEngineLLM
 from .metadata import VoiceJobClaims
+from .recording import (
+    RECORDING_ANNOUNCEMENT,
+    VoiceRecording,
+    start_recording,
+)
 from .persistence import (
     VoiceConversationLifecycle,
     VoiceRealtimeTranscriptWriter,
@@ -62,6 +67,7 @@ from .usage import RealtimeUsageRecorder, StreamingSTTUsageRecorder
 
 USAGE_FLUSH_INTERVAL_SECONDS = 60.0
 CALLER_JOIN_TIMEOUT_SECONDS = 30.0
+RECORDING_START_TIMEOUT_SECONDS = 5.0
 
 # IMPORTANT NOTE: a provider or LiveKit close that never returns holds the job
 # process forever; the default pool has two, so two such calls starve every
@@ -172,6 +178,8 @@ class VoiceSession:
     realtime_usage: RealtimeUsageRecorder | None = None
     stt_usage: StreamingSTTUsageRecorder | None = None
     realtime_transcript: VoiceRealtimeTranscriptWriter | None = None
+    recording: VoiceRecording | None = None
+    recording_uncertain: bool = False
     disconnected: asyncio.Event = field(default_factory=asyncio.Event)
     close_reason: str = ""
     close_failed: bool = False
@@ -497,6 +505,18 @@ async def run_session(
     if not await _join(session, started_at):
         return
 
+    try:
+        session.recording = await asyncio.wait_for(
+            start_recording(ctx.room.name, claims, agent_settings),
+            timeout=RECORDING_START_TIMEOUT_SECONDS,
+        )
+    except TimeoutError:
+        session.recording_uncertain = True
+        logger.error(
+            "[voice-agent] call recording start timed out conversation=%s",
+            claims.conversation_id,
+        )
+
     logger.info(
         "[voice-agent] joined room=%s conversation=%s flow_version=%s agent=%s",
         ctx.room.name,
@@ -613,6 +633,11 @@ async def run_pipeline_session(session: VoiceSession) -> None:
             return
         session.timing.agent_started_at = time.perf_counter()
         _publish_connection_timing(session, "pipeline")
+        if session.recording is not None or session.recording_uncertain:
+            session.agent_session.say(
+                RECORDING_ANNOUNCEMENT,
+                add_to_chat_ctx=False,
+            )
         introduction = introduction_for(agent_settings)
         if introduction:
             session.agent_session.say(introduction, add_to_chat_ctx=False)
@@ -692,11 +717,13 @@ async def run_realtime_session(
             return
         session.timing.agent_started_at = time.perf_counter()
         _publish_connection_timing(session, "realtime")
-        introduction = introduction_for(agent_settings)
-        if introduction:
+        opening = introduction_for(agent_settings)
+        if session.recording is not None or session.recording_uncertain:
+            opening = f"{RECORDING_ANNOUNCEMENT} {opening or ''}".strip()
+        if opening:
             session.agent_session.generate_reply(
                 instructions=introduction_instruction(
-                    introduction,
+                    opening,
                     has_pronunciations=pronunciation_prompt is not None,
                 )
             )
@@ -764,6 +791,8 @@ async def _finish(session: VoiceSession) -> None:
     # IMPORTANT NOTE: persist the terminal status before the slow closes, so a
     # hung provider or room close still frees the per-user session cap.
     await session.lifecycle.finish(failed=session.failed or session.close_failed)
+    if session.recording is not None:
+        await session.recording.stop()
     if session.agent_session is not None:
         await session.agent_session.aclose()
     if session.realtime_transcript is not None:

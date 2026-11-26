@@ -49,6 +49,19 @@ not observable, so realtime first audio under-reports it. Its provider `ttft_ms`
 and `duration_ms` stay alongside as provider data. The p50/p95 benchmark built on
 these fields is in `app/features/voice_sessions/README.md`.
 
+## Call recording
+
+`recording.py` starts a room-composite egress only when the agent enables
+`__CallRecording__Voice` and the caller consented; otherwise the call runs
+normally and no recording is created. Once egress starts, the agent speaks a
+recording notice before its usual opening. Audio-only OGG files go to the
+private `voice-recordings` container at `{tenantId}/{conversationId}.ogg`;
+WorkspaceAPIs uses the same path for the owner's short-lived download link, and
+the tenant-retention job deletes the file with the conversation. Recording needs
+a LiveKit egress deployment and `AZURE_BLOB_STORAGE_CONNECTION_STRING`; the local
+compose has no egress, so local calls stay unrecorded. Audio is not redacted;
+transcript redaction is separate.
+
 ## Realtime providers
 
 `realtime_adapters.py` is the only mapping from a resolved realtime setting to an

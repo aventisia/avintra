@@ -264,7 +264,7 @@
       "type": "switch",
       "name": "__CallRecording__Voice",
       "label": "Call Recording",
-      "description": "Records each voice session. The setting is stored with the flow and honored by a later runtime change.",
+      "description": "Record calls after the caller consents. The agent announces recording at the start, a refusal keeps the call unrecorded, and recordings follow the tenant's history retention. Audio is not redacted.",
       "defaultValue": false,
       "required": false,
       "category": "Voice Sessions"

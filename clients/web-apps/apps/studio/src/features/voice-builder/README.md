@@ -72,12 +72,16 @@ The test console reads the saved engine mode and model label through
 
 ## Personal data
 
-The Privacy tab edits `__RedactionEnabled__Voice` and `__RedactionCategories__Voice`.
-Redaction is on by default; an empty category list means every category. The
-runtime replaces matching values with `[REDACTED:category]` before a transcript
-is persisted or delivered to its webhook, and records per-category counts for
-audit. The same fields also appear in the generic node panel's Features tab,
-which only the version-history view of a voice agent still uses.
+The Privacy tab edits `__CallRecording__Voice`, `__RedactionEnabled__Voice`, and
+`__RedactionCategories__Voice`. Call recording is off by default; when on, the
+test console asks for consent before starting, the agent announces recording,
+and a caller who leaves consent unchecked gets an unrecorded call. Recordings
+follow the tenant history retention and are not redacted. Redaction is on by
+default; an empty category list means every category. The runtime replaces
+matching values with `[REDACTED:category]` before a transcript is persisted or
+delivered to its webhook, and records per-category counts for audit. The same
+redaction fields also appear in the generic node panel's Features tab, which
+only the version-history view of a voice agent still uses.
 
 ## Shared settings
 
