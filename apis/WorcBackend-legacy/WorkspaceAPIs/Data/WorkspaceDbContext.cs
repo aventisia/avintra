@@ -415,6 +415,8 @@ public class WorkspaceDbContext : DbContext
     }
 
     public DbSet<WorkspaceUser> Users { get; set; }
+    public DbSet<Conversation> Conversations { get; set; }
+    public DbSet<ConversationMessage> ConversationMessages { get; set; }
     public DbSet<Notification> Notifications { get; set; }
     public DbSet<NotificationUser> NotificationUsers { get; set; }
     public DbSet<Flow> Flows { get; set; }

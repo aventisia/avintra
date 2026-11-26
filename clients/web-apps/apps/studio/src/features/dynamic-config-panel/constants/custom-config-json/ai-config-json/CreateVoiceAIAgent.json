@@ -473,6 +473,53 @@
     {
       "direction": "Input",
       "type": "switch",
+      "name": "__RedactionEnabled__Voice",
+      "label": "Redact Personal Data",
+      "description": "Replace detected personal data in the transcript before it is saved or sent to the webhook. On by default.",
+      "defaultValue": true,
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "multi-selector",
+      "name": "__RedactionCategories__Voice",
+      "label": "Redaction Categories",
+      "description": "Personal-data categories replaced in the transcript. Leave empty to redact every category.",
+      "defaultValue": ["email", "phone", "credit_card", "ssn", "iban"],
+      "required": false,
+      "selectOptions": [
+        {
+          "label": "Email address",
+          "value": "email",
+          "description": "Addresses such as name@example.com."
+        },
+        {
+          "label": "Phone number",
+          "value": "phone",
+          "description": "Numbers with at least seven digits, including international prefixes."
+        },
+        {
+          "label": "Card number",
+          "value": "credit_card",
+          "description": "Payment card numbers that pass the Luhn checksum."
+        },
+        {
+          "label": "Social Security number",
+          "value": "ssn",
+          "description": "US SSNs in 123-45-6789 form."
+        },
+        {
+          "label": "IBAN",
+          "value": "iban",
+          "description": "Bank accounts that pass the IBAN checksum."
+        }
+      ],
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "switch",
       "name": "__SfxToolCallCueEnabled__Voice",
       "label": "Enable Tool Call Sound",
       "description": "Play the tool call sound below when a tool runs. Turn this off to keep the sound URL but stop playing it.",

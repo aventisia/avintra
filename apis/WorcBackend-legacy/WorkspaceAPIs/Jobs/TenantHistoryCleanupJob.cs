@@ -7,13 +7,16 @@ namespace WorkspaceAPIs.Jobs
     public class TenantHistoryCleanupJob : IJob
     {
         private readonly WorkspaceInternalDbContext _workspaceInternalDbContext;
+        private readonly WorkspaceDbContext _workspaceDbContext;
         private readonly ILogger<TenantHistoryCleanupJob> _logger;
 
         public TenantHistoryCleanupJob(
             WorkspaceInternalDbContext workspaceInternalDbContext,
+            WorkspaceDbContext workspaceDbContext,
             ILogger<TenantHistoryCleanupJob> logger)
         {
             _workspaceInternalDbContext = workspaceInternalDbContext;
+            _workspaceDbContext = workspaceDbContext;
             _logger = logger;
         }
 
@@ -90,11 +93,50 @@ namespace WorkspaceAPIs.Jobs
                         _workspaceInternalDbContext.Jobs.RemoveRange(jobs);
                         await _workspaceInternalDbContext.SaveChangesAsync();
                     }
+
+                    await PurgeVoiceConversationsAsync(tenantSubscription.TenantId, retentionDate);
                 }
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "An error occurred while processing the tenant history retention job.");
+            }
+        }
+
+        /// <summary>Deletes voice conversations and their messages after the tenant retention window.</summary>
+        private async Task PurgeVoiceConversationsAsync(Guid tenantId, DateTime cutoff)
+        {
+            // IMPORTANT NOTE: recordings have no storage path yet; delete their stored objects here once they do.
+            var retentionEnd = cutoff.AddDays(1);
+            while (true)
+            {
+                var conversationIds = await _workspaceDbContext.Conversations
+                    .IgnoreQueryFilters()
+                    .Where(conversation =>
+                        conversation.TenantId == tenantId &&
+                        conversation.Channel == ConversationChannelEnum.Voice &&
+                        conversation.CreatedOn < retentionEnd)
+                    .OrderBy(conversation => conversation.Id)
+                    .Select(conversation => conversation.Id)
+                    .Take(1000)
+                    .ToListAsync();
+
+                if (conversationIds.Count == 0)
+                    return;
+
+                await using var transaction = await _workspaceDbContext.Database.BeginTransactionAsync();
+
+                await _workspaceDbContext.ConversationMessages
+                    .IgnoreQueryFilters()
+                    .Where(message => conversationIds.Contains(message.ConversationId))
+                    .ExecuteDeleteAsync();
+
+                await _workspaceDbContext.Conversations
+                    .IgnoreQueryFilters()
+                    .Where(conversation => conversationIds.Contains(conversation.Id))
+                    .ExecuteDeleteAsync();
+
+                await transaction.CommitAsync();
             }
         }
     }
