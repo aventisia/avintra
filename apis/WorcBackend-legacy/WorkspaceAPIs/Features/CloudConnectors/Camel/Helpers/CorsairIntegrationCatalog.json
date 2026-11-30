@@ -3274,7 +3274,7 @@
       }
     },
     "icon": "/brand-img/gmail.svg",
-    "vaultCredentialType": "GoogleWorkspace",
+    "vaultCredentialType": "Gmail",
     "configFile": "GoogleWorkspace.json"
   },
   {
@@ -3302,7 +3302,7 @@
     ],
     "defaultAuthMode": "api_key",
     "icon": "/brand-img/googleaddressvalidation.svg",
-    "vaultCredentialType": "GoogleWorkspace",
+    "vaultCredentialType": "Googleaddressvalidation",
     "configFile": "GoogleWorkspace.json"
   },
   {
@@ -3373,7 +3373,7 @@
       }
     },
     "icon": "/brand-img/googlebigquery.svg",
-    "vaultCredentialType": "GoogleWorkspace",
+    "vaultCredentialType": "Googlebigquery",
     "configFile": "GoogleWorkspace.json"
   },
   {
@@ -3413,7 +3413,7 @@
       }
     },
     "icon": "/brand-img/googlecalendar.svg",
-    "vaultCredentialType": "GoogleWorkspace",
+    "vaultCredentialType": "Googlecalendar",
     "configFile": "GoogleWorkspace.json"
   },
   {
@@ -3447,7 +3447,7 @@
     ],
     "defaultAuthMode": "oauth_2",
     "icon": "/brand-img/googlecloudvision.svg",
-    "vaultCredentialType": "GoogleWorkspace",
+    "vaultCredentialType": "Googlecloudvision",
     "configFile": "GoogleWorkspace.json"
   },
   {
@@ -3489,7 +3489,7 @@
       }
     },
     "icon": "/brand-img/googledocs.svg",
-    "vaultCredentialType": "GoogleWorkspace",
+    "vaultCredentialType": "Googledocs",
     "configFile": "GoogleWorkspace.json"
   },
   {
@@ -3530,7 +3530,7 @@
       }
     },
     "icon": "/brand-img/googledrive.svg",
-    "vaultCredentialType": "GoogleWorkspace",
+    "vaultCredentialType": "Googledrive",
     "configFile": "GoogleWorkspace.json"
   },
   {
@@ -3564,7 +3564,7 @@
     ],
     "defaultAuthMode": "oauth_2",
     "icon": "/brand-img/googlemaps.svg",
-    "vaultCredentialType": "GoogleWorkspace",
+    "vaultCredentialType": "Googlemaps",
     "configFile": "GoogleWorkspace.json"
   },
   {
@@ -3603,7 +3603,7 @@
       }
     },
     "icon": "/brand-img/googlemeet.svg",
-    "vaultCredentialType": "GoogleWorkspace",
+    "vaultCredentialType": "Googlemeet",
     "configFile": "GoogleWorkspace.json"
   },
   {
@@ -3644,7 +3644,7 @@
       }
     },
     "icon": "/brand-img/googlesheets.svg",
-    "vaultCredentialType": "GoogleWorkspace",
+    "vaultCredentialType": "Googlesheets",
     "configFile": "GoogleWorkspace.json"
   },
   {
@@ -4483,7 +4483,7 @@
       ]
     },
     "icon": "/brand-img/onedrive.svg",
-    "vaultCredentialType": "M365",
+    "vaultCredentialType": "Onedrive",
     "configFile": "M365.json"
   },
   {
@@ -4623,7 +4623,7 @@
       ]
     },
     "icon": "/brand-img/outlook.svg",
-    "vaultCredentialType": "M365",
+    "vaultCredentialType": "Outlook",
     "configFile": "M365.json"
   },
   {
@@ -5081,7 +5081,7 @@
       ]
     },
     "icon": "/brand-img/sharepoint.png",
-    "vaultCredentialType": "M365",
+    "vaultCredentialType": "Sharepoint",
     "configFile": "M365.json"
   },
   {
@@ -5447,7 +5447,7 @@
       ]
     },
     "icon": "/brand-img/teams.svg",
-    "vaultCredentialType": "M365",
+    "vaultCredentialType": "Teams",
     "configFile": "M365.json"
   },
   {
