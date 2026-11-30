@@ -90,25 +90,23 @@ credential type, not a legacy entity.
 
 Each OAuth credential now owns its provider plugin instance
 (`<plugin>__<credential-id>`), so saving one credential never changes another
-credential's OAuth app registration. `VaultCredential.LegacyFamilyAccess` records
-credentials saved before this isolation:
+credential's OAuth app registration.
 
-- A manual database step renames `M365` to `Outlook` and `GoogleWorkspace` to `Gmail`,
-  and sets `LegacyFamilyAccess = true` on those rows plus the untouched `Teams`,
-  `Onedrive`, `Sharepoint` and `SendGrid` rows. It runs after the backend deploy because
-  the previous enum cannot parse the new type names.
-- A flagged credential keeps the previous family-wide plugin access when invoked (all
-  four Microsoft services, all Google services), because its tokens live on the family's
-  base plugin instance. New credentials get only their own service.
+- The one-off database script renames `M365` to `Outlook` and `GoogleWorkspace` to
+  `Gmail` before the build that deploys this change:
+
+  ```sql
+  UPDATE "vault_Credentials" SET "Type" = 'Outlook' WHERE "Type" = 'M365';
+  UPDATE "vault_Credentials" SET "Type" = 'Gmail' WHERE "Type" = 'GoogleWorkspace';
+  ```
+
 - `CorsairOAuthAliasBackfillHostedService` runs at startup and asks the sidecar to copy
   each credential's legacy base-plugin tokens onto its own instance, so existing OAuth
   connections keep working without a reconnect.
 
 Vault credential types map one-to-one to Corsair plugins (`Outlook`, `Teams`,
-`Onedrive`, `Sharepoint`, `Gmail`, `Googlecalendar`, ...). The retired family names
-(`M365`, `GoogleWorkspace`) stay in the generated type map for stored rows and rollback
-but are not offered for new credentials: create refuses them, and update refuses a type
-change to them, while rename/data edits on an existing row of that type still work.
+`Onedrive`, `Sharepoint`, `Gmail`, `Googlecalendar`, ...). `M365` and
+`GoogleWorkspace` are not valid types in this release.
 
 ## Persistence and compatibility
 

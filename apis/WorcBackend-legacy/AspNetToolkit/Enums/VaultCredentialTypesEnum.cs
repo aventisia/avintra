@@ -15,16 +15,12 @@ public enum VaultCredentialTypesEnum
     SendGrid,
     [Description("github Credentials")]
     GitHub,
-    [Description("M365 Credentials")]
-    M365,
     [Description("General Credentials")]
     GeneralCredentials,
     [Description("Anthropic Credentials")]
     Anthropic,
     [Description("Google Gemini Credentials")]
     GoogleGemini,
-    [Description("Google Workspace Credentials")]
-    GoogleWorkspace,
     [Description("Azure OpenAI Credentials")]
     AzureOpenAI,
     [Description("ElevenLabs Credentials")]
