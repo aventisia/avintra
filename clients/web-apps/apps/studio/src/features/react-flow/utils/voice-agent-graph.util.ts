@@ -5,6 +5,7 @@ import { NodeDataType, NodeInputType, NodeOutputType } from "@/types/node-data-t
 import { createDottedEdgeObj } from "@/utils/create-edges/create-dotted-edge-obj";
 import { createNodeObj } from "@/utils/create-nodes/create-node-obj";
 import { createSupportNodeObj } from "@/utils/create-nodes/create-support-node-obj";
+import { normalizeRedactionCategories } from "@/utils/voice-redaction/voice-redaction.util";
 
 /** Unique node name used to identify the Voice AI action. */
 export const VOICE_AGENT_NODE_NAME = "CreateVoiceAIAgent";
@@ -141,10 +142,17 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
     { key: "__TranscriptWebhookEnabled__Voice", value: false },
     { key: "__TranscriptWebhookUrl__Voice", value: "" },
     { key: "__TranscriptWebhookSecret__Voice", value: "" },
-    { key: "__RedactionEnabled__Voice", value: true },
+    { key: "__RedactionTranscriptEnabled__Voice", value: true },
+    { key: "__RedactionRecordingEnabled__Voice", value: true },
     {
       key: "__RedactionCategories__Voice",
-      value: ["email", "phone", "credit_card", "ssn", "iban"],
+      value: [
+        { name: "email" },
+        { name: "phone" },
+        { name: "credit_card" },
+        { name: "ssn" },
+        { name: "iban" },
+      ],
     },
     { key: "__SfxToolCallCueEnabled__Voice", value: false },
     { key: "__SfxToolCallCueUrl__Voice", value: "" },
@@ -227,6 +235,48 @@ const VOICE_MODE_CONFIG_KEYS = new Set([
   "__VoiceConfig__RealtimeVoice",
 ]);
 
+const REDACTION_CATEGORIES_KEY = "__RedactionCategories__Voice";
+const REDACTION_TRANSCRIPT_KEY = "__RedactionTranscriptEnabled__Voice";
+const REDACTION_RECORDING_KEY = "__RedactionRecordingEnabled__Voice";
+const LEGACY_REDACTION_ENABLED_KEY = "__RedactionEnabled__Voice";
+const LEGACY_REDACTION_CATEGORIES = ["email", "phone", "credit_card", "ssn", "iban"];
+
+const readLegacyRedactionEnabled = (inputs: NodeInputType[]): boolean | undefined => {
+  const value = readInputValue(inputs, LEGACY_REDACTION_ENABLED_KEY);
+  if (value === true || value === "true") return true;
+  if (value === false || value === "false") return false;
+  return undefined;
+};
+
+// IMPORTANT NOTE: pre-migration agents treated an empty category list as "redact every known
+// category" and used one shared toggle; map both so their protection survives the new shape.
+const applyLegacyRedactionDefaults = (
+  inputs: NodeInputType[],
+  existingInputs?: NodeInputType[],
+): NodeInputType[] => {
+  if (!existingInputs) return inputs;
+
+  const savedKeys = new Set(existingInputs.map((input) => input.key));
+  const legacyEnabled = readLegacyRedactionEnabled(existingInputs);
+  const saved = existingInputs.find((input) => input.key === REDACTION_CATEGORIES_KEY);
+  const categories = saved ? normalizeRedactionCategories(saved.value) : [];
+  const value =
+    legacyEnabled === true && categories.length === 0
+      ? LEGACY_REDACTION_CATEGORIES.map((name) => ({ name }))
+      : categories;
+
+  return inputs
+    .filter((input) => input.key !== LEGACY_REDACTION_ENABLED_KEY)
+    .map((input) => {
+      if (input.key === REDACTION_CATEGORIES_KEY) return { ...input, value };
+      const isToggle =
+        input.key === REDACTION_TRANSCRIPT_KEY || input.key === REDACTION_RECORDING_KEY;
+      if (legacyEnabled !== undefined && isToggle && !savedKeys.has(input.key))
+        return { ...input, value: legacyEnabled };
+      return input;
+    });
+};
+
 // IMPORTANT NOTE: agents saved before per-engine voice storage keep their voice in the shared
 // setting, so each engine starts from it until it saves its own choice.
 const applyLegacyVoiceConfigDefaults = (
@@ -259,7 +309,10 @@ const createVoiceAgentData = (existingData?: NodeDataType): NodeDataType => {
     ...existingData,
     type: "aiNode",
     name: VOICE_AGENT_NODE_NAME,
-    inputs: applyLegacyVoiceConfigDefaults(legacyInputs, existingData?.inputs),
+    inputs: applyLegacyRedactionDefaults(
+      applyLegacyVoiceConfigDefaults(legacyInputs, existingData?.inputs),
+      existingData?.inputs,
+    ),
     outputs: mergeNodeValues<NodeOutputType>(defaultData.outputs ?? [], existingData?.outputs),
   };
 };

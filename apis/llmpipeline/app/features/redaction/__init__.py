@@ -1,23 +1,27 @@
-"""Policy-driven PII redaction shared by voice persistence and webhook delivery."""
+"""Centralized PII redaction for transcripts, recordings, logs, tools, and webhooks."""
 
 from .policy import (
-    SUPPORTED_CATEGORIES,
     RedactionPolicy,
+    RedactionRule,
     add_counts,
     redact_frames,
     redact_structure,
     redact_text,
     redaction_audit,
     redaction_summary,
+    sanitize_log_text,
+    sanitize_log_value,
 )
 
 __all__ = [
-    "SUPPORTED_CATEGORIES",
     "RedactionPolicy",
+    "RedactionRule",
     "add_counts",
     "redact_frames",
     "redact_structure",
     "redact_text",
     "redaction_audit",
     "redaction_summary",
+    "sanitize_log_text",
+    "sanitize_log_value",
 ]

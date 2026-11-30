@@ -16,6 +16,16 @@ handler.setFormatter(logging.Formatter(LOG_FORMAT))
 # Add handler to logger
 logger.addHandler(handler)
 
+try:
+    from app.features.redaction.log_sanitizer import SensitiveDataFilter, install_log_sanitization
+
+    _log_filter = SensitiveDataFilter()
+    handler.addFilter(_log_filter)
+    install_log_sanitization()
+except Exception as error:
+    # IMPORTANT NOTE: logging must still work if sanitizer import fails during bootstrap.
+    print(f"log sanitization unavailable: {type(error).__name__}", file=sys.stderr)
+
 # Function to log exceptions with traceback details
 def log_exception(logger, e, extra_msg="", error_data=None):
     tb = traceback.extract_tb(e.__traceback__)

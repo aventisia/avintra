@@ -1,0 +1,50 @@
+"""Mandatory log sanitization filter.
+
+Installed on application loggers so secrets/PII do not reach log destinations.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from .policy import sanitize_log_text, sanitize_log_value
+
+
+class SensitiveDataFilter(logging.Filter):
+    """Redacts sensitive values from log records before emission."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            record.msg = sanitize_log_text(str(record.msg))
+            if record.args:
+                if isinstance(record.args, tuple):
+                    record.args = tuple(sanitize_log_value(arg) for arg in record.args)
+                elif isinstance(record.args, dict):
+                    record.args = {k: sanitize_log_value(v) for k, v in record.args.items()}
+                else:
+                    record.args = sanitize_log_value(record.args)
+            if record.exc_info and record.exc_info[1] is not None:
+                exc = record.exc_info[1]
+                try:
+                    exc.args = tuple(sanitize_log_value(arg) for arg in exc.args)
+                except Exception:
+                    pass
+            record.exc_text = None
+        except Exception:
+            record.msg = "[REDACTED_LOG]"
+            record.args = ()
+        return True
+
+
+_INSTALLED = False
+
+
+def install_log_sanitization() -> None:
+    global _INSTALLED
+    if _INSTALLED:
+        return
+    filt = SensitiveDataFilter()
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(filt)
+    _INSTALLED = True

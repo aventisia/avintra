@@ -59,8 +59,10 @@ private `voice-recordings` container at `{tenantId}/{conversationId}.ogg`;
 WorkspaceAPIs uses the same path for the owner's short-lived download link, and
 the tenant-retention job deletes the file with the conversation. Recording needs
 a LiveKit egress deployment and `AZURE_BLOB_STORAGE_CONNECTION_STRING`; the local
-compose has no egress, so local calls stay unrecorded. Audio is not redacted;
-transcript redaction is separate.
+compose has no egress, so local calls stay unrecorded. Live speech and captions
+keep the actual values; when voice redaction is on, `recording_redaction.py`
+mutes the matching segments in the stored file after the call ends and leaves it
+non-downloadable until that pass writes `redacted` or `not_required`.
 
 ## Realtime providers
 

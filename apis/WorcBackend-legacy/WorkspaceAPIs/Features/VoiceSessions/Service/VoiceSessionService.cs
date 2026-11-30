@@ -213,6 +213,22 @@ public sealed class VoiceSessionService : IVoiceSessionService
             if (!await BlobStorage.FileExistsAsync(VoiceRecordingHelpers.ContainerName, blobName))
                 return serviceResponse.Update("Voice recording not found.", 404);
 
+            var status = (await VoiceRecordingHelpers.TryReadRecordingStatusAsync(
+                    BlobStorage,
+                    tenantId,
+                    conversationId))
+                ?.Trim()
+                .ToLowerInvariant();
+            if (status is not (VoiceRecordingHelpers.RecordingStatusRedacted
+                or VoiceRecordingHelpers.RecordingStatusNotRequired))
+            {
+                return serviceResponse.Update(
+                    status == VoiceRecordingHelpers.RecordingStatusFailed
+                        ? "Voice recording redaction failed."
+                        : "Voice recording is still being processed.",
+                    409);
+            }
+
             var url = BlobStorage.GenerateSasToken(
                 VoiceRecordingHelpers.ContainerName,
                 blobName,
@@ -227,6 +243,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
                 {
                     Url = url,
                     ExpiresIn = RecordingUrlLifetimeMinutes * 60,
+                    Status = status,
                 });
         }
         catch (Exception exception)
