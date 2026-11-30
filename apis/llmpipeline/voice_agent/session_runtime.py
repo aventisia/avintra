@@ -26,7 +26,7 @@ from livekit.plugins import silero
 from livekit.rtc import RemoteParticipant
 
 from app.core.logger import logger
-from app.features.redaction import RedactionPolicy
+from app.features.redaction import RedactionPolicy, redaction_spans
 
 from .chat_bridge import (
     VoiceChatBridge,
@@ -45,8 +45,8 @@ from .events import (
 from .llm_adapter import VoiceEngineLLM
 from .metadata import VoiceJobClaims
 from .recording import (
-    RECORDING_ANNOUNCEMENT,
     VoiceRecording,
+    recording_announcement,
     start_recording,
 )
 from .recording_redaction import (
@@ -55,7 +55,6 @@ from .recording_redaction import (
     STATUS_PROCESSING,
     RecordingSegment,
     finalize_recording,
-    transcript_has_pii,
     write_recording_status,
 )
 from .persistence import (
@@ -78,11 +77,19 @@ from .usage import RealtimeUsageRecorder, StreamingSTTUsageRecorder
 USAGE_FLUSH_INTERVAL_SECONDS = 60.0
 CALLER_JOIN_TIMEOUT_SECONDS = 30.0
 RECORDING_START_TIMEOUT_SECONDS = 5.0
+RECORDING_FINALIZE_TIMEOUT_SECONDS = 60.0
+SPEAKING_RATE_CHARS_PER_SECOND = 15.0
+RECORDING_MUTE_MARGIN_SECONDS = 0.15
+MIN_MUTE_SECONDS = 0.25
+MIN_SPEAKING_WINDOW_SECONDS = 1.0
+MIN_SPEECH_DURATION_SECONDS = 0.2
 
 # IMPORTANT NOTE: a provider or LiveKit close that never returns holds the job
 # process forever; the default pool has two, so two such calls starve every
 # later dispatch. Bound teardown so the process always returns to the pool.
-FINISH_TIMEOUT_SECONDS = 20.0
+# Redaction finalization gets its own shorter bound so a timeout can still write
+# a terminal status before teardown ends.
+FINISH_TIMEOUT_SECONDS = 75.0
 DELETE_ROOM_TIMEOUT_SECONDS = 5.0
 MAX_CALL_DURATION_SECONDS = 3600.0
 
@@ -194,8 +201,11 @@ class VoiceSession:
     recording_segments: list[RecordingSegment] = field(default_factory=list)
     recording_redaction_active: bool = False
     redaction_policy: RedactionPolicy = field(default_factory=RedactionPolicy)
+    caller_speaking_started_at: float | None = None
+    caller_spoken_at: float | None = None
     agent_speaking_started_at: float | None = None
     agent_spoken_at: float | None = None
+    pending_assistant_text: str = ""
     disconnected: asyncio.Event = field(default_factory=asyncio.Event)
     close_reason: str = ""
     close_failed: bool = False
@@ -216,16 +226,25 @@ class VoiceSession:
 
     def on_agent_state_changed(self, event) -> None:
         state = str(getattr(event.new_state, "value", event.new_state))
+        old_state = str(getattr(event.old_state, "value", event.old_state))
         if state == "speaking":
             self.agent_speaking_started_at = time.perf_counter()
+            self.agent_spoken_at = None
             if self.realtime_caller_final_at is not None:
                 self.realtime_first_audio_at = self.agent_speaking_started_at
-        elif self.agent_speaking_started_at is not None:
+        elif old_state == "speaking" or self.agent_speaking_started_at is not None:
             self.agent_spoken_at = time.perf_counter()
-            self.agent_speaking_started_at = None
+            self._capture_pending_assistant_text()
         self.events.state(event.new_state, event.old_state)
 
     def on_user_state_changed(self, event) -> None:
+        state = str(getattr(event.new_state, "value", event.new_state))
+        if state == "speaking":
+            if self.caller_speaking_started_at is None:
+                self.caller_speaking_started_at = time.perf_counter()
+            self.caller_spoken_at = None
+        elif state == "listening" and self.caller_speaking_started_at is not None:
+            self.caller_spoken_at = time.perf_counter()
         self.events.user_state(event.new_state)
 
     def on_user_input_transcribed(self, event) -> None:
@@ -237,17 +256,14 @@ class VoiceSession:
                 self.realtime_caller_stopped_at = self.events.take_caller_stopped_at()
                 self.realtime_caller_final_at = time.perf_counter()
                 self.realtime_first_audio_at = None
-                self._capture_recording_segment(transcript)
+                start_at = self.caller_speaking_started_at
+                end_at = self.caller_spoken_at
+                self.caller_speaking_started_at = None
+                self.caller_spoken_at = None
+                self._capture_recording_window(start_at, end_at, transcript)
             self.events.caller_transcript(event.transcript)
         else:
             self.events.caller_interim(event.transcript)
-
-    def _capture_recording_segment(self, transcript: str) -> None:
-        self._capture_recording_window(
-            self.realtime_caller_stopped_at,
-            self.realtime_caller_final_at,
-            transcript,
-        )
 
     def _capture_recording_window(
         self,
@@ -257,7 +273,8 @@ class VoiceSession:
     ) -> None:
         if not self.recording_redaction_active:
             return
-        if not transcript_has_pii(transcript, self.redaction_policy):
+        spans = redaction_spans(transcript, self.redaction_policy, speech=True)
+        if not spans:
             return
         if self.recording_started_at is None:
             # IMPORTANT NOTE: PII was detected but the recording clock is unknown;
@@ -266,10 +283,52 @@ class VoiceSession:
             return
 
         end_at = end_at or time.perf_counter()
-        start_at = start_at or (end_at - 5.0)
-        start_s = max(0.0, start_at - self.recording_started_at - 0.75)
-        end_s = max(start_s + 0.5, end_at - self.recording_started_at + 0.75)
-        self.recording_segments.append(RecordingSegment(start_s=start_s, end_s=end_s))
+        if start_at is None or start_at >= end_at:
+            start_at = end_at - max(
+                MIN_SPEAKING_WINDOW_SECONDS,
+                len(transcript) / SPEAKING_RATE_CHARS_PER_SECOND,
+            )
+        duration = max(MIN_SPEECH_DURATION_SECONDS, end_at - start_at)
+        text_length = max(1, len(transcript))
+        for span in spans:
+            span_start = start_at + duration * (span.start / text_length)
+            span_end = start_at + duration * (span.end / text_length)
+            # IMPORTANT NOTE: text position only estimates playout time; a small
+            # margin keeps the edge of a spoken value inside the muted range.
+            start_s = max(
+                0.0,
+                span_start - self.recording_started_at - RECORDING_MUTE_MARGIN_SECONDS,
+            )
+            end_s = max(
+                start_s + MIN_MUTE_SECONDS,
+                span_end - self.recording_started_at + RECORDING_MUTE_MARGIN_SECONDS,
+            )
+            self.recording_segments.append(RecordingSegment(start_s=start_s, end_s=end_s))
+
+    def _capture_assistant_text(self, text: str) -> None:
+        text = " ".join(part for part in (self.pending_assistant_text, text) if part)
+        self.pending_assistant_text = ""
+        if not text:
+            return
+        start_at = self.agent_speaking_started_at
+        end_at = self.agent_spoken_at
+        self.agent_speaking_started_at = None
+        self.agent_spoken_at = None
+        self._capture_recording_window(start_at, end_at, text)
+
+    def _capture_pending_assistant_text(self) -> None:
+        if self.pending_assistant_text:
+            self._capture_assistant_text("")
+
+    def on_assistant_speech(self, text: str, interrupted: bool) -> None:
+        if not text or not self.recording_redaction_active:
+            return
+        if interrupted:
+            self._capture_assistant_text(text)
+            return
+        self.pending_assistant_text = " ".join(
+            part for part in (self.pending_assistant_text, text) if part
+        )
 
     def on_conversation_item_added(self, event) -> None:
         item = event.item
@@ -279,12 +338,7 @@ class VoiceSession:
         text = item.text_content or ""
         if item.role == "assistant":
             self.events.assistant_transcript(text)
-            self._capture_recording_window(
-                self.agent_speaking_started_at,
-                self.agent_spoken_at,
-                text,
-            )
-            self.agent_spoken_at = None
+            self._capture_assistant_text(text)
 
         timing = None
         if item.role == "assistant" and self.realtime_usage is not None:
@@ -697,6 +751,7 @@ async def run_pipeline_session(session: VoiceSession) -> None:
         },
     )
     _wire_agent_session(session, session.agent_session)
+    session.events.assistant_speech = session.on_assistant_speech
     session.agent_session.on("metrics_collected", session.on_metrics_collected)
 
     try:
@@ -713,16 +768,19 @@ async def run_pipeline_session(session: VoiceSession) -> None:
         _publish_connection_timing(session, "pipeline")
         if session.recording is not None or session.recording_uncertain:
             session.agent_session.say(
-                RECORDING_ANNOUNCEMENT,
+                recording_announcement(agent_settings),
                 add_to_chat_ctx=False,
             )
         introduction = introduction_for(agent_settings)
         if introduction:
-            session.agent_session.say(introduction, add_to_chat_ctx=False)
             # IMPORTANT NOTE: `say(add_to_chat_ctx=False)` never emits
-            # `conversation_item_added`, so the caller would not see the spoken
-            # introduction without this event. Turn IDs start at 1; id 0 keeps
-            # the introduction from being replaced by the first reply.
+            # `conversation_item_added`, so recording capture waits for the
+            # speaking state to end instead of the assistant-item listener.
+            session.pending_assistant_text = introduction
+            session.agent_session.say(introduction, add_to_chat_ctx=False)
+            # IMPORTANT NOTE: the caller would not see the spoken introduction
+            # without this event. Turn IDs start at 1; id 0 keeps the
+            # introduction from being replaced by the first reply.
             session.events.assistant_transcript(introduction, turn_id=0)
         for skill_name in agent_settings.get("skills") or []:
             session.events.skill_call(str(skill_name))
@@ -797,7 +855,7 @@ async def run_realtime_session(
         _publish_connection_timing(session, "realtime")
         opening = introduction_for(agent_settings)
         if session.recording is not None or session.recording_uncertain:
-            opening = f"{RECORDING_ANNOUNCEMENT} {opening or ''}".strip()
+            opening = f"{recording_announcement(agent_settings)} {opening or ''}".strip()
         if opening:
             session.agent_session.generate_reply(
                 instructions=introduction_instruction(
@@ -881,12 +939,38 @@ async def _finish(session: VoiceSession) -> None:
                 reason="recording_uncertain",
             )
         else:
-            await finalize_recording(
-                session.claims,
-                session.agent_settings,
-                session.recording_segments,
-                had_recording=session.recording is not None,
-            )
+            try:
+                await asyncio.wait_for(
+                    finalize_recording(
+                        session.claims,
+                        session.agent_settings,
+                        session.recording_segments,
+                        had_recording=session.recording is not None,
+                    ),
+                    timeout=RECORDING_FINALIZE_TIMEOUT_SECONDS,
+                )
+            except TimeoutError:
+                logger.error(
+                    "[voice-agent] call recording redaction timed out conversation=%s",
+                    session.claims.conversation_id,
+                )
+                await asyncio.to_thread(
+                    write_recording_status,
+                    session.claims,
+                    STATUS_FAILED,
+                    reason="redaction_timeout",
+                )
+            except Exception:
+                logger.exception(
+                    "[voice-agent] call recording redaction failed conversation=%s",
+                    session.claims.conversation_id,
+                )
+                await asyncio.to_thread(
+                    write_recording_status,
+                    session.claims,
+                    STATUS_FAILED,
+                    reason="redaction_error",
+                )
     else:
         await asyncio.to_thread(
             write_recording_status,

@@ -3,9 +3,14 @@
 #   docker compose -f deploy/livekit/docker-compose.yml down
 #
 # --dev uses LiveKit's documented devkey/secret pair. Never use it in production.
-# --node-ip advertises the address browsers should use for WebRTC media. The
-# default works for a browser on this host; set LIVEKIT_NODE_IP to the host's
-# LAN IP when callers connect from another machine.
+# --node-ip advertises the address browsers and the egress container use for
+# WebRTC media. 127.0.0.1 only works for a browser on this host and breaks
+# recording, because egress runs in its own container. Copy .env.example to
+# .env and set LIVEKIT_NODE_IP to the host's LAN IPv4.
+#
+# Egress needs Redis: the server and egress service use this same instance to
+# dispatch recording jobs. Egress uploads to Azure from the upload config in the
+# recording request, so it needs outbound HTTPS to the storage account.
 #
 # A second checkout on the same host exports the three *_PORT variables in the
 # shell before `docker compose up` so its server does not collide, and points
@@ -20,8 +25,36 @@ services:
       - 0.0.0.0
       - --node-ip
       - ${LIVEKIT_NODE_IP:-127.0.0.1}
+      - --redis-host
+      - redis:6379
+    depends_on:
+      - redis
     ports:
       - "${LIVEKIT_HTTP_PORT:-7880}:7880"
       - "${LIVEKIT_RTC_TCP_PORT:-7881}:7881"
       - "${LIVEKIT_RTC_UDP_PORT:-7882}:7882/udp"
+    restart: "no"
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--protected-mode", "no"]
+    restart: "no"
+
+  egress:
+    # Tested with the server above; if it reports a protocol mismatch, use
+    # livekit/egress:v1.13 instead.
+    image: livekit/egress:v1.15.0
+    environment:
+      EGRESS_CONFIG_BODY: |
+        api_key: devkey
+        api_secret: secret
+        ws_url: ws://livekit:7880
+        insecure: true
+        health_port: 8081
+        redis:
+          address: redis:6379
+    depends_on:
+      - livekit
+      - redis
+    shm_size: "1gb"
     restart: "no"

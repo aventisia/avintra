@@ -112,6 +112,7 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
       },
     },
     { key: "__CallRecording__Voice", value: false },
+    { key: "__CallRecordingConsentRequired__Voice", value: true },
     { key: "__PreemptiveGeneration__Voice", value: true },
     { key: "__NoiseCancellation__Voice", value: "none" },
     {
