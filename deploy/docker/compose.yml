@@ -1,8 +1,11 @@
 # Aventisia's stack for one host (UAT, then production server 2), run by deploy.sh next to the host's own nginx
 # and Azure Blob, with an external Postgres or the bundled one (profile db); images come from
 # .github/workflows/docker-images.yml. Setup: DEPLOYMENT.md, reference: README.md.
+# Aventisia's servers add compose.aventisia.yml (docs site, Global Admin) through COMPOSE_FILE in .env; customer installs use this file alone.
 # /opt/avintra/.env (template: .env.example) fills the ${...} values below; env/*.env hold each container's own settings.
 # IMPORTANT NOTE: Docker-published ports bypass UFW, so every port binds to 127.0.0.1 except LiveKit's media ports.
+# IMPORTANT NOTE: the apps read the shared folders at /var/www/aventisia.com inside the containers; AVINTRA_FILES_ROOT in .env
+# moves only the host side (default /var/www/aventisia.com, Aventisia's servers).
 # The -apis and corsair aliases are the backend's default service URLs and the edge image's upstreams.
 name: avintra
 
@@ -20,52 +23,30 @@ services:
     image: ${DOCKERHUB_NS:?}/avintra-frontend:${AVINTRA_TAG:?}
     ports: ["127.0.0.1:8080:8080"]
 
-  docs:
-    <<: *service
-    image: ${DOCKERHUB_NS:?}/avintra-docs:${AVINTRA_TAG:?}
-    ports: ["127.0.0.1:8081:8080"]
-
-  # IMPORTANT NOTE: Global Admin is Aventisia's own license and tenant console from a private image, so it runs only
-  # under profile admin (Aventisia's servers); customer installs leave it off and never pull it.
-  global-admin-app:
-    <<: *service
-    profiles: [admin]
-    image: ${DOCKERHUB_NS:?}/avintra-global-admin:app-${AVINTRA_TAG:?}
-    ports: ["127.0.0.1:8082:8080"]
-
   accounts-api:
     <<: *dotnet
     image: ${DOCKERHUB_NS:?}/avintra-accounts-api:${AVINTRA_TAG:?}
-    env_file: [env/shared.env, env/accounts-api.env]
+    env_file: [env/shared.env, env/accounts-workspace.env]
     ports: ["127.0.0.1:4000:4000"]
     networks:
       default:
         aliases: [accounts-apis]
     volumes:
-      - /var/www/aventisia.com/files:/var/www/aventisia.com/files
+      - ${AVINTRA_FILES_ROOT:-/var/www/aventisia.com}/files:/var/www/aventisia.com/files
       - ./logs/accounts-api:/app/logs
 
   workspace-api:
     <<: *dotnet
     image: ${DOCKERHUB_NS:?}/avintra-workspace-api:${AVINTRA_TAG:?}
-    env_file: [env/shared.env, env/workspace-api.env]
+    env_file: [env/shared.env, env/accounts-workspace.env]
     ports: ["127.0.0.1:4001:4001"]
     networks:
       default:
         aliases: [workspace-apis]
     volumes:
-      - /var/www/aventisia.com/files:/var/www/aventisia.com/files
-      - /var/www/aventisia.com/temp-files:/var/www/aventisia.com/temp-files
+      - ${AVINTRA_FILES_ROOT:-/var/www/aventisia.com}/files:/var/www/aventisia.com/files
+      - ${AVINTRA_FILES_ROOT:-/var/www/aventisia.com}/temp-files:/var/www/aventisia.com/temp-files
       - ./logs/workspace-api:/app/logs
-
-  global-admin-api:
-    <<: *dotnet
-    profiles: [admin]
-    image: ${DOCKERHUB_NS:?}/avintra-global-admin:api-${AVINTRA_TAG:?}
-    env_file: [env/shared.env, env/global-admin-api.env]
-    ports: ["127.0.0.1:4004:4004"]
-    volumes:
-      - ./logs/global-admin-api:/app/logs
 
   # IMPORTANT NOTE: one replica with one uvicorn worker; chat tool-approval pauses live in process memory.
   llmpipeline-api:

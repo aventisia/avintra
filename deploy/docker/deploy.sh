@@ -9,13 +9,74 @@ TARGET="${1:-${SSH_ORIGINAL_COMMAND:-}}"
 [[ "$TARGET" =~ ^[0-9a-f]{40}$ || "$TARGET" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] \
   || { echo "usage: deploy.sh <release version like 1.4.0 | 40-char commit sha>" >&2; exit 2; }
 DIR=/opt/avintra
-FILES=/var/www/aventisia.com/files
 cd "$DIR"
 
 exec 9>"$DIR/.deploy.lock"
 flock -n 9 || { echo "another deploy is running" >&2; exit 3; }
 
 env_value() { sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" .env; }
+setting() { sed -n "s/^$2=//p" "$1" | tail -n 1; }
+
+SETTINGS_FILES=(.env env/*.env)
+PLACEHOLDER=GENERATE_ON_FIRST_DEPLOY
+
+require_filled_settings() {
+  local missing
+  missing="$(grep -HnE '^[A-Z0-9_]+=CHANGE_ME' "${SETTINGS_FILES[@]}" | cut -d= -f1 || true)"
+  [ -z "$missing" ] || { printf 'replace CHANGE_ME in these settings first:\n%s\n' "$missing" >&2; exit 2; }
+}
+
+new_secret() {
+  case "$1" in
+    JWT_SECRET_KEY) openssl rand -base64 64 | tr -d '\n' ;;
+    AES_ENCRYPTION_KEY) openssl rand -base64 32 ;;
+    AES_INITIALIZATION_VECTOR) openssl rand -base64 16 ;;
+    LIVEKIT_API_KEY) echo "API$(openssl rand -hex 8)" ;;
+    *) openssl rand -hex 32 ;;
+  esac
+}
+
+# IMPORTANT NOTE: data is encrypted or signed with these values, so a placeholder only ever takes the value another file
+# already holds for the same key, or a new one on a server that has never deployed; real values are never replaced.
+fill_generated_secrets() {
+  local key file value values generated=0
+  for key in JWT_SECRET_KEY AES_ENCRYPTION_KEY AES_INITIALIZATION_VECTOR CORSAIR_KEK POSTGRESQL_PASSWORD LIVEKIT_API_KEY LIVEKIT_API_SECRET; do
+    grep -qx "$key=$PLACEHOLDER" "${SETTINGS_FILES[@]}" || continue
+    values="$(grep -h "^$key=" "${SETTINGS_FILES[@]}" | cut -d= -f2- | grep -vx -e "$PLACEHOLDER" -e '' | sort -u || true)"
+    case "$(printf '%s' "$values" | grep -c '^' || true)" in
+      0)
+        [ ! -s deploy.log ] || { echo "$key is $PLACEHOLDER on a server that has deployed before; put back its existing value" >&2; exit 2; }
+        value="$(new_secret "$key")" ;;
+      1) value="$values" ;;
+      *) echo "$key differs between the settings files; make every copy the same" >&2; exit 2 ;;
+    esac
+    for file in "${SETTINGS_FILES[@]}"; do
+      grep -qx "$key=$PLACEHOLDER" "$file" || continue
+      sed -i "s|^$key=$PLACEHOLDER\$|$key=$value|" "$file"
+      echo "==> set $key in $file"
+      generated=1
+    done
+  done
+  [ "$generated" -eq 0 ] || echo "==> back up $DIR/.env and $DIR/env/ now: without these values the data cannot be read"
+}
+
+require_matching_database_login() {
+  local key
+  [[ ",$(env_value COMPOSE_PROFILES)," == *,db,* ]] || return 0
+  for key in POSTGRESQL_USERNAME POSTGRESQL_PASSWORD; do
+    [ "$(setting .env "$key")" = "$(setting env/shared.env "$key")" ] \
+      || { echo "$key must be the same in .env and env/shared.env when the bundled database (profile db) is on" >&2; exit 2; }
+  done
+}
+
+command -v openssl >/dev/null || { echo "install openssl first" >&2; exit 2; }
+require_filled_settings
+fill_generated_secrets
+require_matching_database_login
+
+FILES_ROOT="$(env_value AVINTRA_FILES_ROOT)"
+FILES="${FILES_ROOT:-/var/www/aventisia.com}/files"
+[[ "$FILES" == /* && -d "$FILES" ]] || { echo "the shared files folder $FILES does not exist (AVINTRA_FILES_ROOT in .env)" >&2; exit 2; }
 
 PREVIOUS_TAG="$(env_value AVINTRA_TAG)"
 [ -n "$PREVIOUS_TAG" ] || { echo ".env has no AVINTRA_TAG= line" >&2; exit 2; }
@@ -25,7 +86,7 @@ case "$TAG_PREFIX" in
   *) echo "AVINTRA_TAG_PREFIX must be empty (production) or uat-" >&2; exit 2 ;;
 esac
 # IMPORTANT NOTE: the exported tag overrides .env, which keeps the last good tag until this deploy succeeds.
-# A release deploys the images CI retagged for git tag vX.Y.Z (as X.Y.Z) and that tag's compose.yml; releases are cut from main only.
+# A release deploys the images CI retagged for git tag vX.Y.Z (as X.Y.Z) and that tag's compose files; releases are cut from main only.
 if [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]]; then
   SOURCE_REF="$TARGET"
   export AVINTRA_TAG="${TAG_PREFIX}sha-${TARGET:0:7}"
@@ -35,10 +96,23 @@ else
   export AVINTRA_TAG="${TARGET#v}"
 fi
 SOURCE_URL="https://raw.githubusercontent.com/aventisia/avintra/${SOURCE_REF}/deploy/docker"
-compose_file=compose.next.yml
+# COMPOSE_FILE in .env adds compose.aventisia.yml on Aventisia's servers. Each file deploys from its .next copy,
+# which replaces the running file only once every service answers.
+COMPOSE_FILE_LIST="$(env_value COMPOSE_FILE)"
+case "${COMPOSE_FILE_LIST:=compose.yml}" in
+  compose.yml | compose.yml:compose.aventisia.yml) ;;
+  *) echo "COMPOSE_FILE must be empty, compose.yml or compose.yml:compose.aventisia.yml" >&2; exit 2 ;;
+esac
+IFS=: read -ra live_files <<< "$COMPOSE_FILE_LIST"
+next_files=("${live_files[@]/%.yml/.next.yml}")
+compose_files=("${next_files[@]}")
 changes_started=0
 
-dc() { docker compose -f "$compose_file" "$@"; }
+dc() {
+  local file args=()
+  for file in "${compose_files[@]}"; do args+=(-f "$file"); done
+  docker compose "${args[@]}" "$@"
+}
 
 # IMPORTANT NOTE: the images run as root, so copies run as the owner of $FILES to keep the shared folder usable by a bare-metal rollback.
 FILES_OWNER="$(stat -c %u:%g "$FILES")"
@@ -91,10 +165,10 @@ wait_until() {
 
 wait_for_services() {
   local url urls=(http://127.0.0.1:4000/ http://127.0.0.1:4001/ http://127.0.0.1:4003/health-check
-                  http://127.0.0.1:7880/ http://127.0.0.1:8080/ http://127.0.0.1:8081/)
-  # Global Admin runs only under profile admin.
+                  http://127.0.0.1:7880/ http://127.0.0.1:8080/)
+  # The docs site and Global Admin run only with compose.aventisia.yml.
   if dc config --services | grep -qx global-admin-api; then
-    urls+=(http://127.0.0.1:4004/ http://127.0.0.1:8082/)
+    urls+=(http://127.0.0.1:8081/ http://127.0.0.1:4004/ http://127.0.0.1:8082/)
   fi
   for url in "${urls[@]}"; do
     wait_until "$url" http_answers "$url" || return 1
@@ -110,7 +184,9 @@ roll_back() {
   fi
   echo "==> restoring $PREVIOUS_TAG" >&2
   export AVINTRA_TAG="$PREVIOUS_TAG"
-  compose_file=compose.yml
+  local file
+  compose_files=()
+  for file in "${live_files[@]}"; do [ ! -f "$file" ] || compose_files+=("$file"); done
   sync_seed_folders && dc up -d --remove-orphans
 }
 
@@ -124,8 +200,11 @@ on_exit() {
 }
 trap on_exit EXIT
 
-echo "==> $AVINTRA_TAG: fetching compose.yml and deploy.sh"
-curl -fsSL -o compose.next.yml "$SOURCE_URL/compose.yml" -o deploy.next.sh "$SOURCE_URL/deploy.sh"
+echo "==> $AVINTRA_TAG: fetching ${live_files[*]} and deploy.sh"
+for i in "${!live_files[@]}"; do
+  curl -fsSL -o "${next_files[$i]}" "$SOURCE_URL/${live_files[$i]}"
+done
+curl -fsSL -o deploy.next.sh "$SOURCE_URL/deploy.sh"
 cmp -s deploy.next.sh "${BASH_SOURCE[0]}" \
   || echo "WARNING: this deploy.sh differs from the one at $TARGET; reinstall it (deploy/docker/README.md)" >&2
 rm -f deploy.next.sh
@@ -159,7 +238,9 @@ wait_for_services || { dc ps; exit 5; }
 echo "==> Corsair seed"
 dc run --rm --no-deps corsair-api node dist/seed-corsair-tools.js
 
-mv compose.next.yml compose.yml
+for i in "${!live_files[@]}"; do
+  mv "${next_files[$i]}" "${live_files[$i]}"
+done
 sed -i "s/^AVINTRA_TAG=.*/AVINTRA_TAG=${AVINTRA_TAG}/" .env
 changes_started=0
 echo "$(date -Is) $TARGET" >> deploy.log

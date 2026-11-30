@@ -1,6 +1,6 @@
 # Docker deployment: quick guide
 
-Deploy the Avintra stack (web apps, docs, Accounts, Workspace, Global Admin, LLM Pipeline, Corsair, LiveKit) on one Linux server from the Docker Hub images. 
+Deploy the Avintra stack (web apps, docs site, Accounts, Workspace, Global Admin, LLM Pipeline, Corsair, LiveKit) on one Linux server from the Docker Hub images. This guide is for Aventisia's servers; customers who self-host follow [SELF-HOSTING.md](SELF-HOSTING.md).
 
 ## You need
 
@@ -26,7 +26,7 @@ sudo systemctl restart docker
 sudo adduser --disabled-password --gecos "" deploy
 sudo usermod -aG docker deploy
 sudo install -d -o deploy -g deploy -m 750 /opt/avintra /opt/avintra/env /opt/avintra/logs
-sudo mkdir -p /var/www/aventisia.com/files /var/www/aventisia.com/temp-files
+sudo mkdir -p /var/www/aventisia.com/files /var/www/aventisia.com/temp-files   # AVINTRA_FILES_ROOT in .env
 sudo -H -u deploy docker login -u aventisia
 ```
 
@@ -47,7 +47,7 @@ Fetch the templates (UAT shown; `main` for production) and fill every `CHANGE_ME
 ```sh
 B=https://raw.githubusercontent.com/aventisia/avintra/uat/deploy/docker
 sudo -u deploy curl -fsSL -o /opt/avintra/.env $B/.env.example
-for f in shared accounts-api workspace-api global-admin-api llmpipeline-api corsair-api; do
+for f in shared accounts-workspace global-admin-api llmpipeline-api corsair-api; do
   sudo -u deploy curl -fsSL -o /opt/avintra/env/$f.env $B/env/$f.env.example
 done
 sudo chmod 600 /opt/avintra/.env /opt/avintra/env/*.env
@@ -55,39 +55,33 @@ sudo chmod 600 /opt/avintra/.env /opt/avintra/env/*.env
 
 | File | Set |
 | --- | --- |
-| `/opt/avintra/.env` | `AVINTRA_TAG_PREFIX=uat-` on UAT (empty on production), `admin` in `COMPOSE_PROFILES` on Aventisia's servers (runs Global Admin), `LIVEKIT_WS_URL=wss://<host>/livekit`, a key pair from `docker run --rm livekit/livekit-server:v1.13.11 generate-keys`, and the database choice below |
-| `env/shared.env` | `APP_BASE_URL` (host name, no `https://`), `POSTGRESQL_*`, `JWT_SECRET_KEY` |
-| `env/accounts-api.env`, `env/workspace-api.env` | `ON_PREM_ADMIN_EMAIL`, the Blob connection string, the AES key pair (identical in both files) |
-| `env/llmpipeline-api.env` | `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, Qdrant URL and key |
-| `env/corsair-api.env` | `CORSAIR_KEK` |
-| `env/global-admin-api.env` | Nothing required; the file must exist when profile `admin` is on |
+| `/opt/avintra/.env` | `AVINTRA_FILES_ROOT=/var/www/aventisia.com` (Jenkins and the Runner uploads use that path), `AVINTRA_TAG_PREFIX=uat-` on UAT (empty on production), `COMPOSE_FILE=compose.yml:compose.aventisia.yml` (adds the docs site and Global Admin), `LIVEKIT_WS_URL=wss://<host>/livekit`, and the database choice below |
+| `env/shared.env` | `APP_BASE_URL` (host name, no `https://`), `POSTGRESQL_*` |
+| `env/accounts-workspace.env` | `ON_PREM_ADMIN_EMAIL`, the Blob connection string; read by both Accounts and Workspace |
+| `env/llmpipeline-api.env` | The AI provider keys and the Qdrant URL and key the server uses today |
+| `env/global-admin-api.env` | Nothing required, but the file must exist when `COMPOSE_FILE` includes `compose.aventisia.yml` |
 
 **Database: pick one.**
 
 | | Bundled Postgres (new server, Community, dev/UAT) | Existing Postgres |
 | --- | --- | --- |
-| `/opt/avintra/.env` | `db` in `COMPOSE_PROFILES` (for example `db,admin`), plus `POSTGRESQL_USERNAME` and `POSTGRESQL_PASSWORD` | Leave `db` out and the two blank |
+| `/opt/avintra/.env` | `COMPOSE_PROFILES=db` and `POSTGRESQL_USERNAME`; `deploy.sh` generates the password into both files | Leave `db` out |
 | `env/shared.env` | `POSTGRESQL_HOST=postgres`, and the same username and password | The server's IP or host name (never `localhost`/`127.x`: inside a container that is the container itself), port, username, password |
 | Data | Docker volume `avintra_pgdata`; it survives redeploys and there is no backup unless you add one | Yours |
 
 The bundled image is `pgvector/pgvector:pg16` (Workspace needs the `vector` extension). The apps and Corsair create their databases on first start. An existing server needs `listen_addresses` and a `pg_hba.conf` line for the Docker networks (`172.16.0.0/12`); see Step 15 of the long guide. Switching an existing server to the bundled database starts it empty, so move the data first.
 
-Commercial/Enterprise: also set `ON_PREM_TENANT_ID` and `ON_PREM_INSTANCE_KEY` (same pair in Accounts, Workspace and LLM Pipeline).
+Commercial/Enterprise: also set `ON_PREM_TENANT_ID` and `ON_PREM_INSTANCE_KEY` (same pair in `accounts-workspace.env` and `llmpipeline-api.env`).
 
-New server with an empty database only, generate the secrets (never regenerate them where data exists):
+**Secrets.** `JWT_SECRET_KEY`, the AES pair, `CORSAIR_KEK`, the bundled database password and the LiveKit key pair start as `GENERATE_ON_FIRST_DEPLOY`. On a server that has never deployed, `deploy.sh` fills them with random values (the same value wherever two files share a key) and prints which ones it set; back up `.env` and `env/` straight away. It never replaces a real value, and once `deploy.log` exists it refuses to generate.
 
-```sh
-openssl rand -base64 64 | tr -d '\n'; echo   # JWT_SECRET_KEY
-openssl rand -base64 32                      # AES_ENCRYPTION_KEY
-openssl rand -base64 16                      # AES_INITIALIZATION_VECTOR
-openssl rand -hex 32                         # CORSAIR_KEK
-```
+**A server switching from bare metal, or any server whose database already has data, must not use generated secrets.** Before its first deploy, replace every `GENERATE_ON_FIRST_DEPLOY` with the value the bare-metal units use today (`/etc/environment`, the units, and `/home/admin/corsair/.env.local` for `CORSAIR_KEK`); new values make the existing data unreadable.
 
-Quote values that contain `$` with single quotes. Never commit these files. The AES pair only matters for a new database: an existing one holds data encrypted with its old pair.
+Quote values that contain `$` with single quotes. Never commit these files.
 
 ## 5. nginx and firewall
 
-Point the host nginx at the `127.0.0.1` ports in [`compose.yml`](compose.yml): web apps 8080, docs 8081, Global Admin 8082, Accounts 4000, Workspace 4001, LLM Pipeline 4003, Global Admin API 4004, LiveKit `/livekit/` 7880 (WebSocket upgrade). Do not proxy Corsair. Details: [Host nginx and firewall](README.md#host-nginx-and-firewall). Reload with `sudo nginx -t && sudo systemctl reload nginx`.
+Point the host nginx at the `127.0.0.1` ports in [`compose.yml`](compose.yml): web apps 8080, Accounts 4000, Workspace 4001, LLM Pipeline 4003, LiveKit `/livekit/` 7880 (WebSocket upgrade), and from [`compose.aventisia.yml`](compose.aventisia.yml) docs 8081, Global Admin 8082 and Global Admin API 4004. Do not proxy Corsair. Details: [Host nginx and firewall](README.md#host-nginx-and-firewall). Reload with `sudo nginx -t && sudo systemctl reload nginx`.
 
 Open 80, 443, 7881/tcp and 7882/udp. Docker-published ports bypass UFW, which is why `compose.yml` binds everything else to `127.0.0.1`.
 
@@ -111,7 +105,7 @@ tail deploy.log
 curl -I https://<host>/accounts/
 ```
 
-Then sign in, send a chat message, upload a file to a knowledge base, and open Global Admin.
+Then sign in, send a chat message, upload a file to a knowledge base, and open the docs site and Global Admin.
 
 ## Day to day
 
