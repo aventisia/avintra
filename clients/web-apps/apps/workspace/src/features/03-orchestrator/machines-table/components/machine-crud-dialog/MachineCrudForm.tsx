@@ -1,14 +1,16 @@
+import { Badge } from "@avplatform/ui/badge";
 import { SubmitButton } from "@avplatform/ui/buttons";
 import { AsyncMultiSelectField } from "@avplatform/ui/components/form/fields/AsyncMultiSelectField";
 import { CrudDialogActions, useCrudDialogDirty } from "@avplatform/ui/crud-dialog";
+import { FlowTypesEnum } from "@avplatform/ui/enums/flow-types-enum";
 import { Form, InputField, SwitchField } from "@avplatform/ui/form";
 import { useTableRowOptimisticMutation } from "@avplatform/ui/hooks";
-import { ISelectOption } from "@avplatform/ui/types";
 import { useEffect } from "react";
 import { z } from "zod";
 import { useShallow } from "zustand/react/shallow";
 
 import { searchFlowVersions } from "@/features/search-by-query/apis/search-flow-version.api";
+import type { FlowVersionSelectOption } from "@/features/search-by-query/types/flow-version-select-option.type";
 import { useCurrentSpaceStore } from "@/stores/current-space-store";
 
 import { updateMachine } from "../../apis/machines-table-apis";
@@ -93,8 +95,10 @@ export const MachineCrudForm = ({ rowId }: MachineCrudFormProps) => {
       <InputField {...nameProps} />
 
       {/* Flow Versions */}
-      <AsyncMultiSelectField<ISelectOption>
-        fetcher={(query) => searchFlowVersions(query).then((res) => res.data ?? [])}
+      <AsyncMultiSelectField<FlowVersionSelectOption>
+        fetcher={(query) =>
+          searchFlowVersions(query, FlowTypesEnum.Agent, false).then((res) => res.data ?? [])
+        }
         name="flowVersionIds"
         label="Machine agents"
         queryKeyBase={["machine-form-flow-versions", rowId, currentSpace?.id ?? ""]}
@@ -103,6 +107,15 @@ export const MachineCrudForm = ({ rowId }: MachineCrudFormProps) => {
         filters={undefined}
         placeholder="Search agents..."
         description="Select one or more agents to assign to this machine."
+        renderItem={(item) => {
+          const status = item.description === "Draft" ? "Draft" : "Published";
+          return (
+            <div className="flex w-full min-w-0 items-center gap-2">
+              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              <Badge variant={status === "Draft" ? "draft" : "completed"}>{status}</Badge>
+            </div>
+          );
+        }}
       />
 
       {/* Disable machine */}
