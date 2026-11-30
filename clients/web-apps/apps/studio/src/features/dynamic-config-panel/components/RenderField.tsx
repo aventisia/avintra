@@ -1,5 +1,4 @@
 import { InputField, MultiSelectField, SelectField, SwitchField } from "@avplatform/ui/form";
-import { cn } from "@avplatform/ui/lib";
 
 import { SliderField } from "@/components/Slider/SliderField";
 import { CodeEditorField } from "@/components/code-editor/CodeEditorField";
@@ -171,7 +170,7 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
     case "suggestions":
       return <SuggestionsField {...field} size="sm" />;
     case "code-editor":
-      return <CodeEditorField {...field} className={cn("dcp-code-editor", field.className)} />;
+      return <CodeEditorField {...field} className={field.className} />;
     default:
       return null;
   }
