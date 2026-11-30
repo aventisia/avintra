@@ -31,8 +31,8 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   font-family: theme("fontFamily.mono");
 }
 
-/* Wrap line to avoid overflow in Codemirror JSON editor */
-.cm-line {
+/* Wrap line to avoid overflow in the Markdown editor (its root carries .md-editor) */
+.md-editor .cm-line {
   max-width: 34rem;
   text-wrap: wrap;
 }

@@ -1,6 +1,7 @@
 import { FIELD_CONTAINER, FIELD_CONTAINER_DISABLED, cn } from "@avplatform/ui/lib";
 import { useThemeStore } from "@avplatform/ui/stores";
 import { json } from "@codemirror/lang-json";
+import { EditorView } from "@codemirror/view";
 import CodeMirror from "@uiw/react-codemirror";
 import React, { useEffect, useRef, useState } from "react";
 
@@ -111,7 +112,7 @@ export const JsonEditor: React.FC<JsonEditorProps> = ({
     <CodeMirror
       value={displayValue}
       height={"auto"}
-      extensions={[json()]}
+      extensions={[json(), EditorView.lineWrapping]}
       onChange={handleChange}
       editable={!disabled}
       basicSetup={{

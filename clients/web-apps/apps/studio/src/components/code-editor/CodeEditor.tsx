@@ -10,6 +10,7 @@ import { csharp } from "@codemirror/legacy-modes/mode/clike";
 import { powerShell } from "@codemirror/legacy-modes/mode/powershell";
 import { shell } from "@codemirror/legacy-modes/mode/shell";
 import { vbScript } from "@codemirror/legacy-modes/mode/vbscript";
+import { EditorView } from "@codemirror/view";
 // For standard CMD/Bash
 import CodeMirror from "@uiw/react-codemirror";
 import React, { useMemo } from "react";
@@ -65,7 +66,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
     <CodeMirror
       value={value}
       height={"auto"}
-      extensions={extensions}
+      extensions={[...extensions, EditorView.lineWrapping]}
       onChange={onChange}
       editable={!disabled}
       basicSetup={{
