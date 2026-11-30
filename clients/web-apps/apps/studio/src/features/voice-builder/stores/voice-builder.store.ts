@@ -10,10 +10,13 @@ type VoiceBuilderState = {
   configRevision: number;
   /** Current form value of the call-recording toggle, including unsaved edits. */
   callRecording: boolean;
+  /** Current form value of the consent requirement, including unsaved edits. */
+  callRecordingConsentRequired: boolean;
   setActiveSection: (section: VoiceBuilderSectionId) => void;
   setPendingChecks: (checks: VoiceReadinessCheck[]) => void;
   bumpConfigRevision: () => void;
   setCallRecording: (enabled: boolean) => void;
+  setCallRecordingConsentRequired: (required: boolean) => void;
   reset: () => void;
 };
 
@@ -22,9 +25,14 @@ const INITIAL_STATE = {
   pendingChecks: null,
   configRevision: 0,
   callRecording: false,
+  callRecordingConsentRequired: true,
 } satisfies Pick<
   VoiceBuilderState,
-  "activeSection" | "pendingChecks" | "configRevision" | "callRecording"
+  | "activeSection"
+  | "pendingChecks"
+  | "configRevision"
+  | "callRecording"
+  | "callRecordingConsentRequired"
 >;
 
 export const useVoiceBuilderStore = create<VoiceBuilderState>((set) => ({
@@ -33,5 +41,7 @@ export const useVoiceBuilderStore = create<VoiceBuilderState>((set) => ({
   setPendingChecks: (pendingChecks) => set({ pendingChecks }),
   bumpConfigRevision: () => set((state) => ({ configRevision: state.configRevision + 1 })),
   setCallRecording: (callRecording) => set({ callRecording }),
+  setCallRecordingConsentRequired: (callRecordingConsentRequired) =>
+    set({ callRecordingConsentRequired }),
   reset: () => set(INITIAL_STATE),
 }));

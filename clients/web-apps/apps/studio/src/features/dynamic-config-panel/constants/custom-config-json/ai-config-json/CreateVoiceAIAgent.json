@@ -264,9 +264,27 @@
       "type": "switch",
       "name": "__CallRecording__Voice",
       "label": "Call Recording",
-      "description": "Record calls after the caller consents. The agent announces recording at the start, a refusal keeps the call unrecorded, and recordings follow the tenant's history retention. When voice redaction is on, the stored recording is muted after the call ends.",
+      "description": "Record calls when enabled. The agent announces recording at the start, and recordings follow the tenant's history retention. When voice redaction is on, the stored recording is muted after the call ends.",
       "defaultValue": false,
       "required": false,
+      "category": "Voice Sessions"
+    },
+    {
+      "direction": "Input",
+      "type": "switch",
+      "name": "__CallRecordingConsentRequired__Voice",
+      "label": "Require Caller Consent",
+      "description": "Ask the caller to agree before recording starts. A refusal keeps the call unrecorded. When off, the agent only announces that the call is recorded for quality purposes.",
+      "defaultValue": true,
+      "required": false,
+      "renderIf": {
+        "conditions": [
+          {
+            "field": "__CallRecording__Voice",
+            "equals": true
+          }
+        ]
+      },
       "category": "Voice Sessions"
     },
     {

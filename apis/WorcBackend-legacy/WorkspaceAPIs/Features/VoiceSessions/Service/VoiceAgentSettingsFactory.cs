@@ -41,6 +41,8 @@ public static class VoiceAgentSettingsFactory
             EngineMode = NormalizeEngineMode(GetString(nodeConfig, VoiceAgentGraphHelpers.EngineModeKey)),
             PreemptiveGeneration = GetBool(nodeConfig, VoiceAgentGraphHelpers.PreemptiveGenerationKey) == true,
             CallRecording = GetBool(nodeConfig, VoiceAgentGraphHelpers.CallRecordingKey) == true,
+            CallRecordingConsentRequired =
+                GetBool(nodeConfig, VoiceAgentGraphHelpers.CallRecordingConsentRequiredKey) ?? true,
             NoiseCancellation = VoiceAgentGraphHelpers.NormalizeNoiseCancellation(
                 GetString(nodeConfig, VoiceAgentGraphHelpers.NoiseCancellationKey)),
             FirstSpeaker = firstSpeaker,

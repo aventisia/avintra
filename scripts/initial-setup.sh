@@ -157,6 +157,7 @@ ENV_FILES=(
   clients/web-apps/apps/studio/.env
   clients/web-apps/apps/desktop-app/.env
   tests/bruno/.env
+  deploy/livekit/.env
 )
 
 GENERATED_MARKER="__GENERATED_BY_INITIAL_SETUP__"

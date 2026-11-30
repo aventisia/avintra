@@ -50,9 +50,14 @@ export const VoiceBuilderForm = () => {
   const activeVoiceConfig = useWatch({ control: form.control, name: activeVoiceConfigName });
   const callRecording =
     useWatch({ control: form.control, name: VOICE_FIELDS.callRecording }) === true;
+  const callRecordingConsentRequired =
+    useWatch({ control: form.control, name: VOICE_FIELDS.callRecordingConsentRequired }) ?? true;
 
   const setPendingChecks = useVoiceBuilderStore((state) => state.setPendingChecks);
   const setCallRecording = useVoiceBuilderStore((state) => state.setCallRecording);
+  const setCallRecordingConsentRequired = useVoiceBuilderStore(
+    (state) => state.setCallRecordingConsentRequired,
+  );
   const bumpConfigRevision = useVoiceBuilderStore((state) => state.bumpConfigRevision);
   const resetVoiceBuilder = useVoiceBuilderStore((state) => state.reset);
   const pendingKey = isFormReady
@@ -65,6 +70,11 @@ export const VoiceBuilderForm = () => {
   useEffect(() => resetVoiceBuilder, [resetVoiceBuilder]);
 
   useEffect(() => setCallRecording(callRecording), [callRecording, setCallRecording]);
+
+  useEffect(
+    () => setCallRecordingConsentRequired(callRecordingConsentRequired),
+    [callRecordingConsentRequired, setCallRecordingConsentRequired],
+  );
 
   useEffect(() => {
     if (pendingKey === null) return;
