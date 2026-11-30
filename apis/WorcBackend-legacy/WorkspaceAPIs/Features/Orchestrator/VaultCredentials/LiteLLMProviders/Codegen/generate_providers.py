@@ -433,16 +433,16 @@ def generate_vault_credential_enum() -> str:
     lines.append("    SendGrid,")
     lines.append("    [Description(\"GitHub API Key\")]")
     lines.append("    GitHub,")
-    lines.append("    [Description(\"M365 Credentials\")]")
-    lines.append("    M365,")
+    lines.append("    [Description(\"Outlook Credentials\")]")
+    lines.append("    Outlook,")
     lines.append("    [Description(\"General Credentials\")]")
     lines.append("    GeneralCredentials,")
     lines.append("    [Description(\"Anthropic Credentials\")]")
     lines.append("    Anthropic,")
     lines.append("    [Description(\"Google Gemini Credentials\")]")
     lines.append("    GoogleGemini,")
-    lines.append("    [Description(\"Google Workspace Credentials\")]")
-    lines.append("    GoogleWorkspace,")
+    lines.append("    [Description(\"Gmail Credentials\")]")
+    lines.append("    Gmail,")
     lines.append("    [Description(\"Azure OpenAI Credentials\")]")
     lines.append("    AzureOpenAI,")
     lines.append("    [Description(\"ElevenLabs Credentials\")]")
@@ -545,8 +545,8 @@ def generate_config_json_files(out_dir: str) -> None:
 
 def generate_vault_credential_apps_enum() -> str:
     existing = [
-        "OpenAI", "AWS", "Twilio", "SendGrid", "GitHub", "M365",
-        "GeneralCredentials", "GoogleGemini", "GoogleWorkspace", "ElevenLabs",
+        "OpenAI", "AWS", "Twilio", "SendGrid", "GitHub", "Outlook",
+        "GeneralCredentials", "GoogleGemini", "Gmail", "ElevenLabs",
         "OpenRouter", "AzureStorage", "ConnectionString", "Qdrant", "Anthropic",
         "CustomApiTool", "Ollama", "OllamaCloud", "Groq", "Bedrock", "Mistral",
     ]
@@ -564,9 +564,9 @@ def generate_vault_credential_apps_enum() -> str:
 def generate_vault_credential_select_options() -> str:
     existing = [
         ("OpenAI", "OpenAI"), ("AWS", "AWS"), ("Twilio", "Twilio"),
-        ("SendGrid", "SendGrid"), ("GitHub", "GitHub"), ("M365", "M365"),
+        ("SendGrid", "SendGrid"), ("GitHub", "GitHub"), ("Outlook", "Outlook"),
         ("GeneralCredentials", "General Credentials"),
-        ("GoogleGemini", "Google Gemini"), ("GoogleWorkspace", "Google Workspace"),
+        ("GoogleGemini", "Google Gemini"), ("Gmail", "Gmail"),
         ("OpenRouter", "OpenRouter"), ("ElevenLabs", "ElevenLabs"),
         ("AzureStorage", "Azure Storage"), ("ConnectionString", "Connection String"),
         ("Qdrant", "Qdrant"), ("Anthropic", "Anthropic"),
@@ -594,9 +594,9 @@ def generate_app_to_vault_credential_name_mapper() -> str:
     existing = [
         ("OpenAI", "openai_api_key"), ("AWS", "aws_access_key"),
         ("Twilio", "twilio_auth_token"), ("SendGrid", "sendgrid_api_key"),
-        ("GitHub", "github_access_token"), ("M365", "m365_credential"),
+        ("GitHub", "github_access_token"), ("Outlook", "outlook_credentials"),
         ("GeneralCredentials", "general_credentials"),
-        ("GoogleGemini", "google_gemini"), ("GoogleWorkspace", "google_workspace"),
+        ("GoogleGemini", "google_gemini"), ("Gmail", "gmail_credentials"),
         ("OpenRouter", "open_router"), ("ElevenLabs", "eleven_labs"),
         ("AzureStorage", "azure_storage"), ("ConnectionString", "connection_string"),
         ("Qdrant", "qdrant_api_key"), ("Anthropic", "anthropic_api_key"),
@@ -624,10 +624,10 @@ def generate_vault_credential_app_icon_mapper() -> str:
     existing = [
         ("OpenAI", "/brand-img/openai.svg"), ("AWS", "/brand-img/aws.svg"),
         ("Twilio", "/brand-img/twilio.svg"), ("SendGrid", "/brand-img/sendgrid.svg"),
-        ("GitHub", "/brand-img/github.svg"), ("M365", "/brand-img/m365.svg"),
+        ("GitHub", "/brand-img/github.svg"), ("Outlook", "/assets/Outlook.svg"),
         ("GeneralCredentials", "/assets/CredentialManager.svg"),
         ("GoogleGemini", "/brand-img/gemini.svg"),
-        ("GoogleWorkspace", "/assets/GoogleWorkspace.svg"),
+        ("Gmail", "/brand-img/gmail.svg"),
         ("OpenRouter", "/brand-img/openrouter.svg"),
         ("ElevenLabs", "/brand-img/elevenlabs.svg"),
         ("AzureStorage", "/assets/Azure.svg"), ("ConnectionString", "/assets/Database.svg"),

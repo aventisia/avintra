@@ -16,11 +16,30 @@ internal static class CorsairPluginResolver
             VaultCredentialTypesEnum.Groq => "groqcloud",
             VaultCredentialTypesEnum.Mistral => "mistral",
             VaultCredentialTypesEnum.GitHub => "github",
-            VaultCredentialTypesEnum.SendGrid => "resend",
+            VaultCredentialTypesEnum.SendGrid => "sendgrid",
+            VaultCredentialTypesEnum.Resend => "resend",
             VaultCredentialTypesEnum.Twilio => "twilio",
             _ => null
         };
 
         return mappedPlugin ?? configRepository.GetPluginIdForVaultCredentialType(type.ToString());
     }
+
+    /// <summary>
+    /// Resolves the base OAuth plugin for a vault credential type through the generated catalog.
+    /// </summary>
+    public static string? ResolveOAuthPlugin(VaultCredentialTypesEnum type, CorsairConfigRepository configRepository) => type switch
+    {
+        VaultCredentialTypesEnum.Teams => "teams",
+        VaultCredentialTypesEnum.Onedrive => "onedrive",
+        VaultCredentialTypesEnum.Sharepoint => "sharepoint",
+        _ => configRepository.GetOAuthPluginIdForVaultCredentialType(type.ToString())
+    };
+
+    /// <summary>
+    /// Builds the per-credential plugin instance id the sidecar registers for OAuth
+    /// credentials: <c>&lt;base-plugin&gt;__&lt;credential-id&gt;</c>.
+    /// </summary>
+    public static string ToPluginInstance(string basePluginId, Guid vaultCredentialId) =>
+        $"{basePluginId.Trim().ToLowerInvariant()}__{vaultCredentialId:N}";
 }

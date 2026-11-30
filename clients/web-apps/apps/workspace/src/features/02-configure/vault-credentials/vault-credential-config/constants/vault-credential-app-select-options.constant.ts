@@ -7,16 +7,11 @@ export const vaultCredentialAppsSelectOptions: Record<string, { label: string; v
   [VaultCredentialAppsEnum.Twilio]: { label: "Twilio", value: "Twilio" },
   [VaultCredentialAppsEnum.SendGrid]: { label: "SendGrid", value: "SendGrid" },
   [VaultCredentialAppsEnum.GitHub]: { label: "GitHub", value: "GitHub" },
-  [VaultCredentialAppsEnum.M365]: { label: "M365", value: "M365" },
   [VaultCredentialAppsEnum.GeneralCredentials]: {
     label: "General credentials",
     value: "GeneralCredentials",
   },
   [VaultCredentialAppsEnum.GoogleGemini]: { label: "Google Gemini", value: "GoogleGemini" },
-  [VaultCredentialAppsEnum.GoogleWorkspace]: {
-    label: "Google Workspace",
-    value: "GoogleWorkspace",
-  },
   [VaultCredentialAppsEnum.OpenRouter]: { label: "OpenRouter", value: "OpenRouter" },
   [VaultCredentialAppsEnum.ElevenLabs]: { label: "ElevenLabs", value: "ElevenLabs" },
   [VaultCredentialAppsEnum.AzureStorage]: { label: "Azure Storage", value: "AzureStorage" },
