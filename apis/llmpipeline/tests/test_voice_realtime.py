@@ -48,8 +48,8 @@ from .voice_test_helpers import (
 )
 
 SPOKEN_STYLE_GUIDANCE = (
-    "Use short sentences and plain spoken language. Do not use Markdown, "
-    "bullet points, numbered lists, or other formatting."
+    "Use short, plain spoken sentences. No Markdown or formatting. Write emails, "
+    "phone numbers, URLs, and codes exactly as written."
 )
 
 USER = SimpleNamespace(user_id=USER_ID, tenant_id=TENANT_ID)

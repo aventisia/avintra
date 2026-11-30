@@ -177,14 +177,24 @@ public static class VoiceAgentGraphHelpers
     public const string TranscriptWebhookEnabledKey = "__TranscriptWebhookEnabled__Voice";
 
     /// <summary>
-    /// Input key holding the personal-data redaction enabled flag.
+    /// Input key holding the personal-data categories to redact.
+    /// </summary>
+    public const string RedactionCategoriesKey = "__RedactionCategories__Voice";
+
+    /// <summary>
+    /// Input key holding the pre-migration single redaction switch.
     /// </summary>
     public const string RedactionEnabledKey = "__RedactionEnabled__Voice";
 
     /// <summary>
-    /// Input key holding the personal-data categories to redact.
+    /// Input key holding the transcript-redaction switch.
     /// </summary>
-    public const string RedactionCategoriesKey = "__RedactionCategories__Voice";
+    public const string RedactionTranscriptEnabledKey = "__RedactionTranscriptEnabled__Voice";
+
+    /// <summary>
+    /// Input key holding the recording-redaction switch.
+    /// </summary>
+    public const string RedactionRecordingEnabledKey = "__RedactionRecordingEnabled__Voice";
 
     /// <summary>
     /// Input key holding the tool-call cue enabled flag.
@@ -647,21 +657,83 @@ public static class VoiceAgentGraphHelpers
     }
 
     /// <summary>
-    /// Reads the personal-data redaction policy from a persisted VoiceAgent ReactFlow object.
+    /// Reads the personal-data protection policy from a persisted VoiceAgent ReactFlow object.
     /// </summary>
     /// <param name="reactFlowObject">The persisted ReactFlow object JSON.</param>
-    /// <returns>The effective redaction policy.</returns>
+    /// <returns>The effective policy.</returns>
     public static VoiceRedactionSettings GetRedactionSettings(string? reactFlowObject)
     {
         var parsedFlow = TryParseFlow(reactFlowObject);
-        var voiceNode = FindVoiceAgentNode(parsedFlow);
+
+        return ReadRedactionSettings(GetVoiceAgentNodeConfig(parsedFlow));
+    }
+
+    /// <summary>
+    /// Reads the personal-data protection policy from the Voice AI node's keyed configuration.
+    /// </summary>
+    /// <param name="nodeConfig">The Voice AI node configuration.</param>
+    /// <returns>The effective policy.</returns>
+    public static VoiceRedactionSettings ReadRedactionSettings(JsonObject? nodeConfig)
+    {
+        var legacyEnabled = GetConfigBool(nodeConfig, RedactionEnabledKey);
+        var transcriptEnabled = GetConfigBool(nodeConfig, RedactionTranscriptEnabledKey) ?? legacyEnabled ?? true;
+        var recordingEnabled = GetConfigBool(nodeConfig, RedactionRecordingEnabledKey) ?? legacyEnabled ?? true;
+        var categories = ReadRedactionCategories(nodeConfig);
+
+        // IMPORTANT NOTE: pre-migration agents treated an empty list as "redact every known
+        // category"; seeding the legacy set keeps their protection after the semantic change.
+        if (legacyEnabled == true && categories.Count == 0)
+            categories = [.. VoiceRedactionSettings.LegacyCategories
+                .Select(name => new VoiceRedactionCategory { Name = name })];
 
         return VoiceRedactionSettings.Effective(new VoiceRedactionSettings
         {
-            Enabled = GetInputBool(voiceNode, RedactionEnabledKey) != false,
-            Categories = GetInputStringArray(voiceNode, RedactionCategoriesKey),
+            Mode = GetConfigString(nodeConfig, "redactionMode") ?? "mask",
+            TranscriptEnabled = transcriptEnabled,
+            RecordingEnabled = recordingEnabled,
+            RecordingReplacement = GetConfigString(nodeConfig, "redactionRecordingReplacement") ?? "silence",
+            Categories = categories,
         });
     }
+
+    /// <summary>
+    /// Validates the configured redaction categories before a VoiceAgent is published.
+    /// </summary>
+    /// <param name="parsedFlow">The parsed ReactFlow object.</param>
+    /// <returns>An error message when invalid; otherwise, null.</returns>
+    public static string? ValidateVoiceAgentRedaction(ReactFlowDataModel? parsedFlow)
+    {
+        var nodeConfig = GetVoiceAgentNodeConfig(parsedFlow);
+        if (nodeConfig is null ||
+            !nodeConfig.TryGetPropertyValue(RedactionCategoriesKey, out var value) ||
+            value is not JsonArray categories)
+            return null;
+
+        if (categories.Count > VoiceRedactionSettings.MaxCategories)
+            return $"Voice agent cannot define more than {VoiceRedactionSettings.MaxCategories} redaction categories.";
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var category in categories)
+        {
+            var name = category switch
+            {
+                JsonValue entry when entry.TryGetValue<string>(out var legacyName) => legacyName?.Trim(),
+                JsonObject rule => GetConfigString(rule, "name")?.Trim(),
+                _ => null,
+            };
+            if (string.IsNullOrEmpty(name))
+                return "Every redaction category needs a name.";
+            if (name.Length > VoiceRedactionSettings.MaxNameLength)
+                return $"Redaction category \"{DisplayName(name)}\" needs a name of {VoiceRedactionSettings.MaxNameLength} characters or fewer.";
+            if (!names.Add(name))
+                return $"Redaction category \"{DisplayName(name)}\" is listed more than once.";
+        }
+
+        return null;
+    }
+
+    private static string DisplayName(string name) =>
+        string.Concat(name.Where(character => !char.IsControl(character)));
 
     /// <summary>
     /// Normalizes a template VoiceAgent schema to the single-node shape while preserving all
@@ -809,18 +881,51 @@ public static class VoiceAgentGraphHelpers
         return input.Value.ToString();
     }
 
-    private static List<string> GetInputStringArray(ReactFlowNodeModel? node, string key)
+    private static List<VoiceRedactionCategory> ReadRedactionCategories(JsonObject? nodeConfig)
     {
-        var input = node?.Data?.Inputs?.FirstOrDefault(i =>
-            string.Equals(i.Key, key, StringComparison.OrdinalIgnoreCase));
-        if (input?.Value is not JsonElement element || element.ValueKind != JsonValueKind.Array)
+        if (nodeConfig is null ||
+            !nodeConfig.TryGetPropertyValue(RedactionCategoriesKey, out var value) ||
+            value is not JsonArray categories)
             return [];
 
-        return [.. element.EnumerateArray()
-            .Where(item => item.ValueKind == JsonValueKind.String)
-            .Select(item => item.GetString())
-            .Where(value => !string.IsNullOrWhiteSpace(value))
-            .Select(value => value!)];
+        var result = new List<VoiceRedactionCategory>();
+        foreach (var item in categories)
+        {
+            if (item is JsonValue legacyValue && legacyValue.TryGetValue<string>(out var legacyName))
+            {
+                if (!string.IsNullOrWhiteSpace(legacyName))
+                    result.Add(new VoiceRedactionCategory { Name = legacyName.Trim() });
+                continue;
+            }
+
+            if (item is not JsonObject rule)
+                continue;
+
+            var name = GetConfigString(rule, "name")?.Trim();
+            if (!string.IsNullOrWhiteSpace(name))
+                result.Add(new VoiceRedactionCategory { Name = name });
+        }
+
+        return result;
+    }
+
+    private static string? GetConfigString(JsonObject? config, string key) =>
+        config is not null &&
+        config.TryGetPropertyValue(key, out var value) &&
+        value is JsonValue jsonValue &&
+        jsonValue.TryGetValue<string>(out var text)
+            ? text
+            : null;
+
+    private static bool? GetConfigBool(JsonObject? config, string key)
+    {
+        if (config is null || !config.TryGetPropertyValue(key, out var value) || value is null)
+            return null;
+
+        if (value is JsonValue jsonValue && jsonValue.TryGetValue<bool>(out var boolean))
+            return boolean;
+
+        return bool.TryParse(value.ToString(), out var parsed) ? parsed : null;
     }
 
     private static bool? GetInputBool(ReactFlowNodeModel? node, string key)

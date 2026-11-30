@@ -180,8 +180,9 @@ public static class VoiceAgentSettingsFactoryHarness
                 "Reception",
                 Parse("{}"));
 
-            AssertEqual(true, defaults.Redaction.Enabled);
-            AssertEqual(5, defaults.Redaction.Categories.Count);
+            AssertEqual(true, defaults.Redaction.TranscriptEnabled);
+            AssertEqual(true, defaults.Redaction.RecordingEnabled);
+            AssertEqual(0, defaults.Redaction.Categories.Count);
 
             var configured = VoiceAgentSettingsFactory.Create(
                 Guid.NewGuid(),
@@ -189,14 +190,25 @@ public static class VoiceAgentSettingsFactoryHarness
                 "Reception",
                 Parse("""
                 {
-                  "__RedactionEnabled__Voice": false,
-                  "__RedactionCategories__Voice": ["email", "passport"]
+                  "__RedactionTranscriptEnabled__Voice": false,
+                  "__RedactionRecordingEnabled__Voice": true,
+                  "__RedactionCategories__Voice": ["email", "passport", "email"]
                 }
                 """));
 
-            AssertEqual(false, configured.Redaction.Enabled);
-            AssertEqual("email", configured.Redaction.Categories[0]);
-            AssertEqual(1, configured.Redaction.Categories.Count);
+            AssertEqual(false, configured.Redaction.TranscriptEnabled);
+            AssertEqual(true, configured.Redaction.RecordingEnabled);
+            AssertEqual(2, configured.Redaction.Categories.Count);
+            AssertEqual("email", configured.Redaction.Categories[0].Name);
+            AssertEqual("passport", configured.Redaction.Categories[1].Name);
+
+            var empty = VoiceAgentSettingsFactory.Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""{ "__RedactionCategories__Voice": [] }"""));
+
+            AssertEqual(0, empty.Redaction.Categories.Count);
         });
 
         failures += Run("Webhook redaction policy reads the persisted voice node", () =>
@@ -210,7 +222,7 @@ public static class VoiceAgentSettingsFactoryHarness
                   "data": {
                     "name": "CreateVoiceAIAgent",
                     "inputs": [
-                      { "key": "__RedactionEnabled__Voice", "value": false },
+                      { "key": "__RedactionTranscriptEnabled__Voice", "value": false },
                       { "key": "__RedactionCategories__Voice", "value": ["phone"] }
                     ]
                   }
@@ -222,9 +234,122 @@ public static class VoiceAgentSettingsFactoryHarness
 
             var policy = VoiceAgentGraphHelpers.GetRedactionSettings(graph);
 
-            AssertEqual(false, policy.Enabled);
-            AssertEqual("phone", policy.Categories[0]);
+            AssertEqual(false, policy.TranscriptEnabled);
+            AssertEqual(true, policy.RecordingEnabled);
+            AssertEqual("phone", policy.Categories[0].Name);
             AssertEqual(1, policy.Categories.Count);
+        });
+
+        failures += Run("Legacy redaction opt-out disables both paths", () =>
+        {
+            const string graph = """
+            {
+              "nodes": [
+                {
+                  "id": "voice",
+                  "type": "aiNode",
+                  "data": {
+                    "name": "CreateVoiceAIAgent",
+                    "inputs": [
+                      { "key": "__RedactionEnabled__Voice", "value": false }
+                    ]
+                  }
+                }
+              ],
+              "edges": []
+            }
+            """;
+
+            var policy = VoiceAgentGraphHelpers.GetRedactionSettings(graph);
+
+            AssertEqual(false, policy.TranscriptEnabled);
+            AssertEqual(false, policy.RecordingEnabled);
+            AssertEqual(false, policy.Enabled);
+        });
+
+        failures += Run("Legacy enabled agent with empty categories keeps the legacy set", () =>
+        {
+            const string graph = """
+            {
+              "nodes": [
+                {
+                  "id": "voice",
+                  "type": "aiNode",
+                  "data": {
+                    "name": "CreateVoiceAIAgent",
+                    "inputs": [
+                      { "key": "__RedactionEnabled__Voice", "value": true },
+                      { "key": "__RedactionCategories__Voice", "value": [] }
+                    ]
+                  }
+                }
+              ],
+              "edges": []
+            }
+            """;
+
+            var policy = VoiceAgentGraphHelpers.GetRedactionSettings(graph);
+
+            AssertEqual(5, policy.Categories.Count);
+            AssertEqual("email", policy.Categories[0].Name);
+            AssertEqual("iban", policy.Categories[4].Name);
+        });
+
+        failures += Run("Redaction validation rejects a non-category item", () =>
+        {
+            const string graph = """
+            {
+              "nodes": [
+                {
+                  "id": "voice",
+                  "type": "aiNode",
+                  "data": {
+                    "name": "CreateVoiceAIAgent",
+                    "inputs": [
+                      { "key": "__RedactionCategories__Voice", "value": ["email", 123] }
+                    ]
+                  }
+                }
+              ],
+              "edges": []
+            }
+            """;
+
+            var parsed = VoiceAgentGraphHelpers.TryParseFlow(graph);
+
+            AssertEqual(
+                "Every redaction category needs a name.",
+                VoiceAgentGraphHelpers.ValidateVoiceAgentRedaction(parsed));
+        });
+
+        failures += Run("Redaction validation rejects duplicate category names", () =>
+        {
+            const string graph = """
+            {
+              "nodes": [
+                {
+                  "id": "voice",
+                  "type": "aiNode",
+                  "data": {
+                    "name": "CreateVoiceAIAgent",
+                    "inputs": [
+                      {
+                        "key": "__RedactionCategories__Voice",
+                        "value": [{ "name": "Email" }, { "name": "email" }]
+                      }
+                    ]
+                  }
+                }
+              ],
+              "edges": []
+            }
+            """;
+
+            var parsed = VoiceAgentGraphHelpers.TryParseFlow(graph);
+
+            AssertEqual(
+                "Redaction category \"email\" is listed more than once.",
+                VoiceAgentGraphHelpers.ValidateVoiceAgentRedaction(parsed));
         });
 
         failures += Run("Voice node extraction fails closed when missing", () =>

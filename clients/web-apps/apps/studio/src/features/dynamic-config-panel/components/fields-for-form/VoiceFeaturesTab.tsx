@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useFormContext } from "react-hook-form";
 
 import { VOICE_AGENT_NODE_NAME } from "@/features/react-flow/utils/voice-agent-graph.util";
+import { redactionCategoryCount } from "@/utils/voice-redaction/voice-redaction.util";
 
 import { getCachedNodeConfig, getNodeConfig } from "../../apis/get-node-config";
 import { useDynamicConfigPanelStore } from "../../stores/dcp-store";
@@ -19,7 +20,6 @@ const TOGGLE_NAMES = {
   variables: "__VariablesEnabled__Voice",
   escalation: "__EscalationEnabled__Voice",
   transcriptWebhook: "__TranscriptWebhookEnabled__Voice",
-  redaction: "__RedactionEnabled__Voice",
   sfx: "__SfxEnabled__Voice",
   sfxToolCallCue: "__SfxToolCallCueEnabled__Voice",
   sfxAmbience: "__SfxAmbienceEnabled__Voice",
@@ -33,7 +33,11 @@ const CONFIG_FIELD_NAMES = {
     "__EscalationFallback__Voice",
   ],
   transcriptWebhook: ["__TranscriptWebhookUrl__Voice", "__TranscriptWebhookSecret__Voice"],
-  redaction: ["__RedactionCategories__Voice"],
+  redaction: [
+    "__RedactionTranscriptEnabled__Voice",
+    "__RedactionRecordingEnabled__Voice",
+    "__RedactionCategories__Voice",
+  ],
   sfx: ["__SfxToolCallCueUrl__Voice", "__SfxAmbienceUrl__Voice"],
   comingSoon: ["__VirtualAvatar__Voice", "__ScreenShare__Voice", "__CameraFeed__Voice"],
 } as const;
@@ -109,7 +113,7 @@ export const VoiceFeaturesTab = () => {
   const variablesEnabled = watch(TOGGLE_NAMES.variables) === true;
   const escalationEnabled = watch(TOGGLE_NAMES.escalation) === true;
   const webhookEnabled = watch(TOGGLE_NAMES.transcriptWebhook) === true;
-  const redactionEnabled = watch(TOGGLE_NAMES.redaction) === true;
+
   const sfxEnabled = watch(TOGGLE_NAMES.sfx) === true;
 
   const variablesValue = watch("__Variables__Voice");
@@ -125,7 +129,6 @@ export const VoiceFeaturesTab = () => {
   const variablesToggle = fieldByName.get(TOGGLE_NAMES.variables);
   const escalationToggle = fieldByName.get(TOGGLE_NAMES.escalation);
   const webhookToggle = fieldByName.get(TOGGLE_NAMES.transcriptWebhook);
-  const redactionToggle = fieldByName.get(TOGGLE_NAMES.redaction);
   const sfxToggle = fieldByName.get(TOGGLE_NAMES.sfx);
 
   const renderConfigField = (name: string, disabled = false) => {
@@ -209,24 +212,23 @@ export const VoiceFeaturesTab = () => {
 
       <VoiceFeatureCard
         title="Personal Data Redaction"
-        description="Replace emails, phone numbers, card numbers, SSNs, and IBANs in the transcript before it is saved or sent to the webhook."
-        toggleName={TOGGLE_NAMES.redaction}
-        toggleDescription={redactionToggle?.description}
-        fieldNames={[...CONFIG_FIELD_NAMES.redaction, TOGGLE_NAMES.redaction]}
+        description="Remove personal data from saved transcripts, chat history, webhooks, and stored recordings using the categories you define."
+        fieldNames={[...CONFIG_FIELD_NAMES.redaction]}
         badge={
-          redactionEnabled ? (
-            <Badge variant="outline">
-              {Array.isArray(redactionCategories) && redactionCategories.length > 0
-                ? `${redactionCategories.length} categories`
-                : "All categories"}
-            </Badge>
-          ) : null
+          <Badge variant="outline">
+            {redactionCategoryCount(redactionCategories) > 0
+              ? `${redactionCategoryCount(redactionCategories)} categories`
+              : "No categories"}
+          </Badge>
         }
       >
-        {renderConfigField("__RedactionCategories__Voice", !redactionEnabled)}
+        {renderConfigField("__RedactionTranscriptEnabled__Voice")}
+        {renderConfigField("__RedactionRecordingEnabled__Voice")}
+        {renderConfigField("__RedactionCategories__Voice")}
         <p className="text-2xs text-muted-foreground">
-          Redacted values appear as [REDACTED:category]. Audio recordings are not redacted; call
-          recording is controlled in the Privacy tab.
+          Transcript redaction removes matching data from saved transcripts, chat history, and
+          webhooks; live captions keep the actual values. Voice redaction mutes matching speech in
+          the stored recording after the call ends.
         </p>
       </VoiceFeatureCard>
 

@@ -1,18 +1,21 @@
 import type { ReactNode } from "react";
 import { useWatch } from "react-hook-form";
 
+import { redactionCategoryCount } from "@/utils/voice-redaction/voice-redaction.util";
+
 import { VOICE_FIELDS } from "../constants/voice-builder.constant";
 import { VoiceBuilderSection } from "./VoiceBuilderSection";
 import { VoiceTabHeading } from "./VoiceTabHeading";
 
 type VoicePrivacySectionProps = {
-  /** Renders a node config field, optionally disabled by a controlling switch. */
+  /** Renders a node config field. */
   renderField: (name: string, disabled?: boolean) => ReactNode;
 };
 
-/** Privacy tab: which personal data is replaced before a transcript is stored or delivered. */
+/** Privacy tab: call recording consent and personal-data redaction. */
 export const VoicePrivacySection = ({ renderField }: VoicePrivacySectionProps) => {
-  const redactionEnabled = useWatch({ name: VOICE_FIELDS.redactionEnabled }) === true;
+  const categories = useWatch({ name: VOICE_FIELDS.redactionCategories });
+  const hasCategories = redactionCategoryCount(categories) > 0;
 
   return (
     <VoiceBuilderSection
@@ -22,8 +25,8 @@ export const VoicePrivacySection = ({ renderField }: VoicePrivacySectionProps) =
           <VoiceTabHeading label="Privacy" title="What the agent records and removes" />
           <p className="text-hint text-muted-foreground">
             Recordings start only when the caller consents, and the agent announces them at the
-            start of the call. Matching personal data is replaced with [REDACTED:category] before
-            the transcript is saved or sent to its webhook.
+            start of the call. Personal data can be removed from saved transcripts and stored
+            recordings based on the categories you define.
           </p>
         </div>
       }
@@ -31,12 +34,23 @@ export const VoicePrivacySection = ({ renderField }: VoicePrivacySectionProps) =
       {renderField(VOICE_FIELDS.callRecording)}
       <p className="text-hint text-muted-foreground">
         Off by default. When on, the caller can decline recording and keep talking. Audio is stored
-        with the conversation until the tenant's history retention removes it, and only the
-        conversation owner can request a short-lived download link. Audio is not redacted; keep
-        transcript redaction on for written data.
+        with the conversation until the tenant&apos;s history retention removes it, and only the
+        conversation owner can request a short-lived download link.
       </p>
-      {renderField(VOICE_FIELDS.redactionEnabled)}
-      {renderField(VOICE_FIELDS.redactionCategories, !redactionEnabled)}
+
+      {renderField(VOICE_FIELDS.redactionTranscriptEnabled)}
+      {renderField(VOICE_FIELDS.redactionRecordingEnabled)}
+      {!hasCategories && (
+        <p className="rounded-md border border-warn/40 bg-warn/5 px-3 py-2 text-hint text-warn-foreground">
+          No categories configured. Nothing will be redacted until you add one.
+        </p>
+      )}
+      {renderField(VOICE_FIELDS.redactionCategories)}
+      <p className="text-hint text-muted-foreground">
+        Transcript redaction removes matching data from saved transcripts, chat history, and
+        webhooks. Live captions and speech keep the actual values. Voice redaction mutes matching
+        speech in the stored recording after the call ends.
+      </p>
     </VoiceBuilderSection>
   );
 };
