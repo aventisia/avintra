@@ -53,6 +53,32 @@ export default function ConversationMeta({ data }: { data: AdminConversationDto 
             </p>
           </div>
         </div>
+
+        {data.recordingStatus && (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">Recording</p>
+            <p className="font-medium capitalize">{data.recordingStatus.replace(/_/g, " ")}</p>
+          </div>
+        )}
+
+        {(data.redactionAudit?.total ?? 0) > 0 ? (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">Transcript redaction</p>
+            <div className="space-y-1">
+              <p>
+                Total:{" "}
+                <span className="font-mono font-medium tabular-nums">
+                  {data.redactionAudit?.total}
+                </span>
+              </p>
+              {Object.entries(data.redactionAudit?.categories ?? {}).map(([name, count]) => (
+                <p key={name} className="text-xs text-muted-foreground">
+                  {name}: <span className="font-mono tabular-nums">{count}</span>
+                </p>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
     </ScrollArea>
   );

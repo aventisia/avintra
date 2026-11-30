@@ -8,6 +8,7 @@ error codes, and close codes stay fixed across pipeline versions.
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import time
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from typing import Any, Awaitable, Callable
 from livekit import rtc
 
 from app.core.logger import logger
+from app.features.redaction import RedactionPolicy, redact_structure
 from .contracts import (
     ERROR_CODE_CREDENTIALS_UNAVAILABLE,
     ERROR_CODE_INVALID_CONFIG,
@@ -134,10 +136,12 @@ class VoiceSessionEvents:
         *,
         publish: SessionEventPublisher | None = None,
         persist_turn: TurnTimingRecorder | None = None,
+        redaction_policy: RedactionPolicy | None = None,
     ) -> None:
         self._conversation_id = conversation_id
         self._publish = publish
         self._persist_turn = persist_turn
+        self._redaction_policy = redaction_policy or RedactionPolicy()
         self._started_at = time.perf_counter()
         self._state: str | None = None
         self._turn: _Turn | None = None
@@ -209,13 +213,13 @@ class VoiceSessionEvents:
     def caller_interim(self, text: str) -> None:
         """Publish the in-progress caller transcript a streaming STT reports."""
 
-        text = text.strip()
+        text = self._transcript_text(text)
         if not text:
             return
         self._emit("transcript.interim", role="user", text=text)
 
     def caller_transcript(self, text: str) -> None:
-        text = text.strip()
+        text = self._transcript_text(text)
         if not text:
             return
         self._caller_final_at = time.perf_counter()
@@ -227,7 +231,7 @@ class VoiceSessionEvents:
     def assistant_transcript(self, text: str, *, turn_id: int | None = None) -> None:
         """Publish a finalized assistant transcript."""
 
-        text = text.strip()
+        text = self._transcript_text(text)
         if not text:
             return
         self._emit("transcript.final", role="assistant", text=text, turnId=turn_id)
@@ -315,7 +319,7 @@ class VoiceSessionEvents:
         if turn is None:
             return
         self._turn = None
-        text = "".join(turn.parts).strip()
+        text = self._transcript_text("".join(turn.parts))
         if text:
             self._emit(
                 "transcript.final",
@@ -335,7 +339,7 @@ class VoiceSessionEvents:
         self._emit_turn_timing(turn, interrupted=True)
 
     def tool_call(self, payload: Any, *, turn_id: int | None = None) -> None:
-        self._emit("tool.call", tool=payload, turnId=turn_id)
+        self._emit("tool.call", tool=self._redact_payload(payload), turnId=turn_id)
 
     def skill_call(self, name: str, *, turn_id: int | None = None) -> None:
         name = name.strip()
@@ -450,6 +454,16 @@ class VoiceSessionEvents:
                 )
 
         task.add_done_callback(_done)
+
+    def _transcript_text(self, text: str) -> str:
+        return (text or "").strip()
+
+    def _redact_payload(self, payload: Any) -> Any:
+        if payload is None:
+            return payload
+        redacted = copy.deepcopy(payload)
+        redact_structure(redacted, self._redaction_policy, {})
+        return redacted
 
     def _emit(self, event_type: str, **fields: Any) -> None:
         payload = {

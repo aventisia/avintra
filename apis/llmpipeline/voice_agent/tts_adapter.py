@@ -196,6 +196,8 @@ class LiteLLMTTS(tts.TTS):
         )
 
     async def _synthesize_sentence(self, sentence: str) -> list[rtc.AudioFrame]:
+        if not sentence.strip():
+            return []
         request = self._request.model_copy(update={"input": sentence})
         response = await self._synthesize_speech(request, self._user)
         return await _decode_audio(response.output)

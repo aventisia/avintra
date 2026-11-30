@@ -1,16 +1,22 @@
+using WorkspaceAPIs.Features.Chats.AdminAssistChat.Helpers;
+using WorkspaceAPIs.Features.VoiceSessions.Helpers;
+
 namespace WorkspaceAPIs.Services;
 
 public class AdminConversationService : IAdminConversationService
 {
     private readonly ILogger<AdminConversationService> _logger;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAzureBlobStorageService _blobStorageService;
 
     public AdminConversationService(
         ILogger<AdminConversationService> logger,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IAzureBlobStorageService blobStorageService)
     {
         _logger = logger;
         _unitOfWork = unitOfWork;
+        _blobStorageService = blobStorageService;
     }
 
     // Retrieves conversations (active or archived) for admin view based on date filters.
@@ -100,7 +106,17 @@ public class AdminConversationService : IAdminConversationService
                     .ThenInclude(i2 => i2.Flow)
                 .FirstOrDefaultAsync();
 
-            serviceResponse.Data = conversationMessage.Adapt<AdminConversationMessageDto>();
+            if (conversationMessage is null)
+                return serviceResponse.Update("Conversation not found.", 404);
+
+            var dto = conversationMessage.Adapt<AdminConversationMessageDto>();
+            dto.RedactionAudit = AdminConversationHelpers.BuildRedactionAudit(conversationMessage.Messages);
+            dto.RecordingStatus = await VoiceRecordingHelpers.TryReadRecordingStatusAsync(
+                _blobStorageService,
+                conversationMessage.TenantId,
+                conversationMessage.Id);
+
+            serviceResponse.Data = dto;
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Messages retrieved successfully.";
         }

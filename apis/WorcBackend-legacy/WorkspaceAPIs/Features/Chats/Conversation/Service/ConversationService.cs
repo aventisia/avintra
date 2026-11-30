@@ -619,7 +619,10 @@ public class ConversationService : IConversationService
                     webhook_url = webhookUrl,
                     redaction = new
                     {
-                        enabled = redaction.Enabled,
+                        mode = redaction.Mode,
+                        transcriptEnabled = redaction.TranscriptEnabled,
+                        recordingEnabled = redaction.RecordingEnabled,
+                        recordingReplacement = redaction.RecordingReplacement,
                         categories = redaction.Categories,
                     },
                 }),
