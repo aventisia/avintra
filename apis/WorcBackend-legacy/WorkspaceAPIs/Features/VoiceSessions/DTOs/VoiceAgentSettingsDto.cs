@@ -29,6 +29,10 @@ public sealed class VoiceAgentSettingsDto
     [JsonPropertyName("callRecording")]
     public bool CallRecording { get; init; }
 
+    /// <summary>Whether the caller must consent before the call is recorded.</summary>
+    [JsonPropertyName("callRecordingConsentRequired")]
+    public bool CallRecordingConsentRequired { get; init; } = true;
+
     /// <summary>The resolved noise-cancellation mode: none or auto.</summary>
     [JsonPropertyName("noiseCancellation")]
     public string NoiseCancellation { get; init; } = "none";

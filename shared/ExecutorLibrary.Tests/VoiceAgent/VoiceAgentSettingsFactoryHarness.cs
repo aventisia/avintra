@@ -144,10 +144,22 @@ public static class VoiceAgentSettingsFactoryHarness
                 Guid.NewGuid(),
                 "Reception",
                 Parse("""{ "__CallRecording__Voice": "not-a-bool" }"""));
+            var consentRequired = VoiceAgentSettingsFactory.Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""{ "__CallRecordingConsentRequired__Voice": false }"""));
+            var consentDefaultsOn = VoiceAgentSettingsFactory.Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("{}"));
 
             AssertEqual(false, defaults.CallRecording);
             AssertEqual(true, configured.CallRecording);
             AssertEqual(false, malformed.CallRecording);
+            AssertEqual(false, consentRequired.CallRecordingConsentRequired);
+            AssertEqual(true, consentDefaultsOn.CallRecordingConsentRequired);
         });
 
         failures += Run("Malformed pronunciation entries are ignored", () =>

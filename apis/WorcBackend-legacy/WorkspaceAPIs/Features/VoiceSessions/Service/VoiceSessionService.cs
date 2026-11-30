@@ -99,9 +99,10 @@ public sealed class VoiceSessionService : IVoiceSessionService
         if (resolution.Status != VoiceAgentSettingsResolutionStatus.Success || settings is null)
             return serviceResponse.Update(resolution.Message, resolution.ToHttpStatusCode());
 
-        var recordingConsent = settings.CallRecording && voiceSessionRequestDto.RecordingConsent;
-        if (recordingConsent)
-            recordingConsent = await EnsureRecordingContainerAsync();
+        var recordingAllowed = settings.CallRecording &&
+            (!settings.CallRecordingConsentRequired || voiceSessionRequestDto.RecordingConsent);
+        if (recordingAllowed)
+            recordingAllowed = await EnsureRecordingContainerAsync();
 
         var conversation = CreateVoiceConversation(voiceSessionRequestDto.FlowVersionId);
         var freshAfter = DateTimeOffset.UtcNow - VoiceSessionFreshness;
@@ -149,7 +150,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
                 settings,
                 conversation.Id,
                 mode,
-                recordingConsent,
+                recordingAllowed,
                 cancellationToken);
         }
         catch (OperationCanceledException)
@@ -304,7 +305,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         VoiceAgentSettingsDto settings,
         Guid conversationId,
         VoiceAgentSettingsMode mode,
-        bool recordingConsent,
+        bool recordingAllowed,
         CancellationToken cancellationToken)
     {
         var payload = new
@@ -313,7 +314,10 @@ public sealed class VoiceSessionService : IVoiceSessionService
             flow_id = settings.FlowId,
             conversation_id = conversationId,
             mode = mode == VoiceAgentSettingsMode.Test ? "test" : "live",
-            recording_consent = recordingConsent,
+            // IMPORTANT NOTE: the worker still reads recording_consent, but the field now
+            // carries whether the call may record, which is true without caller consent
+            // when the agent waives it.
+            recording_consent = recordingAllowed,
         };
         using var content = new StringContent(
             System.Text.Json.JsonSerializer.Serialize(payload),

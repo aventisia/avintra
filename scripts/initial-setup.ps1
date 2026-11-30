@@ -197,7 +197,8 @@ $EnvFiles = @(
     'clients/web-apps/apps/workspace/.env',
     'clients/web-apps/apps/studio/.env',
     'clients/web-apps/apps/desktop-app/.env',
-    'tests/bruno/.env'
+    'tests/bruno/.env',
+    'deploy/livekit/.env'
 )
 
 $GeneratedMarker = '__GENERATED_BY_INITIAL_SETUP__'

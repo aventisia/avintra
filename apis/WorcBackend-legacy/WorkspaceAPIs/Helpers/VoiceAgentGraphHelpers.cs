@@ -67,6 +67,11 @@ public static class VoiceAgentGraphHelpers
     public const string CallRecordingKey = "__CallRecording__Voice";
 
     /// <summary>
+    /// Input key holding whether the caller must consent before a call is recorded.
+    /// </summary>
+    public const string CallRecordingConsentRequiredKey = "__CallRecordingConsentRequired__Voice";
+
+    /// <summary>
     /// Input key holding the noise-cancellation mode.
     /// </summary>
     public const string NoiseCancellationKey = "__NoiseCancellation__Voice";
@@ -613,6 +618,19 @@ public static class VoiceAgentGraphHelpers
         var voiceNode = FindVoiceAgentNode(parsedFlow);
 
         return GetInputBool(voiceNode, CallRecordingKey) == true;
+    }
+
+    /// <summary>
+    /// Reports whether the caller must consent before a persisted VoiceAgent graph records a call.
+    /// </summary>
+    /// <param name="reactFlowObject">The persisted ReactFlow object JSON.</param>
+    /// <returns><c>false</c> only when the toggle is explicitly disabled.</returns>
+    public static bool GetCallRecordingConsentRequired(string? reactFlowObject)
+    {
+        var parsedFlow = TryParseFlow(reactFlowObject);
+        var voiceNode = FindVoiceAgentNode(parsedFlow);
+
+        return GetInputBool(voiceNode, CallRecordingConsentRequiredKey) != false;
     }
 
     /// <summary>

@@ -53,6 +53,11 @@ public class AssistChatDto
     public bool CallRecording { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the caller must consent before a call is recorded.
+    /// </summary>
+    public bool CallRecordingConsentRequired { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets the timestamp of the conversation (e.g., last activity time).
     /// </summary>
     public DateTimeOffset Timestamp { get; set; }

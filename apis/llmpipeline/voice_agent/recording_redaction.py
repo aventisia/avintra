@@ -16,15 +16,21 @@ from typing import Any
 
 from app.core.config import settings
 from app.core.logger import logger
-from app.features.redaction import RedactionPolicy, redact_text
+from app.features.redaction import RedactionPolicy
 
 from .metadata import VoiceJobClaims
-from .recording import RECORDINGS_CONTAINER, azure_upload, recording_blob_name
+from .recording import (
+    RECORDINGS_CONTAINER,
+    azure_upload,
+    recording_blob_name,
+)
 
 STATUS_NOT_REQUIRED = "not_required"
 STATUS_PROCESSING = "processing"
 STATUS_REDACTED = "redacted"
 STATUS_FAILED = "failed"
+
+RECORDING_BLOB_WAIT_DELAYS = (0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0)
 
 
 @dataclass(frozen=True)
@@ -95,13 +101,6 @@ def recording_redaction_policy(agent_settings: Mapping[str, Any] | None) -> Reda
 
 def recording_needs_redaction(agent_settings: Mapping[str, Any] | None) -> bool:
     return recording_redaction_policy(agent_settings).recording_active
-
-
-def transcript_has_pii(text: str, policy: RedactionPolicy) -> bool:
-    if not text or not policy.recording_active:
-        return False
-    _redacted, counts = redact_text(text, policy, speech=True)
-    return bool(counts)
 
 
 def _download_blob(claims: VoiceJobClaims, blob_name: str) -> bytes | None:
@@ -214,8 +213,9 @@ def _merge_segments(
 
 async def _wait_for_blob(claims: VoiceJobClaims, blob_name: str) -> bytes | None:
     # IMPORTANT NOTE: egress finalization can lag stop_egress; the retry budget must
-    # stay below FINISH_TIMEOUT_SECONDS or teardown cancels the status write.
-    for delay_s in (0.5, 1.0, 2.0, 3.0, 4.0, 5.0):
+    # stay below RECORDING_FINALIZE_TIMEOUT_SECONDS or teardown cancels the status
+    # write.
+    for delay_s in RECORDING_BLOB_WAIT_DELAYS:
         data = await asyncio.to_thread(_download_blob, claims, blob_name)
         if data:
             return data

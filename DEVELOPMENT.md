@@ -133,6 +133,17 @@ docker compose -f deploy/livekit/docker-compose.yml down
 curl http://localhost:7880  # health check: OK
 ```
 
+The compose also runs Redis and LiveKit Egress. `scripts/initial-setup` copies
+`deploy/livekit/.env.example` to `deploy/livekit/.env`; set `LIVEKIT_NODE_IP`
+there to the host's LAN IPv4, not `127.0.0.1`: egress runs in its own container
+and must reach the media address the server advertises, otherwise recording
+starts but never connects. Update it when DHCP changes the address.
+The egress image is about 1.25 GB, and room-composite recording recommends 4 CPUs
+and 4 GB of memory; stop it with
+`docker compose -f deploy/livekit/docker-compose.yml stop egress` when not testing
+recording. Egress uploads to the Azure account in
+`AZURE_BLOB_STORAGE_CONNECTION_STRING`, so it needs outbound HTTPS to that account.
+
 `llmpipeline_apis` starts the voice worker automatically when `LIVEKIT_WS_URL`,
 `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` are set in `apis/llmpipeline/.env.local`
 (see `.env.example`); no separate worker command is needed. The worker shares the

@@ -15,6 +15,7 @@ type VoicePrivacySectionProps = {
 /** Privacy tab: call recording consent and personal-data redaction. */
 export const VoicePrivacySection = ({ renderField }: VoicePrivacySectionProps) => {
   const categories = useWatch({ name: VOICE_FIELDS.redactionCategories });
+  const callRecording = useWatch({ name: VOICE_FIELDS.callRecording }) === true;
   const hasCategories = redactionCategoryCount(categories) > 0;
 
   return (
@@ -24,19 +25,30 @@ export const VoicePrivacySection = ({ renderField }: VoicePrivacySectionProps) =
         <div className="space-y-1">
           <VoiceTabHeading label="Privacy" title="What the agent records and removes" />
           <p className="text-hint text-muted-foreground">
-            Recordings start only when the caller consents, and the agent announces them at the
-            start of the call. Personal data can be removed from saved transcripts and stored
-            recordings based on the categories you define.
+            Recordings start only when call recording is on. When caller consent is required, the
+            caller must agree first; otherwise the agent only announces the recording. Personal data
+            can be removed from saved transcripts and stored recordings based on the categories you
+            define.
           </p>
         </div>
       }
     >
       {renderField(VOICE_FIELDS.callRecording)}
       <p className="text-hint text-muted-foreground">
-        Off by default. When on, the caller can decline recording and keep talking. Audio is stored
-        with the conversation until the tenant&apos;s history retention removes it, and only the
-        conversation owner can request a short-lived download link.
+        Off by default. Audio is stored with the conversation until the tenant&apos;s history
+        retention removes it, and only the conversation owner can request a short-lived download
+        link.
       </p>
+      {callRecording && (
+        <>
+          {renderField(VOICE_FIELDS.callRecordingConsentRequired)}
+          <p className="text-hint text-muted-foreground">
+            When on, the caller can decline recording and keep talking. When off, the agent
+            announces that the call is recorded for quality purposes and starts recording without
+            asking.
+          </p>
+        </>
+      )}
 
       {renderField(VOICE_FIELDS.redactionTranscriptEnabled)}
       {renderField(VOICE_FIELDS.redactionRecordingEnabled)}

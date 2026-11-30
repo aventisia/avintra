@@ -198,6 +198,15 @@ class RedactionRule:
 
 
 @dataclass(frozen=True)
+class RedactionSpan:
+    """Character range of one matched value in the original text."""
+
+    start: int
+    end: int
+    category: str
+
+
+@dataclass(frozen=True)
 class RedactionPolicy:
     """Effective policy for one voice agent."""
 
@@ -316,6 +325,37 @@ def redact_text(
                 validator=rule.validator,
             )
     return text, counts
+
+
+def redaction_spans(
+    text: str,
+    policy: RedactionPolicy,
+    *,
+    speech: bool = False,
+) -> list[RedactionSpan]:
+    """Return the matched value ranges so the recording can mute only those."""
+    if not text:
+        return []
+    enabled = policy.recording_enabled if speech else policy.transcript_enabled
+    if not enabled:
+        return []
+
+    spans: list[RedactionSpan] = []
+    seen_ranges: set[tuple[int, int]] = set()
+    for rule in policy.rules:
+        if not rule.has_matchers:
+            continue
+        for pattern in rule.patterns:
+            for match in pattern.finditer(text):
+                if rule.validator is not None and not rule.validator(match.group(0)):
+                    continue
+                start, end = match.span()
+                if (start, end) in seen_ranges:
+                    continue
+                seen_ranges.add((start, end))
+                spans.append(RedactionSpan(start, end, rule.name))
+    spans.sort(key=lambda span: (span.start, span.end))
+    return spans
 
 
 def redact_frames(

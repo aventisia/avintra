@@ -59,6 +59,7 @@ const VoiceCallScreen = ({ agent }: { agent: AssistChatDto }) => {
       agentName={agent.name}
       variant="full"
       recordingEnabled={agent.callRecording === true}
+      recordingConsentRequired={agent.callRecordingConsentRequired !== false}
       recordingConsent={recordingConsent}
       onRecordingConsentChange={setRecordingConsent}
       idleTitle={`Talk to ${agent.name}`}

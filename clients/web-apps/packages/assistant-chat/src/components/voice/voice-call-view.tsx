@@ -66,6 +66,8 @@ export type VoiceCallViewProps = {
   startDisabled?: boolean;
   /** Shows the recording consent checkbox before a call starts. */
   recordingEnabled?: boolean;
+  /** Whether the caller must consent before recording; false only announces it. */
+  recordingConsentRequired?: boolean;
   /** Whether the caller opted in to recording this call. */
   recordingConsent?: boolean;
   onRecordingConsentChange?: (consent: boolean) => void;
@@ -86,6 +88,7 @@ export const VoiceCallView = ({
   showDiagnostics,
   startDisabled,
   recordingEnabled,
+  recordingConsentRequired = true,
   recordingConsent,
   onRecordingConsentChange,
   statusLabel,
@@ -207,29 +210,32 @@ export const VoiceCallView = ({
               : "border-t border-line px-4 py-3",
           )}
         >
-          {!call.isActive && recordingEnabled && onRecordingConsentChange && (
-            <label
-              htmlFor={recordingConsentId}
-              className={cn(
-                "flex w-full items-start gap-2 rounded-lg border border-line bg-sunken px-3 py-2 text-left",
-                isFull ? "mb-1" : "",
-              )}
-            >
-              <Checkbox
-                id={recordingConsentId}
-                className="mt-0.5"
-                checked={recordingConsent === true}
-                onCheckedChange={(value) => onRecordingConsentChange(value === true)}
-              />
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-hint font-medium text-ink">Record this call</span>
-                <span className="text-hint text-muted-foreground">
-                  I agree that this call may be recorded and stored with the conversation until
-                  retention removes it. Leave unchecked to talk without recording.
+          {!call.isActive &&
+            recordingEnabled &&
+            recordingConsentRequired &&
+            onRecordingConsentChange && (
+              <label
+                htmlFor={recordingConsentId}
+                className={cn(
+                  "flex w-full items-start gap-2 rounded-lg border border-line bg-sunken px-3 py-2 text-left",
+                  isFull ? "mb-1" : "",
+                )}
+              >
+                <Checkbox
+                  id={recordingConsentId}
+                  className="mt-0.5"
+                  checked={recordingConsent === true}
+                  onCheckedChange={(value) => onRecordingConsentChange(value === true)}
+                />
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-hint font-medium text-ink">Record this call</span>
+                  <span className="text-hint text-muted-foreground">
+                    I agree that this call may be recorded and stored with the conversation until
+                    retention removes it. Leave unchecked to talk without recording.
+                  </span>
                 </span>
-              </span>
-            </label>
-          )}
+              </label>
+            )}
           {call.needsAudioResume && (
             <Button variant="secondary" size={isFull ? "lg" : "default"} onClick={call.resumeAudio}>
               <SpeakerHighIcon aria-hidden="true" className="mr-1.5 size-4" />
