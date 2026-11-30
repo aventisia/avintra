@@ -12,4 +12,8 @@ public sealed class VoiceRecordingDto
     /// <summary>The URL lifetime in seconds.</summary>
     [JsonPropertyName("expiresIn")]
     public int ExpiresIn { get; init; }
+
+    /// <summary>The recording redaction status.</summary>
+    [JsonPropertyName("status")]
+    public string? Status { get; init; }
 }

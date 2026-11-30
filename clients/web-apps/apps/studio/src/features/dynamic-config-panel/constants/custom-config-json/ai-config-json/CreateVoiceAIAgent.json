@@ -256,7 +256,7 @@
       "type": "switch",
       "name": "__CallRecording__Voice",
       "label": "Call Recording",
-      "description": "Record calls after the caller consents. The agent announces recording at the start, a refusal keeps the call unrecorded, and recordings follow the tenant's history retention. Audio is not redacted.",
+      "description": "Record calls after the caller consents. The agent announces recording at the start, a refusal keeps the call unrecorded, and recordings follow the tenant's history retention. When voice redaction is on, the stored recording is muted after the call ends.",
       "defaultValue": false,
       "required": false,
       "category": "Voice Sessions"
@@ -465,48 +465,37 @@
     {
       "direction": "Input",
       "type": "switch",
-      "name": "__RedactionEnabled__Voice",
-      "label": "Redact Personal Data",
-      "description": "Replace detected personal data in the transcript before it is saved or sent to the webhook. On by default.",
+      "name": "__RedactionTranscriptEnabled__Voice",
+      "label": "Transcript redaction",
+      "description": "Replace matching personal data in saved transcripts, chat history, and webhook payloads. Live captions keep the actual values.",
       "defaultValue": true,
       "required": false,
       "category": "Features"
     },
     {
       "direction": "Input",
-      "type": "multi-selector",
-      "name": "__RedactionCategories__Voice",
-      "label": "Redaction Categories",
-      "description": "Personal-data categories replaced in the transcript. Leave empty to redact every category.",
-      "defaultValue": ["email", "phone", "credit_card", "ssn", "iban"],
+      "type": "switch",
+      "name": "__RedactionRecordingEnabled__Voice",
+      "label": "Voice redaction",
+      "description": "Mute matching personal data in the stored recording after the call ends. The live call still plays the actual values.",
+      "defaultValue": true,
       "required": false,
-      "selectOptions": [
-        {
-          "label": "Email address",
-          "value": "email",
-          "description": "Addresses such as name@example.com."
-        },
-        {
-          "label": "Phone number",
-          "value": "phone",
-          "description": "Numbers with at least seven digits, including international prefixes."
-        },
-        {
-          "label": "Card number",
-          "value": "credit_card",
-          "description": "Payment card numbers that pass the Luhn checksum."
-        },
-        {
-          "label": "Social Security number",
-          "value": "ssn",
-          "description": "US SSNs in 123-45-6789 form."
-        },
-        {
-          "label": "IBAN",
-          "value": "iban",
-          "description": "Bank accounts that pass the IBAN checksum."
-        }
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "voice-redaction-categories",
+      "name": "__RedactionCategories__Voice",
+      "label": "Redaction categories",
+      "description": "Add category names to protect. Only these category names are redacted.",
+      "defaultValue": [
+        { "name": "email" },
+        { "name": "phone" },
+        { "name": "credit_card" },
+        { "name": "ssn" },
+        { "name": "iban" }
       ],
+      "required": false,
       "category": "Features"
     },
     {

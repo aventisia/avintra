@@ -21,6 +21,7 @@
  * - `"slider"`: A slider input for selecting a value or range.
  * - `"textarea"`: A multi-line text input.
  * - `"rich-text"`: An HTML body with a visual editor and a raw markup view.
+ * - `"voice-redaction-categories"`: An editor for name-only personal-data categories.
  */
 export type DCPControlType =
   | "text"
@@ -44,6 +45,7 @@ export type DCPControlType =
   | "textarea"
   | "rich-text"
   | "condition-groups"
+  | "voice-redaction-categories"
   | "config-panel-output"
   | "model-select"
   | "credentials-select"

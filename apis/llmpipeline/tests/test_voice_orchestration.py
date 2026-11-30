@@ -57,8 +57,8 @@ TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
 USER_ID = UUID("22222222-2222-2222-2222-222222222222")
 
 SPOKEN_STYLE_GUIDANCE = (
-    "Use short sentences and plain spoken language. Do not use Markdown, "
-    "bullet points, numbered lists, or other formatting."
+    "Use short, plain spoken sentences. No Markdown or formatting. Write emails, "
+    "phone numbers, URLs, and codes exactly as written."
 )
 
 
@@ -1417,7 +1417,7 @@ def test_spoken_style_guidance_is_added_once_and_forbids_markdown():
 
     assert prompt == f"Goal:\nHelp the caller.\n\n{SPOKEN_STYLE_GUIDANCE}"
     assert prompt.count(SPOKEN_STYLE_GUIDANCE) == 1
-    assert "Do not use Markdown" in prompt
+    assert "No Markdown or formatting" in prompt
 
     already_composed = _settings(
         persona={"systemPrompt": f"Goal:\nHelp the caller.\n\n{SPOKEN_STYLE_GUIDANCE}"}

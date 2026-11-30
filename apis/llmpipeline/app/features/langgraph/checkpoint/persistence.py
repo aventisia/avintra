@@ -212,7 +212,15 @@ async def save_message(
     message_metadata = _message_metadata(message, metadata)
     content = _message_content(message)
 
-    if redaction_policy is not None and redaction_policy.active:
+    role = _message_role(message)
+    role_enabled = True
+    if redaction_policy is not None:
+        if role == "user":
+            role_enabled = redaction_policy.user_messages_enabled
+        elif role == "assistant":
+            role_enabled = redaction_policy.assistant_messages_enabled
+
+    if redaction_policy is not None and redaction_policy.active and role_enabled:
         content, counts = redact_text(content, redaction_policy)
         metadata_counts: dict[str, int] = {}
         redact_structure(message_metadata, redaction_policy, metadata_counts)
@@ -266,7 +274,7 @@ async def save_transcript(
 
     content = content or ""
 
-    if redaction_policy is not None and redaction_policy.active:
+    if redaction_policy is not None and redaction_policy.active and redaction_policy.assistant_messages_enabled:
         content, content_counts = redact_text(content, redaction_policy)
         frames, frame_counts = redact_frames(frames, redaction_policy)
         audit = redaction_audit(add_counts(content_counts, frame_counts))

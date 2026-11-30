@@ -233,11 +233,7 @@ public static class VoiceAgentSettingsFactory
     }
 
     private static VoiceRedactionSettings ReadRedaction(JsonObject nodeConfig) =>
-        VoiceRedactionSettings.Effective(new VoiceRedactionSettings
-        {
-            Enabled = GetBool(nodeConfig, VoiceAgentGraphHelpers.RedactionEnabledKey) != false,
-            Categories = ReadStringArray(nodeConfig, VoiceAgentGraphHelpers.RedactionCategoriesKey),
-        });
+        VoiceAgentGraphHelpers.ReadRedactionSettings(nodeConfig);
 
     private static VoiceSoundEffectsSettingsDto? ReadSoundEffects(JsonObject nodeConfig)
     {

@@ -32,7 +32,8 @@ export const VOICE_FIELDS = {
   realtimeVoiceConfig: "__VoiceConfig__RealtimeVoice",
   variablesEnabled: "__VariablesEnabled__Voice",
   variables: "__Variables__Voice",
-  redactionEnabled: "__RedactionEnabled__Voice",
+  redactionTranscriptEnabled: "__RedactionTranscriptEnabled__Voice",
+  redactionRecordingEnabled: "__RedactionRecordingEnabled__Voice",
   redactionCategories: "__RedactionCategories__Voice",
   knowledgeBases: "__KbConfig__Voice",
   skills: "__SkillsConfig__Voice",
@@ -101,7 +102,8 @@ export const VOICE_BUILDER_SECTION_META: Record<VoiceBuilderSectionId, VoiceBuil
   privacy: {
     id: "privacy",
     label: "Privacy",
-    description: "Personal data removed from transcripts before they are stored or delivered.",
+    description:
+      "Personal data removed from transcripts and audio before they are stored or delivered.",
     icon: ShieldCheckIcon,
   },
 };
