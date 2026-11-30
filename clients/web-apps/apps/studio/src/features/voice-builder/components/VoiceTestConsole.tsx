@@ -27,6 +27,9 @@ export const VoiceTestConsole = ({
   const pendingChecks = useVoicePendingChecks();
   const configRevision = useVoiceBuilderStore((state) => state.configRevision);
   const callRecording = useVoiceBuilderStore((state) => state.callRecording);
+  const callRecordingConsentRequired = useVoiceBuilderStore(
+    (state) => state.callRecordingConsentRequired,
+  );
   const setActiveSection = useVoiceBuilderStore((state) => state.setActiveSection);
   const [errorRevision, setErrorRevision] = useState<number | null>(null);
   const [recordingConsent, setRecordingConsent] = useState(false);
@@ -61,6 +64,7 @@ export const VoiceTestConsole = ({
       showDiagnostics
       startDisabled={isPublished || isIncomplete || call.isSavingDraft}
       recordingEnabled={callRecording}
+      recordingConsentRequired={callRecordingConsentRequired}
       recordingConsent={recordingConsent}
       onRecordingConsentChange={setRecordingConsent}
       statusLabel={call.isSavingDraft ? "Saving draft…" : undefined}

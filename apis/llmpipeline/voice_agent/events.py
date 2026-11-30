@@ -33,6 +33,7 @@ VOICE_EVENT_TOPIC = "avintra.voice"
 
 SessionEventPublisher = Callable[[dict[str, Any]], None]
 TurnTimingRecorder = Callable[[int, dict[str, int | None]], Awaitable[None]]
+AssistantSpeechRecorder = Callable[[str, bool], None]
 
 _CLOSE_CODES = {
     "participant_disconnected": WS_CLOSE_NORMAL,
@@ -153,6 +154,9 @@ class VoiceSessionEvents:
         self._caller_stopped_at: float | None = None
         self._caller_final_at: float | None = None
         self._turn_tasks: set[asyncio.Task[None]] = set()
+        # IMPORTANT NOTE: pipeline turns publish their final assistant text here;
+        # recording redaction listens instead of the realtime-only item event.
+        self.assistant_speech: AssistantSpeechRecorder | None = None
 
     def state(self, state: str, previous: str | None = None) -> None:
         self._set_state(
@@ -327,6 +331,8 @@ class VoiceSessionEvents:
                 text=text,
                 turnId=turn.id,
             )
+        if text and self.assistant_speech is not None:
+            self.assistant_speech(text, False)
         timing = self._emit_turn_timing(turn, interrupted=False)
         if persist:
             self._persist_timing(turn, timing)
@@ -336,6 +342,9 @@ class VoiceSessionEvents:
         if turn is None:
             return
         self._turn = None
+        text = self._transcript_text("".join(turn.parts))
+        if text and self.assistant_speech is not None:
+            self.assistant_speech(text, True)
         self._emit_turn_timing(turn, interrupted=True)
 
     def tool_call(self, payload: Any, *, turn_id: int | None = None) -> None:

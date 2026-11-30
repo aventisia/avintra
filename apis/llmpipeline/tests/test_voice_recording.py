@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -10,7 +11,9 @@ import pytest
 from livekit.api import EncodedFileType
 
 from app.core.config import settings
-from voice_agent import recording
+from app.features.redaction import RedactionPolicy
+from voice_agent import recording, recording_redaction, session_runtime
+from voice_agent.events import VoiceSessionEvents
 from voice_agent.metadata import VoiceJobClaims
 
 TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
@@ -43,11 +46,193 @@ def test_recording_requires_both_the_setting_and_consent():
     assert recording.should_record({}, _claims(True)) is False
 
 
+def test_recording_announcement_depends_on_consent_requirement():
+    assert (
+        recording.recording_announcement({})
+        == recording.RECORDING_ANNOUNCEMENT
+    )
+    assert recording.recording_announcement(
+        {"callRecordingConsentRequired": False}
+    ) == recording.QUALITY_RECORDING_ANNOUNCEMENT
+
+
 def test_recording_blob_matches_the_workspace_path():
     assert (
         recording.recording_blob_name(_claims())
         == "11111111-1111-1111-1111-111111111111/55555555-5555-5555-5555-555555555555.ogg"
     )
+
+
+def test_pipeline_assistant_speech_is_captured_for_recording():
+    policy = RedactionPolicy.from_settings(
+        {
+            "recording": {"enabled": True},
+            "categories": [{"name": "email"}],
+        }
+    )
+    events = VoiceSessionEvents(CONVERSATION_ID, redaction_policy=policy)
+    session = session_runtime.VoiceSession(
+        ctx=SimpleNamespace(),
+        claims=_claims(recording_consent=True),
+        agent_settings={},
+        started_at=time.perf_counter(),
+        events=events,
+        lifecycle=SimpleNamespace(),
+        caller_identity="user",
+        recording_started_at=time.perf_counter(),
+        recording_redaction_active=True,
+        redaction_policy=policy,
+    )
+    events.assistant_speech = session.on_assistant_speech
+
+    turn_id = events.begin_turn()
+    session.on_agent_state_changed(
+        SimpleNamespace(old_state="listening", new_state="speaking")
+    )
+    events.assistant_delta(turn_id, "Your email is jane@example.com.")
+    events.finish_turn(turn_id, persist=False)
+    session.on_agent_state_changed(
+        SimpleNamespace(old_state="speaking", new_state="listening")
+    )
+
+    [segment] = session.recording_segments
+    assert segment.start_s >= 0
+    assert segment.end_s > segment.start_s
+
+
+def test_pending_assistant_text_is_captured_without_a_speaking_timer():
+    policy = RedactionPolicy.from_settings(
+        {
+            "recording": {"enabled": True},
+            "categories": [{"name": "email"}],
+        }
+    )
+    session = session_runtime.VoiceSession(
+        ctx=SimpleNamespace(),
+        claims=_claims(recording_consent=True),
+        agent_settings={},
+        started_at=time.perf_counter(),
+        events=VoiceSessionEvents(CONVERSATION_ID, redaction_policy=policy),
+        lifecycle=SimpleNamespace(),
+        caller_identity="user",
+        recording_started_at=time.perf_counter() - 60.0,
+        recording_redaction_active=True,
+        redaction_policy=policy,
+        pending_assistant_text="Your email is jane@example.com.",
+    )
+
+    session._capture_pending_assistant_text()
+
+    [segment] = session.recording_segments
+    assert segment.start_s >= 0
+    assert segment.end_s > segment.start_s
+
+
+def test_empty_assistant_item_keeps_the_speaking_window():
+    session = session_runtime.VoiceSession(
+        ctx=SimpleNamespace(),
+        claims=_claims(recording_consent=True),
+        agent_settings={},
+        started_at=100.0,
+        events=VoiceSessionEvents(CONVERSATION_ID),
+        lifecycle=SimpleNamespace(),
+        caller_identity="user",
+        recording_started_at=100.0,
+        recording_redaction_active=True,
+    )
+    session.agent_speaking_started_at = 105.0
+    session.agent_spoken_at = 110.0
+
+    session._capture_assistant_text("")
+
+    assert session.agent_speaking_started_at == 105.0
+    assert session.agent_spoken_at == 110.0
+    assert session.recording_segments == []
+
+
+def test_blob_wait_budget_fits_the_finalize_timeout():
+    assert (
+        sum(recording_redaction.RECORDING_BLOB_WAIT_DELAYS)
+        < session_runtime.RECORDING_FINALIZE_TIMEOUT_SECONDS
+    )
+
+
+def test_recording_window_mutes_only_the_pii_value():
+    policy = RedactionPolicy.from_settings(
+        {
+            "recording": {"enabled": True},
+            "categories": [{"name": "email"}],
+        }
+    )
+    session = session_runtime.VoiceSession(
+        ctx=SimpleNamespace(),
+        claims=_claims(recording_consent=True),
+        agent_settings={},
+        started_at=100.0,
+        events=VoiceSessionEvents(CONVERSATION_ID, redaction_policy=policy),
+        lifecycle=SimpleNamespace(),
+        caller_identity="user",
+        recording_started_at=100.0,
+        recording_redaction_active=True,
+        redaction_policy=policy,
+    )
+
+    session._capture_recording_window(
+        110.0,
+        120.0,
+        "Hello there. Your email is jane@example.com. Thanks.",
+    )
+
+    [segment] = session.recording_segments
+    assert 14.5 < segment.start_s < 16.0
+    assert 18.0 < segment.end_s < 19.0
+
+
+def test_recording_finalize_timeout_writes_a_terminal_status(monkeypatch):
+    statuses = []
+
+    async def hang(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    async def noop(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(session_runtime, "RECORDING_FINALIZE_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(session_runtime, "finalize_recording", hang)
+    monkeypatch.setattr(
+        session_runtime,
+        "write_recording_status",
+        lambda _claims, status, **kwargs: statuses.append((status, kwargs)),
+    )
+    monkeypatch.setattr(session_runtime, "delete_room", noop)
+
+    session = SimpleNamespace(
+        ctx=SimpleNamespace(),
+        claims=_claims(recording_consent=True),
+        agent_settings={},
+        recording=SimpleNamespace(stop=noop),
+        recording_uncertain=False,
+        recording_segments=[],
+        redaction_policy=RedactionPolicy.from_settings(
+            {"recording": {"enabled": True}, "categories": [{"name": "email"}]}
+        ),
+        lifecycle=SimpleNamespace(finish=noop),
+        events=SimpleNamespace(close=lambda *_args, **_kwargs: None, aclose=noop),
+        agent_session=None,
+        realtime_transcript=None,
+        realtime_usage=None,
+        stt_usage=None,
+        failed=False,
+        close_reason="participant_disconnected",
+        close_failed=False,
+        close_code=None,
+    )
+
+    asyncio.run(session_runtime._finish(session))
+
+    assert statuses == [
+        (session_runtime.STATUS_FAILED, {"reason": "redaction_timeout"})
+    ]
 
 
 def test_azure_destination_reads_a_connection_string(monkeypatch):

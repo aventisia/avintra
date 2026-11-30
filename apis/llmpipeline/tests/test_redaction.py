@@ -26,6 +26,7 @@ from app.features.redaction import (
     redact_frames,
     redact_text,
     redaction_audit,
+    redaction_spans,
 )
 
 TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
@@ -119,6 +120,41 @@ def test_disabled_transcript_switch_leaves_text_untouched():
     )
 
     assert redact_text("mail me at a@b.com", policy) == ("mail me at a@b.com", {})
+
+
+def test_redaction_spans_point_at_only_the_matched_values():
+    policy = RedactionPolicy.from_settings({"categories": ["email", "phone"]})
+    text = "Call Jane at jane@example.com or +1 (415) 555-2671."
+
+    spans = redaction_spans(text, policy, speech=True)
+
+    assert [(text[span.start : span.end], span.category) for span in spans] == [
+        ("jane@example.com", "email"),
+        ("+1 (415) 555-2671", "phone"),
+    ]
+
+
+def test_redaction_spans_are_ordered_by_position_not_category():
+    policy = RedactionPolicy.from_settings({"categories": ["phone", "email"]})
+    text = "Call Jane at jane@example.com or +1 (415) 555-2671."
+
+    spans = redaction_spans(text, policy, speech=True)
+
+    assert [(text[span.start : span.end], span.category) for span in spans] == [
+        ("jane@example.com", "email"),
+        ("+1 (415) 555-2671", "phone"),
+    ]
+
+
+def test_redaction_spans_deduplicate_one_range_matched_by_two_rules():
+    policy = RedactionPolicy.from_settings(
+        {"categories": ["bank_account", "credit_card"]}
+    )
+    text = "Card 4111111111111111 on file."
+
+    spans = redaction_spans(text, policy, speech=True)
+
+    assert [(span.start, span.end) for span in spans] == [(5, 21)]
 
 
 def test_literal_terms_are_redacted_case_insensitively():

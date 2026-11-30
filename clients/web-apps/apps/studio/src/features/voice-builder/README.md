@@ -72,11 +72,14 @@ The test console reads the saved engine mode and model label through
 
 ## Personal data
 
-The Privacy tab edits `__CallRecording__Voice`, `__RedactionTranscriptEnabled__Voice`,
+The Privacy tab edits `__CallRecording__Voice`,
+`__CallRecordingConsentRequired__Voice`, `__RedactionTranscriptEnabled__Voice`,
 `__RedactionRecordingEnabled__Voice`, and `__RedactionCategories__Voice`. Call
-recording is off by default; when on, the test console asks for consent before
-starting, the agent announces recording, and a caller who leaves consent
-unchecked gets an unrecorded call. Transcript and voice redaction are on by
+recording is off by default. When on, a second switch controls whether the test
+console asks for consent before starting: with consent required, the agent
+announces recording and a caller who leaves consent unchecked gets an unrecorded
+call; without it, the agent records and announces recording for quality
+purposes. Transcript and voice redaction are on by
 default, seeded with email, phone, credit card, SSN, and IBAN. Categories are
 name-only; an empty category list redacts nothing. Agents saved before the split
 toggles keep their old single switch and, when it was on with no categories, the

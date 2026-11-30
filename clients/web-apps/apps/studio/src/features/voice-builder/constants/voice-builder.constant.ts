@@ -23,6 +23,7 @@ export const VOICE_FIELDS = {
   engineMode: "__EngineMode__Voice",
   preemptiveGeneration: "__PreemptiveGeneration__Voice",
   callRecording: "__CallRecording__Voice",
+  callRecordingConsentRequired: "__CallRecordingConsentRequired__Voice",
   languageModel: "__ModelConfig__Voice",
   realtimeModel: "__ModelConfig__RealtimeVoice",
   speechToText: "__ModelConfig__SpeechToText",

@@ -30,6 +30,15 @@ from .metadata import VoiceJobClaims
 
 RECORDINGS_CONTAINER = "voice-recordings"
 RECORDING_ANNOUNCEMENT = "This call is being recorded."
+QUALITY_RECORDING_ANNOUNCEMENT = "This call is being recorded for quality purposes."
+
+
+def recording_announcement(agent_settings: dict) -> str:
+    """Return the notice spoken at the start of a recorded call."""
+
+    if agent_settings.get("callRecordingConsentRequired", True):
+        return RECORDING_ANNOUNCEMENT
+    return QUALITY_RECORDING_ANNOUNCEMENT
 
 
 @dataclass
@@ -74,7 +83,7 @@ def recording_blob_name(claims: VoiceJobClaims) -> str:
 
 
 def should_record(agent_settings: dict, claims: VoiceJobClaims) -> bool:
-    """Record only when the agent enables it and the caller consented."""
+    """Record only when the agent enables it and the call is cleared to record."""
 
     return bool(agent_settings.get("callRecording")) and claims.recording_consent
 
@@ -138,7 +147,7 @@ async def start_recording(
     claims: VoiceJobClaims,
     agent_settings: dict,
 ) -> VoiceRecording | None:
-    """Start egress when enabled and consented; never fail the call."""
+    """Start egress when enabled and cleared to record; never fail the call."""
 
     if not should_record(agent_settings, claims):
         return None
