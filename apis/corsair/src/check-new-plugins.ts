@@ -49,6 +49,15 @@ const NON_PLUGIN_DIRS = new Set([
 const UPSTREAM_PACKAGES_URL =
   "https://api.github.com/repos/corsairdev/corsair/contents/packages";
 
+/**
+ * Upstream plugins we deliberately do not onboard, with the reason shown by
+ * `plugins:check` and skipped by `plugins:onboard --all`.
+ */
+const KNOWN_UNSUPPORTED_PLUGINS: Record<string, string> = {
+  netsuite:
+    "netsuite() requires an accountId at construction time to build its OAuth token URL, which the shared sidecar cannot supply per deployment",
+};
+
 interface UpstreamEntry {
   name: string;
   type: string;
@@ -190,12 +199,22 @@ function addToPluginsTs(id: string): void {
 async function check(): Promise<void> {
   const ours = new Set(readOurPluginIds());
   const upstream = await fetchUpstreamPluginIds();
-  const newPlugins = upstream.filter((id) => !ours.has(id));
+  const missing = upstream.filter((id) => !ours.has(id));
+  const newPlugins = missing.filter((id) => !(id in KNOWN_UNSUPPORTED_PLUGINS));
+  const exceptions = missing.filter((id) => id in KNOWN_UNSUPPORTED_PLUGINS);
 
   console.log(`Our plugins:        ${ours.size}`);
   console.log(`Upstream plugins:   ${upstream.length}`);
   console.log(`New plugins (ours lacks): ${newPlugins.length}`);
   console.log("");
+
+  if (exceptions.length > 0) {
+    console.log(`Known exceptions (${exceptions.length}):`);
+    for (const id of exceptions) {
+      console.log(`  - @corsair-dev/${id}: ${KNOWN_UNSUPPORTED_PLUGINS[id]}`);
+    }
+    console.log("");
+  }
 
   if (newPlugins.length === 0) {
     console.log("✅ Up to date — no new upstream plugins to add.");
@@ -243,7 +262,9 @@ async function main(): Promise<void> {
       ids = targets;
     } else if (rest.includes("--all")) {
       const ours = new Set(readOurPluginIds());
-      ids = (await fetchUpstreamPluginIds()).filter((id) => !ours.has(id));
+      ids = (await fetchUpstreamPluginIds()).filter(
+        (id) => !ours.has(id) && !(id in KNOWN_UNSUPPORTED_PLUGINS),
+      );
     } else {
       console.error(
         "Usage: npm run plugins:onboard -- <id> [<id>...] | --all",
