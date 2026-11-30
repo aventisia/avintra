@@ -38,6 +38,7 @@ pub fn run() {
             desktop_sign_in::start_desktop_sign_in,
             desktop_sign_in::get_desktop_sign_in_code,
             desktop_sign_in::cancel_desktop_sign_in,
+            desktop_sign_in::grant_desktop_sign_in_origin,
             websocket::get_websocket_port,
             // updater commands
             updater_commands::check_update_for_domain,

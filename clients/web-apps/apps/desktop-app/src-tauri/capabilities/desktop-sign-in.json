@@ -1,12 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop-sign-in",
-  "description": "Grants the desktop sign-in commands to the app's own screens only, never to remote pages.",
+  "description": "Grants the setup screens the capability to register the desktop sign-in screens of the accepted service origin.",
   "windows": ["main"],
   "local": true,
   "permissions": [
     "allow-start-desktop-sign-in",
     "allow-get-desktop-sign-in-code",
-    "allow-cancel-desktop-sign-in"
+    "allow-cancel-desktop-sign-in",
+    "allow-grant-desktop-sign-in-origin"
   ]
 }

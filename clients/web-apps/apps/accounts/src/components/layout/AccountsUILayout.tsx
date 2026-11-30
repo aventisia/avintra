@@ -1,9 +1,10 @@
 import { useBaseLayoutStore } from "@avplatform/ui/stores";
 import { Suspense, useEffect } from "react";
-import { Outlet } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 
 import { RedirectPage } from "@/pages/default-pages";
+
+import { DesktopRouteGuard } from "./DesktopRouteGuard";
 
 const AccountsUILayout = () => {
   // Get the state and actions from the base layout store
@@ -26,7 +27,7 @@ const AccountsUILayout = () => {
 
   return (
     <Suspense fallback={<RedirectPage />}>
-      <Outlet />
+      <DesktopRouteGuard />
     </Suspense>
   );
 };

@@ -1,5 +1,3 @@
-import { rememberDesktopShellOrigin } from "@avplatform/ui/utils/redirect-util";
-
 const URL_SAFE = /^[A-Za-z0-9_-]+$/;
 const CODE_VERIFIER = /^[A-Za-z0-9_-]{43,128}$/;
 
@@ -29,8 +27,6 @@ const parseFragment = (fragment: string): DesktopCallbackValues | null => {
  */
 const captureDesktopCallbackFragment = (): void => {
   if (!window.location.pathname.endsWith("/desktop/callback")) return;
-
-  rememberDesktopShellOrigin(new URLSearchParams(window.location.search).get("shellOrigin"));
 
   const fragment = window.location.hash;
   stripFragment();

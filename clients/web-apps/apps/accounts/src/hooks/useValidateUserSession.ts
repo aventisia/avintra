@@ -27,7 +27,7 @@ export const useValidateUserSession = () => {
 
   // Validate user session
   const { mutate, isPending, isIdle, data } = useMutation({
-    mutationFn: refreshSession,
+    mutationFn: () => refreshSession(),
     onSuccess: (data) => {
       // Return, If response is null
       if (!data) return;
