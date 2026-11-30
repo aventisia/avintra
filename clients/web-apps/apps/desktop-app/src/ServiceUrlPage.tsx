@@ -1,6 +1,8 @@
 import { Input, LoadingSpinner } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
+import { IS_TAURI } from "@avplatform/ui/constants";
 import { ArrowRightIcon } from "@phosphor-icons/react";
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 
 import { SetupCard } from "./components/SetupCard";
@@ -38,7 +40,7 @@ export default function ServiceUrlPage({ onContinue }: ServiceUrlPageProps) {
     }
   };
 
-  const handleContinue = () => {
+  const handleContinue = async () => {
     const raw = serviceUrl.trim();
 
     let originOnly: string;
@@ -59,7 +61,22 @@ export default function ServiceUrlPage({ onContinue }: ServiceUrlPageProps) {
     setIsLoading(true);
     localStorage.setItem(LS_BASE_URL_KEY, originOnly);
 
-    onContinue(originOnly);
+    try {
+      if (IS_TAURI) {
+        // IMPORTANT NOTE: the sign-in page runs on the service origin, so its commands are granted
+        // per origin at runtime instead of to any host.
+        await invoke("grant_desktop_sign_in_origin", { appBaseUrl: originOnly });
+      }
+
+      onContinue(originOnly);
+    } catch (err) {
+      setIsLoading(false);
+      setError(
+        typeof err === "string"
+          ? err
+          : "Could not prepare sign-in for this service. Please try again.",
+      );
+    }
   };
 
   return (
@@ -81,12 +98,17 @@ export default function ServiceUrlPage({ onContinue }: ServiceUrlPageProps) {
               setServiceUrl(e.target.value);
               setError(null);
             }}
-            onKeyDown={(e) => e.key === "Enter" && handleContinue()}
+            onKeyDown={(e) => e.key === "Enter" && void handleContinue()}
           />
           {error && <span className="text-hint text-bad">{error}</span>}
         </div>
 
-        <Button size="lg" className="w-full" onClick={handleContinue} disabled={isLoading}>
+        <Button
+          size="lg"
+          className="w-full"
+          onClick={() => void handleContinue()}
+          disabled={isLoading}
+        >
           {isLoading ? (
             <span className="inline-flex items-center gap-2">
               <LoadingSpinner className="h-4 w-4 text-primary-foreground" />

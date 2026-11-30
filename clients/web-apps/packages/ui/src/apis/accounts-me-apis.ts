@@ -23,10 +23,15 @@ const getMySession = () => {
     });
 };
 
+type RefreshSessionOptions = {
+  /** Leaves a failure to the caller: no error toast and no redirect to sign-in. */
+  silent?: boolean;
+};
+
 /** Refreshes user session using cookies. When a Super Admin has switched into a
  *  tenant to view it (read-only), the session must be refreshed against the
  *  tenant-switch endpoint so the JWT carries the "access_mode: read_only" claim. */
-const refreshSession = () => {
+const refreshSession = ({ silent = false }: RefreshSessionOptions = {}) => {
   const isTenantSwitch = localStorage.getItem("tenant_switch") == "true";
 
   return axiosInstance
@@ -34,9 +39,13 @@ const refreshSession = () => {
       isTenantSwitch
         ? `${import.meta.env.VITE_ACCOUNTS_API_PATH}/sa/tenants/auth/tokens/refresh`
         : `${baseAPIURL}/refresh-session`,
+      undefined,
+      { silent },
     )
     .then((res) => res.data)
     .catch((error) => {
+      if (silent) return null;
+
       // The interceptor already toasts HTTP failures; only its returned messages still need showing.
       if (typeof error === "string") toast.error(error);
 

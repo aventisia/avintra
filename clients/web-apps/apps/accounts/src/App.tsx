@@ -14,6 +14,7 @@ const ResetPwdPage = lazy(() => import("@/pages/ResetPwdPage"));
 const DesktopConfirmPage = lazy(() => import("@/pages/DesktopConfirmPage"));
 const DesktopCallbackPage = lazy(() => import("@/pages/DesktopCallbackPage"));
 const DesktopReturnedPage = lazy(() => import("@/pages/DesktopReturnedPage"));
+const DesktopSignInPage = lazy(() => import("@/pages/DesktopSignInPage"));
 
 // Create a new query client
 const queryClient = new QueryClient({
@@ -54,6 +55,10 @@ const router = createBrowserRouter(
         {
           path: "/desktop/returned",
           element: <DesktopReturnedPage />,
+        },
+        {
+          path: "/desktop/sign-in",
+          element: <DesktopSignInPage />,
         },
         {
           path: "/create-account",
