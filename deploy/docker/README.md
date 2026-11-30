@@ -8,8 +8,8 @@ Aventisia's own servers can run from the images in this folder instead of the Je
 | --- | --- |
 | `web.Dockerfile`, `docs.Dockerfile`, `nginx/` | Web app and docs images (`build-docker-images` skill) |
 | `DEPLOYMENT.md` | Quick step-by-step guide to deploy the stack on a server |
-| `compose.yml` | One server's stack: every service bound to `127.0.0.1` except LiveKit's media ports; an optional bundled Postgres (profile `db`, see `DEPLOYMENT.md`) |
-| `deploy.sh` | Deploys one commit: pulls its images, fills the shared folders, starts the bundled Postgres when enabled, migrates Corsair, restarts, checks every service, seeds the Corsair tools |
+| `compose.yml` | One server's stack: every service bound to `127.0.0.1` except LiveKit's media ports; an optional bundled Postgres (profile `db`, see `DEPLOYMENT.md`); Global Admin runs only under profile `admin` |
+| `deploy.sh` | Deploys one commit (full SHA) or release (version, e.g. `1.4.0`): pulls its images, fills the shared folders, starts the bundled Postgres when enabled, migrates Corsair, restarts, checks every service, seeds the Corsair tools |
 | `.env.example` | Template for `/opt/avintra/.env` |
 | `env/*.env.example` | Templates for `/opt/avintra/env/*.env`: `shared`, `accounts-api`, `workspace-api`, `global-admin-api`, `llmpipeline-api`, `corsair-api` |
 
@@ -79,7 +79,7 @@ Run from `/opt/avintra`:
 | Task | Command |
 | --- | --- |
 | What is running | `grep AVINTRA_TAG .env`, `docker compose ps`, `tail deploy.log` |
-| Roll back | `sudo -H -u deploy ./deploy.sh <previous SHA from deploy.log>` |
+| Roll back | `sudo -H -u deploy ./deploy.sh <previous SHA or version from deploy.log>` |
 | Logs | `docker compose logs -f --tail=200 <service>`; .NET daily files are in `logs/<service>/` |
 | Change an env var | Edit `env/<file>.env`, then `docker compose up -d <service>` (`restart` does not reread env files) |
 

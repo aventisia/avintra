@@ -25,8 +25,11 @@ services:
     image: ${DOCKERHUB_NS:?}/avintra-docs:${AVINTRA_TAG:?}
     ports: ["127.0.0.1:8081:8080"]
 
+  # IMPORTANT NOTE: Global Admin is Aventisia's own license and tenant console from a private image, so it runs only
+  # under profile admin (Aventisia's servers); customer installs leave it off and never pull it.
   global-admin-app:
     <<: *service
+    profiles: [admin]
     image: ${DOCKERHUB_NS:?}/avintra-global-admin:app-${AVINTRA_TAG:?}
     ports: ["127.0.0.1:8082:8080"]
 
@@ -57,6 +60,7 @@ services:
 
   global-admin-api:
     <<: *dotnet
+    profiles: [admin]
     image: ${DOCKERHUB_NS:?}/avintra-global-admin:api-${AVINTRA_TAG:?}
     env_file: [env/shared.env, env/global-admin-api.env]
     ports: ["127.0.0.1:4004:4004"]

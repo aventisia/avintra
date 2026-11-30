@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Deploys one avintra commit on this server; installed as /opt/avintra/deploy.sh (see README.md).
+# Deploys one avintra release or commit on this server; installed as /opt/avintra/deploy.sh (see README.md).
 #   GitHub Actions: ssh deploy@<host> <full-sha>   (forced command; the SHA arrives in SSH_ORIGINAL_COMMAND)
-#   By hand:        sudo -H -u deploy /opt/avintra/deploy.sh <full-sha>
+#   By hand:        sudo -H -u deploy /opt/avintra/deploy.sh <version, e.g. 1.4.0>
+#                   sudo -H -u deploy /opt/avintra/deploy.sh <full-sha>
 set -euo pipefail
 
-SHA="${1:-${SSH_ORIGINAL_COMMAND:-}}"
-[[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "usage: deploy.sh <40-char commit sha>" >&2; exit 2; }
+TARGET="${1:-${SSH_ORIGINAL_COMMAND:-}}"
+[[ "$TARGET" =~ ^[0-9a-f]{40}$ || "$TARGET" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+  || { echo "usage: deploy.sh <release version like 1.4.0 | 40-char commit sha>" >&2; exit 2; }
 DIR=/opt/avintra
 FILES=/var/www/aventisia.com/files
-SOURCE_URL="https://raw.githubusercontent.com/aventisia/avintra/${SHA}/deploy/docker"
 cd "$DIR"
 
 exec 9>"$DIR/.deploy.lock"
@@ -24,7 +25,16 @@ case "$TAG_PREFIX" in
   *) echo "AVINTRA_TAG_PREFIX must be empty (production) or uat-" >&2; exit 2 ;;
 esac
 # IMPORTANT NOTE: the exported tag overrides .env, which keeps the last good tag until this deploy succeeds.
-export AVINTRA_TAG="${TAG_PREFIX}sha-${SHA:0:7}"
+# A release deploys the images CI retagged for git tag vX.Y.Z (as X.Y.Z) and that tag's compose.yml; releases are cut from main only.
+if [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]]; then
+  SOURCE_REF="$TARGET"
+  export AVINTRA_TAG="${TAG_PREFIX}sha-${TARGET:0:7}"
+else
+  [ -z "$TAG_PREFIX" ] || { echo "release versions are main builds; deploy a commit sha when AVINTRA_TAG_PREFIX is $TAG_PREFIX" >&2; exit 2; }
+  SOURCE_REF="refs/tags/v${TARGET#v}"
+  export AVINTRA_TAG="${TARGET#v}"
+fi
+SOURCE_URL="https://raw.githubusercontent.com/aventisia/avintra/${SOURCE_REF}/deploy/docker"
 compose_file=compose.next.yml
 changes_started=0
 
@@ -80,10 +90,13 @@ wait_until() {
 }
 
 wait_for_services() {
-  local url
-  for url in http://127.0.0.1:4000/ http://127.0.0.1:4001/ http://127.0.0.1:4003/health-check \
-             http://127.0.0.1:4004/ http://127.0.0.1:7880/ http://127.0.0.1:8080/ \
-             http://127.0.0.1:8081/ http://127.0.0.1:8082/; do
+  local url urls=(http://127.0.0.1:4000/ http://127.0.0.1:4001/ http://127.0.0.1:4003/health-check
+                  http://127.0.0.1:7880/ http://127.0.0.1:8080/ http://127.0.0.1:8081/)
+  # Global Admin runs only under profile admin.
+  if dc config --services | grep -qx global-admin-api; then
+    urls+=(http://127.0.0.1:4004/ http://127.0.0.1:8082/)
+  fi
+  for url in "${urls[@]}"; do
     wait_until "$url" http_answers "$url" || return 1
   done
   wait_until corsair-api corsair_healthy
@@ -114,7 +127,7 @@ trap on_exit EXIT
 echo "==> $AVINTRA_TAG: fetching compose.yml and deploy.sh"
 curl -fsSL -o compose.next.yml "$SOURCE_URL/compose.yml" -o deploy.next.sh "$SOURCE_URL/deploy.sh"
 cmp -s deploy.next.sh "${BASH_SOURCE[0]}" \
-  || echo "WARNING: this deploy.sh differs from the one at $SHA; reinstall it (deploy/docker/README.md)" >&2
+  || echo "WARNING: this deploy.sh differs from the one at $TARGET; reinstall it (deploy/docker/README.md)" >&2
 rm -f deploy.next.sh
 
 echo "==> pulling (waits up to 20 min for CI to finish pushing)"
@@ -149,6 +162,8 @@ dc run --rm --no-deps corsair-api node dist/seed-corsair-tools.js
 mv compose.next.yml compose.yml
 sed -i "s/^AVINTRA_TAG=.*/AVINTRA_TAG=${AVINTRA_TAG}/" .env
 changes_started=0
-echo "$(date -Is) $SHA" >> deploy.log
-docker image prune -af --filter until=720h >/dev/null
+echo "$(date -Is) $TARGET" >> deploy.log
+# IMPORTANT NOTE: only Avintra's own images (CI labels them with this source) are pruned, never other images on the host.
+docker image prune -af --filter until=720h \
+  --filter "label=org.opencontainers.image.source=https://github.com/aventisia/avintra" >/dev/null
 echo "==> deployed $AVINTRA_TAG"

@@ -55,18 +55,18 @@ sudo chmod 600 /opt/avintra/.env /opt/avintra/env/*.env
 
 | File | Set |
 | --- | --- |
-| `/opt/avintra/.env` | `AVINTRA_TAG_PREFIX=uat-` on UAT (empty on production), `LIVEKIT_WS_URL=wss://<host>/livekit`, a key pair from `docker run --rm livekit/livekit-server:v1.13.11 generate-keys`, and the database choice below |
+| `/opt/avintra/.env` | `AVINTRA_TAG_PREFIX=uat-` on UAT (empty on production), `admin` in `COMPOSE_PROFILES` on Aventisia's servers (runs Global Admin), `LIVEKIT_WS_URL=wss://<host>/livekit`, a key pair from `docker run --rm livekit/livekit-server:v1.13.11 generate-keys`, and the database choice below |
 | `env/shared.env` | `APP_BASE_URL` (host name, no `https://`), `POSTGRESQL_*`, `JWT_SECRET_KEY` |
 | `env/accounts-api.env`, `env/workspace-api.env` | `ON_PREM_ADMIN_EMAIL`, the Blob connection string, the AES key pair (identical in both files) |
 | `env/llmpipeline-api.env` | `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, Qdrant URL and key |
 | `env/corsair-api.env` | `CORSAIR_KEK` |
-| `env/global-admin-api.env` | Nothing required; the file must exist |
+| `env/global-admin-api.env` | Nothing required; the file must exist when profile `admin` is on |
 
 **Database: pick one.**
 
 | | Bundled Postgres (new server, Community, dev/UAT) | Existing Postgres |
 | --- | --- | --- |
-| `/opt/avintra/.env` | `COMPOSE_PROFILES=db`, plus `POSTGRESQL_USERNAME` and `POSTGRESQL_PASSWORD` | Leave all three blank |
+| `/opt/avintra/.env` | `db` in `COMPOSE_PROFILES` (for example `db,admin`), plus `POSTGRESQL_USERNAME` and `POSTGRESQL_PASSWORD` | Leave `db` out and the two blank |
 | `env/shared.env` | `POSTGRESQL_HOST=postgres`, and the same username and password | The server's IP or host name (never `localhost`/`127.x`: inside a container that is the container itself), port, username, password |
 | Data | Docker volume `avintra_pgdata`; it survives redeploys and there is no backup unless you add one | Yours |
 
@@ -93,10 +93,11 @@ Open 80, 443, 7881/tcp and 7882/udp. Docker-published ports bypass UFW, which is
 
 ## 6. First deploy
 
-Images exist for every commit pushed to `uat` or `main` (CI: `.github/workflows/docker-images.yml`). Deploy one by its full SHA:
+Images exist for every commit pushed to `uat` or `main` (CI: `.github/workflows/docker-images.yml`), and every release tag `vX.Y.Z` on `main`. Deploy a commit by its full SHA, or (production only, `AVINTRA_TAG_PREFIX` empty) a release by its version:
 
 ```sh
 sudo -H -u deploy /opt/avintra/deploy.sh <40-char commit sha>
+sudo -H -u deploy /opt/avintra/deploy.sh <version, e.g. 1.4.0>
 ```
 
 The script pulls the images, starts the bundled Postgres if enabled, migrates Corsair, starts the stack, waits for every service, seeds the Corsair tools, and rolls back by itself if one does not answer. The databases are created and migrated on first start.
@@ -116,7 +117,7 @@ Then sign in, send a chat message, upload a file to a knowledge base, and open G
 
 | Task | Command (in `/opt/avintra`) |
 | --- | --- |
-| Redeploy or roll back | `sudo -H -u deploy ./deploy.sh <sha>` (previous SHAs are in `deploy.log`) |
+| Redeploy or roll back | `sudo -H -u deploy ./deploy.sh <sha or version>` (previous ones are in `deploy.log`) |
 | Logs | `docker compose logs -f --tail=200 <service>` |
 | Change an env var | Edit `env/<file>.env`, then `docker compose up -d <service>` (`restart` does not reread env files) |
 | Automatic deploys on push | GitHub environment secrets and an SSH forced-command key: [README, GitHub setup](README.md#github-setup) |
