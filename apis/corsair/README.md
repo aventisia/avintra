@@ -55,6 +55,8 @@ This preserves a clean split:
 - **Workspace API**: owns core platform defaults and bootstrap; does not seed Corsair tools
 - **Corsair sidecar**: owns plugin runtime, metadata generation, and tool registry seeding
 
+Registering every upstream integration costs about 5.2 GB of heap at boot, above Node's default limit, so the sidecar runs with `--max-old-space-size=8192` (set in the `package.json` scripts and the `Dockerfile`). Generating or testing the full config set needs more headroom and runs with `--max-old-space-size=12288`.
+
 If Corsair deployment is skipped, the Workspace API continues to function using its own platform defaults.
 
 ## Runtime API surface
