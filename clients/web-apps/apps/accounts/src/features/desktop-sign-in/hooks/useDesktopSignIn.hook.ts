@@ -1,32 +1,33 @@
 import { IS_TAURI } from "@avplatform/ui/constants";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const POLL_INTERVAL_MS = 1000;
+const ACCOUNTS_PATH = import.meta.env.VITE_ACCOUNTS_PATH;
 
 /** Loopback attempt started by the desktop shell, with the browser URL that continues it. */
-export interface DesktopSignInAttempt {
+type DesktopSignInAttempt = {
   port: number;
   state: string;
   challenge: string;
   browserUrl: string;
-}
+};
 
-interface DesktopSignInStart {
+type DesktopSignInStart = {
   port: number;
   state: string;
   challenge: string;
-}
+};
 
-interface DesktopSignInDelivery {
+type DesktopSignInDelivery = {
   code: string;
   verifier: string;
-}
+};
 
-interface UserMetadata {
+type UserMetadata = {
   hostname: string;
-}
+};
 
 async function readComputerName(): Promise<string> {
   if (!IS_TAURI) return "this computer";
@@ -39,8 +40,8 @@ async function readComputerName(): Promise<string> {
   }
 }
 
-function buildSignInUrl(appBaseUrl: string, started: DesktopSignInStart, computer: string): string {
-  const url = new URL("/accounts/login", appBaseUrl);
+function buildSignInUrl(started: DesktopSignInStart, computer: string): string {
+  const url = new URL(`${ACCOUNTS_PATH}login`, window.location.origin);
   url.searchParams.set("intent", "desktop");
   url.searchParams.set("state", started.state);
   url.searchParams.set("challenge", started.challenge);
@@ -49,17 +50,11 @@ function buildSignInUrl(appBaseUrl: string, started: DesktopSignInStart, compute
   return url.toString();
 }
 
-function buildCallbackUrl(
-  appBaseUrl: string,
-  state: string,
-  delivery: DesktopSignInDelivery,
-): string {
+function buildCallbackUrl(state: string, delivery: DesktopSignInDelivery): string {
   // IMPORTANT NOTE: the exchange landing runs on the service origin and cannot reach the desktop
   // shell, so the PKCE verifier travels in this URL's fragment; fragments never reach a server,
   // proxy log or Referer, and the code it belongs to is single use.
-  const url = new URL("/accounts/desktop/callback", appBaseUrl);
-  // IMPORTANT NOTE: `origin` is the string "null" for tauri:// pages, so rebuild it from its parts.
-  url.searchParams.set("shellOrigin", `${window.location.protocol}//${window.location.host}`);
+  const url = new URL(`${ACCOUNTS_PATH}desktop/callback`, window.location.origin);
   url.hash = new URLSearchParams({
     code: delivery.code,
     state,
@@ -71,10 +66,11 @@ function buildCallbackUrl(
 /**
  * Starts one loopback desktop sign-in attempt, opens the browser and polls for the delivered code.
  */
-export function useDesktopSignIn(appBaseUrl: string, onDelivered: (url: string) => void) {
+export function useDesktopSignIn(onDelivered: (url: string) => void) {
   const [attempt, setAttempt] = useState<DesktopSignInAttempt | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isCancelledRef = useRef(false);
 
   const start = useCallback(async () => {
     if (!IS_TAURI) {
@@ -82,13 +78,16 @@ export function useDesktopSignIn(appBaseUrl: string, onDelivered: (url: string) 
       return null;
     }
 
+    isCancelledRef.current = false;
     setIsStarting(true);
     setError(null);
 
     try {
-      const started = await invoke<DesktopSignInStart>("start_desktop_sign_in", { appBaseUrl });
+      const started = await invoke<DesktopSignInStart>("start_desktop_sign_in", {
+        appBaseUrl: window.location.origin,
+      });
       const computer = await readComputerName();
-      const browserUrl = buildSignInUrl(appBaseUrl, started, computer);
+      const browserUrl = buildSignInUrl(started, computer);
       await openUrl(browserUrl);
       const next: DesktopSignInAttempt = { ...started, browserUrl };
       setAttempt(next);
@@ -106,9 +105,10 @@ export function useDesktopSignIn(appBaseUrl: string, onDelivered: (url: string) 
     } finally {
       setIsStarting(false);
     }
-  }, [appBaseUrl]);
+  }, []);
 
   const cancel = useCallback(async () => {
+    isCancelledRef.current = true;
     setAttempt(null);
     setError(null);
 
@@ -137,11 +137,11 @@ export function useDesktopSignIn(appBaseUrl: string, onDelivered: (url: string) 
     const timer = window.setInterval(async () => {
       try {
         const delivery = await invoke<DesktopSignInDelivery | null>("get_desktop_sign_in_code");
-        if (!delivery) return;
+        if (!delivery || isCancelledRef.current) return;
 
         window.clearInterval(timer);
         setAttempt(null);
-        onDelivered(buildCallbackUrl(appBaseUrl, attempt.state, delivery));
+        onDelivered(buildCallbackUrl(attempt.state, delivery));
       } catch {
         // Keep polling until the attempt is delivered or cancelled.
       }
@@ -150,7 +150,7 @@ export function useDesktopSignIn(appBaseUrl: string, onDelivered: (url: string) 
     return () => {
       window.clearInterval(timer);
     };
-  }, [attempt, appBaseUrl, onDelivered]);
+  }, [attempt, onDelivered]);
 
   return { attempt, isStarting, error, start, cancel, openBrowserAgain };
 }

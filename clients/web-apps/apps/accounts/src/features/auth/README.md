@@ -49,9 +49,18 @@ points at this origin (`resolvePostLoginDestination`); anything else goes to the
 
 ## Desktop sign-in
 
-The desktop app opens `/accounts/login` with `intent=desktop` plus the attempt's `state`, `challenge`,
-`port` and `computer` (`constants/desktop-intent.util.ts`). That intent is kept in the tab, so it survives
-the provider round trip and onboarding.
+`/accounts/desktop/sign-in` is the desktop window's only sign-in screen; a plain browser is redirected
+from it to `/login`. It first checks the webview's session on the service origin silently:
+
+- A live session whose tenant setup and plan are finished opens the workspace directly, with no
+  browser round trip and no fresh-login marker.
+- No session, an expired one, or onboarding/plan still pending shows the "Sign in with your browser"
+  button.
+
+Choosing the button opens `/accounts/login` in the default browser with `intent=desktop` plus the
+attempt's `state`, `challenge`, `port` and `computer`, and switches the same screen to its waiting
+state, where "Open browser again" re-opens the link and "Cancel" abandons the attempt. The intent is
+kept in the tab, so it survives the provider round trip and onboarding.
 
 With the intent present:
 
@@ -70,3 +79,8 @@ With the intent present:
   backend's own message and signs nothing.
 - The app then opens `/accounts/desktop/callback`, which reads the code from the URL fragment,
   clears the fragment before anything else, exchanges it for a session and opens the workspace.
+
+Sign-out and session expiry return to `/accounts/desktop/sign-in`, so the desktop shell's
+service-address and updater steps are not re-run. Inside the desktop window, only
+`/desktop/sign-in`, `/desktop/callback` and the transient `/redirect` loader render; every other
+accounts route redirects to `/desktop/sign-in`.

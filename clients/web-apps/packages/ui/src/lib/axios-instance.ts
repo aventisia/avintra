@@ -6,6 +6,13 @@ import axios from "axios";
 import { refreshSession } from "@/ui/apis/accounts-me-apis";
 import { redirectToLoginOn401Util } from "@/ui/utils/redirect-util";
 
+declare module "axios" {
+  interface AxiosRequestConfig {
+    /** Leaves a failure to the caller: no error toast and no session-end redirect. */
+    silent?: boolean;
+  }
+}
+
 /**
  * Creates an Axios instance with predefined configuration.
  *
@@ -84,6 +91,9 @@ axiosInstance.interceptors.response.use(
 
     // If response null
     if (!error.response) return Promise.reject(error);
+
+    // A silent request (the desktop session check) owns its failure.
+    if (originalRequest?.silent) return Promise.reject(error);
 
     // Requests that resolve their own failures (branding) must not toast or redirect.
     if (originalRequest?.url && shouldSkipErrorNotification(originalRequest.url)) {

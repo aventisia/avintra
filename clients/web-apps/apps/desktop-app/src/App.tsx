@@ -1,28 +1,19 @@
 import { ThemeSwitcher } from "@avplatform/layout/header";
 import { useThemeStore } from "@avplatform/ui/stores";
 import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 
 import ServiceUrlPage from "./ServiceUrlPage";
-import SignInPage from "./SignInPage";
 import { TauriAppFooter } from "./TauriAppFooter";
-import WaitingPage from "./WaitingPage";
 import { GetRunnerApp } from "./components/GetRunnerApp";
 import { UpdateDesktopApp } from "./components/UpdateDesktopApp";
 import { UpdateRunnerApp } from "./components/UpdateRunnerApp";
-import { useDesktopSignIn } from "./hooks/useDesktopSignIn.hook";
 import { type RunnerCheckResult } from "./hooks/useRunnerProvisioning";
-import { useShellCloseRequest } from "./hooks/useShellCloseRequest.hook";
 
 type RunnerStep = "install" | "update";
 
 /** Union of all top-level setup states. */
-type Step =
-  | "service-url"
-  | "desktop-update"
-  | "sign-in"
-  | { type: "runner"; kind: RunnerStep }
-  | { type: "waiting" };
+type Step = "service-url" | "desktop-update" | { type: "runner"; kind: RunnerStep };
 
 function App() {
   return <SetupFlow />;
@@ -42,19 +33,13 @@ function AppHeader() {
 }
 
 function SetupFlow() {
-  useShellCloseRequest();
   const [step, setStep] = useState<Step>("service-url");
   const [appBaseUrl, setAppBaseUrl] = useState("");
   const [checkResult, setCheckResult] = useState<RunnerCheckResult | null>(null);
 
-  const handleDelivered = useCallback((url: string) => {
-    window.location.href = url;
-  }, []);
-
-  const desktopSignIn = useDesktopSignIn(appBaseUrl, handleDelivered);
-
   const handleRunnerAppComplete = () => {
-    setStep("sign-in");
+    // The sign-in screens live in accounts on the service origin, so the webview leaves the shell.
+    window.location.assign(`${appBaseUrl}/accounts/desktop/sign-in`);
   };
 
   const runRunnerCheck = async (baseUrl: string) => {
@@ -94,19 +79,6 @@ function SetupFlow() {
     // The Rust install_update command restarts the app, which starts over at the URL screen.
   };
 
-  const handleSignIn = async () => {
-    const attempt = await desktopSignIn.start();
-
-    if (attempt) {
-      setStep({ type: "waiting" });
-    }
-  };
-
-  const handleSignInCancel = async () => {
-    await desktopSignIn.cancel();
-    setStep("sign-in");
-  };
-
   return (
     <div className="relative flex min-h-screen flex-col bg-bg pb-8 text-ink">
       <AppHeader />
@@ -118,17 +90,6 @@ function SetupFlow() {
           domain={appBaseUrl}
           onSkip={handleDesktopUpdateSkip}
           onInstall={handleDesktopUpdateInstall}
-        />
-      ) : step === "sign-in" ? (
-        <SignInPage
-          isStarting={desktopSignIn.isStarting}
-          error={desktopSignIn.error}
-          onSignIn={handleSignIn}
-        />
-      ) : step.type === "waiting" ? (
-        <WaitingPage
-          onOpenBrowserAgain={desktopSignIn.openBrowserAgain}
-          onCancel={handleSignInCancel}
         />
       ) : step.type === "runner" ? (
         step.kind === "install" ? (

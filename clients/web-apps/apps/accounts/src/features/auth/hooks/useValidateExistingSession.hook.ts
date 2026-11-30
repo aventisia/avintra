@@ -22,7 +22,7 @@ const useValidateExistingSession = ({ enabled }: { enabled: boolean }) => {
   const navigate = useNavigate();
 
   const { mutate, isPending } = useMutation({
-    mutationFn: refreshSession,
+    mutationFn: () => refreshSession(),
     onSuccess: (httpResponse) => {
       if (!httpResponse) return;
 
