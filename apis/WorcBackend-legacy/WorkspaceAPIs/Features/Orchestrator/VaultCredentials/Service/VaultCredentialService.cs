@@ -363,12 +363,6 @@ public class VaultCredentialService : IVaultCredentialService
 
             vaultCredentialDto = TrimDtoStringPropsUtil.TrimDtoStringProps(vaultCredentialDto);
 
-            if (IsLegacyFamilyCredentialType(vaultCredentialDto.Type))
-            {
-                serviceResponse.Message = LegacyFamilyCredentialTypeRejection(vaultCredentialDto.Type);
-                return serviceResponse;
-            }
-
             var validateData = ValidateData(vaultCredentialDto.Type, vaultCredentialDto.Data);
 
             if (string.IsNullOrEmpty(validateData.SanitizedDataJson))
@@ -547,12 +541,6 @@ public class VaultCredentialService : IVaultCredentialService
             var previousType = existingVaultCredential.Type;
             var needsRevalidation = isDataChanged || typeChanged;
 
-            if (typeChanged && IsLegacyFamilyCredentialType(vaultCredentialDto.Type))
-            {
-                serviceResponse.Message = LegacyFamilyCredentialTypeRejection(vaultCredentialDto.Type);
-                return serviceResponse;
-            }
-
             if (needsRevalidation)
             {
                 validateData = ValidateData(vaultCredentialDto.Type, vaultCredentialDto.Data);
@@ -664,7 +652,7 @@ public class VaultCredentialService : IVaultCredentialService
             {
                 if (typeChanged)
                 {
-                    await UnmirrorCredentialFromCorsairAsync(existingVaultCredential.Id, previousType, existingVaultCredential.LegacyFamilyAccess);
+                    await UnmirrorCredentialFromCorsairAsync(existingVaultCredential.Id, previousType);
                 }
 
                 await MirrorCredentialToCorsairAsync(existingVaultCredential, validateData.EncryptedValues);
@@ -758,7 +746,7 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse;
             }
 
-            await UnmirrorCredentialFromCorsairAsync(vaultCredential.Id, vaultCredential.Type, vaultCredential.LegacyFamilyAccess);
+            await UnmirrorCredentialFromCorsairAsync(vaultCredential.Id, vaultCredential.Type);
 
             serviceResponse.Data = true;
             serviceResponse.StatusCode = 200;
@@ -848,7 +836,7 @@ public class VaultCredentialService : IVaultCredentialService
 
             foreach (var vaultCredential in vaultCredentials)
             {
-                await UnmirrorCredentialFromCorsairAsync(vaultCredential.Id, vaultCredential.Type, vaultCredential.LegacyFamilyAccess);
+                await UnmirrorCredentialFromCorsairAsync(vaultCredential.Id, vaultCredential.Type);
             }
 
             serviceResponse.Data = vaultCredentials.Count;
@@ -3802,18 +3790,10 @@ public class VaultCredentialService : IVaultCredentialService
     }
 
     private static bool IsMicrosoftOAuthCredentialType(VaultCredentialTypesEnum type) =>
-        type is VaultCredentialTypesEnum.M365
-            or VaultCredentialTypesEnum.Outlook
+        type is VaultCredentialTypesEnum.Outlook
             or VaultCredentialTypesEnum.Teams
             or VaultCredentialTypesEnum.Onedrive
             or VaultCredentialTypesEnum.Sharepoint;
-
-    // IMPORTANT NOTE: retired family types must stay resolvable for rows stored before the flattening; only new or retyped credentials are rejected.
-    private static bool IsLegacyFamilyCredentialType(VaultCredentialTypesEnum type) =>
-        type is VaultCredentialTypesEnum.M365 or VaultCredentialTypesEnum.GoogleWorkspace;
-
-    private static string LegacyFamilyCredentialTypeRejection(VaultCredentialTypesEnum type) =>
-        $"Credential type '{type}' is retired and cannot be used for new credentials. Select the specific service instead.";
 
     /// <summary>
     /// Validates the shared Microsoft OAuth app form. The directory (tenant) id is not a
@@ -3901,8 +3881,8 @@ public class VaultCredentialService : IVaultCredentialService
     /// Returns <c>null</c> when the type does not correspond to a Corsair-supported OAuth plugin.
     /// </summary>
     /// <remarks>
-    /// Explicit cases below are legacy aliases kept for clarity/back-compat. Any other OAuth-capable
-    /// credential type falls back to <see cref="CorsairConfigRepository.GetOAuthPluginIdForVaultCredentialType"/>,
+    /// Explicit cases below map Microsoft per-service types to their base plugin. Any other
+    /// OAuth-capable credential type falls back to <see cref="CorsairConfigRepository.GetOAuthPluginIdForVaultCredentialType"/>,
     /// so newly generated Corsair OAuth plugins work without a code change here.
     /// </remarks>
     private string? MapVaultCredentialTypeToCorsairOAuthPlugin(VaultCredentialTypesEnum type)
@@ -3957,23 +3937,12 @@ public class VaultCredentialService : IVaultCredentialService
     /// Clears a previously mirrored credential from the Corsair sidecar.
     /// Best-effort: failures are logged but do not fail the delete operation.
     /// </summary>
-    private async Task UnmirrorCredentialFromCorsairAsync(Guid vaultCredentialId, VaultCredentialTypesEnum type, bool legacyFamilyAccess = false)
+    private async Task UnmirrorCredentialFromCorsairAsync(Guid vaultCredentialId, VaultCredentialTypesEnum type)
     {
         var oauthPluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(type, vaultCredentialId);
         if (!string.IsNullOrWhiteSpace(oauthPluginInstance))
         {
             await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, oauthPluginInstance);
-
-            if (legacyFamilyAccess)
-            {
-                // IMPORTANT NOTE: pre-flattening credentials kept their tokens on the shared family
-                // base rows; deleting the credential must clear those per-tenant accounts too.
-                foreach (var familyPluginId in CorsairPluginResolver.ResolveLegacyFamilyPluginIds(type))
-                {
-                    await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, familyPluginId);
-                }
-            }
-
             return;
         }
 

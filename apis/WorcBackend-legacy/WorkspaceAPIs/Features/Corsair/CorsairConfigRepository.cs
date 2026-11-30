@@ -221,8 +221,7 @@ public class CorsairConfigRepository
     }
 
     /// <summary>
-    /// Trims a vault credential type name. Legacy family names (M365, GoogleWorkspace)
-    /// stay resolvable through their retained type-map rows.
+    /// Trims a vault credential type name.
     /// </summary>
     private static string NormalizeVaultCredentialType(string vaultCredentialType) => vaultCredentialType.Trim();
 
