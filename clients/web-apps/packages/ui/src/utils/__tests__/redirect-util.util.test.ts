@@ -1,58 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getSessionEndedUrl, rememberDesktopShellOrigin } from "../redirect-util";
-
-const stored = new Map<string, string>();
+import { getSessionEndedUrl } from "../redirect-util";
 
 beforeEach(() => {
-  stored.clear();
-  vi.stubGlobal("localStorage", {
-    getItem: (key: string) => stored.get(key) ?? null,
-    setItem: (key: string, value: string) => void stored.set(key, value),
-  });
+  vi.stubEnv("VITE_ACCOUNTS_PATH", "/accounts/");
 });
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
-describe("rememberDesktopShellOrigin", () => {
-  it("returns to the desktop shell that reported itself", () => {
-    rememberDesktopShellOrigin("http://tauri.localhost");
-
-    expect(getSessionEndedUrl()).toBe("http://tauri.localhost");
+describe("getSessionEndedUrl", () => {
+  it("returns the accounts desktop sign-in screen", () => {
+    expect(getSessionEndedUrl()).toBe("/accounts/desktop/sign-in");
   });
 
-  it("returns to a development shell on its own port", () => {
-    rememberDesktopShellOrigin("http://localhost:2999");
+  it("keeps the accounts path of a deployment", () => {
+    vi.stubEnv("VITE_ACCOUNTS_PATH", "/portal/auth/");
 
-    expect(getSessionEndedUrl()).toBe("http://localhost:2999");
-  });
-
-  it("returns to the macOS and Linux desktop shell", () => {
-    rememberDesktopShellOrigin("tauri://localhost");
-
-    expect(getSessionEndedUrl()).toBe("tauri://localhost");
-  });
-
-  it("ignores an address outside the desktop shell", () => {
-    rememberDesktopShellOrigin("https://example.com");
-
-    expect(getSessionEndedUrl()).not.toBe("https://example.com");
-  });
-
-  it("falls back to the Windows shell address", () => {
-    vi.stubEnv("DEV", false);
-    vi.stubGlobal("navigator", { platform: "Win32" });
-
-    expect(getSessionEndedUrl()).toBe("http://tauri.localhost");
-  });
-
-  it("falls back to the macOS and Linux shell address", () => {
-    vi.stubEnv("DEV", false);
-    vi.stubGlobal("navigator", { platform: "MacIntel" });
-
-    expect(getSessionEndedUrl()).toBe("tauri://localhost");
+    expect(getSessionEndedUrl()).toBe("/portal/auth/desktop/sign-in");
   });
 });

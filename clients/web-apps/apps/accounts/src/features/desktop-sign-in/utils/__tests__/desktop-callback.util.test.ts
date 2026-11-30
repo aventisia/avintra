@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { rememberDesktopShellOrigin } = vi.hoisted(() => ({
-  rememberDesktopShellOrigin: vi.fn(),
-}));
-
-vi.mock("@avplatform/ui/utils/redirect-util", () => ({ rememberDesktopShellOrigin }));
-
 const location = { pathname: "/accounts/desktop/callback", search: "", hash: "" };
 const replaceState = vi.fn();
 
@@ -17,7 +11,6 @@ const validFragment = `#code=abc_DEF&state=${"s".repeat(20)}&verifier=${VERIFIER
 
 beforeEach(async () => {
   vi.resetModules();
-  rememberDesktopShellOrigin.mockClear();
   replaceState.mockClear();
   location.pathname = "/accounts/desktop/callback";
   location.search = "";
@@ -34,7 +27,6 @@ afterEach(() => {
 
 describe("captureDesktopCallbackFragment", () => {
   it("captures a valid fragment and clears it from the address bar", () => {
-    location.search = "?shellOrigin=tauri%3A%2F%2Flocalhost";
     location.hash = validFragment;
 
     callbackUtil.captureDesktopCallbackFragment();
@@ -44,23 +36,16 @@ describe("captureDesktopCallbackFragment", () => {
       state: "s".repeat(20),
       verifier: VERIFIER,
     });
-    expect(replaceState).toHaveBeenCalledWith(
-      null,
-      "",
-      "/accounts/desktop/callback?shellOrigin=tauri%3A%2F%2Flocalhost",
-    );
-    expect(rememberDesktopShellOrigin).toHaveBeenCalledWith("tauri://localhost");
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/accounts/desktop/callback");
   });
 
-  it("rejects a tampered fragment but still remembers the shell", () => {
-    location.search = "?shellOrigin=http%3A%2F%2Ftauri.localhost";
+  it("rejects a tampered fragment", () => {
     location.hash = "#code=abc DEF&state=short&verifier=missing";
 
     callbackUtil.captureDesktopCallbackFragment();
 
     expect(callbackUtil.getDesktopCallbackValues()).toBeNull();
     expect(replaceState).toHaveBeenCalled();
-    expect(rememberDesktopShellOrigin).toHaveBeenCalledWith("http://tauri.localhost");
   });
 
   it("returns no values when the fragment is missing", () => {
@@ -71,13 +56,12 @@ describe("captureDesktopCallbackFragment", () => {
 
   it("ignores other pages and their query string", () => {
     location.pathname = "/accounts/login";
-    location.search = "?shellOrigin=tauri%3A%2F%2Flocalhost";
+    location.search = "?state=one";
 
     callbackUtil.captureDesktopCallbackFragment();
 
     expect(callbackUtil.getDesktopCallbackValues()).toBeNull();
     expect(replaceState).not.toHaveBeenCalled();
-    expect(rememberDesktopShellOrigin).not.toHaveBeenCalled();
   });
 });
 

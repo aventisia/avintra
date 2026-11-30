@@ -14,6 +14,7 @@ fn main() {
             "start_desktop_sign_in",
             "get_desktop_sign_in_code",
             "cancel_desktop_sign_in",
+            "grant_desktop_sign_in_origin",
             "get_websocket_port",
             "check_update_for_domain",
             "download_update",

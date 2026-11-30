@@ -1,9 +1,10 @@
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use sha2::{Digest, Sha256};
-use tauri::State;
+use tauri::{Manager, State};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -14,6 +15,7 @@ const CALLBACK_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Default)]
 pub struct DesktopSignInState {
     attempt: Mutex<Option<Attempt>>,
+    granted_origins: Mutex<HashSet<String>>,
 }
 
 struct Attempt {
@@ -126,6 +128,88 @@ pub fn cancel_desktop_sign_in(state: State<'_, DesktopSignInState>) -> Result<()
     }
 
     Ok(())
+}
+
+/// Grants the desktop sign-in commands to the accepted service origin only.
+#[tauri::command]
+pub fn grant_desktop_sign_in_origin(
+    app: tauri::AppHandle,
+    state: State<'_, DesktopSignInState>,
+    app_base_url: String,
+) -> Result<(), String> {
+    let origin = service_origin(&app_base_url)?;
+
+    if state
+        .granted_origins
+        .lock()
+        .map_err(|_| "The desktop sign-in state is unavailable".to_string())?
+        .contains(&origin)
+    {
+        return Ok(());
+    }
+
+    app.add_capability(desktop_sign_in_capability(&origin))
+        .map_err(|error| format!("Cannot grant desktop sign-in to this service: {error}"))?;
+
+    state
+        .granted_origins
+        .lock()
+        .map_err(|_| "The desktop sign-in state is unavailable".to_string())?
+        .insert(origin);
+
+    Ok(())
+}
+
+fn desktop_sign_in_capability(origin: &str) -> tauri::ipc::CapabilityBuilder {
+    tauri::ipc::CapabilityBuilder::new(capability_identifier(origin))
+        .window("main")
+        .local(false)
+        .remote(origin_url_pattern(origin))
+        .permission("allow-start-desktop-sign-in")
+        .permission("allow-get-desktop-sign-in-code")
+        .permission("allow-cancel-desktop-sign-in")
+        .permission("allow-get-user-metadata")
+        .permission_scoped(
+            "opener:allow-open-url",
+            vec![serde_json::json!({ "url": "https://*" })],
+            Vec::<serde_json::Value>::new(),
+        )
+}
+
+/// IMPORTANT NOTE: Windows reports only the origin to the ACL, with no path, so the grant must cover
+/// the whole origin; a path-scoped pattern silently matches nothing there.
+fn origin_url_pattern(origin: &str) -> String {
+    format!("{origin}/*")
+}
+
+/// A capability identifier is limited to lowercase ASCII and hyphens, so the origin is hashed.
+fn capability_identifier(origin: &str) -> String {
+    let hash: String = Sha256::digest(origin.as_bytes())
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("desktop-sign-in-{hash}")
+}
+
+/// Accepts an HTTPS origin and nothing else, so a page cannot widen the grant with a path or query.
+fn service_origin(app_base_url: &str) -> Result<String, String> {
+    let url = reqwest::Url::parse(app_base_url)
+        .map_err(|_| "The service address is not valid".to_string())?;
+
+    let is_origin = url.scheme() == "https"
+        && url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none();
+
+    if !is_origin {
+        return Err("The service address must be an HTTPS origin".to_string());
+    }
+
+    Ok(url.origin().ascii_serialization())
 }
 
 async fn accept_one_delivery(
@@ -344,6 +428,68 @@ mod tests {
             "https://avintra.example/accounts/desktop/returned"
         );
         assert!(returned_page_url("http://avintra.example").is_err());
+    }
+
+    #[test]
+    fn accepts_only_an_https_origin() {
+        assert_eq!(
+            service_origin("https://avintra.example").unwrap(),
+            "https://avintra.example"
+        );
+        assert_eq!(
+            service_origin("https://avintra.example:8443").unwrap(),
+            "https://avintra.example:8443"
+        );
+
+        assert!(service_origin("http://avintra.example").is_err());
+        assert!(service_origin("https://avintra.example/accounts").is_err());
+        assert!(service_origin("https://avintra.example?query=1").is_err());
+        assert!(service_origin("https://user:pass@avintra.example").is_err());
+        assert!(service_origin("not a url").is_err());
+    }
+
+    #[test]
+    fn scopes_the_grant_to_the_service_origin() {
+        assert_eq!(
+            origin_url_pattern("https://avintra.example"),
+            "https://avintra.example/*"
+        );
+        assert_eq!(
+            origin_url_pattern("https://avintra.example:8443"),
+            "https://avintra.example:8443/*"
+        );
+
+        // IMPORTANT NOTE: Windows sends only the origin to the ACL, so the bare origin must match too.
+        let pattern: tauri::utils::acl::RemoteUrlPattern =
+            origin_url_pattern("https://avintra.example")
+                .parse()
+                .unwrap();
+        assert!(pattern.test(&"https://avintra.example".parse().unwrap()));
+        assert!(pattern.test(
+            &"https://avintra.example/accounts/desktop/sign-in"
+                .parse()
+                .unwrap()
+        ));
+        assert!(!pattern.test(
+            &"https://self-hosted.example/accounts/desktop/sign-in"
+                .parse()
+                .unwrap()
+        ));
+    }
+
+    #[test]
+    fn builds_a_capability_identifier_from_the_origin() {
+        let identifier = capability_identifier("https://avintra.example");
+
+        assert!(identifier.starts_with("desktop-sign-in-"));
+        assert_eq!(identifier.len(), "desktop-sign-in-".len() + 16);
+        assert!(identifier
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-'));
+        assert_ne!(
+            identifier,
+            capability_identifier("https://self-hosted.example")
+        );
     }
 
     async fn deliver(address: std::net::SocketAddr, request: &str) -> String {
