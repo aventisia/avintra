@@ -93,9 +93,10 @@ Each OAuth credential now owns its provider plugin instance
 credential's OAuth app registration. `VaultCredential.LegacyFamilyAccess` records
 credentials saved before this isolation:
 
-- The `ApplyVaultCredentialFlattening` migration renames `M365` to `Outlook` and
-  `GoogleWorkspace` to `Gmail`, and sets `LegacyFamilyAccess = true` on those rows plus
-  the untouched `Teams`, `Onedrive`, `Sharepoint` and `SendGrid` rows.
+- A manual database step renames `M365` to `Outlook` and `GoogleWorkspace` to `Gmail`,
+  and sets `LegacyFamilyAccess = true` on those rows plus the untouched `Teams`,
+  `Onedrive`, `Sharepoint` and `SendGrid` rows. It runs after the backend deploy because
+  the previous enum cannot parse the new type names.
 - A flagged credential keeps the previous family-wide plugin access when invoked (all
   four Microsoft services, all Google services), because its tokens live on the family's
   base plugin instance. New credentials get only their own service.
