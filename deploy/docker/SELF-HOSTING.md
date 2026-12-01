@@ -16,7 +16,7 @@ Run every command on the server. Wherever you see `avintra.example.com`, use you
 
 ## Requirements
 
-- A server on x86-64 (amd64) with `sudo` access, running one of:
+- A server on x86-64 (amd64) with `sudo` access: 2 vCPU, 8 GB RAM and 100 GB SSD, running one of:
   - Ubuntu 22.04+ or Debian 12+
   - Red Hat Enterprise Linux 8+, Rocky Linux 8+ or AlmaLinux 8+
 - A host name, such as `avintra.example.com`, whose DNS record points at the server's public IP address.
@@ -397,8 +397,26 @@ Open `https://avintra.example.com/`, sign in with that email and password, and c
 
 1. Back up first (see below). Upgrades change the database, and there is no automatic way back.
 2. Read the release notes for the new version.
-3. Download the new release's deploy script as in step 3, with `REF` set to the new release. Compare the new templates with your settings files and add any new settings.
-4. Run the deploy script with the new version, for example `sudo -H -u deploy /opt/avintra/deploy.sh 0.4.0`.
+3. Download the new release's deploy script and settings template to `/tmp`. Never download the template to `/opt/avintra/.env` as in step 3: that replaces your settings and secrets, and without the secrets your data cannot be read.
+
+   ```sh
+   REF=v0.4.0   # the new release
+   B=https://raw.githubusercontent.com/aventisia/avintra/$REF/deploy/docker
+   curl -fsSL -o /tmp/deploy.sh $B/deploy.sh
+   curl -fsSL -o /tmp/avintra.env.example $B/.env.example
+   less /tmp/deploy.sh
+   sudo install -o root -g root -m 755 /tmp/deploy.sh /opt/avintra/deploy.sh
+   ```
+
+4. See what changed in the template since the release you run now. Lines starting with `>` are new or changed in the new release:
+
+   ```sh
+   OLD=v$(sudo sed -n 's/^AVINTRA_TAG=//p' /opt/avintra/.env)
+   diff <(curl -fsSL https://raw.githubusercontent.com/aventisia/avintra/$OLD/deploy/docker/.env.example) /tmp/avintra.env.example
+   ```
+
+   Add each new setting to `/opt/avintra/.env` with `sudo -u deploy nano /opt/avintra/.env`. The deploy script creates secrets only on the first deploy, so if the release notes list a new secret, set its value as they describe.
+5. Run the deploy script with the new version, for example `sudo -H -u deploy /opt/avintra/deploy.sh 0.4.0`.
 
 If the new version does not start, the script brings back the previous one automatically. Your data, settings and files are kept.
 
@@ -450,7 +468,7 @@ Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsa
 | The admin password is lost | Use **Forgot password** on the sign-in page (needs SMTP), or ask another admin to reset it |
 | The deploy script says "replace CHANGE_ME in .env first" | Fill in each listed setting (line number and name are shown), then run the script again |
 | The deploy script says a setting "is GENERATE_ON_FIRST_DEPLOY on a server that has deployed before" | A secret was reset to the placeholder, for example by downloading the templates again. Put back the value from your backup; the script never creates new secrets once Avintra has data |
-| The deploy script warns that it differs from the release | Download that release's deploy script again, as in step 3 |
+| The deploy script warns that it differs from the release | Download and install that release's deploy script again, as in step 3 of [Upgrade](#upgrade) (only the script, never the template) |
 
 ## Remove Avintra
 
