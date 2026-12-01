@@ -169,6 +169,9 @@ fn desktop_sign_in_capability(origin: &str) -> tauri::ipc::CapabilityBuilder {
         .permission("allow-get-desktop-sign-in-code")
         .permission("allow-cancel-desktop-sign-in")
         .permission("allow-get-user-metadata")
+        .permission("core:event:allow-listen")
+        .permission("core:event:allow-unlisten")
+        .permission("core:window:allow-destroy")
         .permission_scoped(
             "opener:allow-open-url",
             vec![serde_json::json!({ "url": "https://*" })],
