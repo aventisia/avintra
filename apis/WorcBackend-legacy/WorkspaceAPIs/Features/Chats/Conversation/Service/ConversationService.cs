@@ -10,6 +10,8 @@ public class ConversationService : IConversationService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IResourceUserAccessService _resourceUserAccessService;
     private readonly EnvironmentConfig _environmentConfig;
+    private readonly ICurrentTenantService _currentTenantService;
+    private readonly TenantDbContext _tenantDbContext;
     private readonly IServiceProvider _serviceProvider;
     private readonly Guid _userId;
     private readonly string _accessToken;
@@ -20,6 +22,8 @@ public class ConversationService : IConversationService
         IHttpContextAccessor httpContextAccessor,
         IResourceUserAccessService resourceUserAccessService,
         EnvironmentConfig environmentConfig,
+        ICurrentTenantService currentTenantService,
+        TenantDbContext tenantDbContext,
         IServiceProvider serviceProvider)
     {
         // Extract current user id from http context (Fallback to empty guid if not available)
@@ -30,6 +34,8 @@ public class ConversationService : IConversationService
         _unitOfWork = unitOfWork;
         _resourceUserAccessService = resourceUserAccessService;
         _environmentConfig = environmentConfig;
+        _currentTenantService = currentTenantService;
+        _tenantDbContext = tenantDbContext;
         _serviceProvider = serviceProvider;
     }
 
@@ -1075,9 +1081,24 @@ public class ConversationService : IConversationService
             return true;
         }
 
+        var containerNames = new Dictionary<Guid, string?>();
         foreach (var conversation in voiceConversations)
         {
-            if (!await VoiceRecordingHelpers.TryDeleteRecordingAsync(blobStorage, conversation.TenantId, conversation.Id))
+            if (!containerNames.TryGetValue(conversation.TenantId, out var tenantContainer))
+            {
+                tenantContainer = await VoiceRecordingHelpers.GetTenantContainerNameAsync(
+                    _tenantDbContext,
+                    conversation.TenantId);
+                containerNames[conversation.TenantId] = tenantContainer;
+            }
+
+            // IMPORTANT NOTE: an unprovisioned tenant still falls back to the legacy shared
+            // container, so a missing container never makes the conversation undeletable.
+            if (!await VoiceRecordingHelpers.TryDeleteRecordingAsync(
+                blobStorage,
+                tenantContainer,
+                conversation.TenantId,
+                conversation.Id))
             {
                 _logger.LogError(
                     "[DeleteConversation] Failed to delete the voice recording. ConversationId: {ConversationId}",

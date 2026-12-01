@@ -22,7 +22,8 @@ public static class VoiceAgentSettingsFactory
         Guid flowVersionId,
         Guid flowId,
         string? agentName,
-        JsonObject nodeConfig)
+        JsonObject nodeConfig,
+        string tenantContainer)
     {
         var variables = ReadVariables(nodeConfig);
         var firstSpeaker = NormalizeFirstSpeaker(GetString(nodeConfig, VoiceAgentGraphHelpers.FirstSpeakerKey));
@@ -43,6 +44,7 @@ public static class VoiceAgentSettingsFactory
             CallRecording = GetBool(nodeConfig, VoiceAgentGraphHelpers.CallRecordingKey) == true,
             CallRecordingConsentRequired =
                 GetBool(nodeConfig, VoiceAgentGraphHelpers.CallRecordingConsentRequiredKey) ?? true,
+            TenantContainer = tenantContainer,
             NoiseCancellation = VoiceAgentGraphHelpers.NormalizeNoiseCancellation(
                 GetString(nodeConfig, VoiceAgentGraphHelpers.NoiseCancellationKey)),
             FirstSpeaker = firstSpeaker,

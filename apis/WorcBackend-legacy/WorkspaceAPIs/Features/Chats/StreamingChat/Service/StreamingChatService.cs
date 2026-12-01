@@ -631,7 +631,8 @@ public class StreamingChatService : IStreamingChatService
                 flowVersion.Id,
                 flowVersion.FlowId,
                 flowVersion.Flow?.Name,
-                nodeConfig as JsonObject ?? new JsonObject())
+                nodeConfig as JsonObject ?? new JsonObject(),
+                string.Empty)
             : null;
 
         var modelConfig = isVoiceAgent

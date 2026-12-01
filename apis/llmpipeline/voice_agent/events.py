@@ -125,6 +125,8 @@ class _Turn:
     caller_final_at: float | None = None
     first_delta_at: float | None = None
     first_audio_at: float | None = None
+    text_completed_at: float | None = None
+    persisted: bool = False
     parts: list[str] = field(default_factory=list)
 
 
@@ -154,6 +156,8 @@ class VoiceSessionEvents:
         self._caller_stopped_at: float | None = None
         self._caller_final_at: float | None = None
         self._turn_tasks: set[asyncio.Task[None]] = set()
+        # A reply whose text completed before its first audio frame is pushed.
+        self._audio_owner: _Turn | None = None
         # IMPORTANT NOTE: pipeline turns publish their final assistant text here;
         # recording redaction listens instead of the realtime-only item event.
         self.assistant_speech: AssistantSpeechRecorder | None = None
@@ -312,17 +316,35 @@ class VoiceSessionEvents:
         turn.parts.append(text)
 
     def tts_first_audio(self) -> None:
-        """Record the first audio frame of the active turn."""
+        """Record the first audio frame of the active turn.
+
+        A short reply finishes its text before the first frame is pushed, so the
+        frame still belongs to the turn that just closed; without that fallback
+        the caller-to-speaking number would be missing for short answers.
+        """
 
         turn = self._turn
-        if turn is not None and turn.first_audio_at is None:
-            turn.first_audio_at = time.perf_counter()
+        if turn is not None:
+            if turn.first_audio_at is None:
+                turn.first_audio_at = time.perf_counter()
+            return
+
+        turn = self._audio_owner
+        if turn is None or turn.first_audio_at is not None:
+            return
+        self._audio_owner = None
+        turn.first_audio_at = time.perf_counter()
+        timing = self._emit_turn_timing(turn, interrupted=False)
+        if turn.persisted:
+            self._persist_timing(turn, timing)
 
     def finish_turn(self, turn_id: int, *, persist: bool = True) -> None:
         turn = self._matching_turn(turn_id)
         if turn is None:
             return
         self._turn = None
+        turn.text_completed_at = time.perf_counter()
+        turn.persisted = persist
         text = self._transcript_text("".join(turn.parts))
         if text:
             self._emit(
@@ -333,15 +355,27 @@ class VoiceSessionEvents:
             )
         if text and self.assistant_speech is not None:
             self.assistant_speech(text, False)
-        timing = self._emit_turn_timing(turn, interrupted=False)
-        if persist:
-            self._persist_timing(turn, timing)
+        # IMPORTANT NOTE: the recorder keeps the first timing row per turn, and a
+        # persisted reply waits for its first audio frame so caller_to_speaking_ms is set.
+        if turn.first_audio_at is not None or not persist:
+            timing = self._emit_turn_timing(turn, interrupted=False)
+            if persist:
+                self._persist_timing(turn, timing)
+
+        orphaned = self._audio_owner
+        if orphaned is not None and orphaned is not turn:
+            orphaned_timing = self._emit_turn_timing(orphaned, interrupted=False)
+            if orphaned.persisted:
+                self._persist_timing(orphaned, orphaned_timing)
+        self._audio_owner = turn if persist and turn.first_audio_at is None else None
 
     def cancel_turn(self, turn_id: int) -> None:
         turn = self._matching_turn(turn_id)
         if turn is None:
             return
         self._turn = None
+        if self._audio_owner is turn:
+            self._audio_owner = None
         text = self._transcript_text("".join(turn.parts))
         if text and self.assistant_speech is not None:
             self.assistant_speech(text, True)
@@ -409,7 +443,7 @@ class VoiceSessionEvents:
         *,
         interrupted: bool,
     ) -> dict[str, int | None]:
-        completed_at = time.perf_counter()
+        completed_at = turn.text_completed_at or time.perf_counter()
         has_reference = turn.has_reference
         first_delta_ms = (
             milliseconds(turn.first_delta_at - turn.started_at)

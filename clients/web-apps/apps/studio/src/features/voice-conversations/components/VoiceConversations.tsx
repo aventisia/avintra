@@ -24,6 +24,7 @@ import {
 import { useFetchFlowToLoad } from "@/features/react-flow/hooks/useFetchFlowToLoad";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
+import { useVoiceConversationRecording } from "../hooks/useVoiceConversationRecording.hook";
 import {
   useVoiceConversationTurns,
   useVoiceConversations,
@@ -33,7 +34,8 @@ import type {
   VoiceConversationOutcome,
   VoiceConversationSummary,
 } from "../types/voice-conversation.type";
-import { groupConversationsByDay } from "../utils/voice-conversation.util";
+import { groupConversationsByDay, toActiveTurnId } from "../utils/voice-conversation.util";
+import { VoiceConversationRecording } from "./VoiceConversationRecording";
 
 const OUTCOMES: Record<
   VoiceConversationOutcome,
@@ -169,6 +171,14 @@ const ConversationDetail = ({
   agentName: string;
 }) => {
   const outcome = OUTCOMES[conversation.outcome];
+  const recording = useVoiceConversationRecording(conversation.id);
+  const [audioSeconds, setAudioSeconds] = useState(0);
+  const recordingState = recording.data;
+  const activeTurnId = toActiveTurnId(
+    turns,
+    recordingState?.kind === "playable" ? recordingState.startedAt : undefined,
+    audioSeconds,
+  );
   const stats = [
     { label: "Duration", value: formatDuration(conversation.durationMs) },
     { label: "Turns", value: String(turns.length) },
@@ -194,6 +204,15 @@ const ConversationDetail = ({
         ))}
       </dl>
 
+      <VoiceConversationRecording
+        recording={recordingState}
+        isLoading={recording.isLoading}
+        isError={recording.isError}
+        isFetching={recording.isFetching}
+        onReload={() => recording.refetch()}
+        onTimeUpdate={setAudioSeconds}
+      />
+
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto flex max-w-2xl flex-col gap-4 px-6 py-5">
           {isLoadingTurns ? (
@@ -201,7 +220,13 @@ const ConversationDetail = ({
           ) : isTurnsError ? (
             <p className="text-body-sm text-bad">The transcript could not be loaded.</p>
           ) : turns.length ? (
-            <VoiceCaptions turns={turns} agentName={agentName} callerName="Caller" showLatency />
+            <VoiceCaptions
+              turns={turns}
+              agentName={agentName}
+              callerName="Caller"
+              showLatency
+              activeTurnId={activeTurnId}
+            />
           ) : (
             <p className="text-body-sm text-muted-foreground">
               No transcript was recorded for this call.
@@ -278,6 +303,7 @@ export const VoiceConversations = () => {
       <main className="flex min-w-0 flex-1 flex-col">
         {selected ? (
           <ConversationDetail
+            key={selected.id}
             conversation={selected}
             turns={turns}
             isLoadingTurns={isLoadingTurns}

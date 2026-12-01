@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import type { ConversationMessageDto } from "../../dtos/conversation.dto";
 import { ConversationMessageSenderEnum } from "../../enums/conversation-message-sender.enum";
 import type { VoiceConversationSummary } from "../../types/voice-conversation.type";
-import { groupConversationsByDay, toVoiceConversationTurns } from "../voice-conversation.util";
+import {
+  groupConversationsByDay,
+  toActiveTurnId,
+  toVoiceConversationTurns,
+} from "../voice-conversation.util";
 
 const call = (id: string, startedAt: string): VoiceConversationSummary => ({
   id,
@@ -147,6 +151,60 @@ describe("toVoiceConversationTurns", () => {
         toolCalls: [{ name: "lookup" }],
       },
     ]);
+  });
+});
+
+describe("toActiveTurnId", () => {
+  const turns = [
+    {
+      id: "caller-1",
+      speaker: "caller" as const,
+      text: "hello",
+      createdAt: "2026-11-19T10:00:01.000Z",
+    },
+    { id: "agent-1", speaker: "agent" as const, text: "hi", createdAt: "2026-11-19T10:00:05.000Z" },
+    {
+      id: "caller-2",
+      speaker: "caller" as const,
+      text: "bye",
+      createdAt: "2026-11-19T10:00:09.000Z",
+    },
+  ];
+  const startedAt = "2026-11-19T10:00:00.000Z";
+
+  it("follows the turn whose stored offset has been reached", () => {
+    expect(toActiveTurnId(turns, startedAt, 3)).toBe("caller-1");
+    expect(toActiveTurnId(turns, startedAt, 7)).toBe("agent-1");
+    expect(toActiveTurnId(turns, startedAt, 12)).toBe("caller-2");
+  });
+
+  it("highlights nothing before the first turn or without a start time", () => {
+    expect(toActiveTurnId(turns, startedAt, 0.5)).toBeUndefined();
+    expect(toActiveTurnId(turns, undefined, 7)).toBeUndefined();
+  });
+
+  it("skips turns whose stored time does not parse", () => {
+    const broken = [
+      { id: "broken", speaker: "caller" as const, text: "?", createdAt: "not-a-date" },
+      { id: "valid", speaker: "agent" as const, text: "!", createdAt: "2026-11-19T10:00:05.000Z" },
+    ];
+
+    expect(toActiveTurnId(broken, startedAt, 7)).toBe("valid");
+  });
+
+  it("skips turns stamped before the recording began", () => {
+    const skewed = [
+      { id: "early", speaker: "caller" as const, text: "?", createdAt: "2026-11-19T09:59:58.000Z" },
+      {
+        id: "in-call",
+        speaker: "agent" as const,
+        text: "!",
+        createdAt: "2026-11-19T10:00:05.000Z",
+      },
+    ];
+
+    expect(toActiveTurnId(skewed, startedAt, 1)).toBeUndefined();
+    expect(toActiveTurnId(skewed, startedAt, 7)).toBe("in-call");
   });
 });
 

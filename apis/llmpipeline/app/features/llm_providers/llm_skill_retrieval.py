@@ -11,7 +11,7 @@ from app.features.langgraph.skills.skill_loader import (
 )
 from app.features.langgraph.skills.skill_loader import load_custom_skills, load_platform_skills
 from app.features.langgraph.skills.skill_registry import SkillRegistry
-from app.features.llm_providers.llm_kb_retrieval import _inject_context_into_input
+from app.features.llm_providers.llm_kb_retrieval import inject_kb_context
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 
@@ -96,7 +96,7 @@ async def resolve_and_inject_skill_context(llm_request: LLMRequest, user: User) 
             return
 
         context_str = f"[Skill Context]\n{skill_prompt}\n[/Skill Context]"
-        _inject_context_into_input(llm_request, context_str)
+        inject_kb_context(llm_request, context_str)
 
         logger.debug(
             "[SKILL-INJECTION] Injected context for %d skill(s): %s",

@@ -2,12 +2,26 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import httpx
 
-from app.core.config import settings, workspace_api_url
+from app.core.config import workspace_api_url
+from app.core.http_clients import async_httpx_client
 from app.core.logger import logger
 
 from .metadata import VoiceJobClaims, VoiceSessionRejected
+
+
+def claims_with_tenant_container(
+    claims: VoiceJobClaims, agent_settings: dict
+) -> VoiceJobClaims:
+    """Bind the tenant's recording container from the resolved settings to the job claims."""
+
+    return replace(
+        claims,
+        tenant_container=str(agent_settings.get("tenantContainer") or ""),
+    )
 
 
 async def fetch_settings(claims: VoiceJobClaims) -> dict:
@@ -23,8 +37,12 @@ async def fetch_settings(claims: VoiceJobClaims) -> dict:
     url = f"{workspace_api_url()}/assist/voice/settings/{claims.flow_version_id}"
 
     try:
-        async with httpx.AsyncClient(timeout=15, verify=settings.SSL_VERIFY) as client:
-            response = await client.get(url, headers=headers, params={"mode": claims.mode})
+        response = await async_httpx_client().get(
+            url,
+            headers=headers,
+            params={"mode": claims.mode},
+            timeout=15,
+        )
     except httpx.HTTPError as error:
         logger.warning("[voice-agent] settings request failed: %s", type(error).__name__)
         raise VoiceSessionRejected("Voice agent settings are unreachable.") from error
