@@ -11,7 +11,7 @@ Aventisia's own servers can run from the images in this folder instead of the Je
 | `SELF-HOSTING.md` | Step-by-step guide for customers who self-host: settings, host nginx and HTTPS, first sign-in, upgrades, backups, troubleshooting |
 | `compose.yml` | One server's stack: every service bound to `127.0.0.1` except LiveKit's media ports; an optional bundled Postgres (profile `db`, see `DEPLOYMENT.md`); no docs site or Global Admin, so customer installs use it alone |
 | `compose.aventisia.yml` | Aventisia's servers only: adds the docs site and the Global Admin app and API on top of `compose.yml`, turned on by `COMPOSE_FILE=compose.yml:compose.aventisia.yml` in `.env` |
-| `deploy.sh` | Deploys one commit (full SHA) or release (version, e.g. `0.3.0`): refuses while a setting is `CHANGE_ME`, generates the `GENERATE_ON_FIRST_DEPLOY` secrets on a server's first deploy, pulls its images, fills the shared folders, starts the bundled Postgres when enabled, migrates Corsair, restarts, checks every service, seeds the Corsair tools |
+| `deploy.sh` | Deploys one commit (full SHA) or release (version, e.g. `0.3.2`): refuses while a setting is `CHANGE_ME`, generates the `GENERATE_ON_FIRST_DEPLOY` secrets on a server's first deploy, pulls its images, fills the shared folders, starts the bundled Postgres when enabled, migrates Corsair, restarts, checks every service, seeds the Corsair tools |
 | `.env.example` | Template for `/opt/avintra/.env`, the stack's only settings file |
 
 ## Flow
