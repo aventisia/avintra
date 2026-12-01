@@ -78,10 +78,10 @@ sudo mkdir -p /var/www/avintra/files /var/www/avintra/temp-files
 
 ### Step 3: Download a release
 
-Choose a release from the [Avintra releases](https://github.com/aventisia/avintra/tags), for example `v0.3.0`. Download its deploy script and settings template:
+Choose a release from the [Avintra releases](https://github.com/aventisia/avintra/tags), for example `v0.3.2`. Download its deploy script and settings template:
 
 ```sh
-REF=v0.3.0   # the release you chose
+REF=v0.3.2   # the release you chose
 B=https://raw.githubusercontent.com/aventisia/avintra/$REF/deploy/docker
 curl -fsSL -o /tmp/deploy.sh $B/deploy.sh
 sudo -u deploy curl -fsSL -o /opt/avintra/.env $B/.env.example
@@ -193,9 +193,11 @@ Get a certificate in one of two ways:
   sudo certbot certonly --nginx -d avintra.example.com
   ```
 
-  Red Hat family: certbot comes from the [EPEL](https://docs.fedoraproject.org/en-US/epel/getting-started/) repository. On Rocky Linux and AlmaLinux, `sudo dnf install -y epel-release` turns it on; on Red Hat Enterprise Linux, follow the EPEL guide. Then:
+  Red Hat family: certbot comes from the [EPEL](https://docs.fedoraproject.org/en-US/epel/getting-started/) repository. The first two lines turn it on for Rocky Linux and AlmaLinux; on Red Hat Enterprise Linux, follow the EPEL guide instead of them.
 
   ```sh
+  sudo dnf install -y epel-release
+  sudo crb enable
   sudo dnf install -y certbot python3-certbot-nginx
   sudo systemctl enable --now certbot-renew.timer
   sudo certbot certonly --nginx -d avintra.example.com
@@ -215,7 +217,7 @@ Create the site configuration. The same path works on every Linux family:
 sudo nano /etc/nginx/conf.d/avintra.conf
 ```
 
-Paste the configuration below, then replace `avintra.example.com` with your host name everywhere in the file. With your own certificate, also change the `ssl_certificate` line to `/etc/ssl/avintra/fullchain.pem` and the `ssl_certificate_key` line to `/etc/ssl/avintra/privkey.pem`.
+Paste the whole configuration below, including the `map` block at its top, then replace `avintra.example.com` with your host name everywhere in the file. With your own certificate, also change the `ssl_certificate` line to `/etc/ssl/avintra/fullchain.pem` and the `ssl_certificate_key` line to `/etc/ssl/avintra/privkey.pem`.
 
 ```nginx
 # Lets the Avintra desktop app talk to its local helper.
@@ -313,31 +315,51 @@ Check the configuration and load it:
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
+- nginx 1.25.1 and newer warn that `listen ... http2` is deprecated. The warning is harmless; to silence it, change `listen 443 ssl http2;` to `listen 443 ssl;` and add `http2 on;` on the next line. Older versions reject `http2 on;`, so keep the original line on them.
+- `unknown "avintra_csp_desktop" variable` means the `map` block at the top of the configuration is missing; paste it back in.
+
 Certificate renewal:
 
 - Let's Encrypt: certbot renews the certificate automatically. Check it with `sudo certbot renew --dry-run`.
 - Your own certificate: before it expires, replace the two files in `/etc/ssl/avintra/` and run `sudo nginx -t && sudo systemctl reload nginx`.
 
-### Step 6: Configure the firewall
+### Step 6: Turn on the firewall
 
-If the server runs its own firewall, open the same ports as your cloud firewall.
+Turn on the server's own firewall and open only the ports Avintra needs: SSH, HTTP, HTTPS and the two voice ports. Keep the same ports open in your cloud provider's firewall.
+
+If SSH on this server listens on a port other than 22, open that port too, in the place the comment shows, or you lose your connection.
 
 **Ubuntu and Debian** (UFW):
 
 ```sh
-sudo ufw allow OpenSSH
+sudo apt-get install -y ufw
+sudo ufw allow 22/tcp     # SSH; add your own SSH port here if it is not 22
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
 sudo ufw allow 7881/tcp
 sudo ufw allow 7882/udp
+sudo ufw --force enable
 ```
 
 **Red Hat family** (firewalld):
 
 ```sh
-sudo firewall-cmd --permanent --add-service=ssh --add-service=http --add-service=https
+sudo dnf install -y firewalld
+sudo firewall-offline-cmd --add-service=ssh   # add --add-port=<port>/tcp if SSH is not on 22
+sudo systemctl enable --now firewalld
+sudo firewall-cmd --permanent --add-service=http --add-service=https
 sudo firewall-cmd --permanent --add-port=7881/tcp --add-port=7882/udp
 sudo firewall-cmd --reload
+sudo systemctl restart docker
+```
+
+Docker must restart after firewalld starts, or containers cannot reach the network.
+
+Check that the ports are open:
+
+```sh
+sudo ufw status            # Ubuntu and Debian: "Status: active" and the five ports
+sudo firewall-cmd --list-all   # Red Hat family: services ssh http https, ports 7881/tcp 7882/udp
 ```
 
 Docker bypasses UFW and firewalld for the ports it publishes, so Avintra binds every port except the two voice ports to `127.0.0.1`, where only nginx can reach them.
@@ -347,7 +369,7 @@ Docker bypasses UFW and firewalld for the ports it publishes, so Avintra binds e
 Run the deploy script with the release from step 3 (with or without the `v`):
 
 ```sh
-sudo -H -u deploy /opt/avintra/deploy.sh 0.3.0
+sudo -H -u deploy /opt/avintra/deploy.sh 0.3.2
 ```
 
 Before it changes anything, the script checks that no `CHANGE_ME` is left (it lists any it finds) and, on the first run, fills in the generated secrets and lists which settings it set. **Back up `/opt/avintra/.env` as soon as it has done so** (see **Back up** below).
@@ -429,3 +451,113 @@ Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsa
 | The deploy script says "replace CHANGE_ME in .env first" | Fill in each listed setting (line number and name are shown), then run the script again |
 | The deploy script says a setting "is GENERATE_ON_FIRST_DEPLOY on a server that has deployed before" | A secret was reset to the placeholder, for example by downloading the templates again. Put back the value from your backup; the script never creates new secrets once Avintra has data |
 | The deploy script warns that it differs from the release | Download that release's deploy script again, as in step 3 |
+
+## Remove Avintra
+
+Stop Avintra first, then remove only the pieces you want, in any order. Run every command from `/`, as shown: inside `/opt/avintra` Docker Compose looks for `compose.yml`, which does not exist yet if the first deploy failed.
+
+> **Warning:** removing the database, the settings or the files is permanent. [Back up](#back-up) first if you may need them. Documents in your Azure Storage account are never touched.
+
+### Stop Avintra
+
+Removes the containers and their network; the database, settings and files stay. Start it again with the deploy script, as in step 7.
+
+```sh
+cd /
+sudo docker compose -p avintra down --remove-orphans
+```
+
+### Database
+
+Deletes the database that runs on this server. The next deploy starts with an empty one. With your own PostgreSQL, drop its databases there instead.
+
+```sh
+cd /
+sudo docker volume rm avintra_pgdata
+```
+
+### Docker images
+
+Frees disk space; the next deploy downloads them again.
+
+```sh
+cd /
+sudo docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -E '^(aventisia/avintra-|livekit/livekit-server:|pgvector/pgvector:)' | xargs -r sudo docker image rm
+```
+
+### Settings and secrets
+
+Deletes `/opt/avintra/.env`. Without its secrets, a database you keep can never be read again.
+
+```sh
+sudo rm -f /opt/avintra/.env
+```
+
+### Deploy script, logs and the rest of `/opt/avintra`
+
+Includes the settings above.
+
+```sh
+sudo rm -rf /opt/avintra
+```
+
+### Files
+
+Deletes uploaded files, skills, integration definitions and downloads.
+
+```sh
+sudo rm -rf /var/www/avintra
+```
+
+### nginx site
+
+Stops nginx from serving Avintra; nginx itself keeps running.
+
+```sh
+sudo rm -f /etc/nginx/conf.d/avintra.conf
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+### Certificate
+
+Let's Encrypt:
+
+```sh
+sudo certbot delete --cert-name avintra.example.com
+```
+
+Your own certificate:
+
+```sh
+sudo rm -rf /etc/ssl/avintra
+```
+
+### Firewall voice ports
+
+Ubuntu and Debian:
+
+```sh
+sudo ufw delete allow 7881/tcp
+sudo ufw delete allow 7882/udp
+```
+
+Red Hat family:
+
+```sh
+sudo firewall-cmd --permanent --remove-port=7881/tcp --remove-port=7882/udp
+sudo firewall-cmd --reload
+```
+
+Keep SSH, 80 and 443 open if anything else on the server uses them.
+
+### The `deploy` user
+
+Also deletes its home folder.
+
+```sh
+sudo userdel -r deploy
+```
+
+### Docker, nginx and the firewall
+
+They stay installed. Remove them only if nothing else on the server uses them, with your package manager; for Docker, follow the uninstall section of Docker's guide for your Linux.

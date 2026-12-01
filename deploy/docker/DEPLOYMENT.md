@@ -85,7 +85,7 @@ Images exist for every commit pushed to `uat` or `main` (CI: `.github/workflows/
 
 ```sh
 sudo -H -u deploy /opt/avintra/deploy.sh <40-char commit sha>
-sudo -H -u deploy /opt/avintra/deploy.sh <version, e.g. 0.3.0>
+sudo -H -u deploy /opt/avintra/deploy.sh <version, e.g. 0.3.2>
 ```
 
 The script pulls the images, starts the bundled Postgres if enabled, migrates Corsair, starts the stack, waits for every service, seeds the Corsair tools, and rolls back by itself if one does not answer. The databases are created and migrated on first start.

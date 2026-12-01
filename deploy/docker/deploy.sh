@@ -94,6 +94,14 @@ dc() {
   docker compose "${args[@]}" "$@"
 }
 
+# IMPORTANT NOTE: never pipe compose into grep -q: grep exits at the first match, compose then fails writing to the closed pipe,
+# and pipefail reports the service as missing (seen on single-CPU servers).
+has_service() {
+  local services
+  services="$(dc config --services)"
+  grep -qx "$1" <<< "$services"
+}
+
 # IMPORTANT NOTE: the images run as root, so copies run as the owner of $FILES to keep the shared folder usable by a bare-metal rollback.
 FILES_OWNER="$(stat -c %u:%g "$FILES")"
 
@@ -147,7 +155,7 @@ wait_for_services() {
   local url urls=(http://127.0.0.1:4000/ http://127.0.0.1:4001/ http://127.0.0.1:4003/health-check
                   http://127.0.0.1:7880/ http://127.0.0.1:8080/)
   # The docs site and Global Admin run only with compose.aventisia.yml.
-  if dc config --services | grep -qx global-admin-api; then
+  if has_service global-admin-api; then
     urls+=(http://127.0.0.1:8081/ http://127.0.0.1:4004/ http://127.0.0.1:8082/)
   fi
   for url in "${urls[@]}"; do
@@ -159,7 +167,7 @@ wait_for_services() {
 # IMPORTANT NOTE: Corsair migrations are not reverted, so the restored release runs against the newer schema; safe while migrations only add.
 roll_back() {
   if [ ! -f compose.yml ]; then
-    echo "no previous release to restore; the new containers are left running" >&2
+    echo "no previous release to restore; the new containers are left running (see them: cd $DIR && docker compose $(printf -- '-f %s ' "${next_files[@]}")ps)" >&2
     return 0
   fi
   echo "==> restoring $PREVIOUS_TAG" >&2
@@ -200,7 +208,7 @@ changes_started=1
 echo "==> syncing skills, Corsair configs and the Runner install script into $FILES"
 sync_seed_folders
 
-if dc config --services | grep -qx postgres; then
+if has_service postgres; then
   echo "==> starting the bundled Postgres"
   dc up -d --wait postgres
 fi
