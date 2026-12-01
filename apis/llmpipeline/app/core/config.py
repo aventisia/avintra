@@ -105,6 +105,16 @@ class Settings(BaseSettings):
     # Blob Storage account. Unset disables recording while keeping calls usable.
     AZURE_BLOB_STORAGE_CONNECTION_STRING: str = ""
 
+    # Voice consent: the small model that classifies a caller's answer before
+    # the call may be recorded. Unset falls back to the agent's LLM;
+    # if that is unavailable, only deterministic yes/no still works.
+    VOICE_CONSENT_CLASSIFIER_PROVIDER: str = ""
+    VOICE_CONSENT_CLASSIFIER_MODEL: str = ""
+    VOICE_CONSENT_CLASSIFIER_CREDENTIAL_NAME: str = ""
+    VOICE_CONSENT_CONFIDENCE_THRESHOLD: float = 0.8
+    VOICE_CONSENT_MAX_ATTEMPTS: int = 2
+    VOICE_CONSENT_TIMEOUT_SECONDS: float = 25.0
+
     # Corsair sidecar configuration
     # URL of the Corsair sidecar (llmpipeline calls this directly for Corsair tools).
     # The sidecar is backend-only and private; no auth header is required.

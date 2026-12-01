@@ -1,4 +1,4 @@
-import { Checkbox, Switch } from "@avplatform/ui";
+import { Switch } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
 import { cn } from "@avplatform/ui/lib";
 import {
@@ -8,9 +8,9 @@ import {
   PhoneIcon,
   SpeakerHighIcon,
 } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
-import { VOICE_CALL_STATE_LABELS } from "../../lib/voice-call-labels";
+import { VOICE_CALL_STATE_LABELS, VOICE_CONSENT_LABELS } from "../../lib/voice-call-labels";
 import type { VoiceCallController, VoiceCaptionTurn } from "../../types/voice-call.type";
 import { playVoiceToolCue } from "../../utils/voice-tool-cue.util";
 import { VoiceCaptions } from "./voice-captions";
@@ -64,13 +64,6 @@ export type VoiceCallViewProps = {
   showDiagnostics?: boolean;
   /** Blocks starting a new call; an in-progress call stays controllable. */
   startDisabled?: boolean;
-  /** Shows the recording consent checkbox before a call starts. */
-  recordingEnabled?: boolean;
-  /** Whether the caller must consent before recording; false only announces it. */
-  recordingConsentRequired?: boolean;
-  /** Whether the caller opted in to recording this call. */
-  recordingConsent?: boolean;
-  onRecordingConsentChange?: (consent: boolean) => void;
   /** Overrides the state label, e.g. for a step before the call connects. */
   statusLabel?: string;
   className?: string;
@@ -87,19 +80,15 @@ export const VoiceCallView = ({
   idleAction,
   showDiagnostics,
   startDisabled,
-  recordingEnabled,
-  recordingConsentRequired = true,
-  recordingConsent,
-  onRecordingConsentChange,
   statusLabel,
   className,
 }: VoiceCallViewProps) => {
   const [isToolCueOn, setIsToolCueOn] = useState(true);
-  const recordingConsentId = useId();
   const isFull = variant === "full";
 
   const runningToolKey = findRunningToolKey(call.turns[call.turns.length - 1]);
   const lastLatency = findLastLatency(call.turns);
+  const audioConsent = call.consents.audio_recording;
   const shownStatusLabel =
     statusLabel ??
     (call.isMuted && call.state === "listening" ? "Muted" : VOICE_CALL_STATE_LABELS[call.state]);
@@ -210,32 +199,11 @@ export const VoiceCallView = ({
               : "border-t border-line px-4 py-3",
           )}
         >
-          {!call.isActive &&
-            recordingEnabled &&
-            recordingConsentRequired &&
-            onRecordingConsentChange && (
-              <label
-                htmlFor={recordingConsentId}
-                className={cn(
-                  "flex w-full items-start gap-2 rounded-lg border border-line bg-sunken px-3 py-2 text-left",
-                  isFull ? "mb-1" : "",
-                )}
-              >
-                <Checkbox
-                  id={recordingConsentId}
-                  className="mt-0.5"
-                  checked={recordingConsent === true}
-                  onCheckedChange={(value) => onRecordingConsentChange(value === true)}
-                />
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-hint font-medium text-ink">Record this call</span>
-                  <span className="text-hint text-muted-foreground">
-                    I agree that this call may be recorded and stored with the conversation until
-                    retention removes it. Leave unchecked to talk without recording.
-                  </span>
-                </span>
-              </label>
-            )}
+          {call.isActive && audioConsent && (
+            <p className="w-full text-center text-hint text-muted-foreground" aria-live="polite">
+              {VOICE_CONSENT_LABELS[audioConsent.decision]}
+            </p>
+          )}
           {call.needsAudioResume && (
             <Button variant="secondary" size={isFull ? "lg" : "default"} onClick={call.resumeAudio}>
               <SpeakerHighIcon aria-hidden="true" className="mr-1.5 size-4" />

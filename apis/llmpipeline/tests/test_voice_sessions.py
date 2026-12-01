@@ -152,28 +152,61 @@ def test_settings_bind_the_tenant_recording_container():
     assert claims_with_tenant_container(claims, {}).tenant_container == ""
 
 
-def test_job_metadata_binds_recording_consent():
+def test_job_metadata_binds_recording_enabled():
     claims = parse_job_metadata(
         _metadata(
-            recording_consent=True,
-            worker_token=_worker_token(recording_consent=True),
+            recording_enabled=True,
+            worker_token=_worker_token(recording_enabled=True),
         )
     )
 
-    assert claims.recording_consent is True
+    assert claims.recording_enabled is True
 
     with pytest.raises(VoiceSessionRejected):
-        parse_job_metadata(_metadata(recording_consent=True))
+        parse_job_metadata(_metadata(recording_enabled=True))
 
 
-def test_recording_consent_strict_bool():
+def test_recording_enabled_is_a_strict_bool():
     with pytest.raises(VoiceSessionRejected):
         parse_job_metadata(
             _metadata(
-                recording_consent="true",
-                worker_token=_worker_token(recording_consent="true"),
+                recording_enabled="true",
+                worker_token=_worker_token(recording_enabled="true"),
             )
         )
+
+
+def test_legacy_recording_consent_key_still_verifies():
+    legacy_token = verify_worker_token(_worker_token(recording_enabled=True))
+    legacy_token.pop("recording_enabled")
+    legacy_token = jwt.encode(legacy_token, settings.JWT_SECRET_KEY, algorithm="HS512")
+
+    claims = parse_job_metadata(
+        _metadata(recording_consent=True, worker_token=legacy_token)
+    )
+
+    assert claims.recording_enabled is True
+
+
+def test_legacy_recording_consent_request_still_enables_recording():
+    legacy = VoiceSessionRequest(
+        flow_version_id=FLOW_VERSION_ID,
+        flow_id=FLOW_ID,
+        conversation_id=CONVERSATION_ID,
+        mode="live",
+        recording_consent=True,
+    )
+    current = VoiceSessionRequest(
+        flow_version_id=FLOW_VERSION_ID,
+        flow_id=FLOW_ID,
+        conversation_id=CONVERSATION_ID,
+        mode="live",
+        recording_enabled=True,
+        recording_consent=False,
+    )
+
+    assert legacy.recording_enabled is True
+    assert current.recording_enabled is True
 
 
 def test_job_metadata_rejects_another_tenant():

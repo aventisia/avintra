@@ -5,8 +5,6 @@ export type VoiceNoiseCancellation = "none" | "auto" | "standard" | "telephony";
 export type VoiceSessionRequest = {
   flowVersionId: string;
   mode: VoiceSessionMode;
-  /** The caller opted in to recording for this call; omitted or false keeps it off. */
-  recordingConsent?: boolean;
 };
 
 export type VoiceSessionResponse = {
@@ -48,6 +46,14 @@ export type VoiceCaptionTurn = {
 
 export type VoiceSessionError = { code: string; message: string; retryable: boolean };
 
+export type VoiceConsentPurpose = "audio_recording";
+
+export type VoiceConsentDecision =
+  "pending" | "unclear" | "granted" | "declined" | "withdrawn" | "expired" | "grant_failed";
+
+/** Latest server-authored consent state for one purpose. */
+export type VoiceConsentState = { decision: VoiceConsentDecision; method: string };
+
 export type VoiceCallSnapshot = {
   state: VoiceCallState;
   isActive: boolean;
@@ -57,6 +63,7 @@ export type VoiceCallSnapshot = {
   error: VoiceSessionError | null;
   conversationId: string | null;
   needsAudioResume: boolean;
+  consents: Partial<Record<VoiceConsentPurpose, VoiceConsentState>>;
 };
 
 /** One turn's latency as published by the worker's `voice_turn_timing` payload. */
@@ -85,6 +92,14 @@ export type VoiceServerEvent =
       role: "user" | "assistant";
       text: string;
       turnId?: number;
+      timestamp?: number;
+    }
+  | {
+      type: "consent.state";
+      conversationId: string;
+      purpose: VoiceConsentPurpose;
+      decision: VoiceConsentDecision;
+      method: string;
       timestamp?: number;
     }
   | {

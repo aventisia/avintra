@@ -25,6 +25,7 @@ const createSnapshot = (patch: Partial<VoiceCallSnapshot> = {}): VoiceCallSnapsh
   error: null,
   conversationId: null,
   needsAudioResume: false,
+  consents: {},
   ...patch,
 });
 
@@ -72,6 +73,23 @@ describe("parseVoiceEvent", () => {
       conversationId: CONVERSATION_ID,
       role: "user",
       text: "hel",
+      timestamp: 1,
+    });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "consent.state",
+        purpose: "audio_recording",
+        decision: "granted",
+        method: "voice",
+      }),
+    ).toEqual({
+      type: "consent.state",
+      conversationId: CONVERSATION_ID,
+      purpose: "audio_recording",
+      decision: "granted",
+      method: "voice",
       timestamp: 1,
     });
 
@@ -211,6 +229,35 @@ describe("parseVoiceEvent", () => {
 });
 
 describe("applyVoiceEvent", () => {
+  it("records the server-authored consent state per purpose", () => {
+    const granted = applyVoiceEvent(
+      activeSnapshot(),
+      parse({
+        ...basePayload,
+        type: "consent.state",
+        purpose: "audio_recording",
+        decision: "granted",
+        method: "voice",
+      })!,
+    );
+    expect(granted.consents.audio_recording).toEqual({ decision: "granted", method: "voice" });
+
+    const withdrawn = applyVoiceEvent(
+      granted,
+      parse({
+        ...basePayload,
+        type: "consent.state",
+        purpose: "audio_recording",
+        decision: "withdrawn",
+        method: "voice",
+      })!,
+    );
+    expect(withdrawn.consents.audio_recording).toEqual({
+      decision: "withdrawn",
+      method: "voice",
+    });
+  });
+
   it("maps worker states to call states while active", () => {
     const snapshot = activeSnapshot();
     const stateEvent = (state: string): VoiceServerEvent => ({
