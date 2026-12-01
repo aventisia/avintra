@@ -11,6 +11,7 @@
   <a href="https://www.aventisia.com/avintra/">Website</a> ·
   <a href="https://docs.aventisia.com">Docs</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="deploy/docker/SELF-HOSTING.md">Self-host</a> ·
   <a href="https://avintra.aventisia.com/accounts/create-account">Try Avintra Cloud free</a> ·
   <a href="https://github.com/aventisia/avintra/discussions">Discussions</a>
 </p>
@@ -59,9 +60,13 @@ Avintra is a platform for building AI agents and workflow automations that run r
 
 ## Quick start
 
-Avintra runs from source today.
+### Self-host on your own server
 
-Requirements: .NET 8 SDK, Node.js 22+ with npm, Python 3.12+.
+Run Avintra with Docker on one Linux server (Ubuntu, Debian or the Red Hat family), behind nginx with HTTPS. Follow the step-by-step guide: **[Self-host Avintra with Docker](deploy/docker/SELF-HOSTING.md)**.
+
+### Run from source
+
+For development. Requirements: .NET 8 SDK, Node.js 22+ with npm, Python 3.12+.
 
 ```bash
 git clone https://github.com/aventisia/avintra.git
@@ -89,7 +94,7 @@ The Desktop App and Runner run on Windows 10 and 11, macOS and Linux (x64). Desk
 | --- | :---: | :---: |
 | Agent Builder and Orchestrator | ✅ | ✅ |
 | App integrations, AI nodes, knowledge bases | ✅ | ✅ |
-| Self-hosting | ✅ | ✅ |
+| [Self-hosting](deploy/docker/SELF-HOSTING.md) | ✅ | ✅ |
 | Spaces | 1 | Multiple |
 | Run history retention | 1 day | 365 days (unlimited with a Commercial License) |
 | Custom branding | ❌ | When enabled for your license |
