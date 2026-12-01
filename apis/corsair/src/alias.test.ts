@@ -16,8 +16,9 @@ function assert(condition: boolean, message: string): void {
 }
 
 async function main() {
-  const { pool, plugins } = await import("./corsair.js");
-  const { corsair, resolveRegisteredPluginId } = await import("./corsair.js");
+  const { pool } = await import("./corsair.js");
+  const { corsair, ensurePluginLoaded, resolveRegisteredPluginId } = await import("./corsair.js");
+  const { PLUGIN_IDS } = await import("./plugins.js");
   const { createIntegrationKeyManager, createAccountKeyManager, getOAuthAccessToken, initializeAccountDEK } =
     await import("corsair/core");
   const { createCorsairDatabase } = await import("corsair/db");
@@ -38,8 +39,8 @@ async function main() {
   }
 
   const basePlugin = "gmail";
-  const longestBaseId = plugins
-    .map((plugin) => plugin.id)
+  await ensurePluginLoaded(basePlugin);
+  const longestBaseId = PLUGIN_IDS
     .reduce((longest, id) => (id.length > longest.length ? id : longest), "");
   const longestAlias = toAliasId(longestBaseId, randomUUID().replaceAll("-", ""));
   assert(

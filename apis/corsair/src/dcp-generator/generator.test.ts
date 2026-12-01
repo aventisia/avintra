@@ -14,20 +14,16 @@ import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
-import { createCorsair } from "corsair";
-import { plugins } from "../plugins.js";
 import { PLUGIN_DISPLAY_NAMES } from "./plugin-metadata.js";
 import { PLUGIN_DESCRIPTIONS } from "../plugin-descriptions.js";
-import { generateToolMetadata } from "../generate-tool-metadata.js";
 import { humanizeFieldKey } from "./schema-to-fields.js";
 import { generateDcpFiles } from "./index.js";
-import { deriveDefaultAuthType } from "./auth-type.js";
+import { isOAuthTwoAuth } from "./auth-type.js";
 import {
   formSatisfiesDefaultAuthMode,
   getVaultCredentialType,
   isPlatformOwnedVaultCredentialType,
 } from "./integration-catalog.js";
-import { isOAuthTwoPlugin } from "../corsair.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../../../..");
@@ -54,13 +50,6 @@ const backendEnumPath = path.join(
 const packageJsonPath = path.join(repoRoot, "apis/corsair/package.json");
 const packageLockPath = path.join(repoRoot, "apis/corsair/package-lock.json");
 
-const corsair = createCorsair({
-  multiTenancy: true,
-  plugins,
-  database: undefined,
-  kek: "0000000000000000000000000000000000000000000000000000000000000000",
-});
-
 /** The only top-level keys allowed in a generated Cloud Connector config. */
 const ALLOWED_CONFIG_KEYS = new Set([
   "name",
@@ -73,7 +62,7 @@ const ALLOWED_CONFIG_KEYS = new Set([
   "fields",
 ]);
 
-function assert(cond: boolean, message: string): void {
+function assert(cond: unknown, message: string): asserts cond {
   if (!cond) throw new Error(`ASSERTION FAILED: ${message}`);
 }
 
@@ -121,20 +110,20 @@ async function main() {
   try {
     // Keep every write inside tmpDir: the test never touches the committed
     // catalogs or forms it validates.
-    await generateDcpFiles({
+    const { pluginMetas, tools } = await generateDcpFiles({
       outputDir: tmpDir,
-      plugins,
-      corsair,
       frontendCatalogFile: path.join(tmpDir, "corsair-integration-catalog.json"),
       vaultCredentialConfigDir: tmpFormsDir,
     });
+    const pluginIds = new Set(pluginMetas.map((meta) => meta.id));
+    const metaById = new Map(pluginMetas.map((meta) => [meta.id, meta]));
 
     const configRoot = path.join(tmpDir, "Corsair");
     const mappingFile = path.join(tmpDir, "CorsairActionSelectorMappingFile.json");
 
     // 1. Every plugin produced at least one action config.
-    for (const p of plugins) {
-      const id = (p as any).id as string;
+    for (const meta of pluginMetas) {
+      const id = meta.id;
       const pluginDir = path.join(configRoot, id.charAt(0).toUpperCase() + id.slice(1));
       const files = fs.existsSync(pluginDir)
         ? fs.readdirSync(pluginDir).filter((f) => f.endsWith(".json"))
@@ -234,14 +223,12 @@ async function main() {
 
     // 5c. Every plugin has an explicit, non-empty, unique user-facing name, and
     //     the generated App Integrations categories never collide.
-    for (const p of plugins) {
-      const id = (p as any).id as string;
+    for (const id of pluginIds) {
       assert(id in PLUGIN_DISPLAY_NAMES, `plugin '${id}' is missing from PLUGIN_DISPLAY_NAMES`);
       assert((PLUGIN_DISPLAY_NAMES[id] ?? "").trim().length > 0, `plugin '${id}' has an empty display name`);
     }
     const displayNames = Object.values(PLUGIN_DISPLAY_NAMES);
     assert(new Set(displayNames).size === displayNames.length, "PLUGIN_DISPLAY_NAMES contains duplicate display names");
-    const pluginIds = new Set(plugins.map((p: any) => p.id as string));
     const unknownIds = Object.keys(PLUGIN_DISPLAY_NAMES).filter((id) => !pluginIds.has(id));
     assert(unknownIds.length === 0, `PLUGIN_DISPLAY_NAMES has unknown plugin ids: ${unknownIds.join(", ")}`);
     const categoryLabels = appIntegrations.actionCategories.map((c: any) => c.label);
@@ -280,8 +267,7 @@ async function main() {
 
     // 5e. Seeded tools use the curated description, falling back to today's
     //     "<Provider> connector" text when the catalog has nothing better.
-    const generatedTools = await generateToolMetadata(plugins, corsair);
-    const githubTool = generatedTools.find((tool) => tool.pluginId === "github");
+    const githubTool = tools.find((tool) => tool.pluginId === "github");
     assert(
       githubTool?.description === PLUGIN_DESCRIPTIONS.github,
       "generated tool does not use the curated plugin description",
@@ -289,7 +275,7 @@ async function main() {
     const uncoveredId = [...pluginIds].find((id) => !(id in PLUGIN_DESCRIPTIONS));
     if (uncoveredId) {
       assert(
-        generatedTools.find((tool) => tool.pluginId === uncoveredId)?.description ===
+        tools.find((tool) => tool.pluginId === uncoveredId)?.description ===
           `${PLUGIN_DISPLAY_NAMES[uncoveredId]} connector`,
         "generated tool without a curated description lost its fallback text",
       );
@@ -524,12 +510,11 @@ async function main() {
 
     const catalogTypes = new Set(catalog.map((entry: any) => entry.vaultCredentialType as string));
 
-    const pluginById = new Map(plugins.map((p: any) => [p.id as string, p]));
     for (const entry of catalog as any[]) {
-      const plugin = pluginById.get(entry.pluginId);
+      const plugin = metaById.get(entry.pluginId);
       assert(plugin, `catalog lists plugin '${entry.pluginId}' that is not loaded`);
       assert(
-        entry.defaultAuthMode === deriveDefaultAuthType(plugin),
+        entry.defaultAuthMode === plugin.authType,
         `catalog defaultAuthMode for '${entry.pluginId}' is not its runtime default`,
       );
     }
@@ -596,9 +581,11 @@ async function main() {
     );
 
     for (const entry of catalog as any[]) {
+      const meta = metaById.get(entry.pluginId);
+      assert(meta, `catalog lists plugin '${entry.pluginId}' that is not loaded`);
       const catalogSaysOAuth = entry.defaultAuthMode === "oauth_2" && Boolean(entry.oauthConfig);
       assert(
-        isOAuthTwoPlugin(entry.pluginId) === catalogSaysOAuth,
+        isOAuthTwoAuth(meta.authType, meta.oauthConfig) === catalogSaysOAuth,
         `sidecar OAuth gate disagrees with the catalog for '${entry.pluginId}' (${entry.vaultCredentialType})`,
       );
     }

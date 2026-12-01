@@ -6,46 +6,35 @@
  *
  * Avoids duplication and ensures metadata stays in sync across both paths.
  */
-import { listOperations, getStructuredSchema } from "corsair";
 import type { PluginMetadata } from "./dcp-generator/types.js";
-import { toPluginMetadataList } from "./dcp-generator/plugin-metadata.js";
+import {
+  DEFAULT_ICON_MAP,
+  toPluginMetadataList,
+} from "./dcp-generator/plugin-metadata.js";
 import { buildOpenApiSpec } from "./dcp-generator/build-openapi.js";
-import { DEFAULT_ICON_MAP } from "./dcp-generator/plugin-metadata.js";
+import { listTools } from "./dcp-generator/tools.js";
 import { PLUGIN_DESCRIPTIONS } from "./plugin-descriptions.js";
 
-export interface GeneratedToolMetadata {
+/** The parts of a generated tool that do not depend on its action schemas. */
+export type DcpToolIdentity = {
   id: string;
   pluginId: string;
   name: string;
   description: string;
+};
+
+export interface GeneratedToolMetadata extends DcpToolIdentity {
   openApiSpec: string;
 }
 
-/** A tool descriptor derived from the corsair instance in-process. */
-interface CorsairTool {
-  path: string;
-  plugin: string;
-  description?: string;
-  input: any;
-  output: any;
-}
-
-/**
- * Introspect the corsair instance to build the tool list.
- */
-function listTools(corsair: unknown): CorsairTool[] {
-  const operations = listOperations(corsair as any);
-  const paths = operations.split("\n").filter(Boolean);
-  return paths.map((path) => {
-    const schema = getStructuredSchema(corsair as any, path);
-    return {
-      path,
-      plugin: path.split(".")[0],
-      description: schema?.description,
-      input: schema?.input,
-      output: schema?.output,
-    };
-  });
+/** Display name and description for one plugin's seeded tool. */
+export function describeTool(meta: PluginMetadata): DcpToolIdentity {
+  return {
+    id: meta.id,
+    pluginId: meta.id,
+    name: meta.providerName,
+    description: PLUGIN_DESCRIPTIONS[meta.id] ?? `${meta.providerName} connector`,
+  };
 }
 
 /**
@@ -89,10 +78,7 @@ export async function generateToolMetadata(
     const openApiSpec = buildOpenApiSpec(meta, openApiActions);
 
     generatedTools.push({
-      id: meta.id,
-      pluginId: meta.id,
-      name: meta.providerName,
-      description: PLUGIN_DESCRIPTIONS[meta.id] ?? `${meta.providerName} connector`,
+      ...describeTool(meta),
       openApiSpec: JSON.stringify(openApiSpec),
     });
   }
