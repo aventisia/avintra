@@ -1,6 +1,5 @@
 ---
 name: refine-issue
-disable-model-invocation: true
 argument-hint: "Issue number or URL, and optional related issues"
 description: "Turn a GitHub issue into an approved brief: investigate the code, agree the brief with the user, and write it into the issue description."
 ---

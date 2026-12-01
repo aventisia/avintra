@@ -1,6 +1,5 @@
 ---
 name: implement-issue
-disable-model-invocation: true
 argument-hint: "Issue number or URL whose approved brief routes it Light"
 description: "Implement a Light-route GitHub issue in one session: plan from its approved brief, change, review, validate in the browser, and hand over UI test steps."
 ---
