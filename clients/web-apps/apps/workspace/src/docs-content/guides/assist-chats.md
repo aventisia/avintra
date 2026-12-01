@@ -20,3 +20,4 @@ Use the **Active** and **Archived** tabs to switch between current and archived 
 
 - Reopen past chats to continue work without starting over.
 - Use the **Archived** tab to find older conversations.
+- To continue an archived chat, open it and click **Restore chat**.
