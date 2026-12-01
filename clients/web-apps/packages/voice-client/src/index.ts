@@ -20,5 +20,6 @@ export type {
   VoiceSessionResponse,
   VoiceToolCall,
   VoiceTurnLatency,
+  VoiceTurnLatencySample,
   VoiceTurnTiming,
 } from "./types/voice-session.type";

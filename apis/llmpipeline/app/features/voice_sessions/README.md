@@ -107,7 +107,9 @@ events, and clean shutdown.
   transcripts come from `conversation_item_added`. Each assistant response also
   publishes a `timing` turn event with the provider's `ttft_ms` / `duration_ms`.
 - Realtime uses the provider's own turn detection and interruption handling; the
-  worker does not configure VAD for it.
+  worker does not configure audio VAD for it. OpenAI, Azure, and Gemini turn
+  detection can be tuned through `VOICE_REALTIME_TURN_DETECTION`; see
+  `apis/llmpipeline/voice_agent/README.md` for the profiles.
 - Realtime calls persist finalized caller and assistant items, seed the model
   with the conversation history (capped by `memory.maxShortTermTurns`) on live
   calls, and post BYOK usage from `RealtimeModelMetrics`. Test calls persist
@@ -235,6 +237,7 @@ in production.
 | `LIVEKIT_AGENT_NAME` | llmpipeline, worker | Dispatch/registration name; defaults to `avintra-voice-agent`. |
 | `LIVEKIT_NUM_IDLE_PROCESSES` | worker | Warm job processes kept ready; defaults to `2`. Each one holds its full RSS. |
 | `LIVEKIT_JOB_MEMORY_WARN_MB` / `LIVEKIT_JOB_MEMORY_LIMIT_MB` | worker | Per-job memory warning and hard kill threshold; the limit defaults to `0` (off). |
+| `VOICE_REALTIME_TURN_DETECTION` | worker | Realtime provider turn detection: `default`, `semantic_high`, or `server_300`. Keep `default` until the benchmark and false-EoT check pass. |
 | `WORKSPACE_API_URL` | worker | WorkspaceAPIs base including its `/api` path; defaults to `WORKSPACE_API_BASE_URL` + `/api`, then `https://<APP_BASE_URL>/workspace/api`. |
 | `APP_BASE_URL` | llmpipeline, worker | Default WorkspaceAPIs host and worker-token issuer/audience. |
 | `JWT_SECRET_KEY` | llmpipeline, worker | Signs the short-lived worker credential. |
@@ -512,37 +515,48 @@ the change.
 
 ## Latency measurement
 
-The `timing` event and each live turn's persisted `voice_turn_timing` are the
-measurement source. The claim is caller speech end to first audio, so report
-these fields per stage:
+The gate is acoustic: caller speech ends (`t0`) to the first audible agent frame
+at the caller (`t9`). P95 ≤ 950 ms for realtime, ≤ 1,100 ms for the pipeline.
+Nothing else is the gate: provider TTFT, worker first publish, and turn
+completion are attribution, not the caller's wait.
 
-| Stage | Field |
-| --- | --- |
-| Endpointing | `endpointing_ms` — caller stopped speaking to final transcript |
-| STT | `stt_ms` — final speech-to-text call duration |
-| First token | `llm_first_token_ms` (realtime: `ttft_ms`) |
-| First audio | `tts_first_audio_ms` — caller stopped speaking to first audio frame (realtime: provider speech-stop to agent `speaking`, excluding the provider's turn-detection silence) |
-| End-to-end | `caller_to_speaking_ms` — caller stopped speaking to first audio (realtime falls back to the finalized caller transcript when LiveKit reports no caller stop) |
+| Mark | Measured by | Field |
+| --- | --- | --- |
+| t0 | browser or benchmark | Last voiced caller mic sample |
+| t1 | worker | `t1_vad_end_ms` — VAD reports the caller stopped (ladder origin) |
+| t2 | worker | `t2_eot_ms` — end-of-turn commit |
+| t3 | worker | `t3_stt_final_ms` — final speech-to-text |
+| t4 | worker | `t4_llm_start_ms` — chat engine starts |
+| t5 | worker | `t5_first_token_ms` — first assistant text delta |
+| t6 | worker | `t6_tts_start_ms` - first successful synthesis call |
+| t7 | worker | `t7_first_tts_frame_ms` — first decoded TTS frame |
+| t8 | worker | `t8_first_publish_ms` — first frame pushed to the audio source |
+| t9 | browser or benchmark | First non-silent agent frame |
 
-Provider `ttft_ms` is not a caller-stop measurement, so the benchmark never uses it
-as the end-to-end value. A turn with no caller-stop or final-transcript reference
-counts as unmeasured.
+Every persisted timing also carries `turn_kind` (`caller` or `intro`) and
+`turn_index` (caller turns only). The AI-first introduction is never a caller
+turn and never enters a caller percentile. Realtime keeps `ttft_ms` and
+`duration_ms` as provider data and records t1/t2 from LiveKit's
+`user_state_changed`, which excludes the provider's own turn-detection silence,
+so the worker's realtime `caller_to_speaking_ms` under-reports the acoustic wait.
 
-Target: p95 end-to-end ≤ 800 ms over at least ten representative turns per
-configuration. Split the result by stage before optimizing: provider and network
-latency is outside the worker's turn loop, and a slow STT or endpointing wait
-alone can exceed the target.
+### Browser t9
 
-In the pipeline, `tts_first_audio_ms` is recorded when TTS uses its streaming
-sentence path. When LiveKit selects the chunked synthesis path the field is
-`null`; measure the first audible agent frame in the client for those turns
-instead. Never report a latency number from `turn_total_ms` alone: it measures
-the completed turn, not the wait the caller hears.
+`@avplatform/voice-client` attaches a Web Audio analyser to the caller's mic and
+to each agent audio track. It reports one sample per caller turn through
+`VoiceSessionClientOptions.onTurnLatency`:
 
-### Benchmark
+```ts
+{ conversationId, t0ToT9Ms, t0At, t9At }
+```
 
-Run one local call per configuration (batch pipeline, streaming pipeline, and
-realtime) with at least ten turns each, then from `apis/llmpipeline`:
+The sample is entirely client-side: `t0` is the last mic sample above the
+threshold, `t9` the first agent sample above it after 250 ms of caller silence.
+That makes `t0ToT9Ms` the audible metric, including provider turn detection,
+network, and the browser jitter buffer. Worker timing remains the attribution.
+
+From `apis/llmpipeline`, collect at least 10 measured caller turns per
+configuration with a live call and print the p50/p95 table:
 
 ```sh
 ./venv/Scripts/python.exe -m voice_agent.latency \
@@ -551,37 +565,76 @@ realtime) with at least ten turns each, then from `apis/llmpipeline`:
 
 Batch and streaming are both `engineMode=pipeline`: batch uses any non-realtime
 STT model through LiveKit's `StreamAdapter`, streaming uses `elevenlabs` with
-`scribe_v2_realtime`. Realtime is `engineMode=realtime`. Record the baseline with
-`preemptiveGeneration=true`, the shipping value for new agents, so the result
-matches what the product does. A pipeline row with it off is a comparison run,
-not the baseline.
+`scribe_v2_realtime`. Realtime is `engineMode=realtime` with
+`VOICE_REALTIME_TURN_DETECTION` set to the profile under test. Record the
+baseline with `preemptiveGeneration=true`, the shipping value for new agents. A
+pipeline row with it off is a comparison run, not the baseline.
 
-Conversation ids come from `run_Conversations` (`Channel = Voice`); both `test`
-and `live` calls persist timing. The script prints the table below, then one
-verdict per configuration: whether its p95 meets the 800 ms target, or that it
-has fewer than ten measured turns. It exits non-zero for an incomplete sample, so
-a partial run is never quoted.
+The script prints per-stage p50/p95, a turn-1-vs-warm split, and one verdict per
+configuration against its gate. `Turns` counts caller turns; `Measured` counts
+the ones with an end-to-end value. It exits non-zero when a configuration has
+fewer than ten measured caller turns, so a partial run is never quoted.
 
-Realtime has no worker VAD. It records LiveKit's `user_state_changed` listening
-event — the provider's own speech-stop signal — to the agent's first `speaking`
-state, and falls back to the finalized caller transcript when no stop was
-reported. The provider's turn-detection silence happens before that event, so
-realtime first audio under-reports the caller's acoustic wait by that window, and
-its `endpointing_ms` is near zero because the provider reports the stop and the
-final transcript together. Provider `ttft_ms` stays first-token only.
+### Benchmark
 
-Record the run conditions beside the table — date, host, network, the
-STT/LLM/TTS provider and model for the pipeline rows, the realtime provider and
-model, and `preemptiveGeneration`.
+`voice_agent.benchmark` repeats the same t0→t9 measurement without a browser:
+it joins the room as the caller, streams fixed 16-bit PCM WAV prompts, and
+records the first non-silent agent frame after each prompt's playout:
 
-| Configuration | Turns | STT p50 / p95 (ms) | Endpointing p50 / p95 (ms) | First token p50 / p95 (ms) | First audio p50 / p95 (ms) | End-to-end p50 / p95 (ms) |
-| --- | --- | --- | --- | --- | --- | --- |
-| batch | — | — | — | — | — | — |
-| streaming | — | — | — | — | — | — |
-| realtime | — | — | — | — | — | — |
+```sh
+./venv/Scripts/python.exe -m voice_agent.benchmark \
+  --flow-version-id <uuid> --wav-dir local-prompts --turns 30 --out voice-openai.jsonl
+```
 
-The table is not yet recorded on this checkout. Fill it from a local stack run
-with the conditions above before quoting a latency number.
+One JSON row per turn goes to `--out`; the printed table is p50/p90/p95/mean/max
+plus the first-turn split. `t9` is the client receive time, so the browser jitter
+buffer is excluded; use the browser meter when that difference matters. Record
+turns into a warm worker (`job process prewarmed` twice) and never include a cold
+start in the sample.
+
+### Baseline matrix
+
+Protocol: same host, region, provider keys, and agent; 30 caller turns per
+configuration, 2 runs; warm worker. Report p50/p90/p95/mean/max, turn 1 vs turn
+2+, and the share ≤ 500 ms and ≤ 1,000 ms.
+
+| Configuration | Provider / model | Profile | Turns | P50 / P90 / P95 / mean / max (ms) | ≤ 1,000 ms |
+| --- | --- | --- | --- | --- | --- |
+| realtime | OpenAI `gpt-realtime` | `default` | — | — | — |
+| realtime | OpenAI `gpt-realtime` | `semantic_high` | — | — | — |
+| realtime | OpenAI `gpt-realtime` | `server_300` | — | — | — |
+| realtime | Azure realtime | `default` | — | — | — |
+| realtime | Gemini Live | `default` | — | — | — |
+| pipeline, streaming STT | — | — | — | — | — |
+
+The matrix is not yet recorded on this checkout. A provider key was not available
+for the implementation change that added this section, so no number here is
+measured. Fill every row with the command above before quoting a latency result,
+then paste the conditions beside it: date, host, network, provider and model,
+turn-detection profile, and `preemptiveGeneration`.
+
+### Turn-detection A/B
+
+Run each OpenAI profile through the same benchmark and compare P95 and false
+end-of-turn (caller speech cut off before the caller finished). Ship the lower
+P95 that stays within baseline + 1 percentage point of false EoT and does not
+regress barge-in; keep the env value for one release, then remove the loser.
+
+| Profile | P50 (ms) | P95 (ms) | False EoT | Barge-in stop P95 | Result |
+| --- | --- | --- | --- | --- | --- |
+| `default` | — | — | — | — | pending |
+| `semantic_high` | — | — | — | — | pending |
+| `server_300` | — | — | — | — | pending |
+
+The A/B result is pending because it needs live provider calls.
+
+### Rollout
+
+`engineMode` stays the per-agent tier switch: realtime for FAQ, booking, and
+simple lookups; the pipeline for RAG- and tool-heavy agents. The realtime
+turn-detection profile is deployment-wide while it is under A/B; remove the
+losing profile one release after the choice. Roll back the profile if false EoT
+or barge-in regresses, even when P95 improves.
 
 ## Remaining manual checks
 
@@ -595,7 +648,7 @@ with the conditions above before quoting a latency number.
 4. Run the same calls for a pipeline agent and confirm the pipeline path,
    interim captions, and `voice_turn_timing` are unchanged.
 5. Run at least ten turns per configuration, record the conditions, and fill the
-   benchmark table. Until then, do not quote an 800 ms result.
+   benchmark table. Until then, do not quote a sub-1 s result.
 
 ## Known v1 limits
 

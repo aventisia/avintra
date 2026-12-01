@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import re
+import time
 from typing import Awaitable, Callable
 
 from livekit import rtc
@@ -193,6 +194,9 @@ class LiteLLMTTS(tts.TTS):
             tts_instance=self,
             conn_options=conn_options,
             events=self._session_events,
+            turn_id=self._session_events.current_turn_id()
+            if self._session_events is not None
+            else None,
         )
 
     async def _synthesize_sentence(self, sentence: str) -> list[rtc.AudioFrame]:
@@ -212,11 +216,13 @@ class LiteLLMTTSSynthesizeStream(tts.SynthesizeStream):
         tts_instance: LiteLLMTTS,
         conn_options: APIConnectOptions,
         events: VoiceSessionEvents | None,
+        turn_id: int | None,
     ) -> None:
         super().__init__(tts=tts_instance, conn_options=conn_options)
         self._adapter = tts_instance
         self._sentences = SentenceBuffer()
         self._session_events = events
+        self._turn_id = turn_id
         self._first_audio_sent = False
 
     async def _run(self, output_emitter: tts.AudioEmitter) -> None:
@@ -237,6 +243,7 @@ class LiteLLMTTSSynthesizeStream(tts.SynthesizeStream):
 
     async def _speak(self, output_emitter: tts.AudioEmitter, sentences: list[str]) -> None:
         for sentence in sentences:
+            started_at = time.perf_counter()
             try:
                 frames = await self._adapter._synthesize_sentence(sentence)
             except asyncio.CancelledError:
@@ -247,8 +254,11 @@ class LiteLLMTTSSynthesizeStream(tts.SynthesizeStream):
                     type(error).__name__,
                 )
                 continue
+            if frames and self._session_events is not None:
+                self._session_events.tts_synthesis_started(self._turn_id, at=started_at)
+                self._session_events.tts_first_frame(self._turn_id)
             for frame in frames:
                 output_emitter.push_frame(frame)
                 if not self._first_audio_sent and self._session_events is not None:
                     self._first_audio_sent = True
-                    self._session_events.tts_first_audio()
+                    self._session_events.tts_first_audio(self._turn_id)

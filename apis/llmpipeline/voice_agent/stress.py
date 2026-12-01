@@ -29,7 +29,7 @@ import ssl
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 
@@ -158,9 +158,16 @@ async def _start_sessions(
     return sessions
 
 
-async def _join(session: Session, timeout: float) -> None:
+async def _join(
+    session: Session,
+    timeout: float,
+    *,
+    configure: Callable[[rtc.Room], None] | None = None,
+) -> None:
     started_at = time.perf_counter()
     room = rtc.Room()
+    if configure is not None:
+        configure(room)
     try:
         await room.connect(session.server_url, session.client_token)
         deadline = started_at + timeout

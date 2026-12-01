@@ -78,6 +78,14 @@ export type VoiceTurnTiming = {
   durationMs: number | null;
 };
 
+/** Browser-measured caller speech end (t0) to first audible agent frame (t9). */
+export type VoiceTurnLatencySample = {
+  conversationId: string | null;
+  t0ToT9Ms: number;
+  t0At: string;
+  t9At: string;
+};
+
 /** Decoded event from the worker's `avintra.voice` data topic; `timestamp` is Unix seconds. */
 export type VoiceServerEvent =
   | {
