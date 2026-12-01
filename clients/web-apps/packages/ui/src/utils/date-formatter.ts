@@ -42,6 +42,14 @@ export const formatDate = (value?: Date | string | number | null, withTime: bool
 };
 
 /**
+ * Formats a date value as a 12-hour clock time with seconds, for example "07:00:01 AM".
+ * @param value The date value to format. Can be a Date object, a string, or a number.
+ * @returns The formatted time in the browser's local time zone.
+ */
+export const formatTimeOfDay = (value: Date | string | number) =>
+  format(value instanceof Date ? value : new Date(value), "hh:mm:ss a");
+
+/**
  * Distance from now with a direction, for example "3 hours ago" or "in 2 days".
  */
 export const formatRelativeTime = (value: Date | string) =>
