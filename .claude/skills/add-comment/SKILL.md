@@ -1,6 +1,5 @@
 ---
 name: add-comment
-disable-model-invocation: true
 argument-hint: "Issue number or URL, and optional comment text"
 description: "Add a comment to a GitHub issue: the user's text verbatim, or a confirmed draft from the conversation."
 ---

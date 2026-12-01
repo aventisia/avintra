@@ -1,6 +1,5 @@
 ---
 name: create-issue
-disable-model-invocation: true
 argument-hint: "Problem or feedback to brief, or a body/file to file verbatim; optional title, labels, assignees, and repo"
 description: "File a GitHub issue as an approved brief, or with a body the user supplies verbatim."
 ---
