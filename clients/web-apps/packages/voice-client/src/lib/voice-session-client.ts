@@ -4,9 +4,11 @@ import type {
   VoiceCallSnapshot,
   VoiceSessionRequest,
   VoiceSessionResponse,
+  VoiceTurnLatencySample,
 } from "../types/voice-session.type";
 import { captureOptionsFor } from "./voice-capture.util";
 import { applyVoiceEvent, parseVoiceEvent } from "./voice-events";
+import { VoiceTurnLatencyMeter } from "./voice-turn-latency.util";
 
 const TIMER_INTERVAL_MS = 500;
 
@@ -69,6 +71,7 @@ export type VoiceSessionClientOptions = {
   ) => Promise<VoiceSessionResponse>;
   endSession?: (conversationId: string) => Promise<unknown>;
   onSnapshot: (snapshot: VoiceCallSnapshot) => void;
+  onTurnLatency?: (sample: VoiceTurnLatencySample) => void;
 };
 
 /**
@@ -89,17 +92,20 @@ export class VoiceSessionClient {
   private _startedAt = 0;
   private _workerStarted = false;
   private _captureOptions: AudioCaptureOptions = captureOptionsFor("none");
+  private _latency: VoiceTurnLatencyMeter | null = null;
   private _disposed = false;
   private readonly _prepare: VoiceSessionClientOptions["prepare"];
   private readonly _createSession: VoiceSessionClientOptions["createSession"];
   private readonly _endSession: VoiceSessionClientOptions["endSession"];
   private readonly _onSnapshot: VoiceSessionClientOptions["onSnapshot"];
+  private readonly _onTurnLatency: VoiceSessionClientOptions["onTurnLatency"];
 
   constructor(options: VoiceSessionClientOptions) {
     this._prepare = options.prepare;
     this._createSession = options.createSession;
     this._endSession = options.endSession;
     this._onSnapshot = options.onSnapshot;
+    this._onTurnLatency = options.onTurnLatency;
   }
 
   async start(request: VoiceSessionRequest): Promise<void> {
@@ -154,6 +160,12 @@ export class VoiceSessionClient {
 
     this._update({ conversationId: session.conversationId });
     this._captureOptions = captureOptionsFor(session.noiseCancellation ?? "none");
+    this._latency = this._onTurnLatency
+      ? new VoiceTurnLatencyMeter({
+          conversationId: session.conversationId,
+          onSample: this._onTurnLatency,
+        })
+      : null;
 
     const room = new Room();
     this._room = room;
@@ -202,6 +214,9 @@ export class VoiceSessionClient {
       await this._disconnectRoom(room);
       return;
     }
+
+    const micTrack = this._micTrack();
+    if (micTrack) this._latency?.attachMicrophone(micTrack);
 
     this._syncSpeechGate();
   }
@@ -334,10 +349,14 @@ export class VoiceSessionClient {
     element.style.display = "none";
     document.body.appendChild(element);
     this._audioTracks.add(track);
+    const mediaStreamTrack = track.mediaStreamTrack;
+    if (mediaStreamTrack) this._latency?.attachAgent(mediaStreamTrack);
   }
 
   private _detachAudio(track: RemoteTrack): void {
     if (!this._audioTracks.delete(track)) return;
+    const mediaStreamTrack = track.mediaStreamTrack;
+    if (mediaStreamTrack) this._latency?.detachAgent(mediaStreamTrack);
     track.detach().forEach((element) => element.remove());
   }
 
@@ -355,6 +374,8 @@ export class VoiceSessionClient {
     this._clearMicResumeTimer();
     this._micGated = false;
     this._detachAudioTracks();
+    this._latency?.dispose();
+    this._latency = null;
 
     if (!room) return;
 
@@ -474,6 +495,15 @@ export class VoiceSessionClient {
     const room = this._room;
     if (!room || room.localParticipant.isMicrophoneEnabled === enabled) return;
     await room.localParticipant.setMicrophoneEnabled(enabled, this._captureOptions);
+    if (!enabled) return;
+
+    const track = this._micTrack();
+    if (track) this._latency?.attachMicrophone(track);
+  }
+
+  private _micTrack(): MediaStreamTrack | undefined {
+    return this._room?.localParticipant.getTrackPublication(Track.Source.Microphone)?.track
+      ?.mediaStreamTrack;
   }
 
   private _clearMicResumeTimer(): void {
