@@ -1,0 +1,25 @@
+# Aventisia's servers only: adds the public docs site and Global Admin to compose.yml. Turned on by
+# COMPOSE_FILE=compose.yml:compose.aventisia.yml in /opt/avintra/.env; customer installs leave it out.
+# IMPORTANT NOTE: Global Admin is Aventisia's own license and tenant console from a private image, so customer
+# installs must never pull it.
+
+services:
+  docs:
+    restart: unless-stopped
+    image: ${DOCKERHUB_NS:?}/avintra-docs:${AVINTRA_TAG:?}
+    ports: ["127.0.0.1:8081:8080"]
+
+  global-admin-app:
+    restart: unless-stopped
+    image: ${DOCKERHUB_NS:?}/avintra-global-admin:app-${AVINTRA_TAG:?}
+    ports: ["127.0.0.1:8082:8080"]
+
+  global-admin-api:
+    restart: unless-stopped
+    image: ${DOCKERHUB_NS:?}/avintra-global-admin:api-${AVINTRA_TAG:?}
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+    env_file: [env/shared.env, env/global-admin-api.env]
+    ports: ["127.0.0.1:4004:4004"]
+    volumes:
+      - ./logs/global-admin-api:/app/logs
