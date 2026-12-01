@@ -20,6 +20,7 @@ from livekit.api import (
     AzureBlobUpload,
     EncodedFileOutput,
     EncodedFileType,
+    ListEgressRequest,
     LiveKitAPI,
     RoomCompositeEgressRequest,
     StopEgressRequest,
@@ -28,9 +29,10 @@ from livekit.api import (
 from app.core.config import livekit_http_url, settings
 from app.core.logger import logger
 
+from .consent import ConsentGrant
+from .consent.state import PURPOSE_AUDIO
 from .metadata import VoiceJobClaims
 
-RECORDING_ANNOUNCEMENT = "This call is being recorded."
 QUALITY_RECORDING_ANNOUNCEMENT = "This call is being recorded for quality purposes."
 
 # IMPORTANT NOTE: Azure container names are 3-63 lowercase letters, numbers, or
@@ -43,10 +45,8 @@ def container_name_is_valid(container_name: str) -> bool:
 
 
 def recording_announcement(agent_settings: dict) -> str:
-    """Return the notice spoken at the start of a recorded call."""
+    """Return the notice spoken when the agent waives caller consent."""
 
-    if agent_settings.get("callRecordingConsentRequired", True):
-        return RECORDING_ANNOUNCEMENT
     return QUALITY_RECORDING_ANNOUNCEMENT
 
 
@@ -92,10 +92,19 @@ def recording_blob_name(claims: VoiceJobClaims) -> str:
     return f"recordings/{claims.conversation_id}.ogg"
 
 
-def should_record(agent_settings: dict, claims: VoiceJobClaims) -> bool:
-    """Record only when the agent enables it and the call is cleared to record."""
+def should_record(
+    agent_settings: dict,
+    claims: VoiceJobClaims,
+    grant: ConsentGrant | None,
+) -> bool:
+    """Record only with an agent setting and a server-issued grant for this call."""
 
-    return bool(agent_settings.get("callRecording")) and claims.recording_consent
+    return (
+        bool(agent_settings.get("callRecording"))
+        and grant is not None
+        and grant.purpose == PURPOSE_AUDIO
+        and grant.conversation_id == claims.conversation_id
+    )
 
 
 def build_egress_request(
@@ -155,14 +164,22 @@ def _connection_value(connection: str, key: str) -> str:
     return ""
 
 
+def _egress_started_at(egress) -> datetime:
+    """Return the egress's own start time, so a reused one keeps its clock."""
+
+    started_at = getattr(egress, "started_at", 0)
+    return datetime.fromtimestamp(started_at / 1e9, UTC) if started_at else datetime.now(UTC)
+
+
 async def start_recording(
     room_name: str,
     claims: VoiceJobClaims,
     agent_settings: dict,
+    grant: ConsentGrant | None,
 ) -> VoiceRecording | None:
-    """Start egress when enabled and cleared to record; never fail the call."""
+    """Start egress only from a server-issued grant; never fail the call."""
 
-    if not should_record(agent_settings, claims):
+    if not should_record(agent_settings, claims, grant):
         return None
 
     if not container_name_is_valid(claims.tenant_container):
@@ -196,6 +213,17 @@ async def start_recording(
             api_key=api_key,
             api_secret=api_secret,
         ) as livekit:
+            active = await livekit.egress.list_egress(
+                ListEgressRequest(room_name=room_name, active=True)
+            )
+            if active.items:
+                # IMPORTANT NOTE: a retried job must reuse the egress the first
+                # attempt started, or the room would produce a second file.
+                egress = active.items[0]
+                return VoiceRecording(
+                    egress_id=str(egress.egress_id),
+                    started_at=_egress_started_at(egress),
+                )
             info = await livekit.egress.start_room_composite_egress(request)
     except Exception:
         logger.exception(

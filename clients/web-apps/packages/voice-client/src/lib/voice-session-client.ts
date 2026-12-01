@@ -58,6 +58,7 @@ export const createVoiceCallSnapshot = (): VoiceCallSnapshot => ({
   error: null,
   conversationId: null,
   needsAudioResume: false,
+  consents: {},
 });
 
 export type VoiceSessionClientOptions = {

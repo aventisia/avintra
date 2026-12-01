@@ -31,6 +31,7 @@ STATUS_REDACTED = "redacted"
 STATUS_FAILED = "failed"
 
 RECORDING_BLOB_WAIT_DELAYS = (0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0)
+DISCARD_BLOB_WAIT_DELAYS = (0.5, 1.0, 2.0, 3.0)
 
 # IMPORTANT NOTE: the BlobServiceClient is thread-safe and kept for the process so
 # finalization reuses one connection instead of opening one per blob operation.
@@ -45,6 +46,25 @@ class RecordingSegment:
 
 def status_blob_name(claims: VoiceJobClaims) -> str:
     return f"recordings/{claims.conversation_id}.status.json"
+
+
+def consent_blob_name(claims: VoiceJobClaims) -> str:
+    return f"recordings/{claims.conversation_id}.consent.json"
+
+
+def write_consent_state(
+    claims: VoiceJobClaims, purposes: dict[str, dict]
+) -> bool:
+    """Persist the latest decision per purpose next to the recording."""
+
+    return _upload_json(
+        claims,
+        consent_blob_name(claims),
+        {
+            "purposes": purposes,
+            "updatedAt": datetime.now(UTC).isoformat(),
+        },
+    )
 
 
 def _blob_service_client(claims: VoiceJobClaims):
@@ -148,6 +168,43 @@ def _upload_blob(claims: VoiceJobClaims, blob_name: str, data: bytes) -> bool:
             claims.conversation_id,
         )
         return False
+
+
+def _delete_blob(claims: VoiceJobClaims, blob_name: str) -> bool:
+    client = _blob_service_client(claims)
+    if client is None:
+        return False
+    try:
+        from azure.core.exceptions import ResourceNotFoundError
+    except Exception:
+        return False
+    try:
+        client.get_blob_client(container=claims.tenant_container, blob=blob_name).delete_blob()
+        return True
+    except ResourceNotFoundError:
+        return False
+    except Exception:
+        # IMPORTANT NOTE: the consent gate already hides the recording, so a
+        # storage error must not block teardown; it only leaves a non-downloadable
+        # orphan for the retention job.
+        logger.exception(
+            "[voice-agent] failed to delete recording conversation=%s blob=%s",
+            claims.conversation_id,
+            blob_name,
+        )
+        return True
+
+
+async def discard_recording(claims: VoiceJobClaims) -> None:
+    """Delete the partial audio and its sidecar after a withdrawal."""
+
+    # IMPORTANT NOTE: egress writes the file after stop_egress returns, so the
+    # delete waits for the blob instead of racing the upload.
+    for blob_name in (recording_blob_name(claims), status_blob_name(claims)):
+        for delay_s in DISCARD_BLOB_WAIT_DELAYS:
+            if await asyncio.to_thread(_delete_blob, claims, blob_name):
+                break
+            await asyncio.sleep(delay_s)
 
 
 def _replacement_segment(duration_ms: int, audio, replacement: str):
