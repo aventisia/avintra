@@ -43,6 +43,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IVoiceAgentSettingsResolver _settingsResolver;
     private readonly ICurrentTenantService _currentTenantService;
+    private readonly TenantDbContext _tenantDbContext;
     private readonly EnvironmentConfig _environmentConfig;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IServiceProvider _serviceProvider;
@@ -56,6 +57,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         IUnitOfWork unitOfWork,
         IVoiceAgentSettingsResolver settingsResolver,
         ICurrentTenantService currentTenantService,
+        TenantDbContext tenantDbContext,
         EnvironmentConfig environmentConfig,
         IHttpClientFactory httpClientFactory,
         IServiceProvider serviceProvider,
@@ -65,6 +67,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         _unitOfWork = unitOfWork;
         _settingsResolver = settingsResolver;
         _currentTenantService = currentTenantService;
+        _tenantDbContext = tenantDbContext;
         _environmentConfig = environmentConfig;
         _httpClientFactory = httpClientFactory;
         _serviceProvider = serviceProvider;
@@ -102,7 +105,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         var recordingAllowed = settings.CallRecording &&
             (!settings.CallRecordingConsentRequired || voiceSessionRequestDto.RecordingConsent);
         if (recordingAllowed)
-            recordingAllowed = await EnsureRecordingContainerAsync();
+            recordingAllowed = await EnsureRecordingContainerAsync(settings.TenantContainer);
 
         var conversation = CreateVoiceConversation(voiceSessionRequestDto.FlowVersionId);
         var freshAfter = DateTimeOffset.UtcNow - VoiceSessionFreshness;
@@ -206,20 +209,31 @@ public sealed class VoiceSessionService : IVoiceSessionService
         if (conversation is null)
             return serviceResponse.Update("Voice recording not found.", 404);
 
-        var blobName = VoiceRecordingHelpers.BlobName(tenantId, conversationId);
+        var containerName = await VoiceRecordingHelpers.GetTenantContainerNameAsync(
+            _tenantDbContext,
+            tenantId,
+            cancellationToken);
+
         try
         {
             // IMPORTANT NOTE: the storage client is resolved lazily because its
             // constructor throws when no Azure connection string is configured.
-            if (!await BlobStorage.FileExistsAsync(VoiceRecordingHelpers.ContainerName, blobName))
+            var recording = await VoiceRecordingHelpers.FindRecordingAsync(
+                BlobStorage,
+                containerName,
+                tenantId,
+                conversationId);
+            if (recording is null)
                 return serviceResponse.Update("Voice recording not found.", 404);
 
-            var status = (await VoiceRecordingHelpers.TryReadRecordingStatusAsync(
-                    BlobStorage,
-                    tenantId,
-                    conversationId))
-                ?.Trim()
-                .ToLowerInvariant();
+            var metadata = await VoiceRecordingHelpers.ReadRecordingMetadataAsync(
+                BlobStorage,
+                containerName,
+                tenantId,
+                conversationId,
+                cancellationToken);
+            var status = metadata.Status?.Trim().ToLowerInvariant()
+                ?? VoiceRecordingHelpers.RecordingStatusNotRequired;
             if (status is not (VoiceRecordingHelpers.RecordingStatusRedacted
                 or VoiceRecordingHelpers.RecordingStatusNotRequired))
             {
@@ -231,8 +245,8 @@ public sealed class VoiceSessionService : IVoiceSessionService
             }
 
             var url = BlobStorage.GenerateSasToken(
-                VoiceRecordingHelpers.ContainerName,
-                blobName,
+                recording.Value.ContainerName,
+                recording.Value.BlobName,
                 RecordingUrlLifetimeMinutes);
             if (string.IsNullOrWhiteSpace(url))
                 return serviceResponse;
@@ -245,6 +259,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
                     Url = url,
                     ExpiresIn = RecordingUrlLifetimeMinutes * 60,
                     Status = status,
+                    StartedAt = metadata.StartedAt,
                 });
         }
         catch (Exception exception)
@@ -367,13 +382,21 @@ public sealed class VoiceSessionService : IVoiceSessionService
         };
     }
 
-    private async Task<bool> EnsureRecordingContainerAsync()
+    private async Task<bool> EnsureRecordingContainerAsync(string containerName)
     {
+        if (string.IsNullOrWhiteSpace(containerName))
+        {
+            _logger.LogWarning(
+                "Voice recording container is unknown; the session will not be recorded. TenantId: {TenantId}",
+                _currentTenantService.CurrentTenantId);
+            return false;
+        }
+
         try
         {
             // IMPORTANT NOTE: LiveKit egress cannot create the destination container,
-            // so it is prepared before the worker starts its recording.
-            await BlobStorage.CreateContainerAsync(VoiceRecordingHelpers.ContainerName);
+            // so the tenant container is prepared before the worker starts its recording.
+            await BlobStorage.CreateContainerAsync(containerName);
             return true;
         }
         catch (Exception exception)

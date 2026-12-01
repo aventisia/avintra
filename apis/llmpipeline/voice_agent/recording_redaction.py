@@ -20,8 +20,8 @@ from app.features.redaction import RedactionPolicy
 
 from .metadata import VoiceJobClaims
 from .recording import (
-    RECORDINGS_CONTAINER,
     azure_upload,
+    container_name_is_valid,
     recording_blob_name,
 )
 
@@ -32,6 +32,10 @@ STATUS_FAILED = "failed"
 
 RECORDING_BLOB_WAIT_DELAYS = (0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0)
 
+# IMPORTANT NOTE: the BlobServiceClient is thread-safe and kept for the process so
+# finalization reuses one connection instead of opening one per blob operation.
+_blob_service_client_cache = None
+
 
 @dataclass(frozen=True)
 class RecordingSegment:
@@ -40,10 +44,18 @@ class RecordingSegment:
 
 
 def status_blob_name(claims: VoiceJobClaims) -> str:
-    return f"{claims.tenant_id}/{claims.conversation_id}.status.json"
+    return f"recordings/{claims.conversation_id}.status.json"
 
 
-def _blob_service_client():
+def _blob_service_client(claims: VoiceJobClaims):
+    global _blob_service_client_cache
+
+    if not container_name_is_valid(claims.tenant_container):
+        return None
+
+    if _blob_service_client_cache is not None:
+        return _blob_service_client_cache
+
     try:
         from azure.storage.blob import BlobServiceClient
     except Exception:
@@ -53,18 +65,19 @@ def _blob_service_client():
     if not connection:
         return None
     try:
-        return BlobServiceClient.from_connection_string(connection)
+        _blob_service_client_cache = BlobServiceClient.from_connection_string(connection)
     except Exception:
         logger.exception("[voice-agent] failed to create blob service client")
         return None
+    return _blob_service_client_cache
 
 
 def _upload_json(claims: VoiceJobClaims, blob_name: str, payload: dict) -> bool:
-    client = _blob_service_client()
+    client = _blob_service_client(claims)
     if client is None:
         return False
     try:
-        blob = client.get_blob_client(container=RECORDINGS_CONTAINER, blob=blob_name)
+        blob = client.get_blob_client(container=claims.tenant_container, blob=blob_name)
         blob.upload_blob(
             json.dumps(payload, separators=(",", ":")).encode("utf-8"),
             overwrite=True,
@@ -85,11 +98,14 @@ def write_recording_status(
     status: str,
     *,
     reason: str | None = None,
+    started_at: datetime | None = None,
 ) -> bool:
     payload = {
         "status": status,
         "updatedAt": datetime.now(UTC).isoformat(),
     }
+    if started_at is not None:
+        payload["startedAt"] = started_at.isoformat()
     if reason:
         payload["reason"] = reason
     return _upload_json(claims, status_blob_name(claims), payload)
@@ -104,11 +120,11 @@ def recording_needs_redaction(agent_settings: Mapping[str, Any] | None) -> bool:
 
 
 def _download_blob(claims: VoiceJobClaims, blob_name: str) -> bytes | None:
-    client = _blob_service_client()
+    client = _blob_service_client(claims)
     if client is None:
         return None
     try:
-        blob = client.get_blob_client(container=RECORDINGS_CONTAINER, blob=blob_name)
+        blob = client.get_blob_client(container=claims.tenant_container, blob=blob_name)
         return blob.download_blob().readall()
     except Exception:
         logger.exception(
@@ -119,11 +135,11 @@ def _download_blob(claims: VoiceJobClaims, blob_name: str) -> bytes | None:
 
 
 def _upload_blob(claims: VoiceJobClaims, blob_name: str, data: bytes) -> bool:
-    client = _blob_service_client()
+    client = _blob_service_client(claims)
     if client is None:
         return False
     try:
-        blob = client.get_blob_client(container=RECORDINGS_CONTAINER, blob=blob_name)
+        blob = client.get_blob_client(container=claims.tenant_container, blob=blob_name)
         blob.upload_blob(data, overwrite=True, content_type="audio/ogg")
         return True
     except Exception:
@@ -229,6 +245,7 @@ async def finalize_recording(
     segments: list[RecordingSegment],
     *,
     had_recording: bool,
+    started_at: datetime | None = None,
 ) -> None:
     """Apply post-call redaction and write the downloadable status sidecar."""
 
@@ -238,23 +255,37 @@ async def finalize_recording(
     policy = recording_redaction_policy(agent_settings)
     if not policy.recording_active:
         await asyncio.to_thread(
-            write_recording_status, claims, STATUS_NOT_REQUIRED, reason="disabled"
+            write_recording_status,
+            claims,
+            STATUS_NOT_REQUIRED,
+            reason="disabled",
+            started_at=started_at,
         )
         return
 
-    if not azure_upload():
+    if not azure_upload(claims.tenant_container):
         await asyncio.to_thread(
-            write_recording_status, claims, STATUS_FAILED, reason="storage_unavailable"
+            write_recording_status,
+            claims,
+            STATUS_FAILED,
+            reason="storage_unavailable",
+            started_at=started_at,
         )
         return
 
-    await asyncio.to_thread(write_recording_status, claims, STATUS_PROCESSING)
+    await asyncio.to_thread(
+        write_recording_status, claims, STATUS_PROCESSING, started_at=started_at
+    )
 
     blob_name = recording_blob_name(claims)
     data = await _wait_for_blob(claims, blob_name)
     if not data:
         await asyncio.to_thread(
-            write_recording_status, claims, STATUS_FAILED, reason="recording_missing"
+            write_recording_status,
+            claims,
+            STATUS_FAILED,
+            reason="recording_missing",
+            started_at=started_at,
         )
         return
 
@@ -264,7 +295,11 @@ async def finalize_recording(
     # The caller marks detection uncertainty via a sentinel segment.
     if any(segment.start_s < 0 for segment in segments):
         await asyncio.to_thread(
-            write_recording_status, claims, STATUS_FAILED, reason="alignment_unavailable"
+            write_recording_status,
+            claims,
+            STATUS_FAILED,
+            reason="alignment_unavailable",
+            started_at=started_at,
         )
         return
 
@@ -278,14 +313,22 @@ async def finalize_recording(
         )
         if redacted is None:
             await asyncio.to_thread(
-                write_recording_status, claims, STATUS_FAILED, reason="mute_failed"
+                write_recording_status,
+                claims,
+                STATUS_FAILED,
+                reason="mute_failed",
+                started_at=started_at,
             )
             return
 
     uploaded = await asyncio.to_thread(_upload_blob, claims, blob_name, redacted)
     if not uploaded:
         await asyncio.to_thread(
-            write_recording_status, claims, STATUS_FAILED, reason="upload_failed"
+            write_recording_status,
+            claims,
+            STATUS_FAILED,
+            reason="upload_failed",
+            started_at=started_at,
         )
         return
 
@@ -294,4 +337,5 @@ async def finalize_recording(
         claims,
         STATUS_REDACTED if segments else STATUS_NOT_REQUIRED,
         reason="no_pii_detected" if not segments else None,
+        started_at=started_at,
     )

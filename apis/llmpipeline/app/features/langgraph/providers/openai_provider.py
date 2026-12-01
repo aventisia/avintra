@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from langchain_openai import ChatOpenAI
 
 from app.core.config import settings
+from app.core.http_clients import async_httpx_client
 from app.core.logger import logger
 from app.core.vault_credential_manager import VaultCredentialManager
 from app.core.credit_manager import CreditManagerService
@@ -150,6 +151,7 @@ def create_openai_model(
         stream_usage=True,
         api_key=resolved_api_key,
         base_url=resolved_base_url,
+        http_async_client=async_httpx_client(),
         extra_body={"reasoning_effort": effort} if effort and not responses_api else None,
         # IMPORTANT NOTE: the Responses API rejects a top-level `reasoning_effort`; it takes `reasoning.effort`.
         reasoning={"effort": effort} if effort and responses_api else None,

@@ -71,7 +71,7 @@ export type VoiceTurnTiming = {
   durationMs: number | null;
 };
 
-/** Decoded event from the worker's `avintra.voice` data topic. */
+/** Decoded event from the worker's `avintra.voice` data topic; `timestamp` is Unix seconds. */
 export type VoiceServerEvent =
   | {
       type: "session.state";
@@ -85,24 +85,28 @@ export type VoiceServerEvent =
       role: "user" | "assistant";
       text: string;
       turnId?: number;
+      timestamp?: number;
     }
   | {
       type: "transcript.interim";
       conversationId: string;
       role: "user";
       text: string;
+      timestamp?: number;
     }
   | {
       type: "tool.call";
       conversationId: string;
       tool: unknown;
       turnId?: number;
+      timestamp?: number;
     }
   | {
       type: "skill.call";
       conversationId: string;
       skill: string;
       turnId?: number;
+      timestamp?: number;
     }
   | {
       type: "timing";
@@ -112,6 +116,7 @@ export type VoiceServerEvent =
       turnId?: number;
       interrupted?: boolean;
       voiceTurnTiming?: VoiceTurnTiming;
+      timestamp?: number;
     }
   | {
       type: "error";
@@ -120,10 +125,12 @@ export type VoiceServerEvent =
       message: string;
       retryable?: boolean;
       turnId?: number;
+      timestamp?: number;
     }
   | {
       type: "session.closed";
       conversationId: string;
       code?: number;
       reason?: string;
+      timestamp?: number;
     };

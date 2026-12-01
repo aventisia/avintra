@@ -138,6 +138,26 @@ export const toVoiceConversationTurns = (
   return turns;
 };
 
+/** The turn being spoken at `seconds` into the recording, matched by each turn's stored time. */
+export const toActiveTurnId = (
+  turns: VoiceCaptionTurn[],
+  recordingStartedAt: string | undefined,
+  seconds: number,
+): string | undefined => {
+  if (!recordingStartedAt || seconds <= 0) return undefined;
+  const startedAt = new Date(recordingStartedAt).getTime();
+  if (Number.isNaN(startedAt)) return undefined;
+
+  let activeId: string | undefined;
+  for (const turn of turns) {
+    if (!turn.createdAt) continue;
+    const offset = (new Date(turn.createdAt).getTime() - startedAt) / 1000;
+    if (!Number.isFinite(offset) || offset < 0 || offset > seconds) continue;
+    activeId = turn.id;
+  }
+  return activeId;
+};
+
 /** Groups calls into days, newest day and newest call first; calls without a valid start time are left out. */
 export const groupConversationsByDay = (
   conversations: VoiceConversationSummary[],

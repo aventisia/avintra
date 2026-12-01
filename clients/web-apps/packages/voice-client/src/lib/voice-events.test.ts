@@ -62,6 +62,7 @@ describe("parseVoiceEvent", () => {
       role: "assistant",
       text: "hi",
       turnId: 2,
+      timestamp: 1,
     });
 
     expect(
@@ -71,6 +72,7 @@ describe("parseVoiceEvent", () => {
       conversationId: CONVERSATION_ID,
       role: "user",
       text: "hel",
+      timestamp: 1,
     });
 
     expect(
@@ -80,6 +82,7 @@ describe("parseVoiceEvent", () => {
       conversationId: CONVERSATION_ID,
       tool: { name: "search" },
       turnId: 2,
+      timestamp: 1,
     });
 
     expect(parse({ ...basePayload, type: "skill.call", skill: "demo-skill", turnId: 2 })).toEqual({
@@ -87,6 +90,7 @@ describe("parseVoiceEvent", () => {
       conversationId: CONVERSATION_ID,
       skill: "demo-skill",
       turnId: 2,
+      timestamp: 1,
     });
 
     expect(
@@ -111,6 +115,7 @@ describe("parseVoiceEvent", () => {
       turnId: 2,
       interrupted: false,
       voiceTurnTiming: turnTiming({ endpointingMs: null, callerToSpeakingMs: null }),
+      timestamp: 1,
     });
 
     expect(
@@ -128,6 +133,7 @@ describe("parseVoiceEvent", () => {
       message: "bad model",
       retryable: true,
       turnId: undefined,
+      timestamp: 1,
     });
 
     expect(
@@ -137,6 +143,7 @@ describe("parseVoiceEvent", () => {
       conversationId: CONVERSATION_ID,
       code: 1000,
       reason: "user_initiated",
+      timestamp: 1,
     });
   });
 
@@ -240,6 +247,59 @@ describe("applyVoiceEvent", () => {
     });
 
     expect(next.turns).toEqual([{ id: "caller-1", speaker: "caller", text: "book a call" }]);
+  });
+
+  it("uses the worker timestamp when each turn first appears", () => {
+    const createdAt = (seconds: number) => new Date(seconds * 1000).toISOString();
+
+    const caller = applyVoiceEvent(activeSnapshot(), {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "user",
+      text: "hello",
+      timestamp: 1_700_000_001.5,
+    });
+    expect(caller.turns[0].createdAt).toBe(createdAt(1_700_000_001.5));
+
+    const withTool = applyVoiceEvent(activeSnapshot(), {
+      type: "tool.call",
+      conversationId: CONVERSATION_ID,
+      tool: { name: "search" },
+      turnId: 3,
+      timestamp: 1_700_000_002,
+    });
+    expect(withTool.turns[0].createdAt).toBe(createdAt(1_700_000_002));
+
+    const withText = applyVoiceEvent(withTool, {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "assistant",
+      text: "found it",
+      turnId: 3,
+      timestamp: 1_700_000_003,
+    });
+    expect(withText.turns[0].createdAt).toBe(createdAt(1_700_000_002));
+
+    const assistant = applyVoiceEvent(activeSnapshot(), {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "assistant",
+      text: "hello",
+      turnId: 4,
+      timestamp: 1_700_000_004,
+    });
+    expect(assistant.turns[0].createdAt).toBe(createdAt(1_700_000_004));
+  });
+
+  it("leaves the created time unset when the worker sends no timestamp", () => {
+    const next = applyVoiceEvent(activeSnapshot(), {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "user",
+      text: "hello",
+    });
+
+    expect(next.turns[0].createdAt).toBeUndefined();
   });
 
   it("replaces the caller interim caption as the transcript grows and finalizes it", () => {

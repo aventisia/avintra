@@ -36,6 +36,7 @@ class VoiceJobClaims:
     env_type: str
     worker_token: str
     recording_consent: bool = False
+    tenant_container: str = ""
     username: str = ""
     email: str = ""
     dispatched_at_ms: int | None = None

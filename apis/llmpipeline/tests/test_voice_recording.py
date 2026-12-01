@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -21,6 +22,7 @@ USER_ID = UUID("22222222-2222-2222-2222-222222222222")
 FLOW_ID = UUID("33333333-3333-3333-3333-333333333333")
 FLOW_VERSION_ID = UUID("44444444-4444-4444-4444-444444444444")
 CONVERSATION_ID = "55555555-5555-5555-5555-555555555555"
+TENANT_CONTAINER = "voice-tenant"
 
 
 def _claims(recording_consent: bool = False) -> VoiceJobClaims:
@@ -36,6 +38,7 @@ def _claims(recording_consent: bool = False) -> VoiceJobClaims:
         env_type="dev",
         worker_token="token",
         recording_consent=recording_consent,
+        tenant_container=TENANT_CONTAINER,
     )
 
 
@@ -59,7 +62,7 @@ def test_recording_announcement_depends_on_consent_requirement():
 def test_recording_blob_matches_the_workspace_path():
     assert (
         recording.recording_blob_name(_claims())
-        == "11111111-1111-1111-1111-111111111111/55555555-5555-5555-5555-555555555555.ogg"
+        == "recordings/55555555-5555-5555-5555-555555555555.ogg"
     )
 
 
@@ -219,6 +222,7 @@ def test_recording_finalize_timeout_writes_a_terminal_status(monkeypatch):
         lifecycle=SimpleNamespace(finish=noop),
         events=SimpleNamespace(close=lambda *_args, **_kwargs: None, aclose=noop),
         agent_session=None,
+        pipeline_bridge=None,
         realtime_transcript=None,
         realtime_usage=None,
         stt_usage=None,
@@ -231,7 +235,59 @@ def test_recording_finalize_timeout_writes_a_terminal_status(monkeypatch):
     asyncio.run(session_runtime._finish(session))
 
     assert statuses == [
-        (session_runtime.STATUS_FAILED, {"reason": "redaction_timeout"})
+        (
+            session_runtime.STATUS_FAILED,
+            {"reason": "redaction_timeout", "started_at": None},
+        )
+    ]
+
+
+def test_recording_status_keeps_when_audio_started(monkeypatch):
+    payloads = []
+    monkeypatch.setattr(
+        recording_redaction,
+        "_upload_json",
+        lambda _claims, _name, payload: payloads.append(payload) or True,
+    )
+    started_at = datetime(2026, 11, 30, 10, 20, tzinfo=UTC)
+
+    recording_redaction.write_recording_status(
+        _claims(), recording_redaction.STATUS_PROCESSING, started_at=started_at
+    )
+    recording_redaction.write_recording_status(
+        _claims(), recording_redaction.STATUS_REDACTED, started_at=started_at
+    )
+
+    assert [payload["startedAt"] for payload in payloads] == [
+        started_at.isoformat(),
+        started_at.isoformat(),
+    ]
+
+
+def test_finalize_keeps_the_start_time_when_redaction_is_disabled(monkeypatch):
+    written = []
+    monkeypatch.setattr(
+        recording_redaction,
+        "write_recording_status",
+        lambda *args, **kwargs: written.append((args[1], kwargs)) or True,
+    )
+    started_at = datetime(2026, 11, 30, 10, 20, tzinfo=UTC)
+
+    asyncio.run(
+        recording_redaction.finalize_recording(
+            _claims(),
+            {"redaction": {"recording": {"enabled": False}}},
+            [],
+            had_recording=True,
+            started_at=started_at,
+        )
+    )
+
+    assert written == [
+        (
+            recording_redaction.STATUS_NOT_REQUIRED,
+            {"reason": "disabled", "started_at": started_at},
+        )
     ]
 
 
@@ -242,12 +298,17 @@ def test_azure_destination_reads_a_connection_string(monkeypatch):
         "DefaultEndpointsProtocol=https;AccountName=voice;AccountKey=secret;EndpointSuffix=core.windows.net",
     )
 
-    upload = recording.azure_upload()
+    upload = recording.azure_upload(TENANT_CONTAINER)
 
     assert upload is not None
     assert upload.account_name == "voice"
     assert upload.account_key == "secret"
-    assert upload.container_name == "voice-recordings"
+    assert upload.container_name == TENANT_CONTAINER
+
+
+def test_azure_upload_rejects_an_invalid_container_name():
+    assert recording.azure_upload("") is None
+    assert recording.azure_upload("../other-tenant") is None
 
 
 def test_azure_upload_rejects_custom_endpoint(monkeypatch):
@@ -256,21 +317,21 @@ def test_azure_upload_rejects_custom_endpoint(monkeypatch):
         "AZURE_BLOB_STORAGE_CONNECTION_STRING",
         "AccountName=voice;AccountKey=secret;EndpointSuffix=core.chinacloudapi.cn",
     )
-    assert recording.azure_upload() is None
+    assert recording.azure_upload(TENANT_CONTAINER) is None
 
     monkeypatch.setattr(
         settings,
         "AZURE_BLOB_STORAGE_CONNECTION_STRING",
         "AccountName=voice;AccountKey=secret;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1",
     )
-    assert recording.azure_upload() is None
+    assert recording.azure_upload(TENANT_CONTAINER) is None
 
     monkeypatch.setattr(
         settings,
         "AZURE_BLOB_STORAGE_CONNECTION_STRING",
         "AccountName=voice;AccountKey=secret",
     )
-    assert recording.azure_upload() is not None
+    assert recording.azure_upload(TENANT_CONTAINER) is not None
 
 
 def test_missing_storage_keeps_calls_usable(monkeypatch):
@@ -293,7 +354,7 @@ def test_egress_request_records_audio_only_at_the_conversation_path(monkeypatch)
     assert request.audio_only is True
     assert request.file.file_type == EncodedFileType.OGG
     assert request.file.filepath == recording.recording_blob_name(_claims())
-    assert request.file.azure.container_name == "voice-recordings"
+    assert request.file.azure.container_name == TENANT_CONTAINER
 
 
 def test_start_recording_skips_without_consent(monkeypatch):
