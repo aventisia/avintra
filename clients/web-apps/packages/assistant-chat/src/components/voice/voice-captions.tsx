@@ -1,4 +1,5 @@
 import { cn } from "@avplatform/ui/lib";
+import { formatTimeOfDay } from "@avplatform/ui/utils";
 import { CircleNotchIcon, SparkleIcon, WrenchIcon } from "@phosphor-icons/react";
 import { memo, useEffect, useRef } from "react";
 
@@ -26,11 +27,6 @@ const VoiceToolChip = ({ tool }: { tool: VoiceToolCall }) => (
   </span>
 );
 
-const formatTurnTime = (date: Date): string =>
-  date.toDateString() === new Date().toDateString()
-    ? date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-    : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-
 const VoiceTurnTime = memo(function VoiceTurnTime({ createdAt }: { createdAt: string }) {
   const date = new Date(createdAt);
   if (Number.isNaN(date.getTime()) || date.getUTCFullYear() <= 1) return null;
@@ -45,7 +41,7 @@ const VoiceTurnTime = memo(function VoiceTurnTime({ createdAt }: { createdAt: st
         title={date.toLocaleString()}
         className="text-2xs tabular-nums text-muted-foreground"
       >
-        {formatTurnTime(date)}
+        {formatTimeOfDay(date)}
       </time>
     </>
   );
