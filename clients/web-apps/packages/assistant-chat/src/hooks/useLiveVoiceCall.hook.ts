@@ -5,6 +5,7 @@ import {
   type VoiceSessionMode,
   type VoiceSessionRequest,
   type VoiceSessionResponse,
+  type VoiceTurnLatencySample,
   createVoiceCallSnapshot,
   toErrorMessage,
 } from "@avplatform/voice-client";
@@ -23,6 +24,7 @@ export type UseLiveVoiceCallOptions = {
     signal: AbortSignal,
   ) => Promise<VoiceSessionResponse>;
   endSession?: (conversationId: string) => Promise<unknown>;
+  onTurnLatency?: (sample: VoiceTurnLatencySample) => void;
 };
 
 /** Runs one live voice call and mirrors the shared client's snapshot into React state. */
@@ -32,17 +34,20 @@ export const useLiveVoiceCall = ({
   prepare,
   createSession,
   endSession,
+  onTurnLatency,
 }: UseLiveVoiceCallOptions): VoiceCallController => {
   const [snapshot, setSnapshot] = useState<VoiceCallSnapshot>(createVoiceCallSnapshot);
   const clientRef = useRef<VoiceSessionClient | null>(null);
   const createSessionRef = useRef(createSession);
   const prepareRef = useRef(prepare);
   const endSessionRef = useRef(endSession);
+  const onTurnLatencyRef = useRef(onTurnLatency);
   const startGenerationRef = useRef(0);
 
   createSessionRef.current = createSession;
   prepareRef.current = prepare;
   endSessionRef.current = endSession;
+  onTurnLatencyRef.current = onTurnLatency;
 
   const fail = useCallback((code: string, error: unknown, fallback: string) => {
     setSnapshot((current) => ({
@@ -79,6 +84,7 @@ export const useLiveVoiceCall = ({
         createSession: (request, signal) => createSessionRef.current(request, signal),
         endSession: (conversationId) =>
           endSessionRef.current?.(conversationId) ?? Promise.resolve(),
+        onTurnLatency: (sample) => onTurnLatencyRef.current?.(sample),
         onSnapshot: (next) => {
           if (generation !== startGenerationRef.current) return;
           setSnapshot(next);

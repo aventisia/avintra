@@ -8,6 +8,7 @@ error codes, and close codes stay fixed across pipeline versions.
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import time
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from typing import Any, Awaitable, Callable
 from livekit import rtc
 
 from app.core.logger import logger
+from app.features.redaction import RedactionPolicy, redact_structure
 from .contracts import (
     ERROR_CODE_CREDENTIALS_UNAVAILABLE,
     ERROR_CODE_INVALID_CONFIG,
@@ -30,7 +32,8 @@ from .contracts import (
 VOICE_EVENT_TOPIC = "avintra.voice"
 
 SessionEventPublisher = Callable[[dict[str, Any]], None]
-TurnTimingRecorder = Callable[[int, dict[str, int | None]], Awaitable[None]]
+TurnTimingRecorder = Callable[[int, dict[str, Any]], Awaitable[None]]
+AssistantSpeechRecorder = Callable[[str, bool], None]
 
 _CLOSE_CODES = {
     "participant_disconnected": WS_CLOSE_NORMAL,
@@ -117,11 +120,19 @@ class _Turn:
     id: int
     started_at: float
     has_reference: bool
+    index: int
+    kind: str = "caller"
     stt_ms: int | None = None
     caller_stopped_at: float | None = None
     caller_final_at: float | None = None
+    stt_final_at: float | None = None
+    llm_started_at: float | None = None
     first_delta_at: float | None = None
+    tts_started_at: float | None = None
+    first_tts_frame_at: float | None = None
     first_audio_at: float | None = None
+    text_completed_at: float | None = None
+    persisted: bool = False
     parts: list[str] = field(default_factory=list)
 
 
@@ -134,14 +145,17 @@ class VoiceSessionEvents:
         *,
         publish: SessionEventPublisher | None = None,
         persist_turn: TurnTimingRecorder | None = None,
+        redaction_policy: RedactionPolicy | None = None,
     ) -> None:
         self._conversation_id = conversation_id
         self._publish = publish
         self._persist_turn = persist_turn
+        self._redaction_policy = redaction_policy or RedactionPolicy()
         self._started_at = time.perf_counter()
         self._state: str | None = None
         self._turn: _Turn | None = None
         self._next_turn_id = 0
+        self._next_caller_turn_index = 0
         self._closed = False
         self._speech_end_at: float | None = None
         self._stt_ms: int | None = None
@@ -149,11 +163,36 @@ class VoiceSessionEvents:
         self._caller_stopped_at: float | None = None
         self._caller_final_at: float | None = None
         self._turn_tasks: set[asyncio.Task[None]] = set()
+        # A reply whose text completed before its first audio frame is pushed.
+        self._audio_owner: _Turn | None = None
+        # IMPORTANT NOTE: pipeline turns publish their final assistant text here;
+        # recording redaction listens instead of the realtime-only item event.
+        self.assistant_speech: AssistantSpeechRecorder | None = None
 
     def state(self, state: str, previous: str | None = None) -> None:
         self._set_state(
             _AGENT_STATES.get(state, state),
             _AGENT_STATES.get(previous or "", previous),
+        )
+
+    def consent_state(self, purpose: str, decision: str, method: str) -> None:
+        """Publish the server's consent state so the caller UI never guesses."""
+
+        self._emit(
+            "consent.state",
+            purpose=purpose,
+            decision=decision,
+            method=method,
+        )
+
+    def connection_timing(self, timing: dict[str, int | None]) -> None:
+        """Publish the startup stages once the agent session is ready to talk."""
+
+        self._emit(
+            "timing",
+            stage="connection",
+            durationMs=timing.get("total_ms"),
+            voice_connection_timing=timing,
         )
 
     def user_state(self, state: str) -> None:
@@ -183,6 +222,13 @@ class VoiceSessionEvents:
         if self._state == "processing":
             self._set_state("listening", "processing")
 
+    def take_caller_stopped_at(self) -> float | None:
+        """Return LiveKit's caller stop speaking for the current turn, once."""
+
+        stopped_at = self._caller_stopped_at
+        self._caller_stopped_at = None
+        return stopped_at
+
     def _set_state(self, stable: str, previous: str | None) -> None:
         if stable == self._state:
             return
@@ -192,13 +238,13 @@ class VoiceSessionEvents:
     def caller_interim(self, text: str) -> None:
         """Publish the in-progress caller transcript a streaming STT reports."""
 
-        text = text.strip()
+        text = self._transcript_text(text)
         if not text:
             return
         self._emit("transcript.interim", role="user", text=text)
 
     def caller_transcript(self, text: str) -> None:
-        text = text.strip()
+        text = self._transcript_text(text)
         if not text:
             return
         self._caller_final_at = time.perf_counter()
@@ -210,25 +256,56 @@ class VoiceSessionEvents:
     def assistant_transcript(self, text: str, *, turn_id: int | None = None) -> None:
         """Publish a finalized assistant transcript."""
 
-        text = text.strip()
+        text = self._transcript_text(text)
         if not text:
             return
         self._emit("transcript.final", role="assistant", text=text, turnId=turn_id)
 
     def realtime_response_timing(
-        self, timing: dict[str, int], first_audio_ms: int | None = None
-    ) -> dict[str, int | None]:
-        """Publish a realtime response's provider latency in the turn format."""
+        self,
+        timing: dict[str, int],
+        *,
+        caller_stopped_at: float | None = None,
+        caller_final_at: float | None = None,
+        first_audio_at: float | None = None,
+    ) -> dict[str, Any]:
+        """Publish a realtime response's latency against the caller's speech end.
 
-        voice_timing: dict[str, int | None] = {
+        The provider's ``ttft_ms`` has no caller-speech-end reference, so it stays
+        provider data. First audio and end-to-end come from the call's own
+        timestamps, falling back to the final transcript when caller VAD reported
+        no stop.
+        """
+
+        reference_at = (
+            caller_stopped_at if caller_stopped_at is not None else caller_final_at
+        )
+        first_audio_ms = _elapsed_ms(reference_at, first_audio_at)
+        is_caller_turn = caller_stopped_at is not None or caller_final_at is not None
+        if is_caller_turn:
+            self._next_caller_turn_index += 1
+            turn_kind, turn_index = "caller", self._next_caller_turn_index
+        else:
+            turn_kind, turn_index = "intro", 0
+        voice_timing: dict[str, int | None | str] = {
             "stt_ms": None,
             "llm_first_token_ms": None,
             "tts_first_audio_ms": first_audio_ms,
             "turn_total_ms": None,
-            "endpointing_ms": None,
+            "endpointing_ms": _elapsed_ms(caller_stopped_at, caller_final_at),
             "caller_to_speaking_ms": first_audio_ms,
             "ttft_ms": timing.get("ttft_ms"),
             "duration_ms": timing.get("duration_ms"),
+            "turn_kind": turn_kind,
+            "turn_index": turn_index,
+            "t1_vad_end_ms": 0 if caller_stopped_at is not None else None,
+            "t2_eot_ms": _elapsed_ms(caller_stopped_at, caller_final_at),
+            "t3_stt_final_ms": _elapsed_ms(caller_stopped_at, caller_final_at),
+            "t4_llm_start_ms": None,
+            "t5_first_token_ms": None,
+            "t6_tts_start_ms": None,
+            "t7_first_tts_frame_ms": None,
+            "t8_first_publish_ms": _elapsed_ms(caller_stopped_at, first_audio_at),
         }
         self._emit(
             "timing",
@@ -249,19 +326,29 @@ class VoiceSessionEvents:
             self.cancel_turn(self._turn.id)
         reference_at = self._speech_end_at or self._caller_final_at
         self._next_turn_id += 1
+        self._next_caller_turn_index += 1
         self._turn = _Turn(
             id=self._next_turn_id,
+            index=self._next_caller_turn_index,
             started_at=reference_at or time.perf_counter(),
             has_reference=reference_at is not None,
             stt_ms=self._stt_ms,
             caller_stopped_at=self._caller_stopped_at,
             caller_final_at=self._caller_final_at,
+            stt_final_at=self._speech_end_at,
+            llm_started_at=time.perf_counter(),
         )
         self._speech_end_at = None
         self._stt_ms = None
         self._caller_stopped_at = None
         self._caller_final_at = None
         return self._turn.id
+
+    def current_turn_id(self) -> int | None:
+        """The turn a new speech synthesis belongs to, or ``None`` with no turn."""
+
+        turn = self._active_turn()
+        return turn.id if turn is not None else None
 
     def assistant_delta(self, turn_id: int, text: str) -> None:
         turn = self._matching_turn(turn_id)
@@ -271,19 +358,50 @@ class VoiceSessionEvents:
             turn.first_delta_at = time.perf_counter()
         turn.parts.append(text)
 
-    def tts_first_audio(self) -> None:
-        """Record the first audio frame of the active turn."""
+    def tts_synthesis_started(
+        self, turn_id: int | None = None, *, at: float | None = None
+    ) -> None:
+        turn = self._resolve_turn(turn_id)
+        if turn is not None and turn.tts_started_at is None:
+            turn.tts_started_at = at if at is not None else time.perf_counter()
 
-        turn = self._turn
-        if turn is not None and turn.first_audio_at is None:
-            turn.first_audio_at = time.perf_counter()
+    def tts_first_frame(self, turn_id: int | None = None) -> None:
+        turn = self._resolve_turn(turn_id)
+        if turn is not None and turn.first_tts_frame_at is None:
+            turn.first_tts_frame_at = time.perf_counter()
+
+    def tts_first_audio(self, turn_id: int | None = None) -> None:
+        """Record the first audio frame of the turn.
+
+        A short reply finishes its text before the first frame is pushed, so the
+        frame still belongs to the turn that just closed; without that fallback
+        the caller-to-speaking number would be missing for short answers.
+        """
+
+        turn = self._resolve_turn(turn_id)
+        if turn is None:
+            return
+        if turn is not self._audio_owner:
+            if turn.first_audio_at is None:
+                turn.first_audio_at = time.perf_counter()
+            return
+
+        if turn.first_audio_at is not None:
+            return
+        self._audio_owner = None
+        turn.first_audio_at = time.perf_counter()
+        timing = self._emit_turn_timing(turn, interrupted=False)
+        if turn.persisted:
+            self._persist_timing(turn, timing)
 
     def finish_turn(self, turn_id: int, *, persist: bool = True) -> None:
         turn = self._matching_turn(turn_id)
         if turn is None:
             return
         self._turn = None
-        text = "".join(turn.parts).strip()
+        turn.text_completed_at = time.perf_counter()
+        turn.persisted = persist
+        text = self._transcript_text("".join(turn.parts))
         if text:
             self._emit(
                 "transcript.final",
@@ -291,19 +409,36 @@ class VoiceSessionEvents:
                 text=text,
                 turnId=turn.id,
             )
-        timing = self._emit_turn_timing(turn, interrupted=False)
-        if persist:
-            self._persist_timing(turn, timing)
+        if text and self.assistant_speech is not None:
+            self.assistant_speech(text, False)
+        # IMPORTANT NOTE: the recorder keeps the first timing row per turn, and a
+        # persisted reply waits for its first audio frame so caller_to_speaking_ms is set.
+        if turn.first_audio_at is not None or not persist:
+            timing = self._emit_turn_timing(turn, interrupted=False)
+            if persist:
+                self._persist_timing(turn, timing)
+
+        orphaned = self._audio_owner
+        if orphaned is not None and orphaned is not turn:
+            orphaned_timing = self._emit_turn_timing(orphaned, interrupted=False)
+            if orphaned.persisted:
+                self._persist_timing(orphaned, orphaned_timing)
+        self._audio_owner = turn if persist and turn.first_audio_at is None else None
 
     def cancel_turn(self, turn_id: int) -> None:
         turn = self._matching_turn(turn_id)
         if turn is None:
             return
         self._turn = None
+        if self._audio_owner is turn:
+            self._audio_owner = None
+        text = self._transcript_text("".join(turn.parts))
+        if text and self.assistant_speech is not None:
+            self.assistant_speech(text, True)
         self._emit_turn_timing(turn, interrupted=True)
 
     def tool_call(self, payload: Any, *, turn_id: int | None = None) -> None:
-        self._emit("tool.call", tool=payload, turnId=turn_id)
+        self._emit("tool.call", tool=self._redact_payload(payload), turnId=turn_id)
 
     def skill_call(self, name: str, *, turn_id: int | None = None) -> None:
         name = name.strip()
@@ -358,19 +493,38 @@ class VoiceSessionEvents:
     def _matching_turn(self, turn_id: int) -> _Turn | None:
         return self._turn if self._turn is not None and self._turn.id == turn_id else None
 
+    def _active_turn(self) -> _Turn | None:
+        return self._turn if self._turn is not None else self._audio_owner
+
+    def _resolve_turn(self, turn_id: int | None) -> _Turn | None:
+        if turn_id is None:
+            return self._active_turn()
+        for turn in (self._turn, self._audio_owner):
+            if turn is not None and turn.id == turn_id:
+                return turn
+        return None
+
     def _emit_turn_timing(
         self,
         turn: _Turn,
         *,
         interrupted: bool,
-    ) -> dict[str, int | None]:
-        completed_at = time.perf_counter()
+    ) -> dict[str, Any]:
+        completed_at = turn.text_completed_at or time.perf_counter()
         has_reference = turn.has_reference
         first_delta_ms = (
             milliseconds(turn.first_delta_at - turn.started_at)
             if has_reference and turn.first_delta_at is not None
             else None
         )
+
+        # IMPORTANT NOTE: t1 is the caller's acoustic stop; every later mark is
+        # measured from it, so the whole turn reads on one timeline.
+        reference_at = turn.caller_stopped_at
+
+        def mark(at: float | None) -> int | None:
+            return _elapsed_ms(reference_at, at)
+
         timing = {
             "stt_ms": turn.stt_ms,
             "llm_first_token_ms": first_delta_ms,
@@ -386,6 +540,16 @@ class VoiceSessionEvents:
             "caller_to_speaking_ms": _elapsed_ms(
                 turn.caller_stopped_at, turn.first_audio_at
             ),
+            "turn_kind": turn.kind,
+            "turn_index": turn.index,
+            "t1_vad_end_ms": 0 if reference_at is not None else None,
+            "t2_eot_ms": mark(turn.caller_final_at),
+            "t3_stt_final_ms": mark(turn.stt_final_at),
+            "t4_llm_start_ms": mark(turn.llm_started_at),
+            "t5_first_token_ms": mark(turn.first_delta_at),
+            "t6_tts_start_ms": mark(turn.tts_started_at),
+            "t7_first_tts_frame_ms": mark(turn.first_tts_frame_at),
+            "t8_first_publish_ms": mark(turn.first_audio_at),
         }
         self._emit(
             "timing",
@@ -398,7 +562,7 @@ class VoiceSessionEvents:
         )
         return timing
 
-    def _persist_timing(self, turn: _Turn, timing: dict[str, int | None]) -> None:
+    def _persist_timing(self, turn: _Turn, timing: dict[str, Any]) -> None:
         if self._persist_turn is None:
             return
         try:
@@ -418,6 +582,16 @@ class VoiceSessionEvents:
                 )
 
         task.add_done_callback(_done)
+
+    def _transcript_text(self, text: str) -> str:
+        return (text or "").strip()
+
+    def _redact_payload(self, payload: Any) -> Any:
+        if payload is None:
+            return payload
+        redacted = copy.deepcopy(payload)
+        redact_structure(redacted, self._redaction_policy, {})
+        return redacted
 
     def _emit(self, event_type: str, **fields: Any) -> None:
         payload = {

@@ -89,6 +89,23 @@ def test_realtime_scribe_model_builds_the_streaming_elevenlabs_adapter(monkeypat
     assert getattr(options, "language_code", None) == "en-US"
 
 
+def test_a_base_url_without_the_api_version_is_completed(monkeypatch):
+    _patch_credentials(
+        monkeypatch,
+        {"api_key": "eleven-key", "api_base": "https://api.elevenlabs.io"},
+    )
+    request = build_stt_request(_claims(), _settings())
+
+    adapter = build_stt(
+        request=request,
+        user=build_user(_claims()),
+        vad=object(),
+    )
+
+    options = getattr(adapter, "_opts", None)
+    assert getattr(options, "base_url", None) == "https://api.elevenlabs.io/v1"
+
+
 def test_every_other_model_keeps_the_batch_stream_adapter():
     settings = _settings(model="scribe_v2", credentialName=None)
     request = build_stt_request(_claims(), settings)

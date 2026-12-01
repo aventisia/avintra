@@ -9,6 +9,9 @@ export type {
   VoiceCallSnapshot,
   VoiceCallState,
   VoiceCaptionTurn,
+  VoiceConsentDecision,
+  VoiceConsentPurpose,
+  VoiceConsentState,
   VoiceNoiseCancellation,
   VoiceServerEvent,
   VoiceSessionError,
@@ -17,5 +20,6 @@ export type {
   VoiceSessionResponse,
   VoiceToolCall,
   VoiceTurnLatency,
+  VoiceTurnLatencySample,
   VoiceTurnTiming,
 } from "./types/voice-session.type";

@@ -26,5 +26,6 @@
         <Using Include="System.Text.RegularExpressions" />
         <Using Include="WorkspaceAPIs.Helpers" />
         <Using Include="AspNetToolkit.Utils" />
+        <Using Include="WorkspaceAPIs.Entities" />
     </ItemGroup>
 </Project>

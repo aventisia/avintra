@@ -22,7 +22,8 @@ public static class VoiceAgentSettingsFactory
         Guid flowVersionId,
         Guid flowId,
         string? agentName,
-        JsonObject nodeConfig)
+        JsonObject nodeConfig,
+        string tenantContainer)
     {
         var variables = ReadVariables(nodeConfig);
         var firstSpeaker = NormalizeFirstSpeaker(GetString(nodeConfig, VoiceAgentGraphHelpers.FirstSpeakerKey));
@@ -40,6 +41,10 @@ public static class VoiceAgentSettingsFactory
             AgentName = agentName ?? string.Empty,
             EngineMode = NormalizeEngineMode(GetString(nodeConfig, VoiceAgentGraphHelpers.EngineModeKey)),
             PreemptiveGeneration = GetBool(nodeConfig, VoiceAgentGraphHelpers.PreemptiveGenerationKey) == true,
+            CallRecording = GetBool(nodeConfig, VoiceAgentGraphHelpers.CallRecordingKey) == true,
+            CallRecordingConsentRequired =
+                GetBool(nodeConfig, VoiceAgentGraphHelpers.CallRecordingConsentRequiredKey) ?? true,
+            TenantContainer = tenantContainer,
             NoiseCancellation = VoiceAgentGraphHelpers.NormalizeNoiseCancellation(
                 GetString(nodeConfig, VoiceAgentGraphHelpers.NoiseCancellationKey)),
             FirstSpeaker = firstSpeaker,
@@ -65,6 +70,7 @@ public static class VoiceAgentSettingsFactory
             Pronunciations = ReadPronunciations(nodeConfig),
             SoundEffects = ReadSoundEffects(nodeConfig),
             ManagerAgentTarget = GetString(nodeConfig, VoiceAgentGraphHelpers.ManagerAgentKey),
+            Redaction = ReadRedaction(nodeConfig),
         };
     }
 
@@ -229,6 +235,9 @@ public static class VoiceAgentSettingsFactory
             .Where(value => value.Term.Length > 0 && value.Pronunciation.Length > 0)
             .ToList();
     }
+
+    private static VoiceRedactionSettings ReadRedaction(JsonObject nodeConfig) =>
+        VoiceAgentGraphHelpers.ReadRedactionSettings(nodeConfig);
 
     private static VoiceSoundEffectsSettingsDto? ReadSoundEffects(JsonObject nodeConfig)
     {

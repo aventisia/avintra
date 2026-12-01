@@ -96,11 +96,13 @@ class RealtimeToolBridge:
         *,
         registry: ToolRegistry | None = None,
         on_tool_call: Callable[[dict], None] | None = None,
+        blocked: Callable[[], bool] | None = None,
     ) -> None:
         self._claims = claims
         self._agent_settings = agent_settings
         self._events = events
         self._on_tool_call = on_tool_call
+        self._blocked = blocked
         self._registry = registry or ToolRegistry()
         self._request = _tool_request(claims, agent_settings)
         self._user = build_user(claims)
@@ -226,6 +228,10 @@ class RealtimeToolBridge:
         args: dict[str, Any],
         call_id: str,
     ) -> str:
+        # IMPORTANT NOTE: no tool may run while the recording decision is pending;
+        # the model's own answer to the caller is not the only thing to block.
+        if self._blocked is not None and self._blocked():
+            return "The call is still starting. Please wait."
         started_at = time.perf_counter()
         try:
             message = await self._executor.execute(
@@ -255,6 +261,8 @@ class RealtimeToolBridge:
         return content
 
     async def _search_knowledge(self, query: str, call_id: str) -> str:
+        if self._blocked is not None and self._blocked():
+            return "The call is still starting. Please wait."
         started_at = time.perf_counter()
         content = ""
         status = TOOL_STATUS_SUCCESS

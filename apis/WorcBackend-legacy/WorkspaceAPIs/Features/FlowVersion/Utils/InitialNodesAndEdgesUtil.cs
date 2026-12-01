@@ -285,6 +285,7 @@ public static class InitialNodesAndEdgesUtil
                 }
             },
             new { Key = "__CallRecording__Voice", Value = (object?)false },
+            new { Key = "__CallRecordingConsentRequired__Voice", Value = (object?)true },
             new { Key = "__PreemptiveGeneration__Voice", Value = (object?)true },
             new { Key = "__NoiseCancellation__Voice", Value = (object?)"none" },
             new
@@ -322,6 +323,15 @@ public static class InitialNodesAndEdgesUtil
             new { Key = "__EscalationFallback__Voice", Value = (object?)"reprompt" },
             new { Key = "__TranscriptWebhookEnabled__Voice", Value = (object?)false },
             new { Key = "__TranscriptWebhookUrl__Voice", Value = (object?)"" },
+            new { Key = "__RedactionTranscriptEnabled__Voice", Value = (object?)true },
+            new { Key = "__RedactionRecordingEnabled__Voice", Value = (object?)true },
+            new
+            {
+                Key = "__RedactionCategories__Voice",
+                Value = (object?)VoiceRedactionSettings.LegacyCategories
+                    .Select(name => new { name })
+                    .ToArray(),
+            },
             new { Key = "__SfxToolCallCueEnabled__Voice", Value = (object?)false },
             new { Key = "__SfxToolCallCueUrl__Voice", Value = (object?)"" },
             new { Key = "__SfxAmbienceEnabled__Voice", Value = (object?)false },

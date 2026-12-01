@@ -1,5 +1,6 @@
 using ExecutorLibrary.Helpers;
 using WorkspaceAPIs.Features.VoiceSessions.DTOs;
+using WorkspaceAPIs.Features.VoiceSessions.Helpers;
 
 namespace WorkspaceAPIs.Features.VoiceSessions.Service;
 
@@ -88,6 +89,7 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
     private readonly IUnitOfWork _unitOfWork;
     private readonly IResourceUserAccessService _resourceUserAccessService;
     private readonly ICurrentTenantService _currentTenantService;
+    private readonly TenantDbContext _tenantDbContext;
     private readonly Guid _userId;
 
     /// <summary>Initializes the VoiceAgent settings resolver.</summary>
@@ -95,11 +97,13 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
         IUnitOfWork unitOfWork,
         IResourceUserAccessService resourceUserAccessService,
         ICurrentTenantService currentTenantService,
+        TenantDbContext tenantDbContext,
         IHttpContextAccessor httpContextAccessor)
     {
         _unitOfWork = unitOfWork;
         _resourceUserAccessService = resourceUserAccessService;
         _currentTenantService = currentTenantService;
+        _tenantDbContext = tenantDbContext;
         _userId = Guid.TryParse(
             httpContextAccessor.HttpContext?.User?.FindFirstValue("uid"),
             out var userId)
@@ -191,12 +195,6 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
                 conversationError);
         }
 
-        var settings = VoiceAgentSettingsFactory.Create(
-            flowVersion.Id,
-            flowVersion.FlowId,
-            flowVersion.Flow.Name,
-            nodeConfig);
-
         if (VoiceAgentGraphHelpers.ValidateVoiceAgentEngine(parsedFlow) is string engineError)
         {
             return VoiceAgentSettingsResolution.Failed(
@@ -204,6 +202,20 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
                 engineError);
         }
 
-        return VoiceAgentSettingsResolution.Succeeded(settings);
+        var callRecordingEnabled = nodeConfig[VoiceAgentGraphHelpers.CallRecordingKey] is JsonValue callRecordingValue
+            && callRecordingValue.TryGetValue<bool>(out var callRecordingFlag)
+            && callRecordingFlag;
+        var tenantContainer = callRecordingEnabled
+            ? await VoiceRecordingHelpers.GetTenantContainerNameAsync(
+                _tenantDbContext,
+                _currentTenantService.CurrentTenantId)
+            : null;
+
+        return VoiceAgentSettingsResolution.Succeeded(VoiceAgentSettingsFactory.Create(
+            flowVersion.Id,
+            flowVersion.FlowId,
+            flowVersion.Flow.Name,
+            nodeConfig,
+            tenantContainer ?? string.Empty));
     }
 }

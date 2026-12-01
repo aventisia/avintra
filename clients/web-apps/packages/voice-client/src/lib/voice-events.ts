@@ -2,6 +2,8 @@ import type {
   VoiceCallSnapshot,
   VoiceCallState,
   VoiceCaptionTurn,
+  VoiceConsentDecision,
+  VoiceConsentPurpose,
   VoiceServerEvent,
   VoiceToolCall,
   VoiceTurnLatency,
@@ -14,6 +16,18 @@ const CALLER_TURN_PREFIX = "caller";
 const AGENT_TURN_PREFIX = "turn";
 const FALLBACK_TOOL_NAME = "Tool";
 const FALLBACK_SKILL_NAME = "Skill";
+
+const CONSENT_PURPOSES: ReadonlySet<string> = new Set<VoiceConsentPurpose>(["audio_recording"]);
+
+const CONSENT_DECISIONS: ReadonlySet<string> = new Set<VoiceConsentDecision>([
+  "pending",
+  "unclear",
+  "granted",
+  "declined",
+  "withdrawn",
+  "expired",
+  "grant_failed",
+]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -62,6 +76,8 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
   const conversationId = toString(payload.conversationId);
   if (!type || !conversationId) return null;
 
+  const timestamp = toUnixSeconds(payload.timestamp);
+
   switch (type) {
     case "session.state": {
       const state = toString(payload.state);
@@ -72,21 +88,48 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
       const role = payload.role;
       const text = toString(payload.text);
       if ((role !== "user" && role !== "assistant") || text === undefined) return null;
-      return { type, conversationId, role, text, turnId: toNumber(payload.turnId) };
+      return { type, conversationId, role, text, turnId: toNumber(payload.turnId), timestamp };
     }
     case "transcript.interim": {
       const text = toString(payload.text);
       if (payload.role !== "user" || text === undefined) return null;
-      return { type, conversationId, role: "user", text };
+      return { type, conversationId, role: "user", text, timestamp };
+    }
+    case "consent.state": {
+      const purpose = payload.purpose;
+      const decision = payload.decision;
+      if (
+        typeof purpose !== "string" ||
+        !CONSENT_PURPOSES.has(purpose) ||
+        typeof decision !== "string" ||
+        !CONSENT_DECISIONS.has(decision)
+      ) {
+        return null;
+      }
+      return {
+        type,
+        conversationId,
+        purpose: purpose as VoiceConsentPurpose,
+        decision: decision as VoiceConsentDecision,
+        method: toString(payload.method) ?? "voice",
+        timestamp,
+      };
     }
     case "tool.call":
-      return { type, conversationId, tool: payload.tool, turnId: toNumber(payload.turnId) };
+      return {
+        type,
+        conversationId,
+        tool: payload.tool,
+        turnId: toNumber(payload.turnId),
+        timestamp,
+      };
     case "skill.call":
       return {
         type,
         conversationId,
         skill: getName(payload.skill, FALLBACK_SKILL_NAME),
         turnId: toNumber(payload.turnId),
+        timestamp,
       };
     case "timing": {
       const stage = payload.stage;
@@ -99,6 +142,7 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
         turnId: toNumber(payload.turnId),
         interrupted: payload.interrupted === true,
         voiceTurnTiming: toVoiceTurnTiming(payload.voice_turn_timing),
+        timestamp,
       };
     }
     case "error":
@@ -109,6 +153,7 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
         message: toString(payload.message) ?? "The voice session reported an error.",
         retryable: payload.retryable === true,
         turnId: toNumber(payload.turnId),
+        timestamp,
       };
     case "session.closed":
       return {
@@ -116,6 +161,7 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
         conversationId,
         code: toNumber(payload.code),
         reason: toString(payload.reason),
+        timestamp,
       };
     default:
       return null;
@@ -185,6 +231,23 @@ const getName = (value: unknown, fallback: string): string => {
 
 const getToolName = (tool: unknown): string => getName(tool, FALLBACK_TOOL_NAME);
 
+const toUnixSeconds = (value: unknown): number | undefined => {
+  const timestamp = toNumber(value);
+  if (timestamp === undefined) return undefined;
+  return timestamp > 1e11 ? timestamp / 1000 : timestamp;
+};
+
+const toCreatedAt = (timestamp: number | undefined): string | undefined => {
+  if (timestamp === undefined) return undefined;
+  const date = new Date(timestamp * 1000);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+};
+
+const withCreatedAt = (timestamp: number | undefined): { createdAt?: string } => {
+  const createdAt = toCreatedAt(timestamp);
+  return createdAt ? { createdAt } : {};
+};
+
 const toLatency = (timing?: VoiceTurnTiming): VoiceTurnLatency | null => {
   if (!timing) return null;
   const latency: VoiceTurnLatency = {
@@ -209,6 +272,7 @@ const appendToolCall = (
   snapshot: VoiceCallSnapshot,
   name: string,
   turnId: number | undefined,
+  timestamp: number | undefined,
 ): VoiceCallSnapshot => {
   const index = findAnnotationTurnIndex(snapshot.turns, turnId);
 
@@ -219,16 +283,19 @@ const appendToolCall = (
       speaker: "agent",
       text: "",
       toolCalls: [{ name, isRunning: true }],
+      ...withCreatedAt(timestamp),
     };
     return { ...snapshot, turns: [...snapshot.turns, placeholder] };
   }
 
   const turn = snapshot.turns[index];
+  const createdAt = turn.createdAt ?? toCreatedAt(timestamp);
   const toolCall: VoiceToolCall = turn.text ? { name } : { name, isRunning: true };
   return {
     ...snapshot,
     turns: replaceTurn(snapshot.turns, index, {
       ...turn,
+      ...(createdAt ? { createdAt } : {}),
       toolCalls: [...(turn.toolCalls ?? []), toolCall],
     }),
   };
@@ -238,6 +305,7 @@ const appendSkillCall = (
   snapshot: VoiceCallSnapshot,
   name: string,
   turnId: number | undefined,
+  timestamp: number | undefined,
 ): VoiceCallSnapshot => {
   const index = findAnnotationTurnIndex(snapshot.turns, turnId);
 
@@ -248,15 +316,18 @@ const appendSkillCall = (
       speaker: "agent",
       text: "",
       skillCalls: [name],
+      ...withCreatedAt(timestamp),
     };
     return { ...snapshot, turns: [...snapshot.turns, placeholder] };
   }
 
   const turn = snapshot.turns[index];
+  const createdAt = turn.createdAt ?? toCreatedAt(timestamp);
   return {
     ...snapshot,
     turns: replaceTurn(snapshot.turns, index, {
       ...turn,
+      ...(createdAt ? { createdAt } : {}),
       skillCalls: [...(turn.skillCalls ?? []), name],
     }),
   };
@@ -287,11 +358,8 @@ const finalizeCallerTurn = (
     if (!turn.isInterim) {
       finalized.unshift(turn);
     } else if (!replaced) {
-      finalized.unshift(
-        callerTurn.createdAt || !turn.createdAt
-          ? callerTurn
-          : { ...callerTurn, createdAt: turn.createdAt },
-      );
+      const createdAt = turn.createdAt ?? callerTurn.createdAt;
+      finalized.unshift(createdAt ? { ...callerTurn, createdAt } : callerTurn);
       replaced = true;
     }
   }
@@ -326,6 +394,7 @@ const appendCallerInterim = (
       speaker: "caller",
       text,
       isInterim: true,
+      ...withCreatedAt(event.timestamp),
     }),
   };
 };
@@ -343,6 +412,7 @@ const appendTranscript = (snapshot: VoiceCallSnapshot, event: VoiceServerEvent) 
         id: nextTurnId(snapshot.turns, CALLER_TURN_PREFIX),
         speaker: "caller",
         text,
+        ...withCreatedAt(event.timestamp),
       }),
     };
   }
@@ -359,17 +429,20 @@ const appendTranscript = (snapshot: VoiceCallSnapshot, event: VoiceServerEvent) 
       id: id ?? nextTurnId(snapshot.turns, AGENT_TURN_PREFIX),
       speaker: "agent",
       text,
+      ...withCreatedAt(event.timestamp),
     };
     return { ...snapshot, turns: [...snapshot.turns, agentTurn] };
   }
 
   const turn = snapshot.turns[index];
+  const createdAt = turn.createdAt ?? toCreatedAt(event.timestamp);
   return {
     ...snapshot,
     turns: replaceTurn(snapshot.turns, index, {
       ...turn,
       id: id ?? turn.id,
       text,
+      ...(createdAt ? { createdAt } : {}),
       toolCalls: turn.toolCalls?.map((toolCall) => ({ ...toolCall, isRunning: false })),
     }),
   };
@@ -393,13 +466,20 @@ const appendLatency = (snapshot: VoiceCallSnapshot, event: VoiceServerEvent): Vo
       speaker: "agent",
       text: "",
       latency,
+      ...withCreatedAt(event.timestamp),
     };
     return { ...snapshot, turns: [...snapshot.turns, agentTurn] };
   }
 
+  const turn = snapshot.turns[index];
+  const createdAt = turn.createdAt ?? toCreatedAt(event.timestamp);
   return {
     ...snapshot,
-    turns: replaceTurn(snapshot.turns, index, { ...snapshot.turns[index], latency }),
+    turns: replaceTurn(snapshot.turns, index, {
+      ...turn,
+      ...(createdAt ? { createdAt } : {}),
+      latency,
+    }),
   };
 };
 
@@ -444,12 +524,20 @@ export const applyVoiceEvent = (
     }
     case "transcript.final":
       return appendTranscript(active, event);
+    case "consent.state":
+      return {
+        ...active,
+        consents: {
+          ...active.consents,
+          [event.purpose]: { decision: event.decision, method: event.method },
+        },
+      };
     case "transcript.interim":
       return appendCallerInterim(active, event);
     case "tool.call":
-      return appendToolCall(active, getToolName(event.tool), event.turnId);
+      return appendToolCall(active, getToolName(event.tool), event.turnId, event.timestamp);
     case "skill.call":
-      return appendSkillCall(active, event.skill, event.turnId);
+      return appendSkillCall(active, event.skill, event.turnId, event.timestamp);
     case "timing":
       return appendLatency(active, event);
     case "error":

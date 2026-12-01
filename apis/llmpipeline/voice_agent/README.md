@@ -42,8 +42,89 @@ LiveKit's preemptive LLM and TTS generation for pipeline agents only; realtime i
 Turn timing adds `endpointing_ms` (caller stopped to final transcript) and
 `caller_to_speaking_ms` (caller stopped to first audio) beside the existing
 `stt_ms`, `llm_first_token_ms`, `tts_first_audio_ms`, and `turn_total_ms`. The
+pipeline also records the worker ladder on the caller's speech-end clock:
+
+| Mark | Field | Meaning |
+| --- | --- | --- |
+| t1 | `t1_vad_end_ms` | VAD reports the caller stopped; always 0, the ladder's origin |
+| t2 | `t2_eot_ms` | End-of-turn commit (final caller transcript) |
+| t3 | `t3_stt_final_ms` | Final speech-to-text result |
+| t4 | `t4_llm_start_ms` | Chat-engine stream starts |
+| t5 | `t5_first_token_ms` | First assistant text delta |
+| t6 | `t6_tts_start_ms` | First successful synthesis call of the turn |
+| t7 | `t7_first_tts_frame_ms` | First decoded TTS frame |
+| t8 | `t8_first_publish_ms` | First frame pushed to the audio source |
+
+Every turn also persists `turn_kind` (`caller` or `intro`) and `turn_index`
+(caller turns only, so the AI-first introduction is index 0). The server cannot
+observe the caller's acoustic speech end or the audible first frame, so the
+gate is measured in the browser (`onTurnLatency` in `@avplatform/voice-client`,
+`t9 - t0`) and by `benchmark.py`; the worker ladder only attributes the delay.
+Realtime fills `endpointing_ms` and `caller_to_speaking_ms` from the provider's
+speech-stop signal (LiveKit `user_state_changed`) and falls back to the finalized
+caller transcript when no stop was reported; the provider's turn-detection
+silence is not observable, so realtime first audio under-reports it. Its
+provider `ttft_ms` and `duration_ms` stay alongside as provider data. The
 p50/p95 benchmark built on these fields is in
 `app/features/voice_sessions/README.md`.
+
+Credential, credit, and BYOK-usage calls to WorkspaceAPIs and AccountsAPIs share
+one keep-alive client (`app/core/http_clients.py`). A fresh TLS connection to the
+local stack measured 370 ms median (491 ms p95) and blocked the audio loop on
+every provider call; a pooled connection measured 2.3 ms median (3.5 ms p95).
+Batch STT (`StreamAdapter` over `LiteLLMSTT`) is provider-bound after VAD end and
+measured 1.8-3.5 s locally; `scribe_v2_realtime` is the low-latency option.
+
+Knowledge-base retrieval normally sits between the final transcript and the first
+LLM token. With streaming STT the interim transcript arrives while the caller is
+still speaking, so `VoiceChatBridge.prefetch_kb` starts the embedding call and the
+vector query on it and restarts once the interim grows by a quarter, so the query
+keeps up with the caller. `stream_turn` reuses the result when the final transcript
+only adds a short suffix (up to 16 characters, over at least 12 prefetched
+characters). Any other final is retrieved again, so a rewritten transcript never
+answers from a different question. `retrieve_and_inject_kb_context` also caches
+the context block per tenant, environment, KB selection and normalized query
+(`KB_CONTEXT_CACHE_TTL_SECONDS`, `KB_CONTEXT_CACHE_MAX_ENTRIES`); repeated
+questions skip both the embedding call and the vector query, and a KB edit stays
+stale for at most the TTL. The TTS first segment may also cut at a clause boundary
+from 8 characters instead of 12, so audio starts on a short lead-in.
+
+## Call recording and consent
+
+`recording.py` starts a room-composite egress only when the agent enables
+`__CallRecording__Voice` and the consent service has issued a `ConsentGrant` for
+`audio_recording`. The caller hears one short question before egress starts;
+chat history is stored regardless of the answer, so recording is the only thing
+asked about. Silence, an unclear or low-confidence answer, an off-topic reply, and
+any STT/LLM failure never grant; they are re-asked within a small attempt and time
+budget and then treated as no.
+
+Until that answer is applied, the utterance belongs to the gate alone: the
+pipeline adapter opens no chat turn, the realtime transcript writer queues no item,
+knowledge prefetch and preemptive generation are held, and realtime tool calls are
+refused. Nothing said before the decision is replayed after it, and a decline or
+timeout starts an unrecorded call rather than muting it.
+
+Each decision is written before its side effect to
+`recordings/{conversationId}.consent.json` in the tenant's private container. The
+consent sidecar is what WorkspaceAPIs reads to gate the recording download; a call
+without one predates consent tracking and keeps the old behaviour. A caller who
+says "stop recording" stops egress first, deletes the partial audio and its status
+sidecar, and cannot re-grant in that call. When the agent waives consent
+(`__CallRecordingConsentRequired__Voice` off), egress starts after join under
+`method=waiver` and the quality notice plays before the opening. Audio-only OGG
+files go to the tenant's private blob container at `recordings/{conversationId}.ogg`;
+WorkspaceAPIs uses the same path for the owner's short-lived download link, and
+the tenant-retention job deletes the file, status, and consent sidecars with the
+conversation. Recording needs LiveKit Egress, Redis, and
+`AZURE_BLOB_STORAGE_CONNECTION_STRING`; `deploy/livekit/docker-compose.yml` runs
+the first two locally. Set `LIVEKIT_NODE_IP` in `deploy/livekit/.env` to the host
+LAN IPv4 so egress can join the room; `127.0.0.1` breaks recording. Live speech
+and captions keep the actual values; when voice redaction is on,
+`recording_redaction.py` mutes the matching segments in the stored file after the
+call ends and leaves it non-downloadable until that pass writes `redacted` or
+`not_required`. The status sidecar also carries `startedAt`, the UTC time egress
+began, which Studio uses to highlight the turn being played.
 
 ## Realtime providers
 
@@ -63,8 +144,21 @@ adapter strips the provider prefix before handing the model to the plugin.
 The realtime voice and language come from the same TTS voice setting the Studio
 realtime panel shows (`ttsVoice.voice` / `ttsVoice.language`).
 `ttsVoice.speed` applies to the OpenAI and Azure realtime models, which expose a
-speed multiplier; Gemini Live uses voice and language only. Provider-side turn
-detection is used; the worker does not configure VAD for realtime.
+speed multiplier; Gemini Live uses voice and language only.
+
+Turn detection is provider-side and selected by
+`VOICE_REALTIME_TURN_DETECTION` for one release so the profiles can be compared:
+
+| Value | OpenAI | Azure | Gemini Live |
+| --- | --- | --- | --- |
+| `default` (unset) | Plugin default (`semantic_vad`, medium) | Plugin default (server VAD, 200 ms) | Plugin default |
+| `semantic_high` | `semantic_vad`, `eagerness="high"` | Plugin default (the Azure beta protocol rejects the semantic option) | Automatic activity detection: 300 ms silence, 300 ms prefix padding, high start/end sensitivity |
+| `server_300` | Server VAD: 300 ms silence, 300 ms prefix padding, threshold 0.5 | Plugin default | Same Gemini detection as `semantic_high` |
+
+An invalid value logs a warning and keeps `default`. Do not enable a profile
+without the A/B in `app/features/voice_sessions/README.md`: a shorter silence
+window can raise false end-of-turn and barge-in regressions, which roll the
+change back even when p95 improves.
 
 An unknown or unwired provider is rejected before any provider client is
 constructed. The allowlist mirrors `VoiceAgentGraphHelpers.AllowedRealtimeProviders`

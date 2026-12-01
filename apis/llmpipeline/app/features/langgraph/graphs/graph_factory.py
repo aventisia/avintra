@@ -309,8 +309,9 @@ def _create_dynamic_model_node(
         # Structured output cannot be combined with tool calling
         # because both control the model response format
         response_format = _get_response_format(current_request)
+        structured = response_format is not None and not tools
 
-        if response_format and not tools:
+        if structured:
             node_model = node_model.with_structured_output(
                 schema=response_format,
                 method="json_schema",
@@ -321,6 +322,7 @@ def _create_dynamic_model_node(
             model=node_model,
             skill_prompt=skill_prompt,
             max_short_term_turns=current_request.max_short_term_turns,
+            stream=not structured,
         )(state)
 
     return model_node_factory

@@ -32,6 +32,20 @@ class FakeConversationLifecycle:
         self.failed = failed
 
 
+class FakeConsentStore:
+    """Records consent decisions instead of writing the sidecar blob."""
+
+    instances: list["FakeConsentStore"] = []
+
+    def __init__(self, _claims) -> None:
+        self.events: list[dict] = []
+        self.instances.append(self)
+
+    async def record(self, **kwargs) -> bool:
+        self.events.append(kwargs)
+        return True
+
+
 def voice_claims(*, mode: str = "test") -> VoiceJobClaims:
     """Build one worker claim set for a voice room."""
 
@@ -46,6 +60,7 @@ def voice_claims(*, mode: str = "test") -> VoiceJobClaims:
         space_id="space-1",
         env_type="dev",
         worker_token="worker-token",
+        tenant_container="voice-tenant",
         username="voice-tester",
         email="voice-tester@example.com",
     )

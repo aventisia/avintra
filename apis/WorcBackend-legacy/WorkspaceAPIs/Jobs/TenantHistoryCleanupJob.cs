@@ -1,3 +1,5 @@
+using WorkspaceAPIs.Features.VoiceSessions.Helpers;
+
 namespace WorkspaceAPIs.Jobs
 {
     /// <summary>
@@ -7,13 +9,22 @@ namespace WorkspaceAPIs.Jobs
     public class TenantHistoryCleanupJob : IJob
     {
         private readonly WorkspaceInternalDbContext _workspaceInternalDbContext;
+        private readonly WorkspaceDbContext _workspaceDbContext;
+        private readonly TenantDbContext _tenantDbContext;
+        private readonly IServiceProvider _serviceProvider;
         private readonly ILogger<TenantHistoryCleanupJob> _logger;
 
         public TenantHistoryCleanupJob(
             WorkspaceInternalDbContext workspaceInternalDbContext,
+            WorkspaceDbContext workspaceDbContext,
+            TenantDbContext tenantDbContext,
+            IServiceProvider serviceProvider,
             ILogger<TenantHistoryCleanupJob> logger)
         {
             _workspaceInternalDbContext = workspaceInternalDbContext;
+            _workspaceDbContext = workspaceDbContext;
+            _tenantDbContext = tenantDbContext;
+            _serviceProvider = serviceProvider;
             _logger = logger;
         }
 
@@ -90,12 +101,105 @@ namespace WorkspaceAPIs.Jobs
                         _workspaceInternalDbContext.Jobs.RemoveRange(jobs);
                         await _workspaceInternalDbContext.SaveChangesAsync();
                     }
+
+                    await PurgeVoiceConversationsAsync(tenantSubscription.TenantId, retentionDate);
                 }
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "An error occurred while processing the tenant history retention job.");
             }
+        }
+
+        private async Task PurgeVoiceConversationsAsync(Guid tenantId, DateTime cutoff)
+        {
+            var containerName = await VoiceRecordingHelpers.GetTenantContainerNameAsync(
+                _tenantDbContext,
+                tenantId);
+            // IMPORTANT NOTE: an unprovisioned tenant still has recordings in the legacy shared
+            // container, so the batch must keep purging rather than accumulate history forever.
+            if (containerName is null)
+            {
+                _logger.LogWarning(
+                    "Voice recording container is unknown for tenant {TenantId}; purging the legacy shared container only.",
+                    tenantId);
+            }
+
+            var retentionEnd = cutoff.AddDays(1);
+            while (true)
+            {
+                var conversationIds = await _workspaceDbContext.Conversations
+                    .IgnoreQueryFilters()
+                    .Where(conversation =>
+                        conversation.TenantId == tenantId &&
+                        conversation.Channel == ConversationChannelEnum.Voice &&
+                        conversation.CreatedOn < retentionEnd)
+                    .OrderBy(conversation => conversation.Id)
+                    .Select(conversation => conversation.Id)
+                    .Take(1000)
+                    .ToListAsync();
+
+                if (conversationIds.Count == 0)
+                    return;
+
+                if (!await DeleteRecordingsAsync(tenantId, containerName, conversationIds))
+                    return;
+
+                await using var transaction = await _workspaceDbContext.Database.BeginTransactionAsync();
+
+                await _workspaceDbContext.ConversationMessages
+                    .IgnoreQueryFilters()
+                    .Where(message => conversationIds.Contains(message.ConversationId))
+                    .ExecuteDeleteAsync();
+
+                await _workspaceDbContext.Conversations
+                    .IgnoreQueryFilters()
+                    .Where(conversation => conversationIds.Contains(conversation.Id))
+                    .ExecuteDeleteAsync();
+
+                await transaction.CommitAsync();
+            }
+        }
+
+        // IMPORTANT NOTE: fail-closed — false keeps the batch for the next run, so PII blobs are never orphaned by retention
+        private async Task<bool> DeleteRecordingsAsync(
+            Guid tenantId,
+            string? containerName,
+            IReadOnlyCollection<Guid> conversationIds)
+        {
+            IAzureBlobStorageService blobStorage;
+            try
+            {
+                // IMPORTANT NOTE: the storage client is resolved lazily because its
+                // constructor throws when no Azure connection string is configured.
+                blobStorage = _serviceProvider.GetRequiredService<IAzureBlobStorageService>();
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "Voice recording storage is unavailable; skipping the recording purge for tenant {TenantId}.",
+                    tenantId);
+                return false;
+            }
+
+            foreach (var conversationId in conversationIds)
+            {
+                if (!await VoiceRecordingHelpers.TryDeleteRecordingAsync(
+                    blobStorage,
+                    containerName,
+                    tenantId,
+                    conversationId))
+                {
+                    _logger.LogError(
+                        "Failed to delete the voice recording. TenantId: {TenantId}, ConversationId: {ConversationId}",
+                        tenantId,
+                        conversationId);
+                    return false;
+                }
+            }
+
+            return true;
         }
     }
 }

@@ -26,6 +26,7 @@ import {
 import { VoiceBuilderSection } from "./VoiceBuilderSection";
 import { VoiceContextSection } from "./VoiceContextSection";
 import { VoiceEngineSection } from "./VoiceEngineSection";
+import { VoicePrivacySection } from "./VoicePrivacySection";
 import { VoicePromptSection } from "./VoicePromptSection";
 import { VoiceSectionTabs } from "./VoiceSectionTabs";
 import { VoiceTabHeading } from "./VoiceTabHeading";
@@ -47,8 +48,16 @@ export const VoiceBuilderForm = () => {
   const activeVoiceConfigName =
     engineMode === "realtime" ? VOICE_FIELDS.realtimeVoiceConfig : VOICE_FIELDS.pipelineVoiceConfig;
   const activeVoiceConfig = useWatch({ control: form.control, name: activeVoiceConfigName });
+  const callRecording =
+    useWatch({ control: form.control, name: VOICE_FIELDS.callRecording }) === true;
+  const callRecordingConsentRequired =
+    useWatch({ control: form.control, name: VOICE_FIELDS.callRecordingConsentRequired }) ?? true;
 
   const setPendingChecks = useVoiceBuilderStore((state) => state.setPendingChecks);
+  const setCallRecording = useVoiceBuilderStore((state) => state.setCallRecording);
+  const setCallRecordingConsentRequired = useVoiceBuilderStore(
+    (state) => state.setCallRecordingConsentRequired,
+  );
   const bumpConfigRevision = useVoiceBuilderStore((state) => state.bumpConfigRevision);
   const resetVoiceBuilder = useVoiceBuilderStore((state) => state.reset);
   const pendingKey = isFormReady
@@ -59,6 +68,13 @@ export const VoiceBuilderForm = () => {
     : null;
 
   useEffect(() => resetVoiceBuilder, [resetVoiceBuilder]);
+
+  useEffect(() => setCallRecording(callRecording), [callRecording, setCallRecording]);
+
+  useEffect(
+    () => setCallRecordingConsentRequired(callRecordingConsentRequired),
+    [callRecordingConsentRequired, setCallRecordingConsentRequired],
+  );
 
   useEffect(() => {
     if (pendingKey === null) return;
@@ -84,9 +100,11 @@ export const VoiceBuilderForm = () => {
     [nodeConfig.fields],
   );
 
-  const renderField = (name: string) => {
+  const renderField = (name: string, disabled = false) => {
     const field = fieldsByName.get(name);
-    return field ? <RenderField key={name} {...field} /> : null;
+    return field ? (
+      <RenderField key={name} {...field} disabled={field.disabled || disabled} force />
+    ) : null;
   };
 
   const renderPromptField = (name: string) => {
@@ -183,6 +201,7 @@ export const VoiceBuilderForm = () => {
           >
             <VoicePronunciationTab />
           </VoiceBuilderSection>
+          <VoicePrivacySection renderField={renderField} />
         </Form>
       </div>
     </Tabs>

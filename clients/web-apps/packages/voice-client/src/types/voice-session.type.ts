@@ -46,6 +46,14 @@ export type VoiceCaptionTurn = {
 
 export type VoiceSessionError = { code: string; message: string; retryable: boolean };
 
+export type VoiceConsentPurpose = "audio_recording";
+
+export type VoiceConsentDecision =
+  "pending" | "unclear" | "granted" | "declined" | "withdrawn" | "expired" | "grant_failed";
+
+/** Latest server-authored consent state for one purpose. */
+export type VoiceConsentState = { decision: VoiceConsentDecision; method: string };
+
 export type VoiceCallSnapshot = {
   state: VoiceCallState;
   isActive: boolean;
@@ -55,6 +63,7 @@ export type VoiceCallSnapshot = {
   error: VoiceSessionError | null;
   conversationId: string | null;
   needsAudioResume: boolean;
+  consents: Partial<Record<VoiceConsentPurpose, VoiceConsentState>>;
 };
 
 /** One turn's latency as published by the worker's `voice_turn_timing` payload. */
@@ -69,7 +78,15 @@ export type VoiceTurnTiming = {
   durationMs: number | null;
 };
 
-/** Decoded event from the worker's `avintra.voice` data topic. */
+/** Browser-measured caller speech end (t0) to first audible agent frame (t9). */
+export type VoiceTurnLatencySample = {
+  conversationId: string | null;
+  t0ToT9Ms: number;
+  t0At: string;
+  t9At: string;
+};
+
+/** Decoded event from the worker's `avintra.voice` data topic; `timestamp` is Unix seconds. */
 export type VoiceServerEvent =
   | {
       type: "session.state";
@@ -83,24 +100,36 @@ export type VoiceServerEvent =
       role: "user" | "assistant";
       text: string;
       turnId?: number;
+      timestamp?: number;
+    }
+  | {
+      type: "consent.state";
+      conversationId: string;
+      purpose: VoiceConsentPurpose;
+      decision: VoiceConsentDecision;
+      method: string;
+      timestamp?: number;
     }
   | {
       type: "transcript.interim";
       conversationId: string;
       role: "user";
       text: string;
+      timestamp?: number;
     }
   | {
       type: "tool.call";
       conversationId: string;
       tool: unknown;
       turnId?: number;
+      timestamp?: number;
     }
   | {
       type: "skill.call";
       conversationId: string;
       skill: string;
       turnId?: number;
+      timestamp?: number;
     }
   | {
       type: "timing";
@@ -110,6 +139,7 @@ export type VoiceServerEvent =
       turnId?: number;
       interrupted?: boolean;
       voiceTurnTiming?: VoiceTurnTiming;
+      timestamp?: number;
     }
   | {
       type: "error";
@@ -118,10 +148,12 @@ export type VoiceServerEvent =
       message: string;
       retryable?: boolean;
       turnId?: number;
+      timestamp?: number;
     }
   | {
       type: "session.closed";
       conversationId: string;
       code?: number;
       reason?: string;
+      timestamp?: number;
     };

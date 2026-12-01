@@ -10,7 +10,7 @@ import {
 } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { VOICE_CALL_STATE_LABELS } from "../../lib/voice-call-labels";
+import { VOICE_CALL_STATE_LABELS, VOICE_CONSENT_LABELS } from "../../lib/voice-call-labels";
 import type { VoiceCallController, VoiceCaptionTurn } from "../../types/voice-call.type";
 import { playVoiceToolCue } from "../../utils/voice-tool-cue.util";
 import { VoiceCaptions } from "./voice-captions";
@@ -88,6 +88,7 @@ export const VoiceCallView = ({
 
   const runningToolKey = findRunningToolKey(call.turns[call.turns.length - 1]);
   const lastLatency = findLastLatency(call.turns);
+  const audioConsent = call.consents.audio_recording;
   const shownStatusLabel =
     statusLabel ??
     (call.isMuted && call.state === "listening" ? "Muted" : VOICE_CALL_STATE_LABELS[call.state]);
@@ -198,6 +199,11 @@ export const VoiceCallView = ({
               : "border-t border-line px-4 py-3",
           )}
         >
+          {call.isActive && audioConsent && (
+            <p className="w-full text-center text-hint text-muted-foreground" aria-live="polite">
+              {VOICE_CONSENT_LABELS[audioConsent.decision]}
+            </p>
+          )}
           {call.needsAudioResume && (
             <Button variant="secondary" size={isFull ? "lg" : "default"} onClick={call.resumeAudio}>
               <SpeakerHighIcon aria-hidden="true" className="mr-1.5 size-4" />

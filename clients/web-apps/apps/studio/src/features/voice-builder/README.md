@@ -6,7 +6,7 @@ the saved graph is the only source of runtime settings.
 ## Layout and gating
 
 `VoiceBuilderForm` binds the node config form to the voice node and shows its
-settings in tabs: Prompt, Engine, Context, Tools, and Pronunciation
+settings in tabs: Prompt, Engine, Context, Tools, Pronunciation, and Privacy
 (`VOICE_BUILDER_SECTION_META`). A tab that fails a required readiness check
 carries a dot.
 
@@ -70,10 +70,33 @@ The test console reads the saved engine mode and model label through
   Spinners expose an accessible name, and a failed preview is announced to
   screen readers.
 
+## Personal data
+
+The Privacy tab edits `__CallRecording__Voice`,
+`__CallRecordingConsentRequired__Voice`, `__RedactionTranscriptEnabled__Voice`,
+`__RedactionRecordingEnabled__Voice`, and `__RedactionCategories__Voice`. Call
+recording is off by default. When on, a second switch controls whether the test
+console asks for consent before starting: with consent required, the agent
+announces recording and a caller who leaves consent unchecked gets an unrecorded
+call; without it, the agent records and announces recording for quality
+purposes. Transcript and voice redaction are on by
+default, seeded with email, phone, credit card, SSN, and IBAN. Categories are
+name-only; an empty category list redacts nothing. Agents saved before the split
+toggles keep their old single switch and, when it was on with no categories, the
+legacy five-category set. The runtime replaces matching values with
+`[REDACTED:category]` in saved transcripts, fetched chat history, and webhooks;
+live captions and speech keep the actual values. When voice redaction is on, the
+stored recording is muted after the call ends.
+
 ## Shared settings
 
-`__PreemptiveGeneration__Voice` applies to pipeline calls only; realtime uses
-provider turn detection. Noise cancellation is limited to `none` and `auto`:
+`__PreemptiveGeneration__Voice` is the Engine tab's "Preemptive generation"
+switch, shown for both engine modes and disabled in realtime. It is the same
+setting the generic node panel lists under Voice Sessions. Only pipeline
+sessions apply it; realtime sessions use the provider's turn detection and
+ignore the saved value. A node saved before the switch existed shows it on but
+runs with it off until its next save stores the on default. Noise cancellation
+is limited to `none` and `auto`:
 
 - `auto` maps to browser noise suppression, echo cancellation, and auto gain
   control in `@avplatform/voice-client`.

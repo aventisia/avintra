@@ -25,6 +25,18 @@ public sealed class VoiceAgentSettingsDto
     [JsonPropertyName("preemptiveGeneration")]
     public bool PreemptiveGeneration { get; init; }
 
+    /// <summary>Whether call recording is enabled for this agent.</summary>
+    [JsonPropertyName("callRecording")]
+    public bool CallRecording { get; init; }
+
+    /// <summary>Whether the caller must consent before the call is recorded.</summary>
+    [JsonPropertyName("callRecordingConsentRequired")]
+    public bool CallRecordingConsentRequired { get; init; } = true;
+
+    /// <summary>The tenant's private blob container that stores call recordings.</summary>
+    [JsonPropertyName("tenantContainer")]
+    public string TenantContainer { get; init; } = string.Empty;
+
     /// <summary>The resolved noise-cancellation mode: none or auto.</summary>
     [JsonPropertyName("noiseCancellation")]
     public string NoiseCancellation { get; init; } = "none";
@@ -96,6 +108,10 @@ public sealed class VoiceAgentSettingsDto
     /// <summary>The optional manager-agent reference retained for compatibility.</summary>
     [JsonPropertyName("managerAgentTarget")]
     public string? ManagerAgentTarget { get; init; }
+
+    /// <summary>The personal-data policy applied to voice transcripts and webhook payloads.</summary>
+    [JsonPropertyName("redaction")]
+    public VoiceRedactionSettings Redaction { get; init; } = new();
 }
 
 /// <summary>Provider and model settings for one voice pipeline component.</summary>

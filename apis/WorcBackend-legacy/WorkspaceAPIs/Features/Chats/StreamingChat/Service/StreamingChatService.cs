@@ -631,7 +631,8 @@ public class StreamingChatService : IStreamingChatService
                 flowVersion.Id,
                 flowVersion.FlowId,
                 flowVersion.Flow?.Name,
-                nodeConfig as JsonObject ?? new JsonObject())
+                nodeConfig as JsonObject ?? new JsonObject(),
+                string.Empty)
             : null;
 
         var modelConfig = isVoiceAgent
@@ -815,6 +816,16 @@ public class StreamingChatService : IStreamingChatService
             max_short_term_turns = maxShortTermTurns,
             pronunciations,
             sfx,
+            redaction = isVoiceAgent && voiceSettings is not null
+                ? new
+                {
+                    mode = voiceSettings.Redaction.Mode,
+                    transcriptEnabled = voiceSettings.Redaction.TranscriptEnabled,
+                    recordingEnabled = voiceSettings.Redaction.RecordingEnabled,
+                    recordingReplacement = voiceSettings.Redaction.RecordingReplacement,
+                    categories = voiceSettings.Redaction.Categories,
+                }
+                : null,
             flow_version_id = flowVersion.Id.ToString(),
             channel = ToChannelName(isVoiceAgent ? ConversationChannelEnum.Voice : ConversationChannelEnum.Chat),
             ref_type = "Agent",

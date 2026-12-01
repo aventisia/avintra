@@ -35,8 +35,11 @@ class VoiceJobClaims:
     space_id: str
     env_type: str
     worker_token: str
+    recording_enabled: bool = False
+    tenant_container: str = ""
     username: str = ""
     email: str = ""
+    dispatched_at_ms: int | None = None
 
 
 def parse_job_metadata(raw: str) -> VoiceJobClaims:
@@ -57,6 +60,8 @@ def parse_job_metadata(raw: str) -> VoiceJobClaims:
         space_id=_optional_text(payload, "space_id"),
         env_type=_text(payload, "env_type"),
         worker_token=_text(payload, "worker_token"),
+        recording_enabled=_recording_enabled(payload),
+        dispatched_at_ms=_optional_int(payload, "dispatched_at_ms"),
     )
 
     if claims.mode not in VOICE_SESSION_MODES:
@@ -123,6 +128,11 @@ def _verify_worker_token(claims: VoiceJobClaims) -> dict:
         if payload.get(claim) != value:
             raise VoiceSessionRejected(f"Worker credential does not match '{claim}'.")
 
+    # IMPORTANT NOTE: the recording claim was renamed, and llmpipeline mints both
+    # keys for one release so a call in flight during a deploy still verifies.
+    if payload.get(_recording_key(payload)) != claims.recording_enabled:
+        raise VoiceSessionRejected("Worker credential does not match 'recording_enabled'.")
+
     return payload
 
 
@@ -136,6 +146,28 @@ def _text(payload: dict, key: str) -> str:
 def _optional_text(payload: dict, key: str) -> str:
     value = payload.get(key)
     return value if isinstance(value, str) else ""
+
+
+def _optional_int(payload: dict, key: str) -> int | None:
+    value = payload.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _optional_bool(payload: dict, key: str) -> bool:
+    value = payload.get(key)
+    return value if isinstance(value, bool) else False
+
+
+def _recording_key(payload: dict) -> str:
+    # IMPORTANT NOTE: recording_consent is the pre-rename key. Read whichever the
+    # payload carries so a worker and a dispatcher on adjacent releases agree.
+    return "recording_enabled" if "recording_enabled" in payload else "recording_consent"
+
+
+def _recording_enabled(payload: dict) -> bool:
+    return _optional_bool(payload, _recording_key(payload))
 
 
 def _uuid(payload: dict, key: str) -> UUID:

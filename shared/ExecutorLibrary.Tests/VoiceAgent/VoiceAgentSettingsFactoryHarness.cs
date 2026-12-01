@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using ExecutorLibrary.Models;
+using WorkspaceAPIs.Features.VoiceSessions.DTOs;
 using WorkspaceAPIs.Features.VoiceSessions.Service;
 using WorkspaceAPIs.Helpers;
 
@@ -17,7 +18,7 @@ public static class VoiceAgentSettingsFactoryHarness
 
         failures += Run("AI-first introduction and spoken guidance", () =>
         {
-            var settings = VoiceAgentSettingsFactory.Create(
+            var settings = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -39,7 +40,7 @@ public static class VoiceAgentSettingsFactoryHarness
 
         failures += Run("Human-first sessions do not introduce themselves", () =>
         {
-            var settings = VoiceAgentSettingsFactory.Create(
+            var settings = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -56,17 +57,17 @@ public static class VoiceAgentSettingsFactoryHarness
 
         failures += Run("Variables resolve unless explicitly disabled", () =>
         {
-            var disabled = VoiceAgentSettingsFactory.Create(
+            var disabled = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
                 Parse("""{ "__Goal__Voice": "Hello {{name}}", "__VariablesEnabled__Voice": false, "__Variables__Voice": { "name": "Ada" } }"""));
-            var enabledByDefault = VoiceAgentSettingsFactory.Create(
+            var enabledByDefault = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
                 Parse("""{ "__Goal__Voice": "Hello {{name}}", "__Variables__Voice": { "name": "Ada" } }"""));
-            var missing = VoiceAgentSettingsFactory.Create(
+            var missing = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -78,7 +79,7 @@ public static class VoiceAgentSettingsFactoryHarness
                 }
                 """));
 
-            var noVariables = VoiceAgentSettingsFactory.Create(
+            var noVariables = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -92,7 +93,7 @@ public static class VoiceAgentSettingsFactoryHarness
 
         failures += Run("Engine latency and noise settings resolve with conservative defaults", () =>
         {
-            var defaults = VoiceAgentSettingsFactory.Create(
+            var defaults = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -101,7 +102,7 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual(false, defaults.PreemptiveGeneration);
             AssertEqual("none", defaults.NoiseCancellation);
 
-            var configured = VoiceAgentSettingsFactory.Create(
+            var configured = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -110,7 +111,7 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual(true, configured.PreemptiveGeneration);
             AssertEqual("auto", configured.NoiseCancellation);
 
-            var unknown = VoiceAgentSettingsFactory.Create(
+            var unknown = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -118,7 +119,7 @@ public static class VoiceAgentSettingsFactoryHarness
 
             AssertEqual("none", unknown.NoiseCancellation);
 
-            var enhanced = VoiceAgentSettingsFactory.Create(
+            var enhanced = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -127,9 +128,47 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual("none", enhanced.NoiseCancellation);
         });
 
+        failures += Run("Call recording defaults off and resolves the toggle", () =>
+        {
+            var defaults = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("{}"));
+            var configured = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""{ "__CallRecording__Voice": true }"""),
+                "voice-tenant");
+            var malformed = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""{ "__CallRecording__Voice": "not-a-bool" }"""));
+            var consentRequired = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""{ "__CallRecordingConsentRequired__Voice": false }"""));
+            var consentDefaultsOn = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("{}"));
+
+            AssertEqual(false, defaults.CallRecording);
+            AssertEqual(true, configured.CallRecording);
+            AssertEqual(false, malformed.CallRecording);
+            AssertEqual(false, consentRequired.CallRecordingConsentRequired);
+            AssertEqual(true, consentDefaultsOn.CallRecordingConsentRequired);
+            AssertEqual("", defaults.TenantContainer);
+            AssertEqual("voice-tenant", configured.TenantContainer);
+        });
+
         failures += Run("Malformed pronunciation entries are ignored", () =>
         {
-            var settings = VoiceAgentSettingsFactory.Create(
+            var settings = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -147,6 +186,186 @@ public static class VoiceAgentSettingsFactoryHarness
 
             AssertEqual(1, settings.Pronunciations.Count);
             AssertEqual("API", settings.Pronunciations[0].Term);
+        });
+
+        failures += Run("Redaction settings resolve from the voice node", () =>
+        {
+            var defaults = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("{}"));
+
+            AssertEqual(true, defaults.Redaction.TranscriptEnabled);
+            AssertEqual(true, defaults.Redaction.RecordingEnabled);
+            AssertEqual(0, defaults.Redaction.Categories.Count);
+
+            var configured = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""
+                {
+                  "__RedactionTranscriptEnabled__Voice": false,
+                  "__RedactionRecordingEnabled__Voice": true,
+                  "__RedactionCategories__Voice": ["email", "passport", "email"]
+                }
+                """));
+
+            AssertEqual(false, configured.Redaction.TranscriptEnabled);
+            AssertEqual(true, configured.Redaction.RecordingEnabled);
+            AssertEqual(2, configured.Redaction.Categories.Count);
+            AssertEqual("email", configured.Redaction.Categories[0].Name);
+            AssertEqual("passport", configured.Redaction.Categories[1].Name);
+
+            var empty = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""{ "__RedactionCategories__Voice": [] }"""));
+
+            AssertEqual(0, empty.Redaction.Categories.Count);
+        });
+
+        failures += Run("Webhook redaction policy reads the persisted voice node", () =>
+        {
+            const string graph = """
+            {
+              "nodes": [
+                {
+                  "id": "voice",
+                  "type": "aiNode",
+                  "data": {
+                    "name": "CreateVoiceAIAgent",
+                    "inputs": [
+                      { "key": "__RedactionTranscriptEnabled__Voice", "value": false },
+                      { "key": "__RedactionCategories__Voice", "value": ["phone"] }
+                    ]
+                  }
+                }
+              ],
+              "edges": []
+            }
+            """;
+
+            var policy = VoiceAgentGraphHelpers.GetRedactionSettings(graph);
+
+            AssertEqual(false, policy.TranscriptEnabled);
+            AssertEqual(true, policy.RecordingEnabled);
+            AssertEqual("phone", policy.Categories[0].Name);
+            AssertEqual(1, policy.Categories.Count);
+        });
+
+        failures += Run("Legacy redaction opt-out disables both paths", () =>
+        {
+            const string graph = """
+            {
+              "nodes": [
+                {
+                  "id": "voice",
+                  "type": "aiNode",
+                  "data": {
+                    "name": "CreateVoiceAIAgent",
+                    "inputs": [
+                      { "key": "__RedactionEnabled__Voice", "value": false }
+                    ]
+                  }
+                }
+              ],
+              "edges": []
+            }
+            """;
+
+            var policy = VoiceAgentGraphHelpers.GetRedactionSettings(graph);
+
+            AssertEqual(false, policy.TranscriptEnabled);
+            AssertEqual(false, policy.RecordingEnabled);
+            AssertEqual(false, policy.Enabled);
+        });
+
+        failures += Run("Legacy enabled agent with empty categories keeps the legacy set", () =>
+        {
+            const string graph = """
+            {
+              "nodes": [
+                {
+                  "id": "voice",
+                  "type": "aiNode",
+                  "data": {
+                    "name": "CreateVoiceAIAgent",
+                    "inputs": [
+                      { "key": "__RedactionEnabled__Voice", "value": true },
+                      { "key": "__RedactionCategories__Voice", "value": [] }
+                    ]
+                  }
+                }
+              ],
+              "edges": []
+            }
+            """;
+
+            var policy = VoiceAgentGraphHelpers.GetRedactionSettings(graph);
+
+            AssertEqual(5, policy.Categories.Count);
+            AssertEqual("email", policy.Categories[0].Name);
+            AssertEqual("iban", policy.Categories[4].Name);
+        });
+
+        failures += Run("Redaction validation rejects a non-category item", () =>
+        {
+            const string graph = """
+            {
+              "nodes": [
+                {
+                  "id": "voice",
+                  "type": "aiNode",
+                  "data": {
+                    "name": "CreateVoiceAIAgent",
+                    "inputs": [
+                      { "key": "__RedactionCategories__Voice", "value": ["email", 123] }
+                    ]
+                  }
+                }
+              ],
+              "edges": []
+            }
+            """;
+
+            var parsed = VoiceAgentGraphHelpers.TryParseFlow(graph);
+
+            AssertEqual(
+                "Every redaction category needs a name.",
+                VoiceAgentGraphHelpers.ValidateVoiceAgentRedaction(parsed));
+        });
+
+        failures += Run("Redaction validation rejects duplicate category names", () =>
+        {
+            const string graph = """
+            {
+              "nodes": [
+                {
+                  "id": "voice",
+                  "type": "aiNode",
+                  "data": {
+                    "name": "CreateVoiceAIAgent",
+                    "inputs": [
+                      {
+                        "key": "__RedactionCategories__Voice",
+                        "value": [{ "name": "Email" }, { "name": "email" }]
+                      }
+                    ]
+                  }
+                }
+              ],
+              "edges": []
+            }
+            """;
+
+            var parsed = VoiceAgentGraphHelpers.TryParseFlow(graph);
+
+            AssertEqual(
+                "Redaction category \"email\" is listed more than once.",
+                VoiceAgentGraphHelpers.ValidateVoiceAgentRedaction(parsed));
         });
 
         failures += Run("Voice node extraction fails closed when missing", () =>
@@ -172,6 +391,19 @@ public static class VoiceAgentSettingsFactoryHarness
     }
 
     private static JsonObject Parse(string json) => JsonNode.Parse(json)!.AsObject();
+
+    private static VoiceAgentSettingsDto Create(
+        Guid flowVersionId,
+        Guid flowId,
+        string? agentName,
+        JsonObject nodeConfig,
+        string tenantContainer = "") =>
+        VoiceAgentSettingsFactory.Create(
+            flowVersionId,
+            flowId,
+            agentName,
+            nodeConfig,
+            tenantContainer);
 
     private static int Run(string name, Action test)
     {

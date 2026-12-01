@@ -446,6 +446,8 @@ function getZodType(field: DCPFieldSchemaType): ZodTypeAny {
       return getJsonEditorSchema(field);
     case "string-array":
       return getStringArraySchema(field);
+    case "multi-selector":
+      return getStringArraySchema(field);
     case "suggestions":
       return getSuggestionsSchema(field);
     default:

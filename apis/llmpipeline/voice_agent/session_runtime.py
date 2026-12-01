@@ -25,7 +25,9 @@ from livekit.agents.voice.room_io import RoomOptions
 from livekit.plugins import silero
 from livekit.rtc import RemoteParticipant
 
+from app.core.config import settings
 from app.core.logger import logger
+from app.features.redaction import RedactionPolicy, redaction_spans
 
 from .chat_bridge import (
     VoiceChatBridge,
@@ -34,14 +36,36 @@ from .chat_bridge import (
     pronunciation_instruction,
     voice_system_prompt,
 )
+from .consent import (
+    ConsentGate,
+    ConsentOutcome,
+    VoiceConsentService,
+)
+from .consent.state import PURPOSE_AUDIO
 from .events import (
     RoomEventPublisher,
     VoiceSessionEvents,
     configuration_error_code,
     error_code_for_source,
+    milliseconds,
 )
 from .llm_adapter import VoiceEngineLLM
 from .metadata import VoiceJobClaims
+from .recording import (
+    VoiceRecording,
+    recording_announcement,
+    start_recording,
+)
+from .recording_redaction import (
+    STATUS_FAILED,
+    STATUS_NOT_REQUIRED,
+    STATUS_PROCESSING,
+    RecordingSegment,
+    discard_recording,
+    finalize_recording,
+    write_recording_status,
+)
+from .settings_client import claims_with_tenant_container
 from .persistence import (
     VoiceConversationLifecycle,
     VoiceRealtimeTranscriptWriter,
@@ -61,11 +85,23 @@ from .usage import RealtimeUsageRecorder, StreamingSTTUsageRecorder
 
 USAGE_FLUSH_INTERVAL_SECONDS = 60.0
 CALLER_JOIN_TIMEOUT_SECONDS = 30.0
+RECORDING_START_TIMEOUT_SECONDS = 5.0
+RECORDING_FINALIZE_TIMEOUT_SECONDS = 60.0
+# IMPORTANT NOTE: the initial consent wait is a conversation pause; the second one
+# follows an audible re-ask, so a long one reads as a hung call.
+CONSENT_REASK_GRACE_SECONDS = 10.0
+SPEAKING_RATE_CHARS_PER_SECOND = 15.0
+RECORDING_MUTE_MARGIN_SECONDS = 0.15
+MIN_MUTE_SECONDS = 0.25
+MIN_SPEAKING_WINDOW_SECONDS = 1.0
+MIN_SPEECH_DURATION_SECONDS = 0.2
 
 # IMPORTANT NOTE: a provider or LiveKit close that never returns holds the job
 # process forever; the default pool has two, so two such calls starve every
 # later dispatch. Bound teardown so the process always returns to the pool.
-FINISH_TIMEOUT_SECONDS = 20.0
+# Redaction finalization gets its own shorter bound so a timeout can still write
+# a terminal status before teardown ends.
+FINISH_TIMEOUT_SECONDS = 75.0
 DELETE_ROOM_TIMEOUT_SECONDS = 5.0
 MAX_CALL_DURATION_SECONDS = 3600.0
 
@@ -147,6 +183,15 @@ def _pipeline_configuration_problems(
 
 
 @dataclass
+class VoiceConnectionTiming:
+    started_at_ms: int | None = None
+    connect_ms: int | None = None
+    settings_ms: int | None = None
+    joined_at: float | None = None
+    agent_started_at: float | None = None
+
+
+@dataclass
 class VoiceSession:
     """One joined call, shared by the pipeline and realtime engines."""
 
@@ -157,15 +202,39 @@ class VoiceSession:
     events: VoiceSessionEvents
     lifecycle: VoiceConversationLifecycle
     caller_identity: str
+    timing: VoiceConnectionTiming = field(default_factory=VoiceConnectionTiming)
     agent_session: AgentSession | None = None
+    pipeline_bridge: VoiceChatBridge | None = None
     realtime_usage: RealtimeUsageRecorder | None = None
     stt_usage: StreamingSTTUsageRecorder | None = None
     realtime_transcript: VoiceRealtimeTranscriptWriter | None = None
+    consent: VoiceConsentService | None = None
+    consent_gate: ConsentGate | None = None
+    consent_timeout: asyncio.Task[None] | None = None
+    consent_turn: asyncio.Task[None] | None = None
+    consent_exchange: bool = False
+    consent_speaking: bool = False
+    withdrawal_task: asyncio.Task[None] | None = None
+    recording: VoiceRecording | None = None
+    recording_uncertain: bool = False
+    recording_withdrawn: bool = False
+    # IMPORTANT NOTE: this is a perf_counter base for mute offsets, distinct from
+    # recording.started_at, which is wall-clock time for the status sidecar.
+    recording_started_at: float | None = None
+    recording_segments: list[RecordingSegment] = field(default_factory=list)
+    recording_redaction_active: bool = False
+    redaction_policy: RedactionPolicy = field(default_factory=RedactionPolicy)
+    caller_speaking_started_at: float | None = None
+    caller_spoken_at: float | None = None
+    agent_speaking_started_at: float | None = None
+    agent_spoken_at: float | None = None
+    pending_assistant_text: str = ""
     disconnected: asyncio.Event = field(default_factory=asyncio.Event)
     close_reason: str = ""
     close_failed: bool = False
     close_code: str | None = None
     failed: bool = False
+    realtime_caller_stopped_at: float | None = None
     realtime_caller_final_at: float | None = None
     realtime_first_audio_at: float | None = None
 
@@ -178,63 +247,209 @@ class VoiceSession:
         self.close_failed = error
         self.disconnected.set()
 
+    def consent_pending(self) -> bool:
+        return self.consent_gate is not None and self.consent_gate.awaiting
+
+    def consent_turn_blocked(self) -> bool:
+        """Whether realtime items still belong to the consent exchange."""
+
+        return self.consent_pending() or self.consent_exchange
+
+    def discard_realtime_marks(self) -> None:
+        self.realtime_caller_stopped_at = None
+        self.realtime_caller_final_at = None
+        self.realtime_first_audio_at = None
+        self.events.take_caller_stopped_at()
+        if self.realtime_usage is not None:
+            self.realtime_usage.discard_response_timing()
+
     def on_agent_state_changed(self, event) -> None:
-        if (
-            str(getattr(event.new_state, "value", event.new_state)) == "speaking"
-            and self.realtime_caller_final_at is not None
-        ):
-            self.realtime_first_audio_at = time.perf_counter()
+        state = str(getattr(event.new_state, "value", event.new_state))
+        old_state = str(getattr(event.old_state, "value", event.old_state))
+        if state == "speaking":
+            # IMPORTANT NOTE: a realtime model answers on its own; while the
+            # recording decision is pending, only the audited consent script may
+            # reach the caller.
+            if (
+                self.consent_pending()
+                and self.realtime_usage is not None
+                and not self.consent_speaking
+            ):
+                self._interrupt_unscripted_speech()
+            self.agent_speaking_started_at = time.perf_counter()
+            self.agent_spoken_at = None
+            if self.realtime_caller_final_at is not None:
+                self.realtime_first_audio_at = self.agent_speaking_started_at
+        elif old_state == "speaking" or self.agent_speaking_started_at is not None:
+            self.agent_spoken_at = time.perf_counter()
+            self._capture_pending_assistant_text()
         self.events.state(event.new_state, event.old_state)
 
+    def consent_speech_done(self, _handle) -> None:
+        self.consent_speaking = False
+
+    def _interrupt_unscripted_speech(self) -> None:
+        if self.agent_session is None:
+            return
+        try:
+            self.agent_session.interrupt(force=True)
+        except RuntimeError:
+            return
+
     def on_user_state_changed(self, event) -> None:
+        state = str(getattr(event.new_state, "value", event.new_state))
+        if state == "speaking":
+            if self.caller_speaking_started_at is None:
+                self.caller_speaking_started_at = time.perf_counter()
+            self.caller_spoken_at = None
+        elif state == "listening" and self.caller_speaking_started_at is not None:
+            self.caller_spoken_at = time.perf_counter()
         self.events.user_state(event.new_state)
 
     def on_user_input_transcribed(self, event) -> None:
         if event.is_final:
-            if event.transcript.strip():
-                self.realtime_caller_final_at = time.perf_counter()
-                self.realtime_first_audio_at = None
+            transcript = event.transcript or ""
+            if transcript.strip():
+                if self.consent_exchange and not self.consent_pending():
+                    self.consent_exchange = False
+                if self.consent_pending():
+                    self.discard_realtime_marks()
+                elif self.realtime_usage is not None:
+                    self.realtime_usage.discard_response_timing()
+                    self.realtime_caller_stopped_at = self.events.take_caller_stopped_at()
+                    self.realtime_caller_final_at = time.perf_counter()
+                    self.realtime_first_audio_at = None
+                start_at = self.caller_speaking_started_at
+                end_at = self.caller_spoken_at
+                self.caller_speaking_started_at = None
+                self.caller_spoken_at = None
+                self._capture_recording_window(start_at, end_at, transcript)
             self.events.caller_transcript(event.transcript)
+            self._observe_consent(transcript)
         else:
             self.events.caller_interim(event.transcript)
+            if self.pipeline_bridge is not None and not self.consent_pending():
+                self.pipeline_bridge.prefetch_kb(event.transcript)
+
+    def _capture_recording_window(
+        self,
+        start_at: float | None,
+        end_at: float | None,
+        transcript: str,
+    ) -> None:
+        if not self.recording_redaction_active:
+            return
+        spans = redaction_spans(transcript, self.redaction_policy, speech=True)
+        if not spans:
+            return
+        if self.recording_started_at is None:
+            # IMPORTANT NOTE: PII was detected but the recording clock is unknown;
+            # the negative sentinel makes finalization fail closed instead of shipping audio.
+            self.recording_segments.append(RecordingSegment(start_s=-1.0, end_s=-1.0))
+            return
+
+        end_at = end_at or time.perf_counter()
+        if start_at is None or start_at >= end_at:
+            start_at = end_at - max(
+                MIN_SPEAKING_WINDOW_SECONDS,
+                len(transcript) / SPEAKING_RATE_CHARS_PER_SECOND,
+            )
+        duration = max(MIN_SPEECH_DURATION_SECONDS, end_at - start_at)
+        text_length = max(1, len(transcript))
+        for span in spans:
+            span_start = start_at + duration * (span.start / text_length)
+            span_end = start_at + duration * (span.end / text_length)
+            # IMPORTANT NOTE: text position only estimates playout time; a small
+            # margin keeps the edge of a spoken value inside the muted range.
+            start_s = max(
+                0.0,
+                span_start - self.recording_started_at - RECORDING_MUTE_MARGIN_SECONDS,
+            )
+            end_s = max(
+                start_s + MIN_MUTE_SECONDS,
+                span_end - self.recording_started_at + RECORDING_MUTE_MARGIN_SECONDS,
+            )
+            self.recording_segments.append(RecordingSegment(start_s=start_s, end_s=end_s))
+
+    def _capture_assistant_text(self, text: str) -> None:
+        text = " ".join(part for part in (self.pending_assistant_text, text) if part)
+        self.pending_assistant_text = ""
+        if not text:
+            return
+        start_at = self.agent_speaking_started_at
+        end_at = self.agent_spoken_at
+        self.agent_speaking_started_at = None
+        self.agent_spoken_at = None
+        self._capture_recording_window(start_at, end_at, text)
+
+    def _capture_pending_assistant_text(self) -> None:
+        if self.pending_assistant_text:
+            self._capture_assistant_text("")
+
+    def on_assistant_speech(self, text: str, interrupted: bool) -> None:
+        if not text or not self.recording_redaction_active:
+            return
+        if interrupted:
+            self._capture_assistant_text(text)
+            return
+        self.pending_assistant_text = " ".join(
+            part for part in (self.pending_assistant_text, text) if part
+        )
 
     def on_conversation_item_added(self, event) -> None:
         item = event.item
         if not isinstance(item, llm.ChatMessage) or item.role not in ("user", "assistant"):
             return
 
+        # IMPORTANT NOTE: the consent exchange is voice-only. While the decision
+        # is pending nothing may enter the transcript queue, and the model's own
+        # reply to the answer may finalize just after the gate resolves.
+        if self.consent_turn_blocked():
+            if item.role == "assistant":
+                self.discard_realtime_marks()
+            return
+
         text = item.text_content or ""
         if item.role == "assistant":
             self.events.assistant_transcript(text)
+            self._capture_assistant_text(text)
 
         timing = None
         if item.role == "assistant" and self.realtime_usage is not None:
-            first_audio_ms = self._take_realtime_first_audio_ms()
+            # IMPORTANT NOTE: LiveKit emits the assistant item after playout, so
+            # the first-audio mark is already set; provider metrics can arrive
+            # later and are dropped at the next caller turn, not carried over.
+            (
+                caller_stopped_at,
+                caller_final_at,
+                first_audio_at,
+            ) = self._consume_realtime_turn_marks()
             response_timing = self.realtime_usage.take_response_timing() or {}
-            if first_audio_ms is not None or response_timing:
+            if first_audio_at is not None or response_timing:
                 timing = self.events.realtime_response_timing(
-                    response_timing, first_audio_ms=first_audio_ms
+                    response_timing,
+                    caller_stopped_at=caller_stopped_at,
+                    caller_final_at=caller_final_at,
+                    first_audio_at=first_audio_at,
                 )
 
         if self.realtime_transcript is not None:
             self.realtime_transcript.add(item.role, text, item.id, timing)
 
-    def _take_realtime_first_audio_ms(self) -> int | None:
-        if (
-            self.realtime_caller_final_at is None
-            or self.realtime_first_audio_at is None
-        ):
-            return None
-        elapsed_ms = max(
-            0,
-            round(
-                (self.realtime_first_audio_at - self.realtime_caller_final_at)
-                * 1000
-            ),
+    def _consume_realtime_turn_marks(
+        self,
+    ) -> tuple[float | None, float | None, float | None]:
+        if self.realtime_first_audio_at is None:
+            return None, None, None
+        marks = (
+            self.realtime_caller_stopped_at,
+            self.realtime_caller_final_at,
+            self.realtime_first_audio_at,
         )
+        self.realtime_caller_stopped_at = None
         self.realtime_caller_final_at = None
         self.realtime_first_audio_at = None
-        return elapsed_ms
+        return marks
 
     def on_metrics_collected(self, event) -> None:
         if self.realtime_usage is not None:
@@ -252,6 +467,192 @@ class VoiceSession:
     def on_session_close(self, event) -> None:
         reason = getattr(event.reason, "value", str(event.reason))
         self.mark_closed(reason, error=event.error is not None or reason == "error")
+
+    def _observe_consent(self, transcript: str) -> None:
+        if self.consent is None:
+            return
+        if self.consent.begin_withdrawal(transcript):
+            # IMPORTANT NOTE: stop-first — the state and the flag flip before the
+            # egress stop and the blob delete run in the background task.
+            self.recording_withdrawn = True
+            self.withdrawal_task = asyncio.create_task(
+                self._withdraw_recording(transcript)
+            )
+            return
+        # IMPORTANT NOTE: the pipeline gate runs inside its LLM adapter; only a
+        # realtime provider needs the transcript callback to drive the gate.
+        if (
+            self.realtime_usage is None
+            or self.consent_gate is None
+            or not self.consent_gate.awaiting
+        ):
+            return
+        if self.consent_turn is not None and not self.consent_turn.done():
+            return
+        self.consent_turn = asyncio.create_task(
+            self._realtime_consent_turn(transcript)
+        )
+
+    async def _realtime_consent_turn(self, transcript: str) -> None:
+        try:
+            reply = await self.consent_gate.handle_turn(transcript)
+            if not self.consent_gate.awaiting:
+                self.consent_exchange = True
+            if reply is not None:
+                await self.speak_scripted(reply)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "[voice-agent] realtime consent turn failed conversation=%s",
+                self.claims.conversation_id,
+            )
+
+    async def _withdraw_recording(self, transcript: str) -> None:
+        if self.recording is not None:
+            await self.recording.stop()
+        await discard_recording(self.claims)
+        if self.consent is not None:
+            await self.consent.persist_withdrawal(transcript)
+            self.publish_consent_state()
+
+    async def speak_scripted(self, text: str) -> None:
+        # IMPORTANT NOTE: the consent disclosure and its re-ask are the audited
+        # script. A realtime model has no TTS path here, so the verbatim wrapper is
+        # the only way to stop it rewording what the caller is asked.
+        if self.agent_session is None or not text:
+            return
+        if self.realtime_usage is not None:
+            self.consent_speaking = True
+            handle = self.agent_session.generate_reply(
+                instructions=introduction_instruction(text)
+            )
+            if handle is not None:
+                handle.add_done_callback(self.consent_speech_done)
+            return
+        self.agent_session.say(text, add_to_chat_ctx=False)
+
+    def start_consent_timeout(self) -> None:
+        if self.consent_gate is None:
+            return
+        self.consent_timeout = asyncio.create_task(self._consent_timeout())
+
+    async def _consent_timeout(self) -> None:
+        try:
+            await asyncio.sleep(settings.VOICE_CONSENT_TIMEOUT_SECONDS)
+            if self.consent_gate is None or not self.consent_gate.awaiting:
+                return
+            await self.speak_scripted(self.consent_gate.reask_text)
+            await asyncio.sleep(CONSENT_REASK_GRACE_SECONDS)
+            if self.consent_gate is None or not self.consent_gate.awaiting:
+                return
+            expired = await self.consent.expire_pending()
+            if not expired:
+                return
+            self.consent_exchange = True
+            self.publish_consent_state()
+            await self.speak_scripted(
+                self.consent_gate.reply_for(ConsentOutcome(expired=expired))
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "[voice-agent] consent timeout failed conversation=%s",
+                self.claims.conversation_id,
+            )
+
+    async def apply_consent_resolution(self) -> set[str]:
+        """Start the side effects a resolved consent allows, before the reply."""
+
+        active: set[str] = set()
+        if self.consent is None:
+            return active
+        if self.consent.audio_granted:
+            if await self._start_recording():
+                active.add(PURPOSE_AUDIO)
+            else:
+                await self.consent.demote(PURPOSE_AUDIO, "egress_failed")
+        self.publish_consent_state()
+        return active
+
+    async def _start_recording(self) -> bool:
+        if self.recording is not None:
+            return True
+        grant = (
+            self.consent.authorize(PURPOSE_AUDIO) if self.consent is not None else None
+        )
+        try:
+            self.recording = await asyncio.wait_for(
+                start_recording(
+                    self.ctx.room.name,
+                    self.claims,
+                    self.agent_settings,
+                    grant,
+                ),
+                timeout=RECORDING_START_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            self.recording_uncertain = True
+            logger.error(
+                "[voice-agent] call recording start timed out conversation=%s",
+                self.claims.conversation_id,
+            )
+            if self.redaction_policy.recording_active:
+                await asyncio.to_thread(
+                    write_recording_status,
+                    self.claims,
+                    STATUS_FAILED,
+                    reason="recording_start_timeout",
+                )
+            return False
+
+        if self.recording is None:
+            await asyncio.to_thread(
+                write_recording_status,
+                self.claims,
+                STATUS_FAILED,
+                reason="recording_start_failed",
+            )
+            return False
+
+        self.recording_started_at = time.perf_counter()
+        self.recording_redaction_active = self.redaction_policy.recording_active
+        await asyncio.to_thread(
+            write_recording_status,
+            self.claims,
+            STATUS_PROCESSING
+            if self.recording_redaction_active
+            else STATUS_NOT_REQUIRED,
+            started_at=self.recording.started_at,
+        )
+        return True
+
+    def publish_consent_state(self) -> None:
+        if self.consent is None:
+            return
+        for purpose in self.consent.purposes:
+            self.events.consent_state(
+                purpose,
+                self.consent.decision(purpose),
+                self.consent.method(purpose),
+            )
+
+
+def _consent_gate_for(
+    session: VoiceSession,
+    consent: VoiceConsentService,
+) -> ConsentGate:
+    gate = ConsentGate(
+        consent,
+        introduction=introduction_for(session.agent_settings),
+    )
+
+    async def on_resolved() -> set[str]:
+        return await session.apply_consent_resolution()
+
+    gate.on_resolved = on_resolved
+    return gate
 
 
 async def delete_room(ctx: JobContext) -> None:
@@ -298,6 +699,7 @@ async def _join(
             ctx.wait_for_participant(identity=session.caller_identity),
             timeout=CALLER_JOIN_TIMEOUT_SECONDS,
         )
+        session.timing.joined_at = time.perf_counter()
         logger.info(
             "[voice-timing] participant ready room=%s total_ms=%d",
             ctx.room.name,
@@ -373,20 +775,65 @@ async def _start_agent_session(
     return True
 
 
+def _publish_connection_timing(session: VoiceSession, engine: str) -> None:
+    ready_at = session.timing.agent_started_at or time.perf_counter()
+    joined_at = session.timing.joined_at
+
+    def elapsed(start: float | None, end: float) -> int | None:
+        return milliseconds(end - start) if start is not None else None
+
+    dispatch_wait_ms = None
+    if session.timing.started_at_ms is not None and session.claims.dispatched_at_ms is not None:
+        dispatch_wait_ms = max(0, session.timing.started_at_ms - session.claims.dispatched_at_ms)
+
+    timing = {
+        "dispatch_wait_ms": dispatch_wait_ms,
+        "connect_ms": session.timing.connect_ms,
+        "settings_ms": session.timing.settings_ms,
+        "caller_join_ms": elapsed(session.started_at, joined_at)
+        if joined_at is not None
+        else None,
+        "agent_start_ms": elapsed(joined_at, ready_at),
+        "total_ms": elapsed(session.started_at, ready_at),
+    }
+    session.events.connection_timing(timing)
+    logger.info(
+        "[voice-timing] connection engine=%s room=%s dispatch_wait_ms=%s "
+        "connect_ms=%s settings_ms=%s caller_join_ms=%s agent_start_ms=%s total_ms=%s",
+        engine,
+        session.ctx.room.name,
+        timing["dispatch_wait_ms"],
+        timing["connect_ms"],
+        timing["settings_ms"],
+        timing["caller_join_ms"],
+        timing["agent_start_ms"],
+        timing["total_ms"],
+    )
+
+
 async def run_session(
     ctx: JobContext,
     claims: VoiceJobClaims,
     agent_settings: dict,
     *,
     started_at: float | None = None,
+    started_at_ms: int | None = None,
+    connect_ms: int | None = None,
+    settings_ms: int | None = None,
 ) -> None:
     """Validate the engine, join the room, run the call, and clean up once."""
 
+    # IMPORTANT NOTE: the recording destination comes from the tenant-scoped settings
+    # response, never from the caller's request, so it cannot point at another tenant.
+    claims = claims_with_tenant_container(claims, agent_settings)
     started_at = time.perf_counter() if started_at is None else started_at
+    redaction_policy = RedactionPolicy.from_settings(agent_settings.get("redaction"))
+    turn_timing = VoiceTurnTimingRecorder(claims)
     events = VoiceSessionEvents(
         claims.conversation_id,
         publish=RoomEventPublisher(ctx.room),
-        persist_turn=VoiceTurnTimingRecorder(claims),
+        persist_turn=turn_timing,
+        redaction_policy=redaction_policy,
     )
     lifecycle = VoiceConversationLifecycle(claims)
 
@@ -412,6 +859,12 @@ async def run_session(
         events=events,
         lifecycle=lifecycle,
         caller_identity=f"user-{claims.user_id}",
+        redaction_policy=redaction_policy,
+        timing=VoiceConnectionTiming(
+            started_at_ms=started_at_ms,
+            connect_ms=connect_ms,
+            settings_ms=settings_ms,
+        ),
     )
 
     def _on_participant_disconnected(participant: RemoteParticipant) -> None:
@@ -428,6 +881,18 @@ async def run_session(
 
     if not await _join(session, started_at):
         return
+
+    session.consent = VoiceConsentService(
+        claims,
+        agent_settings,
+        user=build_user(claims),
+    )
+    await session.consent.begin()
+    session.consent_gate = _consent_gate_for(session, session.consent)
+    if not session.consent.requires_disclosure:
+        # IMPORTANT NOTE: the agent waived caller consent, so recording starts
+        # before the announcement exactly as it did before consent existed.
+        await session.apply_consent_resolution()
 
     logger.info(
         "[voice-agent] joined room=%s conversation=%s flow_version=%s agent=%s",
@@ -488,11 +953,14 @@ async def run_pipeline_session(session: VoiceSession) -> None:
 
     vad = session.ctx.proc.userdata.get("vad") or silero.VAD.load()
     user = build_user(claims)
+    bridge = VoiceChatBridge(claims=claims, agent_settings=agent_settings)
+    session.pipeline_bridge = bridge
     engine_llm = VoiceEngineLLM(
-        bridge=VoiceChatBridge(claims=claims, agent_settings=agent_settings),
+        bridge=bridge,
         model=llm_settings.get("model") or "",
         provider=llm_settings.get("provider") or "",
         events=session.events,
+        gate=session.consent_gate,
     )
     try:
         pipeline_stt = build_stt(
@@ -509,12 +977,22 @@ async def run_pipeline_session(session: VoiceSession) -> None:
     if uses_streaming_stt(request):
         session.stt_usage = StreamingSTTUsageRecorder(claims, request)
 
-    preemptive = bool(agent_settings.get("preemptiveGeneration"))
+    # IMPORTANT NOTE: preemptive generation on a partial transcript could resolve
+    # the recording decision before the caller finishes, then the final stream
+    # would forward the already-answered utterance to the chat engine.
+    preemptive = (
+        bool(agent_settings.get("preemptiveGeneration"))
+        and not session.consent_pending()
+    )
     session.agent_session = AgentSession(
         vad=vad,
         stt=pipeline_stt,
         llm=engine_llm,
-        tts=LiteLLMTTS(request=tts_request, user=user, events=session.events),
+        tts=LiteLLMTTS(
+            request=tts_request,
+            user=user,
+            events=session.events,
+        ),
         turn_handling={
             "turn_detection": "vad",
             "endpointing": {"min_delay": 0.5, "max_delay": 3.0},
@@ -531,6 +1009,7 @@ async def run_pipeline_session(session: VoiceSession) -> None:
         },
     )
     _wire_agent_session(session, session.agent_session)
+    session.events.assistant_speech = session.on_assistant_speech
     session.agent_session.on("metrics_collected", session.on_metrics_collected)
 
     try:
@@ -543,19 +1022,31 @@ async def run_pipeline_session(session: VoiceSession) -> None:
             ),
         ):
             return
-        logger.info(
-            "[voice-timing] session started engine=pipeline room=%s total_ms=%d",
-            session.ctx.room.name,
-            round((time.perf_counter() - session.started_at) * 1000),
-        )
-        introduction = introduction_for(agent_settings)
-        if introduction:
-            session.agent_session.say(introduction, add_to_chat_ctx=False)
-            # IMPORTANT NOTE: `say(add_to_chat_ctx=False)` never emits
-            # `conversation_item_added`, so the caller would not see the spoken
-            # introduction without this event. Turn IDs start at 1; id 0 keeps
-            # the introduction from being replaced by the first reply.
-            session.events.assistant_transcript(introduction, turn_id=0)
+        session.timing.agent_started_at = time.perf_counter()
+        _publish_connection_timing(session, "pipeline")
+        if session.consent_gate is not None and session.consent_gate.awaiting:
+            session.agent_session.say(
+                session.consent_gate.disclosure,
+                add_to_chat_ctx=False,
+            )
+            session.start_consent_timeout()
+        else:
+            if session.recording is not None or session.recording_uncertain:
+                session.agent_session.say(
+                    recording_announcement(agent_settings),
+                    add_to_chat_ctx=False,
+                )
+            introduction = introduction_for(agent_settings)
+            if introduction:
+                # IMPORTANT NOTE: `say(add_to_chat_ctx=False)` never emits
+                # `conversation_item_added`, so recording capture waits for the
+                # speaking state to end instead of the assistant-item listener.
+                session.pending_assistant_text = introduction
+                session.agent_session.say(introduction, add_to_chat_ctx=False)
+                # IMPORTANT NOTE: the caller would not see the spoken introduction
+                # without this event. Turn IDs start at 1; id 0 keeps the
+                # introduction from being replaced by the first reply.
+                session.events.assistant_transcript(introduction, turn_id=0)
         for skill_name in agent_settings.get("skills") or []:
             session.events.skill_call(str(skill_name))
         await _wait_for_disconnect(session)
@@ -589,21 +1080,26 @@ async def run_realtime_session(
     )
     session.realtime_transcript.start()
 
-    chat_ctx = await _realtime_chat_context(session)
     tool_bridge = RealtimeToolBridge(
         session.claims,
         agent_settings,
         session.events,
         on_tool_call=session.realtime_transcript.add_tool_call,
+        blocked=session.consent_pending,
     )
-    tools = await tool_bridge.build()
+    # IMPORTANT NOTE: these three reads are independent network/database calls on
+    # the caller's first-turn path; running them in sequence adds their latency.
+    chat_ctx, tools, skill_prompt = await asyncio.gather(
+        _realtime_chat_context(session),
+        tool_bridge.build(),
+        load_realtime_skill_prompt(session.claims, agent_settings),
+    )
     instructions = voice_system_prompt(agent_settings) or ""
     pronunciation_prompt = pronunciation_instruction(
         agent_settings.get("pronunciations") or []
     )
     if pronunciation_prompt:
         instructions = f"{instructions}\n\n{pronunciation_prompt}".strip()
-    skill_prompt = await load_realtime_skill_prompt(session.claims, agent_settings)
     if skill_prompt:
         instructions = f"{instructions}\n\n{skill_prompt}".strip()
     if tool_bridge.has_knowledge_search:
@@ -625,19 +1121,30 @@ async def run_realtime_session(
             ),
         ):
             return
-        logger.info(
-            "[voice-timing] session started engine=realtime room=%s total_ms=%d",
-            session.ctx.room.name,
-            round((time.perf_counter() - session.started_at) * 1000),
+        session.timing.agent_started_at = time.perf_counter()
+        _publish_connection_timing(session, "realtime")
+        consent_opening = (
+            session.consent_gate is not None and session.consent_gate.awaiting
         )
-        introduction = introduction_for(agent_settings)
-        if introduction:
-            session.agent_session.generate_reply(
+        if consent_opening:
+            opening = session.consent_gate.disclosure
+            session.consent_speaking = True
+            session.start_consent_timeout()
+        else:
+            opening = introduction_for(agent_settings)
+            if session.recording is not None or session.recording_uncertain:
+                opening = (
+                    f"{recording_announcement(agent_settings)} {opening or ''}".strip()
+                )
+        if opening:
+            handle = session.agent_session.generate_reply(
                 instructions=introduction_instruction(
-                    introduction,
+                    opening,
                     has_pronunciations=pronunciation_prompt is not None,
                 )
             )
+            if consent_opening and handle is not None:
+                handle.add_done_callback(session.consent_speech_done)
         for skill_name in agent_settings.get("skills") or []:
             session.events.skill_call(str(skill_name))
         await _wait_for_disconnect(session)
@@ -702,8 +1209,101 @@ async def _finish(session: VoiceSession) -> None:
     # IMPORTANT NOTE: persist the terminal status before the slow closes, so a
     # hung provider or room close still frees the per-user session cap.
     await session.lifecycle.finish(failed=session.failed or session.close_failed)
+    consent_turn = getattr(session, "consent_turn", None)
+    if consent_turn is not None and not consent_turn.done():
+        # IMPORTANT NOTE: a consent turn still classifying would speak into a closed
+        # session and could persist a decision after teardown already expired it.
+        consent_turn.cancel()
+        await asyncio.gather(consent_turn, return_exceptions=True)
+    consent_timeout = getattr(session, "consent_timeout", None)
+    if consent_timeout is not None and not consent_timeout.done():
+        consent_timeout.cancel()
+        await asyncio.gather(consent_timeout, return_exceptions=True)
+    consent = getattr(session, "consent", None)
+    if consent is not None:
+        try:
+            expired = await asyncio.wait_for(consent.expire_pending(), timeout=5.0)
+            if expired:
+                session.publish_consent_state()
+        except Exception:
+            logger.exception(
+                "[voice-agent] consent close failed conversation=%s",
+                session.claims.conversation_id,
+            )
+    if session.recording is not None:
+        await session.recording.stop()
+    if getattr(session, "recording_withdrawn", False):
+        withdrawal = getattr(session, "withdrawal_task", None)
+        if withdrawal is not None and not withdrawal.done():
+            try:
+                await asyncio.wait_for(asyncio.shield(withdrawal), timeout=10.0)
+            except TimeoutError:
+                logger.warning(
+                    "[voice-agent] withdrawal cleanup still running conversation=%s",
+                    session.claims.conversation_id,
+                )
+        # IMPORTANT NOTE: the withdrawal deleted the partial audio; finalizing it
+        # would rebuild the file the caller asked to remove.
+        session.recording = None
+        session.recording_uncertain = False
+    recording_started_at = getattr(session.recording, "started_at", None)
+    had_recording = session.recording is not None or session.recording_uncertain
+    if had_recording:
+        if session.recording_uncertain and session.redaction_policy.recording_active:
+            await asyncio.to_thread(
+                write_recording_status,
+                session.claims,
+                STATUS_FAILED,
+                reason="recording_uncertain",
+                started_at=recording_started_at,
+            )
+        else:
+            try:
+                await asyncio.wait_for(
+                    finalize_recording(
+                        session.claims,
+                        session.agent_settings,
+                        session.recording_segments,
+                        had_recording=session.recording is not None,
+                        started_at=recording_started_at,
+                    ),
+                    timeout=RECORDING_FINALIZE_TIMEOUT_SECONDS,
+                )
+            except TimeoutError:
+                logger.error(
+                    "[voice-agent] call recording redaction timed out conversation=%s",
+                    session.claims.conversation_id,
+                )
+                await asyncio.to_thread(
+                    write_recording_status,
+                    session.claims,
+                    STATUS_FAILED,
+                    reason="redaction_timeout",
+                    started_at=recording_started_at,
+                )
+            except Exception:
+                logger.exception(
+                    "[voice-agent] call recording redaction failed conversation=%s",
+                    session.claims.conversation_id,
+                )
+                await asyncio.to_thread(
+                    write_recording_status,
+                    session.claims,
+                    STATUS_FAILED,
+                    reason="redaction_error",
+                    started_at=recording_started_at,
+                )
+    else:
+        await asyncio.to_thread(
+            write_recording_status,
+            session.claims,
+            STATUS_NOT_REQUIRED,
+            reason="not_recorded",
+        )
     if session.agent_session is not None:
         await session.agent_session.aclose()
+    if session.pipeline_bridge is not None:
+        await session.pipeline_bridge.aclose()
     if session.realtime_transcript is not None:
         await session.realtime_transcript.aclose()
     if session.realtime_usage is not None:

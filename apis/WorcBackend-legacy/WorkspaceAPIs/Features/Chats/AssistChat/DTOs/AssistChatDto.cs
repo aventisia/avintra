@@ -48,6 +48,16 @@ public class AssistChatDto
     public string VoiceIntroduction { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the VoiceAgent records its calls.
+    /// </summary>
+    public bool CallRecording { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the caller must consent before a call is recorded.
+    /// </summary>
+    public bool CallRecordingConsentRequired { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets the timestamp of the conversation (e.g., last activity time).
     /// </summary>
     public DateTimeOffset Timestamp { get; set; }
