@@ -1,4 +1,4 @@
-The **Credit Plans** page (under Super Admin) lets you manage credit plans and pricing. Define how credits are sold and consumed.
+The **Credit Plans** page lets you manage credit plans and pricing. Define how credits are consumed. Open it from the account menu → **Multi-tenant console** → **Credit plans**.
 
 ## Purpose
 
@@ -8,9 +8,9 @@ Use this page to create and manage the credit plans available to tenants. Credit
 
 The page shows a table of credit plans with columns such as:
 
-- **Service Type** — the type of service the plan covers.
-- **Unit Type** — the unit the plan is priced in.
-- **One Unit** — the value of a single unit.
+- **Service type** — the type of service the plan covers.
+- **Unit type** — the unit the plan is priced in.
+- **One unit** — the value of a single unit.
 - **Credits** — how many credits the plan provides.
 
 ## Row actions (the three dots)
@@ -23,11 +23,13 @@ Each row has a **⋮** menu with actions such as:
 
 ## Creating a plan
 
-Click the **Create Plan** button. Fill in:
+Click the **Create plan** button. Fill in:
 
-- **Service Type** — the type of service.
-- **Unit Type** — the unit of pricing.
+- **Service type** — the type of service.
+- **Unit type** — the unit of pricing.
+- **One unit** — the value of a single unit.
 - **Credits** — how many credits the plan provides.
+- **Disable plan** — stop the plan from being used.
 
 ## Tips
 

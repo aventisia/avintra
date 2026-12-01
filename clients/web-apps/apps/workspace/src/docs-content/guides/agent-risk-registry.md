@@ -20,7 +20,7 @@ The page opens with the Agent Risk Registry table. It lists agents with these co
 - **Reviewed On** — the date the assessment was last reviewed.
 - **Approved On** — the date the assessment was approved.
 
-Each row also has an **Issues** action (the alert icon) that opens that agent's issues register.
+Each row also has an **Issues** button that opens that agent's issues register.
 
 > A banner appears at the top when assessments are **awaiting your approval**, with a **Review** link to jump straight to the first pending item.
 
@@ -70,8 +70,8 @@ You can move through the steps with the footer navigation. The wizard validates 
 
 The **Issues** view is a register of open items for a selected agent. Each issue tracks:
 
-- **Status** — `Open`, `Investigating`, `Resolved`, or `Won't Fix`.
-- **Category** — `Model Output`, `Data`, `Security`, `Compliance`, `Operational`, or `Other`.
-- **Severity** — computed from the issue's likelihood and impact.
+- **Status** — `Open`, `Investigating`, `Resolved`, or `Won't fix`.
+- **Category** — `Model output`, `Data`, `Security`, `Compliance`, `Operational`, or `Other`.
+- **Severity** — shown as a badge; new issues start at **Medium**.
 
 Use this register to log concerns during assessment and follow them through to resolution.
