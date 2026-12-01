@@ -565,9 +565,10 @@ def test_ssn_rejects_invalid_area_groups():
 
 
 def test_nested_quantifier_patterns_are_rejected():
-    rule = {"name": "Custom", "pattern": "(a+)+$", "terms": [], "enabled": True}
-    policy = RedactionPolicy.from_settings({"categories": [rule]})
-    assert policy.rules == ()
+    nested = {"name": "Custom", "pattern": "(a+)+$", "terms": [], "enabled": True}
+    plain = {"name": "Custom", "pattern": "(ab)+$", "terms": [], "enabled": True}
+    assert RedactionPolicy.from_settings({"categories": [nested]}).rules == ()
+    assert len(RedactionPolicy.from_settings({"categories": [plain]}).rules) == 1
 
 
 def test_log_sanitization_redacts_common_secrets():

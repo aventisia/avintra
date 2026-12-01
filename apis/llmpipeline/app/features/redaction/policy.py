@@ -610,7 +610,23 @@ def _rule_for_name(
 
 # shortcut: a nested-quantifier heuristic blocks the common ReDoS shapes; a full
 # regex complexity analysis is only needed if tenant patterns become untrusted input.
-_NESTED_QUANTIFIER = re.compile(r"\([^()]*[*+][^()]*\)\s*[*+{?]")
+def _has_nested_quantifier(pattern: str) -> bool:
+    for end, token in enumerate(pattern):
+        if token != ")" or not _quantifier_starts_at(pattern, end + 1):
+            continue
+        start = pattern.rfind("(", 0, end)
+        if start == -1:
+            continue
+        body = pattern[start:end]
+        if "*" in body or "+" in body:
+            return True
+    return False
+
+
+def _quantifier_starts_at(pattern: str, index: int) -> bool:
+    while index < len(pattern) and pattern[index].isspace():
+        index += 1
+    return index < len(pattern) and pattern[index] in "*+{?"
 
 
 def _compile_pattern(raw_pattern: Any) -> re.Pattern[str] | None:
@@ -619,7 +635,7 @@ def _compile_pattern(raw_pattern: Any) -> re.Pattern[str] | None:
     pattern = raw_pattern.strip()
     if not pattern or len(pattern) > MAX_PATTERN_LENGTH:
         return None
-    if _NESTED_QUANTIFIER.search(pattern):
+    if _has_nested_quantifier(pattern):
         return None
     try:
         return re.compile(pattern, re.IGNORECASE)
