@@ -68,7 +68,10 @@ def build_dispatch_metadata(
         "user_id": str(user.user_id),
         "conversation_id": str(request.conversation_id),
         "mode": request.mode,
-        "recording_consent": request.recording_consent,
+        "recording_enabled": request.recording_enabled,
+        # IMPORTANT NOTE: the pre-rename key, kept for one release so a worker on
+        # the previous release still verifies an in-flight dispatch.
+        "recording_consent": request.recording_enabled,
         "space_id": user.space_id or "",
         "env_type": user.env_type,
         "worker_token": worker_token,
@@ -125,7 +128,7 @@ async def create_session(request: VoiceSessionRequest, user: User) -> VoiceSessi
         flow_id=request.flow_id,
         conversation_id=request.conversation_id,
         mode=request.mode,
-        recording_consent=request.recording_consent,
+        recording_enabled=request.recording_enabled,
     )
     worker_token_ms = round((time.perf_counter() - worker_token_started_at) * 1000)
 

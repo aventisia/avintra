@@ -15,6 +15,8 @@ from app.core.config import settings
 from app.features.redaction import RedactionPolicy
 from voice_agent import recording, recording_redaction, session_runtime
 from voice_agent.events import VoiceSessionEvents
+from voice_agent.consent import ConsentGrant
+from voice_agent.consent.state import PURPOSE_AUDIO
 from voice_agent.metadata import VoiceJobClaims
 
 TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
@@ -25,7 +27,7 @@ CONVERSATION_ID = "55555555-5555-5555-5555-555555555555"
 TENANT_CONTAINER = "voice-tenant"
 
 
-def _claims(recording_consent: bool = False) -> VoiceJobClaims:
+def _claims(recording_enabled: bool = False) -> VoiceJobClaims:
     return VoiceJobClaims(
         room_name="voice-room",
         flow_version_id=FLOW_VERSION_ID,
@@ -37,26 +39,49 @@ def _claims(recording_consent: bool = False) -> VoiceJobClaims:
         space_id="",
         env_type="dev",
         worker_token="token",
-        recording_consent=recording_consent,
+        recording_enabled=recording_enabled,
         tenant_container=TENANT_CONTAINER,
     )
 
 
-def test_recording_requires_both_the_setting_and_consent():
-    assert recording.should_record({"callRecording": True}, _claims(True)) is True
-    assert recording.should_record({"callRecording": True}, _claims(False)) is False
-    assert recording.should_record({"callRecording": False}, _claims(True)) is False
-    assert recording.should_record({}, _claims(True)) is False
+def _grant(
+    *,
+    conversation_id: str = CONVERSATION_ID,
+    purpose: str = PURPOSE_AUDIO,
+) -> ConsentGrant:
+    return ConsentGrant(
+        conversation_id=conversation_id,
+        purpose=purpose,
+        method="voice",
+    )
 
 
-def test_recording_announcement_depends_on_consent_requirement():
+def test_recording_requires_both_the_setting_and_a_grant():
+    assert recording.should_record({"callRecording": True}, _claims(), _grant()) is True
+    assert recording.should_record({"callRecording": True}, _claims(), None) is False
+    assert recording.should_record({"callRecording": False}, _claims(), _grant()) is False
+    assert recording.should_record({}, _claims(), _grant()) is False
+    assert (
+        recording.should_record(
+            {"callRecording": True}, _claims(), _grant(conversation_id="another-call")
+        )
+        is False
+    )
+    assert (
+        recording.should_record(
+            {"callRecording": True},
+            _claims(),
+            _grant(purpose="other_purpose"),
+        )
+        is False
+    )
+
+
+def test_recording_announcement_is_the_waiver_notice():
     assert (
         recording.recording_announcement({})
-        == recording.RECORDING_ANNOUNCEMENT
+        == recording.QUALITY_RECORDING_ANNOUNCEMENT
     )
-    assert recording.recording_announcement(
-        {"callRecordingConsentRequired": False}
-    ) == recording.QUALITY_RECORDING_ANNOUNCEMENT
 
 
 def test_recording_blob_matches_the_workspace_path():
@@ -76,7 +101,7 @@ def test_pipeline_assistant_speech_is_captured_for_recording():
     events = VoiceSessionEvents(CONVERSATION_ID, redaction_policy=policy)
     session = session_runtime.VoiceSession(
         ctx=SimpleNamespace(),
-        claims=_claims(recording_consent=True),
+        claims=_claims(),
         agent_settings={},
         started_at=time.perf_counter(),
         events=events,
@@ -112,7 +137,7 @@ def test_pending_assistant_text_is_captured_without_a_speaking_timer():
     )
     session = session_runtime.VoiceSession(
         ctx=SimpleNamespace(),
-        claims=_claims(recording_consent=True),
+        claims=_claims(),
         agent_settings={},
         started_at=time.perf_counter(),
         events=VoiceSessionEvents(CONVERSATION_ID, redaction_policy=policy),
@@ -134,7 +159,7 @@ def test_pending_assistant_text_is_captured_without_a_speaking_timer():
 def test_empty_assistant_item_keeps_the_speaking_window():
     session = session_runtime.VoiceSession(
         ctx=SimpleNamespace(),
-        claims=_claims(recording_consent=True),
+        claims=_claims(),
         agent_settings={},
         started_at=100.0,
         events=VoiceSessionEvents(CONVERSATION_ID),
@@ -160,6 +185,28 @@ def test_blob_wait_budget_fits_the_finalize_timeout():
     )
 
 
+def test_discard_recording_waits_for_the_audio_then_removes_the_status(monkeypatch):
+    deleted: list[str] = []
+    audio_attempts = 0
+
+    def fake_delete(_claims, blob_name):
+        nonlocal audio_attempts
+        deleted.append(blob_name)
+        if blob_name.endswith(".ogg"):
+            audio_attempts += 1
+            return audio_attempts > 1
+        return True
+
+    monkeypatch.setattr(recording_redaction, "_delete_blob", fake_delete)
+    monkeypatch.setattr(recording_redaction, "DISCARD_BLOB_WAIT_DELAYS", (0.0, 0.0))
+
+    asyncio.run(recording_redaction.discard_recording(_claims()))
+
+    audio_blob = recording.recording_blob_name(_claims())
+    assert deleted.count(audio_blob) == 2
+    assert deleted[-1].endswith(".status.json")
+
+
 def test_recording_window_mutes_only_the_pii_value():
     policy = RedactionPolicy.from_settings(
         {
@@ -169,7 +216,7 @@ def test_recording_window_mutes_only_the_pii_value():
     )
     session = session_runtime.VoiceSession(
         ctx=SimpleNamespace(),
-        claims=_claims(recording_consent=True),
+        claims=_claims(),
         agent_settings={},
         started_at=100.0,
         events=VoiceSessionEvents(CONVERSATION_ID, redaction_policy=policy),
@@ -211,7 +258,7 @@ def test_recording_finalize_timeout_writes_a_terminal_status(monkeypatch):
 
     session = SimpleNamespace(
         ctx=SimpleNamespace(),
-        claims=_claims(recording_consent=True),
+        claims=_claims(),
         agent_settings={},
         recording=SimpleNamespace(stop=noop),
         recording_uncertain=False,
@@ -357,26 +404,27 @@ def test_egress_request_records_audio_only_at_the_conversation_path(monkeypatch)
     assert request.file.azure.container_name == TENANT_CONTAINER
 
 
-def test_start_recording_skips_without_consent(monkeypatch):
+def test_start_recording_skips_without_a_grant(monkeypatch):
     monkeypatch.setattr(
         recording,
         "build_egress_request",
-        lambda *_args: pytest.fail("egress must not start without consent"),
+        lambda *_args: pytest.fail("egress must not start without a grant"),
     )
 
     assert (
         asyncio.run(
             recording.start_recording(
                 "voice-room",
-                _claims(recording_consent=False),
+                _claims(),
                 {"callRecording": True},
+                None,
             )
         )
         is None
     )
 
 
-def test_start_recording_stops_without_consent(monkeypatch):
+def test_start_recording_stops_without_the_setting(monkeypatch):
     monkeypatch.setattr(
         recording,
         "build_egress_request",
@@ -387,8 +435,9 @@ def test_start_recording_stops_without_consent(monkeypatch):
         asyncio.run(
             recording.start_recording(
                 "voice-room",
-                _claims(recording_consent=True),
+                _claims(),
                 {"callRecording": False},
+                _grant(),
             )
         )
         is None
@@ -398,6 +447,10 @@ def test_start_recording_stops_without_consent(monkeypatch):
 class _FakeEgressService:
     def __init__(self) -> None:
         self.started = []
+        self.active = []
+
+    async def list_egress(self, _request):
+        return SimpleNamespace(items=self.active)
 
     async def start_room_composite_egress(self, request):
         self.started.append(request)
@@ -422,7 +475,7 @@ class _FakeLiveKitAPI:
         return False
 
 
-def test_start_recording_uses_egress_after_consent(monkeypatch):
+def test_start_recording_uses_egress_after_a_grant(monkeypatch):
     monkeypatch.setattr(recording, "LiveKitAPI", _FakeLiveKitAPI)
     monkeypatch.setattr(recording, "build_egress_request", lambda *_args: "egress-request")
     monkeypatch.setattr(settings, "LIVEKIT_HTTP_URL", "http://livekit.test")
@@ -432,8 +485,9 @@ def test_start_recording_uses_egress_after_consent(monkeypatch):
     active = asyncio.run(
         recording.start_recording(
             "voice-room",
-            _claims(recording_consent=True),
+            _claims(),
             {"callRecording": True},
+            _grant(),
         )
     )
 
@@ -441,3 +495,31 @@ def test_start_recording_uses_egress_after_consent(monkeypatch):
     assert active.egress_id == "egress-1"
     assert _FakeLiveKitAPI.last_instance is not None
     assert _FakeLiveKitAPI.last_instance.egress.started == ["egress-request"]
+
+
+def test_start_recording_reuses_an_active_egress(monkeypatch):
+    monkeypatch.setattr(recording, "LiveKitAPI", _FakeLiveKitAPI)
+    monkeypatch.setattr(recording, "build_egress_request", lambda *_args: "egress-request")
+    monkeypatch.setattr(settings, "LIVEKIT_HTTP_URL", "http://livekit.test")
+    monkeypatch.setattr(settings, "LIVEKIT_API_KEY", "key")
+    monkeypatch.setattr(settings, "LIVEKIT_API_SECRET", "secret")
+
+    def _api(**_kwargs):
+        api = _FakeLiveKitAPI()
+        api.egress.active = [SimpleNamespace(egress_id="egress-existing")]
+        return api
+
+    monkeypatch.setattr(recording, "LiveKitAPI", _api)
+
+    active = asyncio.run(
+        recording.start_recording(
+            "voice-room",
+            _claims(),
+            {"callRecording": True},
+            _grant(),
+        )
+    )
+
+    assert active is not None
+    assert active.egress_id == "egress-existing"
+    assert _FakeLiveKitAPI.last_instance.egress.started == []

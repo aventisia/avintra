@@ -22,6 +22,15 @@ public static class VoiceRecordingHelpers
     /// <summary>Status value for a recording whose redaction failed.</summary>
     public const string RecordingStatusFailed = "failed";
 
+    /// <summary>The consent purpose covering the stored call audio.</summary>
+    public const string AudioRecordingPurpose = "audio_recording";
+
+    /// <summary>The only decision that authorizes a consent purpose.</summary>
+    public const string ConsentGranted = "granted";
+
+    /// <summary>The decision returned when a consent sidecar exists but cannot be trusted.</summary>
+    public const string ConsentUnreadable = "unreadable";
+
     /// <summary>
     /// Reads the tenant's blob container from the tenant entity, or null when it has none.
     /// </summary>
@@ -59,6 +68,54 @@ public static class VoiceRecordingHelpers
         $"recordings/{conversationId}.status.json";
 
     /// <summary>
+    /// Returns the blob name for one conversation's consent sidecar.
+    /// </summary>
+    /// <param name="conversationId">The voice conversation identifier.</param>
+    /// <returns>A consent state blob name inside the tenant's container.</returns>
+    public static string ConsentBlobName(Guid conversationId) =>
+        $"recordings/{conversationId}.consent.json";
+
+    /// <summary>
+    /// Reads the latest decision for one consent purpose.
+    /// </summary>
+    /// <param name="blobStorage">The storage client to read with.</param>
+    /// <param name="containerName">The tenant's blob container, or null when it is unknown.</param>
+    /// <param name="conversationId">The voice conversation identifier.</param>
+    /// <param name="purpose">The consent purpose to read.</param>
+    /// <param name="cancellationToken">Cancels the blob read.</param>
+    /// <returns>The latest decision, null when absent, or <see cref="ConsentUnreadable"/> when unparseable.</returns>
+    public static async Task<string?> ReadConsentDecisionAsync(
+        IAzureBlobStorageService blobStorage,
+        string? containerName,
+        Guid conversationId,
+        string purpose,
+        CancellationToken cancellationToken = default)
+    {
+        if (containerName is null)
+            return null;
+
+        var blobName = ConsentBlobName(conversationId);
+        if (!await blobStorage.FileExistsAsync(containerName, blobName))
+            return null;
+
+        try
+        {
+            var file = await blobStorage.DownloadFileAsync(containerName, blobName);
+            await using var stream = file.Content;
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            return ReadConsentDecision(document.RootElement, purpose);
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return ConsentUnreadable;
+        }
+    }
+
+    /// <summary>
     /// Reads the recording redaction status and the time audio started, or nulls when no sidecar exists.
     /// </summary>
     /// <param name="blobStorage">The storage client to read with.</param>
@@ -94,7 +151,7 @@ public static class VoiceRecordingHelpers
     }
 
     /// <summary>
-    /// Deletes one conversation's recording and status sidecar; returns false when a blob cannot be removed.
+    /// Deletes one conversation's recording, status sidecar, and consent sidecar; returns false when a blob cannot be removed.
     /// </summary>
     /// <param name="blobStorage">The storage client to delete with.</param>
     /// <param name="containerName">The tenant's blob container, or null when it is unknown.</param>
@@ -115,6 +172,7 @@ public static class VoiceRecordingHelpers
             {
                 await DeleteBlobAsync(blobStorage, containerName, BlobName(conversationId));
                 await DeleteBlobAsync(blobStorage, containerName, StatusBlobName(conversationId));
+                await DeleteBlobAsync(blobStorage, containerName, ConsentBlobName(conversationId));
             }
 
             return true;
@@ -150,6 +208,24 @@ public static class VoiceRecordingHelpers
         return await blobStorage.FileExistsAsync(LegacyContainerName, legacyBlobName)
             ? (LegacyContainerName, legacyBlobName)
             : null;
+    }
+
+    private static string ReadConsentDecision(JsonElement root, string purpose)
+    {
+        // IMPORTANT NOTE: a sidecar that exists but cannot yield a decision must deny
+        // the download, so a corrupt write can never fall open to the audio.
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("purposes", out var purposes)
+            || purposes.ValueKind != JsonValueKind.Object
+            || !purposes.TryGetProperty(purpose, out var entry)
+            || entry.ValueKind != JsonValueKind.Object
+            || !entry.TryGetProperty("decision", out var decision)
+            || decision.ValueKind != JsonValueKind.String)
+        {
+            return ConsentUnreadable;
+        }
+
+        return decision.GetString() ?? ConsentUnreadable;
     }
 
     private static string LegacyBlobName(Guid tenantId, Guid conversationId) =>

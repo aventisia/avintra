@@ -4,7 +4,6 @@ import { Badge } from "@avplatform/ui/badge";
 import { Button } from "@avplatform/ui/buttons";
 import { FlowTypesEnum } from "@avplatform/ui/enums/flow-types-enum";
 import { ArrowLeft, AudioLines, Bot, LoaderCircle, UserRound } from "lucide-react";
-import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { useFetchChatAgents } from "@/features/04-assist/my-chats/hooks/useFetchChatAgents";
@@ -35,11 +34,9 @@ export const VoiceSection = () => {
 };
 
 const VoiceCallScreen = ({ agent }: { agent: AssistChatDto }) => {
-  const [recordingConsent, setRecordingConsent] = useState(false);
   const call = useLiveVoiceCall({
     flowVersionId: agent.id,
     mode: "live",
-    recordingConsent,
     createSession: async (request, signal) => {
       const response = await createVoiceSession({ ...request, mode: "live" }, signal);
       if (!response.data)
@@ -49,19 +46,11 @@ const VoiceCallScreen = ({ agent }: { agent: AssistChatDto }) => {
     endSession: endVoiceSession,
   });
 
-  useEffect(() => {
-    if (!call.isActive) setRecordingConsent(false);
-  }, [call.isActive]);
-
   return (
     <VoiceCallView
       call={call}
       agentName={agent.name}
       variant="full"
-      recordingEnabled={agent.callRecording === true}
-      recordingConsentRequired={agent.callRecordingConsentRequired !== false}
-      recordingConsent={recordingConsent}
-      onRecordingConsentChange={setRecordingConsent}
       idleTitle={`Talk to ${agent.name}`}
       idleDescription={
         agent.firstSpeaker === "ai"

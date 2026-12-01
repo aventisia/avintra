@@ -2,6 +2,8 @@ import type {
   VoiceCallSnapshot,
   VoiceCallState,
   VoiceCaptionTurn,
+  VoiceConsentDecision,
+  VoiceConsentPurpose,
   VoiceServerEvent,
   VoiceToolCall,
   VoiceTurnLatency,
@@ -14,6 +16,18 @@ const CALLER_TURN_PREFIX = "caller";
 const AGENT_TURN_PREFIX = "turn";
 const FALLBACK_TOOL_NAME = "Tool";
 const FALLBACK_SKILL_NAME = "Skill";
+
+const CONSENT_PURPOSES: ReadonlySet<string> = new Set<VoiceConsentPurpose>(["audio_recording"]);
+
+const CONSENT_DECISIONS: ReadonlySet<string> = new Set<VoiceConsentDecision>([
+  "pending",
+  "unclear",
+  "granted",
+  "declined",
+  "withdrawn",
+  "expired",
+  "grant_failed",
+]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -80,6 +94,26 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
       const text = toString(payload.text);
       if (payload.role !== "user" || text === undefined) return null;
       return { type, conversationId, role: "user", text, timestamp };
+    }
+    case "consent.state": {
+      const purpose = payload.purpose;
+      const decision = payload.decision;
+      if (
+        typeof purpose !== "string" ||
+        !CONSENT_PURPOSES.has(purpose) ||
+        typeof decision !== "string" ||
+        !CONSENT_DECISIONS.has(decision)
+      ) {
+        return null;
+      }
+      return {
+        type,
+        conversationId,
+        purpose: purpose as VoiceConsentPurpose,
+        decision: decision as VoiceConsentDecision,
+        method: toString(payload.method) ?? "voice",
+        timestamp,
+      };
     }
     case "tool.call":
       return {
@@ -490,6 +524,14 @@ export const applyVoiceEvent = (
     }
     case "transcript.final":
       return appendTranscript(active, event);
+    case "consent.state":
+      return {
+        ...active,
+        consents: {
+          ...active.consents,
+          [event.purpose]: { decision: event.decision, method: event.method },
+        },
+      };
     case "transcript.interim":
       return appendCallerInterim(active, event);
     case "tool.call":

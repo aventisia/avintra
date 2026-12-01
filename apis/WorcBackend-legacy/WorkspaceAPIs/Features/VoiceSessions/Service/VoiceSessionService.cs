@@ -102,10 +102,9 @@ public sealed class VoiceSessionService : IVoiceSessionService
         if (resolution.Status != VoiceAgentSettingsResolutionStatus.Success || settings is null)
             return serviceResponse.Update(resolution.Message, resolution.ToHttpStatusCode());
 
-        var recordingAllowed = settings.CallRecording &&
-            (!settings.CallRecordingConsentRequired || voiceSessionRequestDto.RecordingConsent);
-        if (recordingAllowed)
-            recordingAllowed = await EnsureRecordingContainerAsync(settings.TenantContainer);
+        var recordingEnabled = settings.CallRecording;
+        if (recordingEnabled)
+            recordingEnabled = await EnsureRecordingContainerAsync(settings.TenantContainer);
 
         var conversation = CreateVoiceConversation(voiceSessionRequestDto.FlowVersionId);
         var freshAfter = DateTimeOffset.UtcNow - VoiceSessionFreshness;
@@ -153,7 +152,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
                 settings,
                 conversation.Id,
                 mode,
-                recordingAllowed,
+                recordingEnabled,
                 cancellationToken);
         }
         catch (OperationCanceledException)
@@ -216,6 +215,15 @@ public sealed class VoiceSessionService : IVoiceSessionService
 
         try
         {
+            var audioConsent = await VoiceRecordingHelpers.ReadConsentDecisionAsync(
+                BlobStorage,
+                containerName,
+                conversationId,
+                VoiceRecordingHelpers.AudioRecordingPurpose,
+                cancellationToken);
+            if (audioConsent is not null && audioConsent != VoiceRecordingHelpers.ConsentGranted)
+                return serviceResponse.Update("Voice recording not found.", 404);
+
             // IMPORTANT NOTE: the storage client is resolved lazily because its
             // constructor throws when no Azure connection string is configured.
             var recording = await VoiceRecordingHelpers.FindRecordingAsync(
@@ -320,7 +328,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         VoiceAgentSettingsDto settings,
         Guid conversationId,
         VoiceAgentSettingsMode mode,
-        bool recordingAllowed,
+        bool recordingEnabled,
         CancellationToken cancellationToken)
     {
         var payload = new
@@ -329,10 +337,12 @@ public sealed class VoiceSessionService : IVoiceSessionService
             flow_id = settings.FlowId,
             conversation_id = conversationId,
             mode = mode == VoiceAgentSettingsMode.Test ? "test" : "live",
-            // IMPORTANT NOTE: the worker still reads recording_consent, but the field now
-            // carries whether the call may record, which is true without caller consent
-            // when the agent waives it.
-            recording_consent = recordingAllowed,
+            // IMPORTANT NOTE: this only enables the recording capability. The worker
+            // starts egress after the caller grants consent, never on this flag alone.
+            recording_enabled = recordingEnabled,
+            // IMPORTANT NOTE: the pre-rename key, kept for one release so an older
+            // llmpipeline still enables recording on an in-flight deploy.
+            recording_consent = recordingEnabled,
         };
         using var content = new StringContent(
             System.Text.Json.JsonSerializer.Serialize(payload),

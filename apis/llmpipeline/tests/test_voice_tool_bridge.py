@@ -395,6 +395,26 @@ class TestRealtimeToolBridge:
         assert event["name"] == KNOWLEDGE_TOOL_NAME
         assert event["args"] == {"query": "return policy"}
 
+    def test_tools_are_refused_while_the_recording_decision_is_pending(
+        self, monkeypatch
+    ):
+        _patch_tool_context(monkeypatch)
+        search = AsyncMock(return_value="[Knowledge Base Context]\nReturns take 30 days.")
+        monkeypatch.setattr(tool_bridge, "search_knowledge", search)
+        settings = _agent_settings(knowledge_base={"names": ["kb-one"], "topK": 3})
+        events = _Events()
+        bridge = RealtimeToolBridge(
+            _claims(), settings, events, blocked=lambda: True
+        )
+
+        [function_tool] = asyncio.run(bridge.build())
+        ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-10"))
+        content = asyncio.run(function_tool({"query": "return policy"}, ctx))
+
+        assert content == "The call is still starting. Please wait."
+        search.assert_not_awaited()
+        assert events.tool_calls == []
+
     def test_no_tools_skips_the_database(self, monkeypatch):
         def reject_database(_name):
             raise AssertionError("database used")
