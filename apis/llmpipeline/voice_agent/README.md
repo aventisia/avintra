@@ -41,13 +41,32 @@ LiveKit's preemptive LLM and TTS generation for pipeline agents only; realtime i
 
 Turn timing adds `endpointing_ms` (caller stopped to final transcript) and
 `caller_to_speaking_ms` (caller stopped to first audio) beside the existing
-`stt_ms`, `llm_first_token_ms`, `tts_first_audio_ms`, and `turn_total_ms`. Realtime
-fills `endpointing_ms` and `caller_to_speaking_ms` from the provider's speech-stop
-signal (LiveKit `user_state_changed`) and falls back to the finalized caller
-transcript when no stop was reported; the provider's turn-detection silence is
-not observable, so realtime first audio under-reports it. Its provider `ttft_ms`
-and `duration_ms` stay alongside as provider data. The p50/p95 benchmark built on
-these fields is in `app/features/voice_sessions/README.md`.
+`stt_ms`, `llm_first_token_ms`, `tts_first_audio_ms`, and `turn_total_ms`. The
+pipeline also records the worker ladder on the caller's speech-end clock:
+
+| Mark | Field | Meaning |
+| --- | --- | --- |
+| t1 | `t1_vad_end_ms` | VAD reports the caller stopped; always 0, the ladder's origin |
+| t2 | `t2_eot_ms` | End-of-turn commit (final caller transcript) |
+| t3 | `t3_stt_final_ms` | Final speech-to-text result |
+| t4 | `t4_llm_start_ms` | Chat-engine stream starts |
+| t5 | `t5_first_token_ms` | First assistant text delta |
+| t6 | `t6_tts_start_ms` | First successful synthesis call of the turn |
+| t7 | `t7_first_tts_frame_ms` | First decoded TTS frame |
+| t8 | `t8_first_publish_ms` | First frame pushed to the audio source |
+
+Every turn also persists `turn_kind` (`caller` or `intro`) and `turn_index`
+(caller turns only, so the AI-first introduction is index 0). The server cannot
+observe the caller's acoustic speech end or the audible first frame, so the
+gate is measured in the browser (`onTurnLatency` in `@avplatform/voice-client`,
+`t9 - t0`) and by `benchmark.py`; the worker ladder only attributes the delay.
+Realtime fills `endpointing_ms` and `caller_to_speaking_ms` from the provider's
+speech-stop signal (LiveKit `user_state_changed`) and falls back to the finalized
+caller transcript when no stop was reported; the provider's turn-detection
+silence is not observable, so realtime first audio under-reports it. Its
+provider `ttft_ms` and `duration_ms` stay alongside as provider data. The
+p50/p95 benchmark built on these fields is in
+`app/features/voice_sessions/README.md`.
 
 Credential, credit, and BYOK-usage calls to WorkspaceAPIs and AccountsAPIs share
 one keep-alive client (`app/core/http_clients.py`). A fresh TLS connection to the
@@ -125,8 +144,21 @@ adapter strips the provider prefix before handing the model to the plugin.
 The realtime voice and language come from the same TTS voice setting the Studio
 realtime panel shows (`ttsVoice.voice` / `ttsVoice.language`).
 `ttsVoice.speed` applies to the OpenAI and Azure realtime models, which expose a
-speed multiplier; Gemini Live uses voice and language only. Provider-side turn
-detection is used; the worker does not configure VAD for realtime.
+speed multiplier; Gemini Live uses voice and language only.
+
+Turn detection is provider-side and selected by
+`VOICE_REALTIME_TURN_DETECTION` for one release so the profiles can be compared:
+
+| Value | OpenAI | Azure | Gemini Live |
+| --- | --- | --- | --- |
+| `default` (unset) | Plugin default (`semantic_vad`, medium) | Plugin default (server VAD, 200 ms) | Plugin default |
+| `semantic_high` | `semantic_vad`, `eagerness="high"` | Plugin default (the Azure beta protocol rejects the semantic option) | Automatic activity detection: 300 ms silence, 300 ms prefix padding, high start/end sensitivity |
+| `server_300` | Server VAD: 300 ms silence, 300 ms prefix padding, threshold 0.5 | Plugin default | Same Gemini detection as `semantic_high` |
+
+An invalid value logs a warning and keeps `default`. Do not enable a profile
+without the A/B in `app/features/voice_sessions/README.md`: a shorter silence
+window can raise false end-of-turn and barge-in regressions, which roll the
+change back even when p95 improves.
 
 An unknown or unwired provider is rejected before any provider client is
 constructed. The allowlist mirrors `VoiceAgentGraphHelpers.AllowedRealtimeProviders`

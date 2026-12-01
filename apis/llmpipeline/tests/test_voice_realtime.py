@@ -16,6 +16,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from google.genai import types as google_types
 from livekit.agents import llm
 
 import voice_agent.realtime_adapters as realtime_adapters
@@ -108,6 +109,7 @@ class _FakeRealtimeModel:
 @pytest.fixture(autouse=True)
 def fake_plugins(monkeypatch):
     _FakeRealtimeModel.instances = []
+    monkeypatch.delenv(realtime_adapters.TURN_DETECTION_ENV, raising=False)
     monkeypatch.setattr(
         realtime_adapters.openai.realtime, "RealtimeModel", _FakeRealtimeModel
     )
@@ -224,6 +226,76 @@ def test_gemini_voice_is_capitalized_for_the_live_api(monkeypatch, fake_plugins)
 
     [built] = fake_plugins
     assert built.options["voice"] == "Journey"
+
+
+def test_openai_semantic_high_turn_detection_profile_is_opt_in(
+    monkeypatch, fake_plugins
+):
+    _resolver(monkeypatch, api_key="sk-voice")
+    monkeypatch.setenv(realtime_adapters.TURN_DETECTION_ENV, "semantic_high")
+
+    build_realtime_model(_realtime_settings(), USER)
+
+    [built] = fake_plugins
+    turn_detection = built.options["turn_detection"]
+    assert turn_detection.type == "semantic_vad"
+    assert turn_detection.eagerness == "high"
+
+
+def test_openai_server_300_profile_shortens_the_silence_window(
+    monkeypatch, fake_plugins
+):
+    _resolver(monkeypatch, api_key="sk-voice")
+    monkeypatch.setenv(realtime_adapters.TURN_DETECTION_ENV, "server_300")
+
+    build_realtime_model(_realtime_settings(), USER)
+
+    [built] = fake_plugins
+    turn_detection = built.options["turn_detection"]
+    assert turn_detection.type == "server_vad"
+    assert turn_detection.silence_duration_ms == 300
+    assert turn_detection.prefix_padding_ms == 300
+
+
+def test_invalid_turn_detection_profile_keeps_the_plugin_default(
+    monkeypatch, fake_plugins
+):
+    _resolver(monkeypatch, api_key="sk-voice")
+    monkeypatch.setenv(realtime_adapters.TURN_DETECTION_ENV, "aggressive")
+
+    build_realtime_model(_realtime_settings(), USER)
+
+    [built] = fake_plugins
+    assert "turn_detection" not in built.options
+
+
+def test_gemini_turn_detection_sets_automatic_activity_detection(
+    monkeypatch, fake_plugins
+):
+    _resolver(monkeypatch, api_key="google-key")
+    monkeypatch.setenv(realtime_adapters.TURN_DETECTION_ENV, "server_300")
+    settings = _realtime_settings(
+        realtime={
+            "provider": "googlegemini",
+            "model": "gemini-live-2.5-flash-native-audio",
+            "credentialName": "google-key",
+        }
+    )
+
+    build_realtime_model(settings, USER)
+
+    [built] = fake_plugins
+    detection = built.options["realtime_input_config"].automatic_activity_detection
+    assert detection.silence_duration_ms == 300
+    assert detection.prefix_padding_ms == 300
+    assert (
+        detection.start_of_speech_sensitivity
+        == google_types.StartSensitivity.START_SENSITIVITY_HIGH
+    )
+    assert (
+        detection.end_of_speech_sensitivity
+        == google_types.EndSensitivity.END_SENSITIVITY_HIGH
+    )
 
 
 @pytest.mark.parametrize(

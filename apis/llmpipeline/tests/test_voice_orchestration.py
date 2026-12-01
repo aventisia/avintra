@@ -315,16 +315,54 @@ def test_session_events_cover_state_transcripts_tools_errors_and_timing():
         "turn_total_ms",
         "endpointing_ms",
         "caller_to_speaking_ms",
+        "turn_kind",
+        "turn_index",
+        "t1_vad_end_ms",
+        "t2_eot_ms",
+        "t3_stt_final_ms",
+        "t4_llm_start_ms",
+        "t5_first_token_ms",
+        "t6_tts_start_ms",
+        "t7_first_tts_frame_ms",
+        "t8_first_publish_ms",
     }
+    assert voice_timing["turn_kind"] == "caller"
+    assert voice_timing["turn_index"] == 1
     assert voice_timing["stt_ms"] == 120
     assert voice_timing["llm_first_token_ms"] is not None
     assert voice_timing["tts_first_audio_ms"] is not None
     assert voice_timing["turn_total_ms"] is not None
     assert voice_timing["endpointing_ms"] is None
     assert voice_timing["caller_to_speaking_ms"] is None
+    assert voice_timing["t1_vad_end_ms"] is None
+    assert voice_timing["t4_llm_start_ms"] is None
     assert turn_timing["durationMs"] == voice_timing["turn_total_ms"]
     assert len(_of_type(published, "session.closed")) == 1
     assert _of_type(published, "session.closed")[0]["code"] == WS_CLOSE_NORMAL
+
+
+def test_late_tts_marks_never_land_on_the_next_turn():
+    published: list[dict] = []
+    events = VoiceSessionEvents("conversation-1", publish=published.append)
+
+    first = events.begin_turn()
+    second = events.begin_turn()
+    assert events.current_turn_id() == second
+
+    events.tts_synthesis_started(first)
+    events.tts_first_frame(first)
+    events.tts_first_audio(first)
+    events.finish_turn(second, persist=False)
+
+    timings = [
+        event["voice_turn_timing"]
+        for event in _of_type(published, "timing")
+        if event["stage"] == "turn"
+    ]
+    latest = timings[-1]
+    assert latest["t6_tts_start_ms"] is None
+    assert latest["t7_first_tts_frame_ms"] is None
+    assert latest["t8_first_publish_ms"] is None
 
 
 def test_microphone_activity_shows_processing_before_livekit_commits_the_turn():
@@ -472,6 +510,13 @@ def test_caller_stop_to_final_and_first_audio_are_measured_on_a_streaming_stt_tu
     assert voice_timing["endpointing_ms"] is not None
     assert voice_timing["caller_to_speaking_ms"] is not None
     assert voice_timing["turn_total_ms"] is not None
+    assert voice_timing["t1_vad_end_ms"] == 0
+    assert voice_timing["t2_eot_ms"] is not None
+    assert voice_timing["t4_llm_start_ms"] is not None
+    assert voice_timing["t5_first_token_ms"] is not None
+    assert voice_timing["t8_first_publish_ms"] is not None
+    assert voice_timing["turn_kind"] == "caller"
+    assert voice_timing["turn_index"] == 1
 
 
 def test_a_speculative_turn_still_records_the_caller_final_once_it_arrives():

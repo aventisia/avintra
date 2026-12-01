@@ -291,8 +291,19 @@ def test_pronunciations_are_forwarded_and_replaced_by_the_provider(monkeypatch):
 class _TimingEvents:
     def __init__(self) -> None:
         self.first_audio_calls = 0
+        self.synthesis_calls = 0
+        self.first_frame_calls = 0
 
-    def tts_first_audio(self) -> None:
+    def current_turn_id(self) -> None:
+        return None
+
+    def tts_synthesis_started(self, turn_id=None, *, at=None) -> None:
+        self.synthesis_calls += 1
+
+    def tts_first_frame(self, turn_id=None) -> None:
+        self.first_frame_calls += 1
+
+    def tts_first_audio(self, turn_id=None) -> None:
         self.first_audio_calls += 1
 
 
@@ -314,6 +325,8 @@ def test_first_audio_frame_is_reported_once_for_the_turn():
 
     frames = asyncio.run(scenario())
     assert sum(event.frame.samples_per_channel for event in frames) == 2 * SENTENCE_SAMPLES
+    assert events.synthesis_calls == 2
+    assert events.first_frame_calls == 2
     assert events.first_audio_calls == 1
 
 

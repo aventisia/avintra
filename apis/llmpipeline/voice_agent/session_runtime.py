@@ -1080,7 +1080,6 @@ async def run_realtime_session(
     )
     session.realtime_transcript.start()
 
-    chat_ctx = await _realtime_chat_context(session)
     tool_bridge = RealtimeToolBridge(
         session.claims,
         agent_settings,
@@ -1088,14 +1087,19 @@ async def run_realtime_session(
         on_tool_call=session.realtime_transcript.add_tool_call,
         blocked=session.consent_pending,
     )
-    tools = await tool_bridge.build()
+    # IMPORTANT NOTE: these three reads are independent network/database calls on
+    # the caller's first-turn path; running them in sequence adds their latency.
+    chat_ctx, tools, skill_prompt = await asyncio.gather(
+        _realtime_chat_context(session),
+        tool_bridge.build(),
+        load_realtime_skill_prompt(session.claims, agent_settings),
+    )
     instructions = voice_system_prompt(agent_settings) or ""
     pronunciation_prompt = pronunciation_instruction(
         agent_settings.get("pronunciations") or []
     )
     if pronunciation_prompt:
         instructions = f"{instructions}\n\n{pronunciation_prompt}".strip()
-    skill_prompt = await load_realtime_skill_prompt(session.claims, agent_settings)
     if skill_prompt:
         instructions = f"{instructions}\n\n{skill_prompt}".strip()
     if tool_bridge.has_knowledge_search:
