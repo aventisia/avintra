@@ -1,9 +1,9 @@
 """Consent-gated call recording through the LiveKit egress service.
 
 The worker records the mixed room audio to an audio-only OGG file in the
-private ``voice-recordings`` Azure Blob container. The blob path is derived from
-the tenant and conversation, so WorkspaceAPIs and the retention job can find it
-without another table.
+tenant's private Azure Blob container, under the ``recordings/`` prefix. The
+blob path is derived from the conversation, so WorkspaceAPIs and the retention
+job can find it without another table.
 
 Recording requires the standard public Azure endpoint; custom endpoints disable
 recording (LiveKit egress ``AzureBlobUpload`` carries only account/container —
@@ -12,7 +12,9 @@ verified against ``livekit-api 1.2.2``).
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from livekit.api import (
     AzureBlobUpload,
@@ -28,9 +30,16 @@ from app.core.logger import logger
 
 from .metadata import VoiceJobClaims
 
-RECORDINGS_CONTAINER = "voice-recordings"
 RECORDING_ANNOUNCEMENT = "This call is being recorded."
 QUALITY_RECORDING_ANNOUNCEMENT = "This call is being recorded for quality purposes."
+
+# IMPORTANT NOTE: Azure container names are 3-63 lowercase letters, numbers, or
+# hyphens, and must start and end with a letter or number.
+_CONTAINER_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$")
+
+
+def container_name_is_valid(container_name: str) -> bool:
+    return bool(_CONTAINER_NAME_PATTERN.fullmatch(container_name))
 
 
 def recording_announcement(agent_settings: dict) -> str:
@@ -46,6 +55,7 @@ class VoiceRecording:
     """One active egress recording, identified by its LiveKit egress id."""
 
     egress_id: str
+    started_at: datetime
 
     async def stop(self) -> None:
         if not self.egress_id:
@@ -77,9 +87,9 @@ class VoiceRecording:
 
 
 def recording_blob_name(claims: VoiceJobClaims) -> str:
-    """Return the tenant-scoped blob name the worker and WorkspaceAPIs share."""
+    """Return the tenant-container blob path the worker and WorkspaceAPIs share."""
 
-    return f"{claims.tenant_id}/{claims.conversation_id}.ogg"
+    return f"recordings/{claims.conversation_id}.ogg"
 
 
 def should_record(agent_settings: dict, claims: VoiceJobClaims) -> bool:
@@ -94,7 +104,7 @@ def build_egress_request(
 ) -> RoomCompositeEgressRequest | None:
     """Build the audio-only egress request, or ``None`` when storage is unset."""
 
-    upload = azure_upload()
+    upload = azure_upload(claims.tenant_container)
     if upload is None:
         return None
 
@@ -109,8 +119,11 @@ def build_egress_request(
     )
 
 
-def azure_upload() -> AzureBlobUpload | None:
+def azure_upload(container_name: str) -> AzureBlobUpload | None:
     """Read the Azure destination from the WorkspaceAPIs connection string."""
+
+    if not container_name_is_valid(container_name):
+        return None
 
     connection = settings.AZURE_BLOB_STORAGE_CONNECTION_STRING.strip()
     if not connection:
@@ -130,7 +143,7 @@ def azure_upload() -> AzureBlobUpload | None:
     return AzureBlobUpload(
         account_name=account_name,
         account_key=account_key,
-        container_name=RECORDINGS_CONTAINER,
+        container_name=container_name,
     )
 
 
@@ -150,6 +163,13 @@ async def start_recording(
     """Start egress when enabled and cleared to record; never fail the call."""
 
     if not should_record(agent_settings, claims):
+        return None
+
+    if not container_name_is_valid(claims.tenant_container):
+        logger.warning(
+            "[voice-agent] call recording is enabled but the tenant container is missing conversation=%s",
+            claims.conversation_id,
+        )
         return None
 
     request = build_egress_request(room_name, claims)
@@ -184,9 +204,10 @@ async def start_recording(
         )
         return None
 
+    started_at = datetime.now(UTC)
     logger.info(
         "[voice-agent] call recording started conversation=%s egress=%s",
         claims.conversation_id,
         info.egress_id,
     )
-    return VoiceRecording(egress_id=str(info.egress_id))
+    return VoiceRecording(egress_id=str(info.egress_id), started_at=started_at)

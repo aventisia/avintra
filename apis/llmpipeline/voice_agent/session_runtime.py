@@ -57,6 +57,7 @@ from .recording_redaction import (
     finalize_recording,
     write_recording_status,
 )
+from .settings_client import claims_with_tenant_container
 from .persistence import (
     VoiceConversationLifecycle,
     VoiceRealtimeTranscriptWriter,
@@ -192,11 +193,14 @@ class VoiceSession:
     caller_identity: str
     timing: VoiceConnectionTiming = field(default_factory=VoiceConnectionTiming)
     agent_session: AgentSession | None = None
+    pipeline_bridge: VoiceChatBridge | None = None
     realtime_usage: RealtimeUsageRecorder | None = None
     stt_usage: StreamingSTTUsageRecorder | None = None
     realtime_transcript: VoiceRealtimeTranscriptWriter | None = None
     recording: VoiceRecording | None = None
     recording_uncertain: bool = False
+    # IMPORTANT NOTE: this is a perf_counter base for mute offsets, distinct from
+    # recording.started_at, which is wall-clock time for the status sidecar.
     recording_started_at: float | None = None
     recording_segments: list[RecordingSegment] = field(default_factory=list)
     recording_redaction_active: bool = False
@@ -253,9 +257,9 @@ class VoiceSession:
             if transcript.strip():
                 if self.realtime_usage is not None:
                     self.realtime_usage.discard_response_timing()
-                self.realtime_caller_stopped_at = self.events.take_caller_stopped_at()
-                self.realtime_caller_final_at = time.perf_counter()
-                self.realtime_first_audio_at = None
+                    self.realtime_caller_stopped_at = self.events.take_caller_stopped_at()
+                    self.realtime_caller_final_at = time.perf_counter()
+                    self.realtime_first_audio_at = None
                 start_at = self.caller_speaking_started_at
                 end_at = self.caller_spoken_at
                 self.caller_speaking_started_at = None
@@ -264,6 +268,8 @@ class VoiceSession:
             self.events.caller_transcript(event.transcript)
         else:
             self.events.caller_interim(event.transcript)
+            if self.pipeline_bridge is not None:
+                self.pipeline_bridge.prefetch_kb(event.transcript)
 
     def _capture_recording_window(
         self,
@@ -563,6 +569,9 @@ async def run_session(
 ) -> None:
     """Validate the engine, join the room, run the call, and clean up once."""
 
+    # IMPORTANT NOTE: the recording destination comes from the tenant-scoped settings
+    # response, never from the caller's request, so it cannot point at another tenant.
+    claims = claims_with_tenant_container(claims, agent_settings)
     started_at = time.perf_counter() if started_at is None else started_at
     redaction_policy = RedactionPolicy.from_settings(agent_settings.get("redaction"))
     events = VoiceSessionEvents(
@@ -630,6 +639,7 @@ async def run_session(
                 write_recording_status,
                 claims,
                 STATUS_PROCESSING if session.recording_redaction_active else STATUS_NOT_REQUIRED,
+                started_at=session.recording.started_at,
             )
     except TimeoutError:
         session.recording_uncertain = True
@@ -704,8 +714,10 @@ async def run_pipeline_session(session: VoiceSession) -> None:
 
     vad = session.ctx.proc.userdata.get("vad") or silero.VAD.load()
     user = build_user(claims)
+    bridge = VoiceChatBridge(claims=claims, agent_settings=agent_settings)
+    session.pipeline_bridge = bridge
     engine_llm = VoiceEngineLLM(
-        bridge=VoiceChatBridge(claims=claims, agent_settings=agent_settings),
+        bridge=bridge,
         model=llm_settings.get("model") or "",
         provider=llm_settings.get("provider") or "",
         events=session.events,
@@ -929,6 +941,7 @@ async def _finish(session: VoiceSession) -> None:
     await session.lifecycle.finish(failed=session.failed or session.close_failed)
     if session.recording is not None:
         await session.recording.stop()
+    recording_started_at = getattr(session.recording, "started_at", None)
     had_recording = session.recording is not None or session.recording_uncertain
     if had_recording:
         if session.recording_uncertain and session.redaction_policy.recording_active:
@@ -937,6 +950,7 @@ async def _finish(session: VoiceSession) -> None:
                 session.claims,
                 STATUS_FAILED,
                 reason="recording_uncertain",
+                started_at=recording_started_at,
             )
         else:
             try:
@@ -946,6 +960,7 @@ async def _finish(session: VoiceSession) -> None:
                         session.agent_settings,
                         session.recording_segments,
                         had_recording=session.recording is not None,
+                        started_at=recording_started_at,
                     ),
                     timeout=RECORDING_FINALIZE_TIMEOUT_SECONDS,
                 )
@@ -959,6 +974,7 @@ async def _finish(session: VoiceSession) -> None:
                     session.claims,
                     STATUS_FAILED,
                     reason="redaction_timeout",
+                    started_at=recording_started_at,
                 )
             except Exception:
                 logger.exception(
@@ -970,6 +986,7 @@ async def _finish(session: VoiceSession) -> None:
                     session.claims,
                     STATUS_FAILED,
                     reason="redaction_error",
+                    started_at=recording_started_at,
                 )
     else:
         await asyncio.to_thread(
@@ -980,6 +997,8 @@ async def _finish(session: VoiceSession) -> None:
         )
     if session.agent_session is not None:
         await session.agent_session.aclose()
+    if session.pipeline_bridge is not None:
+        await session.pipeline_bridge.aclose()
     if session.realtime_transcript is not None:
         await session.realtime_transcript.aclose()
     if session.realtime_usage is not None:

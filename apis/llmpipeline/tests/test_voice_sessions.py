@@ -22,6 +22,7 @@ from app.features.voice_sessions.worker_token import (
     verify_worker_token,
 )
 from voice_agent.metadata import VoiceSessionRejected, parse_job_metadata, validate_job
+from voice_agent.settings_client import claims_with_tenant_container
 
 TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
 OTHER_TENANT_ID = UUID("99999999-9999-9999-9999-999999999999")
@@ -139,6 +140,16 @@ def test_job_metadata_binds_the_caller():
     assert claims.mode == "live"
     assert claims.space_id == "space-1"
     assert claims.env_type == "dev"
+
+
+def test_settings_bind_the_tenant_recording_container():
+    claims = parse_job_metadata(_metadata())
+
+    bound = claims_with_tenant_container(claims, {"tenantContainer": "voice-tenant"})
+
+    assert bound.tenant_container == "voice-tenant"
+    assert bound.conversation_id == claims.conversation_id
+    assert claims_with_tenant_container(claims, {}).tenant_container == ""
 
 
 def test_job_metadata_binds_recording_consent():

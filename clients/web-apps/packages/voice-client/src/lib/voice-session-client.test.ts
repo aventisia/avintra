@@ -123,7 +123,7 @@ afterEach(() => {
 });
 
 describe("VoiceSessionClient turn times", () => {
-  it("stamps each turn when it first appears and keeps that time as it grows", async () => {
+  it("shows the worker's timestamp for each turn as it arrives", async () => {
     const snapshots: VoiceCallSnapshot[] = [];
     const client = new VoiceSessionClient({
       createSession: async () => ({ ...SESSION }),
@@ -131,19 +131,43 @@ describe("VoiceSessionClient turn times", () => {
     });
     await client.start({ flowVersionId: "version-1", mode: "test" });
     const room = fakeRooms[0];
+    const at = (seconds: number) => new Date(seconds * 1000).toISOString();
 
-    emitData(room, { type: "transcript.interim", role: "user", text: "bo" });
+    emitData(room, {
+      type: "transcript.interim",
+      role: "user",
+      text: "bo",
+      timestamp: 1_700_000_001,
+    });
     const interimTime = snapshots.at(-1)?.turns[0]?.createdAt;
-    expect(interimTime && Date.parse(interimTime)).toBeTruthy();
+    expect(interimTime).toBe(at(1_700_000_001));
 
-    emitData(room, { type: "transcript.interim", role: "user", text: "book" });
+    emitData(room, {
+      type: "transcript.interim",
+      role: "user",
+      text: "book",
+      timestamp: 1_700_000_002,
+    });
     expect(snapshots.at(-1)?.turns[0]?.createdAt).toBe(interimTime);
 
-    emitData(room, { type: "transcript.final", role: "user", text: "book" });
+    emitData(room, {
+      type: "transcript.final",
+      role: "user",
+      text: "book",
+      timestamp: 1_700_000_003,
+    });
     expect(snapshots.at(-1)?.turns[0]?.createdAt).toBe(interimTime);
 
-    emitData(room, { type: "tool.call", tool: { name: "search" }, turnId: 1 });
-    expect(snapshots.at(-1)?.turns[1]?.createdAt).toBeTruthy();
+    emitData(room, {
+      type: "tool.call",
+      tool: { name: "search" },
+      turnId: 1,
+      timestamp: 1_700_000_004,
+    });
+    expect(snapshots.at(-1)?.turns[1]?.createdAt).toBe(at(1_700_000_004));
+
+    emitData(room, { type: "transcript.final", role: "assistant", text: "no time", turnId: 2 });
+    expect(snapshots.at(-1)?.turns[2]?.createdAt).toBeUndefined();
 
     await client.end();
   });

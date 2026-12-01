@@ -46,6 +46,7 @@ def voice_claims(*, mode: str = "test") -> VoiceJobClaims:
         space_id="space-1",
         env_type="dev",
         worker_token="worker-token",
+        tenant_container="voice-tenant",
         username="voice-tester",
         email="voice-tester@example.com",
     )

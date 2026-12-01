@@ -9,6 +9,7 @@ from app.features.auth.authenticated_user import User
 import httpx
 from datetime import datetime, timezone
 from app.core.config import settings
+from app.core.http_clients import async_httpx_client
 from app.core.logger import log_exception, logger
 from app.features.llm_providers.llm_providers_schemas import ChatAgentResponse, EmbeddingRequest, EmbeddingResponse, LLMChunkResponse, LLMRequest, LLMResponse
 from app.features.llm_providers.llm_providers_utils import extract_json_from_llm_response, extract_error_message,  _file_input_filename
@@ -831,74 +832,74 @@ class OpenAIProvider(BaseLLMProvider):
         timeout = httpx.Timeout(300.0)
 
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.post(
-                    f"{self.api_url.rstrip('/')}/embeddings",
-                    json=request_payload,
-                    headers=request_headers
+            response = await async_httpx_client().post(
+                f"{self.api_url.rstrip('/')}/embeddings",
+                json=request_payload,
+                headers=request_headers,
+                timeout=timeout,
+            )
+
+            response.raise_for_status()
+            response_data = response.json()
+
+            # Extract embeddings
+            embeddings = [item["embedding"] for item in response_data.get("data", [])]
+
+            # Build response
+            end_time = time.perf_counter()
+
+            embedding_response = EmbeddingResponse(
+                provider=embedding_request.provider,
+                model=embedding_request.model,
+                embeddings=embeddings,
+                created_on=datetime.now(timezone.utc),
+                time_taken=round(end_time - start_time, 2),
+                input_tokens=response_data.get("usage", {}).get("total_tokens", 0),
+                credential_name=embedding_request.credential_name,
+                status="completed"
+            )
+
+            # Credit consumption (same pattern as LLM)
+            if not is_byok(embedding_request.credential_name):
+                credit_usage = self._build_embedding_credit_usage(
+                    embedding_request,
+                    embedding_response,
+                    user.space_id
                 )
 
-                response.raise_for_status()
-                response_data = response.json()
-
-                # Extract embeddings
-                embeddings = [item["embedding"] for item in response_data.get("data", [])]
-
-                # Build response
-                end_time = time.perf_counter()
-
-                embedding_response = EmbeddingResponse(
-                    provider=embedding_request.provider,
-                    model=embedding_request.model,
-                    embeddings=embeddings,
-                    created_on=datetime.now(timezone.utc),
-                    time_taken=round(end_time - start_time, 2),
-                    input_tokens=response_data.get("usage", {}).get("total_tokens", 0),
-                    credential_name=embedding_request.credential_name,
-                    status="completed"
-                )
-
-                # Credit consumption (same pattern as LLM)
-                if not is_byok(embedding_request.credential_name):
-                    credit_usage = self._build_embedding_credit_usage(
-                        embedding_request,
-                        embedding_response,
-                        user.space_id
+                credit_manager = CreditManagerService()
+                try:
+                    credit_manager.post_credit_usage(
+                        task="openai",
+                        request=credit_usage,
+                        jwt=user.access_token
                     )
+                    logger.debug("Embedding credit usage posted successfully.")
+                except Exception as e:
+                    logger.error(f"Failed to post embedding credit usage: {str(e)}")
+                    raise HTTPException(status_code=500, detail="Credit usage failed")
 
-                    credit_manager = CreditManagerService()
-                    try:
-                        credit_manager.post_credit_usage(
+            else:
+                byok_usage = self._build_embedding_byok_usage(
+                    embedding_request,
+                    embedding_response,
+                    user.space_id,
+                    user.access_token
+                )
+
+                byok_manager = ByokUsageManager()
+                try:
+                    if byok_usage:
+                        byok_manager.post_byok_usage(
                             task="openai",
-                            request=credit_usage,
+                            request=byok_usage,
                             jwt=user.access_token
                         )
-                        logger.debug("Embedding credit usage posted successfully.")
-                    except Exception as e:
-                        logger.error(f"Failed to post embedding credit usage: {str(e)}")
-                        raise HTTPException(status_code=500, detail="Credit usage failed")
+                    logger.debug("Embedding BYOK usage posted successfully.")
+                except Exception as e:
+                    logger.error(f"Failed to post embedding BYOK usage: {str(e)}")
 
-                else:
-                    byok_usage = self._build_embedding_byok_usage(
-                        embedding_request,
-                        embedding_response,
-                        user.space_id,
-                        user.access_token
-                    )
-
-                    byok_manager = ByokUsageManager()
-                    try:
-                        if byok_usage:
-                            byok_manager.post_byok_usage(
-                                task="openai",
-                                request=byok_usage,
-                                jwt=user.access_token
-                            )
-                        logger.debug("Embedding BYOK usage posted successfully.")
-                    except Exception as e:
-                        logger.error(f"Failed to post embedding BYOK usage: {str(e)}")
-
-                return embedding_response
+            return embedding_response
 
         except Exception as e:
             log_exception(logger, e, "OpenAI embedding error", response_data.get('error', ''))

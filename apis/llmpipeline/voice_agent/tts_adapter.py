@@ -31,7 +31,7 @@ from .metadata import VoiceJobClaims
 SAMPLE_RATE = 24000
 MAX_SENTENCE_CHARS = 200
 FIRST_SEGMENT_MAX_CHARS = 80
-FIRST_SEGMENT_MIN_CLAUSE_CHARS = 12
+FIRST_SEGMENT_MIN_CLAUSE_CHARS = 8
 
 _SENTENCE_BOUNDARY = re.compile(r"[.!?…]+[\"'”’)\]]*\s+|[。！？｡]+")
 _CLAUSE_BOUNDARY = re.compile(r"[,;:—–]\s+")
