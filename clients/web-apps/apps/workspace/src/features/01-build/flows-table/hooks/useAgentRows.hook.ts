@@ -11,8 +11,8 @@ import { useFetchFolders } from "./useFetchFolders.hook";
 
 /**
  * Rows of the merged Agents page. Developers read the Build lists; TU holders also read the
- * automation agents assigned to their machines and the chat/voice agents shared with them,
- * joined into the same rows. The caller orders the rows assigned first only on the main page.
+ * automation agents assigned to their machines and the chat/voice agents shared with them, one
+ * row per version. The caller orders the rows assigned first only on the main page.
  */
 export const useAgentRows = (showArchived: boolean, assignedFirst = false) => {
   const { hasTD, hasTU, isTuOnly } = useAgentRoles();
