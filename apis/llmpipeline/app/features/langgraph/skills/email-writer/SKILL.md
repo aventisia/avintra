@@ -22,7 +22,3 @@ Drafts a professional email using the provided topic, tone, and recipient detail
 ## License
 
 This skill is released under the MIT license. See `license.url` above.
-
-## References
-
-- Source code is located in the same package as this `SKILL.md` file.

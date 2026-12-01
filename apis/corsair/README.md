@@ -82,7 +82,7 @@ Typical local flow:
 
 ```sh
 cd apis/corsair
-npm install
+npm ci --force
 npm run generate:configs
 ```
 
@@ -130,20 +130,24 @@ Copy .env.example to .env.local and set real values before running the service.
 | POSTGRESQL_PORT          | Postgres port. Default 5432.                                                                                      |
 | POSTGRESQL_USERNAME      | Postgres username.                                                                                                |
 | POSTGRESQL_PASSWORD      | Postgres password.                                                                                                |
-| ACCOUNTS_API_BASE_URL    | Accounts API base URL (informational, kept in sync with other services).                                          |
 | WORKSPACE_API_BASE_URL   | Internal Workspace API base URL (backend-to-backend calls). Browser-facing OAuth URLs are derived from `APP_BASE_URL`, never from this value. |
-| LLMPIPELINE_API_BASE_URL | LLM pipeline API base URL (informational).                                                                                                |
 | CORSAIR_REDIRECT_URI     | Optional explicit public redirect URI for OAuth callbacks. Must match the backend's `CORSAIR_REDIRECT_URI` and the Workspace API proxy route `/api/integration/oauth-callback`. Default derived from `APP_BASE_URL`. |
+| CORSAIR_API_BASE_URL     | The sidecar's own internal base URL. Default `http://localhost:PORT`. |
+| POSTGRESQL_DATABASE      | Sidecar database name. Default `CorsairDb`. |
+| POSTGRESQL_WORKSPACE_DB_NAME | Workspace database name used by `seed:tools`. Default `WorkspaceDb`. |
+| CORSAIR_CONFIG_DIR       | Output dir for the Corsair action-selector mapping and per-plugin configs from `generate:configs`. Unset locally. |
+| CORSAIR_VAULT_CREDENTIAL_CONFIG_DIR | Output dir for new vault credential forms from `generate:configs`. Default is the workspace web app's `config-json` folder. |
 
 ## Local development
 
 ```sh
 cd apis/corsair
-npm install
-npm run dev           # Runs: migrate → generate:configs → dev server
+npm ci --force
+npm run generate:configs  # Run by hand; `dev` does not generate configs
+npm run dev               # Runs: migrate → dev server
 ```
 
-The `predev` hook automatically runs `migrate` and `generate:configs`, so you only need one command.
+`npm run dev` runs `migrate` and then the watch server. It does not run `generate:configs`, so run that by hand first and again after plugin changes.
 
 Standalone commands:
 
@@ -165,13 +169,12 @@ When deploying the Corsair sidecar, follow this order:
 1. Ensure environment variables are set:
    - Both databases share `POSTGRESQL_HOST`, `POSTGRESQL_PORT`, `POSTGRESQL_USERNAME`, `POSTGRESQL_PASSWORD`
    - Workspace database name: `POSTGRESQL_WORKSPACE_DB_NAME`
-   - Admin user: `ON_PREM_ADMIN_EMAIL`
    - Sidecar config: `PORT`, `APP_BASE_URL`, `CORSAIR_KEK`
 
 2. Build and deploy:
    ```sh
    npm run build              # Compile TypeScript
-   npm run generate:configs   # Generate config artifacts (mapping/siblings committed; per-plugin configs to CORSAIR_CONFIG_DIR)
+   npm run generate:configs   # Generate config artifacts (siblings committed; mapping and per-plugin configs to CORSAIR_CONFIG_DIR)
    npm run migrate:prod       # Create Corsair database schema
    npm run seed:tools:prod    # Seed Corsair tools into Workspace database (explicit CI/CD step)
    npm run start:prod         # Run the compiled server (node dist/main.js)
@@ -181,9 +184,9 @@ When deploying the Corsair sidecar, follow this order:
    > `tsx` is a devDependency that is not installed by `npm ci --omit=dev`.
    > `start:prod` runs the compiled `dist/main.js` instead.
 
-   The mapping + sibling config artifacts are committed and deploy with the
-   Workspace API. The thousands of per-plugin configs are generated into
-   `CORSAIR_CONFIG_DIR` (set by Jenkins) and rsynced to the shared server files
+   The sibling config artifacts are committed and deploy with the
+   Workspace API. The Corsair action-selector mapping and the thousands of
+   per-plugin configs are generated into `CORSAIR_CONFIG_DIR` (set by Jenkins) and rsynced to the shared server files
    path (`/var/www/aventisia.com/files/configs/Corsair`). They are not generated
    inside the sidecar container at runtime.
 
@@ -198,8 +201,8 @@ would block the sidecar if the Workspace DB is temporarily unavailable.
 
 - `prestart` runs only sidecar-local steps: `migrate` (Corsair DB). It never
 touches the Workspace DB and does not regenerate configs.
-- `predev` (local dev only) runs `migrate` + `generate:configs` so a single
-`npm run dev` is enough.
+- `dev` (local dev only) runs `migrate` and the watch server; run
+`generate:configs` by hand.
 - `generate:configs` and `seed:tools` must be run explicitly in CI/CD **after**
 the Workspace database is up and migrated.
 
@@ -262,7 +265,7 @@ npm run seed:tools         # seed the tools into the Workspace ai_PlatformTools 
 
 ### After onboarding
 
-1. **Run `npm install`** (with `--legacy-peer-deps`) if new deps were added.
+1. **Run `npm install --force`** if new deps were added (the same peer-conflict override as `npm ci --force`).
 2. **Add the plugin's curated description** from the Corsair explorer catalog (`explorer/data/catalog.json` in `corsairdev/corsair`) to `src/plugin-descriptions.ts`; without it the tool keeps today's generic fallback text. If the catalog text is still generic, list the id in `genericUpstreamDescriptionIds` in `src/dcp-generator/generator.test.ts` instead.
 3. **Run `npm run generate:configs`** to refresh the configs/mapping/catalog/OpenAPI.
 4. **Run `npm run seed:tools`** to seed the tools into `ai_PlatformTools`.

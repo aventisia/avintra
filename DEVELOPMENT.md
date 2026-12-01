@@ -35,6 +35,8 @@ This repository contains the source code, shared libraries, clients, and deploym
 ├── scripts/                    # Setup, worktree, secret-scan and release-version scripts
 │
 └── deploy/                     # Deployment assets
+    ├── docker/                 # Docker Compose stack, deploy script and self-hosting guide
+    ├── livekit/                # Local LiveKit server for voice development
     └── nginx/                  # Nginx reverse proxy / static file server
 ```
 
@@ -53,10 +55,10 @@ Pipeline, nginx, Apache Camel, and the web apps.
 
 | Header                                        | Direction | Purpose                                                                                                                                               | Set / read in                                                                                                                                                                                                                             |
 | --------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `X-App-Context`                               | Request   | Identifies which frontend app (workspace, studio, etc.) the request comes from so role/app scoping applies.                                           | Set: `clients/web-apps/apps/workspace/react-toolkit/lib/axios-instance.ts`. Read: `apis/WorcBackend-legacy/AccountsAPIs/Helpers/PlatformAppHeaderUtil.cs`.                                                                                |
+| `X-App-Context`                               | Request   | Identifies which frontend app (workspace, studio, etc.) the request comes from so role/app scoping applies.                                           | Set: `clients/web-apps/apps/workspace/react-toolkit/lib/axios-instance.ts`. Read: `apis/WorcBackend-legacy/AspNetToolkit/Utils/PlatformAppHeaderUtil.cs`.                                                                                |
 | `X-Space-Id`                                  | Request   | Space scoping for multi-space tenants. Omitted/"Central" for the central space.                                                                       | Resolve: `apis/WorcBackend-legacy/AspNetToolkit/Middleware/TenantResolver.cs`. Set: `*/src/utils/space-headers.ts` (workspace, studio), `clients/RunnerApp/RunnerApp.Core/BackendHttpClient.cs`.                                          |
 | `X-Env-Type`                                  | Request   | Deployment env scoping (`dev`/`prod`) for config, vault/credential lookups, and LLM resource resolution.                                              | Resolve: `AspNetToolkit/Middleware/TenantResolver.cs`. Helper: `shared/NodeLibrary/NodeLibrary.Core/Helpers/NodeHttpHeaders.cs`.                                                                                                          |
-| `X-TENANT-ID` / `X-Tenant-Id`                 | Request   | Tenant identification for SuperAdmin/API-key/webhook endpoints where no user JWT is present. Canonical spelling: `X-TENANT-ID`.                       | Read: `AspNetToolkit/Middleware/TenantResolver.cs`, `WorkspaceAPIs/Features/MachineAuth/Service/MachineAuthService.cs`, `WorkspaceAPIs/.../WebhookController.cs`. Set: `AccountsAPIs/.../ManageTenantService.cs`, `BackendHttpClient.cs`. |
+| `X-TENANT-ID` / `X-Tenant-Id`                 | Request   | Tenant identification for SuperAdmin/API-key/webhook endpoints where no user JWT is present. Canonical spelling: `X-TENANT-ID`.                       | Read: `AspNetToolkit/Middleware/TenantResolver.cs`, `WorkspaceAPIs/Features/MachineAuth/Service/MachineAuthService.cs`, `WorkspaceAPIs/.../WebhookController.cs`. Set: `AccountsAPIs/.../ManageTenantService.ee.cs`, `BackendHttpClient.cs`. |
 | `X-API-KEY`                                   | Request   | API-key **internal** auth for machine/webhook-protected service endpoints.                                                                            | Read: `AspNetToolkit/Attributes/CustomAuthorizeAttribute.cs`, `WorkspaceAPIs/Attributes/ApiKeyAuthorizeAttribute.cs`. Set: `BackendHttpClient.cs`, Bruno collections.                                                                     |
 | `X-Api-Key`                                   | Request   | API-key for **outbound connector/webhook** calls (Apache Camel cloud connectors and webhook-triggered flows). A different auth path than `X-API-KEY`. | Read/set: `apis/apache-camel/src/.../connectors/http/HttpConfigurer.java`, `WorkspaceAPIs/.../WebhookController.cs`.                                                                                                                      |
 | `X-OnPrem-Tenant-Id`, `X-OnPrem-Instance-Key` | Request   | On-prem instance validation / metadata handshake for GlobalAdmin flows.                                                                               | Set: `AccountsAPIs/Setup/Services/InstanceService.cs`, `AspNetToolkit/Extensions/EnvironmentConfigurationExtension.cs`.                                                                                                                   |
@@ -85,7 +87,7 @@ Pipeline, nginx, Apache Camel, and the web apps.
 
 - [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
 - [Node.js 22+](https://nodejs.org/) with npm
-- [Python 3.12+](https://www.python.org/) (for `llmpipeline`)
+- [Python 3.12](https://www.python.org/) (for `llmpipeline`)
 - [Rust stable](https://rustup.rs/) and the [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/) (for the `desktop-app` Tauri shell)
 - [Docker](https://www.docker.com/) (for containerized builds)
 
@@ -118,7 +120,7 @@ pip install -r requirements.txt
 ENV=local python dev.py
 ```
 
-> See the individual `README.md` files inside each top-level directory for detailed setup, build, and run instructions.
+> See the individual `README.md` files inside each service directory for detailed setup, build, and run instructions.
 
 ### Voice agent (LiveKit)
 
@@ -142,12 +144,12 @@ dispatched rooms.
 The dev server uses LiveKit's documented `devkey` / `secret` pair. Local ports are
 7880/tcp (HTTP and WebSocket signaling), 7881/tcp and 7882/udp (WebRTC media). When
 the APIs are reached directly rather than through nginx, set
-`WORKSPACE_API_URL=https://localhost:4001/api` in the same file so the worker can fetch
+`WORKSPACE_API_URL=http://localhost:4001/api` in the same file so the worker can fetch
 the resolved agent settings. The full session contract, event/error codes, cleanup
 rules, and latency/test commands are in
 `apis/llmpipeline/app/features/voice_sessions/README.md`.
 
-Production uses LiveKit Cloud. Set `LIVEKIT_WS_URL=wss://<project>.livekit.cloud` and
+Bare-metal production uses LiveKit Cloud. Set `LIVEKIT_WS_URL=wss://<project>.livekit.cloud` and
 `LIVEKIT_HTTP_URL=https://<project>.livekit.cloud` (either one is enough; the other is
 derived) plus that project's API key pair in the process environment, and keep
 `SSL_VERIFY=true`. Clients connect to the cloud `wss://` URL directly, so nginx needs no
@@ -156,7 +158,9 @@ WebSocket proxy for voice sessions.
 Allow outbound `*.livekit.cloud` TCP 443, `*.turn.livekit.cloud` TCP 443,
 `*.host.livekit.cloud` UDP 3478, and (recommended) all hosts UDP 50000-60000. Without the
 TURN/UDP rows the room joins but media never establishes, and the call ends. The
-self-hosted compose file above is local-only and must not run in production.
+self-hosted compose file above is local-only and must not run in production. The Docker
+stack in `deploy/docker/` instead runs its own LiveKit server, which the host nginx
+proxies at `/livekit/` (`deploy/docker/README.md`).
 
 ## Secret Scanning
 
@@ -182,6 +186,9 @@ sudo docker login -u aventisia
 The images build the web apps themselves. The full list of images and build commands is in `.claude/skills/build-docker-images/SKILL.md`; the common ones:
 
 ```sh
+# Web apps as a static server on port 8080, the image the Docker stack runs (amd64 only)
+sudo docker build --platform linux/amd64 -f deploy/docker/web.Dockerfile --target frontend -t aventisia/avintra-frontend:<tag> .
+
 # Edge nginx: web apps over HTTPS, proxying the APIs (amd64 only)
 sudo docker build --platform linux/amd64 -f deploy/docker/web.Dockerfile --target edge -t aventisia/avintra-edge:<tag> .
 
@@ -197,17 +204,12 @@ sudo docker build -f apis/corsair/Dockerfile -t aventisia/avintra-corsair-api:<t
 ### 2. Push images
 
 ```sh
+sudo docker push aventisia/avintra-frontend:<tag>
 sudo docker push aventisia/avintra-edge:<tag>
 sudo docker push aventisia/avintra-accounts-api:<tag>
 sudo docker push aventisia/avintra-workspace-api:<tag>
 sudo docker push aventisia/avintra-llmpipeline-api:<tag>
 sudo docker push aventisia/avintra-corsair-api:<tag>
-```
-
-## Network Setup
-
-```sh
-sudo docker network create avplatform-net
 ```
 
 ## Deployment notes (upgrade behaviour)
@@ -245,7 +247,7 @@ These changes affect an existing deployment the next time it boots.
 
 ## Documentation
 
-- Project overview and per-service instructions are available in each directory's `README.md`.
+- Project overview and per-service instructions are available in each service directory's `README.md`.
 - API test collections are located under `tests/bruno/` and can be opened with [Bruno](https://www.usebruno.com/).
 - Product documentation is built from `clients/docs/` using [Nextra](https://nextra.site/).
 
@@ -276,14 +278,14 @@ The script updates:
 - `clients/web-apps/apps/desktop-app/src-tauri/tauri.conf.json` — `version` + `userAgent`
 - `clients/web-apps/apps/desktop-app/package.json` — `version`
 
-The desktop-app publish scripts run the release script automatically before `npx tauri build`. The RunnerApp `publish-ci.sh` already reads `<Version>` from the `.csproj` to name its artifact. The same tag is intended to tag future self-hosted Docker images.
+The desktop-app publish scripts run the release script automatically before `npx tauri build`. The RunnerApp `publish-ci.sh` already reads `<Version>` from the `.csproj` to name its artifact. Pushing the tag also releases the Docker images: `.github/workflows/docker-images.yml` retags the commit's `sha-` images as `<X.Y.Z>` and `latest`, which self-hosted servers deploy by version.
 
 ### Usage going forward
 
 The version is driven by git tags — you never edit the version strings by hand. To cut a new release:
 
 ```sh
-# 1. Create a release tag (Desktop + Runner share this version)
+# 1. Create a release tag on a main commit whose Docker images CI has already built (Desktop + Runner share this version)
 git tag v0.1.87
 
 # 2. Write the version into all target files
@@ -304,7 +306,7 @@ git push origin v0.1.87
 
 **Release checklist:**
 
-1. **Tag first** — the tag is the single source of truth. Use `v<X.Y.Z>` (e.g. `v0.1.87`).
+1. **Tag first** — the tag is the single source of truth. Use `v<X.Y.Z>` (e.g. `v0.1.87`) on a `main` commit whose `sha-` Docker images already exist, since the release only retags them.
 2. **Run the release script** — it writes the version into `RunnerApp.Windows.csproj` (and `RunnerApp.Linux.csproj` / `RunnerApp.macOS.csproj`), `Cargo.toml`, `Cargo.lock`, `tauri.conf.json`, and `desktop-app/package.json`.
 3. **Build the Desktop app** — the desktop-app publish scripts (`clients/web-apps/apps/desktop-app/scripts/`) already call the release script before `npx tauri build`, so this step is automatic.
 4. **Publish the Runner app** — `RunnerApp.Linux/publish-ci.sh` derives the artifact name from `<Version>` in the `.csproj`.

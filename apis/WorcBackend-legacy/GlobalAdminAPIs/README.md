@@ -13,7 +13,7 @@ the quirks listed in [Known quirks](#known-quirks) are production behavior, and 
 external service used to answer.
 
 Startup configuration follows the `AccountsAPIs`/`WorkspaceAPIs` conventions — same required/optional split, same
-defaults, same failure message — implemented by this project's own `Extensions/EnvironmentConfigurationExtensions.cs`.
+defaults, same failure message — implemented by this project's own `Extensions/EnvironmentConfigurationExtensions.ee.cs`.
 It keeps no project or package dependency on `AspNetToolkit`, `AccountsAPIs`, or `WorkspaceAPIs`; the shared
 `serilogsettings.json` is consumed as a linked file only.
 
@@ -28,7 +28,7 @@ dotnet run
 The API listens on port `4004` and serves everything under `/api`, with Swagger at `/swagger`. Startup loads one
 committed `appsettings.json`, the shared `serilogsettings.json` linked from `AspNetToolkit/`, an optional
 `appsettings.<Environment>.json`, and — in `Localhost` only — the gitignored `.env.local` next to this file, before
-Kestrel binds. `dotnet run` applies `Properties/launchSettings.json` first, whose `https://localhost:4004` wins over
+Kestrel binds. `dotnet run` applies `Properties/launchSettings.json` first, whose first (`http`) profile `http://localhost:4004` wins over
 `.env.local`; pass `--no-launch-profile` to let the file's `ASPNETCORE_URLS` decide the address.
 
 Values are validated in **every** environment, `Localhost` included: a missing or blank required variable ends startup
@@ -70,7 +70,7 @@ named tenant. Every other route is `/api` + the paths below.
 
 The service owns an empty database; no data is imported from the previous standalone backend. Migrations in
 `Data/Migrations` are the source project's own two migrations (`ga_` prefixed tables, string enums, raw-SQL
-performance indexes) and are applied on startup by `SeedInitialData`. To create them by hand:
+performance indexes) plus `AddSsoBrandingEntitlements` and `AddOnPremInstanceTenantNameUniqueIndex`, and are applied on startup by `SeedInitialData`. To create them by hand:
 
 ```sh
 cd apis/WorcBackend-legacy/GlobalAdminAPIs
@@ -92,30 +92,28 @@ pending migrations on boot.
 
 | Area            | Routes                                                                              |
 | --------------- | ----------------------------------------------------------------------------------- |
-| On-prem tenants | `/api/onprem-tenant` CRUD, `name/{name}`, `search/{name}`, `is-available`, `statistics` |
-| Instances       | `/api/onprem/instance` CRUD, `name/{name}`, `search/{name}`, `is-available`, `statistics` |
-| Instance data   | `/api/onprem/instance-data` CRUD                                                    |
+| On-prem tenants | `/api/onprem-tenant` CRUD, `GET list`, `name/{name}`, `search/{name}`, `POST is-available`, `{id}/statistics`, `statistics/by-name/{name}` |
+| Instances       | `/api/onprem/instance` CRUD, `GET {onPremTenantId}/list`, `name/{name}`, `search/{name}`, `POST {onPremTenantId}/is-available`, `{id}/statistics`, `statistics/by-name/{name}` |
+| Instance data   | `/api/onprem/instance-data` CRUD, `GET {tenantInstanceId}/list`                     |
 | Enforcement     | `/api/onprem/instance/metadata`, `/api/onprem/instance/validate`                    |
 
-All CRUD routes are `POST`/`PUT` on the collection, `DELETE /{id}`, `POST /delete-multiple`, `GET /list`, `GET /{id}`.
+All CRUD routes are `POST`/`PUT` on the collection, `DELETE /{id}`, `POST /delete-multiple`, `GET /{id}`.
 
 ## Known quirks
 
 Replicated on purpose; the list is the contract, not a backlog to "correct" while porting:
 
 - `OnPremInstanceData` insert discards the posted `validatedOn` and stamps `UtcNow`.
-- The tenant insert body field is `outEmails`, which never binds `OurEmails`.
-- Insert-instance duplicate-name detection is global, while `is-available` is tenant-scoped.
 - Instances have no `IsDisabled` column; the UI switch has no persistence behind it.
-- Enforcement answers carry no `SsoAllowed`/`BrandingAllowed`, and `IsValid` is never assigned, so it is always `false`.
-  Platform callers ignore `IsValid` and read the missing flags as `false`, exactly as they did against the external
-  service.
+- `IsValid` is never assigned on enforcement answers, so it is always `false`; platform callers ignore it. The
+  `SsoAllowed`/`BrandingAllowed` (`metadata`) and `IsSsoAllowed`/`IsBrandingAllowed` (`validate`) flags come from the
+  tenant's entitlements.
 - Unknown `Source` on `validate` falls back to `BackgroundService`; invalid header traffic sends a rate-limited admin
   email, so `SMTP_*` and `FirstAdminUserEmail` are required even when nobody validates.
 
 The tree also keeps the source's own conventions, which differ from `apis/WorcBackend-legacy/AGENTS.md`: fully
 documented members, `bool` bulk-delete results, no `[RequiredGuid]`/route constraints, and the source's file names
-(including `IOnPremInstancetRepo.cs` and `CurrentOnPremTenantServicec.cs`). Neither the warning-as-errors setting nor
+(including `IOnPremInstancetRepo.ee.cs` and `CurrentOnPremTenantServicec.ee.cs`). Neither the warning-as-errors setting nor
 an `AspNetToolkit` project reference is part of this project.
 
 ## Security fixes vs upstream
@@ -149,8 +147,8 @@ Adapted files — the only four:
 
 | File | Change |
 | ---- | ------ |
-| `Services/Implementions/EmailService.cs` | namespace `AspNetToolkit.Services` → `GlobalAdminAPIs.Services` (the old name collides with `AspNetToolkit`) |
-| `Extensions/AppServicesExtension.cs` | dropped the stray `using AspNetToolkit.Services;` |
+| `Services/Implementions/EmailService.ee.cs` | namespace `AspNetToolkit.Services` → `GlobalAdminAPIs.Services` (the old name collides with `AspNetToolkit`) |
+| `Extensions/AppServicesExtension.ee.cs` | dropped the stray `using AspNetToolkit.Services;` |
 | `Properties/launchSettings.json` | port `4004` → `4002` → `4004` (source value restored) |
 | `appsettings.Localhost.json` | `AppBaseUrl` `localhost:4004` → `localhost:4002` |
 

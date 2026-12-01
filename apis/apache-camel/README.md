@@ -7,15 +7,13 @@ A standalone Spring Boot application that exposes **every Apache Camel component
 
 No hand-written route is needed per component. Adding a Camel Spring Boot starter to `pom.xml` makes that component immediately discoverable and executable.
 
-Camel component starters on the classpath include:
+Camel component starters declared in `pom.xml`:
 
-- `sql`, `jdbc` — PostgreSQL (per-request datasource pooling via HikariCP)
-- `http`, `https` — HTTP/HTTPS client
-- `jms` — ActiveMQ Artemis
-- `file`, `ftp` — local and remote file systems
-- `kafka` — Kafka producer
-- `mail` — SMTP/SMTPS
-- AWS, Azure, Google, MongoDB, Elasticsearch, Salesforce, and many more
+- `sql` — PostgreSQL (per-request datasource pooling via HikariCP)
+- `ftp` — remote file systems
+- `servicenow`, `sap-netweaver`, `salesforce`
+
+The other connectors in `connectors.yml` (`http`, `jdbc`, `file`, `jms`, `kafka`, `mail`) have no starter declared in `pom.xml`; add the starter before relying on them.
 
 ## Table of contents
 
@@ -301,7 +299,7 @@ curl.exe -X POST http://localhost:4005/api/connectors/sql `
   -d '{"targetUri":"sql:insert into connector_events(message) values (:#message)","headers":{"message":"hello from curl"},"body":null,"db":{"url":"jdbc:postgresql://localhost:5432/your_database","username":"your_user","password":"your_password"}}'
 ```
 
-Expected response includes `"ok":true`. Verify the inserted row with your database client.
+Expected response includes `"success":true`. Verify the inserted row with your database client.
 
 ### HTTP / WireMock
 
@@ -311,7 +309,7 @@ curl.exe -X POST http://localhost:4005/api/connectors/http `
   -d '{"targetUri":"http://localhost:8081/echo?bridgeEndpoint=true","headers":{"Content-Type":"application/json"},"body":{"message":"hello"}}'
 ```
 
-Expected response body contains `received: true` and `message: hello`. WireMock is the local downstream service, not the harness itself.
+Expected response `data` contains `received: true` and `message: hello`. WireMock is the local downstream service, not the harness itself.
 
 ### JMS / Artemis
 
@@ -321,7 +319,7 @@ curl.exe -X POST http://localhost:4005/api/connectors/jms `
   -d '{"targetUri":"jms:queue:connector-tests","body":"hello from curl"}'
 ```
 
-Expected response includes `"ok":true`. Verify the message in the Artemis console at `http://localhost:8161` or consume it with a JMS client.
+Expected response includes `"success":true`. Verify the message in the Artemis console at `http://localhost:8161` or consume it with a JMS client.
 
 ### Mail
 
@@ -430,7 +428,7 @@ src/main/java/camel/harness/
 The harness is wired into the monorepo Jenkins pipeline:
 
 - Automatic builds trigger when files under `apis/apache-camel/` change.
-- Manual builds can include `apache_camel_api` in the `REPOS_TO_BUILD` parameter.
+- Manual builds can include `apachecamel_api` in the `REPOS_TO_BUILD` parameter.
 - The pipeline builds the Spring Boot JAR with `/opt/maven/bin/mvn clean package -DskipTests`, transfers it to the target servers, and restarts the `apachecamel_apis.service` systemd unit.
 - Nginx exposes the service at `https://<host>/apache-camel/api/`, proxying to the internal `camel-apis:4005` upstream.
 
@@ -438,4 +436,4 @@ The [Dockerfile](Dockerfile) is kept for local/containerized use, but production
 
 ## API tests
 
-A Bruno collection for the connector harness is in progress and will be added under `tests/bruno/`.
+The Bruno collection for the connector harness is in [tests/bruno/CamelAPIs](../../tests/bruno/CamelAPIs).

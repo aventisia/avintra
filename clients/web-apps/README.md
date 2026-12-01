@@ -8,10 +8,21 @@ It is built with [Vite](https://vitejs.dev), [React](https://react.dev), [TypeSc
 ### Apps
 
 - `apps/accounts` - React + Vite application for accounts/aventisia identity flows.
+- `apps/workspace` - React + Vite application for the main workspace.
+- `apps/studio` - React + Vite application for the flow, UI and voice builders.
+- `apps/global-admin` - React + Vite application for the Global Admin area.
+- `apps/desktop-app` - Tauri desktop shell with a React + Vite frontend.
 
 ### Shared packages
 
 - `@avplatform/ui` - shared React component library and utility helpers (`cn`, buttons, loading spinner, etc.).
+- `@avplatform/layout` - shared layout (header, sidebar, logo, banner, default pages).
+- `@avplatform/ui-editors` - CodeMirror and Monaco based code and form editors.
+- `@avplatform/agents` - agent hooks and APIs (e.g. archiving).
+- `@avplatform/assistant-chat` - assistant-ui chat components, adapters and stores.
+- `@avplatform/chat` - chat history and sidebar components.
+- `@avplatform/voice-client` - headless voice-call client.
+- `@avplatform/tauri-utils` - Tauri bridge hooks and components.
 - `@avplatform/eslint-config` - shared flat ESLint config used by every app/package.
 - `@avplatform/typescript-config` - shared `tsconfig.json` presets for Vite apps and Node tooling.
 - `@avplatform/vite-config` - shared Vite configuration used by all apps.
@@ -52,8 +63,8 @@ Every app starts on a fixed port and fails fast when that port is taken, instead
 | ----------- | ---- |
 | accounts    | 3001 |
 | workspace   | 3002 |
+| global-admin | 3003 |
 | studio      | 3006 |
-| atlas       | 3007 |
 | desktop-app | 2999 |
 
 Set `VITE_PORT` (shell environment or the app's `.env`) to run several worktrees side by side:
@@ -75,7 +86,17 @@ VITE_ACCOUNTS_API_TARGET=http://localhost:5001
 1. Create a new directory under `apps/<app-name>`.
 2. Add a `package.json` with `"private": true`, `"type": "module"` and declare dependencies on the shared packages you need (`@avplatform/ui`, `@avplatform/vite-config`, `@avplatform/tailwind-config`, `@avplatform/eslint-config`, `@avplatform/typescript-config`).
 3. Re-export shared configs:
-   - `vite.config.ts` -> `export { default } from "@avplatform/vite-config";`
+   - `vite.config.ts` -> merge your app config into the shared base, taking the dev port from `resolveDevServerOptions` with a free default port:
+     ```ts
+     import baseConfig, { resolveDevServerOptions } from "@avplatform/vite-config";
+     import { type UserConfig, defineConfig, loadEnv, mergeConfig } from "vite";
+
+     export default defineConfig(({ mode }): UserConfig => {
+       const env = loadEnv(mode, process.cwd());
+       const config: UserConfig = { server: { ...resolveDevServerOptions(env, 3010) } };
+       return mergeConfig(baseConfig as UserConfig, config);
+     });
+     ```
    - `tailwind.config.ts` -> `import baseConfig from "@avplatform/tailwind-config/tailwind.config";`
    - `postcss.config.js` -> `export { default } from "@avplatform/tailwind-config/postcss.config";`
    - `eslint.config.js` -> `export { default } from "@avplatform/eslint-config";`

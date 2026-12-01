@@ -66,7 +66,7 @@ Run Avintra with Docker on one Linux server (Ubuntu, Debian or the Red Hat famil
 
 ### Run from source
 
-For development. Requirements: .NET 8 SDK, Node.js 22+ with npm, Python 3.12+.
+For development. Requirements: .NET 8 SDK, Node.js 22+ with npm, Python 3.12.
 
 ```bash
 git clone https://github.com/aventisia/avintra.git

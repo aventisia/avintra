@@ -13,6 +13,10 @@ cd shared/NodeToJson
 dotnet run
 ```
 
+Run it on Windows to emit the full node set: `NodeLibrary.Windows` is referenced only on Windows, so a run on Linux or macOS silently omits Windows-only nodes.
+
+To generate and then format the touched JSON files with the web apps' Prettier, run `./generate-and-format-node-jsons.sh` (or `.ps1`) instead; it needs `npm install` in `clients/web-apps` first.
+
 ## Project Structure
 
 - **Models** — Output JSON models

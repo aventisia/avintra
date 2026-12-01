@@ -85,7 +85,7 @@ Every non-component feature module uses a dot suffix. Components, `index.ts` bar
 - When an entity has `Id` and `IsDisabled`, hide them on create and show them on edit.
 - For an optional `IpAddress`, default to `0.0.0.0` and label the field `(optional)`.
 - In display views, show `-` for empty dates and the sentinel date `01 Jan 0001`.
-- In display views, show `-` for IP `0.0.0.0`; mask any other IP with `maskIP` from `@avplatform/ui`.
+- In display views, show `-` for IP `0.0.0.0`; mask any other IP with `maskIP` from `@avplatform/ui/utils`.
 
 ## Review checklist
 

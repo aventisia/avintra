@@ -129,7 +129,8 @@ The toolbar has a **React / HTML** switch. New projects start on **React**.
 - **HTML.** The model writes one standalone document with inline CSS and JavaScript.
 - **Switching format** on a project that already has versions rebuilds the current interface in the
   new format on the next prompt (the header says "next turn converts the format").
-- **Edit Text** works on HTML versions only; on React, select the element and describe the change.
+- **Edit Text** works on both formats; on React it only edits static text, so for text computed in
+  code, select the element and describe the change.
 - **Source / Built.** In Code, a React version switches between the component source and the saved
   page.
 
@@ -147,8 +148,8 @@ Every prompt runs as one agent turn, shown as a step timeline in the chat:
 2. **Check in a sandbox** — static rules (single default export, no imports, no network APIs or
    external URLs, size caps), then a real render in an off-screen `allow-scripts` frame that catches
    runtime errors and feeds the rendered markup to accessibility checks. Data requests in this render
-   get empty pages, so empty states are exercised. Utility classes outside the design system are
-   reported as a note, not a failure.
+   get empty pages, so empty states are exercised. In a React version, one or two utility classes
+   outside the design system are reported as a note; three or more fail the check.
 3. **Repair** — only when the check fails: up to two repair passes with the numbered problems (as
    edit blocks on edit turns).
 4. **Visual review** — React turns with **Visual** on (composer, remembered per user): the probe
