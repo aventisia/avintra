@@ -162,16 +162,16 @@ provider matrix lives in `apis/llmpipeline/voice_agent/README.md`.
 From the checkout or worktree root:
 
 ```sh
-scripts/setup.sh                                      # setup.ps1 on Windows: env files and dependencies
+scripts/initial-setup.sh                              # initial-setup.ps1 on Windows: env files and dependencies
 docker compose -f deploy/livekit/docker-compose.yml up -d
 dekit up                                              # WorkspaceAPIs, llmpipeline, database-backed services
 ```
 
 LiveKit runs independently in Docker (ports 7880/tcp for HTTP and WebSocket
 signaling, 7881/tcp and 7882/udp for WebRTC). `llmpipeline_apis` starts the
-voice worker automatically once `LIVEKIT_WS_URL`, `LIVEKIT_API_KEY`, and
-`LIVEKIT_API_SECRET` are set, and stops it with the API. No separate worker
-service is needed.
+voice worker automatically once a LiveKit URL (`LIVEKIT_WS_URL` or
+`LIVEKIT_HTTP_URL`), `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` are set, and
+stops it with the API. No separate worker service is needed.
 
 In `apis/llmpipeline/.env.local` set the dev key pair that matches the LiveKit
 server, and point the worker at the local WorkspaceAPIs when the local stack is
@@ -207,7 +207,7 @@ LIVEKIT_API_SECRET=<cloud secret>
 ```
 
 Production sets these in the process environment, not `.env.local`, which loads only
-when `ENV=local`; the root `README.md` lists the outbound rules voice media needs.
+when `ENV=local`; `DEVELOPMENT.md` lists the outbound rules voice media needs.
 Clients join `wss://<project>.livekit.cloud` directly; do not run `deploy/livekit`
 in production.
 
@@ -219,7 +219,7 @@ in production.
 | `LIVEKIT_WS_URL` | llmpipeline | WebSocket URL returned to the caller; derived from `LIVEKIT_HTTP_URL` when unset. |
 | `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | llmpipeline, worker | LiveKit API credentials. Never expose these to the browser. |
 | `LIVEKIT_AGENT_NAME` | llmpipeline, worker | Dispatch/registration name; defaults to `avintra-voice-agent`. |
-| `WORKSPACE_API_URL` | worker | WorkspaceAPIs base including `/workspace/api`; defaults to `https://<APP_BASE_URL>/workspace/api`. |
+| `WORKSPACE_API_URL` | worker | WorkspaceAPIs base including its `/api` path; defaults to `WORKSPACE_API_BASE_URL` + `/api`, then `https://<APP_BASE_URL>/workspace/api`. |
 | `APP_BASE_URL` | llmpipeline, worker | Default WorkspaceAPIs host and worker-token issuer/audience. |
 | `JWT_SECRET_KEY` | llmpipeline, worker | Signs the short-lived worker credential. |
 | `SSL_VERIFY` | worker | Set `false` only for a local self-signed WorkspaceAPIs certificate. |

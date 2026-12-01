@@ -35,7 +35,10 @@ This app imports shared packages from the monorepo:
 
 - `@avplatform/ui` — shared UI components
 - `@avplatform/layout` — shared layout components
-- `@avplatform/ui-editors` — rich-text / code editor components
+- `@avplatform/agents` — agent hooks and APIs
+- `@avplatform/assistant-chat` — assistant chat components, adapters and stores
+- `@avplatform/chat` — chat history and sidebar components
+- `@avplatform/voice-client` — headless voice-call client
 - `@avplatform/tauri-utils` — Tauri bridge helpers
 - `@avplatform/eslint-config`, `@avplatform/typescript-config`, `@avplatform/vite-config`, `@avplatform/tailwind-config` — shared tooling
 

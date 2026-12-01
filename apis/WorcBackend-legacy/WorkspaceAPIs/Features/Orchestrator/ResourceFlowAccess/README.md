@@ -69,7 +69,7 @@ only; it does not carry a space.
   the assigned list.
 - `FlowBuilderService.PublishFlowVersionAsync` enforces the check at publish time: it blocks
   with a 403 when the publishing flow is not listed on a restricted referenced tool, queue,
-  config store, vault credential, or knowledge base. Config store references are collected
+  config store, vault credential, knowledge base, or skill. Config store references are collected
   from `{{__config__<name>}}` placeholders in string node input values. Definition
   resolution is the enforcement point for publish; run time uses the separate validator
   described below.
@@ -77,14 +77,15 @@ only; it does not carry a space.
   flow space-free and answers from the queue rows, then lists queues in the current space,
   so it returns the same space-scoped queues the assignment list holds. An unknown version is a 404.
 - PROD parity lives in `FlowBuilderService.EnsureProdToolsAsync`,
-  `EnsureProdQueuesAsync`, `EnsureProdConfigStoresAsync`, and
-  `EnsureProdVaultCredentialsAsync`, which copy a Dev resource's flow
+  `EnsureProdQueuesAsync`, `EnsureProdConfigStoresAsync`,
+  `EnsureProdVaultCredentialsAsync`, `EnsureProdKnowledgeBasesAsync`, and
+  `EnsureProdSkillsAsync`, which copy a Dev resource's flow
   set and people-sharing rows onto its Production clone. Vault credentials are matched by
   name and space. The sync is add-only: it adds missing rows and sets the restricted flag
   when Dev has it, but never removes rows or lifts a restriction set directly on Prod by an
   OM. PROD edits stay blocked by the OM-only guard.
 - Flow rows are removed when the resource is deleted (`ToolService`, `QueueTableService`,
-  `ConfigStoreService`, `VaultCredentialService`), when archive deletes an orphaned Prod resource
+  `ConfigStoreService`, `VaultCredentialService`, `KnowledgeBaseService`, `SkillRegistryService`), when archive deletes an orphaned Prod resource
   (`AgentTableService`), when archiving every non-archived version of a flow
   (`AgentTableService` and `AssistChatService`; a failure fails the archive), when a tenant
   is deleted (`ManageTenantService`), and by database cascade when the flow is deleted.
@@ -95,7 +96,7 @@ only; it does not carry a space.
 ## Queues
 
 - Queues used the older `QueueFlowVersion` table, one row per queue and flow version with an
-  `AccessType`. That table is gone (`DropQueueFlowVersion`).
+  `AccessType`. That table is gone (dropped by `MigrateQueueAgentAccessToResourceFlowAccess`).
 - The migration kept one row per queue and flow when any version of the flow was linked.
   This widens access on purpose: a flow linked through one version is now usable by every
   version of that flow. `AccessType` was not carried over and is not enforced anywhere;

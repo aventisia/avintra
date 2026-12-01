@@ -22,7 +22,3 @@ Generates SQL queries from natural language descriptions and optional schema con
 ## License
 
 This skill is released under the MIT license. See `license.url` above.
-
-## References
-
-- Source code is located in the same package as this `SKILL.md` file.

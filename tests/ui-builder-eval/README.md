@@ -23,8 +23,16 @@ cd tests/ui-builder-eval
 npm install
 ```
 
-Chromium: the runner uses `UI_EVAL_CHROMIUM`, or the newest Playwright Chromium in
-`~/.cache/ms-playwright` (`npx playwright-core install chromium` installs one).
+Chromium: set `UI_EVAL_CHROMIUM` to a Chromium executable. Without it, the runner (Linux only) takes
+the first `~/.cache/ms-playwright/chromium-<n>/chrome-linux64/chrome` it finds, which is not
+necessarily the newest. The pinned `playwright-core` (1.49.1) installs Chromium under
+`chrome-linux/` instead, so `npx playwright-core install chromium` does not produce a browser the
+runner finds on its own; point `UI_EVAL_CHROMIUM` at it:
+
+```sh
+npx playwright-core install chromium
+export UI_EVAL_CHROMIUM="$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux/chrome | tail -n 1)"
+```
 
 ## Run
 

@@ -6,7 +6,7 @@ Cross-platform .NET 8 library containing automation node definitions for the Ave
 
 The library has been split into two projects:
 
-- **`NodeLibrary.Core`** — portable node definitions (attributes, converters, core abstractions, enums, models, helpers, and platform-agnostic nodes). This is the project most consumers should reference.
+- **`NodeLibrary.Core`** — portable node definitions (attributes, core abstractions, enums, models, helpers, and platform-agnostic nodes). This is the project most consumers should reference.
 - **`NodeLibrary.Windows`** — Windows-specific nodes and helpers (UI Automation, Windows credential management, etc.). Only referenced by Windows runners and tooling.
 
 ## Key Components
@@ -14,7 +14,6 @@ The library has been split into two projects:
 ### NodeLibrary.Core
 
 - **Attributes** — Metadata and serialization attributes for nodes
-- **Converters** — JSON and model converters
 - **Core** — Core abstractions and base classes
 - **Enums** — Shared enumerations
 - **Models** — Node data models
@@ -34,7 +33,7 @@ The library has been split into two projects:
 cd shared/NodeLibrary/NodeLibrary.Core
 dotnet build
 
-# Build the Windows-specific extensions
+# Build the Windows-specific extensions (targets net8.0-windows; build on Windows)
 cd ../NodeLibrary.Windows
 dotnet build
 ```

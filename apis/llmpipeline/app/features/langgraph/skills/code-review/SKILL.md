@@ -22,7 +22,3 @@ Reviews source code and provides feedback on bugs, style, security, and best pra
 ## License
 
 This skill is released under the MIT license. See `license.url` above.
-
-## References
-
-- Source code is located in the same package as this `SKILL.md` file.

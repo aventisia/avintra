@@ -27,10 +27,6 @@ Off-schema specs are dropped, so keep every spec inside the schemas below.
 
 This skill is released under the MIT license. See `license.url` above.
 
-## References
-
-- Source code is located in the same package as this `SKILL.md` file.
-
 ## doc-spec (Word)
 
 A fenced block tagged `doc-spec` holding the document's markdown.

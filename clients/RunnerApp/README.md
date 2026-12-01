@@ -44,7 +44,7 @@ Windows service (hybrid model)
 │  ┌─────────────────────────────────────────────────────────────────────────────────┐    │
 │  │ Worker process (active interactive user session by default)                    │    │
 │  │  - receives machine JWT via AVINTRA_MACHINE_JWT environment variable            │    │
-│  │  - fetches graph, executes flow, reports progress/completion, exits             │    │
+│  │  - fetches graph, executes flow, saves its result for the service, exits        │    │
 │  │  - can display MessageBox / Office dialogs because it runs in an interactive     │    │
 │  │    user session                                                                │    │
 │  └─────────────────────────────────────────────────────────────────────────────────┘    │
@@ -152,7 +152,7 @@ calls `publish-ci.sh` to produce the **Linux** runner and uploads
 `AvintraRunnerApp_*.zip` to the server(s) mapped from the branch
 (`uat` → avuat, `main` → avweb1).
 
-All upload scripts place platform-specific zips in `/var/www/aventisia.com/files/binaries/`. Windows uploads also place `Install-AvintraRunnerService.ps1` in `/var/www/aventisia.com/files/scripts/`. Linux/macOS zips are framework-dependent, so the target machine must have the matching .NET 8 runtime installed.
+All upload scripts place platform-specific zips in `/var/www/aventisia.com/files/binaries/`. Windows uploads and the Jenkins `Runner App` stage also place `Install-AvintraRunnerService.ps1` in `/var/www/aventisia.com/files/scripts/`. Linux/macOS zips are framework-dependent, so the target machine must have the matching .NET 8 runtime installed.
 
 ## Run (Local Desktop Mode)
 
@@ -253,7 +253,7 @@ There is no dedicated reinstall script anymore. To test a locally built Windows 
 
    ```powershell
    .\Published\RunnerApp.exe --uninstall
-   .\Published\RunnerApp.exe --install -AppBaseUrl https://your-backend -ApiKey <key> -TenantId <guid> -LinkedUsername <user>
+   .\Published\RunnerApp.exe --install --appBaseUrl https://your-backend --apiKey <key> --tenantId <guid> --linkedUsername <user>
    ```
 
    Add `--unattended` to install in unattended mode.
@@ -343,10 +343,10 @@ Append `--unattended` to run spawned workers in session 0 without UI.
 The service supports backend `OrchestratorHub` (SignalR) commands:
 
 - `Initiate` — spawns a worker process for the given job
-- `Abort` / `Killed` — cancels the running worker via its `CancellationToken`
+- `Abort` / `Killed` — cancels the job and kills the running worker process
 - `Pause` / `Resume` — not yet wired in the hybrid worker model
 
-The service keeps its own SignalR connection while the worker has its own short-lived connection to report progress/completion. The backend machine identity is stable because the service registers the machine; the worker is only an executor.
+The service owns the only SignalR connection and the job lifecycle (start, progress, close, completion); the worker has no SignalR connection. The backend machine identity is stable because the service registers the machine; the worker is only an executor.
 
 ### Worker mode
 
@@ -359,11 +359,10 @@ AvintraRunnerService.exe --worker --launcher service --appBaseUrl <url> --access
 In practice you do not run this by hand; the service builds the command line and passes the machine JWT through the `AVINTRA_MACHINE_JWT` environment variable. The worker:
 
 1. Reads `AVINTRA_MACHINE_JWT` and creates a backend client.
-2. Fetches the execution graph for `jobId`.
-3. Marks the job running (`POST /job/start`).
-4. Executes the flow in-process.
-5. Reports progress and completion over SignalR.
-6. Exits with code `0` for success, non-zero for failure/aborted.
+2. Fetches the execution graph for `jobId` (the service has already started the job).
+3. Executes the flow in-process, batch-uploading node logs as it runs.
+4. Saves its result to a file the service reads to close the job and report completion.
+5. Exits with code `0` for success, non-zero for failure/aborted.
 
 If `AVINTRA_UNATTENDED=true` is set, UI-dependent nodes such as `DisplayMessageNode` detect the non-interactive environment and fail fast instead of blocking.
 
@@ -371,29 +370,27 @@ If `AVINTRA_UNATTENDED=true` is set, UI-dependent nodes such as `DisplayMessageN
 
 ### Local desktop mode
 
-1. **Connect** — Connects to `OrchestratorHub` via SignalR as an `AvintraMachine` (identified by `osId` + `username`).
-2. **Wait for command** — Listens for `Initiate` command from the hub. Falls back to HTTP polling after 30s if no command arrives.
-3. **Fetch graph** — Calls `GET /execution/graph/{jobId}` to retrieve the full execution graph (including sub-flows).
-4. **Start job** — Calls `POST /job/start` to mark the job as `Running`.
-5. **Execute flow** — Runs the flow using `FlowProcessor` + `NodeProcessor` from `shared/ExecutorLibrary` and `shared/NodeLibrary`.
-6. **Handle commands** — During execution, listens for:
-   - `Abort` / `Killed` — cancels execution via `CancellationToken`
-   - `Pause` — blocks execution via `ManualResetEvent`
-   - `Resume` — unblocks execution
-7. **Close job** — Calls `POST /job/close` with the final status (`Completed`, `Aborted`, or `Failed`).
-8. **Report** — Sends completion notification via SignalR `ReportCompletionAsync`.
+1. **Connect** — Connects to the Tauri local WebSocket on `--websocketPort` for the `--jobId` it was launched with (no machine registration, no SignalR).
+2. **Fetch graph** — Calls `GET workspace/api/execution/graph/{jobId}` to retrieve the full execution graph (including sub-flows).
+3. **Start job** — Calls `POST workspace/api/execution/job/{jobId}/start` to mark the job as `Running`.
+4. **Execute flow** — Runs the flow using `FlowProcessor` + `NodeProcessor` from `shared/ExecutorLibrary` and `shared/NodeLibrary`, pushing node progress and traversed edges over the WebSocket.
+5. **Handle commands** — During execution, listens on the WebSocket for:
+   - `Abort` — cancels execution via `CancellationToken`
+   - `Pause` / `Resume` — logged and ignored in local mode
+6. **Report** — Pushes a job-completed message over the WebSocket.
+7. **Close job** — Calls `POST workspace/api/execution/job/{jobId}/close` with the final status (`Completed`, `Aborted`, or `Failed`).
 
 ### Windows service (hybrid) mode
 
 1. **Register machine** — On start, calls the backend to register this machine and obtains a machine JWT.
 2. **Connect** — Connects to `OrchestratorHub` as the registered machine.
 3. **Wait for command** — Listens for `Initiate` with an `ExecutionCommandDto` containing `jobId`.
-4. **Start job** — Marks the job running via `POST /job/start`.
+4. **Start job** — Marks the job running via `POST workspace/api/execution/job/{jobId}/start`.
 5. **Spawn worker** — Uses `WorkerProcessManager` + `WorkerProcessLauncher` to start `RunnerApp.exe --worker`.
    - Default: launches the worker in the active interactive user session (`WTSGetActiveConsoleSessionId` + `CreateProcessAsUser`) so UI nodes work.
    - `--unattended`: launches the worker in the service's own session 0 with `CreateNoWindow`.
 6. **Monitor** — Waits for the worker to exit, translating exit code to `Completed`, `Aborted`, or `Failed`.
-7. **Close job** — Calls `POST /job/close` with the worker's final status.
+7. **Close job** — Calls `POST workspace/api/execution/job/{jobId}/close` with the worker's final status.
 8. **Report** — Sends completion notification via the service's SignalR connection.
 9. **Abort handling** — If `Abort` or `Killed` arrives while a worker is running, the service kills the worker process and reports `Aborted`.
 
@@ -427,11 +424,13 @@ clients/RunnerApp/
 │   ├── publish-ci.sh               # CI publish (Linux framework-dependent binary)
 │   ├── publish-and-upload-linux.sh # Linux publish + upload
 │   ├── publish-local.sh            # Local Linux/WSL staging for desktop app dev
-│   └── (shares Program.cs/GlobalUsings.cs from RunnerApp.Windows)
+│   ├── GlobalUsings.cs
+│   └── (shares Program.cs from RunnerApp.Windows)
 ├── RunnerApp.macOS/                # macOS shell executable (compile-ready stub)
 │   ├── RunnerApp.macOS.csproj
 │   ├── publish-and-upload-macos.sh # macOS publish + upload
-│   └── (shares Program.cs/GlobalUsings.cs from RunnerApp.Windows)
+│   ├── GlobalUsings.cs
+│   └── (shares Program.cs from RunnerApp.Windows)
 ├── artifacts/                      # Publish output (gitignored, shared by all platforms)
 ├── RunnerApp.slnx                  # Solution file
 └── README.md
@@ -474,4 +473,4 @@ AvintraRunnerService.exe --worker --launcher <launcher> --appBaseUrl <url> --acc
 
 - `apis/WorcBackend-legacy/WorkspaceAPIs/Features/ExecuteFlow/` — Backend execution APIs
 - `apis/WorcBackend-legacy/WorkspaceAPIs/Hubs/OrchestratorHub.cs` — SignalR hub for machine communication
-- `shared/NodeLibrary/Nodes/UiInterfaceAutomations/MessageBox/MessageBoxInteractionHelpers.cs` — Unattended / interactive prompt guard
+- `shared/NodeLibrary/NodeLibrary.Windows/Nodes/UiInterfaceAutomations/MessageBox/MessageBoxInteractionHelpers.cs` — Unattended / interactive prompt guard

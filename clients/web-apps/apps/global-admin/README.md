@@ -47,6 +47,9 @@ Signing in goes through the Accounts app. The app reads the Accounts session and
 | `VITE_ACCOUNTS_API_PATH`   | Accounts API base used for session refresh     |
 | `VITE_ACCOUNTS_PATH`       | Accounts app path used for login redirects     |
 | `VITE_WORKSPACE_PATH`      | Workspace app path for users without GA access |
+| `VITE_PORT`                | Dev server port (default `3003`)               |
+| `VITE_GLOBALADMIN_API_TARGET` | Dev proxy target for `/globaladmin/api` (default `http://localhost:4004`) |
+| `VITE_ACCOUNTS_API_TARGET` | Dev proxy target for `/accounts/api` (default `http://localhost:4000`) |
 
 Per-environment defaults live in `.env.<environment>`: `VITE_GLOBALADMIN_API_URL` is `https://uat-globaladmin.aventisia.com/api` in `staging`, `https://globaladmin.aventisia.com/api` in `production`, and `/globaladmin/api` (the dev proxy) in `development`. Local overrides should go in `.env.<environment>.local`, which is ignored by git.
 

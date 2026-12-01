@@ -26,5 +26,4 @@ Shared .NET utility library for the Aventisia legacy backend services.
 
 ## Notes
 
-- This is a supporting library for the legacy .NET backend.
-- For the new backend stack, see `apis/WorcBackend/`.
+- This is a supporting library for the .NET backend.

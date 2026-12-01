@@ -18,7 +18,7 @@ Thanks for helping build Avintra. This guide covers how to report issues, set up
 
 ## Development setup
 
-You need the .NET 8 SDK, Node.js 22+ with npm, and Python 3.12+. Docker is needed only to build images.
+You need the .NET 8 SDK, Node.js 22+ with npm, and Python 3.12. Docker is needed only to build images.
 
 ```bash
 git clone https://github.com/aventisia/avintra.git

@@ -17,12 +17,8 @@ tags:
 
 # Researcher
 
-Researches a topic and synthesizes findings. The current implementation is a placeholder that formats a prompt template.
+Researches a topic and synthesizes findings.
 
 ## License
 
 This skill is released under the MIT license. See `license.url` above.
-
-## References
-
-- Source code is located in the same package as this `SKILL.md` file.

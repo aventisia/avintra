@@ -39,5 +39,5 @@ Binds `orchestrator`, the only primary agent, and every subagent it launches.
 - Low and Info findings (except a confirmed `EXPLOITED` security finding), `SUSPECTED` security findings, and pre-existing observations never block; they become follow-ups in the final brief and PR report. A QA run blocked only by a missing verification environment escalates as `BLOCKED` instead of starting a design round.
 - Architect picks the planning mode from the scout manifest and complexity and settles what the approved brief covers on its own recommendation; the orchestrator relays only uncovered questions and the user's answers until the frontier is empty, before any plan is written.
 - Only the orchestrator routes agents, tracks the loop budget, and declares completion.
-- Supporting skills: architect → `grilling` in Grilling mode; QA → `code-review`, plus `orca-cli` to repeat a pilot failure; pilot → `orca-cli`; the other roles need none.
+- Supporting skills: architect → `grilling` in Grilling mode; QA → `code-review`, plus `orca-cli` to repeat a pilot failure; pilot → `orca-cli`; the other roles need none. `orca-cli` comes with Orca, not `.claude/skills/`.
 - The lifecycle operations in root `AGENTS.md` stay outside the loop: QA success never authorizes them, and coder never loads them or runs their formatting or `gh` commands.
