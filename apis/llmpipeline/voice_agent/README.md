@@ -49,6 +49,27 @@ not observable, so realtime first audio under-reports it. Its provider `ttft_ms`
 and `duration_ms` stay alongside as provider data. The p50/p95 benchmark built on
 these fields is in `app/features/voice_sessions/README.md`.
 
+Credential, credit, and BYOK-usage calls to WorkspaceAPIs and AccountsAPIs share
+one keep-alive client (`app/core/http_clients.py`). A fresh TLS connection to the
+local stack measured 370 ms median (491 ms p95) and blocked the audio loop on
+every provider call; a pooled connection measured 2.3 ms median (3.5 ms p95).
+Batch STT (`StreamAdapter` over `LiteLLMSTT`) is provider-bound after VAD end and
+measured 1.8-3.5 s locally; `scribe_v2_realtime` is the low-latency option.
+
+Knowledge-base retrieval normally sits between the final transcript and the first
+LLM token. With streaming STT the interim transcript arrives while the caller is
+still speaking, so `VoiceChatBridge.prefetch_kb` starts the embedding call and the
+vector query on it and restarts once the interim grows by a quarter, so the query
+keeps up with the caller. `stream_turn` reuses the result when the final transcript
+only adds a short suffix (up to 16 characters, over at least 12 prefetched
+characters). Any other final is retrieved again, so a rewritten transcript never
+answers from a different question. `retrieve_and_inject_kb_context` also caches
+the context block per tenant, environment, KB selection and normalized query
+(`KB_CONTEXT_CACHE_TTL_SECONDS`, `KB_CONTEXT_CACHE_MAX_ENTRIES`); repeated
+questions skip both the embedding call and the vector query, and a KB edit stays
+stale for at most the TTL. The TTS first segment may also cut at a clause boundary
+from 8 characters instead of 12, so audio starts on a short lead-in.
+
 ## Call recording
 
 `recording.py` starts a room-composite egress only when the agent enables
@@ -57,7 +78,7 @@ default), the caller must also have consented; otherwise the call runs normally
 and no recording is created. When consent is off, the agent records and only
 announces recording for quality purposes. Once egress starts, the agent speaks
 the matching recording notice before its usual opening. Audio-only OGG files go
-to the private `voice-recordings` container at `{tenantId}/{conversationId}.ogg`;
+to the tenant's private blob container at `recordings/{conversationId}.ogg`;
 WorkspaceAPIs uses the same path for the owner's short-lived download link, and
 the tenant-retention job deletes the file with the conversation. Recording needs
 LiveKit Egress, Redis, and `AZURE_BLOB_STORAGE_CONNECTION_STRING`;
@@ -66,7 +87,9 @@ LiveKit Egress, Redis, and `AZURE_BLOB_STORAGE_CONNECTION_STRING`;
 join the room; `127.0.0.1` breaks recording. Live speech and captions
 keep the actual values; when voice redaction is on, `recording_redaction.py`
 mutes the matching segments in the stored file after the call ends and leaves it
-non-downloadable until that pass writes `redacted` or `not_required`.
+non-downloadable until that pass writes `redacted` or `not_required`. The status
+sidecar also carries `startedAt`, the UTC time egress began, which Studio uses to
+highlight the turn being played.
 
 ## Realtime providers
 

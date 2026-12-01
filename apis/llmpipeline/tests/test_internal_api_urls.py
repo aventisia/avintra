@@ -5,6 +5,8 @@ voice settings from WorkspaceAPIs. Both are served behind a module prefix
 (``/accounts/api``, ``/workspace/api``); ``https://<host>/api`` is a 404.
 """
 
+from types import SimpleNamespace
+
 from app.core import config
 from app.core.byok_usage_manager import ByokUsageManager
 from app.core.credit_manager import CreditManagerService
@@ -74,7 +76,11 @@ def test_fixed_credits_lookup_uses_the_workspace_api(monkeypatch):
         requested.append(url)
         return _StubResponse()
 
-    monkeypatch.setattr(credit_utils.httpx, "get", fake_get)
+    monkeypatch.setattr(
+        credit_utils,
+        "httpx_client",
+        lambda: SimpleNamespace(get=fake_get),
+    )
     ref_id = "ac97ee9c-0bac-4822-8735-32678a36e310"
 
     assert credit_utils.agent_has_fixed_credits(ref_id, "token") is False

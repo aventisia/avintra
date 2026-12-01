@@ -1,5 +1,7 @@
 # KB (Knowledge Base) retrieval utilities for augmenting LLM requests with relevant context chunks
+from collections import OrderedDict
 from datetime import datetime, timezone
+from time import monotonic
 
 from sqlalchemy import bindparam, text
 
@@ -17,6 +19,62 @@ from app.features.vector_stores.vector_stores_factory import get_vector_store
 from app.features.vector_stores.vector_stores_schemas import QueryDocRequest
 
 
+class _ContextCache:
+    """Small TTL + LRU cache for a retrieved context block."""
+
+    def __init__(self) -> None:
+        self._entries: "OrderedDict[tuple, tuple[float, str]]" = OrderedDict()
+
+    def get(self, key: tuple) -> str | None:
+        ttl_seconds = settings.KB_CONTEXT_CACHE_TTL_SECONDS
+        if ttl_seconds <= 0 or settings.KB_CONTEXT_CACHE_MAX_ENTRIES <= 0:
+            return None
+        entry = self._entries.get(key)
+        if entry is None:
+            return None
+        expires_at, context = entry
+        if expires_at <= monotonic():
+            self._entries.pop(key, None)
+            return None
+        self._entries.move_to_end(key)
+        return context
+
+    def put(self, key: tuple, context: str) -> None:
+        ttl_seconds = settings.KB_CONTEXT_CACHE_TTL_SECONDS
+        max_entries = settings.KB_CONTEXT_CACHE_MAX_ENTRIES
+        if ttl_seconds <= 0 or max_entries <= 0:
+            return
+        self._entries[key] = (monotonic() + ttl_seconds, context)
+        self._entries.move_to_end(key)
+        while len(self._entries) > max_entries:
+            self._entries.popitem(last=False)
+
+    def clear(self) -> None:
+        self._entries.clear()
+
+
+_kb_context_cache = _ContextCache()
+
+
+def clear_kb_context_cache() -> None:
+    """Drop every cached context block, e.g. between tests or after KB edits."""
+
+    _kb_context_cache.clear()
+
+
+def _cache_key(query_text: str, llm_request: LLMRequest, user: User) -> tuple:
+    # IMPORTANT NOTE: a KB's embedding model and files live behind its name, so a
+    # change to either stays stale until the TTL expires.
+    return (
+        str(user.tenant_id),
+        normalize_env_type(user.env_type),
+        tuple(sorted(llm_request.kb_names or ())),
+        llm_request.top_k or 5,
+        llm_request.source_threshold if llm_request.source_threshold is not None else 0.1,
+        " ".join(query_text.lower().split()),
+    )
+
+
 # Helper: Extract query text from LLMRequest input
 def _extract_query_from_input(llm_request: LLMRequest) -> str:
     if isinstance(llm_request.input, str):
@@ -31,7 +89,9 @@ def _extract_query_from_input(llm_request: LLMRequest) -> str:
 
 
 # Helper: Inject KB context string into LLMRequest input
-def _inject_context_into_input(llm_request: LLMRequest, context_str: str) -> None:
+def inject_kb_context(llm_request: LLMRequest, context_str: str) -> None:
+    if not context_str:
+        return
     if isinstance(llm_request.input, str):
         llm_request.input = f"{context_str}\n\n{llm_request.input}"
     else:
@@ -179,6 +239,12 @@ async def search_knowledge(query: str, llm_request: LLMRequest, user: User) -> s
         logger.warning("[KB-RETRIEVAL] Empty query — skipping KB retrieval.")
         return ""
 
+    cache_key = _cache_key(query_text, llm_request, user)
+    cached_context = _kb_context_cache.get(cache_key)
+    if cached_context is not None:
+        logger.debug("[KB-RETRIEVAL] Cache hit for a repeated query.")
+        return cached_context
+
     try:
         kb_configs = await _resolve_kb_embedding_configs(
             kb_names=llm_request.kb_names or [],
@@ -271,26 +337,37 @@ async def search_knowledge(query: str, llm_request: LLMRequest, user: User) -> s
         # Format retrieved chunks as a context block for the caller
         chunks_text = "\n\n".join(chunk.content for chunk in all_chunks)
         logger.debug(f"[KB-RETRIEVAL] Retrieved {len(all_chunks)} chunk(s) from knowledge base.")
-        return f"{KB_CONTEXT_OPEN}\n{chunks_text}\n{KB_CONTEXT_CLOSE}"
+        context_str = f"{KB_CONTEXT_OPEN}\n{chunks_text}\n{KB_CONTEXT_CLOSE}"
+        _kb_context_cache.put(cache_key, context_str)
+        return context_str
 
     except Exception as exc:
         logger.warning(f"[KB-RETRIEVAL] Failed to retrieve KB context: {exc} — continuing without KB context.")
         return ""
 
 
-# Main: Query the knowledge base and inject retrieved chunks into LLMRequest
-async def retrieve_and_inject_kb_context(llm_request: LLMRequest, user: User) -> None:
+# Main: Query the knowledge base and return its context block for LLMRequest
+async def retrieve_kb_context(llm_request: LLMRequest, user: User) -> str:
     """
     Queries the knowledge base using the LLM request's input as the query and
-    injects the retrieved chunks as a formatted context block into
-    ``llm_request.input`` in-place. Silently skips on any error to avoid
-    blocking the LLM call.
+    returns the retrieved chunks as a formatted context block. Returns an empty
+    string on any error so callers can continue without KB context.
     """
     query_text = _extract_query_from_input(llm_request)
     if not query_text:
         logger.warning("[KB-RETRIEVAL] Could not extract query text from LLM input — skipping KB retrieval.")
-        return
+        return ""
 
-    context_str = await search_knowledge(query_text, llm_request, user)
+    return await search_knowledge(query_text, llm_request, user)
+
+
+# Main: Query the knowledge base and inject retrieved chunks into LLMRequest
+async def retrieve_and_inject_kb_context(llm_request: LLMRequest, user: User) -> None:
+    """
+    Retrieves the context block for the LLM request's input and injects it into
+    ``llm_request.input`` in-place. Silently skips on any error to avoid
+    blocking the LLM call.
+    """
+    context_str = await retrieve_kb_context(llm_request, user)
     if context_str:
-        _inject_context_into_input(llm_request, context_str)
+        inject_kb_context(llm_request, context_str)

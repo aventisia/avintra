@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using ExecutorLibrary.Models;
+using WorkspaceAPIs.Features.VoiceSessions.DTOs;
 using WorkspaceAPIs.Features.VoiceSessions.Service;
 using WorkspaceAPIs.Helpers;
 
@@ -17,7 +18,7 @@ public static class VoiceAgentSettingsFactoryHarness
 
         failures += Run("AI-first introduction and spoken guidance", () =>
         {
-            var settings = VoiceAgentSettingsFactory.Create(
+            var settings = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -39,7 +40,7 @@ public static class VoiceAgentSettingsFactoryHarness
 
         failures += Run("Human-first sessions do not introduce themselves", () =>
         {
-            var settings = VoiceAgentSettingsFactory.Create(
+            var settings = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -56,17 +57,17 @@ public static class VoiceAgentSettingsFactoryHarness
 
         failures += Run("Variables resolve unless explicitly disabled", () =>
         {
-            var disabled = VoiceAgentSettingsFactory.Create(
+            var disabled = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
                 Parse("""{ "__Goal__Voice": "Hello {{name}}", "__VariablesEnabled__Voice": false, "__Variables__Voice": { "name": "Ada" } }"""));
-            var enabledByDefault = VoiceAgentSettingsFactory.Create(
+            var enabledByDefault = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
                 Parse("""{ "__Goal__Voice": "Hello {{name}}", "__Variables__Voice": { "name": "Ada" } }"""));
-            var missing = VoiceAgentSettingsFactory.Create(
+            var missing = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -78,7 +79,7 @@ public static class VoiceAgentSettingsFactoryHarness
                 }
                 """));
 
-            var noVariables = VoiceAgentSettingsFactory.Create(
+            var noVariables = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -92,7 +93,7 @@ public static class VoiceAgentSettingsFactoryHarness
 
         failures += Run("Engine latency and noise settings resolve with conservative defaults", () =>
         {
-            var defaults = VoiceAgentSettingsFactory.Create(
+            var defaults = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -101,7 +102,7 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual(false, defaults.PreemptiveGeneration);
             AssertEqual("none", defaults.NoiseCancellation);
 
-            var configured = VoiceAgentSettingsFactory.Create(
+            var configured = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -110,7 +111,7 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual(true, configured.PreemptiveGeneration);
             AssertEqual("auto", configured.NoiseCancellation);
 
-            var unknown = VoiceAgentSettingsFactory.Create(
+            var unknown = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -118,7 +119,7 @@ public static class VoiceAgentSettingsFactoryHarness
 
             AssertEqual("none", unknown.NoiseCancellation);
 
-            var enhanced = VoiceAgentSettingsFactory.Create(
+            var enhanced = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -129,27 +130,28 @@ public static class VoiceAgentSettingsFactoryHarness
 
         failures += Run("Call recording defaults off and resolves the toggle", () =>
         {
-            var defaults = VoiceAgentSettingsFactory.Create(
+            var defaults = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
                 Parse("{}"));
-            var configured = VoiceAgentSettingsFactory.Create(
+            var configured = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
-                Parse("""{ "__CallRecording__Voice": true }"""));
-            var malformed = VoiceAgentSettingsFactory.Create(
+                Parse("""{ "__CallRecording__Voice": true }"""),
+                "voice-tenant");
+            var malformed = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
                 Parse("""{ "__CallRecording__Voice": "not-a-bool" }"""));
-            var consentRequired = VoiceAgentSettingsFactory.Create(
+            var consentRequired = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
                 Parse("""{ "__CallRecordingConsentRequired__Voice": false }"""));
-            var consentDefaultsOn = VoiceAgentSettingsFactory.Create(
+            var consentDefaultsOn = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -160,11 +162,13 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual(false, malformed.CallRecording);
             AssertEqual(false, consentRequired.CallRecordingConsentRequired);
             AssertEqual(true, consentDefaultsOn.CallRecordingConsentRequired);
+            AssertEqual("", defaults.TenantContainer);
+            AssertEqual("voice-tenant", configured.TenantContainer);
         });
 
         failures += Run("Malformed pronunciation entries are ignored", () =>
         {
-            var settings = VoiceAgentSettingsFactory.Create(
+            var settings = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -186,7 +190,7 @@ public static class VoiceAgentSettingsFactoryHarness
 
         failures += Run("Redaction settings resolve from the voice node", () =>
         {
-            var defaults = VoiceAgentSettingsFactory.Create(
+            var defaults = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -196,7 +200,7 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual(true, defaults.Redaction.RecordingEnabled);
             AssertEqual(0, defaults.Redaction.Categories.Count);
 
-            var configured = VoiceAgentSettingsFactory.Create(
+            var configured = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -214,7 +218,7 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual("email", configured.Redaction.Categories[0].Name);
             AssertEqual("passport", configured.Redaction.Categories[1].Name);
 
-            var empty = VoiceAgentSettingsFactory.Create(
+            var empty = Create(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 "Reception",
@@ -387,6 +391,19 @@ public static class VoiceAgentSettingsFactoryHarness
     }
 
     private static JsonObject Parse(string json) => JsonNode.Parse(json)!.AsObject();
+
+    private static VoiceAgentSettingsDto Create(
+        Guid flowVersionId,
+        Guid flowId,
+        string? agentName,
+        JsonObject nodeConfig,
+        string tenantContainer = "") =>
+        VoiceAgentSettingsFactory.Create(
+            flowVersionId,
+            flowId,
+            agentName,
+            nodeConfig,
+            tenantContainer);
 
     private static int Run(string name, Action test)
     {

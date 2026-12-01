@@ -15,6 +15,8 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import tool
 from langgraph.graph import END, START, StateGraph
@@ -478,6 +480,12 @@ def _patch_kb(monkeypatch, store: _VectorStore) -> None:
 
 
 class TestSearchKnowledge:
+    @pytest.fixture(autouse=True)
+    def _empty_kb_cache(self):
+        llm_kb_retrieval.clear_kb_context_cache()
+        yield
+        llm_kb_retrieval.clear_kb_context_cache()
+
     def test_returns_the_grounded_context_block(self, monkeypatch):
         store = _VectorStore("Refunds are accepted within 30 days.")
         _patch_kb(monkeypatch, store)

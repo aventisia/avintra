@@ -4,8 +4,10 @@ import { axiosInstance } from "@avplatform/ui/lib";
 import { getStudioSpaceHeaders } from "@/utils/space-headers";
 
 import type { ConversationDto, ConversationMessageDto } from "../dtos/conversation.dto";
+import type { VoiceRecordingDto } from "../dtos/voice-recording.dto";
 
 const conversationsAPIURL = `${import.meta.env.VITE_WORKSPACE_API_PATH}/assist/conversations`;
+const voiceRecordingAPIURL = `${import.meta.env.VITE_WORKSPACE_API_PATH}/assist/voice/sessions`;
 
 /**
  * Retrieves active conversations for a specific flow version.
@@ -24,6 +26,17 @@ export const getMessages = (conversationId: string) =>
   axiosInstance
     .get<IHttpResponse<ConversationMessageDto[]>>(
       `${conversationsAPIURL}/messages/${conversationId}`,
+      { headers: getStudioSpaceHeaders() },
+    )
+    .then((res) => res.data);
+
+/**
+ * Retrieves the short-lived download URL for one of the caller's voice recordings.
+ */
+export const getRecording = (conversationId: string) =>
+  axiosInstance
+    .get<IHttpResponse<VoiceRecordingDto | null>>(
+      `${voiceRecordingAPIURL}/${conversationId}/recording`,
       { headers: getStudioSpaceHeaders() },
     )
     .then((res) => res.data);

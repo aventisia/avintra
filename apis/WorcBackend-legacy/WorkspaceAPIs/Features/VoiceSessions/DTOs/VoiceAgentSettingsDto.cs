@@ -33,6 +33,10 @@ public sealed class VoiceAgentSettingsDto
     [JsonPropertyName("callRecordingConsentRequired")]
     public bool CallRecordingConsentRequired { get; init; } = true;
 
+    /// <summary>The tenant's private blob container that stores call recordings.</summary>
+    [JsonPropertyName("tenantContainer")]
+    public string TenantContainer { get; init; } = string.Empty;
+
     /// <summary>The resolved noise-cancellation mode: none or auto.</summary>
     [JsonPropertyName("noiseCancellation")]
     public string NoiseCancellation { get; init; } = "none";

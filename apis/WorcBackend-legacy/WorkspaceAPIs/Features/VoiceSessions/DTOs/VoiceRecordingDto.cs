@@ -16,4 +16,8 @@ public sealed class VoiceRecordingDto
     /// <summary>The recording redaction status.</summary>
     [JsonPropertyName("status")]
     public string? Status { get; init; }
+
+    /// <summary>When the recorded audio began, in UTC; null for recordings made before this field existed.</summary>
+    [JsonPropertyName("startedAt")]
+    public DateTimeOffset? StartedAt { get; init; }
 }

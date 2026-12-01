@@ -44,6 +44,7 @@ from voice_agent.chat_bridge import (
     VoiceChatBridge,
     VoiceTurnFrame,
     build_voice_llm_request,
+    prefetch_matches,
 )
 from voice_agent.llm_adapter import VoiceEngineLLM, latest_user_text
 from voice_agent.metadata import VoiceJobClaims
@@ -113,8 +114,8 @@ def _agent_settings(**overrides) -> dict:
     return settings
 
 
-async def _noop_kb(_request, _user) -> None:
-    return None
+async def _noop_kb(_request, _user) -> str:
+    return ""
 
 
 def _collect(agen):
@@ -457,6 +458,154 @@ class TestFrameMapping:
 
 
 # ---------------------------------------------------------------------------
+# Knowledge-base prefetch
+# ---------------------------------------------------------------------------
+
+
+class TestKnowledgeBasePrefetch:
+    def test_only_a_final_that_extends_the_interim_matches(self):
+        assert prefetch_matches("what is the refund", "what is the refund policy?")
+        assert not prefetch_matches("what is the refund", "how do refunds work?")
+        assert not prefetch_matches("what is", "what is the refund policy?")
+        assert not prefetch_matches(
+            "what is the refund",
+            "what is the refund policy for orders shipped outside the EU?",
+        )
+
+    def test_stream_turn_reuses_a_matching_prefetch(self, monkeypatch):
+        _patch_session(monkeypatch, _FakeSession())
+        retrieved: list[str] = []
+
+        async def retrieve(request, user):
+            retrieved.append(request.input)
+            return "[Knowledge Base Context]\nkb-fact\n[/Knowledge Base Context]"
+
+        engine = _FakeEngine([_Chunk("delta", "Within 30 days."), _Chunk("done", "")])
+        bridge = VoiceChatBridge(
+            _claims(),
+            _agent_settings(),
+            service=engine,
+            retrieve_kb=retrieve,
+        )
+
+        async def scenario():
+            bridge.prefetch_kb("what is the refund")
+            await asyncio.sleep(0.05)
+            return [
+                frame
+                async for frame in bridge.stream_turn("what is the refund policy?")
+            ]
+
+        frames = asyncio.run(scenario())
+
+        assert retrieved == ["what is the refund"]
+        assert engine.requests[0].input.startswith("[Knowledge Base Context]")
+        assert engine.requests[0].input.endswith("what is the refund policy?")
+        assert frames[-1].kind == "done"
+
+    def test_a_changed_final_retrieves_again(self, monkeypatch):
+        _patch_session(monkeypatch, _FakeSession())
+        retrieved: list[str] = []
+
+        async def retrieve(request, user):
+            retrieved.append(request.input)
+            return "[Knowledge Base Context]\nkb-fact\n[/Knowledge Base Context]"
+
+        engine = _FakeEngine([_Chunk("delta", "Sure."), _Chunk("done", "")])
+        bridge = VoiceChatBridge(
+            _claims(),
+            _agent_settings(),
+            service=engine,
+            retrieve_kb=retrieve,
+        )
+
+        async def scenario():
+            bridge.prefetch_kb("what is the refund")
+            await asyncio.sleep(0.05)
+            async for _frame in bridge.stream_turn("how do refunds work?"):
+                pass
+
+        asyncio.run(scenario())
+
+        assert retrieved == ["what is the refund", "how do refunds work?"]
+        assert engine.requests[0].input.endswith("how do refunds work?")
+
+    def test_a_growing_interim_restarts_the_prefetch(self):
+        started: list[str] = []
+        release = asyncio.Event()
+
+        async def retrieve(request, user):
+            started.append(request.input)
+            await release.wait()
+            return ""
+
+        bridge = VoiceChatBridge(
+            _claims(),
+            _agent_settings(),
+            service=_FakeEngine(),
+            retrieve_kb=retrieve,
+        )
+
+        async def scenario():
+            bridge.prefetch_kb("what is the refund")
+            await asyncio.sleep(0)
+            bridge.prefetch_kb("what is the refund policy for the pro plan")
+            await asyncio.sleep(0)
+            release.set()
+            await bridge.aclose()
+            return started
+
+        assert asyncio.run(scenario()) == [
+            "what is the refund",
+            "what is the refund policy for the pro plan",
+        ]
+
+    def test_aclose_cancels_a_running_prefetch(self):
+        started = asyncio.Event()
+
+        async def retrieve(request, user):
+            started.set()
+            await asyncio.sleep(30)
+            return "never"
+
+        bridge = VoiceChatBridge(
+            _claims(),
+            _agent_settings(),
+            service=_FakeEngine(),
+            retrieve_kb=retrieve,
+        )
+
+        async def scenario():
+            bridge.prefetch_kb("what is the refund policy")
+            await started.wait()
+            await bridge.aclose()
+
+        asyncio.run(scenario())
+
+    def test_an_agent_without_a_knowledge_base_never_prefetches(self):
+        retrieved: list[str] = []
+
+        async def retrieve(request, user):
+            retrieved.append(request.input)
+            return ""
+
+        bridge = VoiceChatBridge(
+            _claims(),
+            _agent_settings(knowledgeBase={"names": []}),
+            service=_FakeEngine(),
+            retrieve_kb=retrieve,
+        )
+
+        async def scenario():
+            bridge.prefetch_kb("what is the refund policy")
+            await asyncio.sleep(0.05)
+
+        asyncio.run(scenario())
+
+        assert retrieved == []
+
+
+# ---------------------------------------------------------------------------
 # LiveKit adapter
 # ---------------------------------------------------------------------------
 
@@ -676,11 +825,8 @@ def _engine_service(recorder, demo_tool) -> ChatService:
     return service
 
 
-async def _kb_injector(request, user) -> None:
-    request.input = (
-        "[Knowledge Base Context]\nkb-fact\n[/Knowledge Base Context]\n\n"
-        + str(request.input)
-    )
+async def _kb_injector(request, user) -> str:
+    return "[Knowledge Base Context]\nkb-fact\n[/Knowledge Base Context]"
 
 
 def _demo_tool(calls: list[str]):

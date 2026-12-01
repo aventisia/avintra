@@ -84,6 +84,12 @@ class Settings(BaseSettings):
     QDRANT_URL: str = ""
     QDRANT_API_KEY: str = ""
 
+    # Knowledge-base retrieval caches the context block per tenant, environment,
+    # KB selection and query, so a repeated question skips the embedding call and
+    # the vector query. Answers can be stale for at most the TTL; 0 disables it.
+    KB_CONTEXT_CACHE_TTL_SECONDS: int = 600
+    KB_CONTEXT_CACHE_MAX_ENTRIES: int = 256
+
     # TTS/STT
     ELEVENLABS_API_URL: str = "https://api.elevenlabs.io/v1"
     ELEVENLABS_API_KEY: str = ""

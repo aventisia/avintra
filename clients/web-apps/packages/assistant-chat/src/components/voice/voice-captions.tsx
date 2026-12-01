@@ -33,16 +33,21 @@ const formatTurnTime = (date: Date): string =>
 
 const VoiceTurnTime = memo(function VoiceTurnTime({ createdAt }: { createdAt: string }) {
   const date = new Date(createdAt);
-  if (Number.isNaN(date.getTime())) return null;
+  if (Number.isNaN(date.getTime()) || date.getUTCFullYear() <= 1) return null;
 
   return (
-    <time
-      dateTime={date.toISOString()}
-      title={date.toLocaleString()}
-      className="text-2xs tabular-nums text-muted-foreground"
-    >
-      {formatTurnTime(date)}
-    </time>
+    <>
+      <span aria-hidden="true" className="text-line-strong">
+        —
+      </span>
+      <time
+        dateTime={date.toISOString()}
+        title={date.toLocaleString()}
+        className="text-2xs tabular-nums text-muted-foreground"
+      >
+        {formatTurnTime(date)}
+      </time>
+    </>
   );
 });
 
@@ -60,17 +65,20 @@ export type VoiceCaptionsProps = {
   showLatency?: boolean;
   size?: "md" | "lg";
   className?: string;
+  /** Turn currently being played back, when the call recording is available. */
+  activeTurnId?: string;
 };
 
 /** Live captions; caller words still being transcribed render in italics. */
-export const VoiceCaptions = ({
+export const VoiceCaptions = memo(function VoiceCaptions({
   turns,
   agentName = "Agent",
   callerName = "You",
   showLatency,
   size = "md",
   className,
-}: VoiceCaptionsProps) => {
+  activeTurnId,
+}: VoiceCaptionsProps) {
   const endRef = useRef<HTMLDivElement>(null);
   const lastTurn = turns[turns.length - 1];
 
@@ -81,8 +89,16 @@ export const VoiceCaptions = ({
   return (
     <div className={cn("flex flex-col gap-4", className)}>
       {turns.map((turn) => {
+        const isActive = turn.id === activeTurnId;
         return (
-          <div key={turn.id} className="flex flex-col gap-1.5">
+          <div
+            key={turn.id}
+            aria-current={isActive ? "true" : undefined}
+            className={cn(
+              "flex flex-col gap-1.5 transition-colors",
+              isActive && "-mx-2 rounded-md bg-sunken px-2 py-1.5",
+            )}
+          >
             <div className="flex items-baseline gap-2">
               <span
                 className={cn(
@@ -129,4 +145,4 @@ export const VoiceCaptions = ({
       <div ref={endRef} />
     </div>
   );
-};
+});

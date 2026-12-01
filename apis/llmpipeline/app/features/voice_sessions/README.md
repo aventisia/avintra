@@ -241,6 +241,7 @@ in production.
 | `SSL_VERIFY` | worker | Set `false` only for a local self-signed WorkspaceAPIs certificate. |
 | `POSTGRESQL_WORKSPACE_DB_NAME` | worker | Workspace database holding conversations and messages. |
 | `MAX_ACTIVE_VOICE_SESSIONS_PER_USER` | WorkspaceAPIs | Concurrent active calls one user may hold; defaults to `50`. Raise only for a load test. |
+| `KB_CONTEXT_CACHE_TTL_SECONDS` / `KB_CONTEXT_CACHE_MAX_ENTRIES` | worker | Knowledge-base context cache; defaults to `600` seconds and `256` entries. `0` disables it. |
 | Provider keys / BYOK credential names | llmpipeline | Resolved by the existing LiteLLM STT/TTS/LLM providers; no separate voice provider configuration. |
 
 ## Event and error contract

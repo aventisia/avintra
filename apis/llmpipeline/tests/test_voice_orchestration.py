@@ -393,6 +393,61 @@ def test_empty_transcript_returns_to_listening():
     assert states == ["listening", "processing", "listening"]
 
 
+def test_pipeline_final_transcript_keeps_the_caller_stop_for_endpointing():
+    published: list[dict] = []
+    events = VoiceSessionEvents("conversation-1", publish=published.append)
+    session = session_runtime.VoiceSession(
+        ctx=None,
+        claims=_claims(),
+        agent_settings={},
+        started_at=0.0,
+        events=events,
+        lifecycle=None,
+        caller_identity="caller",
+    )
+
+    events.state("listening", "idle")
+    events.user_state("speaking")
+    events.user_state("listening")
+    session.on_user_input_transcribed(
+        SimpleNamespace(is_final=True, transcript="hello there")
+    )
+    turn = events.begin_turn()
+    events.assistant_delta(turn, "Hi.")
+    events.tts_first_audio()
+    events.finish_turn(turn)
+
+    [timing_event] = [
+        event for event in _of_type(published, "timing") if event["stage"] == "turn"
+    ]
+    voice_timing = timing_event["voice_turn_timing"]
+    assert voice_timing["endpointing_ms"] is not None
+    assert voice_timing["caller_to_speaking_ms"] is not None
+
+
+def test_an_interim_transcript_warms_the_knowledge_base_prefetch():
+    prefetched: list[str] = []
+    session = session_runtime.VoiceSession(
+        ctx=None,
+        claims=_claims(),
+        agent_settings={},
+        started_at=0.0,
+        events=VoiceSessionEvents("conversation-1", publish=lambda _event: None),
+        lifecycle=None,
+        caller_identity="caller",
+        pipeline_bridge=SimpleNamespace(prefetch_kb=prefetched.append),
+    )
+
+    session.on_user_input_transcribed(
+        SimpleNamespace(is_final=False, transcript="what is the refund")
+    )
+    session.on_user_input_transcribed(
+        SimpleNamespace(is_final=True, transcript="what is the refund policy?")
+    )
+
+    assert prefetched == ["what is the refund"]
+
+
 def test_caller_stop_to_final_and_first_audio_are_measured_on_a_streaming_stt_turn():
     published: list[dict] = []
     events = VoiceSessionEvents("conversation-1", publish=published.append)
@@ -468,6 +523,42 @@ def test_finished_turn_persists_the_same_timing_object_as_its_event():
     assert persisted == [(turn, timing_event["voice_turn_timing"])]
     assert persisted[0][1]["stt_ms"] == 80
     assert len([event for event in _of_type(published, "timing") if event["stage"] == "turn"]) == 1
+
+
+def test_first_audio_after_the_text_finished_still_lands_on_that_turn():
+    published: list[dict] = []
+    persisted: list[tuple[int, dict]] = []
+
+    async def persist(turn_id: int, timing: dict) -> None:
+        persisted.append((turn_id, timing))
+
+    events = VoiceSessionEvents(
+        "conversation-1",
+        publish=published.append,
+        persist_turn=persist,
+    )
+
+    async def run() -> int:
+        events.state("listening", "idle")
+        events.user_state("speaking")
+        events.user_state("listening")
+        events.caller_transcript("hello there")
+        turn = events.begin_turn()
+        events.assistant_delta(turn, "Hi.")
+        events.finish_turn(turn)
+        await asyncio.sleep(0)
+        assert persisted == []
+        events.tts_first_audio()
+        await events.aclose()
+        return turn
+
+    turn = asyncio.run(run())
+
+    [row] = persisted
+    turn_id, timing = row
+    assert turn_id == turn
+    assert timing["tts_first_audio_ms"] is not None
+    assert timing["caller_to_speaking_ms"] is not None
 
 
 def test_unpersisted_turn_emits_timing_without_touching_the_previous_row():

@@ -1,5 +1,5 @@
-import requests
 from fastapi import HTTPException
+from app.core.http_clients import requests_session
 from app.core.logger import logger
 from typing import Dict, Any
 from urllib.parse import quote
@@ -69,7 +69,7 @@ class VaultCredentialManager:
                 headers["Authorization"] = f"Bearer {jwt}"
 
             # Make the request to fetch vault credential data by name
-            response = requests.get(
+            response = requests_session().get(
                 f"{self.api_url}/decrypted-data/by-name/{quote(vault_credential_name, safe='')}",
                 headers=headers,
                 timeout=60,
