@@ -3,1697 +3,881 @@
  *
  * This is the single source of truth for the sidecar's plugin set. It is
  * consumed by:
- *   - src/corsair.ts        (runtime registration + provisioning)
- *   - src/generate-corsair-configs.ts (generates Corsair action configs, mappings, and OpenAPI specs)
- *   - src/dcp-generator/generator.test.ts (DCP generator validation)
+ *   - src/corsair.ts           (lazy runtime registration + provisioning)
+ *   - src/plugin-shard-worker.ts (sharded config generation and tool seeding)
  *
- * Each plugin package (@corsair-dev/<id>) exports a factory function named
- * after the package (e.g. `github`, `openai`, `gmail`). We import them all and
- * instantiate them into the `plugins` array.
+ * Importing every plugin module at once costs about 5 GB of heap, above Node's
+ * default limit, and Node never unloads ESM modules, so the registry only stores
+ * lazy importers: a plugin's module is imported the first time it is used.
+ * Sharded offline work calls loadPlugins() to import one slice at a time.
  *
  * NOTE: This file is generated from the authoritative package list in the
  * corsairdev/corsair monorepo (packages/ directory). To add/remove a plugin,
- * edit the imports below and the `plugins` array, then run `npm install`.
+ * edit the REGISTRY below and run "npm install".
  */
 // Polyfill Node < 20 globals (File/Blob) before any plugin module is loaded.
-// Some plugins reference `File` at module-load time; the server runs Node 18.
+// Some plugins reference File at module-load time; the server runs Node 18.
 import "./polyfills.js";
-import { ably } from "@corsair-dev/ably";
-import { abstract } from "@corsair-dev/abstract";
-import { abuseipdb } from "@corsair-dev/abuseipdb";
-import { abyssale } from "@corsair-dev/abyssale";
-import { accrediblecertificates } from "@corsair-dev/accrediblecertificates";
-import { activecampaign } from "@corsair-dev/activecampaign";
-import { activetrail } from "@corsair-dev/activetrail";
-import { addresszen } from "@corsair-dev/addresszen";
-import { adyntel } from "@corsair-dev/adyntel";
-import { aeroleads } from "@corsair-dev/aeroleads";
-import { affinda } from "@corsair-dev/affinda";
-import { agencyzoom } from "@corsair-dev/agencyzoom";
-import { agentmail } from "@corsair-dev/agentmail";
-import { agentql } from "@corsair-dev/agentql";
-import { agenty } from "@corsair-dev/agenty";
-import { agiled } from "@corsair-dev/agiled";
-import { agilitycms } from "@corsair-dev/agilitycms";
-import { ahrefs } from "@corsair-dev/ahrefs";
-import { aimlapi } from "@corsair-dev/aimlapi";
-import { airtable } from "@corsair-dev/airtable";
-import { aivoov } from "@corsair-dev/aivoov";
-import { akta } from "@corsair-dev/akta";
-import { alchemy } from "@corsair-dev/alchemy";
-import { algolia } from "@corsair-dev/algolia";
-import { alibaba } from "@corsair-dev/alibaba";
-import { allimagesai } from "@corsair-dev/allimagesai";
-import { alphavantage } from "@corsair-dev/alphavantage";
-import { altoviz } from "@corsair-dev/altoviz";
-import { alttextai } from "@corsair-dev/alttextai";
-import { amara } from "@corsair-dev/amara";
-import { ambee } from "@corsair-dev/ambee";
-import { ambientweather } from "@corsair-dev/ambientweather";
-import { amcards } from "@corsair-dev/amcards";
-import { amika } from "@corsair-dev/amika";
-import { amplitude } from "@corsair-dev/amplitude";
-import { anchorbrowser } from "@corsair-dev/anchorbrowser";
-import { anonyflow } from "@corsair-dev/anonyflow";
-import { anthropicadministrator } from "@corsair-dev/anthropicadministrator";
-import { anyapi } from "@corsair-dev/anyapi";
-import { apaleo } from "@corsair-dev/apaleo";
-import { api2pdf } from "@corsair-dev/api2pdf";
-import { apibible } from "@corsair-dev/apibible";
-import { apify } from "@corsair-dev/apify";
-import { apilabz } from "@corsair-dev/apilabz";
-import { apininjas } from "@corsair-dev/apininjas";
-import { apipie } from "@corsair-dev/apipie";
-import { apisports } from "@corsair-dev/apisports";
-import { apollo } from "@corsair-dev/apollo";
-import { appointo } from "@corsair-dev/appointo";
-import { aryn } from "@corsair-dev/aryn";
-import { asana } from "@corsair-dev/asana";
-import { ascora } from "@corsair-dev/ascora";
-import { ashby } from "@corsair-dev/ashby";
-import { asindataapi } from "@corsair-dev/asindataapi";
-import { asticaai } from "@corsair-dev/asticaai";
-import { asyncinterview } from "@corsair-dev/asyncinterview";
-import { attio } from "@corsair-dev/attio";
-import { autom } from "@corsair-dev/autom";
-import { ayrshare } from "@corsair-dev/ayrshare";
-import { azuredevops } from "@corsair-dev/azuredevops";
-import { backendless } from "@corsair-dev/backendless";
-import { bannerbear } from "@corsair-dev/bannerbear";
-import { bart } from "@corsair-dev/bart";
-import { basecamp } from "@corsair-dev/basecamp";
-import { baselinker } from "@corsair-dev/baselinker";
-import { baserow } from "@corsair-dev/baserow";
-import { basin } from "@corsair-dev/basin";
-import { beaconstac } from "@corsair-dev/beaconstac";
-import { beamer } from "@corsair-dev/beamer";
-import { beeminder } from "@corsair-dev/beeminder";
-import { benchmarkemail } from "@corsair-dev/benchmarkemail";
-import { benzinga } from "@corsair-dev/benzinga";
-import { bestbuy } from "@corsair-dev/bestbuy";
-import { bettercontact } from "@corsair-dev/bettercontact";
-import { betterproposals } from "@corsair-dev/betterproposals";
-import { betterstack } from "@corsair-dev/betterstack";
-import { bigdatacloud } from "@corsair-dev/bigdatacloud";
-import { bigmailer } from "@corsair-dev/bigmailer";
-import { bigml } from "@corsair-dev/bigml";
-import { bigpictureio } from "@corsair-dev/bigpictureio";
-import { bitbucket } from "@corsair-dev/bitbucket";
-import { bitwarden } from "@corsair-dev/bitwarden";
-import { blackbaud } from "@corsair-dev/blackbaud";
-import { blazemeter } from "@corsair-dev/blazemeter";
-import { blocknative } from "@corsair-dev/blocknative";
-import { bluesky } from "@corsair-dev/bluesky";
-import { boat } from "@corsair-dev/boat";
-import { boldsign } from "@corsair-dev/boldsign";
-import { boloforms } from "@corsair-dev/boloforms";
-import { boltiot } from "@corsair-dev/boltiot";
-import { bonsai } from "@corsair-dev/bonsai";
-import { bookingmood } from "@corsair-dev/bookingmood";
-import { booqable } from "@corsair-dev/booqable";
-import { borneo } from "@corsair-dev/borneo";
-import { botbaba } from "@corsair-dev/botbaba";
-import { botpress } from "@corsair-dev/botpress";
-import { botsonic } from "@corsair-dev/botsonic";
-import { bouncer } from "@corsair-dev/bouncer";
-import { box } from "@corsair-dev/box";
-import { boxhero } from "@corsair-dev/boxhero";
-import { brandfetch } from "@corsair-dev/brandfetch";
-import { bravesearch } from "@corsair-dev/bravesearch";
-import { breathehr } from "@corsair-dev/breathehr";
-import { brevo } from "@corsair-dev/brevo";
-import { brex } from "@corsair-dev/brex";
-import { brightdata } from "@corsair-dev/brightdata";
-import { browseai } from "@corsair-dev/browseai";
-import { browserbase } from "@corsair-dev/browserbase";
-import { browserless } from "@corsair-dev/browserless";
-import { browsertool } from "@corsair-dev/browsertool";
-import { browseruse } from "@corsair-dev/browseruse";
-import { bubble } from "@corsair-dev/bubble";
-import { bugherd } from "@corsair-dev/bugherd";
-import { bugsnag } from "@corsair-dev/bugsnag";
-import { buildkite } from "@corsair-dev/buildkite";
-import { builtwith } from "@corsair-dev/builtwith";
-import { bunnycdn } from "@corsair-dev/bunnycdn";
-import { bytedance } from "@corsair-dev/bytedance";
-import { byteforms } from "@corsair-dev/byteforms";
-import { cal } from "@corsair-dev/cal";
-import { calendly } from "@corsair-dev/calendly";
-import { callingly } from "@corsair-dev/callingly";
-import { callpage } from "@corsair-dev/callpage";
-import { campaigncleaner } from "@corsair-dev/campaigncleaner";
-import { campayn } from "@corsair-dev/campayn";
-import { canny } from "@corsair-dev/canny";
-import { canva } from "@corsair-dev/canva";
-import { canvas } from "@corsair-dev/canvas";
-import { capsulecrm } from "@corsair-dev/capsulecrm";
-import { carbone } from "@corsair-dev/carbone";
-import { castingwords } from "@corsair-dev/castingwords";
-import { cdrplatform } from "@corsair-dev/cdrplatform";
-import { celigo } from "@corsair-dev/celigo";
-import { certifier } from "@corsair-dev/certifier";
-import { certspotter } from "@corsair-dev/certspotter";
-import { chargebee } from "@corsair-dev/chargebee";
-import { chaser } from "@corsair-dev/chaser";
-import { chatbotkit } from "@corsair-dev/chatbotkit";
-import { chatfai } from "@corsair-dev/chatfai";
-import { chatwork } from "@corsair-dev/chatwork";
-import { chmeetings } from "@corsair-dev/chmeetings";
-import { cincopa } from "@corsair-dev/cincopa";
-import { circleci } from "@corsair-dev/circleci";
-import { claidai } from "@corsair-dev/claidai";
-import { classmarker } from "@corsair-dev/classmarker";
-import { clay } from "@corsair-dev/clay";
-import { clickhouse } from "@corsair-dev/clickhouse";
-import { clickmeeting } from "@corsair-dev/clickmeeting";
-import { clicksend } from "@corsair-dev/clicksend";
-import { clickup } from "@corsair-dev/clickup";
-import { clientary } from "@corsair-dev/clientary";
-import { clockify } from "@corsair-dev/clockify";
-import { cloro } from "@corsair-dev/cloro";
-import { close } from "@corsair-dev/close";
-import { cloudcart } from "@corsair-dev/cloudcart";
-import { cloudconvert } from "@corsair-dev/cloudconvert";
-import { cloudflare } from "@corsair-dev/cloudflare";
-import { cloudflareapikey } from "@corsair-dev/cloudflareapikey";
-import { cloudflarebrowserrendering } from "@corsair-dev/cloudflarebrowserrendering";
-import { cloudinary } from "@corsair-dev/cloudinary";
-import { cloudlayer } from "@corsair-dev/cloudlayer";
-import { coassemble } from "@corsair-dev/coassemble";
-import { coda } from "@corsair-dev/coda";
-import { codacy } from "@corsair-dev/codacy";
-import { codeinterpreter } from "@corsair-dev/codeinterpreter";
-import { codereadr } from "@corsair-dev/codereadr";
-import { cody } from "@corsair-dev/cody";
-import { coinbase } from "@corsair-dev/coinbase";
-import { coinmarketcal } from "@corsair-dev/coinmarketcal";
-import { coinmarketcap } from "@corsair-dev/coinmarketcap";
-import { collegefootballdata } from "@corsair-dev/collegefootballdata";
-import { commcare } from "@corsair-dev/commcare";
-import { companyenrich } from "@corsair-dev/companyenrich";
-import { composio } from "@corsair-dev/composio";
-import { confluence } from "@corsair-dev/confluence";
-import { connecteam } from "@corsair-dev/connecteam";
-import { contactout } from "@corsair-dev/contactout";
-import { contentfulgraphql } from "@corsair-dev/contentfulgraphql";
-import { contextdev } from "@corsair-dev/contextdev";
-import { contextsevenmcp } from "@corsair-dev/contextsevenmcp";
-import { conversiontools } from "@corsair-dev/conversiontools";
-import { convex } from "@corsair-dev/convex";
-import { convoloai } from "@corsair-dev/convoloai";
-import { cosmic } from "@corsair-dev/cosmic";
-import { countdownapi } from "@corsair-dev/countdownapi";
-import { craftmypdf } from "@corsair-dev/craftmypdf";
-import { crawl4ai } from "@corsair-dev/crawl4ai";
-import { crowterminal } from "@corsair-dev/crowterminal";
-import { currencyscoop } from "@corsair-dev/currencyscoop";
-import { currentsapi } from "@corsair-dev/currentsapi";
-import { cursor } from "@corsair-dev/cursor";
-import { customerio } from "@corsair-dev/customerio";
-import { customgpt } from "@corsair-dev/customgpt";
-import { customjs } from "@corsair-dev/customjs";
-import { cuttly } from "@corsair-dev/cuttly";
-import { d2lbrightspace } from "@corsair-dev/d2lbrightspace";
-import { dadataru } from "@corsair-dev/dadataru";
-import { daffy } from "@corsair-dev/daffy";
-import { databox } from "@corsair-dev/databox";
-import { databricks } from "@corsair-dev/databricks";
-import { datadog } from "@corsair-dev/datadog";
-import { dataforseo } from "@corsair-dev/dataforseo";
-import { datarobot } from "@corsair-dev/datarobot";
-import { daytona } from "@corsair-dev/daytona";
-import { deepline } from "@corsair-dev/deepline";
-import { deepseek } from "@corsair-dev/deepseek";
-import { defillama } from "@corsair-dev/defillama";
-import { demio } from "@corsair-dev/demio";
-import { deployhq } from "@corsair-dev/deployhq";
-import { desktime } from "@corsair-dev/desktime";
-import { devinmcp } from "@corsair-dev/devinmcp";
-import { dialpad } from "@corsair-dev/dialpad";
-import { diffbot } from "@corsair-dev/diffbot";
-import { digicert } from "@corsair-dev/digicert";
-import { digitalocean } from "@corsair-dev/digitalocean";
-import { discord } from "@corsair-dev/discord";
-import { discourse } from "@corsair-dev/discourse";
-import { dnsfilter } from "@corsair-dev/dnsfilter";
-import { dockerhub } from "@corsair-dev/dockerhub";
-import { docmosis } from "@corsair-dev/docmosis";
-import { docparser } from "@corsair-dev/docparser";
-import { docraptor } from "@corsair-dev/docraptor";
-import { docsbotai } from "@corsair-dev/docsbotai";
-import { docsumo } from "@corsair-dev/docsumo";
-import { documenso } from "@corsair-dev/documenso";
-import { docupost } from "@corsair-dev/docupost";
-import { docuseal } from "@corsair-dev/docuseal";
-import { docusign } from "@corsair-dev/docusign";
-import { dodopayments } from "@corsair-dev/dodopayments";
-import { doppler } from "@corsair-dev/doppler";
-import { dopplermarketingautomation } from "@corsair-dev/dopplermarketingautomation";
-import { dovetail } from "@corsair-dev/dovetail";
-import { draftable } from "@corsair-dev/draftable";
-import { dreamstudio } from "@corsair-dev/dreamstudio";
-import { dripcel } from "@corsair-dev/dripcel";
-import { dropbox } from "@corsair-dev/dropbox";
-import { dropboxsign } from "@corsair-dev/dropboxsign";
-import { dropcontact } from "@corsair-dev/dropcontact";
-import { dub } from "@corsair-dev/dub";
-import { dynapictures } from "@corsair-dev/dynapictures";
-import { e2b } from "@corsair-dev/e2b";
-import { echtpost } from "@corsair-dev/echtpost";
-import { ecologi } from "@corsair-dev/ecologi";
-import { elevenlabs } from "@corsair-dev/elevenlabs";
-import { elorus } from "@corsair-dev/elorus";
-import { emailable } from "@corsair-dev/emailable";
-import { emailoctopus } from "@corsair-dev/emailoctopus";
-import { emelia } from "@corsair-dev/emelia";
-import { encodian } from "@corsair-dev/encodian";
-import { endorsal } from "@corsair-dev/endorsal";
-import { enginemailer } from "@corsair-dev/enginemailer";
-import { enigma } from "@corsair-dev/enigma";
-import { epicgames } from "@corsair-dev/epicgames";
-import { erpnext } from "@corsair-dev/erpnext";
-import { esignatures } from "@corsair-dev/esignatures";
-import { esputnik } from "@corsair-dev/esputnik";
-import { etermin } from "@corsair-dev/etermin";
-import { eventbrite } from "@corsair-dev/eventbrite";
-import { eventee } from "@corsair-dev/eventee";
-import { eventzilla } from "@corsair-dev/eventzilla";
-import { everhour } from "@corsair-dev/everhour";
-import { exa } from "@corsair-dev/exa";
-import { excel } from "@corsair-dev/excel";
-import { exist } from "@corsair-dev/exist";
-import { extractaai } from "@corsair-dev/extractaai";
-import { facebook } from "@corsair-dev/facebook";
-import { fal } from "@corsair-dev/fal";
-import { faraday } from "@corsair-dev/faraday";
-import { fathom } from "@corsair-dev/fathom";
-import { fathomai } from "@corsair-dev/fathomai";
-import { felt } from "@corsair-dev/felt";
-import { fibery } from "@corsair-dev/fibery";
-import { fidel } from "@corsair-dev/fidel";
-import { figma } from "@corsair-dev/figma";
-import { filevine } from "@corsair-dev/filevine";
-import { filloutforms } from "@corsair-dev/filloutforms";
-import { finage } from "@corsair-dev/finage";
-import { findymail } from "@corsair-dev/findymail";
-import { finerworks } from "@corsair-dev/finerworks";
-import { finmei } from "@corsair-dev/finmei";
-import { firebase } from "@corsair-dev/firebase";
-import { fireberry } from "@corsair-dev/fireberry";
-import { firecrawl } from "@corsair-dev/firecrawl";
-import { fireflies } from "@corsair-dev/fireflies";
-import { fixer } from "@corsair-dev/fixer";
-import { flexisign } from "@corsair-dev/flexisign";
-import { flutterwave } from "@corsair-dev/flutterwave";
-import { fluxguard } from "@corsair-dev/fluxguard";
-import { fly } from "@corsair-dev/fly";
-import { folk } from "@corsair-dev/folk";
-import { followupboss } from "@corsair-dev/followupboss";
-import { fomo } from "@corsair-dev/fomo";
-import { forcemanager } from "@corsair-dev/forcemanager";
-import { formbricks } from "@corsair-dev/formbricks";
-import { formdesk } from "@corsair-dev/formdesk";
-import { foursquare } from "@corsair-dev/foursquare";
-import { freeagent } from "@corsair-dev/freeagent";
-import { freshbooks } from "@corsair-dev/freshbooks";
-import { freshdesk } from "@corsair-dev/freshdesk";
-import { fundable } from "@corsair-dev/fundable";
-import { gagelist } from "@corsair-dev/gagelist";
-import { gamma } from "@corsair-dev/gamma";
-import { gatherup } from "@corsair-dev/gatherup";
-import { gemini } from "@corsair-dev/gemini";
-import { genderapi } from "@corsair-dev/genderapi";
-import { genderapiio } from "@corsair-dev/genderapiio";
-import { genderize } from "@corsair-dev/genderize";
-import { geoapify } from "@corsair-dev/geoapify";
-import { geocodio } from "@corsair-dev/geocodio";
-import { geokeo } from "@corsair-dev/geokeo";
-import { getprospect } from "@corsair-dev/getprospect";
-import { ghost } from "@corsair-dev/ghost";
-import { giftup } from "@corsair-dev/giftup";
-import { gigasheet } from "@corsair-dev/gigasheet";
-import { giphy } from "@corsair-dev/giphy";
-import { gitea } from "@corsair-dev/gitea";
-import { github } from "@corsair-dev/github";
-import { gitlab } from "@corsair-dev/gitlab";
-import { givebutter } from "@corsair-dev/givebutter";
-import { gladia } from "@corsair-dev/gladia";
-import { gleap } from "@corsair-dev/gleap";
-import { globalping } from "@corsair-dev/globalping";
-import { gmail } from "@corsair-dev/gmail";
-import { gmicloud } from "@corsair-dev/gmicloud";
-import { godial } from "@corsair-dev/godial";
-import { gong } from "@corsair-dev/gong";
-import { googleaddressvalidation } from "@corsair-dev/googleaddressvalidation";
-import { googleadmin } from "@corsair-dev/googleadmin";
-import { googleads } from "@corsair-dev/googleads";
-import { googleanalytics } from "@corsair-dev/googleanalytics";
-import { googlebigquery } from "@corsair-dev/googlebigquery";
-import { googlecalendar } from "@corsair-dev/googlecalendar";
-import { googleclassroom } from "@corsair-dev/googleclassroom";
-import { googlecloudvision } from "@corsair-dev/googlecloudvision";
-import { googlecontacts } from "@corsair-dev/googlecontacts";
-import { googledocs } from "@corsair-dev/googledocs";
-import { googledrive } from "@corsair-dev/googledrive";
-import { googlemaps } from "@corsair-dev/googlemaps";
-import { googlemeet } from "@corsair-dev/googlemeet";
-import { googlephotos } from "@corsair-dev/googlephotos";
-import { googlesearchconsole } from "@corsair-dev/googlesearchconsole";
-import { googlesheets } from "@corsair-dev/googlesheets";
-import { googleslides } from "@corsair-dev/googleslides";
-import { googletasks } from "@corsair-dev/googletasks";
-import { gorgias } from "@corsair-dev/gorgias";
-import { gosquared } from "@corsair-dev/gosquared";
-import { grafana } from "@corsair-dev/grafana";
-import { griptape } from "@corsair-dev/griptape";
-import { grist } from "@corsair-dev/grist";
-import { groqcloud } from "@corsair-dev/groqcloud";
-import { gumroad } from "@corsair-dev/gumroad";
-import { habitica } from "@corsair-dev/habitica";
-import { hackernews } from "@corsair-dev/hackernews";
-import { handwrytten } from "@corsair-dev/handwrytten";
-import { happyscribe } from "@corsair-dev/happyscribe";
-import { harvest } from "@corsair-dev/harvest";
-import { hashnode } from "@corsair-dev/hashnode";
-import { helpscout } from "@corsair-dev/helpscout";
-import { helpwise } from "@corsair-dev/helpwise";
-import { here } from "@corsair-dev/here";
-import { hex } from "@corsair-dev/hex";
-import { heygen } from "@corsair-dev/heygen";
-import { heyy } from "@corsair-dev/heyy";
-import { higgsfield } from "@corsair-dev/higgsfield";
-import { honeybadger } from "@corsair-dev/honeybadger";
-import { honeyhive } from "@corsair-dev/honeyhive";
-import { hookdeck } from "@corsair-dev/hookdeck";
-import { hotspotsystem } from "@corsair-dev/hotspotsystem";
-import { htmltoimage } from "@corsair-dev/htmltoimage";
-import { hubplanner } from "@corsair-dev/hubplanner";
-import { hubspot } from "@corsair-dev/hubspot";
-import { huggingface } from "@corsair-dev/huggingface";
-import { humanitix } from "@corsair-dev/humanitix";
-import { hunterio } from "@corsair-dev/hunterio";
-import { hypeauditor } from "@corsair-dev/hypeauditor";
-import { hyperbrowser } from "@corsair-dev/hyperbrowser";
-import { identitycheck } from "@corsair-dev/identitycheck";
-import { ignisign } from "@corsair-dev/ignisign";
-import { imagekit } from "@corsair-dev/imagekit";
-import { imagior } from "@corsair-dev/imagior";
-import { imejisio } from "@corsair-dev/imejisio";
-import { imgbb } from "@corsair-dev/imgbb";
-import { imgix } from "@corsair-dev/imgix";
-import { inboxkit } from "@corsair-dev/inboxkit";
-import { inkbox } from "@corsair-dev/inkbox";
-import { insightoai } from "@corsair-dev/insightoai";
-import { instabox } from "@corsair-dev/instabox";
-import { instagram } from "@corsair-dev/instagram";
-import { instantly } from "@corsair-dev/instantly";
-import { intercom } from "@corsair-dev/intercom";
-import { interzoid } from "@corsair-dev/interzoid";
-import { ip2proxy } from "@corsair-dev/ip2proxy";
-import { ip2whois } from "@corsair-dev/ip2whois";
-import { jigsawstack } from "@corsair-dev/jigsawstack";
-import { jira } from "@corsair-dev/jira";
-import { jobnimbus } from "@corsair-dev/jobnimbus";
-import { jotform } from "@corsair-dev/jotform";
-import { jumpcloud } from "@corsair-dev/jumpcloud";
-import { junglescout } from "@corsair-dev/junglescout";
-import { kadoa } from "@corsair-dev/kadoa";
-import { kaggle } from "@corsair-dev/kaggle";
-import { kalshi } from "@corsair-dev/kalshi";
-import { kanbanize } from "@corsair-dev/kanbanize";
-import { keen } from "@corsair-dev/keen";
-import { keenable } from "@corsair-dev/keenable";
-import { kernel } from "@corsair-dev/kernel";
-import { keyword } from "@corsair-dev/keyword";
-import { kibana } from "@corsair-dev/kibana";
-import { kickbox } from "@corsair-dev/kickbox";
-import { kit } from "@corsair-dev/kit";
-import { klaviyo } from "@corsair-dev/klaviyo";
-import { klazify } from "@corsair-dev/klazify";
-import { kling } from "@corsair-dev/kling";
-import { klipfolio } from "@corsair-dev/klipfolio";
-import { knack } from "@corsair-dev/knack";
-import { kofi } from "@corsair-dev/kofi";
-import { kommo } from "@corsair-dev/kommo";
-import { kontentai } from "@corsair-dev/kontentai";
-import { krakenio } from "@corsair-dev/krakenio";
-import { labs64netlicensing } from "@corsair-dev/labs64netlicensing";
-import { laposta } from "@corsair-dev/laposta";
-import { launchdarkly } from "@corsair-dev/launchdarkly";
-import { leexi } from "@corsair-dev/leexi";
-import { leiga } from "@corsair-dev/leiga";
-import { lemlist } from "@corsair-dev/lemlist";
-import { lemonsqueezy } from "@corsair-dev/lemonsqueezy";
-import { letta } from "@corsair-dev/letta";
-import { lever } from "@corsair-dev/lever";
-import { lexoffice } from "@corsair-dev/lexoffice";
-import { linear } from "@corsair-dev/linear";
-import { linguapop } from "@corsair-dev/linguapop";
-import { linkedin } from "@corsair-dev/linkedin";
-import { linkhut } from "@corsair-dev/linkhut";
-import { linkly } from "@corsair-dev/linkly";
-import { linkup } from "@corsair-dev/linkup";
-import { listclean } from "@corsair-dev/listclean";
-import { listennotes } from "@corsair-dev/listennotes";
-import { litescrape } from "@corsair-dev/litescrape";
-import { livesession } from "@corsair-dev/livesession";
-import { lob } from "@corsair-dev/lob";
-import { logodev } from "@corsair-dev/logodev";
-import { loomio } from "@corsair-dev/loomio";
-import { loops } from "@corsair-dev/loops";
-import { loyverse } from "@corsair-dev/loyverse";
-import { lusha } from "@corsair-dev/lusha";
-import { magichour } from "@corsair-dev/magichour";
-import { mailboxlayer } from "@corsair-dev/mailboxlayer";
-import { mailcheck } from "@corsair-dev/mailcheck";
-import { mailchimp } from "@corsair-dev/mailchimp";
-import { mailcoach } from "@corsair-dev/mailcoach";
-import { mailsso } from "@corsair-dev/mailsso";
-import { mailtrap } from "@corsair-dev/mailtrap";
-import { make } from "@corsair-dev/make";
-import { mapbox } from "@corsair-dev/mapbox";
-import { maritime } from "@corsair-dev/maritime";
-import { marketstack } from "@corsair-dev/marketstack";
-import { melo } from "@corsair-dev/melo";
-import { mem0 } from "@corsair-dev/mem0";
-import { memberspot } from "@corsair-dev/memberspot";
-import { memberstack } from "@corsair-dev/memberstack";
-import { merriamwebsterdict } from "@corsair-dev/merriamwebsterdict";
-import { metaads } from "@corsair-dev/metaads";
-import { metabase } from "@corsair-dev/metabase";
-import { microsoftclarity } from "@corsair-dev/microsoftclarity";
-import { minerstat } from "@corsair-dev/minerstat";
-import { minimax } from "@corsair-dev/minimax";
-import { miro } from "@corsair-dev/miro";
-import { missive } from "@corsair-dev/missive";
-import { mistralai } from "@corsair-dev/mistralai";
-import { mixmax } from "@corsair-dev/mixmax";
-import { mixpanel } from "@corsair-dev/mixpanel";
-import { mocean } from "@corsair-dev/mocean";
-import { moco } from "@corsair-dev/moco";
-import { modal } from "@corsair-dev/modal";
-import { modelry } from "@corsair-dev/modelry";
-import { monday } from "@corsair-dev/monday";
-import { mondaymcp } from "@corsair-dev/mondaymcp";
-import { moneybird } from "@corsair-dev/moneybird";
-import { mongodbatlas } from "@corsair-dev/mongodbatlas";
-import { moonclerk } from "@corsair-dev/moonclerk";
-import { moosend } from "@corsair-dev/moosend";
-import { mopinion } from "@corsair-dev/mopinion";
-import { moretrees } from "@corsair-dev/moretrees";
-import { motion } from "@corsair-dev/motion";
-import { moz } from "@corsair-dev/moz";
-import { mrscraper } from "@corsair-dev/mrscraper";
-import { n8n } from "@corsair-dev/n8n";
-import { nango } from "@corsair-dev/nango";
-import { nanonets } from "@corsair-dev/nanonets";
-import { nasa } from "@corsair-dev/nasa";
-import { nasdaq } from "@corsair-dev/nasdaq";
-import { needle } from "@corsair-dev/needle";
-import { neon } from "@corsair-dev/neon";
-import { nethunt } from "@corsair-dev/nethunt";
-import { netlify } from "@corsair-dev/netlify";
-import { neuronwriter } from "@corsair-dev/neuronwriter";
-import { neutrino } from "@corsair-dev/neutrino";
-import { neverbounce } from "@corsair-dev/neverbounce";
-import { newrelic } from "@corsair-dev/newrelic";
-import { newsapi } from "@corsair-dev/newsapi";
-import { nextdns } from "@corsair-dev/nextdns";
-import { ngrok } from "@corsair-dev/ngrok";
-import { niftyimages } from "@corsair-dev/niftyimages";
-import { ninox } from "@corsair-dev/ninox";
-import { northflank } from "@corsair-dev/northflank";
-import { notion } from "@corsair-dev/notion";
-import { ntfy } from "@corsair-dev/ntfy";
-import { nutshell } from "@corsair-dev/nutshell";
-import { ocrspace } from "@corsair-dev/ocrspace";
-import { ocrwebservice } from "@corsair-dev/ocrwebservice";
-import { octen } from "@corsair-dev/octen";
-import { ollama } from "@corsair-dev/ollama";
-import { omnisend } from "@corsair-dev/omnisend";
-import { onedesk } from "@corsair-dev/onedesk";
-import { onedrive } from "@corsair-dev/onedrive";
-import { onepassword } from "@corsair-dev/onepassword";
-import { openai } from "@corsair-dev/openai";
-import { opengraph } from "@corsair-dev/opengraph";
-import { openrouter } from "@corsair-dev/openrouter";
-import { opensea } from "@corsair-dev/opensea";
-import { openseo } from "@corsair-dev/openseo";
-import { openweathermap } from "@corsair-dev/openweathermap";
-import { orbit } from "@corsair-dev/orbit";
-import { oura } from "@corsair-dev/oura";
-import { outlook } from "@corsair-dev/outlook";
-import { pagerduty } from "@corsair-dev/pagerduty";
-import { pandadoc } from "@corsair-dev/pandadoc";
-import { paperform } from "@corsair-dev/paperform";
-import { paradym } from "@corsair-dev/paradym";
-import { parallel } from "@corsair-dev/parallel";
-import { parma } from "@corsair-dev/parma";
-import { parsehub } from "@corsair-dev/parsehub";
-import { parsera } from "@corsair-dev/parsera";
-import { parseur } from "@corsair-dev/parseur";
-import { parsio } from "@corsair-dev/parsio";
-import { passcreator } from "@corsair-dev/passcreator";
-import { payhere } from "@corsair-dev/payhere";
-import { payhip } from "@corsair-dev/payhip";
-import { paypal } from "@corsair-dev/paypal";
-import { paystack } from "@corsair-dev/paystack";
-import { pdf4me } from "@corsair-dev/pdf4me";
-import { pdfapi } from "@corsair-dev/pdfapi";
-import { pdfco } from "@corsair-dev/pdfco";
-import { pdfless } from "@corsair-dev/pdfless";
-import { pdfmonkey } from "@corsair-dev/pdfmonkey";
-import { pdl } from "@corsair-dev/pdl";
-import { penpot } from "@corsair-dev/penpot";
-import { perigon } from "@corsair-dev/perigon";
-import { perplexityai } from "@corsair-dev/perplexityai";
-import { persistiq } from "@corsair-dev/persistiq";
-import { persona } from "@corsair-dev/persona";
-import { pexels } from "@corsair-dev/pexels";
-import { phantombuster } from "@corsair-dev/phantombuster";
-import { piggy } from "@corsair-dev/piggy";
-import { piloterr } from "@corsair-dev/piloterr";
-import { pilvio } from "@corsair-dev/pilvio";
-import { pinecone } from "@corsair-dev/pinecone";
-import { pingdom } from "@corsair-dev/pingdom";
-import { pipedrive } from "@corsair-dev/pipedrive";
-import { pipelinecrm } from "@corsair-dev/pipelinecrm";
-import { placid } from "@corsair-dev/placid";
-import { plain } from "@corsair-dev/plain";
-import { platerecognizer } from "@corsair-dev/platerecognizer";
-import { ploid } from "@corsair-dev/ploid";
-import { pointagram } from "@corsair-dev/pointagram";
-import { polygon } from "@corsair-dev/polygon";
-import { polygonio } from "@corsair-dev/polygonio";
-import { polymarket } from "@corsair-dev/polymarket";
-import { postalytics } from "@corsair-dev/postalytics";
-import { postgrid } from "@corsair-dev/postgrid";
-import { posthog } from "@corsair-dev/posthog";
-import { postiz } from "@corsair-dev/postiz";
-import { postman } from "@corsair-dev/postman";
-import { postmark } from "@corsair-dev/postmark";
-import { postonce } from "@corsair-dev/postonce";
-import { prerender } from "@corsair-dev/prerender";
-import { prisma } from "@corsair-dev/prisma";
-import { prismic } from "@corsair-dev/prismic";
-import { proabono } from "@corsair-dev/proabono";
-import { productboard } from "@corsair-dev/productboard";
-import { proofly } from "@corsair-dev/proofly";
-import { publora } from "@corsair-dev/publora";
-import { pushbullet } from "@corsair-dev/pushbullet";
-import { pushover } from "@corsair-dev/pushover";
-import { qdrant } from "@corsair-dev/qdrant";
-import { quaderno } from "@corsair-dev/quaderno";
-import { quickbooks } from "@corsair-dev/quickbooks";
-import { radar } from "@corsair-dev/radar";
-import { ragic } from "@corsair-dev/ragic";
-import { ragie } from "@corsair-dev/ragie";
-import { railway } from "@corsair-dev/railway";
-import { raisely } from "@corsair-dev/raisely";
-import { ramp } from "@corsair-dev/ramp";
-import { razorpay } from "@corsair-dev/razorpay";
-import { realphonevalidation } from "@corsair-dev/realphonevalidation";
-import { reamaze } from "@corsair-dev/reamaze";
-import { recallai } from "@corsair-dev/recallai";
-import { recruitee } from "@corsair-dev/recruitee";
-import { redcircle } from "@corsair-dev/redcircle";
-import { reddit } from "@corsair-dev/reddit";
-import { reducto } from "@corsair-dev/reducto";
-import { referralrock } from "@corsair-dev/referralrock";
-import { refiner } from "@corsair-dev/refiner";
-import { remarkety } from "@corsair-dev/remarkety";
-import { remoet } from "@corsair-dev/remoet";
-import { remoteretrieval } from "@corsair-dev/remoteretrieval";
-import { removebg } from "@corsair-dev/removebg";
-import { render } from "@corsair-dev/render";
-import { renderform } from "@corsair-dev/renderform";
-import { rentman } from "@corsair-dev/rentman";
-import { repairshopr } from "@corsair-dev/repairshopr";
-import { replicate } from "@corsair-dev/replicate";
-import { replyio } from "@corsair-dev/replyio";
-import { resend } from "@corsair-dev/resend";
-import { respondio } from "@corsair-dev/respondio";
-import { retailed } from "@corsair-dev/retailed";
-import { retellai } from "@corsair-dev/retellai";
-import { retently } from "@corsair-dev/retently";
-import { revai } from "@corsair-dev/revai";
-import { revolt } from "@corsair-dev/revolt";
-import { ritekit } from "@corsair-dev/ritekit";
-import { roam } from "@corsair-dev/roam";
-import { roboflow } from "@corsair-dev/roboflow";
-import { rocketlane } from "@corsair-dev/rocketlane";
-import { rocketreach } from "@corsair-dev/rocketreach";
-import { rollbar } from "@corsair-dev/rollbar";
-import { rootly } from "@corsair-dev/rootly";
-import { rosette } from "@corsair-dev/rosette";
-import { route4me } from "@corsair-dev/route4me";
-import { rudderstacktransform } from "@corsair-dev/rudderstacktransform";
-import { runpod } from "@corsair-dev/runpod";
-import { salesflare } from "@corsair-dev/salesflare";
-import { salesforce } from "@corsair-dev/salesforce";
-import { sanity } from "@corsair-dev/sanity";
-import { saperly } from "@corsair-dev/saperly";
-import { sapsuccessfactors } from "@corsair-dev/sapsuccessfactors";
-import { satismeter } from "@corsair-dev/satismeter";
-import { scaleai } from "@corsair-dev/scaleai";
-import { scrapecreators } from "@corsair-dev/scrapecreators";
-import { scrapedo } from "@corsair-dev/scrapedo";
-import { scrapegraphai } from "@corsair-dev/scrapegraphai";
-import { scrapingant } from "@corsair-dev/scrapingant";
-import { screenshotone } from "@corsair-dev/screenshotone";
-import { search1api } from "@corsair-dev/search1api";
-import { searchapi } from "@corsair-dev/searchapi";
-import { securitytrails } from "@corsair-dev/securitytrails";
-import { segment } from "@corsair-dev/segment";
-import { semanticscholar } from "@corsair-dev/semanticscholar";
-import { sendbird } from "@corsair-dev/sendbird";
-import { sendgrid } from "@corsair-dev/sendgrid";
-import { sensibo } from "@corsair-dev/sensibo";
-import { sentry } from "@corsair-dev/sentry";
-import { serpapi } from "@corsair-dev/serpapi";
-import { serply } from "@corsair-dev/serply";
-import { servicem8 } from "@corsair-dev/servicem8";
-import { servicenow } from "@corsair-dev/servicenow";
-import { sevdesk } from "@corsair-dev/sevdesk";
-import { sharepoint } from "@corsair-dev/sharepoint";
-import { shipengine } from "@corsair-dev/shipengine";
-import { shippo } from "@corsair-dev/shippo";
-import { shopify } from "@corsair-dev/shopify";
-import { shortcut } from "@corsair-dev/shortcut";
-import { shortio } from "@corsair-dev/shortio";
-import { shotstack } from "@corsair-dev/shotstack";
-import { signpath } from "@corsair-dev/signpath";
-import { signwell } from "@corsair-dev/signwell";
-import { similarweb } from "@corsair-dev/similarweb";
-import { simlacom } from "@corsair-dev/simlacom";
-import { simpleanalytics } from "@corsair-dev/simpleanalytics";
-import { simplekpi } from "@corsair-dev/simplekpi";
-import { simplero } from "@corsair-dev/simplero";
-import { simplesat } from "@corsair-dev/simplesat";
-import { slack } from "@corsair-dev/slack";
-import { slackbot } from "@corsair-dev/slackbot";
-import { smsalert } from "@corsair-dev/smsalert";
-import { smtp2go } from "@corsair-dev/smtp2go";
-import { snapchat } from "@corsair-dev/snapchat";
-import { snowflake } from "@corsair-dev/snowflake";
-import { sourcegraph } from "@corsair-dev/sourcegraph";
-import { splitwise } from "@corsair-dev/splitwise";
-import { spoki } from "@corsair-dev/spoki";
-import { spondyr } from "@corsair-dev/spondyr";
-import { spotify } from "@corsair-dev/spotify";
-import { spotlightr } from "@corsair-dev/spotlightr";
-import { square } from "@corsair-dev/square";
-import { stackai } from "@corsair-dev/stackai";
-import { stackexchange } from "@corsair-dev/stackexchange";
-import { stannp } from "@corsair-dev/stannp";
-import { starton } from "@corsair-dev/starton";
-import { statuscake } from "@corsair-dev/statuscake";
-import { steel } from "@corsair-dev/steel";
-import { storeganise } from "@corsair-dev/storeganise";
-import { storerocket } from "@corsair-dev/storerocket";
-import { stormboard } from "@corsair-dev/stormboard";
-import { stormglass } from "@corsair-dev/stormglass";
-import { storyblok } from "@corsair-dev/storyblok";
-import { strava } from "@corsair-dev/strava";
-import { streamtime } from "@corsair-dev/streamtime";
-import { stripe } from "@corsair-dev/stripe";
-import { studiobyai21labs } from "@corsair-dev/studiobyai21labs";
-import { suitedash } from "@corsair-dev/suitedash";
-import { supabase } from "@corsair-dev/supabase";
-import { supadata } from "@corsair-dev/supadata";
-import { superchat } from "@corsair-dev/superchat";
-import { supermemory } from "@corsair-dev/supermemory";
-import { supersaas } from "@corsair-dev/supersaas";
-import { supportbee } from "@corsair-dev/supportbee";
-import { surf } from "@corsair-dev/surf";
-import { surveymonkey } from "@corsair-dev/surveymonkey";
-import { suzanne } from "@corsair-dev/suzanne";
-import { svix } from "@corsair-dev/svix";
-import { swaggerhub } from "@corsair-dev/swaggerhub";
-import { sympla } from "@corsair-dev/sympla";
-import { synthflowai } from "@corsair-dev/synthflowai";
-import { taggun } from "@corsair-dev/taggun";
-import { tailscale } from "@corsair-dev/tailscale";
-import { talenthr } from "@corsair-dev/talenthr";
-import { tally } from "@corsair-dev/tally";
-import { tapfiliate } from "@corsair-dev/tapfiliate";
-import { tave } from "@corsair-dev/tave";
-import { tavily } from "@corsair-dev/tavily";
-import { tavilymcp } from "@corsair-dev/tavilymcp";
-import { taxjar } from "@corsair-dev/taxjar";
-import { teamcamp } from "@corsair-dev/teamcamp";
-import { teams } from "@corsair-dev/teams";
-import { teamwork } from "@corsair-dev/teamwork";
-import { telegram } from "@corsair-dev/telegram";
-import { telnyx } from "@corsair-dev/telnyx";
-import { teltel } from "@corsair-dev/teltel";
-import { templated } from "@corsair-dev/templated";
-import { textcortex } from "@corsair-dev/textcortex";
-import { textit } from "@corsair-dev/textit";
-import { textrazor } from "@corsair-dev/textrazor";
-import { thanksio } from "@corsair-dev/thanksio";
-import { thinkific } from "@corsair-dev/thinkific";
-import { ticketmaster } from "@corsair-dev/ticketmaster";
-import { ticktick } from "@corsair-dev/ticktick";
-import { tikhub } from "@corsair-dev/tikhub";
-import { timecamp } from "@corsair-dev/timecamp";
-import { timelink } from "@corsair-dev/timelink";
-import { timely } from "@corsair-dev/timely";
-import { tinyfish } from "@corsair-dev/tinyfish";
-import { tinypng } from "@corsair-dev/tinypng";
-import { tinyurl } from "@corsair-dev/tinyurl";
-import { tisane } from "@corsair-dev/tisane";
-import { tldv } from "@corsair-dev/tldv";
-import { todoist } from "@corsair-dev/todoist";
-import { toggl } from "@corsair-dev/toggl";
-import { tokenmetrics } from "@corsair-dev/tokenmetrics";
-import { tomba } from "@corsair-dev/tomba";
-import { tomtom } from "@corsair-dev/tomtom";
-import { toneden } from "@corsair-dev/toneden";
-import { tpscheck } from "@corsair-dev/tpscheck";
-import { trello } from "@corsair-dev/trello";
-import { triggercmd } from "@corsair-dev/triggercmd";
-import { tripadvisor } from "@corsair-dev/tripadvisor";
-import { trustpilot } from "@corsair-dev/trustpilot";
-import { truvera } from "@corsair-dev/truvera";
-import { turbotpipes } from "@corsair-dev/turbotpipes";
-import { turso } from "@corsair-dev/turso";
-import { twelvedata } from "@corsair-dev/twelvedata";
-import { twentyonerisk } from "@corsair-dev/twentyonerisk";
-import { twilio } from "@corsair-dev/twilio";
-import { twitter } from "@corsair-dev/twitter";
-import { twitterapiio } from "@corsair-dev/twitterapiio";
-import { twittrapi } from "@corsair-dev/twittrapi";
-import { twocaptcha } from "@corsair-dev/twocaptcha";
-import { twochat } from "@corsair-dev/twochat";
-import { typeform } from "@corsair-dev/typeform";
-import { typesafe } from "@corsair-dev/typesafe";
-import { u301 } from "@corsair-dev/u301";
-import { unione } from "@corsair-dev/unione";
-import { unipile } from "@corsair-dev/unipile";
-import { unisender } from "@corsair-dev/unisender";
-import { uniswapapi } from "@corsair-dev/uniswapapi";
-import { updownio } from "@corsair-dev/updownio";
-import { uploadcare } from "@corsair-dev/uploadcare";
-import { uptimerobot } from "@corsair-dev/uptimerobot";
-import { userflow } from "@corsair-dev/userflow";
-import { userlist } from "@corsair-dev/userlist";
-import { vapi } from "@corsair-dev/vapi";
-import { vaquill } from "@corsair-dev/vaquill";
-import { vectorshift } from "@corsair-dev/vectorshift";
-import { vercel } from "@corsair-dev/vercel";
-import { veriphone } from "@corsair-dev/veriphone";
-import { vestaboard } from "@corsair-dev/vestaboard";
-import { virustotal } from "@corsair-dev/virustotal";
-import { vpndetection } from "@corsair-dev/vpndetection";
-import { waboxapp } from "@corsair-dev/waboxapp";
-import { wachete } from "@corsair-dev/wachete";
-import { waiverfile } from "@corsair-dev/waiverfile";
-import { wakatime } from "@corsair-dev/wakatime";
-import { wati } from "@corsair-dev/wati";
-import { webex } from "@corsair-dev/webex";
-import { webflow } from "@corsair-dev/webflow";
-import { webscraperio } from "@corsair-dev/webscraperio";
-import { webscrapingai } from "@corsair-dev/webscrapingai";
-import { webvizio } from "@corsair-dev/webvizio";
-import { whatsapp } from "@corsair-dev/whatsapp";
-import { whautomate } from "@corsair-dev/whautomate";
-import { whoisfreaks } from "@corsair-dev/whoisfreaks";
-import { winstonai } from "@corsair-dev/winstonai";
-import { wisprflow } from "@corsair-dev/wisprflow";
-import { witai } from "@corsair-dev/witai";
-import { wix } from "@corsair-dev/wix";
-import { wiza } from "@corsair-dev/wiza";
-import { woocommerce } from "@corsair-dev/woocommerce";
-import { woodpeckerco } from "@corsair-dev/woodpeckerco";
-import { wordpress } from "@corsair-dev/wordpress";
-import { workable } from "@corsair-dev/workable";
-import { workday } from "@corsair-dev/workday";
-import { workiom } from "@corsair-dev/workiom";
-import { worksnaps } from "@corsair-dev/worksnaps";
-import { worldnewsapi } from "@corsair-dev/worldnewsapi";
-import { wrike } from "@corsair-dev/wrike";
-import { writer } from "@corsair-dev/writer";
-import { xero } from "@corsair-dev/xero";
-import { xquik } from "@corsair-dev/xquik";
-import { yandex } from "@corsair-dev/yandex";
-import { ynab } from "@corsair-dev/ynab";
-import { youcom } from "@corsair-dev/youcom";
-import { youtube } from "@corsair-dev/youtube";
-import { zendesk } from "@corsair-dev/zendesk";
-import { zenrows } from "@corsair-dev/zenrows";
-import { zenserp } from "@corsair-dev/zenserp";
-import { zep } from "@corsair-dev/zep";
-import { zohobigin } from "@corsair-dev/zohobigin";
-import { zohobooks } from "@corsair-dev/zohobooks";
-import { zohocrm } from "@corsair-dev/zohocrm";
-import { zohodesk } from "@corsair-dev/zohodesk";
-import { zohoinventory } from "@corsair-dev/zohoinventory";
-import { zohoinvoice } from "@corsair-dev/zohoinvoice";
-import { zohomail } from "@corsair-dev/zohomail";
-import { zoom } from "@corsair-dev/zoom";
-import { zoominfo } from "@corsair-dev/zoominfo";
 
-/**
- * Every registered Corsair plugin, instantiated.
- * Order is alphabetical by package name for determinism.
- */
-export const plugins = [
-  ably(),
-  abstract(),
-  abuseipdb(),
-  abyssale(),
-  accrediblecertificates(),
-  activecampaign(),
-  activetrail(),
-  addresszen(),
-  adyntel(),
-  aeroleads(),
-  affinda(),
-  agencyzoom(),
-  agentmail(),
-  agentql(),
-  agenty(),
-  agiled(),
-  agilitycms(),
-  ahrefs(),
-  aimlapi(),
-  airtable(),
-  aivoov(),
-  akta(),
-  alchemy(),
-  algolia(),
-  alibaba(),
-  allimagesai(),
-  alphavantage(),
-  altoviz(),
-  alttextai(),
-  amara(),
-  ambee(),
-  ambientweather(),
-  amcards(),
-  amika(),
-  amplitude(),
-  anchorbrowser(),
-  anonyflow(),
-  anthropicadministrator(),
-  anyapi(),
-  apaleo(),
-  api2pdf(),
-  apibible(),
-  apify(),
-  apilabz(),
-  apininjas(),
-  apipie(),
-  apisports(),
-  apollo(),
-  appointo(),
-  aryn(),
-  asana(),
-  ascora(),
-  ashby(),
-  asindataapi(),
-  asticaai(),
-  asyncinterview(),
-  attio(),
-  autom(),
-  ayrshare(),
-  azuredevops(),
-  backendless(),
-  bannerbear(),
-  bart(),
-  basecamp(),
-  baselinker(),
-  baserow(),
-  basin(),
-  beaconstac(),
-  beamer(),
-  beeminder(),
-  benchmarkemail(),
-  benzinga(),
-  bestbuy(),
-  bettercontact(),
-  betterproposals(),
-  betterstack(),
-  bigdatacloud(),
-  bigmailer(),
-  bigml(),
-  bigpictureio(),
-  bitbucket(),
-  bitwarden(),
-  blackbaud(),
-  blazemeter(),
-  blocknative(),
-  bluesky(),
-  boat(),
-  boldsign(),
-  boloforms(),
-  boltiot(),
-  bonsai(),
-  bookingmood(),
-  booqable(),
-  borneo(),
-  botbaba(),
-  botpress(),
-  botsonic(),
-  bouncer(),
-  box(),
-  boxhero(),
-  brandfetch(),
-  bravesearch(),
-  breathehr(),
-  brevo(),
-  brex(),
-  brightdata(),
-  browseai(),
-  browserbase(),
-  browserless(),
-  browsertool(),
-  browseruse(),
-  bubble(),
-  bugherd(),
-  bugsnag(),
-  buildkite(),
-  builtwith(),
-  bunnycdn(),
-  bytedance(),
-  byteforms(),
-  cal(),
-  calendly(),
-  callingly(),
-  callpage(),
-  campaigncleaner(),
-  campayn(),
-  canny(),
-  canva(),
-  canvas(),
-  capsulecrm(),
-  carbone(),
-  castingwords(),
-  cdrplatform(),
-  celigo(),
-  certifier(),
-  certspotter(),
-  chargebee(),
-  chaser(),
-  chatbotkit(),
-  chatfai(),
-  chatwork(),
-  chmeetings(),
-  cincopa(),
-  circleci(),
-  claidai(),
-  classmarker(),
-  clay(),
-  clickhouse(),
-  clickmeeting(),
-  clicksend(),
-  clickup(),
-  clientary(),
-  clockify(),
-  cloro(),
-  close(),
-  cloudcart(),
-  cloudconvert(),
-  cloudflare(),
-  cloudflareapikey(),
-  cloudflarebrowserrendering(),
-  cloudinary(),
-  cloudlayer(),
-  coassemble(),
-  coda(),
-  codacy(),
-  codeinterpreter(),
-  codereadr(),
-  cody(),
-  coinbase(),
-  coinmarketcal(),
-  coinmarketcap(),
-  collegefootballdata(),
-  commcare(),
-  companyenrich(),
-  composio(),
-  confluence(),
-  connecteam(),
-  contactout(),
-  contentfulgraphql(),
-  contextdev(),
-  contextsevenmcp(),
-  conversiontools(),
-  convex(),
-  convoloai(),
-  cosmic(),
-  countdownapi(),
-  craftmypdf(),
-  crawl4ai(),
-  crowterminal(),
-  currencyscoop(),
-  currentsapi(),
-  cursor(),
-  customerio(),
-  customgpt(),
-  customjs(),
-  cuttly(),
-  d2lbrightspace(),
-  dadataru(),
-  daffy(),
-  databox(),
-  databricks(),
-  datadog(),
-  dataforseo(),
-  datarobot(),
-  daytona(),
-  deepline(),
-  deepseek(),
-  defillama(),
-  demio(),
-  deployhq(),
-  desktime(),
-  devinmcp(),
-  dialpad(),
-  diffbot(),
-  digicert(),
-  digitalocean(),
-  discord(),
-  discourse(),
-  dnsfilter(),
-  dockerhub(),
-  docmosis(),
-  docparser(),
-  docraptor(),
-  docsbotai(),
-  docsumo(),
-  documenso(),
-  docupost(),
-  docuseal(),
-  docusign(),
-  dodopayments(),
-  doppler(),
-  dopplermarketingautomation(),
-  dovetail(),
-  draftable(),
-  dreamstudio(),
-  dripcel(),
-  dropbox(),
-  dropboxsign(),
-  dropcontact(),
-  dub(),
-  dynapictures(),
-  e2b(),
-  echtpost(),
-  ecologi(),
-  elevenlabs(),
-  elorus(),
-  emailable(),
-  emailoctopus(),
-  emelia(),
-  encodian(),
-  endorsal(),
-  enginemailer(),
-  enigma(),
-  epicgames(),
-  erpnext(),
-  esignatures(),
-  esputnik(),
-  etermin(),
-  eventbrite(),
-  eventee(),
-  eventzilla(),
-  everhour(),
-  exa(),
-  excel(),
-  exist(),
-  extractaai(),
-  facebook(),
-  fal(),
-  faraday(),
-  fathom(),
-  fathomai(),
-  felt(),
-  fibery(),
-  fidel(),
-  figma(),
-  filevine(),
-  filloutforms(),
-  finage(),
-  findymail(),
-  finerworks(),
-  finmei(),
-  firebase(),
-  fireberry(),
-  firecrawl(),
-  fireflies(),
-  fixer(),
-  flexisign(),
-  flutterwave(),
-  fluxguard(),
-  fly(),
-  folk(),
-  followupboss(),
-  fomo(),
-  forcemanager(),
-  formbricks(),
-  formdesk(),
-  foursquare(),
-  freeagent(),
-  freshbooks(),
-  freshdesk(),
-  fundable(),
-  gagelist(),
-  gamma(),
-  gatherup(),
-  gemini(),
-  genderapi(),
-  genderapiio(),
-  genderize(),
-  geoapify(),
-  geocodio(),
-  geokeo(),
-  getprospect(),
-  ghost(),
-  giftup(),
-  gigasheet(),
-  giphy(),
-  gitea(),
-  github(),
-  gitlab(),
-  givebutter(),
-  gladia(),
-  gleap(),
-  globalping(),
-  gmail(),
-  gmicloud(),
-  godial(),
-  gong(),
-  googleaddressvalidation(),
-  googleadmin(),
-  googleads(),
-  googleanalytics(),
-  googlebigquery(),
-  googlecalendar(),
-  googleclassroom(),
-  googlecloudvision(),
-  googlecontacts(),
-  googledocs(),
-  googledrive(),
-  googlemaps(),
-  googlemeet(),
-  googlephotos(),
-  googlesearchconsole(),
-  googlesheets(),
-  googleslides(),
-  googletasks(),
-  gorgias(),
-  gosquared(),
-  grafana(),
-  griptape(),
-  grist(),
-  groqcloud(),
-  gumroad(),
-  habitica(),
-  hackernews(),
-  handwrytten(),
-  happyscribe(),
-  harvest(),
-  hashnode(),
-  helpscout(),
-  helpwise(),
-  here(),
-  hex(),
-  heygen(),
-  heyy(),
-  higgsfield(),
-  honeybadger(),
-  honeyhive(),
-  hookdeck(),
-  hotspotsystem(),
-  htmltoimage(),
-  hubplanner(),
-  hubspot(),
-  huggingface(),
-  humanitix(),
-  hunterio(),
-  hypeauditor(),
-  hyperbrowser(),
-  identitycheck(),
-  ignisign(),
-  imagekit(),
-  imagior(),
-  imejisio(),
-  imgbb(),
-  imgix(),
-  inboxkit(),
-  inkbox(),
-  insightoai(),
-  instabox(),
-  instagram(),
-  instantly(),
-  intercom(),
-  interzoid(),
-  ip2proxy(),
-  ip2whois(),
-  jigsawstack(),
-  jira(),
-  jobnimbus(),
-  jotform(),
-  jumpcloud(),
-  junglescout(),
-  kadoa(),
-  kaggle(),
-  kalshi(),
-  kanbanize(),
-  keen(),
-  keenable(),
-  kernel(),
-  keyword(),
-  kibana(),
-  kickbox(),
-  kit(),
-  klaviyo(),
-  klazify(),
-  kling(),
-  klipfolio(),
-  knack(),
-  kofi(),
-  kommo(),
-  kontentai(),
-  krakenio(),
-  labs64netlicensing(),
-  laposta(),
-  launchdarkly(),
-  leexi(),
-  leiga(),
-  lemlist(),
-  lemonsqueezy(),
-  letta(),
-  lever(),
-  lexoffice(),
-  linear(),
-  linguapop(),
-  linkedin(),
-  linkhut(),
-  linkly(),
-  linkup(),
-  listclean(),
-  listennotes(),
-  litescrape(),
-  livesession(),
-  lob(),
-  logodev(),
-  loomio(),
-  loops(),
-  loyverse(),
-  lusha(),
-  magichour(),
-  mailboxlayer(),
-  mailcheck(),
-  mailchimp(),
-  mailcoach(),
-  mailsso(),
-  mailtrap(),
-  make(),
-  mapbox(),
-  maritime(),
-  marketstack(),
-  melo(),
-  mem0(),
-  memberspot(),
-  memberstack(),
-  merriamwebsterdict(),
-  metaads(),
-  metabase(),
-  microsoftclarity(),
-  minerstat(),
-  minimax(),
-  miro(),
-  missive(),
-  mistralai(),
-  mixmax(),
-  mixpanel(),
-  mocean(),
-  moco(),
-  modal(),
-  modelry(),
-  monday(),
-  mondaymcp(),
-  moneybird(),
-  mongodbatlas(),
-  moonclerk(),
-  moosend(),
-  mopinion(),
-  moretrees(),
-  motion(),
-  moz(),
-  mrscraper(),
-  n8n(),
-  nango(),
-  nanonets(),
-  nasa(),
-  nasdaq(),
-  needle(),
-  neon(),
-  nethunt(),
-  netlify(),
-  neuronwriter(),
-  neutrino(),
-  neverbounce(),
-  newrelic(),
-  newsapi(),
-  nextdns(),
-  ngrok(),
-  niftyimages(),
-  ninox(),
-  northflank(),
-  notion(),
-  ntfy(),
-  nutshell(),
-  ocrspace(),
-  ocrwebservice(),
-  octen(),
-  ollama(),
-  omnisend(),
-  onedesk(),
-  onedrive(),
-  onepassword(),
-  openai(),
-  opengraph(),
-  openrouter(),
-  opensea(),
-  openseo(),
-  openweathermap(),
-  orbit(),
-  oura(),
-  outlook(),
-  pagerduty(),
-  pandadoc(),
-  paperform(),
-  paradym(),
-  parallel(),
-  parma(),
-  parsehub(),
-  parsera(),
-  parseur(),
-  parsio(),
-  passcreator(),
-  payhere(),
-  payhip(),
-  paypal(),
-  paystack(),
-  pdf4me(),
-  pdfapi(),
-  pdfco(),
-  pdfless(),
-  pdfmonkey(),
-  pdl(),
-  penpot(),
-  perigon(),
-  perplexityai(),
-  persistiq(),
-  persona(),
-  pexels(),
-  phantombuster(),
-  piggy(),
-  piloterr(),
-  pilvio(),
-  pinecone(),
-  pingdom(),
-  pipedrive(),
-  pipelinecrm(),
-  placid(),
-  plain(),
-  platerecognizer(),
-  ploid(),
-  pointagram(),
-  polygon(),
-  polygonio(),
-  polymarket(),
-  postalytics(),
-  postgrid(),
-  posthog(),
-  postiz(),
-  postman(),
-  postmark(),
-  postonce(),
-  prerender(),
-  prisma(),
-  prismic(),
-  proabono(),
-  productboard(),
-  proofly(),
-  publora(),
-  pushbullet(),
-  pushover(),
-  qdrant(),
-  quaderno(),
-  quickbooks(),
-  radar(),
-  ragic(),
-  ragie(),
-  railway(),
-  raisely(),
-  ramp(),
-  razorpay(),
-  realphonevalidation(),
-  reamaze(),
-  recallai(),
-  recruitee(),
-  redcircle(),
-  reddit(),
-  reducto(),
-  referralrock(),
-  refiner(),
-  remarkety(),
-  remoet(),
-  remoteretrieval(),
-  removebg(),
-  render(),
-  renderform(),
-  rentman(),
-  repairshopr(),
-  replicate(),
-  replyio(),
-  resend(),
-  respondio(),
-  retailed(),
-  retellai(),
-  retently(),
-  revai(),
-  revolt(),
-  ritekit(),
-  roam(),
-  roboflow(),
-  rocketlane(),
-  rocketreach(),
-  rollbar(),
-  rootly(),
-  rosette(),
-  route4me(),
-  rudderstacktransform(),
-  runpod(),
-  salesflare(),
-  salesforce(),
-  sanity(),
-  saperly(),
-  sapsuccessfactors(),
-  satismeter(),
-  scaleai(),
-  scrapecreators(),
-  scrapedo(),
-  scrapegraphai(),
-  scrapingant(),
-  screenshotone(),
-  search1api(),
-  searchapi(),
-  securitytrails(),
-  segment(),
-  semanticscholar(),
-  sendbird(),
-  sendgrid(),
-  sensibo(),
-  sentry(),
-  serpapi(),
-  serply(),
-  servicem8(),
-  servicenow(),
-  sevdesk(),
-  sharepoint(),
-  shipengine(),
-  shippo(),
-  shopify(),
-  shortcut(),
-  shortio(),
-  shotstack(),
-  signpath(),
-  signwell(),
-  similarweb(),
-  simlacom(),
-  simpleanalytics(),
-  simplekpi(),
-  simplero(),
-  simplesat(),
-  slack(),
-  slackbot(),
-  smsalert(),
-  smtp2go(),
-  snapchat(),
-  snowflake(),
-  sourcegraph(),
-  splitwise(),
-  spoki(),
-  spondyr(),
-  spotify(),
-  spotlightr(),
-  square(),
-  stackai(),
-  stackexchange(),
-  stannp(),
-  starton(),
-  statuscake(),
-  steel(),
-  storeganise(),
-  storerocket(),
-  stormboard(),
-  stormglass(),
-  storyblok(),
-  strava(),
-  streamtime(),
-  stripe(),
-  studiobyai21labs(),
-  suitedash(),
-  supabase(),
-  supadata(),
-  superchat(),
-  supermemory(),
-  supersaas(),
-  supportbee(),
-  surf(),
-  surveymonkey(),
-  suzanne(),
-  svix(),
-  swaggerhub(),
-  sympla(),
-  synthflowai(),
-  taggun(),
-  tailscale(),
-  talenthr(),
-  tally(),
-  tapfiliate(),
-  tave(),
-  tavily(),
-  tavilymcp(),
-  taxjar(),
-  teamcamp(),
-  teams(),
-  teamwork(),
-  telegram(),
-  telnyx(),
-  teltel(),
-  templated(),
-  textcortex(),
-  textit(),
-  textrazor(),
-  thanksio(),
-  thinkific(),
-  ticketmaster(),
-  ticktick(),
-  tikhub(),
-  timecamp(),
-  timelink(),
-  timely(),
-  tinyfish(),
-  tinypng(),
-  tinyurl(),
-  tisane(),
-  tldv(),
-  todoist(),
-  toggl(),
-  tokenmetrics(),
-  tomba(),
-  tomtom(),
-  toneden(),
-  tpscheck(),
-  trello(),
-  triggercmd(),
-  tripadvisor(),
-  trustpilot(),
-  truvera(),
-  turbotpipes(),
-  turso(),
-  twelvedata(),
-  twentyonerisk(),
-  twilio(),
-  twitter(),
-  twitterapiio(),
-  twittrapi(),
-  twocaptcha(),
-  twochat(),
-  typeform(),
-  typesafe(),
-  u301(),
-  unione(),
-  unipile(),
-  unisender(),
-  uniswapapi(),
-  updownio(),
-  uploadcare(),
-  uptimerobot(),
-  userflow(),
-  userlist(),
-  vapi(),
-  vaquill(),
-  vectorshift(),
-  vercel(),
-  veriphone(),
-  vestaboard(),
-  virustotal(),
-  vpndetection(),
-  waboxapp(),
-  wachete(),
-  waiverfile(),
-  wakatime(),
-  wati(),
-  webex(),
-  webflow(),
-  webscraperio(),
-  webscrapingai(),
-  webvizio(),
-  whatsapp(),
-  whautomate(),
-  whoisfreaks(),
-  winstonai(),
-  wisprflow(),
-  witai(),
-  wix(),
-  wiza(),
-  woocommerce(),
-  woodpeckerco(),
-  wordpress(),
-  workable(),
-  // workday requires tenant/host at construction time; use placeholders that
-  // are overridden per-tenant at runtime via the integration key manager.
-  workday({ tenant: "placeholder", host: "placeholder.workday.com" }),
-  workiom(),
-  worksnaps(),
-  worldnewsapi(),
-  wrike(),
-  writer(),
-  xero(),
-  xquik(),
-  yandex(),
-  ynab(),
-  youcom(),
-  youtube(),
-  zendesk(),
-  zenrows(),
-  zenserp(),
-  zep(),
-  zohobigin(),
-  zohobooks(),
-  zohocrm(),
-  zohodesk(),
-  zohoinventory(),
-  zohoinvoice(),
-  zohomail(),
-  zoom(),
-  zoominfo(),
-] as const;
+type RegistryEntry = { id: string; load: () => Promise<unknown> };
+
+const REGISTRY: readonly RegistryEntry[] = [
+  { id: "ably", load: async () => (await import("@corsair-dev/ably")).ably() },
+  { id: "abstract", load: async () => (await import("@corsair-dev/abstract")).abstract() },
+  { id: "abuseipdb", load: async () => (await import("@corsair-dev/abuseipdb")).abuseipdb() },
+  { id: "abyssale", load: async () => (await import("@corsair-dev/abyssale")).abyssale() },
+  { id: "accrediblecertificates", load: async () => (await import("@corsair-dev/accrediblecertificates")).accrediblecertificates() },
+  { id: "activecampaign", load: async () => (await import("@corsair-dev/activecampaign")).activecampaign() },
+  { id: "activetrail", load: async () => (await import("@corsair-dev/activetrail")).activetrail() },
+  { id: "addresszen", load: async () => (await import("@corsair-dev/addresszen")).addresszen() },
+  { id: "adyntel", load: async () => (await import("@corsair-dev/adyntel")).adyntel() },
+  { id: "aeroleads", load: async () => (await import("@corsair-dev/aeroleads")).aeroleads() },
+  { id: "affinda", load: async () => (await import("@corsair-dev/affinda")).affinda() },
+  { id: "agencyzoom", load: async () => (await import("@corsair-dev/agencyzoom")).agencyzoom() },
+  { id: "agentmail", load: async () => (await import("@corsair-dev/agentmail")).agentmail() },
+  { id: "agentql", load: async () => (await import("@corsair-dev/agentql")).agentql() },
+  { id: "agenty", load: async () => (await import("@corsair-dev/agenty")).agenty() },
+  { id: "agiled", load: async () => (await import("@corsair-dev/agiled")).agiled() },
+  { id: "agilitycms", load: async () => (await import("@corsair-dev/agilitycms")).agilitycms() },
+  { id: "ahrefs", load: async () => (await import("@corsair-dev/ahrefs")).ahrefs() },
+  { id: "aimlapi", load: async () => (await import("@corsair-dev/aimlapi")).aimlapi() },
+  { id: "airtable", load: async () => (await import("@corsair-dev/airtable")).airtable() },
+  { id: "aivoov", load: async () => (await import("@corsair-dev/aivoov")).aivoov() },
+  { id: "akta", load: async () => (await import("@corsair-dev/akta")).akta() },
+  { id: "alchemy", load: async () => (await import("@corsair-dev/alchemy")).alchemy() },
+  { id: "algolia", load: async () => (await import("@corsair-dev/algolia")).algolia() },
+  { id: "alibaba", load: async () => (await import("@corsair-dev/alibaba")).alibaba() },
+  { id: "allimagesai", load: async () => (await import("@corsair-dev/allimagesai")).allimagesai() },
+  { id: "alphavantage", load: async () => (await import("@corsair-dev/alphavantage")).alphavantage() },
+  { id: "altoviz", load: async () => (await import("@corsair-dev/altoviz")).altoviz() },
+  { id: "alttextai", load: async () => (await import("@corsair-dev/alttextai")).alttextai() },
+  { id: "amara", load: async () => (await import("@corsair-dev/amara")).amara() },
+  { id: "ambee", load: async () => (await import("@corsair-dev/ambee")).ambee() },
+  { id: "ambientweather", load: async () => (await import("@corsair-dev/ambientweather")).ambientweather() },
+  { id: "amcards", load: async () => (await import("@corsair-dev/amcards")).amcards() },
+  { id: "amika", load: async () => (await import("@corsair-dev/amika")).amika() },
+  { id: "amplitude", load: async () => (await import("@corsair-dev/amplitude")).amplitude() },
+  { id: "anchorbrowser", load: async () => (await import("@corsair-dev/anchorbrowser")).anchorbrowser() },
+  { id: "anonyflow", load: async () => (await import("@corsair-dev/anonyflow")).anonyflow() },
+  { id: "anthropicadministrator", load: async () => (await import("@corsair-dev/anthropicadministrator")).anthropicadministrator() },
+  { id: "anyapi", load: async () => (await import("@corsair-dev/anyapi")).anyapi() },
+  { id: "apaleo", load: async () => (await import("@corsair-dev/apaleo")).apaleo() },
+  { id: "api2pdf", load: async () => (await import("@corsair-dev/api2pdf")).api2pdf() },
+  { id: "apibible", load: async () => (await import("@corsair-dev/apibible")).apibible() },
+  { id: "apify", load: async () => (await import("@corsair-dev/apify")).apify() },
+  { id: "apilabz", load: async () => (await import("@corsair-dev/apilabz")).apilabz() },
+  { id: "apininjas", load: async () => (await import("@corsair-dev/apininjas")).apininjas() },
+  { id: "apipie", load: async () => (await import("@corsair-dev/apipie")).apipie() },
+  { id: "apisports", load: async () => (await import("@corsair-dev/apisports")).apisports() },
+  { id: "apollo", load: async () => (await import("@corsair-dev/apollo")).apollo() },
+  { id: "appointo", load: async () => (await import("@corsair-dev/appointo")).appointo() },
+  { id: "aryn", load: async () => (await import("@corsair-dev/aryn")).aryn() },
+  { id: "asana", load: async () => (await import("@corsair-dev/asana")).asana() },
+  { id: "ascora", load: async () => (await import("@corsair-dev/ascora")).ascora() },
+  { id: "ashby", load: async () => (await import("@corsair-dev/ashby")).ashby() },
+  { id: "asindataapi", load: async () => (await import("@corsair-dev/asindataapi")).asindataapi() },
+  { id: "asticaai", load: async () => (await import("@corsair-dev/asticaai")).asticaai() },
+  { id: "asyncinterview", load: async () => (await import("@corsair-dev/asyncinterview")).asyncinterview() },
+  { id: "attio", load: async () => (await import("@corsair-dev/attio")).attio() },
+  { id: "autom", load: async () => (await import("@corsair-dev/autom")).autom() },
+  { id: "ayrshare", load: async () => (await import("@corsair-dev/ayrshare")).ayrshare() },
+  { id: "azuredevops", load: async () => (await import("@corsair-dev/azuredevops")).azuredevops() },
+  { id: "backendless", load: async () => (await import("@corsair-dev/backendless")).backendless() },
+  { id: "bannerbear", load: async () => (await import("@corsair-dev/bannerbear")).bannerbear() },
+  { id: "bart", load: async () => (await import("@corsair-dev/bart")).bart() },
+  { id: "basecamp", load: async () => (await import("@corsair-dev/basecamp")).basecamp() },
+  { id: "baselinker", load: async () => (await import("@corsair-dev/baselinker")).baselinker() },
+  { id: "baserow", load: async () => (await import("@corsair-dev/baserow")).baserow() },
+  { id: "basin", load: async () => (await import("@corsair-dev/basin")).basin() },
+  { id: "beaconstac", load: async () => (await import("@corsair-dev/beaconstac")).beaconstac() },
+  { id: "beamer", load: async () => (await import("@corsair-dev/beamer")).beamer() },
+  { id: "beeminder", load: async () => (await import("@corsair-dev/beeminder")).beeminder() },
+  { id: "benchmarkemail", load: async () => (await import("@corsair-dev/benchmarkemail")).benchmarkemail() },
+  { id: "benzinga", load: async () => (await import("@corsair-dev/benzinga")).benzinga() },
+  { id: "bestbuy", load: async () => (await import("@corsair-dev/bestbuy")).bestbuy() },
+  { id: "bettercontact", load: async () => (await import("@corsair-dev/bettercontact")).bettercontact() },
+  { id: "betterproposals", load: async () => (await import("@corsair-dev/betterproposals")).betterproposals() },
+  { id: "betterstack", load: async () => (await import("@corsair-dev/betterstack")).betterstack() },
+  { id: "bigdatacloud", load: async () => (await import("@corsair-dev/bigdatacloud")).bigdatacloud() },
+  { id: "bigmailer", load: async () => (await import("@corsair-dev/bigmailer")).bigmailer() },
+  { id: "bigml", load: async () => (await import("@corsair-dev/bigml")).bigml() },
+  { id: "bigpictureio", load: async () => (await import("@corsair-dev/bigpictureio")).bigpictureio() },
+  { id: "bitbucket", load: async () => (await import("@corsair-dev/bitbucket")).bitbucket() },
+  { id: "bitwarden", load: async () => (await import("@corsair-dev/bitwarden")).bitwarden() },
+  { id: "blackbaud", load: async () => (await import("@corsair-dev/blackbaud")).blackbaud() },
+  { id: "blazemeter", load: async () => (await import("@corsair-dev/blazemeter")).blazemeter() },
+  { id: "blocknative", load: async () => (await import("@corsair-dev/blocknative")).blocknative() },
+  { id: "bluesky", load: async () => (await import("@corsair-dev/bluesky")).bluesky() },
+  { id: "boat", load: async () => (await import("@corsair-dev/boat")).boat() },
+  { id: "boldsign", load: async () => (await import("@corsair-dev/boldsign")).boldsign() },
+  { id: "boloforms", load: async () => (await import("@corsair-dev/boloforms")).boloforms() },
+  { id: "boltiot", load: async () => (await import("@corsair-dev/boltiot")).boltiot() },
+  { id: "bonsai", load: async () => (await import("@corsair-dev/bonsai")).bonsai() },
+  { id: "bookingmood", load: async () => (await import("@corsair-dev/bookingmood")).bookingmood() },
+  { id: "booqable", load: async () => (await import("@corsair-dev/booqable")).booqable() },
+  { id: "borneo", load: async () => (await import("@corsair-dev/borneo")).borneo() },
+  { id: "botbaba", load: async () => (await import("@corsair-dev/botbaba")).botbaba() },
+  { id: "botpress", load: async () => (await import("@corsair-dev/botpress")).botpress() },
+  { id: "botsonic", load: async () => (await import("@corsair-dev/botsonic")).botsonic() },
+  { id: "bouncer", load: async () => (await import("@corsair-dev/bouncer")).bouncer() },
+  { id: "box", load: async () => (await import("@corsair-dev/box")).box() },
+  { id: "boxhero", load: async () => (await import("@corsair-dev/boxhero")).boxhero() },
+  { id: "brandfetch", load: async () => (await import("@corsair-dev/brandfetch")).brandfetch() },
+  { id: "bravesearch", load: async () => (await import("@corsair-dev/bravesearch")).bravesearch() },
+  { id: "breathehr", load: async () => (await import("@corsair-dev/breathehr")).breathehr() },
+  { id: "brevo", load: async () => (await import("@corsair-dev/brevo")).brevo() },
+  { id: "brex", load: async () => (await import("@corsair-dev/brex")).brex() },
+  { id: "brightdata", load: async () => (await import("@corsair-dev/brightdata")).brightdata() },
+  { id: "browseai", load: async () => (await import("@corsair-dev/browseai")).browseai() },
+  { id: "browserbase", load: async () => (await import("@corsair-dev/browserbase")).browserbase() },
+  { id: "browserless", load: async () => (await import("@corsair-dev/browserless")).browserless() },
+  { id: "browsertool", load: async () => (await import("@corsair-dev/browsertool")).browsertool() },
+  { id: "browseruse", load: async () => (await import("@corsair-dev/browseruse")).browseruse() },
+  { id: "bubble", load: async () => (await import("@corsair-dev/bubble")).bubble() },
+  { id: "bugherd", load: async () => (await import("@corsair-dev/bugherd")).bugherd() },
+  { id: "bugsnag", load: async () => (await import("@corsair-dev/bugsnag")).bugsnag() },
+  { id: "buildkite", load: async () => (await import("@corsair-dev/buildkite")).buildkite() },
+  { id: "builtwith", load: async () => (await import("@corsair-dev/builtwith")).builtwith() },
+  { id: "bunnycdn", load: async () => (await import("@corsair-dev/bunnycdn")).bunnycdn() },
+  { id: "bytedance", load: async () => (await import("@corsair-dev/bytedance")).bytedance() },
+  { id: "byteforms", load: async () => (await import("@corsair-dev/byteforms")).byteforms() },
+  { id: "cal", load: async () => (await import("@corsair-dev/cal")).cal() },
+  { id: "calendly", load: async () => (await import("@corsair-dev/calendly")).calendly() },
+  { id: "callingly", load: async () => (await import("@corsair-dev/callingly")).callingly() },
+  { id: "callpage", load: async () => (await import("@corsair-dev/callpage")).callpage() },
+  { id: "campaigncleaner", load: async () => (await import("@corsair-dev/campaigncleaner")).campaigncleaner() },
+  { id: "campayn", load: async () => (await import("@corsair-dev/campayn")).campayn() },
+  { id: "canny", load: async () => (await import("@corsair-dev/canny")).canny() },
+  { id: "canva", load: async () => (await import("@corsair-dev/canva")).canva() },
+  { id: "canvas", load: async () => (await import("@corsair-dev/canvas")).canvas() },
+  { id: "capsulecrm", load: async () => (await import("@corsair-dev/capsulecrm")).capsulecrm() },
+  { id: "carbone", load: async () => (await import("@corsair-dev/carbone")).carbone() },
+  { id: "castingwords", load: async () => (await import("@corsair-dev/castingwords")).castingwords() },
+  { id: "cdrplatform", load: async () => (await import("@corsair-dev/cdrplatform")).cdrplatform() },
+  { id: "celigo", load: async () => (await import("@corsair-dev/celigo")).celigo() },
+  { id: "certifier", load: async () => (await import("@corsair-dev/certifier")).certifier() },
+  { id: "certspotter", load: async () => (await import("@corsair-dev/certspotter")).certspotter() },
+  { id: "chargebee", load: async () => (await import("@corsair-dev/chargebee")).chargebee() },
+  { id: "chaser", load: async () => (await import("@corsair-dev/chaser")).chaser() },
+  { id: "chatbotkit", load: async () => (await import("@corsair-dev/chatbotkit")).chatbotkit() },
+  { id: "chatfai", load: async () => (await import("@corsair-dev/chatfai")).chatfai() },
+  { id: "chatwork", load: async () => (await import("@corsair-dev/chatwork")).chatwork() },
+  { id: "chmeetings", load: async () => (await import("@corsair-dev/chmeetings")).chmeetings() },
+  { id: "cincopa", load: async () => (await import("@corsair-dev/cincopa")).cincopa() },
+  { id: "circleci", load: async () => (await import("@corsair-dev/circleci")).circleci() },
+  { id: "claidai", load: async () => (await import("@corsair-dev/claidai")).claidai() },
+  { id: "classmarker", load: async () => (await import("@corsair-dev/classmarker")).classmarker() },
+  { id: "clay", load: async () => (await import("@corsair-dev/clay")).clay() },
+  { id: "clickhouse", load: async () => (await import("@corsair-dev/clickhouse")).clickhouse() },
+  { id: "clickmeeting", load: async () => (await import("@corsair-dev/clickmeeting")).clickmeeting() },
+  { id: "clicksend", load: async () => (await import("@corsair-dev/clicksend")).clicksend() },
+  { id: "clickup", load: async () => (await import("@corsair-dev/clickup")).clickup() },
+  { id: "clientary", load: async () => (await import("@corsair-dev/clientary")).clientary() },
+  { id: "clockify", load: async () => (await import("@corsair-dev/clockify")).clockify() },
+  { id: "cloro", load: async () => (await import("@corsair-dev/cloro")).cloro() },
+  { id: "close", load: async () => (await import("@corsair-dev/close")).close() },
+  { id: "cloudcart", load: async () => (await import("@corsair-dev/cloudcart")).cloudcart() },
+  { id: "cloudconvert", load: async () => (await import("@corsair-dev/cloudconvert")).cloudconvert() },
+  { id: "cloudflare", load: async () => (await import("@corsair-dev/cloudflare")).cloudflare() },
+  { id: "cloudflareapikey", load: async () => (await import("@corsair-dev/cloudflareapikey")).cloudflareapikey() },
+  { id: "cloudflarebrowserrendering", load: async () => (await import("@corsair-dev/cloudflarebrowserrendering")).cloudflarebrowserrendering() },
+  { id: "cloudinary", load: async () => (await import("@corsair-dev/cloudinary")).cloudinary() },
+  { id: "cloudlayer", load: async () => (await import("@corsair-dev/cloudlayer")).cloudlayer() },
+  { id: "coassemble", load: async () => (await import("@corsair-dev/coassemble")).coassemble() },
+  { id: "coda", load: async () => (await import("@corsair-dev/coda")).coda() },
+  { id: "codacy", load: async () => (await import("@corsair-dev/codacy")).codacy() },
+  { id: "codeinterpreter", load: async () => (await import("@corsair-dev/codeinterpreter")).codeinterpreter() },
+  { id: "codereadr", load: async () => (await import("@corsair-dev/codereadr")).codereadr() },
+  { id: "cody", load: async () => (await import("@corsair-dev/cody")).cody() },
+  { id: "coinbase", load: async () => (await import("@corsair-dev/coinbase")).coinbase() },
+  { id: "coinmarketcal", load: async () => (await import("@corsair-dev/coinmarketcal")).coinmarketcal() },
+  { id: "coinmarketcap", load: async () => (await import("@corsair-dev/coinmarketcap")).coinmarketcap() },
+  { id: "collegefootballdata", load: async () => (await import("@corsair-dev/collegefootballdata")).collegefootballdata() },
+  { id: "commcare", load: async () => (await import("@corsair-dev/commcare")).commcare() },
+  { id: "companyenrich", load: async () => (await import("@corsair-dev/companyenrich")).companyenrich() },
+  { id: "composio", load: async () => (await import("@corsair-dev/composio")).composio() },
+  { id: "confluence", load: async () => (await import("@corsair-dev/confluence")).confluence() },
+  { id: "connecteam", load: async () => (await import("@corsair-dev/connecteam")).connecteam() },
+  { id: "contactout", load: async () => (await import("@corsair-dev/contactout")).contactout() },
+  { id: "contentfulgraphql", load: async () => (await import("@corsair-dev/contentfulgraphql")).contentfulgraphql() },
+  { id: "contextdev", load: async () => (await import("@corsair-dev/contextdev")).contextdev() },
+  { id: "contextsevenmcp", load: async () => (await import("@corsair-dev/contextsevenmcp")).contextsevenmcp() },
+  { id: "conversiontools", load: async () => (await import("@corsair-dev/conversiontools")).conversiontools() },
+  { id: "convex", load: async () => (await import("@corsair-dev/convex")).convex() },
+  { id: "convoloai", load: async () => (await import("@corsair-dev/convoloai")).convoloai() },
+  { id: "cosmic", load: async () => (await import("@corsair-dev/cosmic")).cosmic() },
+  { id: "countdownapi", load: async () => (await import("@corsair-dev/countdownapi")).countdownapi() },
+  { id: "craftmypdf", load: async () => (await import("@corsair-dev/craftmypdf")).craftmypdf() },
+  { id: "crawl4ai", load: async () => (await import("@corsair-dev/crawl4ai")).crawl4ai() },
+  { id: "crowterminal", load: async () => (await import("@corsair-dev/crowterminal")).crowterminal() },
+  { id: "currencyscoop", load: async () => (await import("@corsair-dev/currencyscoop")).currencyscoop() },
+  { id: "currentsapi", load: async () => (await import("@corsair-dev/currentsapi")).currentsapi() },
+  { id: "cursor", load: async () => (await import("@corsair-dev/cursor")).cursor() },
+  { id: "customerio", load: async () => (await import("@corsair-dev/customerio")).customerio() },
+  { id: "customgpt", load: async () => (await import("@corsair-dev/customgpt")).customgpt() },
+  { id: "customjs", load: async () => (await import("@corsair-dev/customjs")).customjs() },
+  { id: "cuttly", load: async () => (await import("@corsair-dev/cuttly")).cuttly() },
+  { id: "d2lbrightspace", load: async () => (await import("@corsair-dev/d2lbrightspace")).d2lbrightspace() },
+  { id: "dadataru", load: async () => (await import("@corsair-dev/dadataru")).dadataru() },
+  { id: "daffy", load: async () => (await import("@corsair-dev/daffy")).daffy() },
+  { id: "databox", load: async () => (await import("@corsair-dev/databox")).databox() },
+  { id: "databricks", load: async () => (await import("@corsair-dev/databricks")).databricks() },
+  { id: "datadog", load: async () => (await import("@corsair-dev/datadog")).datadog() },
+  { id: "dataforseo", load: async () => (await import("@corsair-dev/dataforseo")).dataforseo() },
+  { id: "datarobot", load: async () => (await import("@corsair-dev/datarobot")).datarobot() },
+  { id: "daytona", load: async () => (await import("@corsair-dev/daytona")).daytona() },
+  { id: "deepline", load: async () => (await import("@corsair-dev/deepline")).deepline() },
+  { id: "deepseek", load: async () => (await import("@corsair-dev/deepseek")).deepseek() },
+  { id: "defillama", load: async () => (await import("@corsair-dev/defillama")).defillama() },
+  { id: "demio", load: async () => (await import("@corsair-dev/demio")).demio() },
+  { id: "deployhq", load: async () => (await import("@corsair-dev/deployhq")).deployhq() },
+  { id: "desktime", load: async () => (await import("@corsair-dev/desktime")).desktime() },
+  { id: "devinmcp", load: async () => (await import("@corsair-dev/devinmcp")).devinmcp() },
+  { id: "dialpad", load: async () => (await import("@corsair-dev/dialpad")).dialpad() },
+  { id: "diffbot", load: async () => (await import("@corsair-dev/diffbot")).diffbot() },
+  { id: "digicert", load: async () => (await import("@corsair-dev/digicert")).digicert() },
+  { id: "digitalocean", load: async () => (await import("@corsair-dev/digitalocean")).digitalocean() },
+  { id: "discord", load: async () => (await import("@corsair-dev/discord")).discord() },
+  { id: "discourse", load: async () => (await import("@corsair-dev/discourse")).discourse() },
+  { id: "dnsfilter", load: async () => (await import("@corsair-dev/dnsfilter")).dnsfilter() },
+  { id: "dockerhub", load: async () => (await import("@corsair-dev/dockerhub")).dockerhub() },
+  { id: "docmosis", load: async () => (await import("@corsair-dev/docmosis")).docmosis() },
+  { id: "docparser", load: async () => (await import("@corsair-dev/docparser")).docparser() },
+  { id: "docraptor", load: async () => (await import("@corsair-dev/docraptor")).docraptor() },
+  { id: "docsbotai", load: async () => (await import("@corsair-dev/docsbotai")).docsbotai() },
+  { id: "docsumo", load: async () => (await import("@corsair-dev/docsumo")).docsumo() },
+  { id: "documenso", load: async () => (await import("@corsair-dev/documenso")).documenso() },
+  { id: "docupost", load: async () => (await import("@corsair-dev/docupost")).docupost() },
+  { id: "docuseal", load: async () => (await import("@corsair-dev/docuseal")).docuseal() },
+  { id: "docusign", load: async () => (await import("@corsair-dev/docusign")).docusign() },
+  { id: "dodopayments", load: async () => (await import("@corsair-dev/dodopayments")).dodopayments() },
+  { id: "doppler", load: async () => (await import("@corsair-dev/doppler")).doppler() },
+  { id: "dopplermarketingautomation", load: async () => (await import("@corsair-dev/dopplermarketingautomation")).dopplermarketingautomation() },
+  { id: "dovetail", load: async () => (await import("@corsair-dev/dovetail")).dovetail() },
+  { id: "draftable", load: async () => (await import("@corsair-dev/draftable")).draftable() },
+  { id: "dreamstudio", load: async () => (await import("@corsair-dev/dreamstudio")).dreamstudio() },
+  { id: "dripcel", load: async () => (await import("@corsair-dev/dripcel")).dripcel() },
+  { id: "dropbox", load: async () => (await import("@corsair-dev/dropbox")).dropbox() },
+  { id: "dropboxsign", load: async () => (await import("@corsair-dev/dropboxsign")).dropboxsign() },
+  { id: "dropcontact", load: async () => (await import("@corsair-dev/dropcontact")).dropcontact() },
+  { id: "dub", load: async () => (await import("@corsair-dev/dub")).dub() },
+  { id: "dynapictures", load: async () => (await import("@corsair-dev/dynapictures")).dynapictures() },
+  { id: "e2b", load: async () => (await import("@corsair-dev/e2b")).e2b() },
+  { id: "echtpost", load: async () => (await import("@corsair-dev/echtpost")).echtpost() },
+  { id: "ecologi", load: async () => (await import("@corsair-dev/ecologi")).ecologi() },
+  { id: "elevenlabs", load: async () => (await import("@corsair-dev/elevenlabs")).elevenlabs() },
+  { id: "elorus", load: async () => (await import("@corsair-dev/elorus")).elorus() },
+  { id: "emailable", load: async () => (await import("@corsair-dev/emailable")).emailable() },
+  { id: "emailoctopus", load: async () => (await import("@corsair-dev/emailoctopus")).emailoctopus() },
+  { id: "emelia", load: async () => (await import("@corsair-dev/emelia")).emelia() },
+  { id: "encodian", load: async () => (await import("@corsair-dev/encodian")).encodian() },
+  { id: "endorsal", load: async () => (await import("@corsair-dev/endorsal")).endorsal() },
+  { id: "enginemailer", load: async () => (await import("@corsair-dev/enginemailer")).enginemailer() },
+  { id: "enigma", load: async () => (await import("@corsair-dev/enigma")).enigma() },
+  { id: "epicgames", load: async () => (await import("@corsair-dev/epicgames")).epicgames() },
+  { id: "erpnext", load: async () => (await import("@corsair-dev/erpnext")).erpnext() },
+  { id: "esignatures", load: async () => (await import("@corsair-dev/esignatures")).esignatures() },
+  { id: "esputnik", load: async () => (await import("@corsair-dev/esputnik")).esputnik() },
+  { id: "etermin", load: async () => (await import("@corsair-dev/etermin")).etermin() },
+  { id: "eventbrite", load: async () => (await import("@corsair-dev/eventbrite")).eventbrite() },
+  { id: "eventee", load: async () => (await import("@corsair-dev/eventee")).eventee() },
+  { id: "eventzilla", load: async () => (await import("@corsair-dev/eventzilla")).eventzilla() },
+  { id: "everhour", load: async () => (await import("@corsair-dev/everhour")).everhour() },
+  { id: "exa", load: async () => (await import("@corsair-dev/exa")).exa() },
+  { id: "excel", load: async () => (await import("@corsair-dev/excel")).excel() },
+  { id: "exist", load: async () => (await import("@corsair-dev/exist")).exist() },
+  { id: "extractaai", load: async () => (await import("@corsair-dev/extractaai")).extractaai() },
+  { id: "facebook", load: async () => (await import("@corsair-dev/facebook")).facebook() },
+  { id: "fal", load: async () => (await import("@corsair-dev/fal")).fal() },
+  { id: "faraday", load: async () => (await import("@corsair-dev/faraday")).faraday() },
+  { id: "fathom", load: async () => (await import("@corsair-dev/fathom")).fathom() },
+  { id: "fathomai", load: async () => (await import("@corsair-dev/fathomai")).fathomai() },
+  { id: "felt", load: async () => (await import("@corsair-dev/felt")).felt() },
+  { id: "fibery", load: async () => (await import("@corsair-dev/fibery")).fibery() },
+  { id: "fidel", load: async () => (await import("@corsair-dev/fidel")).fidel() },
+  { id: "figma", load: async () => (await import("@corsair-dev/figma")).figma() },
+  { id: "filevine", load: async () => (await import("@corsair-dev/filevine")).filevine() },
+  { id: "filloutforms", load: async () => (await import("@corsair-dev/filloutforms")).filloutforms() },
+  { id: "finage", load: async () => (await import("@corsair-dev/finage")).finage() },
+  { id: "findymail", load: async () => (await import("@corsair-dev/findymail")).findymail() },
+  { id: "finerworks", load: async () => (await import("@corsair-dev/finerworks")).finerworks() },
+  { id: "finmei", load: async () => (await import("@corsair-dev/finmei")).finmei() },
+  { id: "firebase", load: async () => (await import("@corsair-dev/firebase")).firebase() },
+  { id: "fireberry", load: async () => (await import("@corsair-dev/fireberry")).fireberry() },
+  { id: "firecrawl", load: async () => (await import("@corsair-dev/firecrawl")).firecrawl() },
+  { id: "fireflies", load: async () => (await import("@corsair-dev/fireflies")).fireflies() },
+  { id: "fixer", load: async () => (await import("@corsair-dev/fixer")).fixer() },
+  { id: "flexisign", load: async () => (await import("@corsair-dev/flexisign")).flexisign() },
+  { id: "flutterwave", load: async () => (await import("@corsair-dev/flutterwave")).flutterwave() },
+  { id: "fluxguard", load: async () => (await import("@corsair-dev/fluxguard")).fluxguard() },
+  { id: "fly", load: async () => (await import("@corsair-dev/fly")).fly() },
+  { id: "folk", load: async () => (await import("@corsair-dev/folk")).folk() },
+  { id: "followupboss", load: async () => (await import("@corsair-dev/followupboss")).followupboss() },
+  { id: "fomo", load: async () => (await import("@corsair-dev/fomo")).fomo() },
+  { id: "forcemanager", load: async () => (await import("@corsair-dev/forcemanager")).forcemanager() },
+  { id: "formbricks", load: async () => (await import("@corsair-dev/formbricks")).formbricks() },
+  { id: "formdesk", load: async () => (await import("@corsair-dev/formdesk")).formdesk() },
+  { id: "foursquare", load: async () => (await import("@corsair-dev/foursquare")).foursquare() },
+  { id: "freeagent", load: async () => (await import("@corsair-dev/freeagent")).freeagent() },
+  { id: "freshbooks", load: async () => (await import("@corsair-dev/freshbooks")).freshbooks() },
+  { id: "freshdesk", load: async () => (await import("@corsair-dev/freshdesk")).freshdesk() },
+  { id: "fundable", load: async () => (await import("@corsair-dev/fundable")).fundable() },
+  { id: "gagelist", load: async () => (await import("@corsair-dev/gagelist")).gagelist() },
+  { id: "gamma", load: async () => (await import("@corsair-dev/gamma")).gamma() },
+  { id: "gatherup", load: async () => (await import("@corsair-dev/gatherup")).gatherup() },
+  { id: "gemini", load: async () => (await import("@corsair-dev/gemini")).gemini() },
+  { id: "genderapi", load: async () => (await import("@corsair-dev/genderapi")).genderapi() },
+  { id: "genderapiio", load: async () => (await import("@corsair-dev/genderapiio")).genderapiio() },
+  { id: "genderize", load: async () => (await import("@corsair-dev/genderize")).genderize() },
+  { id: "geoapify", load: async () => (await import("@corsair-dev/geoapify")).geoapify() },
+  { id: "geocodio", load: async () => (await import("@corsair-dev/geocodio")).geocodio() },
+  { id: "geokeo", load: async () => (await import("@corsair-dev/geokeo")).geokeo() },
+  { id: "getprospect", load: async () => (await import("@corsair-dev/getprospect")).getprospect() },
+  { id: "ghost", load: async () => (await import("@corsair-dev/ghost")).ghost() },
+  { id: "giftup", load: async () => (await import("@corsair-dev/giftup")).giftup() },
+  { id: "gigasheet", load: async () => (await import("@corsair-dev/gigasheet")).gigasheet() },
+  { id: "giphy", load: async () => (await import("@corsair-dev/giphy")).giphy() },
+  { id: "gitea", load: async () => (await import("@corsair-dev/gitea")).gitea() },
+  { id: "github", load: async () => (await import("@corsair-dev/github")).github() },
+  { id: "gitlab", load: async () => (await import("@corsair-dev/gitlab")).gitlab() },
+  { id: "givebutter", load: async () => (await import("@corsair-dev/givebutter")).givebutter() },
+  { id: "gladia", load: async () => (await import("@corsair-dev/gladia")).gladia() },
+  { id: "gleap", load: async () => (await import("@corsair-dev/gleap")).gleap() },
+  { id: "globalping", load: async () => (await import("@corsair-dev/globalping")).globalping() },
+  { id: "gmail", load: async () => (await import("@corsair-dev/gmail")).gmail() },
+  { id: "gmicloud", load: async () => (await import("@corsair-dev/gmicloud")).gmicloud() },
+  { id: "godial", load: async () => (await import("@corsair-dev/godial")).godial() },
+  { id: "gong", load: async () => (await import("@corsair-dev/gong")).gong() },
+  { id: "googleaddressvalidation", load: async () => (await import("@corsair-dev/googleaddressvalidation")).googleaddressvalidation() },
+  { id: "googleadmin", load: async () => (await import("@corsair-dev/googleadmin")).googleadmin() },
+  { id: "googleads", load: async () => (await import("@corsair-dev/googleads")).googleads() },
+  { id: "googleanalytics", load: async () => (await import("@corsair-dev/googleanalytics")).googleanalytics() },
+  { id: "googlebigquery", load: async () => (await import("@corsair-dev/googlebigquery")).googlebigquery() },
+  { id: "googlecalendar", load: async () => (await import("@corsair-dev/googlecalendar")).googlecalendar() },
+  { id: "googleclassroom", load: async () => (await import("@corsair-dev/googleclassroom")).googleclassroom() },
+  { id: "googlecloudvision", load: async () => (await import("@corsair-dev/googlecloudvision")).googlecloudvision() },
+  { id: "googlecontacts", load: async () => (await import("@corsair-dev/googlecontacts")).googlecontacts() },
+  { id: "googledocs", load: async () => (await import("@corsair-dev/googledocs")).googledocs() },
+  { id: "googledrive", load: async () => (await import("@corsair-dev/googledrive")).googledrive() },
+  { id: "googlemaps", load: async () => (await import("@corsair-dev/googlemaps")).googlemaps() },
+  { id: "googlemeet", load: async () => (await import("@corsair-dev/googlemeet")).googlemeet() },
+  { id: "googlephotos", load: async () => (await import("@corsair-dev/googlephotos")).googlephotos() },
+  { id: "googlesearchconsole", load: async () => (await import("@corsair-dev/googlesearchconsole")).googlesearchconsole() },
+  { id: "googlesheets", load: async () => (await import("@corsair-dev/googlesheets")).googlesheets() },
+  { id: "googleslides", load: async () => (await import("@corsair-dev/googleslides")).googleslides() },
+  { id: "googletasks", load: async () => (await import("@corsair-dev/googletasks")).googletasks() },
+  { id: "gorgias", load: async () => (await import("@corsair-dev/gorgias")).gorgias() },
+  { id: "gosquared", load: async () => (await import("@corsair-dev/gosquared")).gosquared() },
+  { id: "grafana", load: async () => (await import("@corsair-dev/grafana")).grafana() },
+  { id: "griptape", load: async () => (await import("@corsair-dev/griptape")).griptape() },
+  { id: "grist", load: async () => (await import("@corsair-dev/grist")).grist() },
+  { id: "groqcloud", load: async () => (await import("@corsair-dev/groqcloud")).groqcloud() },
+  { id: "gumroad", load: async () => (await import("@corsair-dev/gumroad")).gumroad() },
+  { id: "habitica", load: async () => (await import("@corsair-dev/habitica")).habitica() },
+  { id: "hackernews", load: async () => (await import("@corsair-dev/hackernews")).hackernews() },
+  { id: "handwrytten", load: async () => (await import("@corsair-dev/handwrytten")).handwrytten() },
+  { id: "happyscribe", load: async () => (await import("@corsair-dev/happyscribe")).happyscribe() },
+  { id: "harvest", load: async () => (await import("@corsair-dev/harvest")).harvest() },
+  { id: "hashnode", load: async () => (await import("@corsair-dev/hashnode")).hashnode() },
+  { id: "helpscout", load: async () => (await import("@corsair-dev/helpscout")).helpscout() },
+  { id: "helpwise", load: async () => (await import("@corsair-dev/helpwise")).helpwise() },
+  { id: "here", load: async () => (await import("@corsair-dev/here")).here() },
+  { id: "hex", load: async () => (await import("@corsair-dev/hex")).hex() },
+  { id: "heygen", load: async () => (await import("@corsair-dev/heygen")).heygen() },
+  { id: "heyy", load: async () => (await import("@corsair-dev/heyy")).heyy() },
+  { id: "higgsfield", load: async () => (await import("@corsair-dev/higgsfield")).higgsfield() },
+  { id: "honeybadger", load: async () => (await import("@corsair-dev/honeybadger")).honeybadger() },
+  { id: "honeyhive", load: async () => (await import("@corsair-dev/honeyhive")).honeyhive() },
+  { id: "hookdeck", load: async () => (await import("@corsair-dev/hookdeck")).hookdeck() },
+  { id: "hotspotsystem", load: async () => (await import("@corsair-dev/hotspotsystem")).hotspotsystem() },
+  { id: "htmltoimage", load: async () => (await import("@corsair-dev/htmltoimage")).htmltoimage() },
+  { id: "hubplanner", load: async () => (await import("@corsair-dev/hubplanner")).hubplanner() },
+  { id: "hubspot", load: async () => (await import("@corsair-dev/hubspot")).hubspot() },
+  { id: "huggingface", load: async () => (await import("@corsair-dev/huggingface")).huggingface() },
+  { id: "humanitix", load: async () => (await import("@corsair-dev/humanitix")).humanitix() },
+  { id: "hunterio", load: async () => (await import("@corsair-dev/hunterio")).hunterio() },
+  { id: "hypeauditor", load: async () => (await import("@corsair-dev/hypeauditor")).hypeauditor() },
+  { id: "hyperbrowser", load: async () => (await import("@corsair-dev/hyperbrowser")).hyperbrowser() },
+  { id: "identitycheck", load: async () => (await import("@corsair-dev/identitycheck")).identitycheck() },
+  { id: "ignisign", load: async () => (await import("@corsair-dev/ignisign")).ignisign() },
+  { id: "imagekit", load: async () => (await import("@corsair-dev/imagekit")).imagekit() },
+  { id: "imagior", load: async () => (await import("@corsair-dev/imagior")).imagior() },
+  { id: "imejisio", load: async () => (await import("@corsair-dev/imejisio")).imejisio() },
+  { id: "imgbb", load: async () => (await import("@corsair-dev/imgbb")).imgbb() },
+  { id: "imgix", load: async () => (await import("@corsair-dev/imgix")).imgix() },
+  { id: "inboxkit", load: async () => (await import("@corsair-dev/inboxkit")).inboxkit() },
+  { id: "inkbox", load: async () => (await import("@corsair-dev/inkbox")).inkbox() },
+  { id: "insightoai", load: async () => (await import("@corsair-dev/insightoai")).insightoai() },
+  { id: "instabox", load: async () => (await import("@corsair-dev/instabox")).instabox() },
+  { id: "instagram", load: async () => (await import("@corsair-dev/instagram")).instagram() },
+  { id: "instantly", load: async () => (await import("@corsair-dev/instantly")).instantly() },
+  { id: "intercom", load: async () => (await import("@corsair-dev/intercom")).intercom() },
+  { id: "interzoid", load: async () => (await import("@corsair-dev/interzoid")).interzoid() },
+  { id: "ip2proxy", load: async () => (await import("@corsair-dev/ip2proxy")).ip2proxy() },
+  { id: "ip2whois", load: async () => (await import("@corsair-dev/ip2whois")).ip2whois() },
+  { id: "jigsawstack", load: async () => (await import("@corsair-dev/jigsawstack")).jigsawstack() },
+  { id: "jira", load: async () => (await import("@corsair-dev/jira")).jira() },
+  { id: "jobnimbus", load: async () => (await import("@corsair-dev/jobnimbus")).jobnimbus() },
+  { id: "jotform", load: async () => (await import("@corsair-dev/jotform")).jotform() },
+  { id: "jumpcloud", load: async () => (await import("@corsair-dev/jumpcloud")).jumpcloud() },
+  { id: "junglescout", load: async () => (await import("@corsair-dev/junglescout")).junglescout() },
+  { id: "kadoa", load: async () => (await import("@corsair-dev/kadoa")).kadoa() },
+  { id: "kaggle", load: async () => (await import("@corsair-dev/kaggle")).kaggle() },
+  { id: "kalshi", load: async () => (await import("@corsair-dev/kalshi")).kalshi() },
+  { id: "kanbanize", load: async () => (await import("@corsair-dev/kanbanize")).kanbanize() },
+  { id: "keen", load: async () => (await import("@corsair-dev/keen")).keen() },
+  { id: "keenable", load: async () => (await import("@corsair-dev/keenable")).keenable() },
+  { id: "kernel", load: async () => (await import("@corsair-dev/kernel")).kernel() },
+  { id: "keyword", load: async () => (await import("@corsair-dev/keyword")).keyword() },
+  { id: "kibana", load: async () => (await import("@corsair-dev/kibana")).kibana() },
+  { id: "kickbox", load: async () => (await import("@corsair-dev/kickbox")).kickbox() },
+  { id: "kit", load: async () => (await import("@corsair-dev/kit")).kit() },
+  { id: "klaviyo", load: async () => (await import("@corsair-dev/klaviyo")).klaviyo() },
+  { id: "klazify", load: async () => (await import("@corsair-dev/klazify")).klazify() },
+  { id: "kling", load: async () => (await import("@corsair-dev/kling")).kling() },
+  { id: "klipfolio", load: async () => (await import("@corsair-dev/klipfolio")).klipfolio() },
+  { id: "knack", load: async () => (await import("@corsair-dev/knack")).knack() },
+  { id: "kofi", load: async () => (await import("@corsair-dev/kofi")).kofi() },
+  { id: "kommo", load: async () => (await import("@corsair-dev/kommo")).kommo() },
+  { id: "kontentai", load: async () => (await import("@corsair-dev/kontentai")).kontentai() },
+  { id: "krakenio", load: async () => (await import("@corsair-dev/krakenio")).krakenio() },
+  { id: "labs64netlicensing", load: async () => (await import("@corsair-dev/labs64netlicensing")).labs64netlicensing() },
+  { id: "laposta", load: async () => (await import("@corsair-dev/laposta")).laposta() },
+  { id: "launchdarkly", load: async () => (await import("@corsair-dev/launchdarkly")).launchdarkly() },
+  { id: "leexi", load: async () => (await import("@corsair-dev/leexi")).leexi() },
+  { id: "leiga", load: async () => (await import("@corsair-dev/leiga")).leiga() },
+  { id: "lemlist", load: async () => (await import("@corsair-dev/lemlist")).lemlist() },
+  { id: "lemonsqueezy", load: async () => (await import("@corsair-dev/lemonsqueezy")).lemonsqueezy() },
+  { id: "letta", load: async () => (await import("@corsair-dev/letta")).letta() },
+  { id: "lever", load: async () => (await import("@corsair-dev/lever")).lever() },
+  { id: "lexoffice", load: async () => (await import("@corsair-dev/lexoffice")).lexoffice() },
+  { id: "linear", load: async () => (await import("@corsair-dev/linear")).linear() },
+  { id: "linguapop", load: async () => (await import("@corsair-dev/linguapop")).linguapop() },
+  { id: "linkedin", load: async () => (await import("@corsair-dev/linkedin")).linkedin() },
+  { id: "linkhut", load: async () => (await import("@corsair-dev/linkhut")).linkhut() },
+  { id: "linkly", load: async () => (await import("@corsair-dev/linkly")).linkly() },
+  { id: "linkup", load: async () => (await import("@corsair-dev/linkup")).linkup() },
+  { id: "listclean", load: async () => (await import("@corsair-dev/listclean")).listclean() },
+  { id: "listennotes", load: async () => (await import("@corsair-dev/listennotes")).listennotes() },
+  { id: "litescrape", load: async () => (await import("@corsair-dev/litescrape")).litescrape() },
+  { id: "livesession", load: async () => (await import("@corsair-dev/livesession")).livesession() },
+  { id: "lob", load: async () => (await import("@corsair-dev/lob")).lob() },
+  { id: "logodev", load: async () => (await import("@corsair-dev/logodev")).logodev() },
+  { id: "loomio", load: async () => (await import("@corsair-dev/loomio")).loomio() },
+  { id: "loops", load: async () => (await import("@corsair-dev/loops")).loops() },
+  { id: "loyverse", load: async () => (await import("@corsair-dev/loyverse")).loyverse() },
+  { id: "lusha", load: async () => (await import("@corsair-dev/lusha")).lusha() },
+  { id: "magichour", load: async () => (await import("@corsair-dev/magichour")).magichour() },
+  { id: "mailboxlayer", load: async () => (await import("@corsair-dev/mailboxlayer")).mailboxlayer() },
+  { id: "mailcheck", load: async () => (await import("@corsair-dev/mailcheck")).mailcheck() },
+  { id: "mailchimp", load: async () => (await import("@corsair-dev/mailchimp")).mailchimp() },
+  { id: "mailcoach", load: async () => (await import("@corsair-dev/mailcoach")).mailcoach() },
+  { id: "mailsso", load: async () => (await import("@corsair-dev/mailsso")).mailsso() },
+  { id: "mailtrap", load: async () => (await import("@corsair-dev/mailtrap")).mailtrap() },
+  { id: "make", load: async () => (await import("@corsair-dev/make")).make() },
+  { id: "mapbox", load: async () => (await import("@corsair-dev/mapbox")).mapbox() },
+  { id: "maritime", load: async () => (await import("@corsair-dev/maritime")).maritime() },
+  { id: "marketstack", load: async () => (await import("@corsair-dev/marketstack")).marketstack() },
+  { id: "melo", load: async () => (await import("@corsair-dev/melo")).melo() },
+  { id: "mem0", load: async () => (await import("@corsair-dev/mem0")).mem0() },
+  { id: "memberspot", load: async () => (await import("@corsair-dev/memberspot")).memberspot() },
+  { id: "memberstack", load: async () => (await import("@corsair-dev/memberstack")).memberstack() },
+  { id: "merriamwebsterdict", load: async () => (await import("@corsair-dev/merriamwebsterdict")).merriamwebsterdict() },
+  { id: "metaads", load: async () => (await import("@corsair-dev/metaads")).metaads() },
+  { id: "metabase", load: async () => (await import("@corsair-dev/metabase")).metabase() },
+  { id: "microsoftclarity", load: async () => (await import("@corsair-dev/microsoftclarity")).microsoftclarity() },
+  { id: "minerstat", load: async () => (await import("@corsair-dev/minerstat")).minerstat() },
+  { id: "minimax", load: async () => (await import("@corsair-dev/minimax")).minimax() },
+  { id: "miro", load: async () => (await import("@corsair-dev/miro")).miro() },
+  { id: "missive", load: async () => (await import("@corsair-dev/missive")).missive() },
+  { id: "mistralai", load: async () => (await import("@corsair-dev/mistralai")).mistralai() },
+  { id: "mixmax", load: async () => (await import("@corsair-dev/mixmax")).mixmax() },
+  { id: "mixpanel", load: async () => (await import("@corsair-dev/mixpanel")).mixpanel() },
+  { id: "mocean", load: async () => (await import("@corsair-dev/mocean")).mocean() },
+  { id: "moco", load: async () => (await import("@corsair-dev/moco")).moco() },
+  { id: "modal", load: async () => (await import("@corsair-dev/modal")).modal() },
+  { id: "modelry", load: async () => (await import("@corsair-dev/modelry")).modelry() },
+  { id: "monday", load: async () => (await import("@corsair-dev/monday")).monday() },
+  { id: "mondaymcp", load: async () => (await import("@corsair-dev/mondaymcp")).mondaymcp() },
+  { id: "moneybird", load: async () => (await import("@corsair-dev/moneybird")).moneybird() },
+  { id: "mongodbatlas", load: async () => (await import("@corsair-dev/mongodbatlas")).mongodbatlas() },
+  { id: "moonclerk", load: async () => (await import("@corsair-dev/moonclerk")).moonclerk() },
+  { id: "moosend", load: async () => (await import("@corsair-dev/moosend")).moosend() },
+  { id: "mopinion", load: async () => (await import("@corsair-dev/mopinion")).mopinion() },
+  { id: "moretrees", load: async () => (await import("@corsair-dev/moretrees")).moretrees() },
+  { id: "motion", load: async () => (await import("@corsair-dev/motion")).motion() },
+  { id: "moz", load: async () => (await import("@corsair-dev/moz")).moz() },
+  { id: "mrscraper", load: async () => (await import("@corsair-dev/mrscraper")).mrscraper() },
+  { id: "n8n", load: async () => (await import("@corsair-dev/n8n")).n8n() },
+  { id: "nango", load: async () => (await import("@corsair-dev/nango")).nango() },
+  { id: "nanonets", load: async () => (await import("@corsair-dev/nanonets")).nanonets() },
+  { id: "nasa", load: async () => (await import("@corsair-dev/nasa")).nasa() },
+  { id: "nasdaq", load: async () => (await import("@corsair-dev/nasdaq")).nasdaq() },
+  { id: "needle", load: async () => (await import("@corsair-dev/needle")).needle() },
+  { id: "neon", load: async () => (await import("@corsair-dev/neon")).neon() },
+  { id: "nethunt", load: async () => (await import("@corsair-dev/nethunt")).nethunt() },
+  { id: "netlify", load: async () => (await import("@corsair-dev/netlify")).netlify() },
+  { id: "neuronwriter", load: async () => (await import("@corsair-dev/neuronwriter")).neuronwriter() },
+  { id: "neutrino", load: async () => (await import("@corsair-dev/neutrino")).neutrino() },
+  { id: "neverbounce", load: async () => (await import("@corsair-dev/neverbounce")).neverbounce() },
+  { id: "newrelic", load: async () => (await import("@corsair-dev/newrelic")).newrelic() },
+  { id: "newsapi", load: async () => (await import("@corsair-dev/newsapi")).newsapi() },
+  { id: "nextdns", load: async () => (await import("@corsair-dev/nextdns")).nextdns() },
+  { id: "ngrok", load: async () => (await import("@corsair-dev/ngrok")).ngrok() },
+  { id: "niftyimages", load: async () => (await import("@corsair-dev/niftyimages")).niftyimages() },
+  { id: "ninox", load: async () => (await import("@corsair-dev/ninox")).ninox() },
+  { id: "northflank", load: async () => (await import("@corsair-dev/northflank")).northflank() },
+  { id: "notion", load: async () => (await import("@corsair-dev/notion")).notion() },
+  { id: "ntfy", load: async () => (await import("@corsair-dev/ntfy")).ntfy() },
+  { id: "nutshell", load: async () => (await import("@corsair-dev/nutshell")).nutshell() },
+  { id: "ocrspace", load: async () => (await import("@corsair-dev/ocrspace")).ocrspace() },
+  { id: "ocrwebservice", load: async () => (await import("@corsair-dev/ocrwebservice")).ocrwebservice() },
+  { id: "octen", load: async () => (await import("@corsair-dev/octen")).octen() },
+  { id: "ollama", load: async () => (await import("@corsair-dev/ollama")).ollama() },
+  { id: "omnisend", load: async () => (await import("@corsair-dev/omnisend")).omnisend() },
+  { id: "onedesk", load: async () => (await import("@corsair-dev/onedesk")).onedesk() },
+  { id: "onedrive", load: async () => (await import("@corsair-dev/onedrive")).onedrive() },
+  { id: "onepassword", load: async () => (await import("@corsair-dev/onepassword")).onepassword() },
+  { id: "openai", load: async () => (await import("@corsair-dev/openai")).openai() },
+  { id: "opengraph", load: async () => (await import("@corsair-dev/opengraph")).opengraph() },
+  { id: "openrouter", load: async () => (await import("@corsair-dev/openrouter")).openrouter() },
+  { id: "opensea", load: async () => (await import("@corsair-dev/opensea")).opensea() },
+  { id: "openseo", load: async () => (await import("@corsair-dev/openseo")).openseo() },
+  { id: "openweathermap", load: async () => (await import("@corsair-dev/openweathermap")).openweathermap() },
+  { id: "orbit", load: async () => (await import("@corsair-dev/orbit")).orbit() },
+  { id: "oura", load: async () => (await import("@corsair-dev/oura")).oura() },
+  { id: "outlook", load: async () => (await import("@corsair-dev/outlook")).outlook() },
+  { id: "pagerduty", load: async () => (await import("@corsair-dev/pagerduty")).pagerduty() },
+  { id: "pandadoc", load: async () => (await import("@corsair-dev/pandadoc")).pandadoc() },
+  { id: "paperform", load: async () => (await import("@corsair-dev/paperform")).paperform() },
+  { id: "paradym", load: async () => (await import("@corsair-dev/paradym")).paradym() },
+  { id: "parallel", load: async () => (await import("@corsair-dev/parallel")).parallel() },
+  { id: "parma", load: async () => (await import("@corsair-dev/parma")).parma() },
+  { id: "parsehub", load: async () => (await import("@corsair-dev/parsehub")).parsehub() },
+  { id: "parsera", load: async () => (await import("@corsair-dev/parsera")).parsera() },
+  { id: "parseur", load: async () => (await import("@corsair-dev/parseur")).parseur() },
+  { id: "parsio", load: async () => (await import("@corsair-dev/parsio")).parsio() },
+  { id: "passcreator", load: async () => (await import("@corsair-dev/passcreator")).passcreator() },
+  { id: "payhere", load: async () => (await import("@corsair-dev/payhere")).payhere() },
+  { id: "payhip", load: async () => (await import("@corsair-dev/payhip")).payhip() },
+  { id: "paypal", load: async () => (await import("@corsair-dev/paypal")).paypal() },
+  { id: "paystack", load: async () => (await import("@corsair-dev/paystack")).paystack() },
+  { id: "pdf4me", load: async () => (await import("@corsair-dev/pdf4me")).pdf4me() },
+  { id: "pdfapi", load: async () => (await import("@corsair-dev/pdfapi")).pdfapi() },
+  { id: "pdfco", load: async () => (await import("@corsair-dev/pdfco")).pdfco() },
+  { id: "pdfless", load: async () => (await import("@corsair-dev/pdfless")).pdfless() },
+  { id: "pdfmonkey", load: async () => (await import("@corsair-dev/pdfmonkey")).pdfmonkey() },
+  { id: "pdl", load: async () => (await import("@corsair-dev/pdl")).pdl() },
+  { id: "penpot", load: async () => (await import("@corsair-dev/penpot")).penpot() },
+  { id: "perigon", load: async () => (await import("@corsair-dev/perigon")).perigon() },
+  { id: "perplexityai", load: async () => (await import("@corsair-dev/perplexityai")).perplexityai() },
+  { id: "persistiq", load: async () => (await import("@corsair-dev/persistiq")).persistiq() },
+  { id: "persona", load: async () => (await import("@corsair-dev/persona")).persona() },
+  { id: "pexels", load: async () => (await import("@corsair-dev/pexels")).pexels() },
+  { id: "phantombuster", load: async () => (await import("@corsair-dev/phantombuster")).phantombuster() },
+  { id: "piggy", load: async () => (await import("@corsair-dev/piggy")).piggy() },
+  { id: "piloterr", load: async () => (await import("@corsair-dev/piloterr")).piloterr() },
+  { id: "pilvio", load: async () => (await import("@corsair-dev/pilvio")).pilvio() },
+  { id: "pinecone", load: async () => (await import("@corsair-dev/pinecone")).pinecone() },
+  { id: "pingdom", load: async () => (await import("@corsair-dev/pingdom")).pingdom() },
+  { id: "pipedrive", load: async () => (await import("@corsair-dev/pipedrive")).pipedrive() },
+  { id: "pipelinecrm", load: async () => (await import("@corsair-dev/pipelinecrm")).pipelinecrm() },
+  { id: "placid", load: async () => (await import("@corsair-dev/placid")).placid() },
+  { id: "plain", load: async () => (await import("@corsair-dev/plain")).plain() },
+  { id: "platerecognizer", load: async () => (await import("@corsair-dev/platerecognizer")).platerecognizer() },
+  { id: "ploid", load: async () => (await import("@corsair-dev/ploid")).ploid() },
+  { id: "pointagram", load: async () => (await import("@corsair-dev/pointagram")).pointagram() },
+  { id: "polygon", load: async () => (await import("@corsair-dev/polygon")).polygon() },
+  { id: "polygonio", load: async () => (await import("@corsair-dev/polygonio")).polygonio() },
+  { id: "polymarket", load: async () => (await import("@corsair-dev/polymarket")).polymarket() },
+  { id: "postalytics", load: async () => (await import("@corsair-dev/postalytics")).postalytics() },
+  { id: "postgrid", load: async () => (await import("@corsair-dev/postgrid")).postgrid() },
+  { id: "posthog", load: async () => (await import("@corsair-dev/posthog")).posthog() },
+  { id: "postiz", load: async () => (await import("@corsair-dev/postiz")).postiz() },
+  { id: "postman", load: async () => (await import("@corsair-dev/postman")).postman() },
+  { id: "postmark", load: async () => (await import("@corsair-dev/postmark")).postmark() },
+  { id: "postonce", load: async () => (await import("@corsair-dev/postonce")).postonce() },
+  { id: "prerender", load: async () => (await import("@corsair-dev/prerender")).prerender() },
+  { id: "prisma", load: async () => (await import("@corsair-dev/prisma")).prisma() },
+  { id: "prismic", load: async () => (await import("@corsair-dev/prismic")).prismic() },
+  { id: "proabono", load: async () => (await import("@corsair-dev/proabono")).proabono() },
+  { id: "productboard", load: async () => (await import("@corsair-dev/productboard")).productboard() },
+  { id: "proofly", load: async () => (await import("@corsair-dev/proofly")).proofly() },
+  { id: "publora", load: async () => (await import("@corsair-dev/publora")).publora() },
+  { id: "pushbullet", load: async () => (await import("@corsair-dev/pushbullet")).pushbullet() },
+  { id: "pushover", load: async () => (await import("@corsair-dev/pushover")).pushover() },
+  { id: "qdrant", load: async () => (await import("@corsair-dev/qdrant")).qdrant() },
+  { id: "quaderno", load: async () => (await import("@corsair-dev/quaderno")).quaderno() },
+  { id: "quickbooks", load: async () => (await import("@corsair-dev/quickbooks")).quickbooks() },
+  { id: "radar", load: async () => (await import("@corsair-dev/radar")).radar() },
+  { id: "ragic", load: async () => (await import("@corsair-dev/ragic")).ragic() },
+  { id: "ragie", load: async () => (await import("@corsair-dev/ragie")).ragie() },
+  { id: "railway", load: async () => (await import("@corsair-dev/railway")).railway() },
+  { id: "raisely", load: async () => (await import("@corsair-dev/raisely")).raisely() },
+  { id: "ramp", load: async () => (await import("@corsair-dev/ramp")).ramp() },
+  { id: "razorpay", load: async () => (await import("@corsair-dev/razorpay")).razorpay() },
+  { id: "realphonevalidation", load: async () => (await import("@corsair-dev/realphonevalidation")).realphonevalidation() },
+  { id: "reamaze", load: async () => (await import("@corsair-dev/reamaze")).reamaze() },
+  { id: "recallai", load: async () => (await import("@corsair-dev/recallai")).recallai() },
+  { id: "recruitee", load: async () => (await import("@corsair-dev/recruitee")).recruitee() },
+  { id: "redcircle", load: async () => (await import("@corsair-dev/redcircle")).redcircle() },
+  { id: "reddit", load: async () => (await import("@corsair-dev/reddit")).reddit() },
+  { id: "reducto", load: async () => (await import("@corsair-dev/reducto")).reducto() },
+  { id: "referralrock", load: async () => (await import("@corsair-dev/referralrock")).referralrock() },
+  { id: "refiner", load: async () => (await import("@corsair-dev/refiner")).refiner() },
+  { id: "remarkety", load: async () => (await import("@corsair-dev/remarkety")).remarkety() },
+  { id: "remoet", load: async () => (await import("@corsair-dev/remoet")).remoet() },
+  { id: "remoteretrieval", load: async () => (await import("@corsair-dev/remoteretrieval")).remoteretrieval() },
+  { id: "removebg", load: async () => (await import("@corsair-dev/removebg")).removebg() },
+  { id: "render", load: async () => (await import("@corsair-dev/render")).render() },
+  { id: "renderform", load: async () => (await import("@corsair-dev/renderform")).renderform() },
+  { id: "rentman", load: async () => (await import("@corsair-dev/rentman")).rentman() },
+  { id: "repairshopr", load: async () => (await import("@corsair-dev/repairshopr")).repairshopr() },
+  { id: "replicate", load: async () => (await import("@corsair-dev/replicate")).replicate() },
+  { id: "replyio", load: async () => (await import("@corsair-dev/replyio")).replyio() },
+  { id: "resend", load: async () => (await import("@corsair-dev/resend")).resend() },
+  { id: "respondio", load: async () => (await import("@corsair-dev/respondio")).respondio() },
+  { id: "retailed", load: async () => (await import("@corsair-dev/retailed")).retailed() },
+  { id: "retellai", load: async () => (await import("@corsair-dev/retellai")).retellai() },
+  { id: "retently", load: async () => (await import("@corsair-dev/retently")).retently() },
+  { id: "revai", load: async () => (await import("@corsair-dev/revai")).revai() },
+  { id: "revolt", load: async () => (await import("@corsair-dev/revolt")).revolt() },
+  { id: "ritekit", load: async () => (await import("@corsair-dev/ritekit")).ritekit() },
+  { id: "roam", load: async () => (await import("@corsair-dev/roam")).roam() },
+  { id: "roboflow", load: async () => (await import("@corsair-dev/roboflow")).roboflow() },
+  { id: "rocketlane", load: async () => (await import("@corsair-dev/rocketlane")).rocketlane() },
+  { id: "rocketreach", load: async () => (await import("@corsair-dev/rocketreach")).rocketreach() },
+  { id: "rollbar", load: async () => (await import("@corsair-dev/rollbar")).rollbar() },
+  { id: "rootly", load: async () => (await import("@corsair-dev/rootly")).rootly() },
+  { id: "rosette", load: async () => (await import("@corsair-dev/rosette")).rosette() },
+  { id: "route4me", load: async () => (await import("@corsair-dev/route4me")).route4me() },
+  { id: "rudderstacktransform", load: async () => (await import("@corsair-dev/rudderstacktransform")).rudderstacktransform() },
+  { id: "runpod", load: async () => (await import("@corsair-dev/runpod")).runpod() },
+  { id: "salesflare", load: async () => (await import("@corsair-dev/salesflare")).salesflare() },
+  { id: "salesforce", load: async () => (await import("@corsair-dev/salesforce")).salesforce() },
+  { id: "sanity", load: async () => (await import("@corsair-dev/sanity")).sanity() },
+  { id: "saperly", load: async () => (await import("@corsair-dev/saperly")).saperly() },
+  { id: "sapsuccessfactors", load: async () => (await import("@corsair-dev/sapsuccessfactors")).sapsuccessfactors() },
+  { id: "satismeter", load: async () => (await import("@corsair-dev/satismeter")).satismeter() },
+  { id: "scaleai", load: async () => (await import("@corsair-dev/scaleai")).scaleai() },
+  { id: "scrapecreators", load: async () => (await import("@corsair-dev/scrapecreators")).scrapecreators() },
+  { id: "scrapedo", load: async () => (await import("@corsair-dev/scrapedo")).scrapedo() },
+  { id: "scrapegraphai", load: async () => (await import("@corsair-dev/scrapegraphai")).scrapegraphai() },
+  { id: "scrapingant", load: async () => (await import("@corsair-dev/scrapingant")).scrapingant() },
+  { id: "screenshotone", load: async () => (await import("@corsair-dev/screenshotone")).screenshotone() },
+  { id: "search1api", load: async () => (await import("@corsair-dev/search1api")).search1api() },
+  { id: "searchapi", load: async () => (await import("@corsair-dev/searchapi")).searchapi() },
+  { id: "securitytrails", load: async () => (await import("@corsair-dev/securitytrails")).securitytrails() },
+  { id: "segment", load: async () => (await import("@corsair-dev/segment")).segment() },
+  { id: "semanticscholar", load: async () => (await import("@corsair-dev/semanticscholar")).semanticscholar() },
+  { id: "sendbird", load: async () => (await import("@corsair-dev/sendbird")).sendbird() },
+  { id: "sendgrid", load: async () => (await import("@corsair-dev/sendgrid")).sendgrid() },
+  { id: "sensibo", load: async () => (await import("@corsair-dev/sensibo")).sensibo() },
+  { id: "sentry", load: async () => (await import("@corsair-dev/sentry")).sentry() },
+  { id: "serpapi", load: async () => (await import("@corsair-dev/serpapi")).serpapi() },
+  { id: "serply", load: async () => (await import("@corsair-dev/serply")).serply() },
+  { id: "servicem8", load: async () => (await import("@corsair-dev/servicem8")).servicem8() },
+  { id: "servicenow", load: async () => (await import("@corsair-dev/servicenow")).servicenow() },
+  { id: "sevdesk", load: async () => (await import("@corsair-dev/sevdesk")).sevdesk() },
+  { id: "sharepoint", load: async () => (await import("@corsair-dev/sharepoint")).sharepoint() },
+  { id: "shipengine", load: async () => (await import("@corsair-dev/shipengine")).shipengine() },
+  { id: "shippo", load: async () => (await import("@corsair-dev/shippo")).shippo() },
+  { id: "shopify", load: async () => (await import("@corsair-dev/shopify")).shopify() },
+  { id: "shortcut", load: async () => (await import("@corsair-dev/shortcut")).shortcut() },
+  { id: "shortio", load: async () => (await import("@corsair-dev/shortio")).shortio() },
+  { id: "shotstack", load: async () => (await import("@corsair-dev/shotstack")).shotstack() },
+  { id: "signpath", load: async () => (await import("@corsair-dev/signpath")).signpath() },
+  { id: "signwell", load: async () => (await import("@corsair-dev/signwell")).signwell() },
+  { id: "similarweb", load: async () => (await import("@corsair-dev/similarweb")).similarweb() },
+  { id: "simlacom", load: async () => (await import("@corsair-dev/simlacom")).simlacom() },
+  { id: "simpleanalytics", load: async () => (await import("@corsair-dev/simpleanalytics")).simpleanalytics() },
+  { id: "simplekpi", load: async () => (await import("@corsair-dev/simplekpi")).simplekpi() },
+  { id: "simplero", load: async () => (await import("@corsair-dev/simplero")).simplero() },
+  { id: "simplesat", load: async () => (await import("@corsair-dev/simplesat")).simplesat() },
+  { id: "slack", load: async () => (await import("@corsair-dev/slack")).slack() },
+  { id: "slackbot", load: async () => (await import("@corsair-dev/slackbot")).slackbot() },
+  { id: "smsalert", load: async () => (await import("@corsair-dev/smsalert")).smsalert() },
+  { id: "smtp2go", load: async () => (await import("@corsair-dev/smtp2go")).smtp2go() },
+  { id: "snapchat", load: async () => (await import("@corsair-dev/snapchat")).snapchat() },
+  { id: "snowflake", load: async () => (await import("@corsair-dev/snowflake")).snowflake() },
+  { id: "sourcegraph", load: async () => (await import("@corsair-dev/sourcegraph")).sourcegraph() },
+  { id: "splitwise", load: async () => (await import("@corsair-dev/splitwise")).splitwise() },
+  { id: "spoki", load: async () => (await import("@corsair-dev/spoki")).spoki() },
+  { id: "spondyr", load: async () => (await import("@corsair-dev/spondyr")).spondyr() },
+  { id: "spotify", load: async () => (await import("@corsair-dev/spotify")).spotify() },
+  { id: "spotlightr", load: async () => (await import("@corsair-dev/spotlightr")).spotlightr() },
+  { id: "square", load: async () => (await import("@corsair-dev/square")).square() },
+  { id: "stackai", load: async () => (await import("@corsair-dev/stackai")).stackai() },
+  { id: "stackexchange", load: async () => (await import("@corsair-dev/stackexchange")).stackexchange() },
+  { id: "stannp", load: async () => (await import("@corsair-dev/stannp")).stannp() },
+  { id: "starton", load: async () => (await import("@corsair-dev/starton")).starton() },
+  { id: "statuscake", load: async () => (await import("@corsair-dev/statuscake")).statuscake() },
+  { id: "steel", load: async () => (await import("@corsair-dev/steel")).steel() },
+  { id: "storeganise", load: async () => (await import("@corsair-dev/storeganise")).storeganise() },
+  { id: "storerocket", load: async () => (await import("@corsair-dev/storerocket")).storerocket() },
+  { id: "stormboard", load: async () => (await import("@corsair-dev/stormboard")).stormboard() },
+  { id: "stormglass", load: async () => (await import("@corsair-dev/stormglass")).stormglass() },
+  { id: "storyblok", load: async () => (await import("@corsair-dev/storyblok")).storyblok() },
+  { id: "strava", load: async () => (await import("@corsair-dev/strava")).strava() },
+  { id: "streamtime", load: async () => (await import("@corsair-dev/streamtime")).streamtime() },
+  { id: "stripe", load: async () => (await import("@corsair-dev/stripe")).stripe() },
+  { id: "studiobyai21labs", load: async () => (await import("@corsair-dev/studiobyai21labs")).studiobyai21labs() },
+  { id: "suitedash", load: async () => (await import("@corsair-dev/suitedash")).suitedash() },
+  { id: "supabase", load: async () => (await import("@corsair-dev/supabase")).supabase() },
+  { id: "supadata", load: async () => (await import("@corsair-dev/supadata")).supadata() },
+  { id: "superchat", load: async () => (await import("@corsair-dev/superchat")).superchat() },
+  { id: "supermemory", load: async () => (await import("@corsair-dev/supermemory")).supermemory() },
+  { id: "supersaas", load: async () => (await import("@corsair-dev/supersaas")).supersaas() },
+  { id: "supportbee", load: async () => (await import("@corsair-dev/supportbee")).supportbee() },
+  { id: "surf", load: async () => (await import("@corsair-dev/surf")).surf() },
+  { id: "surveymonkey", load: async () => (await import("@corsair-dev/surveymonkey")).surveymonkey() },
+  { id: "suzanne", load: async () => (await import("@corsair-dev/suzanne")).suzanne() },
+  { id: "svix", load: async () => (await import("@corsair-dev/svix")).svix() },
+  { id: "swaggerhub", load: async () => (await import("@corsair-dev/swaggerhub")).swaggerhub() },
+  { id: "sympla", load: async () => (await import("@corsair-dev/sympla")).sympla() },
+  { id: "synthflowai", load: async () => (await import("@corsair-dev/synthflowai")).synthflowai() },
+  { id: "taggun", load: async () => (await import("@corsair-dev/taggun")).taggun() },
+  { id: "tailscale", load: async () => (await import("@corsair-dev/tailscale")).tailscale() },
+  { id: "talenthr", load: async () => (await import("@corsair-dev/talenthr")).talenthr() },
+  { id: "tally", load: async () => (await import("@corsair-dev/tally")).tally() },
+  { id: "tapfiliate", load: async () => (await import("@corsair-dev/tapfiliate")).tapfiliate() },
+  { id: "tave", load: async () => (await import("@corsair-dev/tave")).tave() },
+  { id: "tavily", load: async () => (await import("@corsair-dev/tavily")).tavily() },
+  { id: "tavilymcp", load: async () => (await import("@corsair-dev/tavilymcp")).tavilymcp() },
+  { id: "taxjar", load: async () => (await import("@corsair-dev/taxjar")).taxjar() },
+  { id: "teamcamp", load: async () => (await import("@corsair-dev/teamcamp")).teamcamp() },
+  { id: "teams", load: async () => (await import("@corsair-dev/teams")).teams() },
+  { id: "teamwork", load: async () => (await import("@corsair-dev/teamwork")).teamwork() },
+  { id: "telegram", load: async () => (await import("@corsair-dev/telegram")).telegram() },
+  { id: "telnyx", load: async () => (await import("@corsair-dev/telnyx")).telnyx() },
+  { id: "teltel", load: async () => (await import("@corsair-dev/teltel")).teltel() },
+  { id: "templated", load: async () => (await import("@corsair-dev/templated")).templated() },
+  { id: "textcortex", load: async () => (await import("@corsair-dev/textcortex")).textcortex() },
+  { id: "textit", load: async () => (await import("@corsair-dev/textit")).textit() },
+  { id: "textrazor", load: async () => (await import("@corsair-dev/textrazor")).textrazor() },
+  { id: "thanksio", load: async () => (await import("@corsair-dev/thanksio")).thanksio() },
+  { id: "thinkific", load: async () => (await import("@corsair-dev/thinkific")).thinkific() },
+  { id: "ticketmaster", load: async () => (await import("@corsair-dev/ticketmaster")).ticketmaster() },
+  { id: "ticktick", load: async () => (await import("@corsair-dev/ticktick")).ticktick() },
+  { id: "tikhub", load: async () => (await import("@corsair-dev/tikhub")).tikhub() },
+  { id: "timecamp", load: async () => (await import("@corsair-dev/timecamp")).timecamp() },
+  { id: "timelink", load: async () => (await import("@corsair-dev/timelink")).timelink() },
+  { id: "timely", load: async () => (await import("@corsair-dev/timely")).timely() },
+  { id: "tinyfish", load: async () => (await import("@corsair-dev/tinyfish")).tinyfish() },
+  { id: "tinypng", load: async () => (await import("@corsair-dev/tinypng")).tinypng() },
+  { id: "tinyurl", load: async () => (await import("@corsair-dev/tinyurl")).tinyurl() },
+  { id: "tisane", load: async () => (await import("@corsair-dev/tisane")).tisane() },
+  { id: "tldv", load: async () => (await import("@corsair-dev/tldv")).tldv() },
+  { id: "todoist", load: async () => (await import("@corsair-dev/todoist")).todoist() },
+  { id: "toggl", load: async () => (await import("@corsair-dev/toggl")).toggl() },
+  { id: "tokenmetrics", load: async () => (await import("@corsair-dev/tokenmetrics")).tokenmetrics() },
+  { id: "tomba", load: async () => (await import("@corsair-dev/tomba")).tomba() },
+  { id: "tomtom", load: async () => (await import("@corsair-dev/tomtom")).tomtom() },
+  { id: "toneden", load: async () => (await import("@corsair-dev/toneden")).toneden() },
+  { id: "tpscheck", load: async () => (await import("@corsair-dev/tpscheck")).tpscheck() },
+  { id: "trello", load: async () => (await import("@corsair-dev/trello")).trello() },
+  { id: "triggercmd", load: async () => (await import("@corsair-dev/triggercmd")).triggercmd() },
+  { id: "tripadvisor", load: async () => (await import("@corsair-dev/tripadvisor")).tripadvisor() },
+  { id: "trustpilot", load: async () => (await import("@corsair-dev/trustpilot")).trustpilot() },
+  { id: "truvera", load: async () => (await import("@corsair-dev/truvera")).truvera() },
+  { id: "turbotpipes", load: async () => (await import("@corsair-dev/turbotpipes")).turbotpipes() },
+  { id: "turso", load: async () => (await import("@corsair-dev/turso")).turso() },
+  { id: "twelvedata", load: async () => (await import("@corsair-dev/twelvedata")).twelvedata() },
+  { id: "twentyonerisk", load: async () => (await import("@corsair-dev/twentyonerisk")).twentyonerisk() },
+  { id: "twilio", load: async () => (await import("@corsair-dev/twilio")).twilio() },
+  { id: "twitter", load: async () => (await import("@corsair-dev/twitter")).twitter() },
+  { id: "twitterapiio", load: async () => (await import("@corsair-dev/twitterapiio")).twitterapiio() },
+  { id: "twittrapi", load: async () => (await import("@corsair-dev/twittrapi")).twittrapi() },
+  { id: "twocaptcha", load: async () => (await import("@corsair-dev/twocaptcha")).twocaptcha() },
+  { id: "twochat", load: async () => (await import("@corsair-dev/twochat")).twochat() },
+  { id: "typeform", load: async () => (await import("@corsair-dev/typeform")).typeform() },
+  { id: "typesafe", load: async () => (await import("@corsair-dev/typesafe")).typesafe() },
+  { id: "u301", load: async () => (await import("@corsair-dev/u301")).u301() },
+  { id: "unione", load: async () => (await import("@corsair-dev/unione")).unione() },
+  { id: "unipile", load: async () => (await import("@corsair-dev/unipile")).unipile() },
+  { id: "unisender", load: async () => (await import("@corsair-dev/unisender")).unisender() },
+  { id: "uniswapapi", load: async () => (await import("@corsair-dev/uniswapapi")).uniswapapi() },
+  { id: "updownio", load: async () => (await import("@corsair-dev/updownio")).updownio() },
+  { id: "uploadcare", load: async () => (await import("@corsair-dev/uploadcare")).uploadcare() },
+  { id: "uptimerobot", load: async () => (await import("@corsair-dev/uptimerobot")).uptimerobot() },
+  { id: "userflow", load: async () => (await import("@corsair-dev/userflow")).userflow() },
+  { id: "userlist", load: async () => (await import("@corsair-dev/userlist")).userlist() },
+  { id: "vapi", load: async () => (await import("@corsair-dev/vapi")).vapi() },
+  { id: "vaquill", load: async () => (await import("@corsair-dev/vaquill")).vaquill() },
+  { id: "vectorshift", load: async () => (await import("@corsair-dev/vectorshift")).vectorshift() },
+  { id: "vercel", load: async () => (await import("@corsair-dev/vercel")).vercel() },
+  { id: "veriphone", load: async () => (await import("@corsair-dev/veriphone")).veriphone() },
+  { id: "vestaboard", load: async () => (await import("@corsair-dev/vestaboard")).vestaboard() },
+  { id: "virustotal", load: async () => (await import("@corsair-dev/virustotal")).virustotal() },
+  { id: "vpndetection", load: async () => (await import("@corsair-dev/vpndetection")).vpndetection() },
+  { id: "waboxapp", load: async () => (await import("@corsair-dev/waboxapp")).waboxapp() },
+  { id: "wachete", load: async () => (await import("@corsair-dev/wachete")).wachete() },
+  { id: "waiverfile", load: async () => (await import("@corsair-dev/waiverfile")).waiverfile() },
+  { id: "wakatime", load: async () => (await import("@corsair-dev/wakatime")).wakatime() },
+  { id: "wati", load: async () => (await import("@corsair-dev/wati")).wati() },
+  { id: "webex", load: async () => (await import("@corsair-dev/webex")).webex() },
+  { id: "webflow", load: async () => (await import("@corsair-dev/webflow")).webflow() },
+  { id: "webscraperio", load: async () => (await import("@corsair-dev/webscraperio")).webscraperio() },
+  { id: "webscrapingai", load: async () => (await import("@corsair-dev/webscrapingai")).webscrapingai() },
+  { id: "webvizio", load: async () => (await import("@corsair-dev/webvizio")).webvizio() },
+  { id: "whatsapp", load: async () => (await import("@corsair-dev/whatsapp")).whatsapp() },
+  { id: "whautomate", load: async () => (await import("@corsair-dev/whautomate")).whautomate() },
+  { id: "whoisfreaks", load: async () => (await import("@corsair-dev/whoisfreaks")).whoisfreaks() },
+  { id: "winstonai", load: async () => (await import("@corsair-dev/winstonai")).winstonai() },
+  { id: "wisprflow", load: async () => (await import("@corsair-dev/wisprflow")).wisprflow() },
+  { id: "witai", load: async () => (await import("@corsair-dev/witai")).witai() },
+  { id: "wix", load: async () => (await import("@corsair-dev/wix")).wix() },
+  { id: "wiza", load: async () => (await import("@corsair-dev/wiza")).wiza() },
+  { id: "woocommerce", load: async () => (await import("@corsair-dev/woocommerce")).woocommerce() },
+  { id: "woodpeckerco", load: async () => (await import("@corsair-dev/woodpeckerco")).woodpeckerco() },
+  { id: "wordpress", load: async () => (await import("@corsair-dev/wordpress")).wordpress() },
+  { id: "workable", load: async () => (await import("@corsair-dev/workable")).workable() },
+  { id: "workday", load: async () => (await import("@corsair-dev/workday")).workday({ tenant: "placeholder", host: "placeholder.workday.com" }) }, // needs tenant/host at construction; placeholders are overridden per tenant
+  { id: "workiom", load: async () => (await import("@corsair-dev/workiom")).workiom() },
+  { id: "worksnaps", load: async () => (await import("@corsair-dev/worksnaps")).worksnaps() },
+  { id: "worldnewsapi", load: async () => (await import("@corsair-dev/worldnewsapi")).worldnewsapi() },
+  { id: "wrike", load: async () => (await import("@corsair-dev/wrike")).wrike() },
+  { id: "writer", load: async () => (await import("@corsair-dev/writer")).writer() },
+  { id: "xero", load: async () => (await import("@corsair-dev/xero")).xero() },
+  { id: "xquik", load: async () => (await import("@corsair-dev/xquik")).xquik() },
+  { id: "yandex", load: async () => (await import("@corsair-dev/yandex")).yandex() },
+  { id: "ynab", load: async () => (await import("@corsair-dev/ynab")).ynab() },
+  { id: "youcom", load: async () => (await import("@corsair-dev/youcom")).youcom() },
+  { id: "youtube", load: async () => (await import("@corsair-dev/youtube")).youtube() },
+  { id: "zendesk", load: async () => (await import("@corsair-dev/zendesk")).zendesk() },
+  { id: "zenrows", load: async () => (await import("@corsair-dev/zenrows")).zenrows() },
+  { id: "zenserp", load: async () => (await import("@corsair-dev/zenserp")).zenserp() },
+  { id: "zep", load: async () => (await import("@corsair-dev/zep")).zep() },
+  { id: "zohobigin", load: async () => (await import("@corsair-dev/zohobigin")).zohobigin() },
+  { id: "zohobooks", load: async () => (await import("@corsair-dev/zohobooks")).zohobooks() },
+  { id: "zohocrm", load: async () => (await import("@corsair-dev/zohocrm")).zohocrm() },
+  { id: "zohodesk", load: async () => (await import("@corsair-dev/zohodesk")).zohodesk() },
+  { id: "zohoinventory", load: async () => (await import("@corsair-dev/zohoinventory")).zohoinventory() },
+  { id: "zohoinvoice", load: async () => (await import("@corsair-dev/zohoinvoice")).zohoinvoice() },
+  { id: "zohomail", load: async () => (await import("@corsair-dev/zohomail")).zohomail() },
+  { id: "zoom", load: async () => (await import("@corsair-dev/zoom")).zoom() },
+  { id: "zoominfo", load: async () => (await import("@corsair-dev/zoominfo")).zoominfo() },
+];
+
+/** Every onboarded plugin id. */
+export const PLUGIN_IDS: readonly string[] = REGISTRY.map((entry) => entry.id);
+
+const registryById = new Map<string, RegistryEntry>();
+for (const entry of REGISTRY) registryById.set(entry.id, entry);
+
+/** True when pluginId names an onboarded plugin. Alias ids are not. */
+export function isKnownPlugin(pluginId: string): boolean {
+  return registryById.has(pluginId);
+}
+
+/** Import and instantiate one plugin module. */
+export async function loadPlugin(pluginId: string): Promise<unknown> {
+  const entry = registryById.get(pluginId);
+  if (!entry) throw new Error("Unknown Corsair plugin: " + pluginId);
+  return entry.load();
+}
+
+/** Import and instantiate the given plugins. */
+export async function loadPlugins(ids: readonly string[]): Promise<unknown[]> {
+  return Promise.all(ids.map((id) => loadPlugin(id)));
+}

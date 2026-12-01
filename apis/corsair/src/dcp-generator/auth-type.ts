@@ -12,3 +12,8 @@ export function deriveDefaultAuthType(plugin: {
   const firstDeclaredMode = Object.keys(plugin.authConfig ?? {})[0];
   return plugin.options?.authType ?? firstDeclaredMode ?? "none";
 }
+
+/** True when the default auth mode is OAuth 2 and the plugin ships OAuth app settings. */
+export function isOAuthTwoAuth(authType: string, oauthConfig: unknown): boolean {
+  return authType === "oauth_2" && oauthConfig !== undefined;
+}

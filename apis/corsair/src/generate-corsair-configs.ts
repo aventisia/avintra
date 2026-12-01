@@ -20,8 +20,6 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createCorsair } from "corsair";
-import { plugins } from "./plugins.js";
 import { generateDcpFiles } from "./dcp-generator/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -50,24 +48,12 @@ const globalMappingFile = path.join(
   "apis/WorcBackend-legacy/WorkspaceAPIs/Features/CloudConnectors/ConfigFiles/CloudConnectorActionSelectorMappingFile.json",
 );
 
-// Build a self-contained corsair instance for schema introspection. No database
-// is required for `listOperations`/`getStructuredSchema`; a placeholder kek is
-// used only to satisfy the constructor.
-const corsair = createCorsair({
-  multiTenancy: true,
-  plugins,
-  database: undefined,
-  kek: "0000000000000000000000000000000000000000000000000000000000000000",
-});
-
 console.log(`[corsair:generate] Writing mapping/sibling artifacts to ${outputDir}`);
 console.log(`[corsair:generate] Writing per-plugin configs to ${configRoot}`);
 
 generateDcpFiles({
   outputDir,
   configRoot,
-  plugins,
-  corsair,
   globalMappingFile,
   regenerateVaultCredentialConfigs: process.env.CORSAIR_REGENERATE_VAULT_FORMS === "1",
 }).catch((err) => {
