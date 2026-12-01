@@ -19,7 +19,7 @@ services:
     image: ${DOCKERHUB_NS:?}/avintra-global-admin:api-${AVINTRA_TAG:?}
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
-    env_file: [env/shared.env, env/global-admin-api.env]
+    env_file: [.env]
     ports: ["127.0.0.1:4004:4004"]
     volumes:
       - ./logs/global-admin-api:/app/logs

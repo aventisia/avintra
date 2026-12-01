@@ -15,15 +15,16 @@ exec 9>"$DIR/.deploy.lock"
 flock -n 9 || { echo "another deploy is running" >&2; exit 3; }
 
 env_value() { sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" .env; }
-setting() { sed -n "s/^$2=//p" "$1" | tail -n 1; }
-
-SETTINGS_FILES=(.env env/*.env)
 PLACEHOLDER=GENERATE_ON_FIRST_DEPLOY
 
 require_filled_settings() {
-  local missing
-  missing="$(grep -HnE '^[A-Z0-9_]+=CHANGE_ME' "${SETTINGS_FILES[@]}" | cut -d= -f1 || true)"
-  [ -z "$missing" ] || { printf 'replace CHANGE_ME in these settings first:\n%s\n' "$missing" >&2; exit 2; }
+  local key missing
+  for key in APP_BASE_URL POSTGRESQL_HOST JWT_SECRET_KEY AES_ENCRYPTION_KEY CORSAIR_KEK; do
+    grep -q "^$key=" .env \
+      || { echo "$key is missing from .env; every setting now lives there, so merge env/*.env into it (README.md)" >&2; exit 2; }
+  done
+  missing="$(grep -nE '^[A-Z0-9_]+=CHANGE_ME' .env | cut -d= -f1 || true)"
+  [ -z "$missing" ] || { printf 'replace CHANGE_ME in .env first (line:setting):\n%s\n' "$missing" >&2; exit 2; }
 }
 
 new_secret() {
@@ -36,43 +37,22 @@ new_secret() {
   esac
 }
 
-# IMPORTANT NOTE: data is encrypted or signed with these values, so a placeholder only ever takes the value another file
-# already holds for the same key, or a new one on a server that has never deployed; real values are never replaced.
+# IMPORTANT NOTE: data is encrypted or signed with these values, so new ones are created only on a server that has never
+# deployed, and only in place of the placeholder; real values are never replaced.
 fill_generated_secrets() {
-  local key file value values generated=0
-  for key in JWT_SECRET_KEY AES_ENCRYPTION_KEY AES_INITIALIZATION_VECTOR CORSAIR_KEK POSTGRESQL_PASSWORD LIVEKIT_API_KEY LIVEKIT_API_SECRET; do
-    grep -qx "$key=$PLACEHOLDER" "${SETTINGS_FILES[@]}" || continue
-    values="$(grep -h "^$key=" "${SETTINGS_FILES[@]}" | cut -d= -f2- | grep -vx -e "$PLACEHOLDER" -e '' | sort -u || true)"
-    case "$(printf '%s' "$values" | grep -c '^' || true)" in
-      0)
-        [ ! -s deploy.log ] || { echo "$key is $PLACEHOLDER on a server that has deployed before; put back its existing value" >&2; exit 2; }
-        value="$(new_secret "$key")" ;;
-      1) value="$values" ;;
-      *) echo "$key differs between the settings files; make every copy the same" >&2; exit 2 ;;
-    esac
-    for file in "${SETTINGS_FILES[@]}"; do
-      grep -qx "$key=$PLACEHOLDER" "$file" || continue
-      sed -i "s|^$key=$PLACEHOLDER\$|$key=$value|" "$file"
-      echo "==> set $key in $file"
-      generated=1
-    done
+  local key generated=0
+  for key in $(sed -n "s/^\([A-Z0-9_]*\)=$PLACEHOLDER\$/\1/p" .env); do
+    [ ! -s deploy.log ] || { echo "$key is $PLACEHOLDER on a server that has deployed before; put back its existing value" >&2; exit 2; }
+    sed -i "s|^$key=$PLACEHOLDER\$|$key=$(new_secret "$key")|" .env
+    echo "==> generated $key in .env"
+    generated=1
   done
-  [ "$generated" -eq 0 ] || echo "==> back up $DIR/.env and $DIR/env/ now: without these values the data cannot be read"
-}
-
-require_matching_database_login() {
-  local key
-  [[ ",$(env_value COMPOSE_PROFILES)," == *,db,* ]] || return 0
-  for key in POSTGRESQL_USERNAME POSTGRESQL_PASSWORD; do
-    [ "$(setting .env "$key")" = "$(setting env/shared.env "$key")" ] \
-      || { echo "$key must be the same in .env and env/shared.env when the bundled database (profile db) is on" >&2; exit 2; }
-  done
+  [ "$generated" -eq 0 ] || echo "==> back up $DIR/.env now: without these values the data cannot be read"
 }
 
 command -v openssl >/dev/null || { echo "install openssl first" >&2; exit 2; }
 require_filled_settings
 fill_generated_secrets
-require_matching_database_login
 
 FILES_ROOT="$(env_value AVINTRA_FILES_ROOT)"
 FILES="${FILES_ROOT:-/var/www/aventisia.com}/files"
