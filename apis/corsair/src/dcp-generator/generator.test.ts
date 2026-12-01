@@ -461,6 +461,33 @@ async function main() {
       "Gmail tool operation description override was not applied",
     );
 
+    // 7c. Outlook overrides only the two nodes whose attachment input the plugin runtime
+    //     drops, pointing each at the in-house Microsoft 365 node that sends files.
+    const outlookDir = path.join(configRoot, "Outlook");
+    const readOutlook = (file: string) =>
+      JSON.parse(fs.readFileSync(path.join(outlookDir, file), "utf8"));
+
+    const outlookSend = fieldOf(readOutlook("MessagesSendConnector.json"), "attachment");
+    assert(
+      (outlookSend?.label ?? "").includes("not sent"),
+      "Outlook MessagesSend attachment label override was not applied",
+    );
+    assert(
+      (outlookSend?.description ?? "").includes("does not send it") &&
+        (outlookSend?.description ?? "").includes("Microsoft 365 Outlook"),
+      "Outlook MessagesSend attachment description does not point at the in-house node",
+    );
+
+    const outlookDraft = fieldOf(readOutlook("MessagesCreateDraftConnector.json"), "attachment");
+    assert(
+      (outlookDraft?.label ?? "").includes("not added"),
+      "Outlook MessagesCreateDraft attachment label override was not applied",
+    );
+    assert(
+      (outlookDraft?.description ?? "").includes("does not add it"),
+      "Outlook MessagesCreateDraft attachment description override was not applied",
+    );
+
     // 7d. Repo-wide OpenAPI behavior: field titles/descriptions are emitted for
     //     every plugin (previously the specs carried neither). Mapping wins where
     //     authored; otherwise the Corsair schema description is surfaced.

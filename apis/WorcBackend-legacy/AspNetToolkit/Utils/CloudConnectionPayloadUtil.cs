@@ -2,8 +2,10 @@ namespace AspNetToolkit.Utils;
 
 public static class CloudConnectionPayloadUtil
 {
-    // Retrieves a value from the payload using a case-insensitive key lookup.
-    private static object? GetPayloadValue(
+    /// <summary>
+    /// Retrieves a value from the payload using a case-insensitive key lookup.
+    /// </summary>
+    public static object? GetPayloadValue(
         Dictionary<string, object>? payload,
         string key)
     {

@@ -1,3 +1,5 @@
+using WorkspaceAPIs.Features.CloudConnectors.M365.Outlook.Helpers;
+
 namespace WorkspaceAPIs.Features.CloudConnectors.M365.Outlook;
 
 public class M365OutlookConnectorsService : IM365OutlookConnectorsService
@@ -65,9 +67,23 @@ public class M365OutlookConnectorsService : IM365OutlookConnectorsService
                 return serviceResponse;
             }
 
+            if (OutlookAttachmentHelpers.TryGetGraphFailure(result, out var graphError))
+            {
+                _logger.LogWarning("Outlook action {Action} failed: {Error}", parsedAction, graphError);
+                serviceResponse.Message = GraphFailureMessage(parsedAction, graphError);
+                return serviceResponse;
+            }
+
             serviceResponse.Data.Response = result;
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "M365 Outlook connector invoked successfully.";
+        }
+        catch (OutlookConnectorException ex)
+        {
+            // IMPORTANT NOTE: the executor reads step success from this envelope alone, so a refused
+            // request must fail the call here rather than ride inside a 200 data payload.
+            _logger.LogWarning("Outlook action {Action} failed: {Message}", cloudConnectorReqDto.Action, ex.Message);
+            serviceResponse.Message = ex.Message;
         }
         catch (Exception ex)
         {
@@ -77,6 +93,11 @@ public class M365OutlookConnectorsService : IM365OutlookConnectorsService
 
         return serviceResponse;
     }
+
+    private static string GraphFailureMessage(M365OutlookActionsEnum action, string? error) =>
+        string.IsNullOrWhiteSpace(error)
+            ? $"M365 Outlook {action} failed."
+            : $"M365 Outlook {action} failed: {(error.Length > 200 ? error[..200] : error)}";
 
     /// <summary>
     /// Core Outlook Action Dispatcher and Responsible for calling Microsoft Graph endpoints based on enum action
@@ -376,13 +397,7 @@ public class M365OutlookConnectorsService : IM365OutlookConnectorsService
                     var importance = string.IsNullOrWhiteSpace(CloudConnectionPayloadUtil.GetValue(payload, "importance"))
                         ? "Normal"
                         : CloudConnectionPayloadUtil.GetValue(payload, "importance");
-
-                    // Convert attachments to Microsoft Graph format.
-                    object[] attachments = Array.Empty<object>();
-                    if (payload.ContainsKey("attachments") && payload["attachments"] is IEnumerable<object> attList)
-                    {
-                        attachments = ConvertPayloadAttachmentsToGraph(attList);
-                    }
+                    var attachments = await OutlookAttachmentHelpers.BuildGraphAttachmentsAsync(payload);
 
                     // Create recipient collections from semicolon-separated email addresses.
                     object[] BuildRecipients(string addresses) =>
@@ -437,13 +452,7 @@ public class M365OutlookConnectorsService : IM365OutlookConnectorsService
                     var importance = string.IsNullOrWhiteSpace(CloudConnectionPayloadUtil.GetValue(payload, "importance"))
                         ? "Normal"
                         : CloudConnectionPayloadUtil.GetValue(payload, "importance");
-
-                    // Convert attachments to Microsoft Graph format.
-                    object[] attachments = Array.Empty<object>();
-                    if (payload.ContainsKey("attachments") && payload["attachments"] is IEnumerable<object> attList)
-                    {
-                        attachments = ConvertPayloadAttachmentsToGraph(attList);
-                    }
+                    var attachments = await OutlookAttachmentHelpers.BuildGraphAttachmentsAsync(payload);
 
                     // Create recipient collections from semicolon-separated email addresses.
                     object[] BuildRecipients(string addresses) =>
@@ -500,15 +509,33 @@ public class M365OutlookConnectorsService : IM365OutlookConnectorsService
                     if (bccRecipients.Any())
                         updatePayload["bccRecipients"] = bccRecipients;
 
-                    // Add attachments when one or more attachments are supplied.
-                    if (attachments.Any())
-                        updatePayload["attachments"] = attachments;
-
                     // Send the PATCH request to update the existing draft email.
-                    return await HttpClientHelper.PatchAsync(
+                    var updatedDraft = await HttpClientHelper.PatchAsync(
                         $"{messagesApiUrl}/messages/{draftId}",
                         updatePayload,
                         accessToken);
+
+                    // IMPORTANT NOTE: without this check the executor reads the Graph error as a
+                    // successful step and the flow can send the draft without the file. A draft that
+                    // was already patched is left as it is; it is not rolled back.
+                    OutlookAttachmentHelpers.ThrowIfGraphFailure(updatedDraft,
+                        $"Draft '{draftId}' could not be updated; the draft may already have changed. No email was sent.");
+
+                    // IMPORTANT NOTE: Graph's PATCH support for attachments on an existing draft is unverified,
+                    // so each file is added through the attachments endpoint, which only ever adds and keeps
+                    // the attachments already on the draft.
+                    foreach (var attachment in attachments)
+                    {
+                        var attachmentResult = await HttpClientHelper.PostAsync(
+                            $"{messagesApiUrl}/messages/{draftId}/attachments",
+                            attachment,
+                            accessToken);
+
+                        OutlookAttachmentHelpers.ThrowIfGraphFailure(attachmentResult,
+                            $"Attachment '{attachment["name"]}' could not be added to the draft; the draft may already have changed. No email was sent.");
+                    }
+
+                    return updatedDraft;
                 }
 
             case M365OutlookActionsEnum.DeleteDraftEmail:
@@ -745,13 +772,7 @@ public class M365OutlookConnectorsService : IM365OutlookConnectorsService
         var content = GetPayloadValue("content");
         var sensitivity = string.IsNullOrWhiteSpace(GetPayloadValue("sensitivity")) ? "Normal" : GetPayloadValue("sensitivity");
         var saveToSentItems = bool.TryParse(GetPayloadValue("saveToSentItems"), out var save) ? save : true;
-
-        // Convert attachments using reusable method
-        object[] attachments = Array.Empty<object>();
-        if (payload.ContainsKey("attachments") && payload["attachments"] is IEnumerable<object> attList)
-        {
-            attachments = ConvertPayloadAttachmentsToGraph(attList);
-        }
+        var attachments = await OutlookAttachmentHelpers.BuildGraphAttachmentsAsync(payload);
 
         // Build recipients
         object[] BuildRecipients(string addresses) =>
@@ -779,38 +800,6 @@ public class M365OutlookConnectorsService : IM365OutlookConnectorsService
             $"{messageApiUrl}/sendMail",
             messagePayload,
             accessToken);
-    }
-
-    //Converts a payload Attachments array into Microsoft Graph file attachments. Each object in the payload must have 'name', 'contentType', and 'contentBytes' (base64 string).
-    public static object[] ConvertPayloadAttachmentsToGraph(IEnumerable<object>? payloadAttachments)
-    {
-        if (payloadAttachments == null)
-            return Array.Empty<object>();
-
-        var attachments = new List<object>();
-
-        foreach (var attObj in payloadAttachments)
-        {
-            if (attObj is Dictionary<string, object> dict &&
-                dict.ContainsKey("name") &&
-                dict.ContainsKey("contentType") &&
-                dict.ContainsKey("contentBytes"))
-            {
-                string name = dict["Name"]?.ToString() ?? "file.dat";
-                string contentType = dict["contentType"]?.ToString() ?? "application/octet-stream";
-                string base64Content = dict["contentBytes"]?.ToString() ?? "";
-
-                attachments.Add(new
-                {
-                    @odata_type = "#microsoft.graph.fileAttachment", // Required by Graph
-                    name = name,
-                    contentType = contentType,
-                    contentBytes = base64Content
-                });
-            }
-        }
-
-        return attachments.ToArray();
     }
 
     public async Task<JsonDocument?> GetEmailsAsync(string messagesApiUrl, string accessToken, Dictionary<string, object> payload)
