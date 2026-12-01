@@ -6,7 +6,7 @@ Deploy the Avintra stack (web apps, docs site, Accounts, Workspace, Global Admin
 
 - Ubuntu server, a DNS name for it, and a TLS certificate (host nginx terminates TLS).
 - PostgreSQL: either the bundled container (nothing to install) or an existing server the containers can reach.
-- An Azure Blob connection string, OpenAI and OpenRouter keys, and a LiveKit key pair.
+- An Azure Blob connection string and OpenAI and OpenRouter keys. `deploy.sh` generates the LiveKit key pair on a new server; a server switching from bare metal keeps its existing pair (see **Secrets** below).
 - A Docker Hub account with read access to the `aventisia` namespace (Global Admin images are private).
 
 ## 1. Install Docker
