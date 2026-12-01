@@ -127,7 +127,7 @@ export const FlowCard = ({ flow, searchText, folder, showActions = true }: FlowC
         <div className="-mr-1.5 -mt-1 flex shrink-0 items-center gap-0.5">
           {flow.run?.kind === "automation" && <AgentStatusBadge status={flow.run.status} />}
           {flow.run && <AgentRunControl run={flow.run} flowName={flow.name} />}
-          {showActions && (
+          {showActions && showLink && (
             <FlowRowActions
               rowId={flow.id || "rowId"}
               name={flow.name}
