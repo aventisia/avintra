@@ -38,11 +38,13 @@ from voice_agent.realtime_adapters import (
     normalize_realtime_provider,
 )
 from voice_agent.session_runtime import run_session
+from voice_agent.consent import service as consent_service
 from voice_agent.tool_bridge import KNOWLEDGE_SYSTEM_INSTRUCTION
 from .voice_test_helpers import (
     FLOW_ID,
     TENANT_ID,
     USER_ID,
+    FakeConsentStore,
     FakeConversationLifecycle,
     voice_claims,
 )
@@ -65,6 +67,7 @@ def _realtime_settings(**overrides) -> dict:
         "engineMode": "realtime",
         "firstSpeaker": "ai",
         "introduction": "Hi Alice from Acme.",
+        "callRecordingConsentRequired": False,
         "realtime": {
             "provider": "openai",
             "model": "gpt-realtime",
@@ -485,6 +488,7 @@ def voice_persistence(monkeypatch):
         session_runtime, "VoiceRealtimeTranscriptWriter", _FakeTranscriptWriter
     )
     monkeypatch.setattr(session_runtime, "RealtimeUsageRecorder", _FakeUsageRecorder)
+    monkeypatch.setattr(consent_service, "ConsentStore", FakeConsentStore)
     return SimpleNamespace(
         recorders=_FakeTurnTimingRecorder.instances,
         lifecycles=FakeConversationLifecycle.instances,
@@ -825,6 +829,164 @@ def test_realtime_transcripts_come_from_provider_events(
         ("user", "hello there"),
         ("assistant", "Hi there."),
     ]
+
+
+def test_realtime_items_are_not_queued_while_the_recording_decision_is_pending(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+
+    def on_start(session) -> None:
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(item=llm.ChatMessage(role="user", content=["yes"]))
+        )
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["Recording is on."])
+            )
+        )
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
+
+    _fake_agent_session(monkeypatch, on_start=on_start)
+    _realtime_model(monkeypatch)
+
+    asyncio.run(
+        run_session(
+            ctx,
+            _claims(),
+            _realtime_settings(
+                callRecording=True,
+                callRecordingConsentRequired=True,
+            ),
+        )
+    )
+
+    [writer] = voice_persistence.writers
+    assert writer.items == []
+    assert _of_type(_payloads(ctx), "transcript.final") == []
+
+
+class _UsageStub:
+    def __init__(self) -> None:
+        self.discarded = 0
+
+    def discard_response_timing(self) -> None:
+        self.discarded += 1
+
+    def take_response_timing(self) -> dict | None:
+        return None
+
+
+class _ConsentStub:
+    def begin_withdrawal(self, _transcript: str) -> bool:
+        return False
+
+
+class _GateStub:
+    awaiting = True
+
+    async def handle_turn(self, _transcript: str) -> str:
+        self.awaiting = False
+        return "Recording is on."
+
+
+class _RealtimeWriterStub:
+    def __init__(self) -> None:
+        self.items: list[tuple[str, str]] = []
+
+    def add(self, role, text, message_id=None, timing=None) -> None:
+        self.items.append((role, text))
+
+
+class _AgentSessionStub:
+    def __init__(self) -> None:
+        self.interrupted: list[bool] = []
+
+    def interrupt(self, *, force: bool = False) -> None:
+        self.interrupted.append(force)
+
+
+def _realtime_session(**overrides) -> session_runtime.VoiceSession:
+    options = {
+        "ctx": None,
+        "claims": _claims(),
+        "agent_settings": {},
+        "started_at": 0.0,
+        "events": session_runtime.VoiceSessionEvents(
+            "conversation-1", publish=lambda _event: None
+        ),
+        "lifecycle": None,
+        "caller_identity": "caller",
+    }
+    options.update(overrides)
+    return session_runtime.VoiceSession(**options)
+
+
+def test_the_model_reply_to_the_consent_answer_stays_out_after_resolution():
+    events_published: list[dict] = []
+    writer = _RealtimeWriterStub()
+    session = _realtime_session(
+        events=session_runtime.VoiceSessionEvents(
+            "conversation-1", publish=events_published.append
+        ),
+        realtime_usage=_UsageStub(),
+        consent=_ConsentStub(),
+        consent_gate=_GateStub(),
+        realtime_transcript=writer,
+    )
+
+    async def run() -> None:
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=True, transcript="yes")
+        )
+        await session.consent_turn
+        session.on_conversation_item_added(
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["Sure, recording."])
+            )
+        )
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=True, transcript="what is the price")
+        )
+        session.on_conversation_item_added(
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["Ten dollars."])
+            )
+        )
+
+    asyncio.run(run())
+
+    assert writer.items == [("assistant", "Ten dollars.")]
+    finals = [
+        event
+        for event in _of_type(events_published, "transcript.final")
+        if event["role"] == "assistant"
+    ]
+    assert [event["text"] for event in finals] == ["Ten dollars."]
+
+
+def test_unscripted_realtime_speech_is_interrupted_while_the_decision_is_pending():
+    agent_session = _AgentSessionStub()
+    session = _realtime_session(
+        realtime_usage=_UsageStub(),
+        consent_gate=SimpleNamespace(awaiting=True),
+        agent_session=agent_session,
+    )
+
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="speaking", old_state="listening")
+    )
+    session.consent_speaking = True
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="speaking", old_state="listening")
+    )
+    session.consent_speaking = False
+    session.consent_gate.awaiting = False
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="speaking", old_state="listening")
+    )
+
+    assert agent_session.interrupted == [True]
 
 
 def test_realtime_configuration_error_closes_before_connecting(

@@ -26,23 +26,14 @@ export const VoiceTestConsole = ({
   const isPublished = useCurrentFlowStore((state) => state.currentFlow.isPublished);
   const pendingChecks = useVoicePendingChecks();
   const configRevision = useVoiceBuilderStore((state) => state.configRevision);
-  const callRecording = useVoiceBuilderStore((state) => state.callRecording);
-  const callRecordingConsentRequired = useVoiceBuilderStore(
-    (state) => state.callRecordingConsentRequired,
-  );
   const setActiveSection = useVoiceBuilderStore((state) => state.setActiveSection);
   const [errorRevision, setErrorRevision] = useState<number | null>(null);
-  const [recordingConsent, setRecordingConsent] = useState(false);
 
-  const call = useVoiceTestCall(recordingConsent);
+  const call = useVoiceTestCall();
 
   useEffect(() => {
     setErrorRevision(call.error ? useVoiceBuilderStore.getState().configRevision : null);
   }, [call.error]);
-
-  useEffect(() => {
-    if (!call.isActive) setRecordingConsent(false);
-  }, [call.isActive]);
 
   const isErrorStale =
     call.state === "error" && errorRevision !== null && configRevision !== errorRevision;
@@ -63,10 +54,6 @@ export const VoiceTestConsole = ({
       variant="panel"
       showDiagnostics
       startDisabled={isPublished || isIncomplete || call.isSavingDraft}
-      recordingEnabled={callRecording}
-      recordingConsentRequired={callRecordingConsentRequired}
-      recordingConsent={recordingConsent}
-      onRecordingConsentChange={setRecordingConsent}
       statusLabel={call.isSavingDraft ? "Saving draft…" : undefined}
       idleTitle={isIncomplete ? "Finish setup to test" : "Call your agent"}
       idleDescription={

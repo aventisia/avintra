@@ -168,6 +168,16 @@ class VoiceSessionEvents:
             _AGENT_STATES.get(previous or "", previous),
         )
 
+    def consent_state(self, purpose: str, decision: str, method: str) -> None:
+        """Publish the server's consent state so the caller UI never guesses."""
+
+        self._emit(
+            "consent.state",
+            purpose=purpose,
+            decision=decision,
+            method=method,
+        )
+
     def connection_timing(self, timing: dict[str, int | None]) -> None:
         """Publish the startup stages once the agent session is ready to talk."""
 

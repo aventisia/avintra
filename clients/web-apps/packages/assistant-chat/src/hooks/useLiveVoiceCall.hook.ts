@@ -17,7 +17,6 @@ type VoiceSessionClientConstructor = new (options: VoiceSessionClientOptions) =>
 export type UseLiveVoiceCallOptions = {
   flowVersionId: string;
   mode: VoiceSessionMode;
-  recordingConsent?: boolean;
   prepare?: () => Promise<void>;
   createSession: (
     request: VoiceSessionRequest,
@@ -30,7 +29,6 @@ export type UseLiveVoiceCallOptions = {
 export const useLiveVoiceCall = ({
   flowVersionId,
   mode,
-  recordingConsent,
   prepare,
   createSession,
   endSession,
@@ -89,7 +87,7 @@ export const useLiveVoiceCall = ({
       clientRef.current = client;
 
       try {
-        await client.start({ flowVersionId, mode, recordingConsent });
+        await client.start({ flowVersionId, mode });
       } catch (error) {
         if (generation !== startGenerationRef.current) return;
         fail("session_failed", error, "The voice call could not be started.");
@@ -97,7 +95,7 @@ export const useLiveVoiceCall = ({
         await client.dispose();
       }
     })();
-  }, [fail, flowVersionId, mode, recordingConsent]);
+  }, [fail, flowVersionId, mode]);
 
   const end = useCallback(() => {
     // IMPORTANT NOTE: bumping the generation also cancels a start that is still

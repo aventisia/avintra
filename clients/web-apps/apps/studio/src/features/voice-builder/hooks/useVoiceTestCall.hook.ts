@@ -9,14 +9,13 @@ import { useReactFlowExtStore } from "@/stores/react-flow-ext-store";
 import { createVoiceSession, endVoiceSession } from "../apis/voice-session.apis";
 
 /** Studio test call: saves pending settings when the draft changed, then starts a real session. */
-export const useVoiceTestCall = (recordingConsent: boolean) => {
+export const useVoiceTestCall = () => {
   const { saveData } = useSaveFlow();
   const [isSavingDraft, setIsSavingDraft] = useState(false);
 
   const call = useLiveVoiceCall({
     flowVersionId: useCurrentFlowStore((state) => state.currentFlow.versionId),
     mode: "test",
-    recordingConsent,
     prepare: async () => {
       await useDynamicConfigPanelStore.getState().flushForm?.();
 
