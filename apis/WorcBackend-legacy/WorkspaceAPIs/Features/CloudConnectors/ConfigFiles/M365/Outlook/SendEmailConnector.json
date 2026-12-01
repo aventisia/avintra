@@ -1,7 +1,7 @@
 {
   "name": "SendEmail",
   "description": "Sends an email from a specified mailbox using Microsoft Graph, with support for recipients, content, priority, and sensitivity.",
-  "version": "1.0.3",
+  "version": "1.2.0",
   "author": "@rahmat",
   "supportedPlatforms": ["cloud", "windows"],
   "errorHandling": "standard",
@@ -138,6 +138,14 @@
           "description": "Confidential sensitivity"
         }
       ]
+    },
+    {
+      "direction": "Input",
+      "type": "json-editor",
+      "name": "Attachments",
+      "label": "Attachments",
+      "description": "Files to attach to the email. Add one item per file, as an object: { \"fileName\": \"invoice.pdf\", \"contentSource\": \"Base64\", \"content\": \"...\", \"contentType\": \"application/pdf\" }. 'contentType' is optional. 'contentSource' is 'Base64' (the default) or 'Url' for a public web address (http/https) the service downloads; private or internal hosts are blocked and every redirect is re-checked. All files together must stay under 3 MB once encoded (about 2 MB of file data). If one attachment cannot be read, the step fails naming that file and no email is sent. Leave empty to send the email without attachments.",
+      "defaultValue": []
     },
     {
       "direction": "Input",

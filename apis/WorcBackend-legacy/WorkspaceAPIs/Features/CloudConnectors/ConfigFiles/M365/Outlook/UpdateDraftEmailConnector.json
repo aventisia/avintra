@@ -1,7 +1,7 @@
 {
   "name": "UpdateDraftEmail",
   "description": "Updates an existing email draft in a specified Microsoft 365 mailbox using Microsoft Graph, with support for recipients, content, priority, and sensitivity.",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "author": "@rahmat",
   "supportedPlatforms": ["cloud", "windows"],
   "errorHandling": "standard",
@@ -108,6 +108,14 @@
           "description": "High priority"
         }
       ]
+    },
+    {
+      "direction": "Input",
+      "type": "json-editor",
+      "name": "Attachments",
+      "label": "Attachments",
+      "description": "Files to add to the draft. Add one item per file, as an object: { \"fileName\": \"invoice.pdf\", \"contentSource\": \"Base64\", \"content\": \"...\", \"contentType\": \"application/pdf\" }. 'contentType' is optional. 'contentSource' is 'Base64' (the default) or 'Url' for a public web address (http/https) the service downloads; private or internal hosts are blocked and every redirect is re-checked. Files are added to the draft; files already on it are kept. All files together must stay under 3 MB once encoded (about 2 MB of file data). If an attachment cannot be read or added, or the draft update fails, the step fails naming what failed; a change already applied to the draft is not rolled back.",
+      "defaultValue": []
     },
     {
       "direction": "Output",
