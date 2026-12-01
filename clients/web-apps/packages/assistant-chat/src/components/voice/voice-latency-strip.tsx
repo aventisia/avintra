@@ -3,11 +3,17 @@ import { Tooltip } from "@avplatform/ui/tooltip";
 
 import type { VoiceTurnLatency } from "../../types/voice-call.type";
 
-const END_TO_END_TARGET_MS = 800;
+const PIPELINE_TARGET_MS = 1100;
+const REALTIME_TARGET_MS = 950;
 const END_TO_END_SLOW_MS = 1500;
 
-const endToEndTone = (ms: number) =>
-  ms <= END_TO_END_TARGET_MS ? "text-ok" : ms <= END_TO_END_SLOW_MS ? "text-warn" : "text-bad";
+// IMPORTANT NOTE: only pipeline turns report an STT duration, so a null one
+// marks a realtime turn.
+const targetFor = (latency: VoiceTurnLatency) =>
+  latency.speechToTextMs === null ? REALTIME_TARGET_MS : PIPELINE_TARGET_MS;
+
+const endToEndTone = (ms: number, targetMs: number) =>
+  ms <= targetMs ? "text-ok" : ms <= END_TO_END_SLOW_MS ? "text-warn" : "text-bad";
 
 const duration = (ms: number) =>
   ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(2)} s`;
@@ -66,8 +72,7 @@ export type VoiceLatencyStripProps = {
 
 /**
  * Per-turn timing by stage. The claim is caller speech end to first audio
- * against 800 ms; for realtime it runs from the provider's speech-stop signal,
- * which excludes the provider's own turn-detection silence.
+ * against 950 ms realtime / 1100 ms pipeline.
  */
 export const VoiceLatencyStrip = ({ latency, className }: VoiceLatencyStripProps) => {
   const rows = getRows(latency).filter(
@@ -75,6 +80,8 @@ export const VoiceLatencyStrip = ({ latency, className }: VoiceLatencyStripProps
   );
 
   if (!rows.length) return null;
+
+  const targetMs = targetFor(latency);
 
   return (
     <dl
@@ -88,7 +95,10 @@ export const VoiceLatencyStrip = ({ latency, className }: VoiceLatencyStripProps
           <div className="flex cursor-help gap-1">
             <dt>{row.label}</dt>
             <dd
-              className={cn("text-ink-2", row.isClaim && ["font-medium", endToEndTone(row.value)])}
+              className={cn(
+                "text-ink-2",
+                row.isClaim && ["font-medium", endToEndTone(row.value, targetMs)],
+              )}
             >
               {duration(row.value)}
             </dd>
