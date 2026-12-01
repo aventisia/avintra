@@ -109,7 +109,7 @@ propagate() {
     '"version": "[0-9.]+"' "\"version\": \"$new\""
   #    Desktop-app workspace lockfile entry
   replace "$ROOT/clients/web-apps/package-lock.json" \
-    '"apps/desktop-app": \{\n\s+"version": "[0-9.]+"' "\"apps/desktop-app\": {\n    \"version\": \"$new\""
+    '"apps/desktop-app": \{\n\s+"version": "[0-9.]+"' "\"apps/desktop-app\": {\n      \"version\": \"$new\""
 }
 
 # ---------------------------------------------------------------------------

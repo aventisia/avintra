@@ -128,7 +128,7 @@ function Propagate {
     #    Desktop-app workspace lockfile entry
     Replace-InFile -Path (Join-Path $Root 'clients/web-apps/package-lock.json') `
         -Pattern '"apps/desktop-app": \{\n\s+"version": "[0-9.]+"' `
-        -Replacement "`"apps/desktop-app`": {`n    `"version`": `"$New`""
+        -Replacement "`"apps/desktop-app`": {`n      `"version`": `"$New`""
 }
 
 # ---------------------------------------------------------------------------
