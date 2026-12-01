@@ -3,37 +3,27 @@
 Runs the voice-agent stress test from PowerShell.
 
 .DESCRIPTION
-This is the PowerShell entry point for voice_agent_stress.py. Start the stack
-and wait for the LiveKit agent, then create a local
-local-logs/voice-stress/voice-stress.json file with the target URL, iterations,
-concurrency, agent names, and tokens or users, then pass that file with -Config.
-A cold stack can return 502 or miss the first agent join. The local-* directory
-is ignored, and the file can contain credentials.
+PowerShell entry point for voice_agent_stress.py. It resolves paths, validates
+inputs, and forwards arguments to the Python runner. Python handles session
+execution, LiveKit media, conversation validation, and report generation.
 
-Example voice-stress.json:
-
+Example config (local-logs/voice-stress/voice-stress.json, gitignored):
 {
-  "base_url": "https://local-avintra.aventisia.com",
-  "iterations": 10,
-  "concurrency": 1,
-  "agents": ["Support agent", "Sales agent"],
-  "tokens": ["paste-an-access-token-here"],
-  "users": []
+  "base_url": "https://uat-avintra.aventisia.com",
+  "agents": [{"agent_id": "<flowVersionId>", "name": "Support"}],
+  "users": [{"email":"...","password":"..."}],
+  "concurrency": 2,
+  "ramp_up_seconds": 10,
+  "test_duration_seconds": 60,
+  "call_duration_seconds": 30,
+  "conversation_turns": 2,
+  "message_selection": "sequential",
+  "conversation_messages": [{"text":"Hello","audio_file":"./audio/hello.wav"}],
+  "audio_dir": "./audio"
 }
 
-Run the cycles in the config by passing only its full path, one call at a time:
-
-.\scripts\voice_agent_stress.ps1 -Config "C:\path\to\avintra-wt\wt-3\local-logs\voice-stress\voice-stress.json"
-
-Relative -Config paths resolve against the current directory. Pass -Iterations
-or -Concurrency to override the JSON values.
-
-Validate the config and print the plan without making API calls:
-
-.\scripts\voice_agent_stress.ps1 -Config "C:\path\to\avintra-wt\wt-3\local-logs\voice-stress\voice-stress.json" -DryRun
-
-The Python script writes report.md, report.json, report.csv, and results.jsonl
-under local-logs/voice-stress/runs/<utc-timestamp>.
+Run:
+  .\scripts\voice_agent_stress.ps1 -Config "C:\...\voice-stress.json"
 #>
 
 [CmdletBinding()]
@@ -47,6 +37,24 @@ param(
 
     [ValidateRange(1, 2147483647)]
     [int]$Concurrency,
+
+    [ValidateRange(1, 2147483647)]
+    [int]$MaxConcurrency,
+
+    [ValidateRange(0, [double]::MaxValue)]
+    [double]$RampUpSeconds,
+
+    [ValidateRange(1, [double]::MaxValue)]
+    [double]$TestDurationSeconds,
+
+    [ValidateRange(1, [double]::MaxValue)]
+    [double]$CallDurationSeconds,
+
+    [ValidateRange(1, 2147483647)]
+    [int]$ConversationTurns,
+
+    [ValidateSet("sequential", "random")]
+    [string]$MessageSelection,
 
     [ValidateNotNullOrEmpty()]
     [string]$BaseUrl,
@@ -68,10 +76,7 @@ function Resolve-InputPath([string]$PathValue) {
     if ([System.IO.Path]::IsPathRooted($PathValue)) {
         return [System.IO.Path]::GetFullPath($PathValue)
     }
-
-    return [System.IO.Path]::GetFullPath(
-        [System.IO.Path]::Combine($startingDirectory, $PathValue)
-    )
+    return [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($startingDirectory, $PathValue))
 }
 
 $configPath = Resolve-InputPath $Config
@@ -90,31 +95,19 @@ if (-not (Test-Path -LiteralPath $pythonExecutable -PathType Leaf)) {
 }
 
 $pythonScript = Join-Path $PSScriptRoot "voice_agent_stress.py"
-$pythonArguments = @(
-    $pythonScript,
-    "--config",
-    $configPath
-)
+$pythonArguments = @($pythonScript, "--config", $configPath)
 
-if ($PSBoundParameters.ContainsKey("Iterations")) {
-    $pythonArguments += @("--iterations", $Iterations)
-}
-
-if ($PSBoundParameters.ContainsKey("BaseUrl")) {
-    $pythonArguments += @("--base-url", $BaseUrl)
-}
-
-if ($PSBoundParameters.ContainsKey("Concurrency")) {
-    $pythonArguments += @("--concurrency", $Concurrency)
-}
-
-if ($PSBoundParameters.ContainsKey("ReportDir")) {
-    $pythonArguments += @("--report-dir", $ReportDir)
-}
-
-if ($DryRun) {
-    $pythonArguments += "--dry-run"
-}
+if ($PSBoundParameters.ContainsKey("Iterations")) { $pythonArguments += @("--iterations", $Iterations) }
+if ($PSBoundParameters.ContainsKey("Concurrency")) { $pythonArguments += @("--concurrency", $Concurrency) }
+if ($PSBoundParameters.ContainsKey("MaxConcurrency")) { $pythonArguments += @("--max-concurrency", $MaxConcurrency) }
+if ($PSBoundParameters.ContainsKey("RampUpSeconds")) { $pythonArguments += @("--ramp-up-seconds", $RampUpSeconds) }
+if ($PSBoundParameters.ContainsKey("TestDurationSeconds")) { $pythonArguments += @("--test-duration-seconds", $TestDurationSeconds) }
+if ($PSBoundParameters.ContainsKey("CallDurationSeconds")) { $pythonArguments += @("--call-duration-seconds", $CallDurationSeconds) }
+if ($PSBoundParameters.ContainsKey("ConversationTurns")) { $pythonArguments += @("--conversation-turns", $ConversationTurns) }
+if ($PSBoundParameters.ContainsKey("MessageSelection")) { $pythonArguments += @("--message-selection", $MessageSelection) }
+if ($PSBoundParameters.ContainsKey("BaseUrl")) { $pythonArguments += @("--base-url", $BaseUrl) }
+if ($PSBoundParameters.ContainsKey("ReportDir")) { $pythonArguments += @("--report-dir", $ReportDir) }
+if ($DryRun) { $pythonArguments += "--dry-run" }
 
 Push-Location $repoRoot
 try {
