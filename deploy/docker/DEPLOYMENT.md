@@ -25,7 +25,7 @@ sudo systemctl restart docker
 ```sh
 sudo adduser --disabled-password --gecos "" deploy
 sudo usermod -aG docker deploy
-sudo install -d -o deploy -g deploy -m 750 /opt/avintra /opt/avintra/env /opt/avintra/logs
+sudo install -d -o deploy -g deploy -m 750 /opt/avintra /opt/avintra/logs
 sudo mkdir -p /var/www/aventisia.com/files /var/www/aventisia.com/temp-files   # AVINTRA_FILES_ROOT in .env
 sudo -H -u deploy docker login -u aventisia
 ```
@@ -42,42 +42,36 @@ sudo install -o root -g root -m 755 /tmp/deploy.sh /opt/avintra/deploy.sh
 
 ## 4. Configure
 
-Fetch the templates (UAT shown; `main` for production) and fill every `CHANGE_ME`:
+Fetch the template (UAT shown; `main` for production). Every setting lives in `/opt/avintra/.env`:
 
 ```sh
 B=https://raw.githubusercontent.com/aventisia/avintra/uat/deploy/docker
 sudo -u deploy curl -fsSL -o /opt/avintra/.env $B/.env.example
-for f in shared accounts-workspace global-admin-api llmpipeline-api corsair-api; do
-  sudo -u deploy curl -fsSL -o /opt/avintra/env/$f.env $B/env/$f.env.example
-done
-sudo chmod 600 /opt/avintra/.env /opt/avintra/env/*.env
+sudo chmod 600 /opt/avintra/.env
 ```
 
-| File | Set |
-| --- | --- |
-| `/opt/avintra/.env` | `AVINTRA_FILES_ROOT=/var/www/aventisia.com` (Jenkins and the Runner uploads use that path), `AVINTRA_TAG_PREFIX=uat-` on UAT (empty on production), `COMPOSE_FILE=compose.yml:compose.aventisia.yml` (adds the docs site and Global Admin), `LIVEKIT_WS_URL=wss://<host>/livekit`, and the database choice below |
-| `env/shared.env` | `APP_BASE_URL` (host name, no `https://`), `POSTGRESQL_*` |
-| `env/accounts-workspace.env` | `ON_PREM_ADMIN_EMAIL`, the Blob connection string; read by both Accounts and Workspace |
-| `env/llmpipeline-api.env` | The AI provider keys and the Qdrant URL and key the server uses today |
-| `env/global-admin-api.env` | Nothing required, but the file must exist when `COMPOSE_FILE` includes `compose.aventisia.yml` |
+Fill every `CHANGE_ME` (`APP_BASE_URL`, `LIVEKIT_WS_URL`, `ON_PREM_ADMIN_EMAIL`, the Blob connection string), the AI provider keys and Qdrant URL and key the server uses today, and for Aventisia's servers:
+
+- `AVINTRA_FILES_ROOT=/var/www/aventisia.com` (Jenkins and the Runner uploads use that path)
+- `AVINTRA_TAG_PREFIX=uat-` on UAT (empty on production)
+- `COMPOSE_FILE=compose.yml:compose.aventisia.yml` (adds the docs site and Global Admin)
 
 **Database: pick one.**
 
 | | Bundled Postgres (new server, Community, dev/UAT) | Existing Postgres |
 | --- | --- | --- |
-| `/opt/avintra/.env` | `COMPOSE_PROFILES=db` and `POSTGRESQL_USERNAME`; `deploy.sh` generates the password into both files | Leave `db` out |
-| `env/shared.env` | `POSTGRESQL_HOST=postgres`, and the same username and password | The server's IP or host name (never `localhost`/`127.x`: inside a container that is the container itself), port, username, password |
+| `/opt/avintra/.env` | Keep the template's `COMPOSE_PROFILES=db`, `POSTGRESQL_HOST=postgres` and `POSTGRESQL_USERNAME=avintra`; `deploy.sh` generates the password | Make `COMPOSE_PROFILES` empty; set `POSTGRESQL_*` to the server's IP or host name (never `localhost`/`127.x`: inside a container that is the container itself), port, username, password |
 | Data | Docker volume `avintra_pgdata`; it survives redeploys and there is no backup unless you add one | Yours |
 
 The bundled image is `pgvector/pgvector:pg16` (Workspace needs the `vector` extension). The apps and Corsair create their databases on first start. An existing server needs `listen_addresses` and a `pg_hba.conf` line for the Docker networks (`172.16.0.0/12`); see Step 15 of the long guide. Switching an existing server to the bundled database starts it empty, so move the data first.
 
-Commercial/Enterprise: also set `ON_PREM_TENANT_ID` and `ON_PREM_INSTANCE_KEY` (same pair in `accounts-workspace.env` and `llmpipeline-api.env`).
+Commercial/Enterprise: also set `ON_PREM_TENANT_ID` and `ON_PREM_INSTANCE_KEY`.
 
-**Secrets.** `JWT_SECRET_KEY`, the AES pair, `CORSAIR_KEK`, the bundled database password and the LiveKit key pair start as `GENERATE_ON_FIRST_DEPLOY`. On a server that has never deployed, `deploy.sh` fills them with random values (the same value wherever two files share a key) and prints which ones it set; back up `.env` and `env/` straight away. It never replaces a real value, and once `deploy.log` exists it refuses to generate.
+**Secrets.** `JWT_SECRET_KEY`, the AES pair, `CORSAIR_KEK`, the bundled database password and the LiveKit key pair start as `GENERATE_ON_FIRST_DEPLOY`. On a server that has never deployed, `deploy.sh` fills them with random values and prints which ones it set; back up `.env` straight away. It never replaces a real value, and once `deploy.log` exists it refuses to generate.
 
 **A server switching from bare metal, or any server whose database already has data, must not use generated secrets.** Before its first deploy, replace every `GENERATE_ON_FIRST_DEPLOY` with the value the bare-metal units use today (`/etc/environment`, the units, and `/home/admin/corsair/.env.local` for `CORSAIR_KEK`); new values make the existing data unreadable.
 
-Quote values that contain `$` with single quotes. Never commit these files.
+Quote values that contain `$` with single quotes. Never commit `.env`.
 
 ## 5. nginx and firewall
 
@@ -91,7 +85,7 @@ Images exist for every commit pushed to `uat` or `main` (CI: `.github/workflows/
 
 ```sh
 sudo -H -u deploy /opt/avintra/deploy.sh <40-char commit sha>
-sudo -H -u deploy /opt/avintra/deploy.sh <version, e.g. 1.4.0>
+sudo -H -u deploy /opt/avintra/deploy.sh <version, e.g. 0.3.0>
 ```
 
 The script pulls the images, starts the bundled Postgres if enabled, migrates Corsair, starts the stack, waits for every service, seeds the Corsair tools, and rolls back by itself if one does not answer. The databases are created and migrated on first start.
@@ -113,5 +107,5 @@ Then sign in, send a chat message, upload a file to a knowledge base, and open t
 | --- | --- |
 | Redeploy or roll back | `sudo -H -u deploy ./deploy.sh <sha or version>` (previous ones are in `deploy.log`) |
 | Logs | `docker compose logs -f --tail=200 <service>` |
-| Change an env var | Edit `env/<file>.env`, then `docker compose up -d <service>` (`restart` does not reread env files) |
+| Change an env var | Edit `.env`, then `docker compose up -d` (`restart` does not reread it) |
 | Automatic deploys on push | GitHub environment secrets and an SSH forced-command key: [README, GitHub setup](README.md#github-setup) |
