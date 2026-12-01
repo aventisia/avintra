@@ -225,7 +225,7 @@ These changes affect an existing deployment the next time it boots.
     `Refusing to start: <variable> is set but <other variable> is missing. Set both identity variables for a paid deployment, or unset both to run the Community edition.`
 - **Startup seeding never rewrites stored limits.** A new database gets the default plan and the default
   tenant's subscription for the running edition: Community 1 space and 1 day of history retention,
-  Enterprise 365 days, Commercial unlimited (`int.MaxValue`, never a date). Existing plan and subscription
+  Enterprise 365 days, Commercial 30 days (its own workspace sits on the Pro yearly INR plan). Existing plan and subscription
   rows are corrected only on paid deployments, never on a Community boot, so a deployment booted without
   its identity variables cannot downgrade them.
 - **History retention is enforced in code for Community and stored for paid editions.** The jobs list, job
