@@ -1,5 +1,5 @@
-import { useTableCN } from "@avplatform/ui/table-cn";
-import { ColumnDef } from "@tanstack/react-table";
+import { type TableCNQueryKeys, useTableCN } from "@avplatform/ui/table-cn";
+import { ColumnDef, InitialTableState } from "@tanstack/react-table";
 
 import { TABLE_KEY } from "../constants";
 import {
@@ -13,6 +13,13 @@ type UseAgentsTableOptions = {
   columns: ColumnDef<AgentRow>[];
   searchText: string;
   onSearchTextChange: (searchText: string) => void;
+  /** Table state key; the Assigned and Build tables keep separate URL state. */
+  tableKey?: string;
+  queryKeys?: TableCNQueryKeys;
+  /** False for Assigned, which has no sorting. */
+  enableSorting?: boolean;
+  /** Initial table state override, e.g. a larger page size without a pager. */
+  initialState?: InitialTableState;
 };
 
 const getAgentRowId = (flow: AgentRow) => flow.id ?? "";
@@ -26,14 +33,20 @@ export const useAgentsTable = ({
   columns,
   searchText,
   onSearchTextChange,
+  tableKey = TABLE_KEY,
+  queryKeys,
+  enableSorting,
+  initialState = AGENTS_TABLE_INITIAL_STATE,
 }: UseAgentsTableOptions) =>
   useTableCN({
     data: agents,
     columns,
     getRowId: getAgentRowId,
     enableRowSelection: (row) => row.original.hasStudioLink !== false,
-    initialState: AGENTS_TABLE_INITIAL_STATE,
-    persistKey: TABLE_KEY,
+    enableSorting,
+    initialState,
+    persistKey: tableKey,
+    queryKeys,
     searchColumns: AGENTS_SEARCH_COLUMNS,
     globalFilter: searchText,
     onGlobalFilterChange: onSearchTextChange,
