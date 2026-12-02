@@ -38,9 +38,11 @@ from app.features.llm_providers.llm_providers_schemas import (
     ToolConfig,
 )
 from voice_agent import tool_bridge
+from voice_agent.chat_bridge import KnowledgePrefetcher
 from voice_agent.metadata import VoiceJobClaims
 from voice_agent.stt_adapter import build_user
 from voice_agent.tool_bridge import (
+    KNOWLEDGE_REPEAT_RESULT,
     KNOWLEDGE_TOOL_NAME,
     RealtimeToolBridge,
 )
@@ -394,6 +396,88 @@ class TestRealtimeToolBridge:
         [event] = events.tool_calls
         assert event["name"] == KNOWLEDGE_TOOL_NAME
         assert event["args"] == {"query": "return policy"}
+
+    def test_a_warm_prefetch_answers_the_knowledge_tool_without_a_search(
+        self, monkeypatch
+    ):
+        _patch_tool_context(monkeypatch)
+        search = AsyncMock(return_value="[Knowledge Base Context]\nLive.")
+        monkeypatch.setattr(tool_bridge, "search_knowledge", search)
+        settings = _agent_settings(knowledge_base={"names": ["kb-one"], "topK": 3})
+
+        async def retrieve(request, user):
+            return "[Knowledge Base Context]\nReturns take 30 days."
+
+        knowledge = KnowledgePrefetcher(_claims(), settings, retrieve_kb=retrieve)
+        bridge = RealtimeToolBridge(_claims(), settings, _Events(), knowledge=knowledge)
+
+        async def scenario():
+            [function_tool] = await bridge.build()
+            knowledge.prefetch("what is the return policy")
+            await asyncio.sleep(0.05)
+            knowledge.start_turn()
+            ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-11"))
+            return await function_tool({"query": "what is the return policy"}, ctx)
+
+        content = asyncio.run(scenario())
+
+        assert "Returns take 30 days." in content
+        search.assert_not_awaited()
+
+    def test_a_warm_hit_also_spends_the_turn_search_budget(self, monkeypatch):
+        _patch_tool_context(monkeypatch)
+        search = AsyncMock(return_value="[Knowledge Base Context]\nLive.")
+        monkeypatch.setattr(tool_bridge, "search_knowledge", search)
+        settings = _agent_settings(knowledge_base={"names": ["kb-one"], "topK": 3})
+
+        async def retrieve(request, user):
+            return "[Knowledge Base Context]\nReturns take 30 days."
+
+        knowledge = KnowledgePrefetcher(_claims(), settings, retrieve_kb=retrieve)
+        bridge = RealtimeToolBridge(_claims(), settings, _Events(), knowledge=knowledge)
+
+        async def scenario():
+            [function_tool] = await bridge.build()
+            knowledge.prefetch("what is the return policy")
+            await asyncio.sleep(0.05)
+            knowledge.start_turn()
+            ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-13"))
+            first = await function_tool({"query": "what is the return policy"}, ctx)
+            second = await function_tool({"query": "return policy details"}, ctx)
+            return first, second
+
+        first, second = asyncio.run(scenario())
+
+        assert "Returns take 30 days." in first
+        assert second == KNOWLEDGE_REPEAT_RESULT
+        search.assert_not_awaited()
+
+    def test_a_second_knowledge_search_in_one_turn_is_refused(
+        self, monkeypatch
+    ):
+        _patch_tool_context(monkeypatch)
+        search = AsyncMock(return_value="[Knowledge Base Context]\nLive.")
+        monkeypatch.setattr(tool_bridge, "search_knowledge", search)
+        settings = _agent_settings(knowledge_base={"names": ["kb-one"], "topK": 3})
+        knowledge = KnowledgePrefetcher(_claims(), settings)
+        bridge = RealtimeToolBridge(_claims(), settings, _Events(), knowledge=knowledge)
+
+        async def scenario():
+            [function_tool] = await bridge.build()
+            knowledge.start_turn()
+            ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-12"))
+            first = await function_tool({"query": "return policy"}, ctx)
+            second = await function_tool({"query": "return policy details"}, ctx)
+            knowledge.start_turn()
+            third = await function_tool({"query": "return policy"}, ctx)
+            return first, second, third
+
+        first, second, third = asyncio.run(scenario())
+
+        assert "Live." in first
+        assert second == KNOWLEDGE_REPEAT_RESULT
+        assert "Live." in third
+        assert search.await_count == 2
 
     def test_tools_are_refused_while_the_recording_decision_is_pending(
         self, monkeypatch

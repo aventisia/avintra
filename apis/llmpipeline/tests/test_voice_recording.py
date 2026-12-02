@@ -270,6 +270,7 @@ def test_recording_finalize_timeout_writes_a_terminal_status(monkeypatch):
         events=SimpleNamespace(close=lambda *_args, **_kwargs: None, aclose=noop),
         agent_session=None,
         pipeline_bridge=None,
+        knowledge_prefetcher=None,
         realtime_transcript=None,
         realtime_usage=None,
         stt_usage=None,

@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 from google.genai import types as google_types
 from livekit.agents import llm
+from openai.types.beta.realtime.session import TurnDetection
 
 import voice_agent.realtime_adapters as realtime_adapters
 from app.features.langgraph.schemas.skill_schema import SkillConfig
@@ -110,6 +111,7 @@ class _FakeRealtimeModel:
 def fake_plugins(monkeypatch):
     _FakeRealtimeModel.instances = []
     monkeypatch.delenv(realtime_adapters.TURN_DETECTION_ENV, raising=False)
+    monkeypatch.delenv(realtime_adapters.THINKING_BUDGET_ENV, raising=False)
     monkeypatch.setattr(
         realtime_adapters.openai.realtime, "RealtimeModel", _FakeRealtimeModel
     )
@@ -152,6 +154,14 @@ def test_openai_realtime_model_uses_the_resolved_credentials(monkeypatch, fake_p
         "base_url": "https://proxy.example/v1",
         "voice": "Alloy",
         "speed": 1.1,
+        "turn_detection": TurnDetection(
+            type="server_vad",
+            threshold=0.5,
+            prefix_padding_ms=300,
+            silence_duration_ms=300,
+            create_response=True,
+            interrupt_response=True,
+        ),
     }
     assert calls == [("openai", "voice-key", USER)]
     assert model is built
@@ -207,6 +217,18 @@ def test_gemini_alias_builds_the_google_plugin(monkeypatch, fake_plugins):
         "api_version": "v1beta",
         "voice": "Alloy",
         "language": "en-US",
+        "realtime_input_config": google_types.RealtimeInputConfig(
+            automatic_activity_detection=google_types.AutomaticActivityDetection(
+                silence_duration_ms=300,
+                prefix_padding_ms=300,
+                start_of_speech_sensitivity=(
+                    google_types.StartSensitivity.START_SENSITIVITY_HIGH
+                ),
+                end_of_speech_sensitivity=(
+                    google_types.EndSensitivity.END_SENSITIVITY_HIGH
+                ),
+            )
+        ),
     }
     assert calls[0][0] == "gemini"
 
@@ -257,6 +279,18 @@ def test_openai_server_300_profile_shortens_the_silence_window(
     assert turn_detection.prefix_padding_ms == 300
 
 
+def test_the_tuned_turn_detection_is_the_default(monkeypatch, fake_plugins):
+    _resolver(monkeypatch, api_key="sk-voice")
+
+    build_realtime_model(_realtime_settings(), USER)
+
+    [built] = fake_plugins
+    turn_detection = built.options["turn_detection"]
+    assert turn_detection.type == "server_vad"
+    assert turn_detection.silence_duration_ms == 300
+    assert turn_detection.prefix_padding_ms == 300
+
+
 def test_invalid_turn_detection_profile_keeps_the_plugin_default(
     monkeypatch, fake_plugins
 ):
@@ -296,6 +330,44 @@ def test_gemini_turn_detection_sets_automatic_activity_detection(
         detection.end_of_speech_sensitivity
         == google_types.EndSensitivity.END_SENSITIVITY_HIGH
     )
+
+
+def test_gemini_thinking_budget_is_opt_in(monkeypatch, fake_plugins):
+    _resolver(monkeypatch, api_key="google-key")
+    settings = _realtime_settings(
+        realtime={
+            "provider": "googlegemini",
+            "model": "gemini-3.8-live",
+            "credentialName": "google-key",
+        }
+    )
+
+    build_realtime_model(settings, USER)
+    monkeypatch.setenv(realtime_adapters.THINKING_BUDGET_ENV, "0")
+    build_realtime_model(settings, USER)
+
+    first, second = fake_plugins
+    assert "thinking_config" not in first.options
+    assert second.options["thinking_config"].thinking_budget == 0
+
+
+def test_an_invalid_thinking_budget_keeps_the_provider_default(
+    monkeypatch, fake_plugins
+):
+    _resolver(monkeypatch, api_key="google-key")
+    monkeypatch.setenv(realtime_adapters.THINKING_BUDGET_ENV, "low")
+    settings = _realtime_settings(
+        realtime={
+            "provider": "googlegemini",
+            "model": "gemini-3.8-live",
+            "credentialName": "google-key",
+        }
+    )
+
+    build_realtime_model(settings, USER)
+
+    [built] = fake_plugins
+    assert "thinking_config" not in built.options
 
 
 @pytest.mark.parametrize(
@@ -1245,9 +1317,11 @@ def test_live_realtime_persists_finalized_items_in_spoken_order(
     ]
     assert writer.items[0][3] is None
     timing = writer.items[1][3]
-    assert isinstance(timing["tts_first_audio_ms"], int)
-    assert timing["tts_first_audio_ms"] >= 0
-    assert timing["caller_to_speaking_ms"] == timing["tts_first_audio_ms"]
+    assert timing["reference"] == "transcript"
+    assert timing["caller_to_speaking_ms"] is None
+    assert timing["transcript_to_speaking_ms"] is not None
+    assert timing["transcript_to_speaking_ms"] >= 0
+    assert timing["tts_first_audio_ms"] is None
     assert timing["ttft_ms"] == 250
     assert timing["duration_ms"] == 900
 
@@ -1292,6 +1366,7 @@ def test_live_realtime_turn_measures_from_caller_speech_end(
 
     [writer] = voice_persistence.writers
     timing = writer.items[0][3]
+    assert timing["reference"] == "speech_end"
     assert timing["endpointing_ms"] is not None
     assert timing["caller_to_speaking_ms"] is not None
     assert timing["caller_to_speaking_ms"] >= timing["endpointing_ms"]
@@ -1344,7 +1419,9 @@ def test_live_realtime_later_turn_without_a_stop_uses_its_own_transcript(
     second = writer.items[1][3]
     assert first["endpointing_ms"] is not None
     assert second["endpointing_ms"] is None
-    assert second["caller_to_speaking_ms"] is not None
+    assert second["reference"] == "transcript"
+    assert second["caller_to_speaking_ms"] is None
+    assert second["transcript_to_speaking_ms"] is not None
 
 
 def test_live_realtime_late_provider_metrics_do_not_land_on_the_next_turn(

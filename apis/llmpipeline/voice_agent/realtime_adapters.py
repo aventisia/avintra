@@ -32,6 +32,9 @@ from .contracts import (
 from .events import configuration_error_code
 
 TURN_DETECTION_ENV = "VOICE_REALTIME_TURN_DETECTION"
+THINKING_BUDGET_ENV = "VOICE_REALTIME_THINKING_BUDGET"
+# IMPORTANT NOTE: unset env resolves to SERVER_300; DEFAULT only means explicit
+# "default" or the safe fallback for an invalid value.
 TURN_DETECTION_DEFAULT = "default"
 TURN_DETECTION_SEMANTIC_HIGH = "semantic_high"
 TURN_DETECTION_SERVER_300 = "server_300"
@@ -156,7 +159,7 @@ def turn_detection_profile(value: str | None = None) -> str:
     raw = (value if value is not None else os.getenv(TURN_DETECTION_ENV)) or ""
     profile = raw.strip().lower()
     if not profile:
-        return TURN_DETECTION_DEFAULT
+        return TURN_DETECTION_SERVER_300
     if profile in _TURN_DETECTION_PROFILES:
         return profile
     logger.warning(
@@ -166,6 +169,25 @@ def turn_detection_profile(value: str | None = None) -> str:
         TURN_DETECTION_DEFAULT,
     )
     return TURN_DETECTION_DEFAULT
+
+
+def gemini_thinking_budget(value: str | None = None) -> int | None:
+    """Return the configured Gemini thinking budget, or ``None`` when unset."""
+
+    raw = (value if value is not None else os.getenv(THINKING_BUDGET_ENV)) or ""
+    if not raw.strip():
+        return None
+    try:
+        budget = int(raw.strip())
+    except ValueError:
+        logger.warning(
+            "[voice-agent] ignoring invalid %s=%r", THINKING_BUDGET_ENV, raw
+        )
+        return None
+    if budget < 0:
+        logger.warning("[voice-agent] ignoring negative %s=%r", THINKING_BUDGET_ENV, raw)
+        return None
+    return budget
 
 
 def _openai_turn_detection(profile: str) -> TurnDetection | None:
@@ -301,6 +323,11 @@ def _gemini_model(
     input_config = _gemini_input_config(profile)
     if input_config is not None:
         options["realtime_input_config"] = input_config
+    thinking_budget = gemini_thinking_budget()
+    if thinking_budget is not None:
+        options["thinking_config"] = google_types.ThinkingConfig(
+            thinking_budget=thinking_budget
+        )
     return google.beta.realtime.RealtimeModel(model=model, **options)
 
 

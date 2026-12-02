@@ -10,6 +10,8 @@
 # shared by every capability folder.
 from __future__ import annotations
 
+import asyncio
+
 import litellm
 from fastapi import HTTPException
 
@@ -46,7 +48,10 @@ class LiteLLMService:
         user: User,
     ):
         litellm_model = build_litellm_model(request.provider, request.model)
-        credential_resolution = resolve_credentials(
+        # IMPORTANT NOTE: a BYOK resolve can reach the vault over HTTP; keep it
+        # off the event loop so audio and turn handling keep running.
+        credential_resolution = await asyncio.to_thread(
+            resolve_credentials,
             request.provider,
             request.credential_name,
             user,
@@ -111,7 +116,10 @@ class LiteLLMService:
         user: User,
     ):
         litellm_model = build_litellm_model(request.provider, request.model)
-        credential_resolution = resolve_credentials(
+        # IMPORTANT NOTE: a BYOK resolve can reach the vault over HTTP; keep it
+        # off the event loop so audio and turn handling keep running.
+        credential_resolution = await asyncio.to_thread(
+            resolve_credentials,
             request.provider,
             request.credential_name,
             user,
@@ -168,7 +176,10 @@ class LiteLLMService:
         classify the upload; `language` is forwarded when provided.
         """
         litellm_model = build_litellm_model(provider, model)
-        credential_resolution = resolve_credentials(
+        # IMPORTANT NOTE: a BYOK resolve can reach the vault over HTTP; keep it
+        # off the event loop so audio and turn handling keep running.
+        credential_resolution = await asyncio.to_thread(
+            resolve_credentials,
             provider,
             credential_name,
             user,
@@ -221,7 +232,10 @@ class LiteLLMService:
         them (e.g. base64) into the capability response DTO.
         """
         litellm_model = build_litellm_model(provider, model)
-        credential_resolution = resolve_credentials(
+        # IMPORTANT NOTE: a BYOK resolve can reach the vault over HTTP; keep it
+        # off the event loop so audio and turn handling keep running.
+        credential_resolution = await asyncio.to_thread(
+            resolve_credentials,
             provider,
             credential_name,
             user,

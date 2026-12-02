@@ -146,11 +146,13 @@ class VoiceSessionEvents:
         publish: SessionEventPublisher | None = None,
         persist_turn: TurnTimingRecorder | None = None,
         redaction_policy: RedactionPolicy | None = None,
+        engine: str = "pipeline",
     ) -> None:
         self._conversation_id = conversation_id
         self._publish = publish
         self._persist_turn = persist_turn
         self._redaction_policy = redaction_policy or RedactionPolicy()
+        self._engine = engine
         self._started_at = time.perf_counter()
         self._state: str | None = None
         self._turn: _Turn | None = None
@@ -273,27 +275,35 @@ class VoiceSessionEvents:
 
         The provider's ``ttft_ms`` has no caller-speech-end reference, so it stays
         provider data. First audio and end-to-end come from the call's own
-        timestamps, falling back to the final transcript when caller VAD reported
-        no stop.
+        timestamps; without a caller-stop signal they are reported against the
+        final transcript, under a separate key, so the two are never averaged.
         """
 
-        reference_at = (
-            caller_stopped_at if caller_stopped_at is not None else caller_final_at
-        )
-        first_audio_ms = _elapsed_ms(reference_at, first_audio_at)
         is_caller_turn = caller_stopped_at is not None or caller_final_at is not None
         if is_caller_turn:
             self._next_caller_turn_index += 1
             turn_kind, turn_index = "caller", self._next_caller_turn_index
         else:
             turn_kind, turn_index = "intro", 0
+        acoustic = caller_stopped_at is not None
         voice_timing: dict[str, int | None | str] = {
+            "engine": self._engine,
+            "reference": (
+                "speech_end" if acoustic else "transcript" if caller_final_at else None
+            ),
             "stt_ms": None,
             "llm_first_token_ms": None,
-            "tts_first_audio_ms": first_audio_ms,
+            # IMPORTANT NOTE: only the acoustic reference measures caller latency;
+            # a transcript-referenced number includes the provider's finalize lag.
+            "tts_first_audio_ms": (
+                _elapsed_ms(caller_stopped_at, first_audio_at) if acoustic else None
+            ),
             "turn_total_ms": None,
             "endpointing_ms": _elapsed_ms(caller_stopped_at, caller_final_at),
-            "caller_to_speaking_ms": first_audio_ms,
+            "caller_to_speaking_ms": (
+                _elapsed_ms(caller_stopped_at, first_audio_at) if acoustic else None
+            ),
+            "transcript_to_speaking_ms": _elapsed_ms(caller_final_at, first_audio_at),
             "ttft_ms": timing.get("ttft_ms"),
             "duration_ms": timing.get("duration_ms"),
             "turn_kind": turn_kind,
@@ -526,6 +536,8 @@ class VoiceSessionEvents:
             return _elapsed_ms(reference_at, at)
 
         timing = {
+            "engine": self._engine,
+            "reference": "speech_end" if reference_at is not None else None,
             "stt_ms": turn.stt_ms,
             "llm_first_token_ms": first_delta_ms,
             "tts_first_audio_ms": (
