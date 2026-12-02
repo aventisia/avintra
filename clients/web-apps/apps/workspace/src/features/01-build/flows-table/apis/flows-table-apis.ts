@@ -14,23 +14,21 @@ import { UpdateFlowFolderDto } from "../dtos/update-flow-folder.dto";
 const baseAPIURL: string = `${import.meta.env.VITE_WORKSPACE_API_PATH}/flow`;
 
 /**
- * Retrieves all flows created by the user, optionally including archived agents and with the
- * caller's assigned agents first.
+ * Retrieves all flows created by the user or shared with them, optionally including archived
+ * agents.
  */
 const getFlows = ({
   isPersonal = true,
   includeArchived = false,
-  assignedFirst = false,
 }: {
   isPersonal: boolean;
   includeArchived?: boolean;
-  assignedFirst?: boolean;
 }) => {
   const path = isPersonal ? `list` : `list/shared`;
   return axiosInstance
     .get<IHttpResponse<FlowsTableDto[]>>(`${baseAPIURL}/${path}`, {
       headers: getSpaceHeaders(),
-      params: { includeArchived, ...(assignedFirst ? { assignedFirst } : {}) },
+      params: { includeArchived },
     })
     .then((res) => res.data);
 };

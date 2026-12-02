@@ -17,10 +17,18 @@ type AgentsListViewProps = {
   table: Table<AgentRow>;
   view: FlowsViewMode;
   emptyState: ReactNode;
+  /** Table label for assistive technology; the page can show two lists. */
+  label?: string;
   /** Folders by id; when given, agents in a folder show a chip linking to it. */
   folderById?: ReadonlyMap<string, FoldersTableRowDto>;
-  /** False for TU-only callers, whose cards show no developer actions. */
+  /** False for Assigned rows, whose cards show no developer actions. */
   showActions?: boolean;
+  /** False for Assigned rows, whose cards show no Build access level. */
+  showAccessLevel?: boolean;
+  /** False for Assigned rows, which cannot be dragged between folders. */
+  showDragPreview?: boolean;
+  /** False for Assigned rows, which have no pager. */
+  showPagination?: boolean;
 };
 
 const AGENTS_PAGINATION_PROPS = {
@@ -47,8 +55,12 @@ export const AgentsListView = ({
   table,
   view,
   emptyState,
+  label = "Agents",
   folderById,
   showActions = true,
+  showAccessLevel = true,
+  showDragPreview = true,
+  showPagination = true,
 }: AgentsListViewProps) => {
   const rows = table.getRowModel().rows;
   const searchText = String(table.getState().globalFilter ?? "");
@@ -57,7 +69,7 @@ export const AgentsListView = ({
 
   return (
     <>
-      <AgentDragPreview />
+      {showDragPreview && <AgentDragPreview />}
       {view === "grid" ? (
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-5 2xl:grid-cols-4 2xl:gap-6">
@@ -68,15 +80,17 @@ export const AgentsListView = ({
                 searchText={searchText}
                 folder={row.original.folderId ? folderById?.get(row.original.folderId) : undefined}
                 showActions={showActions}
+                showAccessLevel={showAccessLevel}
               />
             ))}
           </div>
-          <TableCNPagination table={table} {...AGENTS_PAGINATION_PROPS} />
+          {showPagination && <TableCNPagination table={table} {...AGENTS_PAGINATION_PROPS} />}
         </div>
       ) : (
         <TableCN
           table={table}
-          label="Agents"
+          label={label}
+          showPagination={showPagination}
           getRowProps={(row) => getAgentDragProps(row.original)}
           paginationProps={AGENTS_PAGINATION_PROPS}
           actionBar={<FlowsBulkActions table={table} />}

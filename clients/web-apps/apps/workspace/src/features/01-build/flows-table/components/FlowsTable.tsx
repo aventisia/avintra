@@ -1,6 +1,7 @@
 import { EmptyState } from "@avplatform/ui";
 import { CountToggle } from "@avplatform/ui/count-toggle";
 import { useDocumentTitle } from "@avplatform/ui/hooks";
+import { cn } from "@avplatform/ui/lib";
 import {
   TableCNHeading,
   TableCNSkeleton,
@@ -16,6 +17,11 @@ import ResourceUserAccessDialog from "@/features/resource-user-access/components
 import { pluralize } from "@/utils/pluralize.util";
 
 import { FLOWS_QUERY_KEY, TABLE_HEADING } from "../constants";
+import {
+  ASSIGNED_AGENTS_TABLE_INITIAL_STATE,
+  ASSIGNED_AGENTS_TABLE_KEY,
+  ASSIGNED_AGENTS_TABLE_QUERY_KEYS,
+} from "../constants/agents-table.constant";
 import { useAgentRoles } from "../hooks/useAgentRoles.hook";
 import { useAgentRows } from "../hooks/useAgentRows.hook";
 import { useAgentsTable } from "../hooks/useAgentsTable.hook";
@@ -107,14 +113,38 @@ const getAgentsSectionHint = ({
   return hints.length > 0 ? hints.join(" · ") : undefined;
 };
 
-/**
- * Renders the Agents page: the folders shelf, then the agents that are not in a folder.
- *
- * @returns The rendered FlowsTable component.
- */
 const getAgentsSubtitle = (agentCount: number, folderCount: number) =>
   `${agentCount} ${pluralize(agentCount, "agent")} in ${folderCount} ${pluralize(folderCount, "folder")}`;
 
+type AgentsPageSubtitleOptions = {
+  hasTD: boolean;
+  hasTU: boolean;
+  assignedCount: number;
+  buildCount: number;
+  folderCount: number;
+};
+
+const getAgentsPageSubtitle = ({
+  hasTD,
+  hasTU,
+  assignedCount,
+  buildCount,
+  folderCount,
+}: AgentsPageSubtitleOptions) => {
+  if (!hasTD) return `${assignedCount} ${pluralize(assignedCount, "agent")}`;
+
+  const buildSubtitle = getAgentsSubtitle(buildCount, folderCount);
+  return hasTU && assignedCount > 0
+    ? `${assignedCount} assigned · ${buildSubtitle}`
+    : buildSubtitle;
+};
+
+/**
+ * Renders the Agents page in two separate sections: the versions the user runs (Assigned)
+ * and the agents a developer manages (Build), with the folders shelf inside Build.
+ *
+ * @returns The rendered FlowsTable component.
+ */
 export const FlowsTable = () => {
   // Set the document title
   useDocumentTitle(TABLE_HEADING);
@@ -124,22 +154,26 @@ export const FlowsTable = () => {
 
   const { showArchived, setShowArchived } = useShowArchived();
 
-  const { hasTU, isTuOnly } = useAgentRoles();
-  const { allRows, rows, folders, isFoldersFailed, isListReady } = useAgentRows(
-    showArchived,
-    hasTU && !isTuOnly,
-  );
+  const { hasTD, hasTU } = useAgentRoles();
+  const { allBuildRows, buildRows, assignedRows, folders, isFoldersFailed, isListReady } =
+    useAgentRows(showArchived);
 
   const [searchText, setSearchText] = useState("");
   const isSearching = searchText.trim() !== "";
 
-  const folderSummaries = useMemo(() => buildFolderSummaries(rows, folders), [rows, folders]);
-
-  const agents = useMemo(
-    () => (isListReady ? buildMainPageAgents({ flows: rows, folders, isSearching }) : []),
-    [isListReady, rows, folders, isSearching],
+  const folderSummaries = useMemo(
+    () => buildFolderSummaries(buildRows, folders),
+    [buildRows, folders],
   );
-  const archivedCount = useMemo(() => allRows.filter((flow) => flow.isArchived).length, [allRows]);
+
+  const buildAgents = useMemo(
+    () => (isListReady ? buildMainPageAgents({ flows: buildRows, folders, isSearching }) : []),
+    [isListReady, buildRows, folders, isSearching],
+  );
+  const archivedCount = useMemo(
+    () => allBuildRows.filter((flow) => flow.isArchived).length,
+    [allBuildRows],
+  );
 
   const folderById = useMemo(
     () => new Map(folders.map((folder) => [folder.id, folder])),
@@ -147,42 +181,63 @@ export const FlowsTable = () => {
   );
   const chipFolderById = isSearching ? folderById : undefined;
 
-  const filterOptions = useMemo(() => getAgentFilterOptions(agents), [agents]);
-
-  const flowsTableColumnsArray = useMemo(
+  const filterOptions = useMemo(() => getAgentFilterOptions(buildAgents), [buildAgents]);
+  const buildColumns = useMemo(
     () =>
       flowsTableColumns({
         filterOptions,
         folderById: chipFolderById,
-        canManageActions: !isTuOnly,
-        canRun: hasTU,
       }),
-    [filterOptions, chipFolderById, isTuOnly, hasTU],
+    [filterOptions, chipFolderById],
+  );
+  const assignedColumns = useMemo(
+    () =>
+      flowsTableColumns({
+        canManageActions: false,
+        canRun: true,
+        showBuildMetadata: false,
+        withFilters: false,
+      }),
+    [],
   );
 
-  const { table } = useAgentsTable({
-    agents,
-    columns: flowsTableColumnsArray,
+  const { table: buildTable } = useAgentsTable({
+    agents: buildAgents,
+    columns: buildColumns,
     searchText,
     onSearchTextChange: setSearchText,
   });
+  const { table: assignedTable } = useAgentsTable({
+    agents: assignedRows,
+    columns: assignedColumns,
+    searchText,
+    onSearchTextChange: setSearchText,
+    tableKey: ASSIGNED_AGENTS_TABLE_KEY,
+    queryKeys: ASSIGNED_AGENTS_TABLE_QUERY_KEYS,
+    enableSorting: false,
+    initialState: ASSIGNED_AGENTS_TABLE_INITIAL_STATE,
+  });
 
+  const toolbarTable = hasTD ? buildTable : assignedTable;
   const shelfSummaries = filterFolderSummaries(folderSummaries, searchText);
-  const isFiltered = table.getState().columnFilters.length > 0;
-  const emptyMessage =
-    isTuOnly && !isSearching && !isFiltered
-      ? {
-          primary: "No agents assigned",
-          secondary: "Agents assigned to your machines and shared with you appear here.",
-        }
-      : getAgentsEmptyMessage({
-          isSearching,
-          isFiltered,
-          showArchived,
-          hasMatchingFolders: shelfSummaries.length > 0,
-          hasAnyAgents: rows.length > 0,
-          hasArchivedAgents: archivedCount > 0,
-        });
+  const isFiltered = hasTD && buildTable.getState().columnFilters.length > 0;
+
+  const buildEmptyMessage = getAgentsEmptyMessage({
+    isSearching,
+    isFiltered,
+    showArchived,
+    hasMatchingFolders: shelfSummaries.length > 0,
+    hasAnyAgents: buildRows.length > 0,
+    hasArchivedAgents: archivedCount > 0,
+  });
+  const assignedEmptyMessage = isSearching
+    ? { primary: "No agents found", secondary: "Try adjusting your search." }
+    : {
+        primary: "No agents assigned",
+        secondary: "Agents assigned to your machines and shared with you appear here.",
+      };
+  // A developer with no assigned agents keeps the page to Build; a TU-only user needs the empty state.
+  const showAssignedSection = hasTU && (!hasTD || assignedRows.length > 0);
 
   return (
     <>
@@ -195,22 +250,26 @@ export const FlowsTable = () => {
                   <TableCNHeading heading={TABLE_HEADING} />
                 </div>
                 <p className="mt-[5px] text-[13px] text-muted-foreground">
-                  {isTuOnly
-                    ? `${rows.length} ${pluralize(rows.length, "agent")}`
-                    : getAgentsSubtitle(rows.length, folderSummaries.length)}
+                  {getAgentsPageSubtitle({
+                    hasTD,
+                    hasTU,
+                    assignedCount: assignedRows.length,
+                    buildCount: buildRows.length,
+                    folderCount: folderSummaries.length,
+                  })}
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <ViewModeToggle view={view} onChange={setView} />
-                {!isTuOnly && !showArchived && <AgentsCreateButton />}
+                {hasTD && !showArchived && <AgentsCreateButton />}
               </div>
             </div>
             <TableCNToolbar
-              table={table}
-              searchPlaceholder="Search agents and folders..."
+              table={toolbarTable}
+              searchPlaceholder={hasTD ? "Search agents and folders..." : "Search agents..."}
               withViewOptions={view === "table"}
             >
-              {!isTuOnly && (
+              {hasTD && (
                 <CountToggle
                   Icon={ArchiveIcon}
                   label="Archived"
@@ -220,39 +279,85 @@ export const FlowsTable = () => {
                   onPressedChange={setShowArchived}
                 />
               )}
-              <TableCNSortMenu table={table} />
+              {hasTD && <TableCNSortMenu table={buildTable} />}
             </TableCNToolbar>
           </div>
-          {!isTuOnly && !isFoldersFailed && (
+
+          {hasTD && !isFoldersFailed && (
             <FolderShelf summaries={shelfSummaries} searchText={searchText} />
           )}
-          <section aria-labelledby="agents-section-heading" className="space-y-2.5">
-            {(isSearching || isFiltered) && (
-              <SectionHeading
-                id="agents-section-heading"
-                title={TABLE_HEADING}
-                count={table.getFilteredRowModel().rows.length}
-                hint={getAgentsSectionHint({ isSearching, isFiltered, agentCount: agents.length })}
+
+          {showAssignedSection && (
+            <section
+              aria-labelledby="assigned-section-heading"
+              className={cn("space-y-2.5", hasTD && "border-t border-line pt-4")}
+            >
+              <div className="flex min-h-7 items-center justify-between gap-3">
+                <h2
+                  id="assigned-section-heading"
+                  className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-ink-2"
+                >
+                  Assigned
+                  <span className="text-[12px] tabular-nums text-muted-foreground">
+                    {assignedTable.getFilteredRowModel().rows.length}
+                  </span>
+                </h2>
+              </div>
+              <AgentsListView
+                table={assignedTable}
+                view={view}
+                label="Assigned agents"
+                showActions={false}
+                showAccessLevel={false}
+                showDragPreview={false}
+                showPagination={false}
+                emptyState={
+                  <EmptyState
+                    Icon={NewAgentIcon}
+                    primaryMessage={assignedEmptyMessage.primary}
+                    secondaryMessage={assignedEmptyMessage.secondary}
+                    className="h-52"
+                  />
+                }
               />
-            )}
-            <AgentsListView
-              table={table}
-              view={view}
-              folderById={chipFolderById}
-              showActions={!isTuOnly}
-              emptyState={
-                <EmptyState
-                  Icon={NewAgentIcon}
-                  primaryMessage={emptyMessage.primary}
-                  secondaryMessage={emptyMessage.secondary}
-                  className="h-52"
-                />
-              }
-            />
-          </section>
-          {/* Resource Share Dialog */}
-          <ResourceUserAccessDialog queryKey={FLOWS_QUERY_KEY} />
-          <FolderDialogs summaries={folderSummaries} />
+            </section>
+          )}
+
+          {hasTD && (
+            <section aria-labelledby="build-section-heading" className="space-y-2.5">
+              <SectionHeading
+                id="build-section-heading"
+                title="Build"
+                count={buildTable.getFilteredRowModel().rows.length}
+                hint={getAgentsSectionHint({
+                  isSearching,
+                  isFiltered,
+                  agentCount: buildAgents.length,
+                })}
+              />
+              <AgentsListView
+                table={buildTable}
+                view={view}
+                folderById={chipFolderById}
+                emptyState={
+                  <EmptyState
+                    Icon={NewAgentIcon}
+                    primaryMessage={buildEmptyMessage.primary}
+                    secondaryMessage={buildEmptyMessage.secondary}
+                    className="h-52"
+                  />
+                }
+              />
+            </section>
+          )}
+
+          {hasTD && (
+            <>
+              {/* Resource Share Dialog */}
+              <ResourceUserAccessDialog queryKey={FLOWS_QUERY_KEY} />
+              <FolderDialogs summaries={folderSummaries} />
+            </>
+          )}
         </div>
       ) : view === "grid" ? (
         // Show grid skeleton while fetching the flows data

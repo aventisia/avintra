@@ -105,6 +105,8 @@ type TableCNProps<TData> = React.ComponentProps<"div"> & {
   paginationProps?: Omit<TableCNPaginationProps<TData>, "table">;
   /** Accessible name of the table element. */
   label?: string;
+  /** Render the pagination footer; defaults to true. */
+  showPagination?: boolean;
 };
 
 /**
@@ -118,6 +120,7 @@ export const TableCN = <TData,>({
   emptyMessage = "No results.",
   paginationProps,
   label,
+  showPagination = true,
   children,
   className,
   ...props
@@ -131,11 +134,13 @@ export const TableCN = <TData,>({
           <TableCNBody table={table} emptyMessage={emptyMessage} getRowProps={getRowProps} />
         </TableCNTableElement>
       </ScrollArea>
-      <TableCNPagination
-        table={table}
-        {...paginationProps}
-        className={cn("border-t border-line bg-surface px-3 py-2", paginationProps?.className)}
-      />
+      {showPagination && (
+        <TableCNPagination
+          table={table}
+          {...paginationProps}
+          className={cn("border-t border-line bg-surface px-3 py-2", paginationProps?.className)}
+        />
+      )}
     </TableCNFrame>
     {actionBar}
   </div>
