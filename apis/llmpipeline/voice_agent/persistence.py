@@ -49,6 +49,36 @@ def _voice_message_request(
     )
 
 
+async def persist_voice_introduction(
+    claims: VoiceJobClaims,
+    agent_settings: dict,
+    text: str,
+) -> None:
+    """Persist the spoken introduction as the conversation's opening assistant turn."""
+
+    text = text.strip()
+    if not text:
+        return
+
+    try:
+        async with get_db_session_context(
+            settings.POSTGRESQL_WORKSPACE_DB_NAME
+        ) as session:
+            await conversation_service.save_message(
+                db_session=session,
+                request=_voice_message_request(claims, agent_settings),
+                user=build_user(claims),
+                conversation_id=claims.conversation_id,
+                message=AIMessage(content=text),
+            )
+            await session.commit()
+    except Exception:
+        logger.exception(
+            "[voice-agent] introduction persistence failed conversation=%s",
+            claims.conversation_id,
+        )
+
+
 class VoiceTurnTimingRecorder:
     """Persist each finalized turn's timing into its conversation transcript."""
 

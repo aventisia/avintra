@@ -16,7 +16,7 @@ from app.features.auth.authenticated_user import User
 from voice_agent.consent import classifier as classifier_module
 from voice_agent.consent import state as consent_state
 from voice_agent.consent.classifier import ConsentClassifier, ConsentVerdict, PurposeVerdict
-from voice_agent.consent.gate import ConsentGate, REASK, RECORDING_ON
+from voice_agent.consent.gate import ConsentGate, REASK
 from voice_agent.consent.service import VoiceConsentService
 from voice_agent.consent.state import (
     DECLINED,
@@ -65,16 +65,6 @@ def _user() -> User:
     )
 
 
-class _FakeStore:
-    def __init__(self, *, succeeds: bool = True) -> None:
-        self.succeeds = succeeds
-        self.events: list[dict] = []
-
-    async def record(self, **kwargs) -> bool:
-        self.events.append(kwargs)
-        return self.succeeds
-
-
 class _FakeClassifier:
     def __init__(self, verdicts: list[ConsentVerdict]) -> None:
         self._verdicts = list(verdicts)
@@ -99,7 +89,7 @@ def _verdict(
 
 
 def _service(
-    *store: _FakeStore,
+    *,
     verdicts: list[ConsentVerdict] | None = None,
     agent_settings: dict | None = None,
     max_attempts: int = 2,
@@ -109,7 +99,6 @@ def _service(
         agent_settings or {"callRecording": True},
         user=_user(),
         classifier=_FakeClassifier(verdicts or []),
-        store=store[0] if store else _FakeStore(),
         max_attempts=max_attempts,
     )
 
@@ -150,9 +139,24 @@ def test_deterministic_yes_and_no_cover_the_recording_purpose():
     assert no.decision(PURPOSE_AUDIO).decision == DECLINED
 
 
+def test_deterministic_short_answers_do_not_wait_for_the_model():
+    for answer in ("yes please", "yes I agree", "yeah sure", "okay thank you"):
+        verdict = classifier_module.classify_deterministic(answer)
+        assert verdict is not None, answer
+        assert verdict.decision(PURPOSE_AUDIO).decision == GRANTED, answer
+
+    for answer in ("no thanks", "nope", "no no", "no thank you"):
+        verdict = classifier_module.classify_deterministic(answer)
+        assert verdict is not None, answer
+        assert verdict.decision(PURPOSE_AUDIO).decision == DECLINED, answer
+
+
 def test_deterministic_leaves_long_or_qualified_answers_to_the_model():
     assert classifier_module.classify_deterministic("record it but only part of the call") is None
     assert classifier_module.classify_deterministic("why do you need it") is None
+    assert classifier_module.classify_deterministic("no problem") is None
+    assert classifier_module.classify_deterministic("yes but") is None
+    assert classifier_module.classify_deterministic("yes no") is None
 
 
 def test_withdrawal_phrases_are_detected():
@@ -261,126 +265,16 @@ def _completion(payload: dict):
     return complete
 
 
-def test_grant_is_persisted_before_it_is_issued():
-    store = _FakeStore()
-    service = _service(store, verdicts=[_verdict(GRANTED)])
+def test_a_grant_is_issued_as_soon_as_the_caller_agrees():
+    service = _service(verdicts=[_verdict(GRANTED)])
 
-    asyncio.run(service.begin())
     outcome = asyncio.run(service.decide("yes"))
 
     assert outcome is not None
     assert outcome.granted == [PURPOSE_AUDIO]
-    assert [event["decision"] for event in store.events] == [GRANTED]
     grant = service.authorize(PURPOSE_AUDIO)
     assert grant is not None
     assert grant.conversation_id == CONVERSATION_ID
-
-
-def test_failed_persistence_never_issues_a_grant():
-    store = _FakeStore(succeeds=False)
-    service = _service(store, verdicts=[_verdict(GRANTED)])
-
-    outcome = asyncio.run(service.decide("yes"))
-
-    assert outcome is not None
-    assert outcome.unclear
-    assert service.authorize(PURPOSE_AUDIO) is None
-    assert service.awaiting is True
-
-
-def test_store_writes_the_consent_sidecar(monkeypatch):
-    from voice_agent.consent.service import ConsentStore
-
-    written: list[dict] = []
-
-    def fake_write(_claims, purposes):
-        written.append(purposes)
-        return True
-
-    monkeypatch.setattr(
-        "voice_agent.recording_redaction.write_consent_state", fake_write
-    )
-
-    stored = asyncio.run(
-        ConsentStore(_claims()).record(
-            purpose=PURPOSE_AUDIO,
-            decision=GRANTED,
-            intent="explicit_positive",
-            method="voice",
-            confidence=1.0,
-            sequence=1,
-            utterance="yes",
-        )
-    )
-
-    assert stored is True
-    assert written[0][PURPOSE_AUDIO]["decision"] == GRANTED
-    assert written[0][PURPOSE_AUDIO]["utterance"] == "yes"
-
-
-def test_store_drops_a_decision_the_sidecar_could_not_keep(monkeypatch):
-    from voice_agent.consent.service import ConsentStore
-
-    def fake_write(_claims, _purposes):
-        return False
-
-    monkeypatch.setattr(
-        "voice_agent.recording_redaction.write_consent_state", fake_write
-    )
-    store = ConsentStore(_claims())
-
-    stored = asyncio.run(
-        store.record(
-            purpose=PURPOSE_AUDIO,
-            decision=GRANTED,
-            intent="explicit_positive",
-            method="voice",
-            confidence=1.0,
-            sequence=1,
-            utterance="yes",
-        )
-    )
-
-    assert stored is False
-    assert store._purposes == {}
-
-
-def test_consent_sidecar_matches_the_workspace_contract(monkeypatch):
-    from voice_agent import recording_redaction
-
-    captured: dict = {}
-
-    def fake_upload(_claims, blob_name, payload):
-        captured["blob"] = blob_name
-        captured["payload"] = payload
-        return True
-
-    monkeypatch.setattr(recording_redaction, "_upload_json", fake_upload)
-    claims = _claims()
-
-    written = recording_redaction.write_consent_state(
-        claims, {PURPOSE_AUDIO: {"decision": GRANTED}}
-    )
-
-    assert written is True
-    assert captured["blob"] == f"recordings/{claims.conversation_id}.consent.json"
-    assert captured["payload"]["purposes"][PURPOSE_AUDIO]["decision"] == GRANTED
-    assert captured["payload"]["updatedAt"]
-
-
-def test_failed_waiver_persistence_never_issues_a_grant():
-    service = VoiceConsentService(
-        _claims(),
-        {"callRecording": True, "callRecordingConsentRequired": False},
-        user=_user(),
-        store=_FakeStore(succeeds=False),
-        classifier=_FakeClassifier([]),
-    )
-
-    asyncio.run(service.begin())
-
-    assert service.audio_granted is False
-    assert service.authorize(PURPOSE_AUDIO) is None
 
 
 def test_unclear_budget_expires_and_never_grants():
@@ -404,33 +298,25 @@ def test_withdrawal_stops_and_blocks_further_grants():
     assert service.begin_withdrawal("stop recording") is True
     assert service.audio_granted is False
     assert service.authorize(PURPOSE_AUDIO) is None
-    asyncio.run(service.persist_withdrawal("stop recording"))
     assert service.decision(PURPOSE_AUDIO) == WITHDRAWN
 
 
 def test_failed_side_effect_is_never_recorded_as_the_caller_declining():
-    store = _FakeStore()
-    service = _service(store, verdicts=[_verdict(GRANTED)])
+    service = _service(verdicts=[_verdict(GRANTED)])
     asyncio.run(service.decide("yes"))
 
-    asyncio.run(service.demote(PURPOSE_AUDIO, "egress_failed"))
+    asyncio.run(service.demote(PURPOSE_AUDIO))
 
     assert service.decision(PURPOSE_AUDIO) == GRANT_FAILED
     assert service.authorize(PURPOSE_AUDIO) is None
     assert service.awaiting is False
-    assert [event["decision"] for event in store.events] == [GRANTED, GRANT_FAILED]
-    [demoted] = store.events[-1:]
-    assert demoted["reason"] == "egress_failed"
-    assert demoted["intent"] is None
 
 
 def test_waiver_grants_without_asking():
-    store = _FakeStore()
     service = VoiceConsentService(
         _claims(),
         {"callRecording": True, "callRecordingConsentRequired": False},
         user=_user(),
-        store=store,
     )
 
     asyncio.run(service.begin())
@@ -438,7 +324,6 @@ def test_waiver_grants_without_asking():
     assert service.requires_disclosure is False
     assert service.audio_granted is True
     assert service.authorize(PURPOSE_AUDIO).method == "waiver"
-    assert {event["method"] for event in store.events} == {"waiver"}
 
 
 def test_agent_without_recording_needs_no_consent():
@@ -446,7 +331,6 @@ def test_agent_without_recording_needs_no_consent():
         _claims(),
         {"callRecording": False, "callRecordingConsentRequired": True},
         user=_user(),
-        store=_FakeStore(),
         classifier=_FakeClassifier([]),
     )
 
@@ -454,7 +338,7 @@ def test_agent_without_recording_needs_no_consent():
     assert service.requires_disclosure is False
 
 
-def test_gate_reasks_then_confirms_and_adds_the_introduction_once():
+def test_gate_reasks_then_moves_straight_to_the_introduction():
     service = _service(
         verdicts=[_verdict(), _verdict(GRANTED)],
         max_attempts=2,
@@ -465,10 +349,30 @@ def test_gate_reasks_then_confirms_and_adds_the_introduction_once():
     second = asyncio.run(gate.handle_turn("yes"))
 
     assert first == REASK
-    assert second is not None
-    assert RECORDING_ON in second
-    assert second.endswith("I am Ava.")
+    assert second == "I am Ava."
     assert asyncio.run(gate.handle_turn("what is the weather")) is None
+
+
+def test_gate_reports_the_introduction_once():
+    service = _service(verdicts=[_verdict(GRANTED)])
+    gate = ConsentGate(service, introduction="I am Ava.")
+    calls: list[bool] = []
+    gate.on_introduction = lambda: calls.append(True)
+
+    assert asyncio.run(gate.handle_turn("yes")) == "I am Ava."
+    assert asyncio.run(gate.handle_turn("what is the weather")) is None
+    assert calls == [True]
+
+
+def test_gate_never_announces_the_recording_decision():
+    grant_service = _service(verdicts=[_verdict(GRANTED)])
+    decline_service = _service(verdicts=[_verdict(DECLINED)])
+    grant_gate = ConsentGate(grant_service)
+    intro_gate = ConsentGate(decline_service, introduction="I am Ava.")
+
+    assert asyncio.run(grant_gate.handle_turn("yes")) is None
+    assert grant_gate.awaiting is False
+    assert asyncio.run(intro_gate.handle_turn("no")) == "I am Ava."
 
 
 def test_gate_off_topic_turn_is_answered_normally():

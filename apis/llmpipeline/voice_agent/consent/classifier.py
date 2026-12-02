@@ -118,6 +118,26 @@ _NEGATIVE = {
     "do not",
 }
 
+_SINGLE_AFFIRMATIVE = {word for word in _AFFIRMATIVE if " " not in word}
+_SINGLE_NEGATIVE = {word for word in _NEGATIVE if " " not in word}
+
+_AFFIRMATIVE_TOKENS = _SINGLE_AFFIRMATIVE | {
+    "please",
+    "thanks",
+    "thank",
+    "you",
+    "i",
+    "agree",
+    "consent",
+    "do",
+    "go",
+    "ahead",
+    "of",
+    "course",
+}
+
+_NEGATIVE_TOKENS = _SINGLE_NEGATIVE | {"please", "thanks", "thank", "you"}
+
 _PURPOSE_WORDS = {
     "record",
     "recording",
@@ -201,20 +221,27 @@ def classify_deterministic(text: str) -> ConsentVerdict | None:
         return None
 
     if normalized in _AFFIRMATIVE:
-        return ConsentVerdict(
-            intent="explicit_positive",
-            refers_to_recording=True,
-            purposes={PURPOSE_AUDIO: PurposeVerdict(GRANTED, 1.0)},
-            source="deterministic",
-        )
+        return _short_verdict(GRANTED)
     if normalized in _NEGATIVE:
-        return ConsentVerdict(
-            intent="explicit_negative",
-            refers_to_recording=True,
-            purposes={PURPOSE_AUDIO: PurposeVerdict(DECLINED, 1.0)},
-            source="deterministic",
-        )
+        return _short_verdict(DECLINED)
+    if all(word in _AFFIRMATIVE_TOKENS for word in tokens) and any(
+        word in _SINGLE_AFFIRMATIVE for word in tokens
+    ):
+        return _short_verdict(GRANTED)
+    if all(word in _NEGATIVE_TOKENS for word in tokens) and any(
+        word in _SINGLE_NEGATIVE for word in tokens
+    ):
+        return _short_verdict(DECLINED)
     return None
+
+
+def _short_verdict(decision: str) -> ConsentVerdict:
+    return ConsentVerdict(
+        intent="explicit_positive" if decision == GRANTED else "explicit_negative",
+        refers_to_recording=True,
+        purposes={PURPOSE_AUDIO: PurposeVerdict(decision, 1.0)},
+        source="deterministic",
+    )
 
 
 class ConsentClassifier:

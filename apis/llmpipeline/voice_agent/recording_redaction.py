@@ -48,25 +48,6 @@ def status_blob_name(claims: VoiceJobClaims) -> str:
     return f"recordings/{claims.conversation_id}.status.json"
 
 
-def consent_blob_name(claims: VoiceJobClaims) -> str:
-    return f"recordings/{claims.conversation_id}.consent.json"
-
-
-def write_consent_state(
-    claims: VoiceJobClaims, purposes: dict[str, dict]
-) -> bool:
-    """Persist the latest decision per purpose next to the recording."""
-
-    return _upload_json(
-        claims,
-        consent_blob_name(claims),
-        {
-            "purposes": purposes,
-            "updatedAt": datetime.now(UTC).isoformat(),
-        },
-    )
-
-
 def _blob_service_client(claims: VoiceJobClaims):
     global _blob_service_client_cache
 

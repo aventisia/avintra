@@ -5,7 +5,6 @@ from .gate import ConsentGate
 from .service import (
     ConsentGrant,
     ConsentOutcome,
-    ConsentStore,
     VoiceConsentService,
     consent_purposes,
     consent_required,
@@ -30,7 +29,6 @@ __all__ = [
     "ConsentGrant",
     "ConsentOutcome",
     "ConsentScope",
-    "ConsentStore",
     "ConsentVerdict",
     "DECLINED",
     "EXPIRED",
