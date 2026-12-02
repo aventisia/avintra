@@ -264,7 +264,7 @@
       "type": "switch",
       "name": "__CallRecording__Voice",
       "label": "Call Recording",
-      "description": "Record calls when enabled. The agent announces recording at the start, and recordings follow the tenant's history retention. When voice redaction is on, the stored recording is muted after the call ends.",
+      "description": "Store call audio with the conversation. Follows history retention; only the owner can download.",
       "defaultValue": false,
       "required": false,
       "category": "Voice Sessions"
@@ -274,7 +274,7 @@
       "type": "switch",
       "name": "__CallRecordingConsentRequired__Voice",
       "label": "Require Caller Consent",
-      "description": "Ask the caller to agree before recording starts. A refusal keeps the call unrecorded. When off, the agent only announces that the call is recorded for quality purposes.",
+      "description": "Ask before recording. Off: the agent announces recording and starts.",
       "defaultValue": true,
       "required": false,
       "renderIf": {
@@ -493,7 +493,7 @@
       "type": "switch",
       "name": "__RedactionTranscriptEnabled__Voice",
       "label": "Transcript redaction",
-      "description": "Replace matching personal data in saved transcripts, chat history, and webhook payloads. Live captions keep the actual values.",
+      "description": "Remove matching data from saved transcripts, chat history, and webhooks. Live captions are unchanged.",
       "defaultValue": true,
       "required": false,
       "category": "Features"
@@ -503,7 +503,7 @@
       "type": "switch",
       "name": "__RedactionRecordingEnabled__Voice",
       "label": "Voice redaction",
-      "description": "Mute matching personal data in the stored recording after the call ends. The live call still plays the actual values.",
+      "description": "Mute matching data in the stored recording after the call. Live audio is unchanged.",
       "defaultValue": true,
       "required": false,
       "category": "Features"
@@ -513,7 +513,7 @@
       "type": "voice-redaction-categories",
       "name": "__RedactionCategories__Voice",
       "label": "Redaction categories",
-      "description": "Add category names to protect. Only these category names are redacted.",
+      "description": "Only these categories are redacted.",
       "defaultValue": [
         { "name": "email" },
         { "name": "phone" },

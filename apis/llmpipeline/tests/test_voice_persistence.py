@@ -11,11 +11,14 @@ import asyncio
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
+from langchain_core.messages import AIMessage
+
 from voice_agent import persistence
 from voice_agent.metadata import VoiceJobClaims
 from voice_agent.persistence import (
     VoiceConversationLifecycle,
     VoiceTurnTimingRecorder,
+    persist_voice_introduction,
 )
 
 FLOW_VERSION_ID = UUID("44444444-4444-4444-4444-444444444444")
@@ -78,6 +81,41 @@ def _patch_session(monkeypatch) -> tuple[_FakeSession, _FakeSessionContext]:
         lambda _name: context,
     )
     return session, context
+
+
+def test_introduction_is_saved_as_an_assistant_message(monkeypatch):
+    session, _context = _patch_session(monkeypatch)
+    save = AsyncMock()
+    monkeypatch.setattr(persistence.conversation_service, "save_message", save)
+    claims = _claims()
+
+    async def run() -> None:
+        await persist_voice_introduction(claims, {}, "  Hi there.  ")
+        await persist_voice_introduction(claims, {}, "   ")
+
+    asyncio.run(run())
+
+    save.assert_awaited_once()
+    kwargs = save.await_args.kwargs
+    assert kwargs["conversation_id"] == claims.conversation_id
+    assert isinstance(kwargs["message"], AIMessage)
+    assert kwargs["message"].content == "Hi there."
+    assert session.commits == 1
+
+
+def test_introduction_request_keeps_the_voice_channel_for_both_engines():
+    claims = _claims()
+    pipeline = persistence._voice_message_request(
+        claims, {"llm": {"provider": "openai", "model": "gpt-4o"}}
+    )
+    realtime = persistence._voice_message_request(
+        claims, {"realtime": {"provider": "googlegemini", "model": "gemini-live"}}
+    )
+
+    assert pipeline.channel == realtime.channel == "voice"
+    assert pipeline.flow_version_id == realtime.flow_version_id == str(
+        claims.flow_version_id
+    )
 
 
 def test_test_mode_writes_turn_timing(monkeypatch):

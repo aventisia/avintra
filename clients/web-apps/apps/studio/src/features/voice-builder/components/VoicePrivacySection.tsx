@@ -25,30 +25,13 @@ export const VoicePrivacySection = ({ renderField }: VoicePrivacySectionProps) =
         <div className="space-y-1">
           <VoiceTabHeading label="Privacy" title="What the agent records and removes" />
           <p className="text-hint text-muted-foreground">
-            Recordings start only when call recording is on. When caller consent is required, the
-            caller must agree first; otherwise the agent only announces the recording. Personal data
-            can be removed from saved transcripts and stored recordings based on the categories you
-            define.
+            Recording and redaction apply to saved data only; the live call keeps the real values.
           </p>
         </div>
       }
     >
       {renderField(VOICE_FIELDS.callRecording)}
-      <p className="text-hint text-muted-foreground">
-        Off by default. Audio is stored with the conversation until the tenant&apos;s history
-        retention removes it, and only the conversation owner can request a short-lived download
-        link.
-      </p>
-      {callRecording && (
-        <>
-          {renderField(VOICE_FIELDS.callRecordingConsentRequired)}
-          <p className="text-hint text-muted-foreground">
-            When on, the caller can decline recording and keep talking. When off, the agent
-            announces that the call is recorded for quality purposes and starts recording without
-            asking.
-          </p>
-        </>
-      )}
+      {callRecording && renderField(VOICE_FIELDS.callRecordingConsentRequired)}
 
       {renderField(VOICE_FIELDS.redactionTranscriptEnabled)}
       {renderField(VOICE_FIELDS.redactionRecordingEnabled)}
@@ -58,11 +41,6 @@ export const VoicePrivacySection = ({ renderField }: VoicePrivacySectionProps) =
         </p>
       )}
       {renderField(VOICE_FIELDS.redactionCategories)}
-      <p className="text-hint text-muted-foreground">
-        Transcript redaction removes matching data from saved transcripts, chat history, and
-        webhooks. Live captions and speech keep the actual values. Voice redaction mutes matching
-        speech in the stored recording after the call ends.
-      </p>
     </VoiceBuilderSection>
   );
 };
