@@ -1,27 +1,24 @@
 /**
- * Corsair → Studio Cloud Connector DCP generator orchestrator.
+ * Corsair → Studio Cloud Connector DCP generator.
  *
- * Reads the Corsair sidecar's `/api/corsair/tools` output and generates:
+ * Builds, for one shard of plugins:
  *   1. Per-action Cloud Connector config JSON files (Studio DCP format)
- *   2. Action-selector metadata merged into the Cloud Connector mapping
+ *   2. Action-selector metadata for the Corsair mapping
  *   3. Deterministic OpenAPI specs (used to seed ai_Tools, mirroring Camel)
  *
- * The generator supports all registered plugins and emits only the standard
- * Cloud Connector config shape (no extra properties, no dedicated node type).
+ * A shard is generated in a child process so the full registry never has to be
+ * resident in one heap; the parent merges the shard results and writes the
+ * global artifacts with writeDcpArtifacts().
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { listOperations, getStructuredSchema } from "corsair";
 import type {
   ActionSelectorCategory,
   CorsairActionInvocation,
-  GenerateDcpOptions,
+  PluginMetadata,
 } from "./types.js";
-import {
-  DEFAULT_ICON_MAP,
-  toPluginMetadataList,
-} from "./plugin-metadata.js";
+import { DEFAULT_ICON_MAP, toPluginMetadataList } from "./plugin-metadata.js";
 import { buildActionConfig } from "./build-action-config.js";
 import {
   buildActionSelectorAction,
@@ -31,43 +28,61 @@ import {
   loadExistingMapping,
 } from "./build-mapping.js";
 import { buildOpenApiSpec } from "./build-openapi.js";
-import { buildIntegrationCatalog, buildVaultCredentialConfigs, formSatisfiesDefaultAuthMode, isPlatformOwnedVaultCredentialType, type CorsairIntegrationCatalogEntry } from "./integration-catalog.js";
+import {
+  buildIntegrationCatalog,
+  buildVaultCredentialConfigs,
+  formSatisfiesDefaultAuthMode,
+  isPlatformOwnedVaultCredentialType,
+  type CorsairIntegrationCatalogEntry,
+} from "./integration-catalog.js";
+import { listTools } from "./tools.js";
+import { describeTool, type DcpToolIdentity } from "../generate-tool-metadata.js";
+import { runPluginShards } from "../plugin-shards.js";
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 
-/** A tool descriptor derived from the corsair instance in-process. */
-type CorsairTool = {
-  path: string;
-  plugin: string;
-  description?: string;
-  input: any;
-  output: any;
+/** Everything a plugin shard produces; only the small metadata crosses processes. */
+export type DcpShardResult = {
+  categories: ActionSelectorCategory[];
+  invocations: CorsairActionInvocation[];
+  pluginMetas: PluginMetadata[];
+  tools: DcpToolIdentity[];
 };
 
-/**
- * Introspect the corsair instance in-process to build the tool list.
- * This avoids requiring a running sidecar HTTP endpoint, so generation works
- * at build time.
- */
-function listTools(corsair: unknown): CorsairTool[] {
-  const operations = listOperations(corsair as any);
-  const paths = operations.split("\n").filter(Boolean);
-  return paths.map((path) => {
-    const schema = getStructuredSchema(corsair as any, path);
-    return {
-      path,
-      plugin: path.split(".")[0],
-      description: schema?.description,
-      input: schema?.input,
-      output: schema?.output,
-    };
-  });
-}
+export type DcpShardOptions = {
+  plugins: readonly unknown[];
+  corsair: unknown;
+  configRoot: string;
+  openApiDir: string;
+  iconMap?: Record<string, string>;
+};
+
+export type DcpArtifactPaths = {
+  /** Absolute path to the Cloud Connectors ConfigFiles root. */
+  outputDir: string;
+  /** Per-plugin config root; defaults to `<outputDir>/Corsair`. */
+  configRoot?: string;
+  /** Global Cloud Connector mapping; defaults to `<outputDir>/CloudConnectorActionSelectorMappingFile.json`. */
+  globalMappingFile?: string;
+  frontendCatalogFile?: string;
+  vaultCredentialConfigDir?: string;
+  regenerateVaultCredentialConfigs?: boolean;
+};
 
 /** Write a JSON file with a trailing newline. */
 function writeJson(filePath: string, data: unknown): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2) + "\n");
+}
+
+function readJsonArray(filePath: string): unknown[] | undefined {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    return Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    // Leave malformed or manually maintained files for explicit review.
+    return undefined;
+  }
 }
 
 /** Generate vault credential forms without clobbering platform-owned forms. */
@@ -110,73 +125,18 @@ function writeVaultCredentialConfigs(
   }
 }
 
-function readJsonArray(filePath: string): unknown[] | undefined {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8"));
-    return Array.isArray(parsed) ? parsed : undefined;
-  } catch {
-    // Leave malformed or manually maintained files for explicit review.
-    return undefined;
-  }
-}
-
 /**
- * Generate all required files from the registered Corsair plugins.
- *
- * @param options output directory, plugins, corsair instance, and optional maps
+ * Generate the per-plugin artifacts for one shard and return the metadata the
+ * parent needs to build the global artifacts.
  */
-export async function generateDcpFiles(options: GenerateDcpOptions): Promise<void> {
-  const {
-    outputDir,
-    plugins,
-    corsair,
-    iconMap = DEFAULT_ICON_MAP,
-    globalMappingFile,
-    configRoot,
-    frontendCatalogFile: frontendCatalogFileOption,
-    vaultCredentialConfigDir: vaultCredentialConfigDirOption,
-    regenerateVaultCredentialConfigs = false,
-  } = options;
-
-  if (!corsair) {
-    throw new Error("generateDcpFiles requires a corsair instance to introspect schemas.");
-  }
+export function buildDcpShard(options: DcpShardOptions): DcpShardResult {
+  const { plugins, corsair, configRoot, openApiDir, iconMap = DEFAULT_ICON_MAP } = options;
 
   const pluginMetas = toPluginMetadataList(plugins, iconMap);
   const tools = listTools(corsair);
 
-  // Per-plugin configs + OpenAPI specs go to the explicit config root when
-  // provided (server deploy dir); otherwise they fall back to outputDir/Corsair
-  // (local dev). The mapping and sibling artifacts always go to outputDir.
-  const configRootResolved = configRoot ?? path.join(outputDir, "Corsair");
-  // The dedicated Corsair action-selector mapping is a Corsair artifact. On the
-  // server it lives alongside the per-plugin configs in the deploy dir; locally
-  // it falls back to the codebase ConfigFiles root.
-  const corsairMappingFile = configRoot
-    ? path.join(configRoot, "CorsairActionSelectorMappingFile.json")
-    : path.join(outputDir, "CorsairActionSelectorMappingFile.json");
-  // The global mapping is owned by the Workspace API codebase and lives in the
-  // same ConfigFiles folder as the Corsair configs, so cleanup targets that file.
-  // Defaults to outputDir/CloudConnectorActionSelectorMappingFile.json.
-  const globalMappingFileResolved = globalMappingFile
-    ?? path.join(outputDir, "CloudConnectorActionSelectorMappingFile.json");
-  const actionMapFile = path.join(outputDir, "CorsairActionMap.json");
-  const integrationCatalogFile = path.join(outputDir, "CorsairIntegrationCatalog.json");
-  const vaultCredentialTypeMapFile = path.join(outputDir, "CorsairVaultCredentialTypeToPluginId.json");
-  const frontendCatalogFile = frontendCatalogFileOption ?? path.resolve(
-    moduleDir,
-    "../../../../clients/web-apps/apps/workspace/src/features/02-configure/vault-credentials/vault-credential-config/constants/corsair-integration-catalog.json",
-  );
-  const vaultCredentialConfigDir = vaultCredentialConfigDirOption ?? (
-    process.env.CORSAIR_VAULT_CREDENTIAL_CONFIG_DIR
-      ? path.resolve(process.env.CORSAIR_VAULT_CREDENTIAL_CONFIG_DIR)
-      : path.resolve(moduleDir, "../../../../clients/web-apps/apps/workspace/src/features/dynamic-config-panel/constants/config-json")
-  );
-  const openApiDir = path.join(configRootResolved, "openapi");
-
   const categories: ActionSelectorCategory[] = [];
   const invocations: CorsairActionInvocation[] = [];
-  const openApiByPlugin: Record<string, any> = {};
 
   for (const meta of pluginMetas) {
     const pluginTools = tools.filter((t) => t.plugin.toLowerCase() === meta.id);
@@ -203,7 +163,7 @@ export async function generateDcpFiles(options: GenerateDcpOptions): Promise<voi
 
       const { config, invocation } = buildActionConfig(meta, action, description, tool.input, tool.output);
       const actionSegment = config.name.split("/").pop() ?? action;
-      const configPath = path.join(configRootResolved, meta.id.charAt(0).toUpperCase() + meta.id.slice(1), `${actionSegment}.json`);
+      const configPath = path.join(configRoot, meta.id.charAt(0).toUpperCase() + meta.id.slice(1), `${actionSegment}.json`);
       writeJson(configPath, config);
 
       invocations.push(invocation);
@@ -212,21 +172,68 @@ export async function generateDcpFiles(options: GenerateDcpOptions): Promise<voi
     }
 
     categories.push(buildPluginCategory(meta, actions));
-
-    openApiByPlugin[meta.id] = buildOpenApiSpec(meta, openApiActions);
+    writeJson(
+      path.join(openApiDir, `${meta.id}.openapi.json`),
+      buildOpenApiSpec(meta, openApiActions),
+    );
   }
+
+  return {
+    categories,
+    invocations,
+    pluginMetas,
+    tools: pluginMetas.map(describeTool),
+  };
+}
+
+/** Write the global artifacts from the merged shard results. */
+export function writeDcpArtifacts(
+  artifacts: Pick<DcpShardResult, "categories" | "invocations" | "pluginMetas">,
+  options: DcpArtifactPaths,
+): void {
+  const { categories, invocations, pluginMetas } = artifacts;
+  const {
+    outputDir,
+    configRoot,
+    globalMappingFile,
+    frontendCatalogFile: frontendCatalogFileOption,
+    vaultCredentialConfigDir: vaultCredentialConfigDirOption,
+    regenerateVaultCredentialConfigs = false,
+  } = options;
+
+  const configRootResolved = configRoot ?? path.join(outputDir, "Corsair");
+  // The dedicated Corsair action-selector mapping is a Corsair artifact. On the
+  // server it lives alongside the per-plugin configs in the deploy dir; locally
+  // it falls back to the codebase ConfigFiles root.
+  const corsairMappingFile = configRoot
+    ? path.join(configRoot, "CorsairActionSelectorMappingFile.json")
+    : path.join(outputDir, "CorsairActionSelectorMappingFile.json");
+  // The global mapping is owned by the Workspace API codebase and lives in the
+  // same ConfigFiles folder as the Corsair configs, so cleanup targets that file.
+  const globalMappingFileResolved = globalMappingFile
+    ?? path.join(outputDir, "CloudConnectorActionSelectorMappingFile.json");
+  const actionMapFile = path.join(outputDir, "CorsairActionMap.json");
+  const integrationCatalogFile = path.join(outputDir, "CorsairIntegrationCatalog.json");
+  const vaultCredentialTypeMapFile = path.join(outputDir, "CorsairVaultCredentialTypeToPluginId.json");
+  const frontendCatalogFile = frontendCatalogFileOption ?? path.resolve(
+    moduleDir,
+    "../../../../clients/web-apps/apps/workspace/src/features/02-configure/vault-credentials/vault-credential-config/constants/corsair-integration-catalog.json",
+  );
+  const vaultCredentialConfigDir = vaultCredentialConfigDirOption ?? (
+    process.env.CORSAIR_VAULT_CREDENTIAL_CONFIG_DIR
+      ? path.resolve(process.env.CORSAIR_VAULT_CREDENTIAL_CONFIG_DIR)
+      : path.resolve(moduleDir, "../../../../clients/web-apps/apps/workspace/src/features/dynamic-config-panel/constants/config-json")
+  );
 
   // Write the dedicated Corsair action-selector mapping. Studio merges this
   // file at runtime instead of reading Corsair entries from the global Cloud
   // Connector mapping.
-  const corsairMapping = buildCorsairMapping(categories);
-  writeJson(corsairMappingFile, corsairMapping);
+  writeJson(corsairMappingFile, buildCorsairMapping(categories));
 
   // Strip any previously merged Corsair entries from the global mapping so the
   // two files never drift out of sync.
   const existingGlobal = loadExistingMapping(globalMappingFileResolved);
-  const cleanedGlobal = cleanCorsairFromGlobalMapping(existingGlobal);
-  writeJson(globalMappingFileResolved, cleanedGlobal);
+  writeJson(globalMappingFileResolved, cleanCorsairFromGlobalMapping(existingGlobal));
 
   // Write the backend invocation map. This is the single source of truth for
   // resolving dotted sidecar actions from Studio node names.
@@ -250,11 +257,6 @@ export async function generateDcpFiles(options: GenerateDcpOptions): Promise<voi
     regenerateVaultCredentialConfigs,
   );
 
-  // Write per-plugin OpenAPI specs.
-  for (const [pluginId, spec] of Object.entries(openApiByPlugin)) {
-    writeJson(path.join(openApiDir, `${pluginId}.openapi.json`), spec);
-  }
-
   console.log(
     `Generated ${categories.reduce((n, c) => n + c.actions.length, 0)} Corsair action configs across ${categories.length} categories.`,
   );
@@ -262,5 +264,24 @@ export async function generateDcpFiles(options: GenerateDcpOptions): Promise<voi
   console.log(`Corsair mapping: ${corsairMappingFile}`);
   console.log(`Action map: ${actionMapFile}`);
   console.log(`Integration catalog: ${integrationCatalogFile}`);
-  console.log(`OpenAPI specs: ${openApiDir}`);
+  console.log(`OpenAPI specs: ${path.join(configRootResolved, "openapi")}`);
+}
+
+/** Generate every Corsair artifact, one plugin shard at a time. */
+export async function generateDcpFiles(
+  options: DcpArtifactPaths,
+): Promise<DcpShardResult> {
+  const configRoot = options.configRoot ?? path.join(options.outputDir, "Corsair");
+  const shards = await runPluginShards<DcpShardResult>("dcp", {
+    configRoot,
+    openApiDir: path.join(configRoot, "openapi"),
+  });
+  const merged: DcpShardResult = {
+    categories: shards.flatMap((shard) => shard.categories),
+    invocations: shards.flatMap((shard) => shard.invocations),
+    pluginMetas: shards.flatMap((shard) => shard.pluginMetas),
+    tools: shards.flatMap((shard) => shard.tools),
+  };
+  writeDcpArtifacts(merged, options);
+  return merged;
 }
