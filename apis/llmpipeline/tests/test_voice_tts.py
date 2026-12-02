@@ -85,12 +85,17 @@ def _response(request) -> TTSResponse:
     )
 
 
-def _adapter(synthesize_speech, events=None) -> LiteLLMTTS:
+def _adapter(
+    synthesize_speech,
+    events=None,
+    stream_synthesize=None,
+) -> LiteLLMTTS:
     claims = _claims()
     return LiteLLMTTS(
         request=build_tts_request(claims, AGENT_SETTINGS),
         user=build_user(claims),
         synthesize_speech=synthesize_speech,
+        stream_synthesize=stream_synthesize,
         events=events,
     )
 
@@ -405,3 +410,210 @@ def test_cancellation_cancels_the_in_flight_synthesis():
         return cancelled.is_set()
 
     assert asyncio.run(scenario()) is True
+
+
+# ---------------------------------------------------------------------------
+# Streaming synthesis
+# ---------------------------------------------------------------------------
+
+
+def test_streaming_sentence_pushes_frames_before_synthesis_finishes():
+    first_chunk_sent = asyncio.Event()
+    release = asyncio.Event()
+    fallback_calls = []
+
+    async def stream(request, user):
+        yield b"\x00\x00" * 2400
+        first_chunk_sent.set()
+        await release.wait()
+        yield b"\x00\x00" * 2400
+
+    async def synthesize(request, user):
+        fallback_calls.append(request)
+        return _response(request)
+
+    adapter = _adapter(synthesize, stream_synthesize=stream)
+
+    async def scenario():
+        tts_stream = adapter.stream()
+        try:
+            tts_stream.push_text("Hello there. ")
+            return await asyncio.wait_for(tts_stream.__anext__(), timeout=2)
+        finally:
+            release.set()
+            await tts_stream.aclose()
+
+    first = asyncio.run(scenario())
+
+    assert first_chunk_sent.is_set()
+    assert first.frame.samples_per_channel > 0
+    assert fallback_calls == []
+
+
+def test_streaming_pcm_chunks_keep_sample_alignment():
+    async def stream(request, user):
+        yield b"\x00\x01\x02"
+        yield b"\x03"
+        yield b"\x00"
+
+    async def synthesize(request, user):
+        raise AssertionError("a stream that produced audio must not fall back")
+
+    adapter = _adapter(synthesize, stream_synthesize=stream)
+
+    async def scenario():
+        tts_stream = adapter.stream()
+        try:
+            tts_stream.push_text("Hello there. ")
+            tts_stream.end_input()
+            return [event async for event in tts_stream]
+        finally:
+            await tts_stream.aclose()
+
+    events = asyncio.run(scenario())
+
+    assert sum(event.frame.samples_per_channel for event in events) == 2
+    assert all(
+        len(event.frame.data) == event.frame.samples_per_channel * event.frame.num_channels
+        for event in events
+    )
+
+
+def test_streaming_failure_before_first_chunk_falls_back_to_full_synthesis():
+    stream_calls = []
+    synthesize_calls = []
+
+    async def stream(request, user):
+        stream_calls.append(request.input)
+        raise RuntimeError("provider is down")
+        yield b""
+
+    async def synthesize(request, user):
+        synthesize_calls.append(request.input)
+        return _response(request)
+
+    adapter = _adapter(synthesize, stream_synthesize=stream)
+
+    async def scenario():
+        tts_stream = adapter.stream()
+        try:
+            tts_stream.push_text("Fails. ")
+            tts_stream.end_input()
+            return [event async for event in tts_stream]
+        finally:
+            await tts_stream.aclose()
+
+    events = asyncio.run(scenario())
+
+    assert stream_calls == ["Fails."]
+    assert synthesize_calls == ["Fails."]
+    assert sum(event.frame.samples_per_channel for event in events) == SENTENCE_SAMPLES
+
+
+def test_streaming_failure_after_first_chunk_does_not_replay_the_sentence():
+    synthesize_calls = []
+
+    async def stream(request, user):
+        yield b"\x00\x00" * 2400
+        raise RuntimeError("stream broke")
+
+    async def synthesize(request, user):
+        synthesize_calls.append(request.input)
+        return _response(request)
+
+    adapter = _adapter(synthesize, stream_synthesize=stream)
+
+    async def scenario():
+        tts_stream = adapter.stream()
+        try:
+            tts_stream.push_text("Hello there. ")
+            tts_stream.end_input()
+            return [event async for event in tts_stream]
+        finally:
+            await tts_stream.aclose()
+
+    events = asyncio.run(scenario())
+
+    assert sum(event.frame.samples_per_channel for event in events) > 0
+    assert synthesize_calls == []
+
+
+def test_streaming_timing_marks_synthesis_start_and_first_frame():
+    async def stream(request, user):
+        yield b"\x00\x00" * 2400
+        yield b"\x00\x00" * 2400
+
+    async def synthesize(request, user):
+        raise AssertionError("must not fall back")
+
+    events = _TimingEvents()
+    adapter = _adapter(synthesize, events=events, stream_synthesize=stream)
+
+    async def scenario():
+        tts_stream = adapter.stream()
+        try:
+            tts_stream.push_text("Hello there. ")
+            tts_stream.end_input()
+            return [event async for event in tts_stream]
+        finally:
+            await tts_stream.aclose()
+
+    asyncio.run(scenario())
+
+    assert events.synthesis_calls == 1
+    assert events.first_frame_calls == 1
+    assert events.first_audio_calls == 1
+
+
+def test_streaming_cancellation_closes_the_provider_stream():
+    started = asyncio.Event()
+    closed = asyncio.Event()
+
+    async def stream(request, user):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+            yield b""
+        finally:
+            closed.set()
+
+    async def synthesize(request, user):
+        raise AssertionError("must not fall back")
+
+    adapter = _adapter(synthesize, stream_synthesize=stream)
+
+    async def scenario() -> bool:
+        tts_stream = adapter.stream()
+        try:
+            tts_stream.push_text("Hello there. ")
+            await asyncio.wait_for(started.wait(), timeout=2)
+        finally:
+            await tts_stream.aclose()
+        return closed.is_set()
+
+    assert asyncio.run(scenario()) is True
+
+
+def test_no_stream_callable_keeps_the_sentence_path():
+    synthesize_calls = []
+
+    async def synthesize(request, user):
+        synthesize_calls.append(request.input)
+        return _response(request)
+
+    adapter = _adapter(synthesize, stream_synthesize=None)
+    assert adapter._stream_synthesize is None
+
+    async def scenario():
+        tts_stream = adapter.stream()
+        try:
+            tts_stream.push_text("Hello there. ")
+            tts_stream.end_input()
+            return [event async for event in tts_stream]
+        finally:
+            await tts_stream.aclose()
+
+    events = asyncio.run(scenario())
+
+    assert synthesize_calls == ["Hello there."]
+    assert sum(event.frame.samples_per_channel for event in events) == SENTENCE_SAMPLES

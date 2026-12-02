@@ -111,7 +111,7 @@ export const VoiceEngineSection = ({ renderModelField }: VoiceEngineSectionProps
         <SwitchField
           name={VOICE_FIELDS.preemptiveGeneration}
           label="Preemptive generation"
-          description="Starts preparing the reply before the caller finishes speaking, cutting the wait to the first spoken word. Pipeline sessions only; realtime sessions use the provider's turn detection and ignore this setting."
+          description="Starts generating responses before the caller finishes speaking to reduce response time. Pipeline sessions only."
           size="sm"
           disabled={engineMode === "realtime"}
         />

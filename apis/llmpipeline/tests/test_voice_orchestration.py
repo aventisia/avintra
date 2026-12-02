@@ -23,7 +23,7 @@ from livekit.agents import AutoSubscribe, llm, stt
 
 from voice_agent import session_runtime, stt_adapter
 from voice_agent.chat_bridge import VoiceTurnFrame, build_voice_llm_request
-from voice_agent.consent import service as consent_service
+from voice_agent.consent.gate import RECORDING_REQUEST
 from voice_agent.contracts import (
     ERROR_CODE_CREDENTIALS_UNAVAILABLE,
     ERROR_CODE_INVALID_CONFIG,
@@ -50,7 +50,7 @@ from voice_agent.session_runtime import (
 )
 from voice_agent.tts_adapter import LiteLLMTTS
 
-from .voice_test_helpers import FakeConsentStore, FakeConversationLifecycle
+from .voice_test_helpers import FakeConversationLifecycle
 
 FLOW_VERSION_ID = UUID("44444444-4444-4444-4444-444444444444")
 FLOW_ID = UUID("33333333-3333-3333-3333-333333333333")
@@ -118,16 +118,24 @@ class _FakeTurnTimingRecorder:
 def voice_persistence(monkeypatch):
     _FakeTurnTimingRecorder.instances = []
     FakeConversationLifecycle.instances = []
+    introductions: list[str] = []
+
+    async def fake_persist_introduction(_claims, _agent_settings, text) -> None:
+        introductions.append(text)
+
+    monkeypatch.setattr(
+        session_runtime, "persist_voice_introduction", fake_persist_introduction
+    )
     monkeypatch.setattr(
         session_runtime, "VoiceTurnTimingRecorder", _FakeTurnTimingRecorder
     )
     monkeypatch.setattr(
         session_runtime, "VoiceConversationLifecycle", FakeConversationLifecycle
     )
-    monkeypatch.setattr(consent_service, "ConsentStore", FakeConsentStore)
     return SimpleNamespace(
         recorders=_FakeTurnTimingRecorder.instances,
         lifecycles=FakeConversationLifecycle.instances,
+        introductions=introductions,
     )
 
 
@@ -309,6 +317,8 @@ def test_session_events_cover_state_transcripts_tools_errors_and_timing():
     assert turn_timing["firstDeltaMs"] is not None
     voice_timing = turn_timing["voice_turn_timing"]
     assert set(voice_timing) == {
+        "engine",
+        "reference",
         "stt_ms",
         "llm_first_token_ms",
         "tts_first_audio_ms",
@@ -328,6 +338,8 @@ def test_session_events_cover_state_transcripts_tools_errors_and_timing():
     }
     assert voice_timing["turn_kind"] == "caller"
     assert voice_timing["turn_index"] == 1
+    assert voice_timing["engine"] == "pipeline"
+    assert voice_timing["reference"] is None
     assert voice_timing["stt_ms"] == 120
     assert voice_timing["llm_first_token_ms"] is not None
     assert voice_timing["tts_first_audio_ms"] is not None
@@ -476,7 +488,10 @@ def test_an_interim_transcript_warms_the_knowledge_base_prefetch():
         events=VoiceSessionEvents("conversation-1", publish=lambda _event: None),
         lifecycle=None,
         caller_identity="caller",
-        pipeline_bridge=SimpleNamespace(prefetch_kb=prefetched.append),
+        knowledge_prefetcher=SimpleNamespace(
+            prefetch=prefetched.append,
+            start_turn=lambda: None,
+        ),
     )
 
     session.on_user_input_transcribed(
@@ -754,6 +769,32 @@ def test_introduction_is_used_only_for_an_ai_first_speaker():
     assert introduction_for({"firstSpeaker": "ai", "introduction": "   "}) is None
 
 
+def test_introduction_is_published_and_persisted_once(monkeypatch, voice_persistence):
+    published: list[dict] = []
+    session = session_runtime.VoiceSession(
+        ctx=None,
+        claims=_claims(),
+        agent_settings=_settings(),
+        started_at=0.0,
+        events=VoiceSessionEvents("conversation-1", publish=published.append),
+        lifecycle=None,
+        caller_identity="caller",
+    )
+
+    async def run() -> None:
+        session.persist_introduction()
+        session.persist_introduction()
+        await session.introduction_task
+
+    asyncio.run(run())
+
+    [intro] = _of_type(published, "transcript.final")
+    assert intro["role"] == "assistant"
+    assert intro["text"] == "Hi Alice from Acme."
+    assert intro["turnId"] == 0
+    assert voice_persistence.introductions == ["Hi Alice from Acme."]
+
+
 def test_realtime_introduction_instruction_keeps_the_configured_text_verbatim():
     instruction = introduction_instruction("Hello, this is Tata support.")
 
@@ -787,6 +828,7 @@ def test_ai_first_speaks_the_resolved_introduction_and_wires_the_pipeline(
     assert options["llm"].model == "gpt-4o-mini"
     assert options["llm"].provider == "openai"
     assert isinstance(options["tts"], LiteLLMTTS)
+    assert options["tts"]._stream_synthesize is None
     assert options["turn_handling"]["turn_detection"] == "vad"
     assert options["turn_handling"]["endpointing"] == {"min_delay": 0.5, "max_delay": 3.0}
     assert options["turn_handling"]["interruption"] == {
@@ -808,6 +850,7 @@ def test_ai_first_speaks_the_resolved_introduction_and_wires_the_pipeline(
     [lifecycle] = voice_persistence.lifecycles
     assert lifecycle.calls == 1
     assert lifecycle.failed is False
+    assert voice_persistence.introductions == ["Hi Alice from Acme."]
 
     events = _payloads(ctx)
     assert _of_type(events, "error") == []
@@ -819,6 +862,28 @@ def test_ai_first_speaks_the_resolved_introduction_and_wires_the_pipeline(
     assert closed["reason"] == "participant_disconnected"
     assert closed["code"] == WS_CLOSE_NORMAL
     assert events[-1] is closed
+
+
+def test_elevenlabs_pipeline_tts_uses_the_streaming_endpoint(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+    fake_session = _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
+
+    asyncio.run(
+        run_session(
+            ctx,
+            _claims(),
+            _settings(
+                tts={"provider": "elevenlabs", "model": "eleven_multilingual_v2"}
+            ),
+        )
+    )
+
+    [session] = fake_session.instances
+    tts_engine = session.options["tts"]
+    assert isinstance(tts_engine, LiteLLMTTS)
+    assert tts_engine._stream_synthesize is session_runtime.stream_tts_sentence
 
 
 def test_configured_skills_are_published_when_the_call_starts(
@@ -872,7 +937,7 @@ def test_pipeline_asks_before_starting_the_recording(monkeypatch, voice_persiste
     [session] = fake_session.instances
     assert started == []
     [said] = session.said
-    assert "may i record" in said[0].lower()
+    assert said[0] == RECORDING_REQUEST
     events = _payloads(ctx)
     assert any(
         event["type"] == "consent.state"
@@ -1604,7 +1669,7 @@ def test_engine_tool_and_error_frames_are_reported_once_per_turn():
 
 
 class _ConsentGateStub:
-    def __init__(self, reply: str = "Recording is on.") -> None:
+    def __init__(self, reply: str = "I am Ava.") -> None:
         self.awaiting = True
         self.reply = reply
         self.transcripts: list[str] = []
@@ -1621,7 +1686,7 @@ def test_the_consent_answer_never_reaches_the_chat_engine_or_a_turn():
     published: list[dict] = []
     events = VoiceSessionEvents("conversation-1", publish=published.append)
     bridge = _RecordingBridge({"yes": ["Not the consent reply."]})
-    gate = _ConsentGateStub(reply="Recording is on.")
+    gate = _ConsentGateStub(reply="I am Ava.")
     adapter = VoiceEngineLLM(
         bridge=bridge, model="m", provider="p", events=events, gate=gate
     )
@@ -1634,7 +1699,7 @@ def test_the_consent_answer_never_reaches_the_chat_engine_or_a_turn():
 
     chunks = asyncio.run(run())
 
-    assert chunks == ["Recording is on."]
+    assert chunks == ["I am Ava."]
     assert gate.transcripts == ["yes"]
     assert bridge.transcripts == []
     assert _of_type(published, "timing") == []
@@ -1647,7 +1712,7 @@ def test_only_the_utterance_after_the_decision_reaches_the_chat_engine():
     bridge = _RecordingBridge(
         {"yes": ["Not the consent reply."], "what is the price": ["Ten dollars."]}
     )
-    gate = _ConsentGateStub(reply="Recording is on.")
+    gate = _ConsentGateStub(reply="I am Ava.")
     adapter = VoiceEngineLLM(
         bridge=bridge, model="m", provider="p", events=events, gate=gate
     )
@@ -1657,7 +1722,7 @@ def test_only_the_utterance_after_the_decision_reaches_the_chat_engine():
         first = [
             chunk.delta.content async for chunk in adapter.chat(chat_ctx=chat_ctx)
         ]
-        chat_ctx.add_message(role="assistant", content="Recording is on.")
+        chat_ctx.add_message(role="assistant", content="I am Ava.")
         chat_ctx.add_message(role="user", content="what is the price")
         second = [
             chunk.delta.content async for chunk in adapter.chat(chat_ctx=chat_ctx)
@@ -1667,7 +1732,7 @@ def test_only_the_utterance_after_the_decision_reaches_the_chat_engine():
 
     first, second = asyncio.run(run())
 
-    assert first == ["Recording is on."]
+    assert first == ["I am Ava."]
     assert second == ["Ten dollars."]
     assert bridge.transcripts == ["what is the price"]
 
@@ -1682,7 +1747,10 @@ def test_an_interim_transcript_does_not_warm_the_prefetch_while_consent_is_pendi
         events=VoiceSessionEvents("conversation-1", publish=lambda _event: None),
         lifecycle=None,
         caller_identity="caller",
-        pipeline_bridge=SimpleNamespace(prefetch_kb=prefetched.append),
+        knowledge_prefetcher=SimpleNamespace(
+            prefetch=prefetched.append,
+            start_turn=lambda: None,
+        ),
         consent_gate=SimpleNamespace(awaiting=True),
     )
 

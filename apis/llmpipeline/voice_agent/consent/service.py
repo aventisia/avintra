@@ -2,23 +2,19 @@
 
 Only this module can produce a ``ConsentGrant``, and the recording module
 refuses to start egress without one. The normal chat LLM never touches it.
-The decisions are stored in the conversation's consent sidecar blob, so the
-caller's refusal survives the call without a new database table.
+The decisions live in memory for the call and are published to the caller UI;
+nothing is stored in Azure.
 """
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 
 from app.core.config import settings
-from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 
 from .classifier import ConsentClassifier, ConsentVerdict, withdrawal_requested
 from .state import (
-    DECLINED,
     EXPIRED,
     GRANTED,
     GRANT_FAILED,
@@ -30,8 +26,6 @@ from .state import (
     WITHDRAWN,
     ConsentScope,
 )
-
-MAX_UTTERANCE_LENGTH = 500
 
 
 def consent_purposes(agent_settings: dict) -> tuple[str, ...]:
@@ -94,58 +88,8 @@ def build_classifier(agent_settings: dict, user: User) -> ConsentClassifier:
     )
 
 
-class ConsentStore:
-    """Persist consent decisions beside the recording so a refusal is provable."""
-
-    def __init__(self, claims) -> None:
-        self._claims = claims
-        self._purposes: dict[str, dict] = {}
-
-    async def record(
-        self,
-        *,
-        purpose: str,
-        decision: str,
-        method: str,
-        confidence: float | None,
-        sequence: int,
-        utterance: str | None,
-        intent: str | None = None,
-        reason: str | None = None,
-    ) -> bool:
-        # IMPORTANT NOTE: the import is local because recording imports consent;
-        # the sidecar helper must not close that cycle at module load.
-        from voice_agent.recording_redaction import write_consent_state
-
-        previous = self._purposes.get(purpose)
-        self._purposes[purpose] = {
-            "decision": decision,
-            "method": method,
-            "intent": intent,
-            "reason": reason,
-            "confidence": confidence,
-            "sequence": sequence,
-            "utterance": (utterance or "")[:MAX_UTTERANCE_LENGTH] or None,
-            "updatedAt": datetime.now(UTC).isoformat(),
-        }
-        written = await asyncio.to_thread(
-            write_consent_state, self._claims, dict(self._purposes)
-        )
-        if not written:
-            if previous is None:
-                self._purposes.pop(purpose, None)
-            else:
-                self._purposes[purpose] = previous
-            logger.error(
-                "[voice-agent] consent persistence failed conversation=%s purpose=%s",
-                self._claims.conversation_id,
-                purpose,
-            )
-        return written
-
-
 class VoiceConsentService:
-    """Owns the consent state, the audit rows, and the grants of one call."""
+    """Owns the consent state and grants of one call."""
 
     def __init__(
         self,
@@ -154,7 +98,6 @@ class VoiceConsentService:
         *,
         user: User,
         classifier: ConsentClassifier | None = None,
-        store: ConsentStore | None = None,
         max_attempts: int | None = None,
     ) -> None:
         self._claims = claims
@@ -165,12 +108,10 @@ class VoiceConsentService:
             self._purposes, method=METHOD_WAIVER if self._waived else METHOD_VOICE
         )
         self._classifier = classifier or build_classifier(agent_settings, user)
-        self._store = store or ConsentStore(claims)
         self._max_attempts = (
             settings.VOICE_CONSENT_MAX_ATTEMPTS if max_attempts is None else max_attempts
         )
         self._grants: dict[str, ConsentGrant] = {}
-        self._withdrawal_purposes: list[str] = []
 
     @property
     def requires_disclosure(self) -> bool:
@@ -207,16 +148,7 @@ class VoiceConsentService:
             return
         self._scope.grant_waiver()
         for purpose in self._purposes:
-            state = self._scope.get(purpose)
-            persisted = await self._persist(
-                purpose, state, GRANTED, intent="waiver", utterance=None
-            )
-            if not persisted:
-                # IMPORTANT NOTE: without the sidecar the recording download gate
-                # cannot see the waiver, so fail closed instead.
-                if state is not None:
-                    state.decision = DECLINED
-                    state.sequence += 1
+            if self._scope.get(purpose) is None:
                 continue
             self._grants[purpose] = ConsentGrant(
                 conversation_id=self._claims.conversation_id,
@@ -233,11 +165,9 @@ class VoiceConsentService:
         verdict = await self._classifier.classify(transcript)
         if not verdict.refers_to_recording:
             return None
-        return await self._apply(verdict, transcript)
+        return await self._apply(verdict)
 
-    async def _apply(
-        self, verdict: ConsentVerdict, transcript: str
-    ) -> ConsentOutcome:
+    async def _apply(self, verdict: ConsentVerdict) -> ConsentOutcome:
         outcome = ConsentOutcome()
 
         for purpose in self._purposes:
@@ -255,55 +185,26 @@ class VoiceConsentService:
                 if state.attempts >= self._max_attempts:
                     state.decision = EXPIRED
                     state.sequence += 1
-                    applied = EXPIRED
-                    await self._persist(
-                        purpose,
-                        state,
-                        EXPIRED,
-                        intent=verdict.intent,
-                        utterance=transcript,
-                        confidence=purpose_verdict.confidence,
-                    )
                     outcome.expired.append(purpose)
                 else:
                     outcome.unclear.append(purpose)
                 continue
 
             if applied == GRANTED:
-                persisted = await self._persist(
-                    purpose,
-                    state,
-                    GRANTED,
-                    intent=verdict.intent,
-                    utterance=transcript,
-                    confidence=purpose_verdict.confidence,
-                )
-                if not persisted:
-                    state.decision = UNCLEAR
-                    outcome.unclear.append(purpose)
-                    continue
                 self._grants[purpose] = ConsentGrant(
                     conversation_id=self._claims.conversation_id,
                     purpose=purpose,
-                    method=METHOD_VOICE,
+                    method=state.method,
                 )
                 outcome.granted.append(purpose)
                 continue
 
-            await self._persist(
-                purpose,
-                state,
-                applied,
-                intent=verdict.intent,
-                utterance=transcript,
-                confidence=purpose_verdict.confidence,
-            )
             outcome.declined.append(purpose)
 
         return outcome
 
-    async def demote(self, purpose: str, reason: str) -> None:
-        """Remove a grant whose side effect failed, and record why."""
+    async def demote(self, purpose: str) -> None:
+        """Remove a grant whose side effect failed."""
 
         state = self._scope.get(purpose)
         if state is None or state.decision != GRANTED:
@@ -313,27 +214,15 @@ class VoiceConsentService:
         state.decision = GRANT_FAILED
         state.sequence += 1
         self._grants.pop(purpose, None)
-        await self._persist(purpose, state, GRANT_FAILED, reason=reason)
 
     def begin_withdrawal(self, transcript: str) -> bool:
         """Mark consent withdrawn synchronously, before egress is stopped."""
 
         if not self.audio_granted or not withdrawal_requested(transcript):
             return False
-        self._withdrawal_purposes = [PURPOSE_AUDIO]
         self._scope.apply(PURPOSE_AUDIO, WITHDRAWN)
         self._grants.pop(PURPOSE_AUDIO, None)
         return True
-
-    async def persist_withdrawal(self, transcript: str) -> None:
-        for purpose in self._withdrawal_purposes:
-            await self._persist(
-                purpose,
-                self._scope.get(purpose),
-                WITHDRAWN,
-                intent="explicit_negative",
-                utterance=transcript,
-            )
 
     async def expire_pending(self) -> list[str]:
         """Close any unresolved purpose at the end of the call."""
@@ -345,33 +234,8 @@ class VoiceConsentService:
                 continue
             if self._scope.apply(purpose, EXPIRED) is None:
                 continue
-            await self._persist(purpose, state, EXPIRED, reason="call_ended")
             expired.append(purpose)
         return expired
-
-    async def _persist(
-        self,
-        purpose: str,
-        state,
-        decision: str,
-        *,
-        intent: str | None = None,
-        reason: str | None = None,
-        utterance: str | None = None,
-        confidence: float | None = None,
-    ) -> bool:
-        if state is None:
-            return False
-        return await self._store.record(
-            purpose=purpose,
-            decision=decision,
-            intent=intent,
-            reason=reason,
-            method=state.method,
-            confidence=confidence,
-            sequence=state.sequence,
-            utterance=utterance,
-        )
 
     @property
     def pending(self) -> bool:

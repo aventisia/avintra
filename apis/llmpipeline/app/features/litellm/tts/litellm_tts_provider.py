@@ -7,12 +7,17 @@
 # provider account.
 from __future__ import annotations
 
+import asyncio
 import base64
 import re
 import time
+from collections.abc import AsyncIterator
 
+import httpx
 from fastapi import HTTPException
 
+from app.core.config import settings
+from app.core.http_clients import async_httpx_client
 from app.core.logger import log_exception, logger
 from app.features.auth.authenticated_user import User
 from app.utils.errors import friendly_error
@@ -24,7 +29,7 @@ from ..core.credit_utils import (
     post_credit_usage,
     should_record_byok,
 )
-from ..core.credentials import is_byok, resolve_credential_name
+from ..core.credentials import is_byok, resolve_credential_name, resolve_credentials
 from ..core.litellm_service import litellm_service
 from ..core.provider_registry import (
     get_credit_service_type,
@@ -35,6 +40,14 @@ from ..core.provider_registry import (
 )
 from ..core.schemas import PronunciationEntry, TTSRequest, TTSResponse
 from .tts_base import BaseTextToSpeechProvider
+
+STREAM_OUTPUT_FORMAT = "pcm_24000"
+
+
+def supports_streaming(provider: str) -> bool:
+    """True when the provider can stream raw PCM for a voice sentence."""
+
+    return normalize_provider(provider) == "elevenlabs"
 
 
 def canonical_voice(provider: str, voice: str) -> str:
@@ -89,6 +102,11 @@ def apply_pronunciations(
 class LiteLLMTTSProvider(BaseTextToSpeechProvider):
     """TTS provider that delegates to LiteLLM's `aspeech`."""
 
+    def __init__(self) -> None:
+        # IMPORTANT NOTE: the credit preflight runs once per provider instance;
+        # usage still posts for every sentence.
+        self._credit_checked: set[str] = set()
+
     async def synthesize(self, tts_request: TTSRequest, user: User) -> TTSResponse:
         """Synthesize speech using BYOK or the platform's environment credentials.
 
@@ -106,7 +124,11 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
         validate_model(tts_request.provider, tts_request.model, tts_request.credential_name)
 
         if not is_byok(tts_request.credential_name):
-            self._check_platform_credits(tts_request, user)
+            await asyncio.to_thread(
+                self._check_platform_credits,
+                tts_request,
+                user,
+            )
 
         try:
             # Apply pronunciation aliases before synthesis so the provider speaks
@@ -140,12 +162,95 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
             )
 
         # Encode the raw audio bytes as base64 for the response contract.
-        return self._final_response(
+        return await asyncio.to_thread(
+            self._final_response,
             tts_request,
             start_time,
             audio_bytes,
             user,
         )
+
+    async def stream_synthesize(
+        self, tts_request: TTSRequest, user: User
+    ) -> AsyncIterator[bytes]:
+        """Stream raw 24 kHz mono s16le PCM from ElevenLabs.
+
+        Billing starts with the first audio chunk, so a provider failure before
+        audio never bills a request the caller's fallback will re-run.
+        """
+        start_time = time.perf_counter()
+
+        tts_request.provider = normalize_provider(tts_request.provider)
+        if not supports_streaming(tts_request.provider):
+            raise HTTPException(
+                status_code=400,
+                detail="Streaming text-to-speech is only supported for ElevenLabs.",
+            )
+        validate_provider(tts_request.provider, tts_request.credential_name)
+        validate_model(tts_request.provider, tts_request.model, tts_request.credential_name)
+
+        if not is_byok(tts_request.credential_name):
+            await asyncio.to_thread(
+                self._check_platform_credits,
+                tts_request,
+                user,
+            )
+
+        credentials = await asyncio.to_thread(
+            resolve_credentials,
+            tts_request.provider,
+            tts_request.credential_name,
+            user,
+        )
+        api_key = credentials.kwargs.get("api_key")
+        if not api_key:
+            raise HTTPException(status_code=400, detail="No valid credentials found.")
+        base = (credentials.kwargs.get("api_base") or settings.ELEVENLABS_API_URL).rstrip("/")
+        # IMPORTANT NOTE: a vault URL may omit /v1, which ElevenLabs would reject.
+        if not base.endswith("/v1"):
+            base = f"{base}/v1"
+        url = f"{base}/text-to-speech/{tts_request.voice_id}/stream"
+        payload = {
+            "text": apply_pronunciations(tts_request.input, tts_request.pronunciations),
+            "model_id": tts_request.model,
+            "voice_settings": {
+                "speed": tts_request.speed if tts_request.speed is not None else 1.0,
+            },
+        }
+
+        billed = False
+        try:
+            async with async_httpx_client().stream(
+                "POST",
+                url,
+                params={"output_format": STREAM_OUTPUT_FORMAT},
+                json=payload,
+                headers={"xi-api-key": api_key},
+                timeout=httpx.Timeout(30.0, connect=5.0),
+            ) as response:
+                response.raise_for_status()
+                async for chunk in response.aiter_bytes():
+                    if not billed:
+                        billed = True
+                        await asyncio.to_thread(
+                            self._final_response,
+                            tts_request,
+                            start_time,
+                            b"",
+                            user,
+                        )
+                    yield chunk
+        except HTTPException:
+            raise
+        except Exception as exc:
+            log_exception(logger, exc, "[LLM-TTS] streaming synthesis error")
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    f"The request could not be processed by provider "
+                    f"'{tts_request.provider}' for model '{tts_request.model}'. {friendly_error(exc)}"
+                ),
+            )
 
     def _check_platform_credits(self, tts_request: TTSRequest, user: User) -> None:
         """Verify the request is eligible for platform-credit billing.
@@ -153,7 +258,11 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
         Only platform-keyed requests are billed against the platform, so the
         platform account must have sufficient credits to proceed.
         """
+        key = f"{tts_request.provider}|{tts_request.credential_name or ''}|{user.access_token or ''}"
+        if key in self._credit_checked:
+            return
         check_sufficient_credits(tts_request.credential_name, tts_request.provider, user.access_token)
+        self._credit_checked.add(key)
 
     def _final_response(
         self,

@@ -238,6 +238,144 @@ def test_recording_window_mutes_only_the_pii_value():
     assert 18.0 < segment.end_s < 19.0
 
 
+def test_finish_waits_for_the_start_status_before_finalizing(monkeypatch):
+    order: list[str] = []
+
+    async def noop(*_args, **_kwargs):
+        return None
+
+    async def finalize(*_args, **_kwargs):
+        order.append("finalize")
+
+    async def start_status():
+        await asyncio.sleep(0.01)
+        order.append("status")
+
+    monkeypatch.setattr(session_runtime, "finalize_recording", finalize)
+    monkeypatch.setattr(session_runtime, "delete_room", noop)
+
+    session = SimpleNamespace(
+        ctx=SimpleNamespace(),
+        claims=_claims(),
+        agent_settings={},
+        recording=SimpleNamespace(stop=noop),
+        recording_uncertain=False,
+        recording_segments=[],
+        redaction_policy=RedactionPolicy.from_settings(
+            {"recording": {"enabled": True}, "categories": [{"name": "email"}]}
+        ),
+        lifecycle=SimpleNamespace(finish=noop),
+        events=SimpleNamespace(close=lambda *_args, **_kwargs: None, aclose=noop),
+        agent_session=None,
+        pipeline_bridge=None,
+        knowledge_prefetcher=None,
+        realtime_transcript=None,
+        realtime_usage=None,
+        stt_usage=None,
+        failed=False,
+        close_reason="participant_disconnected",
+        close_failed=False,
+        close_code=None,
+    )
+
+    async def run() -> None:
+        session.recording_status_task = asyncio.create_task(start_status())
+        await session_runtime._finish(session)
+
+    asyncio.run(run())
+
+    assert order == ["status", "finalize"]
+
+
+def test_consent_resolution_failure_demotes_and_marks_the_recording_failed(monkeypatch):
+    statuses = []
+    demoted = []
+
+    class _Consent:
+        audio_granted = True
+
+        async def demote(self, purpose):
+            demoted.append(purpose)
+
+    async def failing_start():
+        raise RuntimeError("egress failed")
+
+    monkeypatch.setattr(
+        session_runtime,
+        "write_recording_status",
+        lambda _claims, status, **kwargs: statuses.append((status, kwargs)),
+    )
+
+    session = SimpleNamespace(
+        consent=_Consent(),
+        claims=_claims(),
+        _start_recording=failing_start,
+        publish_consent_state=lambda: None,
+    )
+
+    active = asyncio.run(
+        session_runtime.VoiceSession.apply_consent_resolution(session)
+    )
+
+    assert active == set()
+    assert demoted == [PURPOSE_AUDIO]
+    assert statuses == [
+        (session_runtime.STATUS_FAILED, {"reason": "recording_start_error"})
+    ]
+
+
+def test_finish_does_not_restore_the_status_after_a_withdrawal(monkeypatch):
+    statuses = []
+
+    async def noop(*_args, **_kwargs):
+        return None
+
+    async def finalize(*_args, **_kwargs):
+        raise AssertionError("a withdrawn recording must not be finalized")
+
+    monkeypatch.setattr(session_runtime, "finalize_recording", finalize)
+    monkeypatch.setattr(
+        session_runtime,
+        "write_recording_status",
+        lambda *args, **kwargs: statuses.append((args, kwargs)),
+    )
+    monkeypatch.setattr(session_runtime, "delete_room", noop)
+
+    session = SimpleNamespace(
+        ctx=SimpleNamespace(),
+        claims=_claims(),
+        agent_settings={},
+        recording=None,
+        recording_uncertain=False,
+        recording_withdrawn=True,
+        withdrawal_task=None,
+        recording_status_task=None,
+        introduction_task=None,
+        consent_turn=None,
+        consent_timeout=None,
+        consent=None,
+        consent_resolution_task=None,
+        recording_segments=[],
+        redaction_policy=RedactionPolicy(),
+        lifecycle=SimpleNamespace(finish=noop),
+        events=SimpleNamespace(close=lambda *_args, **_kwargs: None, aclose=noop),
+        agent_session=None,
+        pipeline_bridge=None,
+        knowledge_prefetcher=None,
+        realtime_transcript=None,
+        realtime_usage=None,
+        stt_usage=None,
+        failed=False,
+        close_reason="participant_disconnected",
+        close_failed=False,
+        close_code=None,
+    )
+
+    asyncio.run(session_runtime._finish(session))
+
+    assert statuses == []
+
+
 def test_recording_finalize_timeout_writes_a_terminal_status(monkeypatch):
     statuses = []
 
@@ -270,6 +408,7 @@ def test_recording_finalize_timeout_writes_a_terminal_status(monkeypatch):
         events=SimpleNamespace(close=lambda *_args, **_kwargs: None, aclose=noop),
         agent_session=None,
         pipeline_bridge=None,
+        knowledge_prefetcher=None,
         realtime_transcript=None,
         realtime_usage=None,
         stt_usage=None,

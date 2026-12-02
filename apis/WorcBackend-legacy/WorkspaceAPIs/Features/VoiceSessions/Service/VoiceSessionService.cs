@@ -16,7 +16,7 @@ public interface IVoiceSessionService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns a short-lived download URL for one of the caller's voice recordings.
+    /// Returns a short-lived download URL for one of the caller's voice recordings, or no data when there is none.
     /// </summary>
     Task<ServiceResponse<VoiceRecordingDto>> GetRecordingAsync(
         Guid conversationId,
@@ -206,7 +206,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
             .FirstOrDefaultAsync(cancellationToken);
 
         if (conversation is null)
-            return serviceResponse.Update("Voice recording not found.", 404);
+            return serviceResponse.Update("Voice recording not found.", 200);
 
         var containerName = await VoiceRecordingHelpers.GetTenantContainerNameAsync(
             _tenantDbContext,
@@ -222,7 +222,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
                 VoiceRecordingHelpers.AudioRecordingPurpose,
                 cancellationToken);
             if (audioConsent is not null && audioConsent != VoiceRecordingHelpers.ConsentGranted)
-                return serviceResponse.Update("Voice recording not found.", 404);
+                return serviceResponse.Update("Voice recording not found.", 200);
 
             // IMPORTANT NOTE: the storage client is resolved lazily because its
             // constructor throws when no Azure connection string is configured.
@@ -232,7 +232,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
                 tenantId,
                 conversationId);
             if (recording is null)
-                return serviceResponse.Update("Voice recording not found.", 404);
+                return serviceResponse.Update("Voice recording not found.", 200);
 
             var metadata = await VoiceRecordingHelpers.ReadRecordingMetadataAsync(
                 BlobStorage,
