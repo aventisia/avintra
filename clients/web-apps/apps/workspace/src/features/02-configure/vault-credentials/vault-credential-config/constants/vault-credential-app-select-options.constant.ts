@@ -27,6 +27,7 @@ export const vaultCredentialAppsSelectOptions: Record<string, { label: string; v
   [VaultCredentialAppsEnum.Groq]: { label: "Groq", value: "Groq" },
   [VaultCredentialAppsEnum.Bedrock]: { label: "Bedrock", value: "Bedrock" },
   [VaultCredentialAppsEnum.Mistral]: { label: "Mistral", value: "Mistral" },
+  [VaultCredentialAppsEnum.Excel]: { label: "Excel", value: "Excel" },
 
   // --- Individual LiteLLM provider types (generated) ---
   [VaultCredentialAppsEnum.A2a]: { label: "A2a", value: "A2a" },

@@ -23,6 +23,7 @@ export const appToVaultCredentialNameMapper: Record<string, string> = {
   [VaultCredentialAppsEnum.Groq]: "groq_api_key",
   [VaultCredentialAppsEnum.Bedrock]: "bedrock_aws_access_key",
   [VaultCredentialAppsEnum.Mistral]: "mistral_api_key",
+  [VaultCredentialAppsEnum.Excel]: "excel_credentials",
 
   // --- Individual LiteLLM provider types (generated) ---
   [VaultCredentialAppsEnum.A2a]: "a2a_credentials",
