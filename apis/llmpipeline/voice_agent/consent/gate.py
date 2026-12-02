@@ -2,20 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 
 from .service import ConsentOutcome, VoiceConsentService
-from .state import PURPOSE_AUDIO
 
-# IMPORTANT NOTE: these four script strings are audited. A change here changes
+# IMPORTANT NOTE: these two script strings are audited. A change here changes
 # what a caller is asked, so it needs a compliance review, and the worker must
 # deliver them verbatim (never paraphrased by a realtime model).
-RECORDING_REQUEST = "May I record this call? Please respond with yes or no."
+RECORDING_REQUEST = "Would you like to continue this call with recording enabled? Please say yes or no."
 
 REASK = "Sorry, I didn't catch that. Please say yes or no."
-
-RECORDING_ON = "Recording is on."
-RECORDING_OFF = "Okay, this call won't be recorded."
 
 
 class ConsentGate:
@@ -30,7 +26,8 @@ class ConsentGate:
         self._service = service
         self._introduction = introduction
         self._introduction_spoken = False
-        self.on_resolved: Callable[[], Awaitable[set[str]]] | None = None
+        self.on_resolved: Callable[[], None] | None = None
+        self.on_introduction: Callable[[], None] | None = None
 
     @property
     def service(self) -> VoiceConsentService:
@@ -49,30 +46,28 @@ class ConsentGate:
         return RECORDING_REQUEST
 
     async def handle_turn(self, transcript: str) -> str | None:
-        """Return the reply text when the gate owns this turn, else ``None``."""
+        """Return the reply text when the gate owns this turn, else ``None``.
+
+        ``None`` also covers a resolved decision with nothing left to say, so
+        callers read ``awaiting`` instead of the reply to learn the state.
+        """
 
         outcome = await self._service.decide(transcript)
         if outcome is None:
             return None
-        if self.on_resolved is not None:
-            active = await self.on_resolved()
-            if PURPOSE_AUDIO in outcome.granted and PURPOSE_AUDIO not in active:
-                outcome.granted.remove(PURPOSE_AUDIO)
-                outcome.declined.append(PURPOSE_AUDIO)
-        return self.reply_for(outcome)
+        if outcome.resolved and self.on_resolved is not None:
+            # IMPORTANT NOTE: egress startup runs behind the reply; the caller
+            # must not wait for LiveKit before hearing the opening.
+            self.on_resolved()
+        return self.reply_for(outcome) or None
 
     def reply_for(self, outcome: ConsentOutcome) -> str:
         parts: list[str] = []
-        if PURPOSE_AUDIO in outcome.granted:
-            parts.append(RECORDING_ON)
-        elif PURPOSE_AUDIO in outcome.declined or PURPOSE_AUDIO in outcome.expired:
-            parts.append(RECORDING_OFF)
         if outcome.reask:
             parts.append(REASK)
-        if not parts:
-            parts.append(REASK)
-
         if not outcome.reask and self._introduction and not self._introduction_spoken:
             self._introduction_spoken = True
+            if self.on_introduction is not None:
+                self.on_introduction()
             parts.append(self._introduction)
         return " ".join(parts)
