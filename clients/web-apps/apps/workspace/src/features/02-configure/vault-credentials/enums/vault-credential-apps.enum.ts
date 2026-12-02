@@ -13,6 +13,7 @@ export enum VaultCredentialAppsEnum {
   Qdrant,
   Anthropic,
   CustomApiTool,
+  Excel,
   Ollama,
   OllamaCloud,
   Groq,

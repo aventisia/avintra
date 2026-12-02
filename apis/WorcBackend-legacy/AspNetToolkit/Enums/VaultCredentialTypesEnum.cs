@@ -47,6 +47,8 @@ public enum VaultCredentialTypesEnum
     AzureBlobStorage,
     [Description("Custom API Tool Credentials")]
     CustomApiTool,
+    [Description("Excel Credentials")]
+    Excel,
 
     // --- Individual LiteLLM provider types (generated) ---
     [Description("a2a Credentials")]
