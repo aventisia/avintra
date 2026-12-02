@@ -14,8 +14,8 @@ export type AgentRun = {
 };
 
 /**
- * An agent row on the merged Agents page. It is a Build row, an assigned automation agent, or a
- * shared chat/voice agent; the last two exist only as a flow version.
+ * An agent row on the Agents page: a Build row at its latest version, or an assigned/shared
+ * version in the Assigned section, which exists only as a flow version.
  */
 export type AgentRow = FlowsTableDto & {
   run?: AgentRun;

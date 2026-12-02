@@ -19,8 +19,8 @@ type AssignedAgentsSources = {
 };
 
 /**
- * Fetches the rows a TU holder runs from the merged Agents page: the agents assigned to their
- * machines and the chat/voice agents shared with them. Disabled callers make no requests.
+ * Fetches the rows a TU holder runs from the Agents page: the agents assigned to their machines
+ * and the chat/voice agents shared with them. Disabled callers make no requests.
  */
 export const useFetchAssignedAgents = (enabled: boolean): AssignedAgentsSources => {
   const { currentSpace } = useCurrentSpaceStore(

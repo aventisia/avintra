@@ -32,23 +32,31 @@ const renderHeader =
 const getLabelMeta = (columnKey: string) => ({ label: getColumnName(columnKey) });
 
 type FlowsTableColumnsOptions = {
-  filterOptions: AgentFilterOptions;
+  /** Access-level options; only Build rows show the Access column. */
+  filterOptions?: AgentFilterOptions;
   /** Folders by id; when given, agents in a folder show a chip linking to it. */
   folderById?: ReadonlyMap<string, FoldersTableRowDto>;
-  /** False for TU-only callers: no selection, no developer actions. */
+  /** False for Assigned rows: no selection and no developer actions. */
   canManageActions?: boolean;
-  /** True when the caller holds TU: show machine status and the Run action. */
+  /** True for Assigned rows: show machine status and the Run action. */
   canRun?: boolean;
+  /** True for Build rows: show Access, Created by and Created on. */
+  showBuildMetadata?: boolean;
+  /** False for Assigned rows: no column filters. */
+  withFilters?: boolean;
 };
 
 /**
- * Columns of the agents table, with toolbar filters for type, platform, and access.
+ * Columns of an agents table, with toolbar filters for type, platform, and access. Build rows
+ * carry the ownership and action columns; Assigned rows carry status and Run instead.
  */
 export const flowsTableColumns = ({
   filterOptions,
   folderById,
   canManageActions = true,
   canRun = false,
+  showBuildMetadata = true,
+  withFilters = true,
 }: FlowsTableColumnsOptions): ColumnDef<AgentRow>[] => [
   ...(canManageActions
     ? [getTableCNSelectColumn<AgentRow>({ enableHiding: true, meta: getLabelMeta("select") })]
@@ -73,9 +81,10 @@ export const flowsTableColumns = ({
           accessorFn: (row: AgentRow) => row.run?.status,
           meta: getLabelMeta("status"),
           header: renderHeader("status"),
-          cell: ({ row }: { row: { original: AgentRow } }) => (
-            <AgentStatusBadge status={row.original.run?.status} />
-          ),
+          cell: ({ row }: { row: { original: AgentRow } }) =>
+            row.original.run?.kind === "automation" ? (
+              <AgentStatusBadge status={row.original.run.status} />
+            ) : null,
         },
         {
           id: "run",
@@ -91,54 +100,68 @@ export const flowsTableColumns = ({
     : []),
   {
     accessorKey: "type",
-    meta: {
-      ...getLabelMeta("type"),
-      variant: "multiSelect",
-      options: AGENT_TYPES.map(({ value, label, icon }) => ({ value, label, icon })),
-    },
+    meta: withFilters
+      ? {
+          ...getLabelMeta("type"),
+          variant: "multiSelect",
+          options: AGENT_TYPES.map(({ value, label, icon }) => ({ value, label, icon })),
+        }
+      : getLabelMeta("type"),
     header: renderHeader("type"),
     cell: ({ row }) => <AgentTypeCell type={String(row.original.type)} />,
   },
   {
     id: "supportedPlatform",
     accessorFn: getAgentPlatform,
-    meta: {
-      ...getLabelMeta("supportedPlatform"),
-      variant: "multiSelect",
-      options: AGENT_PLATFORMS,
-    },
+    meta: withFilters
+      ? {
+          ...getLabelMeta("supportedPlatform"),
+          variant: "multiSelect",
+          options: AGENT_PLATFORMS,
+        }
+      : getLabelMeta("supportedPlatform"),
     header: renderHeader("supportedPlatform"),
     cell: ({ row }) => <AgentPlatformCell platform={getAgentPlatform(row.original)} />,
   },
-  {
-    accessorKey: "accessLevel",
-    meta: {
-      ...getLabelMeta("accessLevel"),
-      variant: "multiSelect",
-      options: filterOptions.accessLevel,
-    },
-    header: renderHeader("accessLevel"),
-    cell: ({ row }) => <AccessLevelCell accessLevel={row.original.accessLevel} />,
-  },
-  {
-    accessorKey: "createdBy",
-    meta: getLabelMeta("createdBy"),
-    header: renderHeader("createdBy"),
-    cell: ({ row }) => <CreatorCell name={row.original.createdBy} />,
-  },
-  {
-    accessorKey: "createdOn",
-    meta: getLabelMeta("createdOn"),
-    header: renderHeader("createdOn"),
-    cell: ({ row }) => (
-      <span
-        className="font-mono text-[12.5px] tabular-nums text-ink-2"
-        title={formatDate(row.original.createdOn, true)}
-      >
-        {formatDate(row.original.createdOn)}
-      </span>
-    ),
-  },
+  ...(showBuildMetadata
+    ? [
+        {
+          accessorKey: "accessLevel",
+          meta: withFilters
+            ? {
+                ...getLabelMeta("accessLevel"),
+                variant: "multiSelect",
+                options: filterOptions?.accessLevel ?? [],
+              }
+            : getLabelMeta("accessLevel"),
+          header: renderHeader("accessLevel"),
+          cell: ({ row }: { row: { original: AgentRow } }) => (
+            <AccessLevelCell accessLevel={row.original.accessLevel} />
+          ),
+        },
+        {
+          accessorKey: "createdBy",
+          meta: getLabelMeta("createdBy"),
+          header: renderHeader("createdBy"),
+          cell: ({ row }: { row: { original: AgentRow } }) => (
+            <CreatorCell name={row.original.createdBy} />
+          ),
+        },
+        {
+          accessorKey: "createdOn",
+          meta: getLabelMeta("createdOn"),
+          header: renderHeader("createdOn"),
+          cell: ({ row }: { row: { original: AgentRow } }) => (
+            <span
+              className="font-mono text-[12.5px] tabular-nums text-ink-2"
+              title={formatDate(row.original.createdOn, true)}
+            >
+              {formatDate(row.original.createdOn)}
+            </span>
+          ),
+        },
+      ]
+    : []),
   ...(canManageActions
     ? [
         {
