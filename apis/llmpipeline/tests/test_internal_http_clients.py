@@ -121,6 +121,7 @@ def test_openai_embeddings_use_the_shared_async_client(monkeypatch):
 
 
 def test_vault_credentials_use_the_shared_session(monkeypatch):
+    VaultCredentialManager.clear_cache()
     session = _Session({"data": {"Name": "credential", "ApiKey": "key"}})
     monkeypatch.setattr(vault_credential_manager, "requests_session", lambda: session)
 
@@ -133,6 +134,21 @@ def test_vault_credentials_use_the_shared_session(monkeypatch):
     assert session.gets == [
         f"{VaultCredentialManager().api_url}/decrypted-data/by-name/credential"
     ]
+
+
+def test_vault_credential_lookup_is_cached_until_cleared(monkeypatch):
+    VaultCredentialManager.clear_cache()
+    session = _Session({"data": {"Name": "cached", "ApiKey": "key"}})
+    monkeypatch.setattr(vault_credential_manager, "requests_session", lambda: session)
+    manager = VaultCredentialManager()
+
+    first = manager.get_vault_credential_secret_by_name("cached", jwt="token")
+    second = manager.get_vault_credential_secret_by_name("cached", jwt="token")
+    VaultCredentialManager.clear_cache()
+    third = manager.get_vault_credential_secret_by_name("cached", jwt="token")
+
+    assert first == second == third == {"Name": "cached", "ApiKey": "key"}
+    assert len(session.gets) == 2
 
 
 def test_credit_check_and_usage_post_use_the_shared_session(monkeypatch):

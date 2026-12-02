@@ -163,6 +163,15 @@ def workspace_api_url() -> str:
     return _internal_api_url(settings.WORKSPACE_API_URL, settings.WORKSPACE_API_BASE_URL, "workspace")
 
 
+def voice_tts_stream_url() -> str:
+    """The worker's streaming TTS endpoint, derived from ``APP_BASE_URL``."""
+
+    host = settings.APP_BASE_URL.strip()
+    if not host:
+        return ""
+    return f"https://{host}/llmpipeline/api/v2/llm/tts/stream"
+
+
 def livekit_http_url() -> str:
     """The LiveKit HTTP API URL, derived from ``LIVEKIT_WS_URL`` when only that is set."""
 

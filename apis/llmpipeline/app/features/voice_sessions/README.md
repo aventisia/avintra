@@ -237,9 +237,10 @@ in production.
 | `LIVEKIT_AGENT_NAME` | llmpipeline, worker | Dispatch/registration name; defaults to `avintra-voice-agent`. |
 | `LIVEKIT_NUM_IDLE_PROCESSES` | worker | Warm job processes kept ready; defaults to `2`. Each one holds its full RSS. |
 | `LIVEKIT_JOB_MEMORY_WARN_MB` / `LIVEKIT_JOB_MEMORY_LIMIT_MB` | worker | Per-job memory warning and hard kill threshold; the limit defaults to `0` (off). |
-| `VOICE_REALTIME_TURN_DETECTION` | worker | Realtime provider turn detection: `default`, `semantic_high`, or `server_300`. Keep `default` until the benchmark and false-EoT check pass. |
+| `VOICE_REALTIME_TURN_DETECTION` | worker | Realtime provider turn detection: `server_300` (default), `semantic_high`, or `default`. Roll back to `default` if the benchmark shows false end-of-turn regressions. |
+| `VOICE_REALTIME_THINKING_BUDGET` | worker | Gemini Live thinking budget; unset keeps the provider default, `0` disables thinking for the low-latency A/B. |
+| `APP_BASE_URL` | llmpipeline, worker | Default WorkspaceAPIs host and worker-token issuer/audience; also derives the worker's streaming TTS endpoint (`/llmpipeline/api/v2/llm/tts/stream`). |
 | `WORKSPACE_API_URL` | worker | WorkspaceAPIs base including its `/api` path; defaults to `WORKSPACE_API_BASE_URL` + `/api`, then `https://<APP_BASE_URL>/workspace/api`. |
-| `APP_BASE_URL` | llmpipeline, worker | Default WorkspaceAPIs host and worker-token issuer/audience. |
 | `JWT_SECRET_KEY` | llmpipeline, worker | Signs the short-lived worker credential. |
 | `SSL_VERIFY` | worker | Set `false` only for a local self-signed WorkspaceAPIs certificate. |
 | `POSTGRESQL_WORKSPACE_DB_NAME` | worker | Workspace database holding conversations and messages. |
@@ -271,7 +272,14 @@ leaves `stt_ms`, `llm_first_token_ms`, and `turn_total_ms` `null`, fills
 agent's first `speaking` state, fills `endpointing_ms` from caller speech end to
 the final transcript, and adds `ttft_ms` and `duration_ms` from
 `RealtimeModelMetrics`. A failed or interrupted turn can leave individual fields
-`null`; a turn with no caller-stop reference falls back to the final transcript.
+`null`.
+
+Every payload also carries `engine` (`pipeline` or `realtime`) and `reference`:
+`speech_end` when the caller-stop mark exists, `transcript` when only the final
+transcript does, and `null` otherwise. A transcript-referenced turn puts its
+first-audio number in `transcript_to_speaking_ms` and leaves
+`caller_to_speaking_ms` and `tts_first_audio_ms` `null`, so the two are never
+averaged. Report caller latency from `speech_end` rows only.
 
 Error codes come from `voice_agent/contracts.py`:
 
@@ -533,10 +541,10 @@ completion are attribution, not the caller's wait.
 | t8 | worker | `t8_first_publish_ms` — first frame pushed to the audio source |
 | t9 | browser or benchmark | First non-silent agent frame |
 
-Every persisted timing also carries `turn_kind` (`caller` or `intro`) and
-`turn_index` (caller turns only). The AI-first introduction is never a caller
-turn and never enters a caller percentile. Realtime keeps `ttft_ms` and
-`duration_ms` as provider data and records t1/t2 from LiveKit's
+Every persisted timing also carries `engine`, `reference`, `turn_kind` (`caller`
+or `intro`) and `turn_index` (caller turns only). The AI-first introduction is
+never a caller turn and never enters a caller percentile. Realtime keeps `ttft_ms`
+and `duration_ms` as provider data and records t1/t2 from LiveKit's
 `user_state_changed`, which excludes the provider's own turn-detection silence,
 so the worker's realtime `caller_to_speaking_ms` under-reports the acoustic wait.
 
@@ -566,9 +574,10 @@ configuration with a live call and print the p50/p95 table:
 Batch and streaming are both `engineMode=pipeline`: batch uses any non-realtime
 STT model through LiveKit's `StreamAdapter`, streaming uses `elevenlabs` with
 `scribe_v2_realtime`. Realtime is `engineMode=realtime` with
-`VOICE_REALTIME_TURN_DETECTION` set to the profile under test. Record the
-baseline with `preemptiveGeneration=true`, the shipping value for new agents. A
-pipeline row with it off is a comparison run, not the baseline.
+`VOICE_REALTIME_TURN_DETECTION` set to the profile under test (unset means
+`server_300`). Record the baseline with `preemptiveGeneration=true`, the shipping
+value for new agents. A pipeline row with it off is a comparison run, not the
+baseline.
 
 The script prints per-stage p50/p95, a turn-1-vs-warm split, and one verdict per
 configuration against its gate. `Turns` counts caller turns; `Measured` counts
@@ -600,18 +609,19 @@ configuration, 2 runs; warm worker. Report p50/p90/p95/mean/max, turn 1 vs turn
 
 | Configuration | Provider / model | Profile | Turns | P50 / P90 / P95 / mean / max (ms) | ≤ 1,000 ms |
 | --- | --- | --- | --- | --- | --- |
-| realtime | OpenAI `gpt-realtime` | `default` | — | — | — |
+| realtime | OpenAI `gpt-realtime` | `default` (rollback) | — | — | — |
 | realtime | OpenAI `gpt-realtime` | `semantic_high` | — | — | — |
 | realtime | OpenAI `gpt-realtime` | `server_300` | — | — | — |
-| realtime | Azure realtime | `default` | — | — | — |
-| realtime | Gemini Live | `default` | — | — | — |
+| realtime | Azure realtime | `server_300` | — | — | — |
+| realtime | Gemini Live | `server_300` | — | — | — |
+| realtime | Gemini Live | `server_300`, `VOICE_REALTIME_THINKING_BUDGET=0` | — | — | — |
 | pipeline, streaming STT | — | — | — | — | — |
 
 The matrix is not yet recorded on this checkout. A provider key was not available
 for the implementation change that added this section, so no number here is
 measured. Fill every row with the command above before quoting a latency result,
 then paste the conditions beside it: date, host, network, provider and model,
-turn-detection profile, and `preemptiveGeneration`.
+turn-detection profile, thinking budget, and `preemptiveGeneration`.
 
 ### Turn-detection A/B
 

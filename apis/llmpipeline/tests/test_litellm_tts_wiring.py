@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import uuid
 
+import httpx
 import jwt
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -23,12 +25,19 @@ from starlette.testclient import TestClient
 
 from app.core.config import settings
 from app.features.auth.authenticated_user import User
+from app.features.litellm.core.credentials import CredentialResolution
 from app.features.litellm.core.litellm_service import litellm_service
-from app.features.litellm.core.schemas import TTSRequest, TTSResponse
+from app.features.litellm.core.schemas import PronunciationEntry, TTSRequest, TTSResponse
+from app.features.litellm.tts import litellm_tts_provider as tts_provider
 from app.features.litellm.tts import routes as tts_routes
-from app.features.litellm.tts.litellm_tts_provider import LiteLLMTTSProvider
+from app.features.litellm.tts.litellm_tts_provider import (
+    STREAM_OUTPUT_FORMAT,
+    LiteLLMTTSProvider,
+    supports_streaming,
+)
 
 PATH = "/v2/llm/tts/synthesize"
+STREAM_PATH = "/v2/llm/tts/stream"
 
 # A minimal RIFF/WAVE payload; only its exact bytes are asserted, never decoded
 # or played.
@@ -195,6 +204,33 @@ def test_provider_http_exception_propagates(monkeypatch):
     assert error.value.detail == "Unsupported model for preview."
 
 
+def test_platform_credit_preflight_runs_once_per_provider(monkeypatch):
+    checks: list[str] = []
+
+    def _check(credential_name, provider, token):
+        checks.append(provider)
+
+    async def _synthesize(*args, **kwargs):
+        return FIXED_AUDIO
+
+    monkeypatch.setattr(tts_provider, "check_sufficient_credits", _check)
+    monkeypatch.setattr(tts_provider, "post_credit_usage", lambda *args: None)
+    monkeypatch.setattr(litellm_service, "synthesize", _synthesize)
+
+    provider = LiteLLMTTSProvider()
+    request = _byok_request(credential_name=None, model="gpt-4o")
+    user = _user()
+
+    async def run():
+        await provider.synthesize(request, user)
+        await provider.synthesize(request, user)
+
+    asyncio.run(run())
+    asyncio.run(LiteLLMTTSProvider().synthesize(request, user))
+
+    assert checks == ["openai", "openai"]
+
+
 def test_route_trims_credential_name_and_returns_provider_output(monkeypatch):
     captured: dict = {}
 
@@ -232,3 +268,231 @@ def test_route_trims_credential_name_and_returns_provider_output(monkeypatch):
     assert body["output"] == "QUJD"
     assert body["status"] == "completed"
     assert body["credential_name"] == "padded"
+
+
+# ---------------------------------------------------------------------------
+# Streaming endpoint
+# ---------------------------------------------------------------------------
+
+
+def _stream_body(**overrides) -> dict:
+    body = {
+        "provider": "elevenlabs",
+        "model": "eleven_multilingual_v2",
+        "input": "Hello there",
+        "voice_id": "voice-1",
+    }
+    body.update(overrides)
+    return body
+
+
+def test_stream_endpoint_returns_pcm_and_headers(monkeypatch):
+    audio = b"\x00\x01\x02\x03"
+
+    async def _stream(self, req, user):
+        yield audio[:2]
+        yield audio[2:]
+
+    monkeypatch.setattr(LiteLLMTTSProvider, "stream_synthesize", _stream)
+
+    app = FastAPI()
+    app.include_router(tts_routes.router)
+
+    with TestClient(app) as client:
+        client.cookies.set("AccessToken", _access_token())
+        response = client.post(STREAM_PATH, json=_stream_body())
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "audio/pcm"
+    assert response.headers["x-audio-format"] == "pcm_s16le"
+    assert response.headers["x-sample-rate"] == "24000"
+    assert response.headers["x-channels"] == "1"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.content == audio
+
+
+def test_stream_endpoint_requires_auth():
+    app = FastAPI()
+    app.include_router(tts_routes.router)
+
+    with TestClient(app) as client:
+        response = client.post(STREAM_PATH, json=_stream_body())
+
+    assert response.status_code == 401
+
+
+def test_stream_endpoint_returns_502_before_first_chunk(monkeypatch):
+    async def _stream(self, req, user):
+        raise RuntimeError("provider is down")
+        yield b""
+
+    monkeypatch.setattr(LiteLLMTTSProvider, "stream_synthesize", _stream)
+
+    app = FastAPI()
+    app.include_router(tts_routes.router)
+
+    with TestClient(app) as client:
+        client.cookies.set("AccessToken", _access_token())
+        response = client.post(STREAM_PATH, json=_stream_body())
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Streaming text-to-speech synthesis failed."
+
+
+def test_stream_endpoint_trims_credential_name(monkeypatch):
+    captured: dict = {}
+
+    async def _stream(self, req, user):
+        captured["credential_name"] = req.credential_name
+        yield b"\x00\x01"
+
+    monkeypatch.setattr(LiteLLMTTSProvider, "stream_synthesize", _stream)
+
+    app = FastAPI()
+    app.include_router(tts_routes.router)
+
+    with TestClient(app) as client:
+        client.cookies.set("AccessToken", _access_token())
+        response = client.post(
+            STREAM_PATH,
+            json=_stream_body(credential_name="  padded  "),
+        )
+
+    assert response.status_code == 200
+    assert captured["credential_name"] == "padded"
+
+
+# ---------------------------------------------------------------------------
+# ElevenLabs streaming provider
+# ---------------------------------------------------------------------------
+
+
+def _platform_credentials(api_base: str | None = None) -> CredentialResolution:
+    return CredentialResolution(kwargs={"api_key": "el-key", "api_base": api_base})
+
+
+def _elevenlabs_stream_request(**overrides) -> TTSRequest:
+    fields = {
+        "provider": "elevenlabs",
+        "model": "eleven_multilingual_v2",
+        "input": "Call the API.",
+        "voice_id": "voice-1",
+        "speed": 1.25,
+        "pronunciations": [PronunciationEntry(term="API", pronunciation="A P I")],
+    }
+    fields.update(overrides)
+    return TTSRequest(**fields)
+
+
+def _collect_stream(monkeypatch, handler):
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(tts_provider, "async_httpx_client", lambda: client)
+
+    async def scenario():
+        try:
+            provider = LiteLLMTTSProvider()
+            return [
+                chunk
+                async for chunk in provider.stream_synthesize(
+                    _elevenlabs_stream_request(),
+                    _user(),
+                )
+            ]
+        finally:
+            await client.aclose()
+
+    return asyncio.run(scenario())
+
+
+def test_elevenlabs_stream_builds_the_stream_url_and_pcm_format(monkeypatch):
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["params"] = dict(request.url.params)
+        captured["json"] = json.loads(request.content)
+        return httpx.Response(200, content=b"\x00\x01\x02\x03")
+
+    monkeypatch.setattr(tts_provider, "check_sufficient_credits", lambda *args: None)
+    monkeypatch.setattr(tts_provider, "post_credit_usage", lambda *args: None)
+    monkeypatch.setattr(
+        tts_provider,
+        "resolve_credentials",
+        lambda provider, credential_name, user: _platform_credentials(
+            "https://api.elevenlabs.io"
+        ),
+    )
+
+    chunks = _collect_stream(monkeypatch, handler)
+
+    assert b"".join(chunks) == b"\x00\x01\x02\x03"
+    assert captured["url"].startswith(
+        "https://api.elevenlabs.io/v1/text-to-speech/voice-1/stream"
+    )
+    assert captured["params"]["output_format"] == STREAM_OUTPUT_FORMAT
+    assert captured["json"] == {
+        "text": "Call the A P I.",
+        "model_id": "eleven_multilingual_v2",
+        "voice_settings": {"speed": 1.25},
+    }
+
+
+def test_stream_bills_once_on_the_first_chunk(monkeypatch):
+    usage: list[tuple] = []
+
+    def _post(request, provider, kind, units, token, space_id=None):
+        usage.append((provider, kind, units, space_id))
+
+    async def stream():
+        yield b"\x00\x01"
+        yield b"\x00\x02"
+        yield b"\x00\x03"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=stream())
+
+    monkeypatch.setattr(tts_provider, "check_sufficient_credits", lambda *args: None)
+    monkeypatch.setattr(tts_provider, "post_credit_usage", _post)
+    monkeypatch.setattr(
+        tts_provider,
+        "resolve_credentials",
+        lambda provider, credential_name, user: _platform_credentials(),
+    )
+
+    chunks = _collect_stream(monkeypatch, handler)
+    assert len(chunks) >= 1
+
+    assert len(usage) == 1
+    assert usage[0][0] == "elevenlabs"
+    assert usage[0][1] == "service"
+    assert usage[0][2] == len("Call the API.")
+
+
+def test_supports_streaming_only_for_elevenlabs():
+    assert supports_streaming("elevenlabs") is True
+    assert supports_streaming(" ElevenLabs ") is True
+    assert supports_streaming("openai") is False
+    assert supports_streaming("googlegemini") is False
+
+
+def test_stream_synthesize_rejects_a_non_elevenlabs_provider():
+    request = _elevenlabs_stream_request(
+        provider="openai",
+        model="tts-1",
+        credential_name=None,
+    )
+
+    async def scenario():
+        async for _chunk in LiteLLMTTSProvider().stream_synthesize(request, _user()):
+            raise AssertionError("no audio expected")
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(scenario())
+
+    assert error.value.status_code == 400
+
+
+def test_stream_format_matches_the_voice_sample_rate():
+    from voice_agent.tts_adapter import SAMPLE_RATE
+
+    assert STREAM_OUTPUT_FORMAT == f"pcm_{SAMPLE_RATE}"
