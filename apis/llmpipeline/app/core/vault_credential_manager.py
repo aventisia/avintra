@@ -7,7 +7,7 @@ from app.core.http_clients import requests_session
 from app.core.logger import logger
 from typing import Dict, Any
 from urllib.parse import quote
-import uuid
+import hashlib
 from app.core.config import settings, workspace_api_url
 
 PLATFORM_CREDENTIAL_TIMEOUT = (2, 5)
@@ -23,26 +23,88 @@ def clear_platform_credential_cache() -> None:
         _platform_credential_cache.clear()
 
 
+VAULT_CACHE_TTL_SECONDS = 300.0
+VAULT_CACHE_MAX_ENTRIES = 1000
+
+
 class VaultCredentialManager:
+    _cache: dict[tuple, tuple[float, Dict[str, Any]]] = {}
+    _cache_lock = threading.Lock()
+
     # Constructor: To initialize API URL and key (if any)
     def __init__(self, api_url: str | None = None):
         self.api_url = api_url or f"{workspace_api_url()}/vault-credential"
 
+    @classmethod
+    def clear_cache(cls) -> None:
+        """Drop every cached secret, e.g. between tests or after a rotation."""
+
+        with cls._cache_lock:
+            cls._cache.clear()
+
+    @classmethod
+    def _cached(cls, key: tuple) -> Dict[str, Any] | None:
+        now = time.monotonic()
+        with cls._cache_lock:
+            entry = cls._cache.get(key)
+            if entry is None:
+                return None
+            expires_at, data = entry
+            if expires_at <= now:
+                cls._cache.pop(key, None)
+                return None
+            return data
+
+    @classmethod
+    def _store(cls, key: tuple, data: Dict[str, Any]) -> None:
+        with cls._cache_lock:
+            if len(cls._cache) >= VAULT_CACHE_MAX_ENTRIES:
+                now = time.monotonic()
+                expired = [k for k, (exp, _) in cls._cache.items() if exp <= now]
+                for k in expired:
+                    cls._cache.pop(k, None)
+                while len(cls._cache) >= VAULT_CACHE_MAX_ENTRIES:
+                    cls._cache.pop(next(iter(cls._cache)), None)
+            cls._cache[key] = (time.monotonic() + VAULT_CACHE_TTL_SECONDS, data)
+
+    @staticmethod
+    def _cache_key(
+        credential: str,
+        jwt: str | None,
+        env_type: str,
+        tenant_id: str | None,
+        space_id: str | None,
+        api_url: str | None = None,
+    ) -> tuple:
+        # IMPORTANT NOTE: the token is part of the key, so a cached secret never
+        # crosses users even though the vault itself scopes by tenant and space.
+        token = hashlib.sha256((jwt or "").encode()).hexdigest()
+        return (
+            credential,
+            token,
+            env_type,
+            str(tenant_id or ""),
+            str(space_id or ""),
+            api_url or "",
+        )
+
     def get_vault_credential_secret_by_name(
         self,
         credential: str,
-        jwt: str = None,
+        jwt: str | None = None,
         env_type: str = "dev",
-        tenant_id: str = None,
-        space_id: str = None,
+        tenant_id: str | None = None,
+        space_id: str | None = None,
         model_call: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> Dict[str, Any] | None:
         """
         Fetches vault credential details by its NAME from the API.
 
         Runtime credential resolution is ALWAYS keyed by the credential NAME
         (never by id/GUID). The backend scopes the lookup by tenant_id + space_id
         + env_type, so the credential_name + tenant_id combination must be unique.
+        A successful lookup is cached for ``VAULT_CACHE_TTL_SECONDS``; failures
+        are never cached.
 
         :param credential: The NAME of the vault credential to retrieve.
         :param jwt: Optional JWT token for authorization.
@@ -52,7 +114,13 @@ class VaultCredentialManager:
         :param model_call: True only at sites that run or attribute a model call; it attaches a short-lived token that lets the backend also resolve tenant-level credentials.
         :return: A dictionary containing vault credential data or an error message.
         """
-        return self._get_vault_credential_secret_by_name(
+        if not credential:
+            return None
+        key = self._cache_key(credential, jwt, env_type, tenant_id, space_id, self.api_url)
+        cached = self._cached(key)
+        if cached is not None:
+            return dict(cached)
+        data = self._get_vault_credential_secret_by_name(
             credential,
             jwt,
             env_type=env_type,
@@ -141,16 +209,20 @@ class VaultCredentialManager:
             settings.JWT_SECRET_KEY,
             algorithm="HS512",
         )
+        if data:
+            self._store(key, data)
+            return dict(data)
+        return data
 
     def _get_vault_credential_secret_by_name(
         self,
         vault_credential_name: str,
-        jwt: str = None,
+        jwt: str | None = None,
         env_type: str = "dev",
-        tenant_id: str = None,
-        space_id: str = None,
+        tenant_id: str | None = None,
+        space_id: str | None = None,
         model_call: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> Dict[str, Any] | None:
         """Fetches vault credential details by its NAME from the API."""
         try:
             if not vault_credential_name:

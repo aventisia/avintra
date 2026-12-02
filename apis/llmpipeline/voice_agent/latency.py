@@ -10,8 +10,9 @@ Paste the printed table into ``app/features/voice_sessions/README.md`` and recor
 the run conditions there beside it (date, host, network, STT/LLM/TTS provider and
 model, realtime provider and model, turn-detection profile, preemptive
 generation). Realtime measures from the provider's speech-stop signal, which
-excludes the provider's own turn-detection silence, and falls back to the
-finalized caller transcript otherwise. The AI-first introduction is reported as
+excludes the provider's own turn-detection silence; a turn without that signal
+is recorded under ``transcript_to_speaking_ms`` and is not counted here. The
+AI-first introduction is reported as
 ``turn_kind=intro`` and never counted as a caller turn; the second table splits
 the first caller turn from the warm turns. A configuration with fewer than ten
 measured end-to-end caller turns exits non-zero, so an incomplete sample is never
@@ -60,13 +61,18 @@ def stage_values(timing: dict[str, Any]) -> dict[str, float | None]:
 
     first_token = _number(timing, "llm_first_token_ms")
     ttft = _number(timing, "ttft_ms")
+    end_to_end = (
+        _number(timing, "caller_to_speaking_ms")
+        if timing.get("reference") == "speech_end"
+        else None
+    )
 
     return {
         "stt": _number(timing, "stt_ms"),
         "endpointing": _number(timing, "endpointing_ms"),
         "first_token": first_token if first_token is not None else ttft,
         "first_audio": _number(timing, "tts_first_audio_ms"),
-        "end_to_end": _number(timing, "caller_to_speaking_ms"),
+        "end_to_end": end_to_end,
     }
 
 

@@ -30,6 +30,7 @@ PIPELINE_TIMING = {
     "turn_total_ms": 1200,
     "endpointing_ms": 250,
     "caller_to_speaking_ms": 1350,
+    "reference": "speech_end",
     "ttft_ms": None,
     "duration_ms": None,
 }
@@ -72,6 +73,36 @@ def test_realtime_falls_back_to_ttft_for_first_token_only() -> None:
         "first_audio": None,
         "end_to_end": None,
     }
+
+
+def test_a_transcript_referenced_turn_is_not_reported_as_caller_latency() -> None:
+    timing = dict(
+        REALTIME_TIMING,
+        reference="transcript",
+        transcript_to_speaking_ms=2600,
+        tts_first_audio_ms=None,
+        caller_to_speaking_ms=None,
+    )
+
+    assert stage_values(timing)["end_to_end"] is None
+
+
+def test_a_turn_without_an_acoustic_reference_is_not_reported() -> None:
+    timing = dict(REALTIME_TIMING, caller_to_speaking_ms=880)
+
+    assert stage_values(timing)["end_to_end"] is None
+
+
+def test_a_speech_end_referenced_realtime_turn_is_reported() -> None:
+    timing = dict(
+        REALTIME_TIMING,
+        reference="speech_end",
+        caller_to_speaking_ms=880,
+        tts_first_audio_ms=880,
+    )
+
+    assert stage_values(timing)["end_to_end"] == 880
+    assert stage_values(timing)["first_audio"] == 880
 
 
 def test_summarize_renders_p50_p95_and_skips_missing_stages() -> None:
