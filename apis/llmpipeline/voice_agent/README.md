@@ -23,7 +23,9 @@ Both engines publish the same `avintra.voice` events. Pipeline assistant
 transcripts come from the chat-engine deltas plus the spoken introduction;
 realtime assistant transcripts come from LiveKit's `conversation_item_added`,
 which includes the spoken introduction, and caller transcripts from
-`user_input_transcribed`. The pipeline engine runs the same per-message planner
+`user_input_transcribed`. The spoken introduction is published and written to
+conversation history once it is spoken, and only after consent resolves when a
+disclosure is required. The pipeline engine runs the same per-message planner
 as chat, so it binds only the tools and skills selected for that turn; the
 realtime engine has no planner and binds every configured capability for the
 whole call. Both engines publish each configured skill once as `skill.call` when
@@ -112,9 +114,11 @@ from 8 characters instead of 12, so audio starts on a short lead-in.
 `__CallRecording__Voice` and the consent service has issued a `ConsentGrant` for
 `audio_recording`. The caller hears one short question before egress starts;
 chat history is stored regardless of the answer, so recording is the only thing
-asked about. Silence, an unclear or low-confidence answer, an off-topic reply, and
-any STT/LLM failure never grant; they are re-asked within a small attempt and time
-budget and then treated as no.
+asked about. The worker never announces the decision: a yes starts egress, a no
+or timeout continues the call unrecorded, and both go straight into the agent's
+opening when the agent speaks first. Silence, an unclear or low-confidence
+answer, an off-topic reply, and any STT/LLM failure never grant; they are
+re-asked within a small attempt and time budget and then treated as no.
 
 Until that answer is applied, the utterance belongs to the gate alone: the
 pipeline adapter opens no chat turn, the realtime transcript writer queues no item,
@@ -122,18 +126,19 @@ knowledge prefetch and preemptive generation are held, and realtime tool calls a
 refused. Nothing said before the decision is replayed after it, and a decline or
 timeout starts an unrecorded call rather than muting it.
 
-Each decision is written before its side effect to
-`recordings/{conversationId}.consent.json` in the tenant's private container. The
-consent sidecar is what WorkspaceAPIs reads to gate the recording download; a call
-without one predates consent tracking and keeps the old behaviour. A caller who
+Consent decisions are kept in memory for the call and published to the caller UI;
+nothing about the decision is written to Azure. Egress startup runs behind the
+caller's reply, so LiveKit does not delay the opening. WorkspaceAPIs still reads
+any older `consent.json` sidecar to gate a recording download; a call without one
+keeps the old allowed behaviour. A caller who
 says "stop recording" stops egress first, deletes the partial audio and its status
 sidecar, and cannot re-grant in that call. When the agent waives consent
 (`__CallRecordingConsentRequired__Voice` off), egress starts after join under
 `method=waiver` and the quality notice plays before the opening. Audio-only OGG
 files go to the tenant's private blob container at `recordings/{conversationId}.ogg`;
 WorkspaceAPIs uses the same path for the owner's short-lived download link, and
-the tenant-retention job deletes the file, status, and consent sidecars with the
-conversation. Recording needs LiveKit Egress, Redis, and
+the tenant-retention job deletes the file, its status sidecar, and any older
+consent sidecar with the conversation. Recording needs LiveKit Egress, Redis, and
 `AZURE_BLOB_STORAGE_CONNECTION_STRING`; `deploy/livekit/docker-compose.yml` runs
 the first two locally. Set `LIVEKIT_NODE_IP` in `deploy/livekit/.env` to the host
 LAN IPv4 so egress can join the room; `127.0.0.1` breaks recording. Live speech

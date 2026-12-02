@@ -68,7 +68,7 @@ public static class VoiceRecordingHelpers
         $"recordings/{conversationId}.status.json";
 
     /// <summary>
-    /// Returns the blob name for one conversation's consent sidecar.
+    /// Returns the blob name for one conversation's legacy consent sidecar.
     /// </summary>
     /// <param name="conversationId">The voice conversation identifier.</param>
     /// <returns>A consent state blob name inside the tenant's container.</returns>
@@ -76,7 +76,7 @@ public static class VoiceRecordingHelpers
         $"recordings/{conversationId}.consent.json";
 
     /// <summary>
-    /// Reads the latest decision for one consent purpose.
+    /// Reads the latest decision for one consent purpose from a legacy sidecar.
     /// </summary>
     /// <param name="blobStorage">The storage client to read with.</param>
     /// <param name="containerName">The tenant's blob container, or null when it is unknown.</param>
@@ -151,7 +151,7 @@ public static class VoiceRecordingHelpers
     }
 
     /// <summary>
-    /// Deletes one conversation's recording, status sidecar, and consent sidecar; returns false when a blob cannot be removed.
+    /// Deletes one conversation's recording, status sidecar, and legacy consent sidecar; returns false when a blob cannot be removed.
     /// </summary>
     /// <param name="blobStorage">The storage client to delete with.</param>
     /// <param name="containerName">The tenant's blob container, or null when it is unknown.</param>

@@ -40,13 +40,11 @@ from voice_agent.realtime_adapters import (
     normalize_realtime_provider,
 )
 from voice_agent.session_runtime import run_session
-from voice_agent.consent import service as consent_service
 from voice_agent.tool_bridge import KNOWLEDGE_SYSTEM_INSTRUCTION
 from .voice_test_helpers import (
     FLOW_ID,
     TENANT_ID,
     USER_ID,
-    FakeConsentStore,
     FakeConversationLifecycle,
     voice_claims,
 )
@@ -622,6 +620,14 @@ def voice_persistence(monkeypatch):
     FakeConversationLifecycle.instances = []
     _FakeTranscriptWriter.instances = []
     _FakeUsageRecorder.instances = []
+    introductions: list[str] = []
+
+    async def fake_persist_introduction(_claims, _agent_settings, text) -> None:
+        introductions.append(text)
+
+    monkeypatch.setattr(
+        session_runtime, "persist_voice_introduction", fake_persist_introduction
+    )
     monkeypatch.setattr(
         session_runtime, "VoiceTurnTimingRecorder", _FakeTurnTimingRecorder
     )
@@ -632,12 +638,12 @@ def voice_persistence(monkeypatch):
         session_runtime, "VoiceRealtimeTranscriptWriter", _FakeTranscriptWriter
     )
     monkeypatch.setattr(session_runtime, "RealtimeUsageRecorder", _FakeUsageRecorder)
-    monkeypatch.setattr(consent_service, "ConsentStore", FakeConsentStore)
     return SimpleNamespace(
         recorders=_FakeTurnTimingRecorder.instances,
         lifecycles=FakeConversationLifecycle.instances,
         writers=_FakeTranscriptWriter.instances,
         usage=_FakeUsageRecorder.instances,
+        introductions=introductions,
     )
 
 
@@ -986,7 +992,7 @@ def test_realtime_items_are_not_queued_while_the_recording_decision_is_pending(
         )
         session.handlers["conversation_item_added"](
             SimpleNamespace(
-                item=llm.ChatMessage(role="assistant", content=["Recording is on."])
+                item=llm.ChatMessage(role="assistant", content=["I am Ava."])
             )
         )
         ctx.room.handlers["participant_disconnected"](ctx.caller)
@@ -1031,7 +1037,7 @@ class _GateStub:
 
     async def handle_turn(self, _transcript: str) -> str:
         self.awaiting = False
-        return "Recording is on."
+        return "I am Ava."
 
 
 class _RealtimeWriterStub:
