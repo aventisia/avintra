@@ -3793,7 +3793,8 @@ public class VaultCredentialService : IVaultCredentialService
         type is VaultCredentialTypesEnum.Outlook
             or VaultCredentialTypesEnum.Teams
             or VaultCredentialTypesEnum.Onedrive
-            or VaultCredentialTypesEnum.Sharepoint;
+            or VaultCredentialTypesEnum.Sharepoint
+            or VaultCredentialTypesEnum.Excel;
 
     /// <summary>
     /// Validates the shared Microsoft OAuth app form. The directory (tenant) id is not a

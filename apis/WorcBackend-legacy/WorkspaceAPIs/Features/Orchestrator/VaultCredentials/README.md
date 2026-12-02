@@ -108,6 +108,12 @@ Vault credential types map one-to-one to Corsair plugins (`Outlook`, `Teams`,
 `Onedrive`, `Sharepoint`, `Gmail`, `Googlecalendar`, ...). `M365` and
 `GoogleWorkspace` are not valid types in this release.
 
+`Excel` is the exception: it is a platform-only flat type for the in-house Excel
+connectors, uses the same app-only Microsoft form, and is not mirrored to Corsair.
+The rename script above leaves Excel-node flows working (connectors resolve their
+credential by name), but the Excel dropdown only lists `Excel` credentials, so users
+create one before selecting a credential for an Excel node.
+
 ## Persistence and compatibility
 
 `VaultCredential` owns `EncryptedKeyValue` rows (cascade delete) that hold the encrypted

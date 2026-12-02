@@ -2,9 +2,18 @@
   {
     "direction": "Input",
     "type": "text",
+    "name": "AzureTenantId",
+    "label": "Directory (tenant) ID",
+    "description": "Directory (tenant) ID",
+    "defaultValue": "",
+    "required": false
+  },
+  {
+    "direction": "Input",
+    "type": "text",
     "name": "ClientId",
-    "label": "Client Id",
-    "description": "Client Id for Excel.",
+    "label": "Application (client) ID",
+    "description": "Application (client) ID",
     "defaultValue": "",
     "required": true
   },
@@ -12,8 +21,8 @@
     "direction": "Input",
     "type": "password",
     "name": "ClientSecret",
-    "label": "Client Secret",
-    "description": "Client Secret for Excel.",
+    "label": "Client credentials (client secret)",
+    "description": "Client credentials (client secret)",
     "defaultValue": "",
     "required": true
   }
