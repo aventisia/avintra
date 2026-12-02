@@ -25,11 +25,13 @@ from livekit.agents.voice.room_io import RoomOptions
 from livekit.plugins import silero
 from livekit.rtc import RemoteParticipant
 
-from app.core.config import settings
+from app.core.config import settings, voice_tts_stream_url
 from app.core.logger import logger
+from app.features.litellm.tts.litellm_tts_provider import supports_streaming
 from app.features.redaction import RedactionPolicy, redaction_spans
 
 from .chat_bridge import (
+    KnowledgePrefetcher,
     VoiceChatBridge,
     load_realtime_chat_context,
     load_realtime_skill_prompt,
@@ -81,6 +83,7 @@ from .stt_adapter import (
 )
 from .tool_bridge import KNOWLEDGE_SYSTEM_INSTRUCTION, RealtimeToolBridge
 from .tts_adapter import LiteLLMTTS, build_tts_request
+from .tts_stream_client import stream_tts_sentence
 from .usage import RealtimeUsageRecorder, StreamingSTTUsageRecorder
 
 USAGE_FLUSH_INTERVAL_SECONDS = 60.0
@@ -205,6 +208,7 @@ class VoiceSession:
     timing: VoiceConnectionTiming = field(default_factory=VoiceConnectionTiming)
     agent_session: AgentSession | None = None
     pipeline_bridge: VoiceChatBridge | None = None
+    knowledge_prefetcher: KnowledgePrefetcher | None = None
     realtime_usage: RealtimeUsageRecorder | None = None
     stt_usage: StreamingSTTUsageRecorder | None = None
     realtime_transcript: VoiceRealtimeTranscriptWriter | None = None
@@ -309,6 +313,8 @@ class VoiceSession:
     def on_user_input_transcribed(self, event) -> None:
         if event.is_final:
             transcript = event.transcript or ""
+            if self.knowledge_prefetcher is not None:
+                self.knowledge_prefetcher.start_turn()
             if transcript.strip():
                 if self.consent_exchange and not self.consent_pending():
                     self.consent_exchange = False
@@ -328,8 +334,8 @@ class VoiceSession:
             self._observe_consent(transcript)
         else:
             self.events.caller_interim(event.transcript)
-            if self.pipeline_bridge is not None and not self.consent_pending():
-                self.pipeline_bridge.prefetch_kb(event.transcript)
+            if self.knowledge_prefetcher is not None and not self.consent_pending():
+                self.knowledge_prefetcher.prefetch(event.transcript)
 
     def _capture_recording_window(
         self,
@@ -827,6 +833,7 @@ async def run_session(
     # response, never from the caller's request, so it cannot point at another tenant.
     claims = claims_with_tenant_container(claims, agent_settings)
     started_at = time.perf_counter() if started_at is None else started_at
+    mode = engine_mode(agent_settings)
     redaction_policy = RedactionPolicy.from_settings(agent_settings.get("redaction"))
     turn_timing = VoiceTurnTimingRecorder(claims)
     events = VoiceSessionEvents(
@@ -834,13 +841,20 @@ async def run_session(
         publish=RoomEventPublisher(ctx.room),
         persist_turn=turn_timing,
         redaction_policy=redaction_policy,
+        engine=mode,
     )
     lifecycle = VoiceConversationLifecycle(claims)
 
     realtime_model = None
-    if engine_mode(agent_settings) == "realtime":
+    if mode == "realtime":
         try:
-            realtime_model = build_realtime_model(agent_settings, build_user(claims))
+            # IMPORTANT NOTE: a BYOK resolve reaches the vault over HTTP; keep it
+            # off the event loop while the room joins.
+            realtime_model = await asyncio.to_thread(
+                build_realtime_model,
+                agent_settings,
+                build_user(claims),
+            )
         except RealtimeConfigurationError as error:
             await _reject(ctx, claims, events, lifecycle, error.code, str(error))
             return
@@ -955,6 +969,7 @@ async def run_pipeline_session(session: VoiceSession) -> None:
     user = build_user(claims)
     bridge = VoiceChatBridge(claims=claims, agent_settings=agent_settings)
     session.pipeline_bridge = bridge
+    session.knowledge_prefetcher = bridge.knowledge_prefetcher
     engine_llm = VoiceEngineLLM(
         bridge=bridge,
         model=llm_settings.get("model") or "",
@@ -984,6 +999,11 @@ async def run_pipeline_session(session: VoiceSession) -> None:
         bool(agent_settings.get("preemptiveGeneration"))
         and not session.consent_pending()
     )
+    stream_tts = (
+        stream_tts_sentence
+        if voice_tts_stream_url() and supports_streaming(tts_request.provider)
+        else None
+    )
     session.agent_session = AgentSession(
         vad=vad,
         stt=pipeline_stt,
@@ -991,6 +1011,7 @@ async def run_pipeline_session(session: VoiceSession) -> None:
         tts=LiteLLMTTS(
             request=tts_request,
             user=user,
+            stream_synthesize=stream_tts,
             events=session.events,
         ),
         turn_handling={
@@ -1080,12 +1101,16 @@ async def run_realtime_session(
     )
     session.realtime_transcript.start()
 
+    knowledge_prefetcher = KnowledgePrefetcher(session.claims, agent_settings)
+    session.knowledge_prefetcher = knowledge_prefetcher
+
     tool_bridge = RealtimeToolBridge(
         session.claims,
         agent_settings,
         session.events,
         on_tool_call=session.realtime_transcript.add_tool_call,
         blocked=session.consent_pending,
+        knowledge=knowledge_prefetcher,
     )
     # IMPORTANT NOTE: these three reads are independent network/database calls on
     # the caller's first-turn path; running them in sequence adds their latency.
@@ -1304,6 +1329,8 @@ async def _finish(session: VoiceSession) -> None:
         await session.agent_session.aclose()
     if session.pipeline_bridge is not None:
         await session.pipeline_bridge.aclose()
+    elif session.knowledge_prefetcher is not None:
+        await session.knowledge_prefetcher.aclose()
     if session.realtime_transcript is not None:
         await session.realtime_transcript.aclose()
     if session.realtime_usage is not None:

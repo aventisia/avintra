@@ -53,6 +53,7 @@ VOICE_APPROVAL_APOLOGY = (
 KB_PREFETCH_MIN_CHARS = 12
 KB_PREFETCH_MAX_SUFFIX_CHARS = 16
 KB_PREFETCH_GROWTH = 1.25
+MAX_KB_SEARCHES_PER_TURN = 1
 
 RetrieveKnowledgeBase = Callable[[LLMRequest, User], Awaitable[str]]
 
@@ -342,34 +343,50 @@ def _retrieve_prefetch_error(task: asyncio.Task[str]) -> None:
         task.exception()
 
 
-class VoiceChatBridge:
-    """Run one caller turn through the chat engine and map its frames."""
+class KnowledgePrefetcher:
+    """Warm knowledge-base retrieval from a streaming interim transcript."""
 
     def __init__(
         self,
         claims: VoiceJobClaims,
         agent_settings: dict,
         *,
-        service: ChatService | None = None,
         retrieve_kb: RetrieveKnowledgeBase | None = None,
     ) -> None:
         self._claims = claims
         self._agent_settings = agent_settings
         self._user = build_user(claims)
-        self._service = service or chat_service
         self._retrieve_kb = retrieve_kb or retrieve_kb_context
         self._prefetch: tuple[str, asyncio.Task[str]] | None = None
+        self._searches = 0
 
-    def prefetch_kb(self, transcript: str) -> None:
+    @property
+    def has_knowledge_base(self) -> bool:
+        return bool((self._agent_settings.get("knowledgeBase") or {}).get("names"))
+
+    def start_turn(self) -> None:
+        """Reset the per-turn retrieval allowance at the caller's final transcript."""
+
+        self._searches = 0
+
+    def claim_search(self) -> bool:
+        """Take the turn's live-search allowance, or ``False`` when it is spent."""
+
+        if self._searches >= MAX_KB_SEARCHES_PER_TURN:
+            return False
+        self._searches += 1
+        return True
+
+    def prefetch(self, transcript: str) -> None:
         """Warm knowledge-base retrieval from a streaming interim transcript.
 
         The final transcript normally repeats the last interim with a short
         suffix, so the embedding call and the vector query finish before the
-        turn starts. ``_prefetched_context`` only reuses the result for such a
-        final; any other final is retrieved normally.
+        turn starts. ``take`` only reuses the result for such a final; any other
+        final is retrieved normally.
         """
 
-        if not (self._agent_settings.get("knowledgeBase") or {}).get("names"):
+        if not self.has_knowledge_base:
             return
         text = transcript.strip()
         normalized = _normalize_transcript(text)
@@ -400,7 +417,7 @@ class VoiceChatBridge:
         )
         return await self._retrieve_kb(request, self._user)
 
-    async def _prefetched_context(self, transcript: str) -> str | None:
+    async def take(self, transcript: str) -> str | None:
         """Take the prefetch for this turn, or ``None`` when it does not match."""
 
         prefetch, self._prefetch = self._prefetch, None
@@ -413,8 +430,19 @@ class VoiceChatBridge:
         if not prefetch_matches(text, transcript):
             _cancel_prefetch(task)
             return None
-        [context] = await asyncio.gather(task, return_exceptions=True)
-        return context if isinstance(context, str) else None
+        try:
+            [context] = await asyncio.wait_for(
+                asyncio.gather(task, return_exceptions=True), timeout=5.0
+            )
+        except (asyncio.TimeoutError, TimeoutError):
+            _cancel_prefetch(task)
+            return None
+        if not isinstance(context, str):
+            return None
+        # IMPORTANT NOTE: a hit spends the turn's one search, so a repeat tool
+        # call cannot trigger a second live query.
+        self._searches = MAX_KB_SEARCHES_PER_TURN
+        return context
 
     async def aclose(self) -> None:
         """Cancel a prefetch still running when the call ends."""
@@ -423,6 +451,48 @@ class VoiceChatBridge:
         if prefetch is not None:
             _cancel_prefetch(prefetch[1])
             await asyncio.gather(prefetch[1], return_exceptions=True)
+
+
+class VoiceChatBridge:
+    """Run one caller turn through the chat engine and map its frames."""
+
+    def __init__(
+        self,
+        claims: VoiceJobClaims,
+        agent_settings: dict,
+        *,
+        service: ChatService | None = None,
+        retrieve_kb: RetrieveKnowledgeBase | None = None,
+    ) -> None:
+        self._claims = claims
+        self._agent_settings = agent_settings
+        self._user = build_user(claims)
+        self._service = service or chat_service
+        self._retrieve_kb = retrieve_kb or retrieve_kb_context
+        self._knowledge = KnowledgePrefetcher(
+            claims,
+            agent_settings,
+            retrieve_kb=self._retrieve_kb,
+        )
+
+    @property
+    def knowledge_prefetcher(self) -> KnowledgePrefetcher:
+        return self._knowledge
+
+    def prefetch_kb(self, transcript: str) -> None:
+        """Warm knowledge-base retrieval from an interim transcript."""
+
+        self._knowledge.prefetch(transcript)
+
+    async def _prefetched_context(self, transcript: str) -> str | None:
+        """Take the prefetch for this turn, or ``None`` when it does not match."""
+
+        return await self._knowledge.take(transcript)
+
+    async def aclose(self) -> None:
+        """Cancel a prefetch still running when the call ends."""
+
+        await self._knowledge.aclose()
 
     async def stream_turn(self, transcript: str) -> AsyncIterator[VoiceTurnFrame]:
         """Stream one caller turn, always ending with exactly one ``done`` frame."""

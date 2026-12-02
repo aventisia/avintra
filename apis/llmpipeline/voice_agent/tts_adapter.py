@@ -14,6 +14,8 @@ import asyncio
 import base64
 import re
 import time
+from collections.abc import AsyncIterator
+from contextlib import aclosing
 from typing import Awaitable, Callable
 
 from livekit import rtc
@@ -38,6 +40,7 @@ _SENTENCE_BOUNDARY = re.compile(r"[.!?…]+[\"'”’)\]]*\s+|[。！？｡]+")
 _CLAUSE_BOUNDARY = re.compile(r"[,;:—–]\s+")
 
 SynthesizeSpeech = Callable[[TTSRequest, User], Awaitable[TTSResponse]]
+StreamSynthesize = Callable[[TTSRequest, User], AsyncIterator[bytes]]
 
 
 class SentenceBuffer:
@@ -157,6 +160,7 @@ class LiteLLMTTS(tts.TTS):
         request: TTSRequest,
         user: User,
         synthesize_speech: SynthesizeSpeech | None = None,
+        stream_synthesize: StreamSynthesize | None = None,
         events: VoiceSessionEvents | None = None,
     ) -> None:
         super().__init__(
@@ -167,6 +171,7 @@ class LiteLLMTTS(tts.TTS):
         self._request = request
         self._user = user
         self._synthesize_speech = synthesize_speech or LiteLLMTTSProvider().synthesize
+        self._stream_synthesize = stream_synthesize
         self._session_events = events
 
     @property
@@ -243,22 +248,92 @@ class LiteLLMTTSSynthesizeStream(tts.SynthesizeStream):
 
     async def _speak(self, output_emitter: tts.AudioEmitter, sentences: list[str]) -> None:
         for sentence in sentences:
+            if not sentence.strip():
+                continue
             started_at = time.perf_counter()
-            try:
-                frames = await self._adapter._synthesize_sentence(sentence)
-            except asyncio.CancelledError:
-                raise
-            except Exception as error:
+            if self._adapter._stream_synthesize is not None:
+                if await self._speak_streaming(output_emitter, sentence, started_at):
+                    continue
+            await self._speak_sentence(output_emitter, sentence, started_at)
+
+    async def _speak_sentence(
+        self,
+        output_emitter: tts.AudioEmitter,
+        sentence: str,
+        started_at: float,
+    ) -> None:
+        try:
+            frames = await self._adapter._synthesize_sentence(sentence)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            logger.warning(
+                "[voice-agent] speech synthesis failed: %s",
+                type(error).__name__,
+            )
+            return
+        if frames and self._session_events is not None:
+            self._session_events.tts_synthesis_started(self._turn_id, at=started_at)
+            self._session_events.tts_first_frame(self._turn_id)
+        for frame in frames:
+            output_emitter.push_frame(frame)
+            if not self._first_audio_sent and self._session_events is not None:
+                self._first_audio_sent = True
+                self._session_events.tts_first_audio(self._turn_id)
+
+    async def _speak_streaming(
+        self,
+        output_emitter: tts.AudioEmitter,
+        sentence: str,
+        started_at: float,
+    ) -> bool:
+        # IMPORTANT NOTE: False retries the sentence via non-streaming; True
+        # stops without replay once audio already started.
+        if self._session_events is not None:
+            self._session_events.tts_synthesis_started(self._turn_id, at=started_at)
+        request = self._adapter._request.model_copy(update={"input": sentence})
+        pending = bytearray()
+        emitted = False
+        try:
+            stream = self._adapter._stream_synthesize(request, self._adapter._user)
+            async with aclosing(stream):
+                async for chunk in stream:
+                    pending.extend(chunk)
+                    while len(pending) >= 2:
+                        take = min(len(pending) - len(pending) % 2, 1920)
+                        if take == 0:
+                            break
+                        frame = rtc.AudioFrame(
+                            data=pending[:take],
+                            sample_rate=SAMPLE_RATE,
+                            num_channels=1,
+                            samples_per_channel=take // 2,
+                        )
+                        del pending[:take]
+                        if not emitted:
+                            emitted = True
+                            if self._session_events is not None:
+                                self._session_events.tts_first_frame(self._turn_id)
+                        output_emitter.push_frame(frame)
+                        if not self._first_audio_sent and self._session_events is not None:
+                            self._first_audio_sent = True
+                            self._session_events.tts_first_audio(self._turn_id)
+            if pending:
+                pending.clear()
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            if not emitted:
                 logger.warning(
-                    "[voice-agent] speech synthesis failed: %s",
+                    "[voice-agent] streaming speech synthesis failed: %s",
                     type(error).__name__,
                 )
-                continue
-            if frames and self._session_events is not None:
-                self._session_events.tts_synthesis_started(self._turn_id, at=started_at)
-                self._session_events.tts_first_frame(self._turn_id)
-            for frame in frames:
-                output_emitter.push_frame(frame)
-                if not self._first_audio_sent and self._session_events is not None:
-                    self._first_audio_sent = True
-                    self._session_events.tts_first_audio(self._turn_id)
+                return False
+            logger.warning(
+                "[voice-agent] streaming speech synthesis stopped: %s",
+                type(error).__name__,
+            )
+            return True
+        if not emitted:
+            logger.warning("[voice-agent] streaming speech synthesis produced no audio")
+        return emitted

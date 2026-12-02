@@ -309,6 +309,8 @@ def test_session_events_cover_state_transcripts_tools_errors_and_timing():
     assert turn_timing["firstDeltaMs"] is not None
     voice_timing = turn_timing["voice_turn_timing"]
     assert set(voice_timing) == {
+        "engine",
+        "reference",
         "stt_ms",
         "llm_first_token_ms",
         "tts_first_audio_ms",
@@ -328,6 +330,8 @@ def test_session_events_cover_state_transcripts_tools_errors_and_timing():
     }
     assert voice_timing["turn_kind"] == "caller"
     assert voice_timing["turn_index"] == 1
+    assert voice_timing["engine"] == "pipeline"
+    assert voice_timing["reference"] is None
     assert voice_timing["stt_ms"] == 120
     assert voice_timing["llm_first_token_ms"] is not None
     assert voice_timing["tts_first_audio_ms"] is not None
@@ -476,7 +480,10 @@ def test_an_interim_transcript_warms_the_knowledge_base_prefetch():
         events=VoiceSessionEvents("conversation-1", publish=lambda _event: None),
         lifecycle=None,
         caller_identity="caller",
-        pipeline_bridge=SimpleNamespace(prefetch_kb=prefetched.append),
+        knowledge_prefetcher=SimpleNamespace(
+            prefetch=prefetched.append,
+            start_turn=lambda: None,
+        ),
     )
 
     session.on_user_input_transcribed(
@@ -787,6 +794,7 @@ def test_ai_first_speaks_the_resolved_introduction_and_wires_the_pipeline(
     assert options["llm"].model == "gpt-4o-mini"
     assert options["llm"].provider == "openai"
     assert isinstance(options["tts"], LiteLLMTTS)
+    assert options["tts"]._stream_synthesize is None
     assert options["turn_handling"]["turn_detection"] == "vad"
     assert options["turn_handling"]["endpointing"] == {"min_delay": 0.5, "max_delay": 3.0}
     assert options["turn_handling"]["interruption"] == {
@@ -819,6 +827,28 @@ def test_ai_first_speaks_the_resolved_introduction_and_wires_the_pipeline(
     assert closed["reason"] == "participant_disconnected"
     assert closed["code"] == WS_CLOSE_NORMAL
     assert events[-1] is closed
+
+
+def test_elevenlabs_pipeline_tts_uses_the_streaming_endpoint(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+    fake_session = _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
+
+    asyncio.run(
+        run_session(
+            ctx,
+            _claims(),
+            _settings(
+                tts={"provider": "elevenlabs", "model": "eleven_multilingual_v2"}
+            ),
+        )
+    )
+
+    [session] = fake_session.instances
+    tts_engine = session.options["tts"]
+    assert isinstance(tts_engine, LiteLLMTTS)
+    assert tts_engine._stream_synthesize is session_runtime.stream_tts_sentence
 
 
 def test_configured_skills_are_published_when_the_call_starts(
@@ -1682,7 +1712,10 @@ def test_an_interim_transcript_does_not_warm_the_prefetch_while_consent_is_pendi
         events=VoiceSessionEvents("conversation-1", publish=lambda _event: None),
         lifecycle=None,
         caller_identity="caller",
-        pipeline_bridge=SimpleNamespace(prefetch_kb=prefetched.append),
+        knowledge_prefetcher=SimpleNamespace(
+            prefetch=prefetched.append,
+            start_turn=lambda: None,
+        ),
         consent_gate=SimpleNamespace(awaiting=True),
     )
 
