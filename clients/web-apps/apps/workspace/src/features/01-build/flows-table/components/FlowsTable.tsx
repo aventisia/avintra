@@ -196,7 +196,6 @@ export const FlowsTable = () => {
         canManageActions: false,
         canRun: true,
         showBuildMetadata: false,
-        withFilters: false,
       }),
     [],
   );
@@ -220,7 +219,7 @@ export const FlowsTable = () => {
 
   const toolbarTable = hasTD ? buildTable : assignedTable;
   const shelfSummaries = filterFolderSummaries(folderSummaries, searchText);
-  const isFiltered = hasTD && buildTable.getState().columnFilters.length > 0;
+  const isFiltered = toolbarTable.getState().columnFilters.length > 0;
 
   const buildEmptyMessage = getAgentsEmptyMessage({
     isSearching,
@@ -230,14 +229,18 @@ export const FlowsTable = () => {
     hasAnyAgents: buildRows.length > 0,
     hasArchivedAgents: archivedCount > 0,
   });
-  const assignedEmptyMessage = isSearching
-    ? { primary: "No agents found", secondary: "Try adjusting your search." }
-    : {
-        primary: "No agents assigned",
-        secondary: "Agents assigned to your machines and shared with you appear here.",
-      };
+  const assignedEmptyMessage = isFiltered
+    ? { primary: "No agents match these filters", secondary: "Try changing or resetting them." }
+    : isSearching
+      ? { primary: "No agents found", secondary: "Try adjusting your search." }
+      : {
+          primary: "No agents assigned",
+          secondary: "Agents assigned to your machines and shared with you appear here.",
+        };
   // A developer with no assigned agents keeps the page to Build; a TU-only user needs the empty state.
   const showAssignedSection = hasTU && (!hasTD || assignedRows.length > 0);
+  // Section labels are redundant when only one list is on the page.
+  const showSectionHeadings = hasTD && showAssignedSection;
 
   return (
     <>
@@ -289,20 +292,23 @@ export const FlowsTable = () => {
 
           {showAssignedSection && (
             <section
-              aria-labelledby="assigned-section-heading"
-              className={cn("space-y-2.5", hasTD && "border-t border-line pt-4")}
+              aria-label={showSectionHeadings ? undefined : "Assigned agents"}
+              aria-labelledby={showSectionHeadings ? "assigned-section-heading" : undefined}
+              className={cn("space-y-2.5", showSectionHeadings && "border-t border-line pt-4")}
             >
-              <div className="flex min-h-7 items-center justify-between gap-3">
-                <h2
-                  id="assigned-section-heading"
-                  className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-ink-2"
-                >
-                  Assigned
-                  <span className="text-[12px] tabular-nums text-muted-foreground">
-                    {assignedTable.getFilteredRowModel().rows.length}
-                  </span>
-                </h2>
-              </div>
+              {showSectionHeadings && (
+                <div className="flex min-h-7 items-center justify-between gap-3">
+                  <h2
+                    id="assigned-section-heading"
+                    className="flex min-w-0 items-center gap-2 text-[13px] font-medium text-ink-2"
+                  >
+                    Assigned
+                    <span className="text-[12px] tabular-nums text-muted-foreground">
+                      {assignedTable.getFilteredRowModel().rows.length}
+                    </span>
+                  </h2>
+                </div>
+              )}
               <AgentsListView
                 table={assignedTable}
                 view={view}
@@ -324,17 +330,23 @@ export const FlowsTable = () => {
           )}
 
           {hasTD && (
-            <section aria-labelledby="build-section-heading" className="space-y-2.5">
-              <SectionHeading
-                id="build-section-heading"
-                title="Build"
-                count={buildTable.getFilteredRowModel().rows.length}
-                hint={getAgentsSectionHint({
-                  isSearching,
-                  isFiltered,
-                  agentCount: buildAgents.length,
-                })}
-              />
+            <section
+              aria-label={showSectionHeadings ? undefined : "Build agents"}
+              aria-labelledby={showSectionHeadings ? "build-section-heading" : undefined}
+              className="space-y-2.5"
+            >
+              {showSectionHeadings && (
+                <SectionHeading
+                  id="build-section-heading"
+                  title="Build"
+                  count={buildTable.getFilteredRowModel().rows.length}
+                  hint={getAgentsSectionHint({
+                    isSearching,
+                    isFiltered,
+                    agentCount: buildAgents.length,
+                  })}
+                />
+              )}
               <AgentsListView
                 table={buildTable}
                 view={view}

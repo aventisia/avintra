@@ -20,6 +20,7 @@ import {
   AgentPlatformCell,
   AgentTypeCell,
   CreatorCell,
+  EMPTY_VALUE,
 } from "./agent-cells/AgentTableCells";
 import { FlowRowActionItems } from "./flow-row-actions/FlowRowActionItems";
 
@@ -42,8 +43,6 @@ type FlowsTableColumnsOptions = {
   canRun?: boolean;
   /** True for Build rows: show Access, Created by and Created on. */
   showBuildMetadata?: boolean;
-  /** False for Assigned rows: no column filters. */
-  withFilters?: boolean;
 };
 
 /**
@@ -56,7 +55,6 @@ export const flowsTableColumns = ({
   canManageActions = true,
   canRun = false,
   showBuildMetadata = true,
-  withFilters = true,
 }: FlowsTableColumnsOptions): ColumnDef<AgentRow>[] => [
   ...(canManageActions
     ? [getTableCNSelectColumn<AgentRow>({ enableHiding: true, meta: getLabelMeta("select") })]
@@ -81,10 +79,11 @@ export const flowsTableColumns = ({
           accessorFn: (row: AgentRow) => row.run?.status,
           meta: getLabelMeta("status"),
           header: renderHeader("status"),
-          cell: ({ row }: { row: { original: AgentRow } }) =>
-            row.original.run?.kind === "automation" ? (
-              <AgentStatusBadge status={row.original.run.status} />
-            ) : null,
+          cell: ({ row }: { row: { original: AgentRow } }) => (
+            <AgentStatusBadge
+              status={row.original.run?.kind === "automation" ? row.original.run.status : undefined}
+            />
+          ),
         },
         {
           id: "run",
@@ -94,32 +93,30 @@ export const flowsTableColumns = ({
           cell: ({ row }: { row: { original: AgentRow } }) =>
             row.original.run ? (
               <AgentRunControl run={row.original.run} flowName={row.original.name} />
-            ) : null,
+            ) : (
+              EMPTY_VALUE
+            ),
         },
       ]
     : []),
   {
     accessorKey: "type",
-    meta: withFilters
-      ? {
-          ...getLabelMeta("type"),
-          variant: "multiSelect",
-          options: AGENT_TYPES.map(({ value, label, icon }) => ({ value, label, icon })),
-        }
-      : getLabelMeta("type"),
+    meta: {
+      ...getLabelMeta("type"),
+      variant: "multiSelect",
+      options: AGENT_TYPES.map(({ value, label, icon }) => ({ value, label, icon })),
+    },
     header: renderHeader("type"),
-    cell: ({ row }) => <AgentTypeCell type={String(row.original.type)} />,
+    cell: ({ row }) => <AgentTypeCell type={row.original.type} />,
   },
   {
     id: "supportedPlatform",
     accessorFn: getAgentPlatform,
-    meta: withFilters
-      ? {
-          ...getLabelMeta("supportedPlatform"),
-          variant: "multiSelect",
-          options: AGENT_PLATFORMS,
-        }
-      : getLabelMeta("supportedPlatform"),
+    meta: {
+      ...getLabelMeta("supportedPlatform"),
+      variant: "multiSelect",
+      options: AGENT_PLATFORMS,
+    },
     header: renderHeader("supportedPlatform"),
     cell: ({ row }) => <AgentPlatformCell platform={getAgentPlatform(row.original)} />,
   },
@@ -127,13 +124,11 @@ export const flowsTableColumns = ({
     ? [
         {
           accessorKey: "accessLevel",
-          meta: withFilters
-            ? {
-                ...getLabelMeta("accessLevel"),
-                variant: "multiSelect",
-                options: filterOptions?.accessLevel ?? [],
-              }
-            : getLabelMeta("accessLevel"),
+          meta: {
+            ...getLabelMeta("accessLevel"),
+            variant: "multiSelect",
+            options: filterOptions?.accessLevel ?? [],
+          },
           header: renderHeader("accessLevel"),
           cell: ({ row }: { row: { original: AgentRow } }) => (
             <AccessLevelCell accessLevel={row.original.accessLevel} />
