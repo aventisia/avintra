@@ -56,4 +56,4 @@ Every fix loop below (checks, review, security pass) stops after two attempts in
     - Review findings fixed, and any left open with why.
     - Blast radius and merge safety from the latest review.
     - For **Security**: the pentest mode, security findings by evidence level and severity, and the report path. When step 4 turned on the security pass for a **Standard** brief, say so, so the user can correct the issue's Route.
-    - Next steps: `/commit`, push, then `/merge-local` to test on `local-main` (feedback comes back to this branch); once the ACs pass, `/create-pr`.
+    - Next steps: `/commit`, push, then `/merge-local` and `/e2e-test` to test on `local-main` (feedback comes back to this branch); once the ACs pass, `/create-pr`.

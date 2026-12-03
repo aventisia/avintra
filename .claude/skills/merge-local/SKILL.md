@@ -48,8 +48,13 @@ If any git command fails, stop at that step and report the exact error.
 
 6. **Verify.** Run `git -C "$MAIN" status` and `git -C "$MAIN" log --oneline -3`. Done when `local-main` is clean, contains the branch tip (`git -C "$MAIN" merge-base --is-ancestor "<branch>" local-main`), and still has no upstream. Report how far `local-main` is behind `origin/main` (`git -C "$MAIN" rev-list --left-right --count local-main...origin/main`); never reset or rebase it to catch up, and never push it.
 
-7. **Hand off.** Report the branch, the `local-main` HEAD, and whether `local-main` was created or reused. Then tell the user:
-   - In `MAIN`, ready the stack per `STACK.md`: `dekit up`, then `dekit restart <service>` for anything that does not hot-reload.
-   - Walk the ACs there, by hand or per `UI-WALK.md`, following `local-issues/<n>/e2e-guide.md` in the worktree when it exists (give its absolute path). Without one, say so and suggest re-running the hand-off of `/implement-issue`.
+7. **Carry the issue folder across.** The issue number `<n>` is the branch name's leading digits (`668/feat/...` → `668`); with none, skip this step. Source: the worktree where the branch is checked out (`git worktree list`), whose `local-issues/<n>/` must exist; otherwise say it has no issue folder and skip.
+   - Require `git -C "$MAIN" check-ignore -q "local-issues/<n>"` to succeed, so only gitignored scratch is written; otherwise stop.
+   - Copy without deleting anything in `MAIN`, so evidence already there survives a re-merge: `mkdir -p "$MAIN/local-issues/<n>" && cp -a "<source worktree>/local-issues/<n>/." "$MAIN/local-issues/<n>/"`.
+   - Record the source: write the worktree's absolute path into `"$MAIN/local-issues/<n>/.worktree"`, one line. `/e2e-test` copies its evidence back there.
+   - Never copy anything but that folder, and never into a tracked path.
+
+8. **Hand off.** Report the branch, the `local-main` HEAD, whether `local-main` was created or reused, and whether the issue folder was copied. Then tell the user:
+   - In `MAIN`, run `/e2e-test <n>` to walk the ACs: it readies the stack per `STACK.md`, follows `local-issues/<n>/e2e-guide.md`, and copies the evidence back. Without a guide, say so and suggest re-running the hand-off of `/implement-issue`. To test by hand instead: `dekit up` there, then `dekit restart <service>` for anything that does not hot-reload.
    - Run `dekit down` in the worktree if any of its services are still up.
    - Feedback goes back to the worktree branch; when the ACs pass, `/create-pr` from that branch.
