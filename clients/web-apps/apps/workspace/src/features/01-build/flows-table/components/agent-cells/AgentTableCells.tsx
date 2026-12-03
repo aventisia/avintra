@@ -20,7 +20,8 @@ import { getAccessLevelLabel, getAgentBuilderLink } from "../../utils/agent-attr
 import { getFlowTypeLabel } from "../../utils/flow-type-label.util";
 import { FolderChip } from "../FolderChip";
 
-const EMPTY_VALUE = <span className="text-muted-foreground">-</span>;
+/** Placeholder for an empty table cell. */
+export const EMPTY_VALUE = <span className="text-muted-foreground">-</span>;
 
 type AgentNameCellProps = {
   flow: FlowsTableDto;
@@ -95,16 +96,16 @@ export const AgentNameCell = ({
 /**
  * Agent type label.
  */
-export const AgentTypeCell = ({ type }: { type: string }) => (
-  <span className="text-ink-2">
-    {AGENT_TYPES.find((option) => option.value === type)?.label ?? getFlowTypeLabel(type)}
-  </span>
-);
+export const AgentTypeCell = ({ type }: { type?: string }) => {
+  const label =
+    AGENT_TYPES.find((option) => option.value === type)?.label ?? getFlowTypeLabel(type);
+  return label ? <span className="text-ink-2">{label}</span> : EMPTY_VALUE;
+};
 
 /**
  * Where the agent runs, with its icon.
  */
-export const AgentPlatformCell = ({ platform }: { platform: AgentPlatform }) => {
+export const AgentPlatformCell = ({ platform }: { platform?: AgentPlatform }) => {
   const agentPlatform = AGENT_PLATFORMS.find((option) => option.value === platform);
   if (!agentPlatform) return EMPTY_VALUE;
 
