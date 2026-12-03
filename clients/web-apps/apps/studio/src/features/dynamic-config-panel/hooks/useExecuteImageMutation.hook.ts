@@ -1,4 +1,3 @@
-import { toast } from "@avplatform/ui/sonner";
 import { useMutation } from "@tanstack/react-query";
 
 import { generateImageResponse } from "../apis/llm-pipelines-apis";
@@ -14,15 +13,12 @@ function readableError(error: unknown): string {
 
 /**
  * Hook to handle image generation/editing mutation.
- * Shows the readable provider message on failure and keeps it for the test screen.
+ * Keeps the readable provider message for the test screen; the screen renders
+ * it inline, so no error toast here.
  */
 export const useExecuteImageMutation = () => {
   const { isPending, mutate, isSuccess, data, error, reset } = useMutation({
     mutationFn: generateImageResponse,
-
-    onError: (mutationError) => {
-      toast.error(readableError(mutationError));
-    },
   });
 
   return {
