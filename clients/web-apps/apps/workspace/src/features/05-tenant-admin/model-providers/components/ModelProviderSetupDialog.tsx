@@ -1,5 +1,6 @@
 import { Switch } from "@avplatform/ui";
 import { Badge } from "@avplatform/ui/badge";
+import { Button } from "@avplatform/ui/buttons";
 import { CrudCreateButton } from "@avplatform/ui/crud-dialog";
 import { crudDialogFieldClasses } from "@avplatform/ui/form";
 import { FIELD_CONTAINER, cn } from "@avplatform/ui/lib";
@@ -11,6 +12,13 @@ import {
   SelectValue,
 } from "@avplatform/ui/select";
 import { toast } from "@avplatform/ui/sonner";
+import {
+  SEGMENTED_TABS_LIST_CLASS,
+  SEGMENTED_TABS_TRIGGER_CLASS,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from "@avplatform/ui/tabs";
 import { Tooltip } from "@avplatform/ui/tooltip";
 import { formatCapabilityLabel, toModelCapability } from "@avplatform/ui/utils";
 import { CircleNotchIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
@@ -23,7 +31,6 @@ import { FormField } from "@/components/card-dialog/FormField";
 import { StatusLine } from "@/components/card-dialog/StatusLine";
 import { getSelectableTenantVaultCredentialOptions } from "@/features/02-configure/vault-credentials/apis/vault-credentials.apis";
 import { TENANT_OPTIONS_QUERY_KEY } from "@/features/02-configure/vault-credentials/constants";
-import { pluralize } from "@/utils/pluralize.util";
 
 import { getLlmModelsV2, upsertModelProvider } from "../apis/model-provider-apis";
 import { getVaultCredentialTypeForProvider } from "../constants/model-provider-definitions";
@@ -37,6 +44,12 @@ import {
   canonicalizeModelIds,
   canonicalizeProviderModels,
 } from "../utils/model-id.util";
+import {
+  type ModelView,
+  applyModelsEnabled,
+  listVisibleModels,
+  orderPinnedFirst,
+} from "../utils/model-list.util";
 import { getSupportedModalities } from "../utils/supported-modalities.util";
 import { ProviderIcon } from "./ProviderIcon";
 
@@ -62,6 +75,8 @@ export const ModelProviderSetupDialog = () => {
   const [providerModels, setProviderModels] = useState<LlmModelInfoDto[]>([]);
   const [isProvidersLoading, setIsProvidersLoading] = useState(false);
   const [modelSearch, setModelSearch] = useState("");
+  const [modelView, setModelView] = useState<ModelView>("all");
+  const [pinnedModelIds, setPinnedModelIds] = useState<string[]>([]);
 
   const resetState = () => {
     setStep("credential");
@@ -71,6 +86,8 @@ export const ModelProviderSetupDialog = () => {
     setIsDisabled(false);
     setProviderModels([]);
     setModelSearch("");
+    setModelView("all");
+    setPinnedModelIds([]);
   };
 
   useEffect(() => {
@@ -81,7 +98,9 @@ export const ModelProviderSetupDialog = () => {
     if (config) {
       const savedCredential = config.credentialName ?? config.credentialId ?? "";
       setSelectedCredentialName(savedCredential);
-      setEnabledModelIds(canonicalizeModelIds(provider.value, config.enabledModelIds ?? []));
+      const savedModelIds = canonicalizeModelIds(provider.value, config.enabledModelIds ?? []);
+      setEnabledModelIds(savedModelIds);
+      setPinnedModelIds(savedModelIds);
       setEnabledModels(canonicalizeEnabledModels(provider.value, config.enabledModels ?? []));
       setIsDisabled(Boolean(config.isDisabled));
       setStep("models");
@@ -185,31 +204,27 @@ export const ModelProviderSetupDialog = () => {
     });
   };
 
-  const toggleModel = (model: LlmModelInfoDto) => {
-    const isEnabled = enabledModelIds.includes(model.id);
-    setEnabledModelIds((prev) =>
-      isEnabled ? prev.filter((m) => m !== model.id) : [...prev, model.id],
-    );
-    setEnabledModels((prev) =>
-      isEnabled
-        ? prev.filter((m) => m.modelId !== model.id)
-        : [...prev, { modelId: model.id, capability: toModelCapability(model.capability) }],
-    );
+  const setModelsEnabled = (models: LlmModelInfoDto[], enable: boolean) => {
+    const next = applyModelsEnabled({ enabledModelIds, enabledModels }, models, enable);
+    setEnabledModelIds(next.enabledModelIds);
+    setEnabledModels(next.enabledModels);
   };
 
-  const filteredModels = useMemo(() => {
-    const query = modelSearch.trim().toLowerCase();
-    return providerModels.filter((m) => {
-      if (!query) return true;
-      const capability = m.capability?.toLowerCase() ?? "";
-      const capabilityLabel = formatCapabilityLabel(m.capability)?.toLowerCase() ?? "";
-      return (
-        m.id.toLowerCase().includes(query) ||
-        capability.includes(query) ||
-        capabilityLabel.includes(query)
-      );
-    });
-  }, [providerModels, modelSearch]);
+  const orderedModels = useMemo(
+    () => orderPinnedFirst(providerModels, pinnedModelIds),
+    [providerModels, pinnedModelIds],
+  );
+
+  const visibleModels = useMemo(
+    () =>
+      listVisibleModels({
+        models: orderedModels,
+        enabledModelIds,
+        view: modelView,
+        search: modelSearch,
+      }),
+    [orderedModels, enabledModelIds, modelView, modelSearch],
+  );
 
   const isSaving = upsertMutation.isPending;
   const enabledCount = enabledModelIds.length;
@@ -264,7 +279,9 @@ export const ModelProviderSetupDialog = () => {
           <StatusLine tone={step === "models" && enabledCount > 0 ? "open" : "idle"}>
             {step === "credential"
               ? "Step 1 of 2 · Choose a credential"
-              : `${enabledCount} ${pluralize(enabledCount, "model")} enabled`}
+              : isProvidersLoading
+                ? `${enabledCount} enabled`
+                : `${enabledCount} enabled · ${providerModels.length} listed`}
           </StatusLine>
           <div className="flex shrink-0 items-center gap-2">
             {step === "models" && (
@@ -307,13 +324,11 @@ export const ModelProviderSetupDialog = () => {
         credentialSelect
       ) : (
         <div className="space-y-4">
-          {credentialSelect}
-
           <div className="flex items-center justify-between gap-4 rounded-md bg-sunken/80 px-3.5 py-3 ring-1 ring-line">
             <label htmlFor={disabledId} className="min-w-0">
               <span className="block text-[13px] font-semibold text-ink">Disable provider</span>
               <span className="block text-[12px] text-muted-foreground">
-                Disabled providers will not be available to use.
+                Turns the provider off everywhere; its credential and enabled models are kept.
               </span>
             </label>
             <Switch
@@ -323,6 +338,8 @@ export const ModelProviderSetupDialog = () => {
               size="sm"
             />
           </div>
+
+          {credentialSelect}
 
           {isProvidersLoading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-[13px] text-muted-foreground">
@@ -347,13 +364,48 @@ export const ModelProviderSetupDialog = () => {
                 />
               </div>
 
-              {filteredModels.length === 0 ? (
+              <div className="flex items-center justify-between gap-2">
+                <Tabs value={modelView} onValueChange={(value) => setModelView(value as ModelView)}>
+                  <TabsList className={SEGMENTED_TABS_LIST_CLASS}>
+                    <TabsTrigger value="all" className={SEGMENTED_TABS_TRIGGER_CLASS}>
+                      All
+                    </TabsTrigger>
+                    <TabsTrigger value="enabled" className={SEGMENTED_TABS_TRIGGER_CLASS}>
+                      Enabled ({enabledCount})
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Enable all shown models"
+                    disabled={visibleModels.length === 0}
+                    onClick={() => setModelsEnabled(visibleModels, true)}
+                  >
+                    Enable all
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label="Disable all shown models"
+                    disabled={visibleModels.length === 0}
+                    onClick={() => setModelsEnabled(visibleModels, false)}
+                  >
+                    Disable all
+                  </Button>
+                </div>
+              </div>
+
+              {visibleModels.length === 0 ? (
                 <p className="py-8 text-center text-[13px] text-muted-foreground">
-                  No models match your search.
+                  {modelView === "enabled" && !modelSearch.trim()
+                    ? "No models are enabled yet."
+                    : "No models match your search."}
                 </p>
               ) : (
                 <ul className="max-h-[320px] divide-y divide-line overflow-y-auto overscroll-contain rounded-md ring-1 ring-line">
-                  {filteredModels.map((model) => {
+                  {visibleModels.map((model) => {
                     const capabilityLabel = formatCapabilityLabel(model.capability);
                     const supportedModalities = getSupportedModalities(model);
 
@@ -381,7 +433,7 @@ export const ModelProviderSetupDialog = () => {
                         <Switch
                           aria-label={`Enable ${model.id}`}
                           checked={enabledModelIds.includes(model.id)}
-                          onCheckedChange={() => toggleModel(model)}
+                          onCheckedChange={(checked) => setModelsEnabled([model], checked)}
                           size="sm"
                         />
                       </li>
