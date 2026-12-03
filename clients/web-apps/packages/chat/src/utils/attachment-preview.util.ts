@@ -20,6 +20,8 @@ export type AttachmentPreview = {
 };
 
 const PDF_TYPE = "application/pdf";
+const PDF_SIGNATURE = "%PDF-";
+const PDF_SIGNATURE_WINDOW_BYTES = 1024;
 const OFFICE_NAME = /\.(docx|xlsx|xls|ods)$/i;
 const EXTRACTED_TEXT_NOTICE = "Text the assistant read from this file";
 
@@ -49,6 +51,9 @@ const dataUrlToBlob = (dataUrl: string) => {
   );
   return new Blob([bytes], { type: mimeTypeOf(dataUrl) });
 };
+
+const looksLikePdf = async (blob: Blob) =>
+  (await blob.slice(0, PDF_SIGNATURE_WINDOW_BYTES).text()).includes(PDF_SIGNATURE);
 
 const textOf = async (attachment: PreviewableAttachment) => {
   if (attachment.file) return attachment.file.text();
@@ -91,6 +96,16 @@ export const buildAttachmentPreview = async (
     const dataUrl = findPart(attachment, "file")?.data;
     const source = file ?? (dataUrl ? dataUrlToBlob(dataUrl) : null);
     if (!source) return unavailable(PDF_TYPE);
+    if (!(await looksLikePdf(source)))
+      return {
+        file: {
+          name,
+          contentType: "application/octet-stream",
+          sizeBytes: source.size,
+          url: objectUrl(source),
+        },
+        release,
+      };
     const blob = new Blob([source], { type: PDF_TYPE });
     return {
       file: { name, contentType: PDF_TYPE, sizeBytes: blob.size, url: objectUrl(blob) },

@@ -142,6 +142,21 @@ describe("buildAttachmentPreview", () => {
     expect(blob.type).toBe("application/pdf");
   });
 
+  it("offers a file that is not a PDF as a download instead of a PDF frame", async () => {
+    const notPdf = new File(["not a pdf"], "broken.pdf", { type: "application/pdf" });
+
+    const { file } = await buildAttachmentPreview({
+      name: "broken.pdf",
+      type: "document",
+      contentType: "application/pdf",
+      file: notPdf,
+    });
+
+    expect(file.contentType).toBe("application/octet-stream");
+    expect(file.name).toBe("broken.pdf");
+    expect(file.url).toMatch(/^blob:/);
+  });
+
   it("shows an image from its sent data URL when the file is gone", async () => {
     const { file } = await buildAttachmentPreview({
       name: "shot.png",

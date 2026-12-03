@@ -1,6 +1,6 @@
 # UI Walk
 
-Shared reference for walking a change through the web UI in Orca's built-in browser, as its users would, and recording per-AC evidence. The caller supplies the ACs to walk, the brief's new user flow, the changed files, and the evidence directory (`<dir>`, such as `local-issues/<n>/`).
+Shared reference for walking a change through the web UI in Orca's built-in browser, as its users would, and recording per-AC evidence. The caller supplies the ACs to walk, the brief's new user flow, the changed files, and the evidence directory (`<dir>`, such as `local-issues/<n>/`); `local-issues/<n>/e2e-guide.md`, written by `/implement-issue`, carries those inputs plus the fixtures and per-AC steps. The walk runs on `local-main` in the main checkout, never a worktree.
 
 Load the `orca-cli` skill and its browser reference before the first browser command; it resolves the Orca executable. On Linux outside Orca, bare `orca` is the GNOME screen reader. The stack must already be serving the change per `STACK.md`.
 

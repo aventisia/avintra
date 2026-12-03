@@ -50,6 +50,6 @@ If any git command fails, stop at that step and report the exact error.
 
 7. **Hand off.** Report the branch, the `local-main` HEAD, and whether `local-main` was created or reused. Then tell the user:
    - In `MAIN`, ready the stack per `STACK.md`: `dekit up`, then `dekit restart <service>` for anything that does not hot-reload.
-   - Walk the ACs there, by hand or per `UI-WALK.md`.
+   - Walk the ACs there, by hand or per `UI-WALK.md`, following `local-issues/<n>/e2e-guide.md` in the worktree when it exists (give its absolute path). Without one, say so and suggest re-running the hand-off of `/implement-issue`.
    - Run `dekit down` in the worktree if any of its services are still up.
    - Feedback goes back to the worktree branch; when the ACs pass, `/create-pr` from that branch.
