@@ -3148,6 +3148,12 @@ namespace WorkspaceAPIs.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("Space");
+
                     b.Property<Guid?>("SpaceId")
                         .HasColumnType("uuid");
 
@@ -3172,6 +3178,11 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.HasIndex("CreatedByUserId");
 
                     b.HasIndex("LastModifiedByUserId");
+
+                    b.HasIndex("TenantId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_vault_Credentials_TenantId_Name_TenantScope")
+                        .HasFilter("\"Scope\" = 'Tenant'");
 
                     b.HasIndex("TenantId", "SpaceId", "EnvType", "Name")
                         .IsUnique();

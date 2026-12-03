@@ -152,6 +152,7 @@ public static class AppServicesExtension
         services.AddScoped<IFileUploadService, FileUploadService>();
         services.AddScoped<IFlowUserService, FlowUserService>();
         services.AddScoped<IVaultCredentialService, VaultCredentialService>();
+        services.AddScoped<IPlatformVaultCredentialService, PlatformVaultCredentialService>();
         services.AddScoped<ICorsairSidecarService, CorsairSidecarService>();
         services.AddScoped<ICorsairInvokeService, CorsairInvokeService>();
         services.AddSingleton<CorsairConfigRepository>();

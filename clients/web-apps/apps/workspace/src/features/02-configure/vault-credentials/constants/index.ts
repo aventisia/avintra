@@ -9,9 +9,34 @@ import { columnVisibilityState } from "./column-visibility-state";
 const DATA_QUERY_KEY = ["vault"];
 
 /**
+ * The query key of the tenant-level credential list, kept outside DATA_QUERY_KEY so space lists never merge it.
+ */
+const TENANT_DATA_QUERY_KEY = ["tenant-vault-credential"];
+
+/**
+ * The query key of the platform-level credential list, kept outside DATA_QUERY_KEY so space lists never merge it.
+ */
+const PLATFORM_DATA_QUERY_KEY = ["platform-vault-credential"];
+
+/**
+ * The query key of the tenant-level credential select options used by the Models dialog.
+ */
+const TENANT_OPTIONS_QUERY_KEY = ["tenant-vault-credential-options"];
+
+/**
  * The heading for the configs table.
  */
 const TABLE_HEADING = "Vault";
+
+const VAULT_CREDENTIAL_DIALOG_ENTITIES = {
+  space: "vault",
+  tenant: "tenantVaultCredential",
+  platform: "platformVaultCredential",
+} as const;
+
+const TENANT_TABLE_HEADING = "Tenant Credentials";
+
+const PLATFORM_TABLE_HEADING = "Platform Credentials";
 
 const TABLE_KEY = "vault";
 
@@ -39,8 +64,14 @@ const getDialogHeadingDescription = (action: DialogCrudAction) => {
 export {
   DATA_QUERY_KEY,
   getDialogHeadingDescription,
+  PLATFORM_DATA_QUERY_KEY,
+  PLATFORM_TABLE_HEADING,
   TABLE_HEADING,
   TABLE_KEY,
+  TENANT_DATA_QUERY_KEY,
+  TENANT_TABLE_HEADING,
+  TENANT_OPTIONS_QUERY_KEY,
+  VAULT_CREDENTIAL_DIALOG_ENTITIES,
   VAULT_INITIAL_STATE,
   VAULT_PAGE_SIZE_OPTIONS,
 };

@@ -9,7 +9,7 @@ from app.core.credit_manager import CreditManagerService
 from app.core.logger import logger
 from app.core.vault_credential_manager import VaultCredentialManager
 from app.features.auth.authenticated_user import User
-from app.features.litellm.core.credentials import is_byok
+from app.features.litellm.core.credentials import is_byok, resolve_platform_api_credentials
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 # IMPORTANT NOTE: the model catalog stores OpenRouter-style IDs ("anthropic/claude-4.5-haiku-20251001"),
@@ -117,6 +117,7 @@ def create_anthropic_model(
             env_type=user.env_type,
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
             space_id=user.space_id,
+            model_call=True,
         )
 
         # Validate credential exists
@@ -176,8 +177,7 @@ def create_anthropic_model(
             )
 
         # Load platform credentials
-        resolved_api_key = settings.CLAUDE_API_KEY
-        resolved_base_url = settings.CLAUDE_API_URL
+        resolved_api_key, resolved_base_url = resolve_platform_api_credentials("anthropic", user)
 
         # Validate platform configuration
         if not resolved_api_key or not resolved_base_url:

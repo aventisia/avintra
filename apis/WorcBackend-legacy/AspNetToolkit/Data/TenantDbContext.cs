@@ -50,4 +50,5 @@ public class TenantDbContext : DbContext
     public DbSet<AccountUserRoleReadOnly> ReadOnlyAccountUserRoles { get; set; }
     public DbSet<TenantCreditReadOnly> ReadOnlyTenantCredits { get; set; }
     public DbSet<TenantSubscriptionReadOnly> ReadOnlyTenantSubscriptions { get; set; }
+    public DbSet<PlatformVaultCredentialReadOnly> ReadOnlyPlatformVaultCredentials { get; set; }
 }

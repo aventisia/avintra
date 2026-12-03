@@ -1,0 +1,10 @@
+meta {
+  name: Vault credentials
+  seq: 90
+}
+
+docs {
+  > Space-level credentials. `90-` to `95-` prove that the write endpoints (`TA`, `OM`, `TD`: create, update, delete,
+  > delete-multiple, `connect-link`, `connection-test`) refuse a non-admin tenant user with 403.
+  > `SPACE_USER_ACCESS_TOKEN` is that user's Workspace access token. The other requests run as the default session.
+}

@@ -34,6 +34,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { getNodeConfig } from "@/features/dynamic-config-panel";
 
+import { useVaultCredentialScope } from "../../contexts/vault-credential-scope.context";
 import type { VaultCredentialDto } from "../../dtos/vault-credentials.dto";
 import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";
 import { useFetchVaultCredentials } from "../../hooks/useFetchVaultCredentials.hook";
@@ -69,6 +70,7 @@ type VaultCredentialViewProps = {
  * identifier and the names of the stored fields. Secret values are never rendered.
  */
 export const VaultCredentialView = ({ rowId }: VaultCredentialViewProps) => {
+  const scope = useVaultCredentialScope();
   const { data, isLoading } = useFetchVaultCredentials();
   const credential = data?.data.find((item) => item.id === rowId);
   useCrudDialogRecordView(credential?.name);
@@ -147,16 +149,22 @@ export const VaultCredentialView = ({ rowId }: VaultCredentialViewProps) => {
               }
             />
           )}
-          <RecordFact
-            Icon={UsersThreeIcon}
-            label="Your access"
-            value={credential.accessLevel?.replace(/([A-Z])/g, " $1").trim()}
-          />
-          <RecordFact
-            Icon={RobotIcon}
-            label="Agent access"
-            value={credential.isResourceAccessRestricted ? "Assigned agents only" : "All agents"}
-          />
+          {scope === "space" && (
+            <>
+              <RecordFact
+                Icon={UsersThreeIcon}
+                label="Your access"
+                value={credential.accessLevel?.replace(/([A-Z])/g, " $1").trim()}
+              />
+              <RecordFact
+                Icon={RobotIcon}
+                label="Agent access"
+                value={
+                  credential.isResourceAccessRestricted ? "Assigned agents only" : "All agents"
+                }
+              />
+            </>
+          )}
           <RecordFact
             Icon={UserCircleIcon}
             label="Created by"

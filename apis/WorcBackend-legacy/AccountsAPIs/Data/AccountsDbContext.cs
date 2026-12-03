@@ -54,6 +54,10 @@ public partial class AccountsDbContext : IdentityDbContext<
         // Unique property
         builder.Entity<AccountUser>().HasIndex(index => index.UserName).IsUnique();
         builder.Entity<Tenant>().HasIndex(index => index.Name).IsUnique();
+        builder.Entity<PlatformVaultCredential>().HasIndex(index => index.Name).IsUnique();
+        builder.Entity<PlatformVaultCredential>().HasIndex(index => index.Type).IsUnique();
+        builder.Entity<PlatformVaultCredential>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<PlatformVaultCredential>().HasOne(one => one.LastModifiedByUser).WithMany().HasForeignKey(f => f.LastModifiedByUserId).OnDelete(DeleteBehavior.Restrict);
 
         // Enum to string conversion
         builder.Entity<Tenant>().Property(e => e.DbOption).HasConversion(new EnumToStringConverter<DatabaseOptionsEnum>());

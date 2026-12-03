@@ -1,0 +1,27 @@
+meta {
+  name: Name is not available
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/platform-vault-credential/is-available
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SUPER_ADMIN_ACCESS_TOKEN}}
+}
+
+body:json {
+  {"userInput": "{{PLATFORM_CRED_NAME}}"}
+}
+
+script:post-response {
+  const body = res.getBody() || {};
+  const message = typeof body.message === "string" ? body.message : "";
+  const status = res.getStatus();
+  const d = body.data || {};
+  if (status === 200 && d.result === false) { bru.pass("Name reported taken"); } else { bru.fail("Name reported taken: got " + status + " - " + message); }
+}

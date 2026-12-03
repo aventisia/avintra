@@ -1,0 +1,26 @@
+meta {
+  name: Create space credential refused for a tenant user (expect 403)
+  type: http
+  seq: 90
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/vault-credential
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SPACE_USER_ACCESS_TOKEN}}
+}
+
+body:json {
+  {"name": "bruno-tenant-user-credential", "type": "OpenAI", "data": {"apiKey": "sk-bruno-tenant-user"}}
+}
+
+script:post-response {
+  const body = res.getBody() || {};
+  const message = typeof body.message === "string" ? body.message : "";
+  const status = res.getStatus();
+  if (status === 403) { bru.pass("Tenant user refused"); } else { bru.fail("Tenant user refused: got " + status + " - " + message); }
+}

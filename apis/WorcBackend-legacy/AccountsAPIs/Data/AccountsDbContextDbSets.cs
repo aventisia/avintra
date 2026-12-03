@@ -20,6 +20,7 @@ public partial class AccountsDbContext
     public DbSet<Space> Spaces { get; set; }
     public DbSet<SpaceUser> SpaceUsers { get; set; }
     public DbSet<AppIntegration> AppIntegrations { get; set; }
+    public DbSet<PlatformVaultCredential> PlatformVaultCredentials { get; set; }
     public DbSet<SubscriptionPlan> SubscriptionPlans { get; set; }
     public DbSet<TenantSubscription> TenantSubscriptions { get; set; }
     public DbSet<TenantCredit> TenantCredits { get; set; }
