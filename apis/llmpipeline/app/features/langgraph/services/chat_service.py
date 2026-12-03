@@ -520,6 +520,10 @@ class ChatService:
                     message=request_messages[-1],
                     persisted_ids=persisted_ids,
                 )
+                # IMPORTANT NOTE: the routes commit only after a chunk is
+                # consumed, so a client that disconnects before the first
+                # chunk would roll the user's message back.
+                await db_session.commit()
 
             graph_input = {
                 "messages": messages,
