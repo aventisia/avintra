@@ -1,3 +1,4 @@
+import ImageTestContent from "./llmGenerated/ImageTestContent";
 import LLMTestContent from "./llmGenerated/LLMTestContent";
 import STTTestContent from "./llmGenerated/STTTestContent";
 import TTSTestContent from "./llmGenerated/TTSTestContent";
@@ -7,7 +8,8 @@ type AINodeUniqueName =
   | "CreateInferencingAIAgent"
   | "CreateConversationAIAgent"
   | "CreateSTTAIAgent"
-  | "CreateTTSAIAgent";
+  | "CreateTTSAIAgent"
+  | "CreateImageAIAgent";
 
 const TestTabContent = ({
   type,
@@ -40,6 +42,9 @@ const TestTabContent = ({
 
     case "CreateTTSAIAgent":
       return <TTSTestContent formData={formData} />;
+
+    case "CreateImageAIAgent":
+      return <ImageTestContent formData={formData} />;
 
     default:
       return null;

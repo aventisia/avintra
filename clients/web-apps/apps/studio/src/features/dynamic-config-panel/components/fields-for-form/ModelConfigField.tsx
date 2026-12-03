@@ -74,6 +74,7 @@ const ModelConfigField = ({
   const isTts = specialty === "tts" || nodeKey === "TextToSpeech";
   const isEmbedding = nodeKey === "Embedding";
   const isRealtime = name === "__ModelConfig__RealtimeVoice";
+  const isImage = nodeKey === "Image";
   const isSpeechSpecialty = specialty === "stt" || specialty === "tts";
 
   const configCapability = isRealtime
@@ -84,7 +85,9 @@ const ModelConfigField = ({
         ? ModelCapabilityEnum.Tts
         : isEmbedding
           ? ModelCapabilityEnum.Embedding
-          : ModelCapabilityEnum.Text;
+          : isImage
+            ? ModelCapabilityEnum.ImageGeneration
+            : ModelCapabilityEnum.Text;
 
   const fieldNames = useMemo(
     () =>
@@ -115,22 +118,33 @@ const ModelConfigField = ({
   // keeps the picker visible so a saved setup reopens in BYOK view, and nodes that hide the switch
   // (voice sub-configs) stay in BYOK view; requests are driven by the credential alone.
   const credentialName = watch(fieldNames.credential_name);
-  const [byokView, setByokView] = useState(false);
+  // IMPORTANT NOTE: image models are workspace-credential (BYOK) only — the platform hosts
+  // no image models and has no image credit mapping — so the Image node opens in BYOK view.
+  const [byokView, setByokView] = useState(isImage);
   const showByok = hideByok || byokView || Boolean(String(credentialName ?? "").trim());
 
   useEffect(() => {
-    setByokView(false);
-  }, [name]);
+    setByokView(isImage);
+  }, [name, isImage]);
 
-  const {
-    data: enabledModelsData,
-    isLoading,
-    isError,
-  } = useFetchTenantEnabledModels(configCapability, showByok);
+  const enabledModelsQuery = useFetchTenantEnabledModels(configCapability, showByok);
+  // IMPORTANT NOTE: a tenant can enable an image model for generation or for editing only,
+  // so the Image node merges both capability lists into one picker.
+  const imageEditModelsQuery = useFetchTenantEnabledModels(
+    ModelCapabilityEnum.ImageEdit,
+    isImage && showByok,
+  );
+  const enabledModels = useMemo(() => {
+    const generationModels = enabledModelsQuery.data?.data ?? [];
+    if (!isImage) return generationModels;
+    return [...generationModels, ...(imageEditModelsQuery.data?.data ?? [])];
+  }, [isImage, enabledModelsQuery.data, imageEditModelsQuery.data]);
+  const isLoading = enabledModelsQuery.isLoading || (isImage && imageEditModelsQuery.isLoading);
+  const isError = enabledModelsQuery.isError || (isImage && imageEditModelsQuery.isError);
 
   const enabledModelIdsByProvider = useMemo(() => {
     const idsByBackendType: Record<string, string[]> = {};
-    for (const model of enabledModelsData?.data ?? []) {
+    for (const model of enabledModels) {
       (idsByBackendType[model.providerType] ??= []).push(model.modelId);
     }
 
@@ -140,7 +154,7 @@ const ModelConfigField = ({
       if (ids?.length) idsByStudioProvider[studioValue] = ids;
     }
     return idsByStudioProvider;
-  }, [enabledModelsData]);
+  }, [enabledModels]);
 
   const isProviderEnabled = useMemo(
     () => createHasEnabledModels(enabledModelIdsByProvider),
@@ -457,6 +471,26 @@ const ModelConfigField = ({
           <p className="text-xs text-muted-foreground">
             No {isStt ? "speech-to-text" : "text-to-speech"} models are enabled for this tenant.
             Enable one under{" "}
+            <a
+              href={modelProvidersHref}
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2"
+            >
+              Tenant Admin → Model Providers
+            </a>
+            .
+          </p>
+        )}
+
+      {isImage &&
+        showByok &&
+        isInitialized &&
+        !isLoading &&
+        !isError &&
+        !hasEnabledModelsForSpecialty && (
+          <p className="text-xs text-muted-foreground">
+            No image generation or editing models are enabled for this tenant. Enable one under{" "}
             <a
               href={modelProvidersHref}
               target="_blank"
