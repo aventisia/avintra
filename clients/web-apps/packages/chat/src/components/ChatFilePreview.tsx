@@ -24,6 +24,7 @@ import {
   type MouseEvent,
   type RefObject,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -77,6 +78,8 @@ type ChatFilePreviewProps = {
   loadVersionText?: (id: string) => Promise<string | null>;
   /** Quotes selected text into the chat; without it no selection button is shown. */
   onQuoteSelection?: (quote: ChatSelectionQuote) => void;
+  /** A line shown under the header, for text that stands in for the original file. */
+  notice?: string;
 };
 
 const linkClassName =
@@ -98,6 +101,11 @@ const pointAtStandalonePage = (
   link: HTMLAnchorElement,
   file: ChatPreviewFile & { url: string },
 ) => {
+  // IMPORTANT NOTE: the wrapper page's PDF frame is blocked by the production frame-src policy, so a PDF held as a blob URL opens directly.
+  if (file.contentType === "application/pdf" && file.url.startsWith("blob:")) {
+    link.href = file.url;
+    return;
+  }
   const pageUrl = URL.createObjectURL(
     new Blob([standalonePage(file, readDataUrl(file.url))], { type: "text/html" }),
   );
@@ -184,6 +192,26 @@ const DelimitedTable = ({ rows }: { rows: string[][] }) => {
   );
 };
 
+const PdfFrame = ({ file }: { file: ChatPreviewFile & { url: string } }) => {
+  const [isBlocked, setIsBlocked] = useState(false);
+  useLayoutEffect(() => {
+    // IMPORTANT NOTE: the production frame-src policy blocks the PDF frame without an error; the policy-violation event is the only signal.
+    const onViolation = (event: SecurityPolicyViolationEvent) => {
+      if (event.effectiveDirective === "frame-src" || event.effectiveDirective === "child-src")
+        setIsBlocked(true);
+    };
+    document.addEventListener("securitypolicyviolation", onViolation);
+    return () => document.removeEventListener("securitypolicyviolation", onViolation);
+  }, []);
+  if (isBlocked)
+    return (
+      <p className="p-6 text-sm text-muted-foreground">
+        This PDF can't be shown here. Use Download or Open in new tab to read it.
+      </p>
+    );
+  return <iframe src={file.url} title={file.name} className="size-full border-0" />;
+};
+
 /** Text bodies render as DOM and print to PDF; binaries and sandboxed pages use Download or a new tab. */
 const isPrintableType = (file: ChatPreviewFile) => {
   const type = file.contentType.toLowerCase();
@@ -200,8 +228,7 @@ const renderFileBody = (file: ChatPreviewFile & { url: string }) => {
         <img src={file.url} alt={file.name} className="max-h-full max-w-full" />
       </div>
     );
-  if (type === "application/pdf")
-    return <iframe src={file.url} title={file.name} className="size-full border-0" />;
+  if (type === "application/pdf") return <PdfFrame key={file.url} file={file} />;
   if (body === null) return null;
   if (type === "text/html") return <ChatHtmlPreviewFrame html={body} title={file.name} />;
   if (type === "text/jsx") return <ChatJsxPreviewFrame source={body} title={file.name} />;
@@ -242,6 +269,7 @@ export const ChatFilePreview = ({
   isSavingVersion,
   loadVersionText,
   onQuoteSelection,
+  notice,
 }: ChatFilePreviewProps) => {
   const loadable = file?.url ? { ...file, url: file.url } : null;
   const language = loadable && SOURCE_LANGUAGES[loadable.contentType.toLowerCase()];
@@ -455,17 +483,19 @@ export const ChatFilePreview = ({
                     <FileImageIcon />
                   </ChatIconButton>
                 )}
-                <a
-                  href="about:blank"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(event) => openInNewTab(event, loadable)}
-                  aria-label={`Open ${loadable.name} in a new tab`}
-                  title="Open in new tab"
-                  className={linkClassName}
-                >
-                  <ArrowSquareOutIcon />
-                </a>
+                {fileBody && (
+                  <a
+                    href="about:blank"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(event) => openInNewTab(event, loadable)}
+                    aria-label={`Open ${loadable.name} in a new tab`}
+                    title="Open in new tab"
+                    className={linkClassName}
+                  >
+                    <ArrowSquareOutIcon />
+                  </a>
+                )}
                 {isPrintable && (
                   <ChatIconButton
                     label="Print or save as PDF"
@@ -486,6 +516,11 @@ export const ChatFilePreview = ({
           <XIcon />
         </ChatIconButton>
       </header>
+      {notice && file && !isLoading && (
+        <p className="shrink-0 border-b border-line bg-sunken px-4 py-1.5 text-xs text-muted-foreground">
+          {notice}
+        </p>
+      )}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {isLoading ? (
           <div role="status" aria-label="Loading preview" className="space-y-3 p-6">
