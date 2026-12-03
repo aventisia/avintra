@@ -1,16 +1,25 @@
+using WorkspaceAPIs.Features.Chats.AdminAssistChat.Helpers;
+using WorkspaceAPIs.Features.VoiceSessions.Helpers;
+
 namespace WorkspaceAPIs.Services;
 
 public class AdminConversationService : IAdminConversationService
 {
     private readonly ILogger<AdminConversationService> _logger;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAzureBlobStorageService _blobStorageService;
+    private readonly TenantDbContext _tenantDbContext;
 
     public AdminConversationService(
         ILogger<AdminConversationService> logger,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IAzureBlobStorageService blobStorageService,
+        TenantDbContext tenantDbContext)
     {
         _logger = logger;
         _unitOfWork = unitOfWork;
+        _blobStorageService = blobStorageService;
+        _tenantDbContext = tenantDbContext;
     }
 
     // Retrieves conversations (active or archived) for admin view based on date filters.
@@ -100,7 +109,33 @@ public class AdminConversationService : IAdminConversationService
                     .ThenInclude(i2 => i2.Flow)
                 .FirstOrDefaultAsync();
 
-            serviceResponse.Data = conversationMessage.Adapt<AdminConversationMessageDto>();
+            if (conversationMessage is null)
+                return serviceResponse.Update("Conversation not found.", 404);
+
+            var dto = conversationMessage.Adapt<AdminConversationMessageDto>();
+            dto.RedactionAudit = AdminConversationHelpers.BuildRedactionAudit(conversationMessage.Messages);
+            // IMPORTANT NOTE: recording metadata is best-effort; a storage failure must not
+            // fail the whole transcript fetch.
+            try
+            {
+                var recording = await VoiceRecordingHelpers.ReadRecordingMetadataAsync(
+                    _blobStorageService,
+                    await VoiceRecordingHelpers.GetTenantContainerNameAsync(
+                        _tenantDbContext,
+                        conversationMessage.TenantId),
+                    conversationMessage.TenantId,
+                    conversationMessage.Id);
+                dto.RecordingStatus = recording.Status;
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(
+                    exception,
+                    "[GetMessagesByConversationId] Failed to read the voice recording metadata for ConversationId: {ConversationId}",
+                    conversationId);
+            }
+
+            serviceResponse.Data = dto;
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Messages retrieved successfully.";
         }

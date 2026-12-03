@@ -21,6 +21,7 @@ from livekit.agents.types import (
 from app.core.logger import logger
 
 from .chat_bridge import VOICE_FALLBACK_APOLOGY, VoiceChatBridge
+from .consent import ConsentGate
 from .events import VoiceSessionEvents, error_code_for_source
 
 
@@ -43,12 +44,14 @@ class VoiceEngineLLM(llm.LLM):
         model: str,
         provider: str,
         events: VoiceSessionEvents | None = None,
+        gate: ConsentGate | None = None,
     ) -> None:
         super().__init__()
         self._bridge = bridge
         self._model = model
         self._provider = provider
         self._session_events = events
+        self._gate = gate
 
     @property
     def model(self) -> str:
@@ -75,6 +78,7 @@ class VoiceEngineLLM(llm.LLM):
             conn_options=conn_options,
             bridge=self._bridge,
             events=self._session_events,
+            gate=self._gate,
         )
 
 
@@ -90,9 +94,11 @@ class VoiceEngineLLMStream(llm.LLMStream):
         conn_options: APIConnectOptions,
         bridge: VoiceChatBridge,
         events: VoiceSessionEvents | None,
+        gate: ConsentGate | None = None,
     ) -> None:
         self._bridge = bridge
         self._session_events = events
+        self._gate = gate
         self._chunk_id = f"voice-{uuid4().hex}"
         self._sent_role = False
         super().__init__(
@@ -104,6 +110,16 @@ class VoiceEngineLLMStream(llm.LLMStream):
 
     async def _run(self) -> None:
         transcript = latest_user_text(self._chat_ctx)
+
+        # IMPORTANT NOTE: while the recording decision is pending the utterance
+        # belongs to the consent gate alone. It starts no turn, reaches no chat
+        # engine, and is never queued for a reply once recording starts.
+        if self._gate is not None and self._gate.awaiting:
+            reply = await self._gate.handle_turn(transcript)
+            if reply:
+                self._send(reply)
+            return
+
         sent_text = False
         persisted = False
         cancelled = False

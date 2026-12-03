@@ -1,0 +1,89 @@
+{
+  "name": "CreateImageAIAgent",
+  "label": "Image AI",
+  "description": "Generate a new image from a prompt, or edit reference images, using AI.",
+  "version": "1.0.0",
+  "auther": "@aventisia",
+  "supportedPlatforms": ["cloud", "desktop"],
+  "errorHandling": "standard",
+  "testScreenType": "llmGenerateRequest",
+  "fields": [
+    {
+      "direction": "Input",
+      "type": "model-config-select",
+      "name": "__ModelConfig__Image",
+      "defaultValue": {
+        "provider": "",
+        "credential_name": "",
+        "model": ""
+      },
+      "required": false,
+      "category": "Models"
+    },
+    {
+      "direction": "Input",
+      "type": "textarea",
+      "name": "Prompt",
+      "label": "Prompt",
+      "description": "What the image should show, or how the reference images should change.",
+      "defaultValue": "",
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Input",
+      "type": "select",
+      "name": "ImageSize",
+      "label": "Image Size",
+      "description": "Passed to the model where it supports the size; otherwise the model default applies.",
+      "defaultValue": "auto",
+      "selectOptions": [
+        { "label": "Auto (model default)", "value": "auto" },
+        { "label": "Square (1024x1024)", "value": "1024x1024" },
+        { "label": "Landscape (1536x1024)", "value": "1536x1024" },
+        { "label": "Portrait (1024x1536)", "value": "1024x1536" }
+      ],
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Input",
+      "type": "select",
+      "name": "ImageQuality",
+      "label": "Image Quality",
+      "description": "Passed to the model where it supports quality; otherwise the model default applies.",
+      "defaultValue": "",
+      "selectOptions": [
+        { "label": "Model default", "value": "" },
+        { "label": "Low", "value": "low" },
+        { "label": "Medium", "value": "medium" },
+        { "label": "High", "value": "high" }
+      ],
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Input",
+      "type": "string-array",
+      "name": "ReferenceImages",
+      "label": "Reference Images",
+      "description": "Leave empty to generate a new image. Add one or more PNG, JPEG or WebP images to edit them instead.",
+      "placeholder": "Paste an image file path or data URL, then press Enter",
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Output",
+      "type": "config-panel-output",
+      "name": "Result",
+      "label": "Result",
+      "description": "The generated or edited image, carried inline as a data URL.",
+      "defaultValue": {
+        "value": "Result",
+        "enabled": true
+      },
+      "required": false,
+      "category": "Models"
+    }
+  ]
+}

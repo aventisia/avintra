@@ -158,6 +158,7 @@ public class WebhookController : BaseApiController
         // ── 9. Create job ───────────────────────────────────────────────────
         var job = new Job
         {
+            Id = Guid.NewGuid(),
             TenantId = trigger.TenantId,
             SpaceId = firstLinked?.FlowVersion?.SpaceId ?? firstLinked?.FlowVersion?.Flow?.SpaceId ?? trigger.SpaceId,
             FlowVersionId = flowVersionId.Value,

@@ -370,7 +370,7 @@
             "type": "cloudConnectorNode",
             "name": "M365/Outlook/SendEmailConnector",
             "label": "Send Email",
-            "description": "Send an email message from a Microsoft 365 Outlook mailbox using Microsoft Graph API.",
+            "description": "Send an email message from a Microsoft 365 Outlook mailbox using Microsoft Graph API, with optional file attachments given as Base64 content or a public web address.",
             "docsLink": "https://docs.aventisia.com",
             "img": "/assets/M365.svg",
             "supportedPlatforms": [
@@ -382,7 +382,7 @@
             "type": "cloudConnectorNode",
             "name": "M365/Outlook/CreateDraftEmailConnector",
             "label": "Create Draft Email",
-            "description": "Create a draft email message in a Microsoft 365 Outlook mailbox using Microsoft Graph API.",
+            "description": "Create a draft email message in a Microsoft 365 Outlook mailbox using Microsoft Graph API, with optional file attachments given as Base64 content or a public web address.",
             "docsLink": "https://docs.aventisia.com",
             "img": "/assets/M365.svg",
             "supportedPlatforms": [
@@ -394,7 +394,7 @@
             "type": "cloudConnectorNode",
             "name": "M365/Outlook/UpdateDraftEmailConnector",
             "label": "Update Draft Email",
-            "description": "Update an existing draft email in a Microsoft 365 Outlook mailbox using Microsoft Graph API.",
+            "description": "Update an existing draft email in a Microsoft 365 Outlook mailbox using Microsoft Graph API, with optional file attachments given as Base64 content or a public web address.",
             "docsLink": "https://docs.aventisia.com",
             "img": "/assets/M365.svg",
             "supportedPlatforms": [

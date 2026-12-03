@@ -32,7 +32,10 @@ from app.features.langgraph.skills.skill_loader import (
     resolve_skill_configs,
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
-from app.features.llm_providers.llm_kb_retrieval import retrieve_and_inject_kb_context
+from app.features.llm_providers.llm_kb_retrieval import (
+    inject_kb_context,
+    retrieve_kb_context,
+)
 from app.features.llm_providers.llm_providers_schemas import (
     LLMRequest,
     ToolAction,
@@ -47,7 +50,12 @@ VOICE_APPROVAL_APOLOGY = (
     "Sorry, I cannot run that action in this call. Please try a different request."
 )
 
-RetrieveKnowledgeBase = Callable[[LLMRequest, User], Awaitable[None]]
+KB_PREFETCH_MIN_CHARS = 12
+KB_PREFETCH_MAX_SUFFIX_CHARS = 16
+KB_PREFETCH_GROWTH = 1.25
+MAX_KB_SEARCHES_PER_TURN = 1
+
+RetrieveKnowledgeBase = Callable[[LLMRequest, User], Awaitable[str]]
 
 
 @dataclass(frozen=True)
@@ -100,8 +108,6 @@ def build_voice_llm_request(
         sfx=_sound_effects(agent_settings.get("soundEffects")),
         stream=True,
         conversation_id=claims.conversation_id,
-        temperature=llm.get("temperature", 1),
-        top_p=llm.get("topP", 1),
         reasoning_effort=llm.get("reasoningEffort"),
         credential_name=llm.get("credentialName") or None,
         max_output_tokens=llm.get("maxOutputTokens"),
@@ -110,6 +116,7 @@ def build_voice_llm_request(
         source_threshold=knowledge_base.get("sourceThreshold") if kb_names else None,
         skill_names=agent_settings.get("skills") or None,
         max_short_term_turns=memory.get("maxShortTermTurns"),
+        redaction=agent_settings.get("redaction"),
         flow_version_id=str(claims.flow_version_id),
         channel="voice",
         ref_type="Agent",
@@ -305,6 +312,147 @@ def _sound_effects(settings_: dict | None) -> dict | None:
     }
 
 
+def _normalize_transcript(text: str) -> str:
+    return " ".join((text or "").lower().split())
+
+
+def prefetch_matches(interim: str, final: str) -> bool:
+    """Whether ``final`` is the prefetched interim plus a short suffix.
+
+    A streaming provider rewrites its interim transcript as it listens, so a
+    final that changed earlier words, or added more than a trailing clause, is
+    a different question and must be retrieved again.
+    """
+
+    interim = _normalize_transcript(interim)
+    final = _normalize_transcript(final)
+    return (
+        len(interim) >= KB_PREFETCH_MIN_CHARS
+        and final.startswith(interim)
+        and len(final) - len(interim) <= KB_PREFETCH_MAX_SUFFIX_CHARS
+    )
+
+
+def _cancel_prefetch(task: asyncio.Task[str]) -> None:
+    task.cancel()
+    task.add_done_callback(_retrieve_prefetch_error)
+
+
+def _retrieve_prefetch_error(task: asyncio.Task[str]) -> None:
+    if not task.cancelled():
+        task.exception()
+
+
+class KnowledgePrefetcher:
+    """Warm knowledge-base retrieval from a streaming interim transcript."""
+
+    def __init__(
+        self,
+        claims: VoiceJobClaims,
+        agent_settings: dict,
+        *,
+        retrieve_kb: RetrieveKnowledgeBase | None = None,
+    ) -> None:
+        self._claims = claims
+        self._agent_settings = agent_settings
+        self._user = build_user(claims)
+        self._retrieve_kb = retrieve_kb or retrieve_kb_context
+        self._prefetch: tuple[str, asyncio.Task[str]] | None = None
+        self._searches = 0
+
+    @property
+    def has_knowledge_base(self) -> bool:
+        return bool((self._agent_settings.get("knowledgeBase") or {}).get("names"))
+
+    def start_turn(self) -> None:
+        """Reset the per-turn retrieval allowance at the caller's final transcript."""
+
+        self._searches = 0
+
+    def claim_search(self) -> bool:
+        """Take the turn's live-search allowance, or ``False`` when it is spent."""
+
+        if self._searches >= MAX_KB_SEARCHES_PER_TURN:
+            return False
+        self._searches += 1
+        return True
+
+    def prefetch(self, transcript: str) -> None:
+        """Warm knowledge-base retrieval from a streaming interim transcript.
+
+        The final transcript normally repeats the last interim with a short
+        suffix, so the embedding call and the vector query finish before the
+        turn starts. ``take`` only reuses the result for such a final; any other
+        final is retrieved normally.
+        """
+
+        if not self.has_knowledge_base:
+            return
+        text = transcript.strip()
+        normalized = _normalize_transcript(text)
+        if len(normalized) < KB_PREFETCH_MIN_CHARS:
+            return
+
+        current = self._prefetch
+        if current is not None:
+            current_text = _normalize_transcript(current[0])
+            if not current[1].done() and normalized.startswith(current_text):
+                if len(normalized) < len(current_text) * KB_PREFETCH_GROWTH:
+                    return
+            _cancel_prefetch(current[1])
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._prefetch = (
+            text,
+            loop.create_task(self._prefetch_context(text)),
+        )
+
+    async def _prefetch_context(self, transcript: str) -> str:
+        request = build_voice_llm_request(
+            self._claims,
+            self._agent_settings,
+            transcript,
+        )
+        return await self._retrieve_kb(request, self._user)
+
+    async def take(self, transcript: str) -> str | None:
+        """Take the prefetch for this turn, or ``None`` when it does not match."""
+
+        prefetch, self._prefetch = self._prefetch, None
+        if prefetch is None:
+            return None
+        text, task = prefetch
+        if task.get_loop() is not asyncio.get_running_loop():
+            _cancel_prefetch(task)
+            return None
+        if not prefetch_matches(text, transcript):
+            _cancel_prefetch(task)
+            return None
+        try:
+            [context] = await asyncio.wait_for(
+                asyncio.gather(task, return_exceptions=True), timeout=5.0
+            )
+        except (asyncio.TimeoutError, TimeoutError):
+            _cancel_prefetch(task)
+            return None
+        if not isinstance(context, str):
+            return None
+        # IMPORTANT NOTE: a hit spends the turn's one search, so a repeat tool
+        # call cannot trigger a second live query.
+        self._searches = MAX_KB_SEARCHES_PER_TURN
+        return context
+
+    async def aclose(self) -> None:
+        """Cancel a prefetch still running when the call ends."""
+
+        prefetch, self._prefetch = self._prefetch, None
+        if prefetch is not None:
+            _cancel_prefetch(prefetch[1])
+            await asyncio.gather(prefetch[1], return_exceptions=True)
+
+
 class VoiceChatBridge:
     """Run one caller turn through the chat engine and map its frames."""
 
@@ -320,7 +468,31 @@ class VoiceChatBridge:
         self._agent_settings = agent_settings
         self._user = build_user(claims)
         self._service = service or chat_service
-        self._retrieve_kb = retrieve_kb or retrieve_and_inject_kb_context
+        self._retrieve_kb = retrieve_kb or retrieve_kb_context
+        self._knowledge = KnowledgePrefetcher(
+            claims,
+            agent_settings,
+            retrieve_kb=self._retrieve_kb,
+        )
+
+    @property
+    def knowledge_prefetcher(self) -> KnowledgePrefetcher:
+        return self._knowledge
+
+    def prefetch_kb(self, transcript: str) -> None:
+        """Warm knowledge-base retrieval from an interim transcript."""
+
+        self._knowledge.prefetch(transcript)
+
+    async def _prefetched_context(self, transcript: str) -> str | None:
+        """Take the prefetch for this turn, or ``None`` when it does not match."""
+
+        return await self._knowledge.take(transcript)
+
+    async def aclose(self) -> None:
+        """Cancel a prefetch still running when the call ends."""
+
+        await self._knowledge.aclose()
 
     async def stream_turn(self, transcript: str) -> AsyncIterator[VoiceTurnFrame]:
         """Stream one caller turn, always ending with exactly one ``done`` frame."""
@@ -342,7 +514,10 @@ class VoiceChatBridge:
                 transcript,
             )
             if request.kb_names:
-                await self._retrieve_kb(request, self._user)
+                context = await self._prefetched_context(transcript)
+                if context is None:
+                    context = await self._retrieve_kb(request, self._user)
+                inject_kb_context(request, context)
 
             async with get_db_session_context(
                 settings.POSTGRESQL_WORKSPACE_DB_NAME,

@@ -12,20 +12,18 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
-import { createCorsair } from "corsair";
-import { plugins } from "../plugins.js";
 import { PLUGIN_DISPLAY_NAMES } from "./plugin-metadata.js";
 import { PLUGIN_DESCRIPTIONS } from "../plugin-descriptions.js";
-import { generateToolMetadata } from "../generate-tool-metadata.js";
 import { humanizeFieldKey } from "./schema-to-fields.js";
 import { generateDcpFiles } from "./index.js";
-import { deriveDefaultAuthType } from "./auth-type.js";
+import { isOAuthTwoAuth } from "./auth-type.js";
 import {
   formSatisfiesDefaultAuthMode,
+  getVaultCredentialType,
   isPlatformOwnedVaultCredentialType,
 } from "./integration-catalog.js";
-import { isOAuthTwoPlugin } from "../corsair.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../../../..");
@@ -52,13 +50,6 @@ const backendEnumPath = path.join(
 const packageJsonPath = path.join(repoRoot, "apis/corsair/package.json");
 const packageLockPath = path.join(repoRoot, "apis/corsair/package-lock.json");
 
-const corsair = createCorsair({
-  multiTenancy: true,
-  plugins,
-  database: undefined,
-  kek: "0000000000000000000000000000000000000000000000000000000000000000",
-});
-
 /** The only top-level keys allowed in a generated Cloud Connector config. */
 const ALLOWED_CONFIG_KEYS = new Set([
   "name",
@@ -71,7 +62,7 @@ const ALLOWED_CONFIG_KEYS = new Set([
   "fields",
 ]);
 
-function assert(cond: boolean, message: string): void {
+function assert(cond: unknown, message: string): asserts cond {
   if (!cond) throw new Error(`ASSERTION FAILED: ${message}`);
 }
 
@@ -119,20 +110,20 @@ async function main() {
   try {
     // Keep every write inside tmpDir: the test never touches the committed
     // catalogs or forms it validates.
-    await generateDcpFiles({
+    const { pluginMetas, tools } = await generateDcpFiles({
       outputDir: tmpDir,
-      plugins,
-      corsair,
       frontendCatalogFile: path.join(tmpDir, "corsair-integration-catalog.json"),
       vaultCredentialConfigDir: tmpFormsDir,
     });
+    const pluginIds = new Set(pluginMetas.map((meta) => meta.id));
+    const metaById = new Map(pluginMetas.map((meta) => [meta.id, meta]));
 
     const configRoot = path.join(tmpDir, "Corsair");
     const mappingFile = path.join(tmpDir, "CorsairActionSelectorMappingFile.json");
 
     // 1. Every plugin produced at least one action config.
-    for (const p of plugins) {
-      const id = (p as any).id as string;
+    for (const meta of pluginMetas) {
+      const id = meta.id;
       const pluginDir = path.join(configRoot, id.charAt(0).toUpperCase() + id.slice(1));
       const files = fs.existsSync(pluginDir)
         ? fs.readdirSync(pluginDir).filter((f) => f.endsWith(".json"))
@@ -197,7 +188,7 @@ async function main() {
       "App Integrations has no Corsair action categories",
     );
 
-    // 5. Microsoft plugins use distinct labels while sharing the M365 vault credential.
+    // 5. Microsoft plugins use distinct labels.
     const microsoftLabels = new Map(
       appIntegrations.actionCategories
         .filter((category: any) => ["outlook", "teams", "onedrive", "sharepoint"].some(
@@ -210,7 +201,7 @@ async function main() {
     assert(microsoftLabels.get("Onedrive") === "OneDrive", "OneDrive category has no canonical name");
     assert(microsoftLabels.get("Sharepoint") === "SharePoint", "SharePoint category has no canonical name");
 
-    // 5b. Google plugins use distinct labels while sharing the Google vault credential.
+    // 5b. Google plugins use distinct labels.
     const googleLabels = new Map(
       appIntegrations.actionCategories
         .filter((category: any) => ["gmail", "googlecalendar", "googlesheets", "googledocs", "googledrive", "googlemeet", "googlebigquery", "googlecloudvision", "googlemaps", "googleaddressvalidation", "youtube"].some(
@@ -232,14 +223,12 @@ async function main() {
 
     // 5c. Every plugin has an explicit, non-empty, unique user-facing name, and
     //     the generated App Integrations categories never collide.
-    for (const p of plugins) {
-      const id = (p as any).id as string;
+    for (const id of pluginIds) {
       assert(id in PLUGIN_DISPLAY_NAMES, `plugin '${id}' is missing from PLUGIN_DISPLAY_NAMES`);
       assert((PLUGIN_DISPLAY_NAMES[id] ?? "").trim().length > 0, `plugin '${id}' has an empty display name`);
     }
     const displayNames = Object.values(PLUGIN_DISPLAY_NAMES);
     assert(new Set(displayNames).size === displayNames.length, "PLUGIN_DISPLAY_NAMES contains duplicate display names");
-    const pluginIds = new Set(plugins.map((p: any) => p.id as string));
     const unknownIds = Object.keys(PLUGIN_DISPLAY_NAMES).filter((id) => !pluginIds.has(id));
     assert(unknownIds.length === 0, `PLUGIN_DISPLAY_NAMES has unknown plugin ids: ${unknownIds.join(", ")}`);
     const categoryLabels = appIntegrations.actionCategories.map((c: any) => c.label);
@@ -278,8 +267,7 @@ async function main() {
 
     // 5e. Seeded tools use the curated description, falling back to today's
     //     "<Provider> connector" text when the catalog has nothing better.
-    const generatedTools = await generateToolMetadata(plugins, corsair);
-    const githubTool = generatedTools.find((tool) => tool.pluginId === "github");
+    const githubTool = tools.find((tool) => tool.pluginId === "github");
     assert(
       githubTool?.description === PLUGIN_DESCRIPTIONS.github,
       "generated tool does not use the curated plugin description",
@@ -287,7 +275,7 @@ async function main() {
     const uncoveredId = [...pluginIds].find((id) => !(id in PLUGIN_DESCRIPTIONS));
     if (uncoveredId) {
       assert(
-        generatedTools.find((tool) => tool.pluginId === uncoveredId)?.description ===
+        tools.find((tool) => tool.pluginId === uncoveredId)?.description ===
           `${PLUGIN_DISPLAY_NAMES[uncoveredId]} connector`,
         "generated tool without a curated description lost its fallback text",
       );
@@ -296,19 +284,52 @@ async function main() {
     const catalog: any[] = JSON.parse(
       fs.readFileSync(path.join(tmpDir, "CorsairIntegrationCatalog.json"), "utf8"),
     );
+
+    // 5f. Every vault type maps to exactly one service (no family grouping).
+    for (const entry of catalog) {
+      assert(
+        entry.pluginIds.length === 1 && entry.pluginIds[0] === entry.pluginId,
+        `catalog entry '${entry.pluginId}' still groups sibling plugins during flattening`,
+      );
+      assert(
+        entry.vaultCredentialType === getVaultCredentialType(entry.pluginId),
+        `catalog entry '${entry.pluginId}' has vault type '${entry.vaultCredentialType}' instead of its own service`,
+      );
+    }
+
+    const expectedServiceTypes: Record<string, string> = {
+      outlook: "Outlook",
+      teams: "Teams",
+      onedrive: "Onedrive",
+      sharepoint: "Sharepoint",
+      gmail: "Gmail",
+      googlecalendar: "Googlecalendar",
+      googlesheets: "Googlesheets",
+      googledrive: "Googledrive",
+      resend: "Resend",
+      sendgrid: "SendGrid",
+    };
+    for (const [pluginId, expectedType] of Object.entries(expectedServiceTypes)) {
+      const entry = catalog.find((candidate: any) => candidate.pluginId === pluginId);
+      assert(entry, `catalog is missing plugin '${pluginId}'`);
+      assert(
+        entry.vaultCredentialType === expectedType,
+        `plugin '${pluginId}' maps to '${entry.vaultCredentialType}' instead of '${expectedType}'`,
+      );
+    }
+
     const microsoftEntries = catalog.filter((entry: any) =>
       ["outlook", "teams", "onedrive", "sharepoint"].includes(entry.pluginId),
     );
-    assert(microsoftEntries.length === 4, "M365 catalog is missing a Microsoft plugin");
-    assert(microsoftEntries.every((entry: any) => entry.vaultCredentialType === "M365"), "Microsoft plugins do not share M365");
+    assert(microsoftEntries.length === 4, "Microsoft service entries are missing");
     assert(
-      microsoftEntries.every((entry: any) => entry.pluginIds.join(",") === "onedrive,outlook,sharepoint,teams"),
-      "M365 catalog does not contain the complete shared plugin family",
+      microsoftEntries.every((entry: any) => entry.oauthConfig?.scopes?.length > 0),
+      "a Microsoft service entry has no own OAuth scopes",
     );
-    const m365Scopes = new Set(microsoftEntries[0].oauthConfig?.scopes ?? []);
-    assert(m365Scopes.has("Mail.ReadWrite"), "M365 scopes are missing Outlook permissions");
-    assert(m365Scopes.has("Chat.ReadWrite"), "M365 scopes are missing Teams permissions");
-    assert(m365Scopes.has("Sites.FullControl.All"), "M365 scopes are missing SharePoint permissions");
+    assert(
+      new Set(microsoftEntries.map((entry: any) => entry.oauthConfig?.scopes?.join(" "))).size > 1,
+      "Microsoft service entries do not carry their own per-service scopes",
+    );
 
     // 6. Every credential-select field name must use the canonical catalog vault credential
     //    type (VaultCredentialTypesEnum-compatible), never the display providerName.
@@ -426,6 +447,33 @@ async function main() {
       "Gmail tool operation description override was not applied",
     );
 
+    // 7c. Outlook overrides only the two nodes whose attachment input the plugin runtime
+    //     drops, pointing each at the in-house Microsoft 365 node that sends files.
+    const outlookDir = path.join(configRoot, "Outlook");
+    const readOutlook = (file: string) =>
+      JSON.parse(fs.readFileSync(path.join(outlookDir, file), "utf8"));
+
+    const outlookSend = fieldOf(readOutlook("MessagesSendConnector.json"), "attachment");
+    assert(
+      (outlookSend?.label ?? "").includes("not sent"),
+      "Outlook MessagesSend attachment label override was not applied",
+    );
+    assert(
+      (outlookSend?.description ?? "").includes("does not send it") &&
+        (outlookSend?.description ?? "").includes("Microsoft 365 Outlook"),
+      "Outlook MessagesSend attachment description does not point at the in-house node",
+    );
+
+    const outlookDraft = fieldOf(readOutlook("MessagesCreateDraftConnector.json"), "attachment");
+    assert(
+      (outlookDraft?.label ?? "").includes("not added"),
+      "Outlook MessagesCreateDraft attachment label override was not applied",
+    );
+    assert(
+      (outlookDraft?.description ?? "").includes("does not add it"),
+      "Outlook MessagesCreateDraft attachment description override was not applied",
+    );
+
     // 7d. Repo-wide OpenAPI behavior: field titles/descriptions are emitted for
     //     every plugin (previously the specs carried neither). Mapping wins where
     //     authored; otherwise the Corsair schema description is surfaced.
@@ -473,8 +521,13 @@ async function main() {
       path.join(tmpDir, "CorsairIntegrationCatalog.json"),
       "utf8",
     );
+    // IMPORTANT NOTE: the frontend copy is prettier-formatted by the repo hook, so
+    // compare its content rather than its bytes.
     assert(
-      fs.readFileSync(frontendCatalogPath, "utf8") === generatedCatalogBytes,
+      isDeepStrictEqual(
+        JSON.parse(fs.readFileSync(frontendCatalogPath, "utf8")),
+        JSON.parse(generatedCatalogBytes),
+      ),
       "frontend catalog is stale; run `npm run generate:configs`",
     );
     assert(
@@ -484,12 +537,11 @@ async function main() {
 
     const catalogTypes = new Set(catalog.map((entry: any) => entry.vaultCredentialType as string));
 
-    const pluginById = new Map(plugins.map((p: any) => [p.id as string, p]));
     for (const entry of catalog as any[]) {
-      const plugin = pluginById.get(entry.pluginId);
+      const plugin = metaById.get(entry.pluginId);
       assert(plugin, `catalog lists plugin '${entry.pluginId}' that is not loaded`);
       assert(
-        entry.defaultAuthMode === deriveDefaultAuthType(plugin),
+        entry.defaultAuthMode === plugin.authType,
         `catalog defaultAuthMode for '${entry.pluginId}' is not its runtime default`,
       );
     }
@@ -556,9 +608,11 @@ async function main() {
     );
 
     for (const entry of catalog as any[]) {
+      const meta = metaById.get(entry.pluginId);
+      assert(meta, `catalog lists plugin '${entry.pluginId}' that is not loaded`);
       const catalogSaysOAuth = entry.defaultAuthMode === "oauth_2" && Boolean(entry.oauthConfig);
       assert(
-        isOAuthTwoPlugin(entry.pluginId) === catalogSaysOAuth,
+        isOAuthTwoAuth(meta.authType, meta.oauthConfig) === catalogSaysOAuth,
         `sidecar OAuth gate disagrees with the catalog for '${entry.pluginId}' (${entry.vaultCredentialType})`,
       );
     }

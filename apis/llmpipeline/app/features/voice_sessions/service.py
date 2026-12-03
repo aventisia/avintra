@@ -15,10 +15,14 @@ from livekit.api import (
     LiveKitAPI,
     VideoGrants,
 )
+from sqlalchemy import func, select
 
 from app.core.config import livekit_http_url, livekit_ws_url, settings
+from app.core.database import get_db_session_context
 from app.core.logger import logger
+from app.core.space_utils import normalize_space_id
 from app.features.auth.authenticated_user import User
+from app.features.langgraph.checkpoint.models import Conversation
 
 from .schemas import (
     DISPATCH_METADATA_VERSION,
@@ -50,25 +54,61 @@ def build_dispatch_metadata(
     user: User,
     room_name: str,
     worker_token: str,
+    *,
+    dispatched_at_ms: int | None = None,
 ) -> str:
     """Serializes the validated binding the worker must accept before any provider call."""
 
-    return json.dumps(
-        {
-            "version": DISPATCH_METADATA_VERSION,
-            "room_name": room_name,
-            "flow_version_id": str(request.flow_version_id),
-            "flow_id": str(request.flow_id),
-            "tenant_id": str(user.tenant_id),
-            "user_id": str(user.user_id),
-            "conversation_id": str(request.conversation_id),
-            "mode": request.mode,
-            "space_id": user.space_id or "",
-            "env_type": user.env_type,
-            "worker_token": worker_token,
-        },
-        separators=(",", ":"),
+    payload = {
+        "version": DISPATCH_METADATA_VERSION,
+        "room_name": room_name,
+        "flow_version_id": str(request.flow_version_id),
+        "flow_id": str(request.flow_id),
+        "tenant_id": str(user.tenant_id),
+        "user_id": str(user.user_id),
+        "conversation_id": str(request.conversation_id),
+        "mode": request.mode,
+        "recording_enabled": request.recording_enabled,
+        # IMPORTANT NOTE: the pre-rename key, kept for one release so a worker on
+        # the previous release still verifies an in-flight dispatch.
+        "recording_consent": request.recording_enabled,
+        "space_id": user.space_id or "",
+        "env_type": user.env_type,
+        "worker_token": worker_token,
+    }
+    if dispatched_at_ms is not None:
+        payload["dispatched_at_ms"] = dispatched_at_ms
+    return json.dumps(payload, separators=(",", ":"))
+
+
+async def verify_voice_conversation(request: VoiceSessionRequest, user: User) -> None:
+    """Reject a conversation the caller does not own, or one that is not an active voice thread."""
+
+    # IMPORTANT NOTE: a conversation is space-scoped like the WorkspaceAPIs cap count,
+    # so a room dispatched for space B cannot run a conversation filed under space A.
+    space_id = normalize_space_id(user.space_id)
+    space_scope = (
+        Conversation.space_id.is_(None)
+        if space_id is None
+        else Conversation.space_id == space_id
     )
+    async with get_db_session_context(settings.POSTGRESQL_WORKSPACE_DB_NAME) as db:
+        found = await db.scalar(
+            select(Conversation.id).where(
+                Conversation.id == request.conversation_id,
+                Conversation.tenant_id == user.tenant_id,
+                Conversation.user_id == user.user_id,
+                Conversation.flow_version_id == request.flow_version_id,
+                func.lower(Conversation.status) == "active",
+                func.lower(Conversation.channel) == "voice",
+                space_scope,
+            )
+        )
+
+    # IMPORTANT NOTE: missing and foreign conversations share one 404 so the
+    # endpoint cannot be used to probe conversation ids.
+    if found is None:
+        raise VoiceSessionError("Voice session conversation was not found.", 404)
 
 
 async def create_session(request: VoiceSessionRequest, user: User) -> VoiceSessionResponse:
@@ -76,20 +116,21 @@ async def create_session(request: VoiceSessionRequest, user: User) -> VoiceSessi
 
     started_at = time.perf_counter()
     http_url, ws_url, api_key, api_secret = livekit_config()
+    verify_started_at = time.perf_counter()
+    await verify_voice_conversation(request, user)
+    verify_ms = round((time.perf_counter() - verify_started_at) * 1000)
     room_name = f"voice-{request.conversation_id}-{uuid4().hex[:8]}"
-    metadata = build_dispatch_metadata(
-        request,
+    worker_token_started_at = time.perf_counter()
+    worker_token = issue_worker_token(
         user,
-        room_name,
-        issue_worker_token(
-            user,
-            room_name=room_name,
-            flow_version_id=request.flow_version_id,
-            flow_id=request.flow_id,
-            conversation_id=request.conversation_id,
-            mode=request.mode,
-        ),
+        room_name=room_name,
+        flow_version_id=request.flow_version_id,
+        flow_id=request.flow_id,
+        conversation_id=request.conversation_id,
+        mode=request.mode,
+        recording_enabled=request.recording_enabled,
     )
+    worker_token_ms = round((time.perf_counter() - worker_token_started_at) * 1000)
 
     async with LiveKitAPI(url=http_url, api_key=api_key, api_secret=api_secret) as livekit:
         room_started_at = time.perf_counter()
@@ -101,6 +142,13 @@ async def create_session(request: VoiceSessionRequest, user: User) -> VoiceSessi
             )
         )
         room_ms = round((time.perf_counter() - room_started_at) * 1000)
+        metadata = build_dispatch_metadata(
+            request,
+            user,
+            room_name,
+            worker_token,
+            dispatched_at_ms=round(time.time() * 1000),
+        )
         dispatch_started_at = time.perf_counter()
         try:
             await livekit.agent_dispatch.create_dispatch(
@@ -140,8 +188,11 @@ async def create_session(request: VoiceSessionRequest, user: User) -> VoiceSessi
         .to_jwt()
     )
     logger.info(
-        "[voice-timing] session ready room=%s room_ms=%d dispatch_ms=%d token_ms=%d total_ms=%d",
+        "[voice-timing] session ready room=%s verify_ms=%d worker_token_ms=%d "
+        "room_ms=%d dispatch_ms=%d token_ms=%d total_ms=%d",
         room_name,
+        verify_ms,
+        worker_token_ms,
         room_ms,
         dispatch_ms,
         round((time.perf_counter() - token_started_at) * 1000),

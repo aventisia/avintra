@@ -12,11 +12,13 @@ from app.features.langgraph.checkpoint.persistence import (
     load_messages,
     save_message as _save_message,
     save_transcript as _save_transcript,
+    touch_conversation as _touch_conversation,
     truncate_messages,
     update_conversation_status as _update_conversation_status,
 )
 from app.features.langgraph.graphs.message_builder import build_messages
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
+from app.features.redaction import RedactionPolicy
 
 
 def _flow_version_id(request: LLMRequest) -> str:
@@ -25,6 +27,12 @@ def _flow_version_id(request: LLMRequest) -> str:
     # IMPORTANT NOTE: legacy chat requests send only the parent flow id, which voice
     # turns must never record as a version.
     return "" if request.is_voice_agent else (request.ref_id or "")
+
+
+def _redaction_policy(request: LLMRequest) -> RedactionPolicy | None:
+    if request.redaction is None:
+        return None
+    return RedactionPolicy.from_settings(request.redaction)
 
 
 class ConversationService:
@@ -114,6 +122,7 @@ class ConversationService:
                 conversation_id=conversation_id,
                 message=message,
                 metadata=metadata,
+                redaction_policy=_redaction_policy(request),
             )
 
             if message_id is not None and persisted_ids is not None:
@@ -164,6 +173,7 @@ class ConversationService:
                 content=content,
                 frames=frames,
                 decisions=decisions,
+                redaction_policy=_redaction_policy(request),
             )
 
             await db_session.flush()
@@ -217,6 +227,22 @@ class ConversationService:
                 "Failed to finish voice conversation. conversation_id=%s",
                 conversation_id,
             )
+
+    async def touch_voice_conversation(
+        self,
+        db_session: AsyncSession,
+        conversation_id: str,
+        *,
+        user_id: UUID | None = None,
+    ) -> None:
+        """Refresh the heartbeat of a voice conversation that is still active."""
+
+        await _touch_conversation(
+            session=db_session,
+            conversation_id=conversation_id,
+            audit_user_id=user_id,
+        )
+        await db_session.flush()
 
     def build_request_messages(
         self,

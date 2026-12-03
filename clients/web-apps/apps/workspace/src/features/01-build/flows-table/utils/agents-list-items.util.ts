@@ -30,11 +30,10 @@ export const buildFolderSummaries = (
 /**
  * Keeps only the agents the Archived toggle selects: archived when on, active when off.
  */
-export const filterArchivedAgents = (
-  flows: FlowsTableDto[] | undefined,
+export const filterArchivedAgents = <T extends FlowsTableDto>(
+  flows: T[] | undefined,
   showArchived: boolean,
-): FlowsTableDto[] | undefined =>
-  flows?.filter((flow) => Boolean(flow.isArchived) === showArchived);
+): T[] | undefined => flows?.filter((flow) => Boolean(flow.isArchived) === showArchived);
 
 /**
  * Orders the main list the way the server does: rows with a run action first, then the other

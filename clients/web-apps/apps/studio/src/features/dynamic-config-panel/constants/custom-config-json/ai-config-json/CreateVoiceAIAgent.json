@@ -120,8 +120,6 @@
         "provider": "",
         "credential_name": "",
         "model": "",
-        "temperature": 1,
-        "top_p": 1,
         "max_output_tokens": null,
         "reasoning_effort": "medium"
       },
@@ -148,8 +146,6 @@
         "provider": "",
         "credential_name": "",
         "model": "",
-        "temperature": 1,
-        "top_p": 1,
         "max_output_tokens": null,
         "reasoning_effort": "medium"
       },
@@ -175,8 +171,6 @@
         "provider": "",
         "credential_name": "",
         "model": "",
-        "temperature": 1,
-        "top_p": 1,
         "max_output_tokens": null
       },
       "required": false,
@@ -202,8 +196,6 @@
         "provider": "",
         "credential_name": "",
         "model": "",
-        "temperature": 1,
-        "top_p": 1,
         "max_output_tokens": null
       },
       "required": false,
@@ -264,7 +256,7 @@
       "type": "switch",
       "name": "__CallRecording__Voice",
       "label": "Call Recording",
-      "description": "Records each voice session. The setting is stored with the flow and honored by a later runtime change.",
+      "description": "Store call audio with the conversation. Follows history retention; only the owner can download.",
       "defaultValue": false,
       "required": false,
       "category": "Voice Sessions"
@@ -272,9 +264,27 @@
     {
       "direction": "Input",
       "type": "switch",
+      "name": "__CallRecordingConsentRequired__Voice",
+      "label": "Require Caller Consent",
+      "description": "Ask before recording. Off: the agent announces recording and starts.",
+      "defaultValue": true,
+      "required": false,
+      "renderIf": {
+        "conditions": [
+          {
+            "field": "__CallRecording__Voice",
+            "equals": true
+          }
+        ]
+      },
+      "category": "Voice Sessions"
+    },
+    {
+      "direction": "Input",
+      "type": "switch",
       "name": "__PreemptiveGeneration__Voice",
       "label": "Preemptive Generation",
-      "description": "Starts preparing a reply before the caller finishes speaking, cutting the wait to the first spoken word. Pipeline agents only.",
+      "description": "Starts preparing a reply before the caller finishes speaking, cutting the wait to the first spoken word. Pipeline sessions only; realtime sessions use the provider's turn detection and ignore this setting.",
       "defaultValue": true,
       "required": false,
       "category": "Voice Sessions"
@@ -467,6 +477,42 @@
       "label": "Signing secret",
       "description": "Used to sign webhook requests so your endpoint can verify that they were sent by the voice agent.",
       "defaultValue": "",
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "switch",
+      "name": "__RedactionTranscriptEnabled__Voice",
+      "label": "Transcript redaction",
+      "description": "Remove matching data from saved transcripts, chat history, and webhooks. Live captions are unchanged.",
+      "defaultValue": true,
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "switch",
+      "name": "__RedactionRecordingEnabled__Voice",
+      "label": "Voice redaction",
+      "description": "Mute matching data in the stored recording after the call. Live audio is unchanged.",
+      "defaultValue": true,
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "voice-redaction-categories",
+      "name": "__RedactionCategories__Voice",
+      "label": "Redaction categories",
+      "description": "Only these categories are redacted.",
+      "defaultValue": [
+        { "name": "email" },
+        { "name": "phone" },
+        { "name": "credit_card" },
+        { "name": "ssn" },
+        { "name": "iban" }
+      ],
       "required": false,
       "category": "Features"
     },

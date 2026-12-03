@@ -90,8 +90,14 @@ def _build_streaming_stt(request: STTRequest, user: User) -> stt.STT:
         )
 
     options: dict = {"api_key": api_key, "model": STREAMING_STT_MODEL}
-    if credentials.kwargs.get("api_base"):
-        options["base_url"] = credentials.kwargs["api_base"]
+    api_base = credentials.kwargs.get("api_base")
+    if api_base:
+        # IMPORTANT NOTE: the plugin appends /speech-to-text/realtime to this base
+        # and its own default ends in /v1; a vault URL without it
+        # (e.g. https://api.elevenlabs.io) hits /speech-to-text/realtime and the
+        # provider answers 403.
+        base = api_base.rstrip("/")
+        options["base_url"] = base if base.endswith("/v1") else f"{base}/v1"
     if request.language:
         options["language_code"] = request.language
     return elevenlabs.STT(**options)

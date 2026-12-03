@@ -2,6 +2,7 @@ import {
   BookOpenTextIcon,
   ChatTextIcon,
   CpuIcon,
+  ShieldCheckIcon,
   SpeakerHighIcon,
   WrenchIcon,
 } from "@phosphor-icons/react";
@@ -20,6 +21,9 @@ export const VOICE_FIELDS = {
   firstSpeaker: "__FirstSpeaker__Voice",
   introduction: "__Introduction__Voice",
   engineMode: "__EngineMode__Voice",
+  preemptiveGeneration: "__PreemptiveGeneration__Voice",
+  callRecording: "__CallRecording__Voice",
+  callRecordingConsentRequired: "__CallRecordingConsentRequired__Voice",
   languageModel: "__ModelConfig__Voice",
   realtimeModel: "__ModelConfig__RealtimeVoice",
   speechToText: "__ModelConfig__SpeechToText",
@@ -29,6 +33,9 @@ export const VOICE_FIELDS = {
   realtimeVoiceConfig: "__VoiceConfig__RealtimeVoice",
   variablesEnabled: "__VariablesEnabled__Voice",
   variables: "__Variables__Voice",
+  redactionTranscriptEnabled: "__RedactionTranscriptEnabled__Voice",
+  redactionRecordingEnabled: "__RedactionRecordingEnabled__Voice",
+  redactionCategories: "__RedactionCategories__Voice",
   knowledgeBases: "__KbConfig__Voice",
   skills: "__SkillsConfig__Voice",
   memory: "__MemoryConfig__Voice",
@@ -92,6 +99,13 @@ export const VOICE_BUILDER_SECTION_META: Record<VoiceBuilderSectionId, VoiceBuil
     label: "Pronunciation",
     description: "Say names, terms, and acronyms the way you want.",
     icon: SpeakerHighIcon,
+  },
+  privacy: {
+    id: "privacy",
+    label: "Privacy",
+    description:
+      "Personal data removed from transcripts and audio before they are stored or delivered.",
+    icon: ShieldCheckIcon,
   },
 };
 

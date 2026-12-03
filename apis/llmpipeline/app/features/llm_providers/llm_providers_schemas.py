@@ -68,6 +68,7 @@ class LLMRequest(LegacyByokWarningModel):
     is_temp_chat: bool = False  # If True, the conversation is kept in memory only and is not persisted.
     keep_user_turns: Optional[int] = Field(default=None, ge=0)  # Regenerate/edit: drop persisted turns after this many user turns before running
     max_short_term_turns: Optional[int] = Field(default=None, ge=0)  # Number of most recent conversation turns sent to the model; None or 0 means no limit
+    redaction: Optional[dict] = None  # Voice agent PII policy applied before messages, transcripts, and webhook payloads are persisted or delivered
 
 # Chat agent response schema
 class ChatAgentResponse(BaseModel):
@@ -94,8 +95,6 @@ class LLMResponse(BaseModel):
     finish_reason: Optional[str] = None
     created_on: datetime = datetime.now(timezone.utc)
     max_output_tokens: Optional[int] = None
-    temperature: float = 1.0
-    top_p: float = 1.0
     stream: bool = False
     time_taken: Optional[float] = 0.0
     input_tokens: Optional[int] = 0

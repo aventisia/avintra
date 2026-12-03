@@ -9,7 +9,7 @@
  *               onboarding artifacts are missing for each.
  *   2. ONBOARD — provisions a new plugin:
  *                  a. add `@corsair-dev/<id>` to package.json dependencies
- *                  b. register it in src/plugins.ts (import + instantiate)
+ *                  b. register it in src/plugins.ts (lazy import + instantiate)
  *
  * No base URL is added: Corsair tools are platform tools (test/playground is
  * hidden) and execution goes through the Corsair sidecar, so a base URL is
@@ -48,6 +48,15 @@ const NON_PLUGIN_DIRS = new Set([
 
 const UPSTREAM_PACKAGES_URL =
   "https://api.github.com/repos/corsairdev/corsair/contents/packages";
+
+/**
+ * Upstream plugins we deliberately do not onboard, with the reason shown by
+ * `plugins:check` and skipped by `plugins:onboard --all`.
+ */
+const KNOWN_UNSUPPORTED_PLUGINS: Record<string, string> = {
+  netsuite:
+    "netsuite() requires an accountId at construction time to build its OAuth token URL, which the shared sidecar cannot supply per deployment",
+};
 
 interface UpstreamEntry {
   name: string;
@@ -140,46 +149,32 @@ async function addToPackageJson(id: string): Promise<void> {
   console.log(`  ✓ package.json: added ${dep}@${pkg.dependencies[dep]}`);
 }
 
-/** Add import + instantiation to src/plugins.ts (alphabetical). */
+/** Add a lazy import entry to the REGISTRY in src/plugins.ts (alphabetical). */
 function addToPluginsTs(id: string): void {
-  let src = readFileSync(pluginsTsPath, "utf8");
-
-  const importLine = `import { ${id} } from "@corsair-dev/${id}";`;
-  if (!src.includes(`@corsair-dev/${id}`)) {
-    // Insert after the polyfill import, keeping the import block alphabetical.
-    const lines = src.split("\n");
-    const polyfillIdx = lines.findIndex((l) => l.includes("./polyfills.js"));
-    const insertAt = polyfillIdx + 1;
-    const importLines = lines.slice(insertAt);
-    const [head, ...tail] = importLines;
-    const sorted = insertSorted(tail, importLine);
-    lines.splice(insertAt, importLines.length, head, ...sorted);
-    src = lines.join("\n");
+  const src = readFileSync(pluginsTsPath, "utf8");
+  if (src.includes(`"@corsair-dev/${id}"`)) {
+    console.log(`  ✓ plugins.ts: already registered ${id}`);
+    return;
   }
 
-  // Insert the factory call into the plugins array, alphabetically.
-  const factoryLine = `  ${id}(),`;
-  if (!new RegExp(`\\b${id}\\(`).test(src)) {
-    const arrayStart = src.indexOf("export const plugins = [");
-    const arrayEnd = src.indexOf("] as const;", arrayStart);
-    const before = src.slice(0, arrayStart);
-    const arrayBody = src.slice(arrayStart, arrayEnd);
-    const after = src.slice(arrayEnd);
-
-    // Split the array body into the header line + element lines.
-    const firstBracket = arrayBody.indexOf("[");
-    const header = arrayBody.slice(0, firstBracket + 1);
-    const bodyLines = arrayBody
-      .slice(firstBracket + 1)
-      .split("\n")
-      .filter((l) => l.trim().length > 0);
-
-    // Keep the workday comment block attached to its line.
-    const sortedBody = insertSorted(bodyLines, factoryLine);
-    src = before + header + "\n" + sortedBody.join("\n") + "\n" + after;
+  const marker = "const REGISTRY: readonly RegistryEntry[] = [";
+  const start = src.indexOf(marker);
+  const end = src.indexOf("\n];", start);
+  if (start === -1 || end === -1) {
+    throw new Error("plugins.ts: REGISTRY block not found");
   }
 
-  writeFileSync(pluginsTsPath, src, "utf8");
+  const entry = `  { id: "${id}", load: async () => (await import("@corsair-dev/${id}")).${id}() },`;
+  const bodyLines = src
+    .slice(start + marker.length, end)
+    .split("\n")
+    .filter((line) => line.trim().length > 0);
+  const sortedBody = insertSorted(bodyLines, entry);
+  writeFileSync(
+    pluginsTsPath,
+    `${src.slice(0, start + marker.length)}\n${sortedBody.join("\n")}${src.slice(end)}`,
+    "utf8",
+  );
   console.log(`  ✓ plugins.ts: registered ${id}`);
 }
 
@@ -190,12 +185,22 @@ function addToPluginsTs(id: string): void {
 async function check(): Promise<void> {
   const ours = new Set(readOurPluginIds());
   const upstream = await fetchUpstreamPluginIds();
-  const newPlugins = upstream.filter((id) => !ours.has(id));
+  const missing = upstream.filter((id) => !ours.has(id));
+  const newPlugins = missing.filter((id) => !(id in KNOWN_UNSUPPORTED_PLUGINS));
+  const exceptions = missing.filter((id) => id in KNOWN_UNSUPPORTED_PLUGINS);
 
   console.log(`Our plugins:        ${ours.size}`);
   console.log(`Upstream plugins:   ${upstream.length}`);
   console.log(`New plugins (ours lacks): ${newPlugins.length}`);
   console.log("");
+
+  if (exceptions.length > 0) {
+    console.log(`Known exceptions (${exceptions.length}):`);
+    for (const id of exceptions) {
+      console.log(`  - @corsair-dev/${id}: ${KNOWN_UNSUPPORTED_PLUGINS[id]}`);
+    }
+    console.log("");
+  }
 
   if (newPlugins.length === 0) {
     console.log("✅ Up to date — no new upstream plugins to add.");
@@ -243,7 +248,9 @@ async function main(): Promise<void> {
       ids = targets;
     } else if (rest.includes("--all")) {
       const ours = new Set(readOurPluginIds());
-      ids = (await fetchUpstreamPluginIds()).filter((id) => !ours.has(id));
+      ids = (await fetchUpstreamPluginIds()).filter(
+        (id) => !ours.has(id) && !(id in KNOWN_UNSUPPORTED_PLUGINS),
+      );
     } else {
       console.error(
         "Usage: npm run plugins:onboard -- <id> [<id>...] | --all",

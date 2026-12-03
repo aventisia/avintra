@@ -5,11 +5,12 @@ from fastapi import HTTPException
 from langchain_openai import ChatOpenAI
 
 from app.core.config import settings
+from app.core.http_clients import async_httpx_client
 from app.core.logger import logger
 from app.core.vault_credential_manager import VaultCredentialManager
 from app.core.credit_manager import CreditManagerService
 from app.features.auth.authenticated_user import User
-from app.features.litellm.core.credentials import is_byok, resolve_platform_api_credentials
+from app.features.litellm.core.credentials import is_byok
 from app.features.langgraph.providers.web_search import web_search_enabled
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
@@ -63,7 +64,6 @@ def create_openai_model(
             env_type=user.env_type,
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
             space_id=user.space_id,
-            model_call=True,
         )
 
         # Validate credential exists
@@ -118,7 +118,8 @@ def create_openai_model(
             )
         
         # Load platform credentials
-        resolved_api_key, resolved_base_url = resolve_platform_api_credentials("openai", user)
+        resolved_api_key = settings.OPENAI_API_KEY
+        resolved_base_url = settings.OPENAI_API_URL
 
         # Validate platform configuration
         if not resolved_api_key or not resolved_base_url:
@@ -144,12 +145,11 @@ def create_openai_model(
 
     return ChatOpenAI(
         model=llm_request.model,
-        temperature=llm_request.temperature,
-        top_p=llm_request.top_p,
         max_tokens=llm_request.max_output_tokens,
         stream_usage=True,
         api_key=resolved_api_key,
         base_url=resolved_base_url,
+        http_async_client=async_httpx_client(),
         extra_body={"reasoning_effort": effort} if effort and not responses_api else None,
         # IMPORTANT NOTE: the Responses API rejects a top-level `reasoning_effort`; it takes `reasoning.effort`.
         reasoning={"effort": effort} if effort and responses_api else None,

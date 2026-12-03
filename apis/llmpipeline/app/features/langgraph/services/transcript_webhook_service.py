@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logger import logger
+from app.features.auth.authenticated_user import User
 from app.features.custom_tools.custom_tool_executor import create_client
 from app.features.custom_tools.url_guard import (
     UnsafeUrlError,
@@ -24,6 +25,12 @@ from app.features.custom_tools.url_guard import (
 from app.features.langgraph.checkpoint.models import (
     Conversation,
     ConversationMessage,
+)
+from app.features.redaction import (
+    RedactionPolicy,
+    add_counts,
+    redact_text,
+    redaction_summary,
 )
 
 WEBHOOK_TIMEOUT_SECONDS = 15.0
@@ -69,8 +76,27 @@ def _redacted_host(url: str) -> str:
 def compose_transcript_payload(
     conversation: Conversation,
     messages: list[ConversationMessage],
+    redaction_policy: RedactionPolicy | None = None,
 ) -> dict[str, Any]:
-    """Build the transcript webhook payload from a persisted conversation."""
+    """Build the transcript webhook payload from a persisted conversation.
+
+    When a redaction policy is supplied, every transcript entry is redacted
+    again at delivery so data persisted before the policy existed cannot leave
+    the platform, and the payload reports what was redacted.
+    """
+
+    policy = redaction_policy or RedactionPolicy()
+    counts: dict[str, int] = {}
+    transcript: list[dict[str, Any]] = []
+
+    for message in messages:
+        content = message.content or ""
+        if policy.active:
+            content, current = redact_text(content, policy)
+            counts = add_counts(counts, current)
+        stored = (getattr(message, "message_metadata", None) or {}).get("redaction") or {}
+        counts = add_counts(counts, stored.get("categories") or {})
+        transcript.append({"role": message.role or "unknown", "content": content})
 
     return {
         "conversation_id": str(conversation.id),
@@ -82,10 +108,8 @@ def compose_transcript_payload(
         },
         "message_count": len(messages),
         "is_temp_chat": False,
-        "transcript": [
-            {"role": message.role or "unknown", "content": message.content or ""}
-            for message in messages
-        ],
+        "transcript": transcript,
+        "redaction": redaction_summary(counts, policy),
     }
 
 
@@ -136,8 +160,10 @@ async def send_transcript_webhook(
     db_session: AsyncSession,
     conversation_id: str,
     webhook_url: str,
+    user: User,
+    redaction: dict[str, Any] | None = None,
 ) -> bool:
-    """Load the conversation transcript and deliver it to ``webhook_url``."""
+    """Load an owned conversation transcript and deliver it to ``webhook_url``."""
 
     try:
         conversation_uuid = conversation_id
@@ -152,13 +178,19 @@ async def send_transcript_webhook(
         return False
 
     result = await db_session.execute(
-        select(Conversation).where(Conversation.id == conversation_uuid)
+        select(Conversation).where(
+            Conversation.id == conversation_uuid,
+            Conversation.tenant_id == user.tenant_id,
+            Conversation.user_id == user.user_id,
+        )
     )
     conversation = result.scalar_one_or_none()
     if conversation is None:
         logger.warning(
-            "Transcript webhook skipped; conversation not found | conversation_id=%s",
+            "Transcript webhook skipped; conversation not found or access denied | conversation_id=%s tenant_id=%s user_id=%s",
             conversation_id,
+            user.tenant_id,
+            user.user_id,
         )
         return False
 
@@ -173,5 +205,9 @@ async def send_transcript_webhook(
         if not (record.message_metadata or {}).get("ui_transcript")
     ]
 
-    payload = compose_transcript_payload(conversation, messages)
+    payload = compose_transcript_payload(
+        conversation,
+        messages,
+        RedactionPolicy.from_settings(redaction),
+    )
     return await deliver_transcript_webhook(webhook_url, payload)

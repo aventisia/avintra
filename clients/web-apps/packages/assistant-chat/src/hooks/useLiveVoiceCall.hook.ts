@@ -5,6 +5,7 @@ import {
   type VoiceSessionMode,
   type VoiceSessionRequest,
   type VoiceSessionResponse,
+  type VoiceTurnLatencySample,
   createVoiceCallSnapshot,
   toErrorMessage,
 } from "@avplatform/voice-client";
@@ -18,7 +19,12 @@ export type UseLiveVoiceCallOptions = {
   flowVersionId: string;
   mode: VoiceSessionMode;
   prepare?: () => Promise<void>;
-  createSession: (request: VoiceSessionRequest) => Promise<VoiceSessionResponse>;
+  createSession: (
+    request: VoiceSessionRequest,
+    signal: AbortSignal,
+  ) => Promise<VoiceSessionResponse>;
+  endSession?: (conversationId: string) => Promise<unknown>;
+  onTurnLatency?: (sample: VoiceTurnLatencySample) => void;
 };
 
 /** Runs one live voice call and mirrors the shared client's snapshot into React state. */
@@ -27,15 +33,21 @@ export const useLiveVoiceCall = ({
   mode,
   prepare,
   createSession,
+  endSession,
+  onTurnLatency,
 }: UseLiveVoiceCallOptions): VoiceCallController => {
   const [snapshot, setSnapshot] = useState<VoiceCallSnapshot>(createVoiceCallSnapshot);
   const clientRef = useRef<VoiceSessionClient | null>(null);
   const createSessionRef = useRef(createSession);
   const prepareRef = useRef(prepare);
+  const endSessionRef = useRef(endSession);
+  const onTurnLatencyRef = useRef(onTurnLatency);
   const startGenerationRef = useRef(0);
 
   createSessionRef.current = createSession;
   prepareRef.current = prepare;
+  endSessionRef.current = endSession;
+  onTurnLatencyRef.current = onTurnLatency;
 
   const fail = useCallback((code: string, error: unknown, fallback: string) => {
     setSnapshot((current) => ({
@@ -52,7 +64,9 @@ export const useLiveVoiceCall = ({
     void (async () => {
       const previousClient = clientRef.current;
       clientRef.current = null;
-      if (previousClient) await previousClient.dispose();
+      // IMPORTANT NOTE: teardown starts synchronously and its microphone stop is
+      // immediate; awaiting it would let one stalled leave block the next call.
+      if (previousClient) void previousClient.dispose();
 
       let ClientConstructor: VoiceSessionClientConstructor;
       try {
@@ -67,7 +81,10 @@ export const useLiveVoiceCall = ({
 
       const client = new ClientConstructor({
         prepare: () => prepareRef.current?.() ?? Promise.resolve(),
-        createSession: (request) => createSessionRef.current(request),
+        createSession: (request, signal) => createSessionRef.current(request, signal),
+        endSession: (conversationId) =>
+          endSessionRef.current?.(conversationId) ?? Promise.resolve(),
+        onTurnLatency: (sample) => onTurnLatencyRef.current?.(sample),
         onSnapshot: (next) => {
           if (generation !== startGenerationRef.current) return;
           setSnapshot(next);
@@ -80,18 +97,31 @@ export const useLiveVoiceCall = ({
       } catch (error) {
         if (generation !== startGenerationRef.current) return;
         fail("session_failed", error, "The voice call could not be started.");
+        if (clientRef.current === client) clientRef.current = null;
         await client.dispose();
       }
     })();
   }, [fail, flowVersionId, mode]);
 
   const end = useCallback(() => {
+    // IMPORTANT NOTE: bumping the generation also cancels a start that is still
+    // importing or saving the draft, so a ghost call cannot come online after end.
+    startGenerationRef.current += 1;
     const client = clientRef.current;
+    clientRef.current = null;
+
+    setSnapshot((current) => ({
+      ...current,
+      state: "ended",
+      isActive: false,
+      isMuted: false,
+      needsAudioResume: false,
+    }));
+
     if (!client) return;
 
     void (async () => {
       await client.end();
-      if (clientRef.current === client) clientRef.current = null;
       await client.dispose();
     })();
   }, []);

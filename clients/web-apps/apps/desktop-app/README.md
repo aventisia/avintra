@@ -34,7 +34,7 @@ cd clients/web-apps/apps/desktop-app
 npm run tauri build
 ```
 
-Build artifacts are placed in `src-tauri/target/release/bundle/`. To build **and** push installers to the uat/prod servers, use the per-platform publish scripts in `scripts/` (`publish-and-upload-<platform>.sh`, or `.ps1` on Windows) — they handle version sync, signing, and upload interactively:
+Build artifacts are placed in `src-tauri/target/release/bundle/`. To build **and** push installers to the uat/prod servers, use the per-platform publish scripts in `scripts/<platform>/` — they handle version sync, signing, and upload interactively:
 
 ```sh
 # macOS (developer machine) — DMG + auto-update artifacts
@@ -84,7 +84,7 @@ Required keys: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
 
 | Platform | End-user installer                                                    | Auto-update artifacts                                 |
 | -------- | --------------------------------------------------------------------- | ----------------------------------------------------- |
-| Windows  | `AvintraDesktopApp_<ver>_x64-setup.exe` (NSIS)                        | `.exe.sig`                                            |
+| Windows  | `AvintraDesktopApp_<ver>-x64-setup.exe` (NSIS)                        | `.exe.sig`                                            |
 | macOS    | `AvintraDesktopApp_<ver>_<arch>.dmg` (drag-to-Applications)           | `.app.tar.gz` + `.app.tar.gz.sig`                     |
 | Linux    | `AvintraDesktopApp_<ver>_linux-x64.AppImage` (chmod +x, double-click) | `.AppImage.sig` (optional `.deb` via `--include-deb`) |
 
@@ -123,8 +123,7 @@ This app imports shared packages from the monorepo:
 ## Notes
 
 - Tauri v2 is used for the application shell.
-- The `invoke()` calls (`check_runner_app`, `download_runner_app`, `launch_runner_app`, `get_user_metadata`) are guarded by a Tauri-detection check so the app also runs in a plain browser. The runner is provisioned (downloaded/updated) when the desktop app opens; flow execution in studio only launches it (`launch_runner_app`).
-- The header's "Open web app" button opens `<service address>/accounts/login` in the system default browser through the opener plugin (`opener:allow-open-url`); it is hidden before a service address is confirmed and outside the Tauri shell.
+- The `invoke()` calls (`launch_runner_app`, `get_user_metadata`) are guarded by a Tauri-detection check so the app also runs in a plain browser. The runner is provisioned (downloaded/updated) when the desktop app opens; flow execution only launches it.
 - Sign-in happens in the system browser, on screen served by the accounts app. After the setup screens the shell opens `<service>/accounts/desktop/sign-in`, which restores a live session straight into the workspace; otherwise it shows one "Sign in with your browser" button and, while waiting, "Open browser again" and "Cancel". The browser handles every sign-in method (password, two-step, Google, GitHub, Microsoft single sign-on, onboarding), confirms the account and computer, then hands a single-use code back through the app's loopback listener. The app exchanges it on the service origin and opens the workspace. The app window never shows provider forms or navigates to a provider.
 - The sign-in page's commands (`start_desktop_sign_in`, `get_desktop_sign_in_code`, `cancel_desktop_sign_in`, `get_user_metadata`, and the opener) are granted at runtime, only for the service origin the person entered, so `aventisia.com` and self-hosted addresses work the same way.
 - Sign-out and session expiry return to `/accounts/desktop/sign-in` directly, so the service-address and updater steps are not re-run. A cold launch still runs them in order, then the sign-in page decides whether to restore or ask again.

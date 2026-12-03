@@ -21,7 +21,7 @@ const SPEAKER_OPTIONS: VoiceOption[] = [
 ];
 
 type VoiceOpeningFieldsProps = {
-  renderField: (name: string) => ReactNode;
+  renderField: (name: string, disabled?: boolean) => ReactNode;
 };
 
 /** Who speaks first, and the introduction when the agent does. */

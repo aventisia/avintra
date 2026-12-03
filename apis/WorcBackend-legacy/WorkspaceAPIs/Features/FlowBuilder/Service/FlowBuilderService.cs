@@ -356,6 +356,9 @@ public class FlowBuilderService : IFlowBuilderService
                 if (VoiceAgentGraphHelpers.ValidateVoiceAgentGraph(parsedVoiceFlow) is string voiceValidationError)
                     return serviceResponse.Update(voiceValidationError, 400);
 
+                if (VoiceAgentGraphHelpers.ValidateVoiceAgentRedaction(parsedVoiceFlow) is string voiceRedactionError)
+                    return serviceResponse.Update(voiceRedactionError, 400);
+
                 if (VoiceAgentGraphHelpers.ValidateVoiceAgentConversation(parsedVoiceFlow) is string voiceConversationError)
                     return serviceResponse.Update(voiceConversationError, 400);
 

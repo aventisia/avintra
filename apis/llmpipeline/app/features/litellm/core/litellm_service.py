@@ -10,11 +10,19 @@
 # shared by every capability folder.
 from __future__ import annotations
 
+import asyncio
+import base64
+from urllib.parse import urljoin, urlparse
+
+import httpx
 import litellm
 from fastapi import HTTPException
 
+from app.core.config import settings
 from app.core.logger import log_exception, logger
 from app.features.auth.authenticated_user import User
+from app.features.custom_tools.custom_tool_executor import PublicHostTransport
+from app.features.custom_tools.url_guard import UnsafeUrlError, resolve_public_addresses_async
 from app.utils.errors import friendly_error
 
 from .credentials import resolve_credentials
@@ -27,15 +35,103 @@ from .provider_registry import (
 )
 from .schemas import EmbeddingRequest, LLMGenerationRequest, ModelInfo, ProviderInfo
 
-def _should_send_top_p(request: LLMGenerationRequest) -> bool:
-    if request.top_p is None or request.top_p >= 1.0:
-        return False
-    # IMPORTANT NOTE: Claude 4.5+ models reject requests that set both temperature and top_p.
-    is_claude = "claude" in request.model.lower() or normalize_provider(request.provider) == "anthropic"
-    return not (is_claude and request.temperature is not None)
+
+
+_IMAGE_FETCH_TIMEOUT_SECONDS = 60.0
+_IMAGE_FETCH_MAX_REDIRECTS = 3
+_MAX_IMAGE_BYTES = 10 * 1024 * 1024
+_IMAGE_REQUEST_TIMEOUT_SECONDS = 300.0
+_IMAGE_CONCRETE_SIZES = ("1024x1024", "1536x1024", "1024x1536")
+_IMAGE_CONCRETE_QUALITIES = ("low", "medium", "high")
+
+
+def _is_gemini_image_model(provider: str, model: str) -> bool:
+    lowered = f"{provider} {model}".lower()
+    return any(token in lowered for token in ("gemini", "nano-banana", "flash-image", "imagen"))
+
+
+def _require_https_host(url: str) -> str:
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise UnsafeUrlError("Provider image URLs must be https URLs with a host.")
+    return parsed.hostname
+
+
+async def _read_capped_image(response: httpx.Response) -> bytes:
+    buffer = bytearray()
+    async for chunk in response.aiter_bytes():
+        if len(buffer) + len(chunk) > _MAX_IMAGE_BYTES:
+            raise UnsafeUrlError(
+                f"The provider image is larger than {_MAX_IMAGE_BYTES // (1024 * 1024)} MB."
+            )
+        buffer.extend(chunk)
+    return bytes(buffer)
+
+
+async def _fetch_image_bytes(url: str) -> bytes:
+    """Fetch a provider-hosted image URL so it can be carried inline."""
+    await resolve_public_addresses_async(_require_https_host(url))
+    # IMPORTANT NOTE: the pre-check denies early, while the pinned transport re-validates every connection at connect time; together they close the resolve→connect DNS-rebinding gap, including across redirects.
+    async with httpx.AsyncClient(
+        timeout=_IMAGE_FETCH_TIMEOUT_SECONDS,
+        verify=settings.SSL_VERIFY,
+        follow_redirects=False,
+        transport=PublicHostTransport(verify=settings.SSL_VERIFY),
+    ) as client:
+        current = url
+        for _ in range(_IMAGE_FETCH_MAX_REDIRECTS + 1):
+            async with client.stream("GET", current) as response:
+                if response.is_redirect:
+                    location = response.headers.get("location")
+                    if not location:
+                        response.raise_for_status()
+                        raise UnsafeUrlError("The provider image redirected without a location.")
+                    current = urljoin(current, location)
+                    await resolve_public_addresses_async(_require_https_host(current))
+                    continue
+                response.raise_for_status()
+                return await _read_capped_image(response)
+
+    raise UnsafeUrlError("The provider image URL redirected too many times.")
+
+
+async def _first_image_bytes(response) -> bytes:
+    """Return the first image from a LiteLLM `ImageResponse` as raw bytes.
+
+    Providers return either inline base64 (`b64_json`) or a short-lived URL, so
+    a URL result is fetched here and cached inline with the response.
+    """
+    images = getattr(response, "data", None) or []
+    if not images:
+        raise ValueError("The provider returned no image.")
+
+    first = images[0]
+    inline = getattr(first, "b64_json", None)
+    if inline:
+        return base64.b64decode(inline, validate=True)
+
+    url = getattr(first, "url", None)
+    if not url:
+        raise ValueError("The provider returned an image without content.")
+
+    return await _fetch_image_bytes(url)
+
+
+def _image_mime_type(raw: bytes) -> str:
+    """Sniff the MIME type of image bytes for the inline data URL."""
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    # IMPORTANT NOTE: an unrecognized format still has to produce a well-formed
+    # data URL; the bytes are forwarded untouched under the generic image type.
+    return "image/png"
+
 
 class LiteLLMService:
-    """Encapsulates direct LiteLLM calls for text, embeddings, STT and TTS."""
+    """Encapsulates direct LiteLLM calls for text, embeddings, STT, TTS and images."""
 
     async def chat_completion(
         self,
@@ -46,7 +142,10 @@ class LiteLLMService:
         user: User,
     ):
         litellm_model = build_litellm_model(request.provider, request.model)
-        credential_resolution = resolve_credentials(
+        # IMPORTANT NOTE: a BYOK resolve can reach the vault over HTTP; keep it
+        # off the event loop so audio and turn handling keep running.
+        credential_resolution = await asyncio.to_thread(
+            resolve_credentials,
             request.provider,
             request.credential_name,
             user,
@@ -59,15 +158,10 @@ class LiteLLMService:
             {
                 "model": litellm_model,
                 "messages": messages,
-                "temperature": 1.0 if request.temperature is None else request.temperature,
                 "stream": request.stream,
-                # OpenAI gpt-5-* models reject top_p; let LiteLLM drop params
-                # that the provider/model does not support instead of failing.
                 "drop_params": True,
             }
         )
-        if _should_send_top_p(request):
-            kwargs["top_p"] = request.top_p
         if request.stream:
             kwargs["stream_options"] = {"include_usage": True}
         if request.max_output_tokens:
@@ -111,7 +205,10 @@ class LiteLLMService:
         user: User,
     ):
         litellm_model = build_litellm_model(request.provider, request.model)
-        credential_resolution = resolve_credentials(
+        # IMPORTANT NOTE: a BYOK resolve can reach the vault over HTTP; keep it
+        # off the event loop so audio and turn handling keep running.
+        credential_resolution = await asyncio.to_thread(
+            resolve_credentials,
             request.provider,
             request.credential_name,
             user,
@@ -168,7 +265,10 @@ class LiteLLMService:
         classify the upload; `language` is forwarded when provided.
         """
         litellm_model = build_litellm_model(provider, model)
-        credential_resolution = resolve_credentials(
+        # IMPORTANT NOTE: a BYOK resolve can reach the vault over HTTP; keep it
+        # off the event loop so audio and turn handling keep running.
+        credential_resolution = await asyncio.to_thread(
+            resolve_credentials,
             provider,
             credential_name,
             user,
@@ -221,7 +321,10 @@ class LiteLLMService:
         them (e.g. base64) into the capability response DTO.
         """
         litellm_model = build_litellm_model(provider, model)
-        credential_resolution = resolve_credentials(
+        # IMPORTANT NOTE: a BYOK resolve can reach the vault over HTTP; keep it
+        # off the event loop so audio and turn handling keep running.
+        credential_resolution = await asyncio.to_thread(
+            resolve_credentials,
             provider,
             credential_name,
             user,
@@ -254,6 +357,83 @@ class LiteLLMService:
                 status_code=502,
                 detail=(
                     f"Provider '{provider}' failed to synthesize speech "
+                    f"for model '{model}'. {friendly_error(e)}"
+                ),
+            )
+
+    async def generate_image(
+        self,
+        provider: str,
+        model: str,
+        *,
+        prompt: str,
+        reference_images: list[bytes] | None = None,
+        size: str | None = None,
+        quality: str | None = None,
+        credential_name: str | None = None,
+        user: User,
+    ) -> tuple[str, str]:
+        """Generate one image, or edit the reference images, via LiteLLM.
+
+        No references calls `litellm.aimage_generation`; one or more calls
+        `litellm.aimage_edit`. The first image the provider returns wins and is
+        normalized to a `data:<mime>;base64,` URL so it can travel inline to the
+        next flow node, exactly as TTS audio does. Returns `(data_url, mime)`.
+        """
+        litellm_model = build_litellm_model(provider, model)
+        # IMPORTANT NOTE: a BYOK resolve can reach the vault over HTTP; keep it
+        # off the event loop so audio and turn handling keep running.
+        credential_resolution = await asyncio.to_thread(
+            resolve_credentials,
+            provider,
+            credential_name,
+            user,
+        )
+        kwargs: dict = dict(credential_resolution.kwargs)
+        kwargs.update(
+            {
+                "model": litellm_model,
+                "prompt": prompt,
+                "n": 1,
+                "timeout": _IMAGE_REQUEST_TIMEOUT_SECONDS,
+            }
+        )
+        effective_size = None if _is_gemini_image_model(provider, model) else size
+        if effective_size not in _IMAGE_CONCRETE_SIZES:
+            effective_size = None
+        effective_quality = quality if quality in _IMAGE_CONCRETE_QUALITIES else None
+        if effective_size:
+            kwargs["size"] = effective_size
+        if effective_quality:
+            kwargs["quality"] = effective_quality
+        if reference_images:
+            kwargs["image"] = (
+                reference_images if len(reference_images) > 1 else reference_images[0]
+            )
+
+        logger.debug(
+            f"[LLM-V2] generate_image provider={provider} model={model} "
+            f"references={len(reference_images or [])}"
+        )
+        try:
+            if reference_images:
+                response = await litellm.aimage_edit(**kwargs)
+            else:
+                response = await litellm.aimage_generation(**kwargs)
+            raw = await _first_image_bytes(response)
+            mime_type = _image_mime_type(raw)
+            return f"data:{mime_type};base64,{base64.b64encode(raw).decode('utf-8')}", mime_type
+        except HTTPException:
+            raise
+        except Exception as e:
+            log_exception(
+                logger, e,
+                f"[LLM-V2] generate_image error for {provider}/{model}: ",
+            )
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    f"Provider '{provider}' failed to generate an image "
                     f"for model '{model}'. {friendly_error(e)}"
                 ),
             )

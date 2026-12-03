@@ -16,7 +16,9 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from google.genai import types as google_types
 from livekit.agents import llm
+from openai.types.beta.realtime.session import TurnDetection
 
 import voice_agent.realtime_adapters as realtime_adapters
 from app.features.langgraph.schemas.skill_schema import SkillConfig
@@ -39,11 +41,17 @@ from voice_agent.realtime_adapters import (
 )
 from voice_agent.session_runtime import run_session
 from voice_agent.tool_bridge import KNOWLEDGE_SYSTEM_INSTRUCTION
-from .voice_test_helpers import FLOW_ID, TENANT_ID, USER_ID, voice_claims
+from .voice_test_helpers import (
+    FLOW_ID,
+    TENANT_ID,
+    USER_ID,
+    FakeConversationLifecycle,
+    voice_claims,
+)
 
 SPOKEN_STYLE_GUIDANCE = (
-    "Use short sentences and plain spoken language. Do not use Markdown, "
-    "bullet points, numbered lists, or other formatting."
+    "Use short, plain spoken sentences. No Markdown or formatting. Write emails, "
+    "phone numbers, URLs, and codes exactly as written."
 )
 
 USER = SimpleNamespace(user_id=USER_ID, tenant_id=TENANT_ID)
@@ -59,6 +67,7 @@ def _realtime_settings(**overrides) -> dict:
         "engineMode": "realtime",
         "firstSpeaker": "ai",
         "introduction": "Hi Alice from Acme.",
+        "callRecordingConsentRequired": False,
         "realtime": {
             "provider": "openai",
             "model": "gpt-realtime",
@@ -99,6 +108,8 @@ class _FakeRealtimeModel:
 @pytest.fixture(autouse=True)
 def fake_plugins(monkeypatch):
     _FakeRealtimeModel.instances = []
+    monkeypatch.delenv(realtime_adapters.TURN_DETECTION_ENV, raising=False)
+    monkeypatch.delenv(realtime_adapters.THINKING_BUDGET_ENV, raising=False)
     monkeypatch.setattr(
         realtime_adapters.openai.realtime, "RealtimeModel", _FakeRealtimeModel
     )
@@ -141,6 +152,14 @@ def test_openai_realtime_model_uses_the_resolved_credentials(monkeypatch, fake_p
         "base_url": "https://proxy.example/v1",
         "voice": "Alloy",
         "speed": 1.1,
+        "turn_detection": TurnDetection(
+            type="server_vad",
+            threshold=0.5,
+            prefix_padding_ms=300,
+            silence_duration_ms=300,
+            create_response=True,
+            interrupt_response=True,
+        ),
     }
     assert calls == [("openai", "voice-key", USER)]
     assert model is built
@@ -196,6 +215,18 @@ def test_gemini_alias_builds_the_google_plugin(monkeypatch, fake_plugins):
         "api_version": "v1beta",
         "voice": "Alloy",
         "language": "en-US",
+        "realtime_input_config": google_types.RealtimeInputConfig(
+            automatic_activity_detection=google_types.AutomaticActivityDetection(
+                silence_duration_ms=300,
+                prefix_padding_ms=300,
+                start_of_speech_sensitivity=(
+                    google_types.StartSensitivity.START_SENSITIVITY_HIGH
+                ),
+                end_of_speech_sensitivity=(
+                    google_types.EndSensitivity.END_SENSITIVITY_HIGH
+                ),
+            )
+        ),
     }
     assert calls[0][0] == "gemini"
 
@@ -215,6 +246,126 @@ def test_gemini_voice_is_capitalized_for_the_live_api(monkeypatch, fake_plugins)
 
     [built] = fake_plugins
     assert built.options["voice"] == "Journey"
+
+
+def test_openai_semantic_high_turn_detection_profile_is_opt_in(
+    monkeypatch, fake_plugins
+):
+    _resolver(monkeypatch, api_key="sk-voice")
+    monkeypatch.setenv(realtime_adapters.TURN_DETECTION_ENV, "semantic_high")
+
+    build_realtime_model(_realtime_settings(), USER)
+
+    [built] = fake_plugins
+    turn_detection = built.options["turn_detection"]
+    assert turn_detection.type == "semantic_vad"
+    assert turn_detection.eagerness == "high"
+
+
+def test_openai_server_300_profile_shortens_the_silence_window(
+    monkeypatch, fake_plugins
+):
+    _resolver(monkeypatch, api_key="sk-voice")
+    monkeypatch.setenv(realtime_adapters.TURN_DETECTION_ENV, "server_300")
+
+    build_realtime_model(_realtime_settings(), USER)
+
+    [built] = fake_plugins
+    turn_detection = built.options["turn_detection"]
+    assert turn_detection.type == "server_vad"
+    assert turn_detection.silence_duration_ms == 300
+    assert turn_detection.prefix_padding_ms == 300
+
+
+def test_the_tuned_turn_detection_is_the_default(monkeypatch, fake_plugins):
+    _resolver(monkeypatch, api_key="sk-voice")
+
+    build_realtime_model(_realtime_settings(), USER)
+
+    [built] = fake_plugins
+    turn_detection = built.options["turn_detection"]
+    assert turn_detection.type == "server_vad"
+    assert turn_detection.silence_duration_ms == 300
+    assert turn_detection.prefix_padding_ms == 300
+
+
+def test_invalid_turn_detection_profile_keeps_the_plugin_default(
+    monkeypatch, fake_plugins
+):
+    _resolver(monkeypatch, api_key="sk-voice")
+    monkeypatch.setenv(realtime_adapters.TURN_DETECTION_ENV, "aggressive")
+
+    build_realtime_model(_realtime_settings(), USER)
+
+    [built] = fake_plugins
+    assert "turn_detection" not in built.options
+
+
+def test_gemini_turn_detection_sets_automatic_activity_detection(
+    monkeypatch, fake_plugins
+):
+    _resolver(monkeypatch, api_key="google-key")
+    monkeypatch.setenv(realtime_adapters.TURN_DETECTION_ENV, "server_300")
+    settings = _realtime_settings(
+        realtime={
+            "provider": "googlegemini",
+            "model": "gemini-live-2.5-flash-native-audio",
+            "credentialName": "google-key",
+        }
+    )
+
+    build_realtime_model(settings, USER)
+
+    [built] = fake_plugins
+    detection = built.options["realtime_input_config"].automatic_activity_detection
+    assert detection.silence_duration_ms == 300
+    assert detection.prefix_padding_ms == 300
+    assert (
+        detection.start_of_speech_sensitivity
+        == google_types.StartSensitivity.START_SENSITIVITY_HIGH
+    )
+    assert (
+        detection.end_of_speech_sensitivity
+        == google_types.EndSensitivity.END_SENSITIVITY_HIGH
+    )
+
+
+def test_gemini_thinking_budget_is_opt_in(monkeypatch, fake_plugins):
+    _resolver(monkeypatch, api_key="google-key")
+    settings = _realtime_settings(
+        realtime={
+            "provider": "googlegemini",
+            "model": "gemini-3.8-live",
+            "credentialName": "google-key",
+        }
+    )
+
+    build_realtime_model(settings, USER)
+    monkeypatch.setenv(realtime_adapters.THINKING_BUDGET_ENV, "0")
+    build_realtime_model(settings, USER)
+
+    first, second = fake_plugins
+    assert "thinking_config" not in first.options
+    assert second.options["thinking_config"].thinking_budget == 0
+
+
+def test_an_invalid_thinking_budget_keeps_the_provider_default(
+    monkeypatch, fake_plugins
+):
+    _resolver(monkeypatch, api_key="google-key")
+    monkeypatch.setenv(realtime_adapters.THINKING_BUDGET_ENV, "low")
+    settings = _realtime_settings(
+        realtime={
+            "provider": "googlegemini",
+            "model": "gemini-3.8-live",
+            "credentialName": "google-key",
+        }
+    )
+
+    build_realtime_model(settings, USER)
+
+    [built] = fake_plugins
+    assert "thinking_config" not in built.options
 
 
 @pytest.mark.parametrize(
@@ -413,20 +564,6 @@ class _FakeTurnTimingRecorder:
         self.turns.append((turn_id, timing))
 
 
-class _FakeConversationLifecycle:
-    instances: list["_FakeConversationLifecycle"] = []
-
-    def __init__(self, claims: VoiceJobClaims) -> None:
-        self.claims = claims
-        self.calls = 0
-        self.failed: bool | None = None
-        self.instances.append(self)
-
-    async def finish(self, *, failed: bool) -> None:
-        self.calls += 1
-        self.failed = failed
-
-
 class _FakeTranscriptWriter:
     instances: list["_FakeTranscriptWriter"] = []
 
@@ -470,6 +607,9 @@ class _FakeUsageRecorder:
         self.timing = None
         return timing
 
+    def discard_response_timing(self) -> None:
+        self.timing = None
+
     async def flush(self) -> None:
         self.flushes += 1
 
@@ -477,14 +617,22 @@ class _FakeUsageRecorder:
 @pytest.fixture(autouse=True)
 def voice_persistence(monkeypatch):
     _FakeTurnTimingRecorder.instances = []
-    _FakeConversationLifecycle.instances = []
+    FakeConversationLifecycle.instances = []
     _FakeTranscriptWriter.instances = []
     _FakeUsageRecorder.instances = []
+    introductions: list[str] = []
+
+    async def fake_persist_introduction(_claims, _agent_settings, text) -> None:
+        introductions.append(text)
+
+    monkeypatch.setattr(
+        session_runtime, "persist_voice_introduction", fake_persist_introduction
+    )
     monkeypatch.setattr(
         session_runtime, "VoiceTurnTimingRecorder", _FakeTurnTimingRecorder
     )
     monkeypatch.setattr(
-        session_runtime, "VoiceConversationLifecycle", _FakeConversationLifecycle
+        session_runtime, "VoiceConversationLifecycle", FakeConversationLifecycle
     )
     monkeypatch.setattr(
         session_runtime, "VoiceRealtimeTranscriptWriter", _FakeTranscriptWriter
@@ -492,9 +640,10 @@ def voice_persistence(monkeypatch):
     monkeypatch.setattr(session_runtime, "RealtimeUsageRecorder", _FakeUsageRecorder)
     return SimpleNamespace(
         recorders=_FakeTurnTimingRecorder.instances,
-        lifecycles=_FakeConversationLifecycle.instances,
+        lifecycles=FakeConversationLifecycle.instances,
         writers=_FakeTranscriptWriter.instances,
         usage=_FakeUsageRecorder.instances,
+        introductions=introductions,
     )
 
 
@@ -832,6 +981,164 @@ def test_realtime_transcripts_come_from_provider_events(
     ]
 
 
+def test_realtime_items_are_not_queued_while_the_recording_decision_is_pending(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+
+    def on_start(session) -> None:
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(item=llm.ChatMessage(role="user", content=["yes"]))
+        )
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["I am Ava."])
+            )
+        )
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
+
+    _fake_agent_session(monkeypatch, on_start=on_start)
+    _realtime_model(monkeypatch)
+
+    asyncio.run(
+        run_session(
+            ctx,
+            _claims(),
+            _realtime_settings(
+                callRecording=True,
+                callRecordingConsentRequired=True,
+            ),
+        )
+    )
+
+    [writer] = voice_persistence.writers
+    assert writer.items == []
+    assert _of_type(_payloads(ctx), "transcript.final") == []
+
+
+class _UsageStub:
+    def __init__(self) -> None:
+        self.discarded = 0
+
+    def discard_response_timing(self) -> None:
+        self.discarded += 1
+
+    def take_response_timing(self) -> dict | None:
+        return None
+
+
+class _ConsentStub:
+    def begin_withdrawal(self, _transcript: str) -> bool:
+        return False
+
+
+class _GateStub:
+    awaiting = True
+
+    async def handle_turn(self, _transcript: str) -> str:
+        self.awaiting = False
+        return "I am Ava."
+
+
+class _RealtimeWriterStub:
+    def __init__(self) -> None:
+        self.items: list[tuple[str, str]] = []
+
+    def add(self, role, text, message_id=None, timing=None) -> None:
+        self.items.append((role, text))
+
+
+class _AgentSessionStub:
+    def __init__(self) -> None:
+        self.interrupted: list[bool] = []
+
+    def interrupt(self, *, force: bool = False) -> None:
+        self.interrupted.append(force)
+
+
+def _realtime_session(**overrides) -> session_runtime.VoiceSession:
+    options = {
+        "ctx": None,
+        "claims": _claims(),
+        "agent_settings": {},
+        "started_at": 0.0,
+        "events": session_runtime.VoiceSessionEvents(
+            "conversation-1", publish=lambda _event: None
+        ),
+        "lifecycle": None,
+        "caller_identity": "caller",
+    }
+    options.update(overrides)
+    return session_runtime.VoiceSession(**options)
+
+
+def test_the_model_reply_to_the_consent_answer_stays_out_after_resolution():
+    events_published: list[dict] = []
+    writer = _RealtimeWriterStub()
+    session = _realtime_session(
+        events=session_runtime.VoiceSessionEvents(
+            "conversation-1", publish=events_published.append
+        ),
+        realtime_usage=_UsageStub(),
+        consent=_ConsentStub(),
+        consent_gate=_GateStub(),
+        realtime_transcript=writer,
+    )
+
+    async def run() -> None:
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=True, transcript="yes")
+        )
+        await session.consent_turn
+        session.on_conversation_item_added(
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["Sure, recording."])
+            )
+        )
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=True, transcript="what is the price")
+        )
+        session.on_conversation_item_added(
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["Ten dollars."])
+            )
+        )
+
+    asyncio.run(run())
+
+    assert writer.items == [("assistant", "Ten dollars.")]
+    finals = [
+        event
+        for event in _of_type(events_published, "transcript.final")
+        if event["role"] == "assistant"
+    ]
+    assert [event["text"] for event in finals] == ["Ten dollars."]
+
+
+def test_unscripted_realtime_speech_is_interrupted_while_the_decision_is_pending():
+    agent_session = _AgentSessionStub()
+    session = _realtime_session(
+        realtime_usage=_UsageStub(),
+        consent_gate=SimpleNamespace(awaiting=True),
+        agent_session=agent_session,
+    )
+
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="speaking", old_state="listening")
+    )
+    session.consent_speaking = True
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="speaking", old_state="listening")
+    )
+    session.consent_speaking = False
+    session.consent_gate.awaiting = False
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="speaking", old_state="listening")
+    )
+
+    assert agent_session.interrupted == [True]
+
+
 def test_realtime_configuration_error_closes_before_connecting(
     monkeypatch, voice_persistence
 ):
@@ -1016,9 +1323,11 @@ def test_live_realtime_persists_finalized_items_in_spoken_order(
     ]
     assert writer.items[0][3] is None
     timing = writer.items[1][3]
-    assert isinstance(timing["tts_first_audio_ms"], int)
-    assert timing["tts_first_audio_ms"] >= 0
-    assert timing["caller_to_speaking_ms"] == timing["tts_first_audio_ms"]
+    assert timing["reference"] == "transcript"
+    assert timing["caller_to_speaking_ms"] is None
+    assert timing["transcript_to_speaking_ms"] is not None
+    assert timing["transcript_to_speaking_ms"] >= 0
+    assert timing["tts_first_audio_ms"] is None
     assert timing["ttft_ms"] == 250
     assert timing["duration_ms"] == 900
 
@@ -1028,6 +1337,140 @@ def test_live_realtime_persists_finalized_items_in_spoken_order(
 
     [lifecycle] = voice_persistence.lifecycles
     assert lifecycle.failed is False
+
+
+def test_live_realtime_turn_measures_from_caller_speech_end(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+
+    def on_start(session) -> None:
+        session.handlers["user_state_changed"](
+            SimpleNamespace(old_state="listening", new_state="speaking")
+        )
+        session.handlers["user_state_changed"](
+            SimpleNamespace(old_state="speaking", new_state="listening")
+        )
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="hello there")
+        )
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(new_state="speaking", old_state="thinking")
+        )
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["Hi."], id="agent-1")
+            )
+        )
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
+
+    _fake_agent_session(monkeypatch, on_start=on_start)
+    _realtime_model(monkeypatch)
+    _history_loader(monkeypatch)
+
+    asyncio.run(run_session(ctx, _claims(), _realtime_settings()))
+
+    [writer] = voice_persistence.writers
+    timing = writer.items[0][3]
+    assert timing["reference"] == "speech_end"
+    assert timing["endpointing_ms"] is not None
+    assert timing["caller_to_speaking_ms"] is not None
+    assert timing["caller_to_speaking_ms"] >= timing["endpointing_ms"]
+
+
+def test_live_realtime_later_turn_without_a_stop_uses_its_own_transcript(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+
+    def on_start(session) -> None:
+        session.handlers["user_state_changed"](
+            SimpleNamespace(old_state="listening", new_state="speaking")
+        )
+        session.handlers["user_state_changed"](
+            SimpleNamespace(old_state="speaking", new_state="listening")
+        )
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="first question")
+        )
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(new_state="speaking", old_state="thinking")
+        )
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["First."], id="agent-1")
+            )
+        )
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="second question")
+        )
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(new_state="speaking", old_state="thinking")
+        )
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["Second."], id="agent-2")
+            )
+        )
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
+
+    _fake_agent_session(monkeypatch, on_start=on_start)
+    _realtime_model(monkeypatch)
+    _history_loader(monkeypatch)
+
+    asyncio.run(run_session(ctx, _claims(), _realtime_settings()))
+
+    [writer] = voice_persistence.writers
+    first = writer.items[0][3]
+    second = writer.items[1][3]
+    assert first["endpointing_ms"] is not None
+    assert second["endpointing_ms"] is None
+    assert second["reference"] == "transcript"
+    assert second["caller_to_speaking_ms"] is None
+    assert second["transcript_to_speaking_ms"] is not None
+
+
+def test_live_realtime_late_provider_metrics_do_not_land_on_the_next_turn(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+
+    def on_start(session) -> None:
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="first question")
+        )
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(new_state="speaking", old_state="thinking")
+        )
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["First."], id="agent-1")
+            )
+        )
+        _FakeUsageRecorder.instances[0].timing = {"ttft_ms": 250, "duration_ms": 900}
+        session.handlers["user_input_transcribed"](
+            SimpleNamespace(is_final=True, transcript="second question")
+        )
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(new_state="speaking", old_state="thinking")
+        )
+        session.handlers["conversation_item_added"](
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["Second."], id="agent-2")
+            )
+        )
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
+
+    _fake_agent_session(monkeypatch, on_start=on_start)
+    _realtime_model(monkeypatch)
+    _history_loader(monkeypatch)
+
+    asyncio.run(run_session(ctx, _claims(), _realtime_settings()))
+
+    [writer] = voice_persistence.writers
+    assert writer.items[0][3]["ttft_ms"] is None
+    assert writer.items[1][3]["ttft_ms"] is None
+    assert writer.items[1][3]["duration_ms"] is None
 
 
 def test_live_realtime_seeds_the_agent_with_persisted_history(

@@ -55,10 +55,8 @@ import SupportTicketV2DetailPage from "./pages/05-tenant-admin/SupportTicketV2De
 import SupportTicketsV2Page from "./pages/05-tenant-admin/SupportTicketsV2Page";
 import { TenantPage } from "./pages/05-tenant-admin/TenantPage";
 import { TenantTemplatesApprovalPage } from "./pages/05-tenant-admin/TenantTemplatesApprovalPage";
-import { TenantVaultCredentialsPage } from "./pages/05-tenant-admin/TenantVaultCredentialsPage";
 import { UsersPage } from "./pages/05-tenant-admin/UsersPage";
 import { CreditPlansPage } from "./pages/06-super-admin/CreditPlansPage";
-import { PlatformVaultCredentialsPage } from "./pages/06-super-admin/PlatformVaultCredentialsPage.ee";
 import { PublicTemplatesApprovalPage } from "./pages/06-super-admin/PublicTemplatesApprovalPage";
 import { SaNotificationsPage } from "./pages/06-super-admin/SaNotificationsPage";
 import SaSupportTicketDetailPage from "./pages/06-super-admin/SaSupportTicketDetailPage";
@@ -114,10 +112,6 @@ const routerConfig: RouteObject[] = [
       {
         path: "/library",
         element: <LibraryPage />,
-      },
-      {
-        path: "/queues",
-        element: <MyQueuePage />,
       },
       {
         path: "/ui-builder",
@@ -274,6 +268,10 @@ const routerConfig: RouteObject[] = [
             element: <Navigate to="/agents" replace />,
           },
           {
+            path: "queues",
+            element: <MyQueuePage />,
+          },
+          {
             path: "chats",
             element: <MyChatsPage />,
             children: [
@@ -353,10 +351,6 @@ const routerConfig: RouteObject[] = [
             element: <ModelProvidersPage />,
           },
           {
-            path: "credentials",
-            element: <TenantVaultCredentialsPage />,
-          },
-          {
             path: "usage",
             element: <CreditsUsagePage />,
           },
@@ -414,10 +408,6 @@ const routerConfig: RouteObject[] = [
           {
             path: "notifications",
             element: <SaNotificationsPage />,
-          },
-          {
-            path: "credentials",
-            element: <PlatformVaultCredentialsPage />,
           },
           {
             path: "support",

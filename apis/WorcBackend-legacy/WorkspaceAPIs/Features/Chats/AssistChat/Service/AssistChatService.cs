@@ -79,6 +79,8 @@ public class AssistChatService : IAssistChatService
                             .OrderByDescending(h => h.CreatedOn)
                             .Select(h => h.ReactFlowObject)
                             .FirstOrDefault() ?? string.Empty),
+                    CallRecording = GetCallRecording(s.FlowVersionHistories),
+                    CallRecordingConsentRequired = GetCallRecordingConsentRequired(s.FlowVersionHistories),
 
                     // Last modification details
                     LastModifiedByUsername = s.LastModifiedByUser != null
@@ -212,6 +214,8 @@ public class AssistChatService : IAssistChatService
                             .OrderByDescending(h => h.CreatedOn)
                             .Select(h => h.ReactFlowObject)
                             .FirstOrDefault() ?? string.Empty),
+                    CallRecording = GetCallRecording(s.FlowVersionHistories),
+                    CallRecordingConsentRequired = GetCallRecordingConsentRequired(s.FlowVersionHistories),
                     LastModifiedByUsername = s.LastModifiedByUser != null
                         ? s.LastModifiedByUser.UserName
                         : null,
@@ -355,4 +359,18 @@ public class AssistChatService : IAssistChatService
 
         return serviceResponse;
     }
+
+    private static bool GetCallRecording(IEnumerable<FlowVersionHistory> histories) =>
+        VoiceAgentGraphHelpers.GetCallRecording(
+            histories
+                .OrderByDescending(history => history.CreatedOn)
+                .Select(history => history.ReactFlowObject)
+                .FirstOrDefault() ?? string.Empty);
+
+    private static bool GetCallRecordingConsentRequired(IEnumerable<FlowVersionHistory> histories) =>
+        VoiceAgentGraphHelpers.GetCallRecordingConsentRequired(
+            histories
+                .OrderByDescending(history => history.CreatedOn)
+                .Select(history => history.ReactFlowObject)
+                .FirstOrDefault() ?? string.Empty);
 }

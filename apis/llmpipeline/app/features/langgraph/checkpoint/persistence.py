@@ -18,7 +18,7 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logger import logger
@@ -29,6 +29,14 @@ from app.features.langgraph.checkpoint.models import (
 from app.features.llm_providers.kb_context_markers import (
     KB_CONTEXT_CLOSE,
     KB_CONTEXT_OPEN,
+)
+from app.features.redaction import (
+    RedactionPolicy,
+    add_counts,
+    redact_frames,
+    redact_structure,
+    redact_text,
+    redaction_audit,
 )
 
 TERMINAL_CONVERSATION_STATUSES = {"Completed", "Failed", "AccessRevoked", "Archived"}
@@ -188,6 +196,7 @@ async def save_message(
     conversation_id: str,
     message: BaseMessage,
     metadata: dict[str, Any] | None = None,
+    redaction_policy: RedactionPolicy | None = None,
 ) -> None:
     """Persist a single LangChain message for a conversation."""
 
@@ -201,6 +210,23 @@ async def save_message(
         return
 
     message_metadata = _message_metadata(message, metadata)
+    content = _message_content(message)
+
+    role = _message_role(message)
+    role_enabled = True
+    if redaction_policy is not None:
+        if role == "user":
+            role_enabled = redaction_policy.user_messages_enabled
+        elif role == "assistant":
+            role_enabled = redaction_policy.assistant_messages_enabled
+
+    if redaction_policy is not None and redaction_policy.active and role_enabled:
+        content, counts = redact_text(content, redaction_policy)
+        metadata_counts: dict[str, int] = {}
+        redact_structure(message_metadata, redaction_policy, metadata_counts)
+        audit = redaction_audit(add_counts(counts, metadata_counts))
+        if audit:
+            message_metadata["redaction"] = audit
 
     session.add(
         ConversationMessage(
@@ -208,7 +234,7 @@ async def save_message(
             tenant_id=tenant_id,
             conversation_id=conversation_uuid,
             role=_message_role(message),
-            content=_message_content(message),
+            content=content,
             message_metadata=message_metadata if message_metadata else None,
             created_on=datetime.now(timezone.utc),
         )
@@ -228,6 +254,7 @@ async def save_transcript(
     content: str,
     frames: list[dict[str, Any]],
     decisions: dict[str, str] | None = None,
+    redaction_policy: RedactionPolicy | None = None,
 ) -> None:
     """Persist a UI-only transcript row for a streamed assistant turn.
 
@@ -245,9 +272,20 @@ async def save_transcript(
         )
         return
 
+    content = content or ""
+
+    if redaction_policy is not None and redaction_policy.active and redaction_policy.assistant_messages_enabled:
+        content, content_counts = redact_text(content, redaction_policy)
+        frames, frame_counts = redact_frames(frames, redaction_policy)
+        audit = redaction_audit(add_counts(content_counts, frame_counts))
+    else:
+        audit = None
+
     metadata: dict[str, Any] = {"ui_transcript": True, "frames": frames}
     if decisions:
         metadata["decisions"] = decisions
+    if audit:
+        metadata["redaction"] = audit
 
     session.add(
         ConversationMessage(
@@ -255,7 +293,7 @@ async def save_transcript(
             tenant_id=tenant_id,
             conversation_id=conversation_uuid,
             role="assistant",
-            content=content or "",
+            content=content,
             message_metadata=metadata,
             created_on=datetime.now(timezone.utc),
         )
@@ -391,6 +429,38 @@ async def update_conversation_status(
     if audit_user_id is not None:
         conversation.last_modified_by_user_id = audit_user_id
     return True
+
+
+async def touch_conversation(
+    session: AsyncSession,
+    conversation_id: str,
+    *,
+    audit_user_id: uuid.UUID | None = None,
+) -> bool:
+    """Refresh an active conversation's heartbeat stamp."""
+
+    try:
+        conversation_uuid = uuid.UUID(conversation_id)
+    except ValueError:
+        logger.error(
+            "Cannot touch conversation; invalid conversation_id UUID: %s",
+            conversation_id,
+        )
+        return False
+
+    values: dict[str, Any] = {"last_modified_on": datetime.now(timezone.utc)}
+    if audit_user_id is not None:
+        values["last_modified_by_user_id"] = audit_user_id
+
+    result = await session.execute(
+        update(Conversation)
+        .where(
+            Conversation.id == conversation_uuid,
+            Conversation.status.notin_(TERMINAL_CONVERSATION_STATUSES),
+        )
+        .values(**values)
+    )
+    return result.rowcount > 0
 
 
 async def load_messages(

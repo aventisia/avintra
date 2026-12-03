@@ -25,8 +25,10 @@ type FlowCardProps = {
   flow: AgentRow;
   searchText: string;
   folder?: FoldersTableRowDto;
-  /** False for TU-only callers, whose cards show no developer actions. */
+  /** False for Assigned rows, whose cards show no developer actions. */
   showActions?: boolean;
+  /** False for Assigned rows, which carry no Build access level. */
+  showAccessLevel?: boolean;
 };
 
 const META_CLASS_NAME = "inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground";
@@ -35,11 +37,17 @@ const getQueueUrl = (queueId: string, queueName: string, queueType?: string) =>
   `/queues?qid=${queueId}&qn=${encodeURIComponent(queueName)}&qt=${queueType ?? "User"}`;
 
 /**
- * Agent card of the Agents grid view: the type-tinted glyph, name (opens the Agent Builder),
- * type, version, description, and a footer with AI model, access level, platform, folder and
- * queues, plus the same actions as the table row.
+ * Agent card of the Agents grid view: the type-tinted glyph, name, type, version, description,
+ * and a footer with AI model, platform, folder and queues. Build cards open the Agent Builder and
+ * add the access level and actions; Assigned cards show only the version, status and Run.
  */
-export const FlowCard = ({ flow, searchText, folder, showActions = true }: FlowCardProps) => {
+export const FlowCard = ({
+  flow,
+  searchText,
+  folder,
+  showActions = true,
+  showAccessLevel = true,
+}: FlowCardProps) => {
   const agentType = AGENT_TYPES.find((option) => option.value === flow.type);
   const platform = AGENT_PLATFORMS.find((option) => option.value === getAgentPlatform(flow));
   const { href, isExternal } = getAgentBuilderLink(flow.id);
@@ -73,7 +81,7 @@ export const FlowCard = ({ flow, searchText, folder, showActions = true }: FlowC
         {otherModels.length > 0 && <span className="shrink-0">+{otherModels.length}</span>}
       </span>
     ),
-    flow.accessLevel && (
+    showAccessLevel && flow.accessLevel && (
       <span key="access" className={cn(META_CLASS_NAME, "shrink-0")}>
         {getAccessLevelLabel(flow.accessLevel)}
       </span>
@@ -127,7 +135,7 @@ export const FlowCard = ({ flow, searchText, folder, showActions = true }: FlowC
         <div className="-mr-1.5 -mt-1 flex shrink-0 items-center gap-0.5">
           {flow.run?.kind === "automation" && <AgentStatusBadge status={flow.run.status} />}
           {flow.run && <AgentRunControl run={flow.run} flowName={flow.name} />}
-          {showActions && (
+          {showActions && showLink && (
             <FlowRowActions
               rowId={flow.id || "rowId"}
               name={flow.name}

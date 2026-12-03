@@ -3,38 +3,37 @@ import { useMemo } from "react";
 import { useFetchAssignedAgents } from "@/features/04-assist/my-agents";
 
 import { AgentRow } from "../types/agent-row.type";
-import { filterArchivedAgents, orderAgentRows } from "../utils/agents-list-items.util";
-import { mergeAgentRows } from "../utils/merge-agent-rows.util";
+import { filterArchivedAgents } from "../utils/agents-list-items.util";
+import { buildAssignedRows } from "../utils/assigned-agent-rows.util";
 import { useAgentRoles } from "./useAgentRoles.hook";
 import { useFetchFlows } from "./useFetchFlows";
 import { useFetchFolders } from "./useFetchFolders.hook";
 
 /**
- * Rows of the merged Agents page. Developers read the Build lists; TU holders also read the
- * automation agents assigned to their machines and the chat/voice agents shared with them,
- * joined into the same rows. The caller orders the rows assigned first only on the main page.
+ * Rows of the Agents page in two separate sets: the Build agents a developer manages and the
+ * assigned or shared versions a TU holder runs. Folder pages read only the Build set.
  */
-export const useAgentRows = (showArchived: boolean, assignedFirst = false) => {
-  const { hasTD, hasTU, isTuOnly } = useAgentRoles();
-  const { data, isLoading: isFlowsLoading } = useFetchFlows({ enabled: hasTD, assignedFirst });
+export const useAgentRows = (showArchived: boolean, includeAssigned = true) => {
+  const { hasTD, hasTU } = useAgentRoles();
+  const { data, isLoading: isFlowsLoading } = useFetchFlows({ enabled: hasTD });
   const foldersQuery = useFetchFolders({ enabled: hasTD });
-  const assigned = useFetchAssignedAgents(hasTU);
+  const assigned = useFetchAssignedAgents(hasTU && includeAssigned);
 
-  const allRows = useMemo<AgentRow[]>(() => {
-    const buildRows: AgentRow[] = data?.data ?? [];
-    return hasTU
-      ? mergeAgentRows({
-          buildRows,
-          assignedAgents: assigned.assignedAgents,
-          sharedChatAgents: assigned.sharedChatAgents,
-        })
-      : buildRows;
-  }, [data, hasTU, assigned.assignedAgents, assigned.sharedChatAgents]);
-
-  const rows = useMemo(() => {
-    const visibleRows = filterArchivedAgents(allRows, isTuOnly ? false : showArchived) ?? [];
-    return assignedFirst ? orderAgentRows(visibleRows) : visibleRows;
-  }, [allRows, showArchived, isTuOnly, assignedFirst]);
+  const allBuildRows = useMemo<AgentRow[]>(() => data?.data ?? [], [data]);
+  const buildRows = useMemo(
+    () => filterArchivedAgents(allBuildRows, showArchived) ?? [],
+    [allBuildRows, showArchived],
+  );
+  const assignedRows = useMemo(
+    () =>
+      includeAssigned
+        ? buildAssignedRows({
+            assignedAgents: assigned.assignedAgents,
+            sharedChatAgents: assigned.sharedChatAgents,
+          })
+        : [],
+    [includeAssigned, assigned.assignedAgents, assigned.sharedChatAgents],
+  );
 
   const isListReady = hasTD
     ? Boolean(data?.data) &&
@@ -44,13 +43,12 @@ export const useAgentRows = (showArchived: boolean, assignedFirst = false) => {
     : !assigned.isLoading;
 
   return {
-    allRows,
-    rows,
+    allBuildRows,
+    buildRows,
+    assignedRows,
     folders: foldersQuery.folders ?? [],
     isFoldersLoaded: foldersQuery.isSuccess,
     isFoldersFailed: foldersQuery.isError,
     isListReady,
-    hasTU,
-    isTuOnly,
   };
 };

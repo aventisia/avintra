@@ -11,11 +11,14 @@ import asyncio
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
+from langchain_core.messages import AIMessage
+
 from voice_agent import persistence
 from voice_agent.metadata import VoiceJobClaims
 from voice_agent.persistence import (
     VoiceConversationLifecycle,
     VoiceTurnTimingRecorder,
+    persist_voice_introduction,
 )
 
 FLOW_VERSION_ID = UUID("44444444-4444-4444-4444-444444444444")
@@ -80,6 +83,41 @@ def _patch_session(monkeypatch) -> tuple[_FakeSession, _FakeSessionContext]:
     return session, context
 
 
+def test_introduction_is_saved_as_an_assistant_message(monkeypatch):
+    session, _context = _patch_session(monkeypatch)
+    save = AsyncMock()
+    monkeypatch.setattr(persistence.conversation_service, "save_message", save)
+    claims = _claims()
+
+    async def run() -> None:
+        await persist_voice_introduction(claims, {}, "  Hi there.  ")
+        await persist_voice_introduction(claims, {}, "   ")
+
+    asyncio.run(run())
+
+    save.assert_awaited_once()
+    kwargs = save.await_args.kwargs
+    assert kwargs["conversation_id"] == claims.conversation_id
+    assert isinstance(kwargs["message"], AIMessage)
+    assert kwargs["message"].content == "Hi there."
+    assert session.commits == 1
+
+
+def test_introduction_request_keeps_the_voice_channel_for_both_engines():
+    claims = _claims()
+    pipeline = persistence._voice_message_request(
+        claims, {"llm": {"provider": "openai", "model": "gpt-4o"}}
+    )
+    realtime = persistence._voice_message_request(
+        claims, {"realtime": {"provider": "googlegemini", "model": "gemini-live"}}
+    )
+
+    assert pipeline.channel == realtime.channel == "voice"
+    assert pipeline.flow_version_id == realtime.flow_version_id == str(
+        claims.flow_version_id
+    )
+
+
 def test_test_mode_writes_turn_timing(monkeypatch):
     session, _context = _patch_session(monkeypatch)
     save = AsyncMock()
@@ -113,6 +151,47 @@ def test_lifecycle_closes_the_conversation_row_created_by_the_api(monkeypatch):
         user_id=USER_ID,
     )
     assert session.commits == 1
+
+
+def test_lifecycle_touches_the_conversation_until_it_finishes(monkeypatch):
+    session, _context = _patch_session(monkeypatch)
+    touch = AsyncMock()
+    monkeypatch.setattr(
+        persistence.conversation_service, "touch_voice_conversation", touch
+    )
+    finish = AsyncMock()
+    monkeypatch.setattr(
+        persistence.conversation_service, "finish_voice_conversation", finish
+    )
+    claims = _claims()
+    lifecycle = VoiceConversationLifecycle(claims)
+
+    async def run() -> None:
+        await lifecycle.touch()
+        await lifecycle.finish(failed=False)
+        await lifecycle.touch()
+
+    asyncio.run(run())
+
+    touch.assert_awaited_once_with(
+        db_session=session,
+        conversation_id=claims.conversation_id,
+        user_id=USER_ID,
+    )
+    assert session.commits == 2
+
+
+def test_a_failed_heartbeat_does_not_end_the_call(monkeypatch):
+    _patch_session(monkeypatch)
+    touch = AsyncMock(side_effect=RuntimeError("database is down"))
+    monkeypatch.setattr(
+        persistence.conversation_service, "touch_voice_conversation", touch
+    )
+    lifecycle = VoiceConversationLifecycle(_claims())
+
+    asyncio.run(lifecycle.touch())
+
+    touch.assert_awaited_once()
 
 
 def test_turn_timing_is_saved_through_the_conversation_service(monkeypatch):

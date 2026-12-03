@@ -500,7 +500,8 @@ public class AgentRiskRegistryService : IAgentRiskRegistryService
     /// <summary>
     /// Derives the model type from the config key suffix, e.g.
     /// `__ModelConfig__Conversation` -> conversation, `__ModelConfig__Inferencing`
-    /// -> inferencing. Speech-to-text / text-to-speech are treated as generative.
+    /// -> inferencing. Speech-to-text, text-to-speech and image are treated as
+    /// generative.
     /// </summary>
     private static string? ResolveModelType(string configKey)
     {
@@ -512,6 +513,7 @@ public class AgentRiskRegistryService : IAgentRiskRegistryService
         if (suffix.Equals("Inferencing", StringComparison.OrdinalIgnoreCase)) return "inferencing";
         if (suffix.Equals("SpeechToText", StringComparison.OrdinalIgnoreCase)) return "generative";
         if (suffix.Equals("TextToSpeech", StringComparison.OrdinalIgnoreCase)) return "generative";
+        if (suffix.Equals("Image", StringComparison.OrdinalIgnoreCase)) return "generative";
         return null;
     }
 

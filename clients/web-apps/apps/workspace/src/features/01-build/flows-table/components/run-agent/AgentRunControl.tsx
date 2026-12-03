@@ -1,7 +1,7 @@
 import { Badge } from "@avplatform/ui/badge";
 import { Button } from "@avplatform/ui/buttons";
 import { Tooltip } from "@avplatform/ui/tooltip";
-import { PlayIcon } from "@phosphor-icons/react";
+import { ChatCircleIcon, PhoneCallIcon } from "@phosphor-icons/react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -14,6 +14,11 @@ import { AgentRun } from "../../types/agent-row.type";
 
 const getRunPath = (kind: AgentRun["kind"]) =>
   kind === "voice" ? "/assist/voice" : "/assist/chats";
+
+const CHAT_VOICE_ACTIONS = {
+  chat: { label: "Open chat", Icon: ChatCircleIcon },
+  voice: { label: "Open voice", Icon: PhoneCallIcon },
+} as const;
 
 type AgentRunControlProps = {
   run: AgentRun;
@@ -40,15 +45,18 @@ export const AgentRunControl = ({ run, flowName }: AgentRunControlProps) => {
     );
   }
 
+  const { label, Icon } = CHAT_VOICE_ACTIONS[run.kind];
+
   return (
-    <Tooltip content="Run">
+    <Tooltip content={label}>
       <Button
         variant="ghost"
         size="icon8"
         className="hover:bg-hover"
+        aria-label={label}
         onClick={() => navigate(`${getRunPath(run.kind)}/${run.versionId}`)}
       >
-        <PlayIcon className="h-[1.125rem] w-[1.125rem] text-ok" />
+        <Icon className="h-[1.125rem] w-[1.125rem] text-ink-2" />
       </Button>
     </Tooltip>
   );

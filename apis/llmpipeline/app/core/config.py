@@ -84,6 +84,12 @@ class Settings(BaseSettings):
     QDRANT_URL: str = ""
     QDRANT_API_KEY: str = ""
 
+    # Knowledge-base retrieval caches the context block per tenant, environment,
+    # KB selection and query, so a repeated question skips the embedding call and
+    # the vector query. Answers can be stale for at most the TTL; 0 disables it.
+    KB_CONTEXT_CACHE_TTL_SECONDS: int = 600
+    KB_CONTEXT_CACHE_MAX_ENTRIES: int = 256
+
     # TTS/STT
     ELEVENLABS_API_URL: str = "https://api.elevenlabs.io/v1"
     ELEVENLABS_API_KEY: str = ""
@@ -94,6 +100,20 @@ class Settings(BaseSettings):
     LIVEKIT_API_KEY: str = ""
     LIVEKIT_API_SECRET: str = ""
     LIVEKIT_AGENT_NAME: str = "avintra-voice-agent"
+
+    # Call recording: LiveKit Egress uploads the mixed call audio to this Azure
+    # Blob Storage account. Unset disables recording while keeping calls usable.
+    AZURE_BLOB_STORAGE_CONNECTION_STRING: str = ""
+
+    # Voice consent: the small model that classifies a caller's answer before
+    # the call may be recorded. Unset falls back to the agent's LLM;
+    # if that is unavailable, only deterministic yes/no still works.
+    VOICE_CONSENT_CLASSIFIER_PROVIDER: str = ""
+    VOICE_CONSENT_CLASSIFIER_MODEL: str = ""
+    VOICE_CONSENT_CLASSIFIER_CREDENTIAL_NAME: str = ""
+    VOICE_CONSENT_CONFIDENCE_THRESHOLD: float = 0.8
+    VOICE_CONSENT_MAX_ATTEMPTS: int = 2
+    VOICE_CONSENT_TIMEOUT_SECONDS: float = 25.0
 
     # Corsair sidecar configuration
     # URL of the Corsair sidecar (llmpipeline calls this directly for Corsair tools).
@@ -137,10 +157,27 @@ def is_community_deployment() -> bool:
     )
 
 
+def is_community_deployment() -> bool:
+    """True when the deployment runs as Community (no on-prem tenant identity configured)."""
+
+    return not (
+        settings.ON_PREM_TENANT_ID.strip() and settings.ON_PREM_INSTANCE_KEY.strip()
+    )
+
+
 def workspace_api_url() -> str:
     """The WorkspaceAPIs base URL, including the ``/api`` path base."""
 
     return _internal_api_url(settings.WORKSPACE_API_URL, settings.WORKSPACE_API_BASE_URL, "workspace")
+
+
+def voice_tts_stream_url() -> str:
+    """The worker's streaming TTS endpoint, derived from ``APP_BASE_URL``."""
+
+    host = settings.APP_BASE_URL.strip()
+    if not host:
+        return ""
+    return f"https://{host}/llmpipeline/api/v2/llm/tts/stream"
 
 
 def livekit_http_url() -> str:

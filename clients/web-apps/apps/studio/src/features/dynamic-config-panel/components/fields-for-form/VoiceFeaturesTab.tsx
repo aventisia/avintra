@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useFormContext } from "react-hook-form";
 
 import { VOICE_AGENT_NODE_NAME } from "@/features/react-flow/utils/voice-agent-graph.util";
+import { redactionCategoryCount } from "@/utils/voice-redaction/voice-redaction.util";
 
 import { getCachedNodeConfig, getNodeConfig } from "../../apis/get-node-config";
 import { useDynamicConfigPanelStore } from "../../stores/dcp-store";
@@ -32,6 +33,11 @@ const CONFIG_FIELD_NAMES = {
     "__EscalationFallback__Voice",
   ],
   transcriptWebhook: ["__TranscriptWebhookUrl__Voice", "__TranscriptWebhookSecret__Voice"],
+  redaction: [
+    "__RedactionTranscriptEnabled__Voice",
+    "__RedactionRecordingEnabled__Voice",
+    "__RedactionCategories__Voice",
+  ],
   sfx: ["__SfxToolCallCueUrl__Voice", "__SfxAmbienceUrl__Voice"],
   comingSoon: ["__VirtualAvatar__Voice", "__ScreenShare__Voice", "__CameraFeed__Voice"],
 } as const;
@@ -107,12 +113,14 @@ export const VoiceFeaturesTab = () => {
   const variablesEnabled = watch(TOGGLE_NAMES.variables) === true;
   const escalationEnabled = watch(TOGGLE_NAMES.escalation) === true;
   const webhookEnabled = watch(TOGGLE_NAMES.transcriptWebhook) === true;
+
   const sfxEnabled = watch(TOGGLE_NAMES.sfx) === true;
 
   const variablesValue = watch("__Variables__Voice");
   const escalationDestination = watch("__EscalationDestination__Voice");
   const escalationCondition = watch("__EscalationCondition__Voice");
   const webhookUrl = watch("__TranscriptWebhookUrl__Voice");
+  const redactionCategories = watch("__RedactionCategories__Voice");
   const cueUrl = watch("__SfxToolCallCueUrl__Voice");
   const ambienceUrl = watch("__SfxAmbienceUrl__Voice");
   const cueToggle = watch(TOGGLE_NAMES.sfxToolCallCue);
@@ -199,6 +207,28 @@ export const VoiceFeaturesTab = () => {
           Delivery runs once after archive; failures are logged and never interrupt the
           conversation. The secret is stored with the flow for a later runtime change; requests are
           not signed yet.
+        </p>
+      </VoiceFeatureCard>
+
+      <VoiceFeatureCard
+        title="Personal Data Redaction"
+        description="Remove personal data from saved transcripts, chat history, webhooks, and stored recordings using the categories you define."
+        fieldNames={[...CONFIG_FIELD_NAMES.redaction]}
+        badge={
+          <Badge variant="outline">
+            {redactionCategoryCount(redactionCategories) > 0
+              ? `${redactionCategoryCount(redactionCategories)} categories`
+              : "No categories"}
+          </Badge>
+        }
+      >
+        {renderConfigField("__RedactionTranscriptEnabled__Voice")}
+        {renderConfigField("__RedactionRecordingEnabled__Voice")}
+        {renderConfigField("__RedactionCategories__Voice")}
+        <p className="text-2xs text-muted-foreground">
+          Transcript redaction removes matching data from saved transcripts, chat history, and
+          webhooks; live captions keep the actual values. Voice redaction mutes matching speech in
+          the stored recording after the call ends.
         </p>
       </VoiceFeatureCard>
 

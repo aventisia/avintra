@@ -1,0 +1,39 @@
+meta {
+  name: v2 llm images - unsupported reference type (400)
+  type: http
+  seq: 20
+}
+
+docs {
+  Expects HTTP 400 with "Unsupported reference image type 'image/gif'. Use a PNG, JPEG or WebP image."
+  Only PNG, JPEG and WebP references are accepted.
+}
+
+post {
+  url: {{LLMPIPELINE_API_BASE_URL}}/v2/llm/images/generate
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "provider": "openai",
+    "model": "gpt-image-1",
+    "prompt": "Make the sky a sunset orange",
+    "reference_images": ["data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="],
+    "credential_name": "{{BYOK_CREDENTIAL_ID}}",
+    "ref_type": "Workflow",
+    "ref_id": "wf_11225",
+    "ref_name": "LiteLLM Image Pipeline",
+    "action": "WorkflowExecution"
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

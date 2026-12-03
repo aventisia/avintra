@@ -28,6 +28,7 @@ import { ToolsConfigField } from "./fields-for-form/ToolsConfigField";
 import { VaultCredentialSelectField } from "./fields-for-form/VaultCredentialSelectField";
 import { VoiceFeaturesTab } from "./fields-for-form/VoiceFeaturesTab";
 import { VoicePronunciationTab } from "./fields-for-form/VoicePronunciationTab";
+import { VoiceRedactionCategoriesField } from "./fields-for-form/VoiceRedactionCategoriesField";
 import { PromptConfigFieldV2 } from "./fields-for-form/prompt-field/PromptConfigFieldV2";
 import { PromptConfigField } from "./fields-for-form/prompt-field/PromptField";
 import { ConfigPanelRichTextField } from "./fields-for-form/rich-text-field/ConfigPanelRichTextField";
@@ -151,6 +152,8 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
       return <MemoryConfigField name={field.name} />;
     case "json-editor":
       return <JsonEditorField {...baseProps} className={field.className} />;
+    case "voice-redaction-categories":
+      return <VoiceRedactionCategoriesField {...baseProps} />;
     case "queue-select":
       return <QueueSelectorField {...baseProps} selectOptions={[]} size="sm" />;
     case "flow-select":

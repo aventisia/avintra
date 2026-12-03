@@ -1,6 +1,6 @@
 import json
 import uuid
-import requests
+from app.core.http_clients import requests_session
 from app.core.logger import logger
 from app.core.config import accounts_api_url, settings
 
@@ -36,7 +36,7 @@ class ByokUsageManager:
         # Try to post BYOK usage
         try:
             logger.debug("BYOK usage post list:\n%s", json.dumps(sanitized_request, indent=2))
-            response = requests.post(f"{self.api_url}/bulk", json=sanitized_request, headers=headers, timeout=60, verify=settings.SSL_VERIFY)
+            response = requests_session().post(f"{self.api_url}/bulk", json=sanitized_request, headers=headers, timeout=60, verify=settings.SSL_VERIFY)
             response.raise_for_status()
             logger.debug(f"ByokUsageManager: Successfully posted BYOK usage for task {task}")
         except Exception as e:

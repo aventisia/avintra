@@ -7,12 +7,12 @@
 # implementation.
 from __future__ import annotations
 
-import httpx
 from fastapi import HTTPException
 
 from app.core.byok_usage_manager import ByokUsageManager
-from app.core.config import settings, workspace_api_url
+from app.core.config import workspace_api_url
 from app.core.credit_manager import CreditManagerService
+from app.core.http_clients import httpx_client
 from app.core.logger import logger
 
 from .credentials import is_byok
@@ -44,7 +44,7 @@ def agent_has_fixed_credits(ref_id: str, access_token: str) -> bool:
             headers["Authorization"] = f"Bearer {access_token}"
 
         url = f"{workspace_api_url()}/execution/agent/{ref_id}/fixed-credits"
-        response = httpx.get(url, headers=headers, timeout=15, verify=settings.SSL_VERIFY)
+        response = httpx_client().get(url, headers=headers, timeout=15)
         if not response.is_success:
             return False
 

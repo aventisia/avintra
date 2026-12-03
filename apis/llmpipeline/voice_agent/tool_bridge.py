@@ -35,7 +35,10 @@ from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import resolve_configured_tools
 from app.features.llm_providers.llm_kb_retrieval import search_knowledge
 
-from .chat_bridge import build_voice_llm_request
+from .chat_bridge import (
+    KnowledgePrefetcher,
+    build_voice_llm_request,
+)
 from .events import VoiceSessionEvents
 from .metadata import VoiceJobClaims
 from .stt_adapter import build_user
@@ -46,9 +49,13 @@ KNOWLEDGE_TOOL_DESCRIPTION = (
     "answering product, policy, or account questions so the answer is grounded."
 )
 KNOWLEDGE_SYSTEM_INSTRUCTION = (
-    "Call search_knowledge before answering product, policy, or account questions."
+    "Call search_knowledge once before answering a product, policy, or account "
+    "question. If the result does not answer it, say so instead of searching again."
 )
 KNOWLEDGE_EMPTY_RESULT = "No matching knowledge base content was found."
+KNOWLEDGE_REPEAT_RESULT = (
+    "No further knowledge base results. Answer the caller with what you have."
+)
 
 
 def _as_text(content: Any) -> str:
@@ -96,11 +103,15 @@ class RealtimeToolBridge:
         *,
         registry: ToolRegistry | None = None,
         on_tool_call: Callable[[dict], None] | None = None,
+        blocked: Callable[[], bool] | None = None,
+        knowledge: KnowledgePrefetcher | None = None,
     ) -> None:
         self._claims = claims
         self._agent_settings = agent_settings
         self._events = events
         self._on_tool_call = on_tool_call
+        self._blocked = blocked
+        self._knowledge = knowledge
         self._registry = registry or ToolRegistry()
         self._request = _tool_request(claims, agent_settings)
         self._user = build_user(claims)
@@ -226,6 +237,10 @@ class RealtimeToolBridge:
         args: dict[str, Any],
         call_id: str,
     ) -> str:
+        # IMPORTANT NOTE: no tool may run while the recording decision is pending;
+        # the model's own answer to the caller is not the only thing to block.
+        if self._blocked is not None and self._blocked():
+            return "The call is still starting. Please wait."
         started_at = time.perf_counter()
         try:
             message = await self._executor.execute(
@@ -255,11 +270,26 @@ class RealtimeToolBridge:
         return content
 
     async def _search_knowledge(self, query: str, call_id: str) -> str:
+        if self._blocked is not None and self._blocked():
+            return "The call is still starting. Please wait."
         started_at = time.perf_counter()
         content = ""
         status = TOOL_STATUS_SUCCESS
+        source = "miss"
         try:
-            content = await search_knowledge(query, self._request, self._user)
+            cached = (
+                await self._knowledge.take(query)
+                if self._knowledge is not None
+                else None
+            )
+            if cached is not None:
+                source = "hit"
+                content = cached
+            elif self._knowledge is not None and not self._knowledge.claim_search():
+                source = "repeat"
+                content = KNOWLEDGE_REPEAT_RESULT
+            else:
+                content = await search_knowledge(query, self._request, self._user)
         except Exception:
             logger.exception(
                 "[voice-agent] knowledge search failed conversation=%s",
@@ -268,6 +298,12 @@ class RealtimeToolBridge:
             status = TOOL_STATUS_ERROR
 
         content = content or KNOWLEDGE_EMPTY_RESULT
+        logger.info(
+            "[voice-agent] knowledge search source=%s took_ms=%d conversation=%s",
+            source,
+            round((time.perf_counter() - started_at) * 1000),
+            self._claims.conversation_id,
+        )
         self._publish_tool_call(
             tool_name=KNOWLEDGE_TOOL_NAME,
             args={"query": query},
