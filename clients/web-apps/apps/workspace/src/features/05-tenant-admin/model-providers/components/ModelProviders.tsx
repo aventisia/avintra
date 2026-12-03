@@ -16,8 +16,10 @@ import { useMemo, useState } from "react";
 import { modelProviderDefinitions } from "../constants/model-provider-definitions";
 import { useFetchModelProviders } from "../hooks/useFetchModelProviders";
 import { useModelProviderDialogStore } from "../store/model-provider-dialog-store";
+import { canonicalizeModelIds } from "../utils/model-id.util";
 import { ModelProviderSetupDialog } from "./ModelProviderSetupDialog";
 import { ProviderIcon } from "./ProviderIcon";
+import { ProviderEnabledSwitch } from "./ProviderEnabledSwitch";
 
 /**
  * Renders the grid of model provider cards under Tenant Admin > Model Providers.
@@ -84,7 +86,10 @@ export const ModelProviders = () => {
         <div className="grid gap-4 sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
           {sortedProviders.map((provider) => {
             const config = configuredProviders.find((c) => c.providerType === provider.value);
-            const enabledModelIds = config?.enabledModelIds ?? [];
+            const enabledModelIds = canonicalizeModelIds(
+              provider.value,
+              config?.enabledModelIds ?? [],
+            );
             const enabledCount = enabledModelIds.length;
             const isDisabled = Boolean(config?.isDisabled);
 
@@ -97,6 +102,7 @@ export const ModelProviders = () => {
                   <CardTitle className="!mt-0 text-base capitalize">{provider.label}</CardTitle>
                   {config && !config.isDisabled ? <Badge variant="completed">Enabled</Badge> : null}
                   {config?.isDisabled ? <Badge variant="secondary">Disabled</Badge> : null}
+                  {config ? <ProviderEnabledSwitch config={config} label={provider.label} /> : null}
                 </CardHeader>
 
                 <CardDescription className="mt-3 line-clamp-2">
