@@ -38,4 +38,4 @@ The unified diff is the primary review artifact. Use `gh pr diff --patch` only w
 
 ## Full-file context
 
-Review from the diff unless a finding needs surrounding code. Then inspect PR-head files only in an isolated checkout prepared for you: by the user when standalone, or by coder through the orchestrator inside the agent loop. Your own worktree stays as it is, so `gh pr checkout` never runs there. Before trusting that checkout, match its commit to the fetched `headRefOid`. In the report, record what was reviewed diff-only, with full context, or by execution.
+Read callers and other connected code in your own worktree, noting when it may differ from the PR's base. Inspect the PR-head version of a changed file only in an isolated checkout prepared by the user. Your own worktree stays as it is, so `gh pr checkout` never runs there. Before trusting that checkout, match its commit to the fetched `headRefOid`. In the report, record what was reviewed diff-only, with full context, or by execution.
