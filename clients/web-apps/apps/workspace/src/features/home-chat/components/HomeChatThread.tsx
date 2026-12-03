@@ -65,6 +65,7 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     speechModel,
     hasUsableModel,
     isSuccess: areModelsLoaded,
+    isError: haveModelsFailed,
   } = useHomeChatModels();
   const tenantId = useUserSessionStore((state) => state.userSession?.tenantId ?? "");
   const userEmail = useUserSessionStore((state) => state.userSession?.email ?? "");
@@ -116,7 +117,8 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     conversationQuery.isFetchedAfterMount,
     conversationQuery.isError,
   ]);
-  const isRestoringSettings = isRestorable && !hasAppliedSettings && !conversationQuery.isError;
+  const isRestoringSettings =
+    isRestorable && !hasAppliedSettings && !conversationQuery.isError && !haveModelsFailed;
 
   const modelSelectionRef = useRef<ChatModelSelection | null>(null);
   modelSelectionRef.current = selectedModel
@@ -135,7 +137,7 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     nextEffort: ChatEffort | null,
     nextWebSearch: boolean,
   ) => {
-    if (!props.conversationId || props.isTemporary || isRestoringSettings) return;
+    if (!props.conversationId || props.isTemporary) return;
     void updateLandingConversationSettings({
       id: props.conversationId,
       modelProvider: model?.provider ?? null,
