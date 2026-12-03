@@ -110,12 +110,18 @@ export function StringArrayField({
       {/* Rows */}
       <div className="flex flex-col gap-1.5 mb-4">
         {items.length === 0 ? (
-          <EmptyState
-            primaryMessage="No action added"
-            secondaryMessage="You have no action added."
-            Icon={ProhibitIcon}
-            className="mx-1"
-          />
+          // IMPORTANT NOTE: ReferenceImages stays empty without an EmptyState so an
+          // untouched Image AI node does not look like missing content.
+          name === "ReferenceImages" ? null : (
+            <EmptyState
+              primaryMessage={label ? `No ${label.toLowerCase()} added` : "No action added"}
+              secondaryMessage={
+                label ? `You have no ${label.toLowerCase()} added.` : "You have no action added."
+              }
+              Icon={ProhibitIcon}
+              className="mx-1"
+            />
+          )
         ) : (
           items.map((item, index) => (
             <div
