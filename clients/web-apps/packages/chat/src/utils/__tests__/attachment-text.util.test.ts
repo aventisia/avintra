@@ -1,7 +1,11 @@
 import { type ChatModelAdapter, type ThreadMessage } from "@assistant-ui/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { splitAttachmentText, withAttachmentText } from "../attachment-text.util";
+import {
+  splitAttachmentText,
+  unwrapAttachmentText,
+  withAttachmentText,
+} from "../attachment-text.util";
 
 const block = '<attachment name="a &quot;b&quot;.md">\nline 1\nline 2\n</attachment>';
 
@@ -53,5 +57,21 @@ describe("splitAttachmentText", () => {
       text: "Just a question",
       attachments: [],
     });
+  });
+});
+
+describe("unwrapAttachmentText", () => {
+  it("returns the file text inside the wrapper, keeping its own blank lines", () => {
+    expect(unwrapAttachmentText('<attachment name="a.md">\nline 1\n\nline 3\n</attachment>')).toBe(
+      "line 1\n\nline 3",
+    );
+  });
+
+  it("returns an empty file as empty text", () => {
+    expect(unwrapAttachmentText('<attachment name="a.md">\n\n</attachment>')).toBe("");
+  });
+
+  it("leaves text without the wrapper unchanged", () => {
+    expect(unwrapAttachmentText("plain")).toBe("plain");
   });
 });

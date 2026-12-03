@@ -6,6 +6,8 @@ import {
 
 const ATTACHMENT_BLOCK = /<attachment name="([^"]*)">\n[\s\S]*?\n<\/attachment>/g;
 
+const ATTACHMENT_CONTENT = /^<attachment name="[^"]*">\n([\s\S]*?)\n<\/attachment>$/;
+
 const unescapeName = (name: string) =>
   name
     .replaceAll("&quot;", '"')
@@ -42,3 +44,7 @@ export const splitAttachmentText = (text: string, messageId: string) => ({
     }),
   ),
 });
+
+/** The file text inside one saved attachment block; text without the wrapper comes back unchanged. */
+export const unwrapAttachmentText = (text: string) =>
+  ATTACHMENT_CONTENT.exec(text.trim())?.[1] ?? text;

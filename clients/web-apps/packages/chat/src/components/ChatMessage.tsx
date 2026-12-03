@@ -273,7 +273,9 @@ const UserMessage = ({ readOnly }: { readOnly?: boolean }) => {
       )}
     >
       <div className="flex max-w-[85%] flex-wrap justify-end gap-2 pb-1 empty:hidden">
-        <MessagePrimitive.Attachments>{() => <ChatAttachment />}</MessagePrimitive.Attachments>
+        <MessagePrimitive.Attachments>
+          {() => <ChatAttachment readOnly={readOnly} />}
+        </MessagePrimitive.Attachments>
       </div>
       {hasText && (
         <>
