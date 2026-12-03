@@ -46,7 +46,12 @@ Every fix loop below (checks, review, security pass) stops after two attempts in
 10. **Re-review.** When steps 8 or 9 changed code, run the step 7 review once more on the full change and handle its findings as in step 7.
 
 11. **Hand off**, leaving the change uncommitted:
-    - Per AC, UI test steps in the product's vocabulary: where to start, what to do, what to expect. For an AC with no screen, how to observe it, such as a Bruno request in `tests/bruno/`. Mark every AC that no Bruno or Playwright test covers as not yet walked: that walk happens on `local-main`.
+    - The walk guide, written to `local-issues/<n>/e2e-guide.md` for whoever walks the change on `local-main` (you in a later session, another agent, or the user). Keep it to what is specific to this issue and defer the rest to `UI-WALK.md` and `STACK.md`:
+      - The issue number, the brief path, and the evidence directory `local-issues/<n>/`.
+      - The fixtures to create, with how to attach them.
+      - Per AC that no Bruno or Playwright test covers and so is not yet walked: the actor, where to start, what to do in the product's vocabulary, and what to expect; for an AC with no screen, how to observe it, such as a Bruno request in `tests/bruno/`.
+      - Behaviours that differ by environment or are expected-absent, and any extra checks the review raised.
+      - Keep it free of credentials and tokens.
     - Checks and tests run with their results, each AC's evidence paths, and anything unverified.
     - Review findings fixed, and any left open with why.
     - Blast radius and merge safety from the latest review.
