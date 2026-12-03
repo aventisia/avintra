@@ -99,7 +99,7 @@ Verify with: <existing commands that check the behavior: typecheck, lint, build,
 ```
 
 - **Checklist**: AC IDs stay stable across revisions; strike a dropped item through (`~~AC3~~`) rather than renumbering.
-- **Route**: `/implement-issue` takes either route to a reviewed, browser-validated change in one session. **Standard** by default, contract, schema, migration, and ordinary endpoint changes included. **Security** only when the change alters who can see or do what (auth checks, tenant or space filters, IDs that cross tenants), or touches raw SQL, credentials or vault, LLM prompt or tool-output assembly, file or path handling, Tauri commands or `capabilities/`, RunnerApp execution inputs, or dependency manifests; `/implement-issue` then adds an independent security pass with the `pentest` skill. Briefs posted before this naming say **Light** for Standard and **Full loop** for Security.
+- **Route**: `/implement-issue` takes either route to a reviewed, code-checked change in one session, ready for a UI walk on `local-main`. **Standard** by default, contract, schema, migration, and ordinary endpoint changes included. **Security** only when the change alters who can see or do what (auth checks, tenant or space filters, IDs that cross tenants), or touches raw SQL, credentials or vault, LLM prompt or tool-output assembly, file or path handling, Tauri commands or `capabilities/`, RunnerApp execution inputs, or dependency manifests; `/implement-issue` then adds an independent security pass with the `pentest` skill. Briefs posted before this naming say **Light** for Standard and **Full loop** for Security.
 - **Original report**: each combined issue adds a `### #<number> <title>` subsection after the main report.
 
 ## Review
