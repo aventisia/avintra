@@ -1,0 +1,22 @@
+meta {
+  name: Delete space credential refused for a tenant user (expect 403)
+  type: http
+  seq: 92
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/vault-credential/00000000-0000-0000-0000-000000000001
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SPACE_USER_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody() || {};
+  const message = typeof body.message === "string" ? body.message : "";
+  const status = res.getStatus();
+  if (status === 403) { bru.pass("Tenant user refused"); } else { bru.fail("Tenant user refused: got " + status + " - " + message); }
+}

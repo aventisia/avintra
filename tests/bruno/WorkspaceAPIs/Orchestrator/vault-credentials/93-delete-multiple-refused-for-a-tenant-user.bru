@@ -1,0 +1,26 @@
+meta {
+  name: Delete multiple space credentials refused for a tenant user (expect 403)
+  type: http
+  seq: 93
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/vault-credential/delete-multiple
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SPACE_USER_ACCESS_TOKEN}}
+}
+
+body:json {
+  ["00000000-0000-0000-0000-000000000001"]
+}
+
+script:post-response {
+  const body = res.getBody() || {};
+  const message = typeof body.message === "string" ? body.message : "";
+  const status = res.getStatus();
+  if (status === 403) { bru.pass("Tenant user refused"); } else { bru.fail("Tenant user refused: got " + status + " - " + message); }
+}

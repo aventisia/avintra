@@ -119,7 +119,7 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         type: ["Commercial", "Enterprise", "Community"],
       },
       {
-        permissions: ["OM", "TD"],
+        permissions: ["OM", "TD", "TA"],
         Icon: ShieldIcon,
         name: "Vault",
         route: "/configure/vault",
@@ -280,6 +280,14 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
       },
       {
         permissions: ["TA"],
+        Icon: PasswordIcon,
+        name: "Credentials",
+        route: "/tenant/credentials",
+        hub: "admin",
+        type: ["Commercial", "Enterprise", "Community"],
+      },
+      {
+        permissions: ["TA"],
         Icon: WalletIcon,
         name: "Usage",
         route: "/tenant/usage",
@@ -358,6 +366,14 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         type: ["Commercial", "Enterprise"],
       },
 
+      {
+        permissions: ["SA"],
+        Icon: ShieldIcon,
+        name: "Credentials",
+        route: "/sa/credentials",
+        hub: "multi-tenant",
+        type: ["Commercial", "Enterprise"],
+      },
       {
         permissions: ["SA"],
         Icon: CurrencyCircleDollarIcon,

@@ -5,19 +5,30 @@ These tests exercise `resolve_credentials` in isolation by mocking the
 """
 from __future__ import annotations
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
 
 from app.core.config import settings
+from app.core.vault_credential_manager import VaultCredentialManager
 from app.features.litellm.core.credit_utils import should_record_byok
 from app.features.litellm.core.credentials import (
     is_byok,
     resolve_credential_name,
     resolve_credentials,
+    resolve_platform_api_credentials,
 )
 from app.features.litellm.core.schemas import LLMGenerationRequest
+
+
+@pytest.fixture(autouse=True)
+def _no_platform_credential():
+    with patch(
+        "app.features.litellm.core.credentials.VaultCredentialManager.get_platform_model_credential",
+        return_value=None,
+    ) as lookup:
+        yield lookup
 
 
 class _FakeUser:
@@ -326,3 +337,94 @@ def test_watsonx_maps_project_and_region():
         "watsonx_region": "us-south",
     }
     assert result.uses_platform_credentials is False
+
+
+def test_platform_credential_wins_over_settings(_no_platform_credential):
+    """A platform vault credential for the provider replaces the settings keys, still on platform credits."""
+    _no_platform_credential.return_value = {"data": {"ApiKey": "platform-key", "Url": "https://platform.example/v1"}}
+    user = _FakeUser(tenant_id="tenant-1", space_id="space-1", env_type="prod")
+
+    result = resolve_credentials("openai", None, user)
+
+    assert result.kwargs == {"api_key": "platform-key", "api_base": "https://platform.example/v1"}
+    assert result.uses_platform_credentials is True
+    assert result.credential_name is None
+    assert _no_platform_credential.call_args.kwargs == {
+        "provider": "openai",
+        "jwt": "fake-jwt",
+        "env_type": "prod",
+        "tenant_id": "tenant-1",
+        "space_id": "space-1",
+    }
+
+
+def test_missing_platform_credential_falls_back_to_settings():
+    result = resolve_credentials("openai", None, _FakeUser())
+
+    assert result.kwargs.get("api_key") == settings.OPENAI_API_KEY
+    assert result.uses_platform_credentials is True
+
+
+def test_platform_lookup_backend_error_falls_back_to_settings():
+    """The manager swallows backend failures and returns None, so the model call keeps the settings keys."""
+    response = MagicMock(ok=False, status_code=500)
+    with patch(
+        "app.features.litellm.core.credentials.VaultCredentialManager.get_platform_model_credential",
+        VaultCredentialManager.get_platform_model_credential,
+    ), patch("app.core.vault_credential_manager.requests.get", return_value=response):
+        result = resolve_credentials("openai", None, _FakeUser())
+
+    assert result.kwargs.get("api_key") == settings.OPENAI_API_KEY
+    assert result.uses_platform_credentials is True
+
+
+def test_platform_lookup_skipped_without_access_token(_no_platform_credential):
+    resolve_credentials("openai", None, _FakeUser(access_token=""))
+
+    _no_platform_credential.assert_not_called()
+
+
+def test_byok_does_not_consult_platform_credential(_no_platform_credential):
+    with patch("app.features.litellm.core.credentials.VaultCredentialManager") as mock_vault_cls:
+        mock_vault_cls.return_value.get_vault_credential_secret_by_name.return_value = _credential_data(
+            {"ApiKey": "byok-key"}
+        )
+        result = resolve_credentials("openai", "my-cred", _FakeUser())
+
+    assert result.kwargs == {"api_key": "byok-key"}
+    assert result.uses_platform_credentials is False
+    _no_platform_credential.assert_not_called()
+
+
+def test_platform_credential_with_blank_api_key_falls_back_to_settings(_no_platform_credential):
+    _no_platform_credential.return_value = {"data": {"ApiKey": "", "Url": "https://tenant.example/v1"}}
+    result = resolve_credentials("openai", None, _FakeUser())
+    assert result.kwargs.get("api_key") == settings.OPENAI_API_KEY
+    assert result.kwargs.get("api_base") == settings.OPENAI_API_URL
+
+
+def test_platform_lookup_uses_the_normalized_provider_name(_no_platform_credential):
+    _no_platform_credential.return_value = {"data": {"ApiKey": "platform-gemini-key"}}
+    result = resolve_credentials("gemini", None, _FakeUser(tenant_id="tenant-1"))
+    assert result.kwargs["api_key"] == "platform-gemini-key"
+    assert _no_platform_credential.call_args.kwargs["provider"] == "gemini"
+
+
+def test_langgraph_platform_credentials_prefer_the_platform_credential(_no_platform_credential):
+    _no_platform_credential.return_value = {"data": {"ApiKey": "platform-key", "Url": "https://platform.example/v1"}}
+    assert resolve_platform_api_credentials("openai", _FakeUser()) == ("platform-key", "https://platform.example/v1")
+
+
+def test_langgraph_platform_credential_without_url_uses_the_settings_url(_no_platform_credential):
+    _no_platform_credential.return_value = {"data": {"ApiKey": "platform-key"}}
+    assert resolve_platform_api_credentials("anthropic", _FakeUser()) == ("platform-key", settings.CLAUDE_API_URL)
+
+
+@pytest.mark.parametrize("provider,key_attr,url_attr", [
+    ("openai", "OPENAI_API_KEY", "OPENAI_API_URL"),
+    ("anthropic", "CLAUDE_API_KEY", "CLAUDE_API_URL"),
+    ("gemini", "GEMINI_API_KEY", "GEMINI_API_URL"),
+    ("openrouter", "OPENROUTER_API_KEY", "OPENROUTER_API_URL"),
+])
+def test_langgraph_platform_credentials_fall_back_to_settings(provider, key_attr, url_attr):
+    assert resolve_platform_api_credentials(provider, _FakeUser()) == (getattr(settings, key_attr), getattr(settings, url_attr))

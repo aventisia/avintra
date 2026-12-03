@@ -1,0 +1,19 @@
+meta {
+  name: Platform DELETE refused for a tenant admin (expect 403)
+  type: http
+  seq: 12
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/platform-vault-credential/{{PLATFORM_CRED_ID}}
+  body: none
+  auth: none
+}
+
+script:post-response {
+  const body = res.getBody() || {};
+  const message = typeof body.message === "string" ? body.message : "";
+  const status = res.getStatus();
+  const d = body.data || {};
+  if (status === 403) { bru.pass("Tenant admin refused"); } else { bru.fail("Tenant admin refused: got " + status + " - " + message); }
+}

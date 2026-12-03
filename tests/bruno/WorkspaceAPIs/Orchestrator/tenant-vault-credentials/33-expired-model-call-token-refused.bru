@@ -1,0 +1,40 @@
+meta {
+  name: Expired model-call token refused
+  type: http
+  seq: 33
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/vault-credential/decrypted-data/by-name/{{TENANT_CRED_NAME}}
+  body: none
+  auth: none
+}
+
+script:pre-request {
+  const CryptoJS = require("crypto-js");
+  const b64url = (words) => CryptoJS.enc.Base64.stringify(words).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  const encode = (obj) => b64url(CryptoJS.enc.Utf8.parse(JSON.stringify(obj)));
+  const now = Math.floor(Date.now() / 1000);
+  const base = bru.getEnvVar("MODEL_CALL_APP_BASE_URL");
+  const unsigned = encode({ alg: "HS512", typ: "JWT" }) + "." + encode({
+    cred: bru.getVar("TENANT_CRED_NAME"),
+    iss: "https://" + base,
+    aud: "https://" + base + "/model-credential",
+    iat: now - 120,
+    exp: now + (-30),
+    tid: bru.getEnvVar("MODEL_CALL_TENANT_ID")
+  });
+  req.setHeader("X-Model-Call-Token", unsigned + "." + b64url(CryptoJS.HmacSHA512(unsigned, bru.getEnvVar("MODEL_CALL_JWT_SECRET"))));
+}
+
+script:post-response {
+  const body = res.getBody() || {};
+  const message = typeof body.message === "string" ? body.message : "";
+  const status = res.getStatus();
+  const leaked = JSON.stringify(body).includes("sk-bruno-fake");
+  if (!leaked && message.includes("not found")) { bru.pass("Expired token refused"); } else { bru.fail("Expired token refused: got " + status + " - " + message); }
+}
+
+docs {
+  > Signed correctly for this credential but expired 30 seconds ago.
+}

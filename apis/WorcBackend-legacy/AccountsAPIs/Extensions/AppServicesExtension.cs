@@ -114,6 +114,7 @@ public static partial class AppServicesExtension
         services.AddScoped<ITenantRoleManagementService, TenantRoleManagementService>();
         services.AddScoped<ISpaceTableService, SpaceTableService>();
         services.AddScoped<IAppIntegrationService, AppIntegrationService>();
+        services.AddScoped<IPlatformVaultCredentialService, PlatformVaultCredentialService>();
         services.AddScoped<ISubscriptionPlanService, SubscriptionPlanService>();
         services.AddScoped<ITenantSubscriptionService, TenantSubscriptionService>();
         services.AddScoped<ICreditPlanService, CreditPlanService>();
