@@ -44,10 +44,13 @@ export const FolderFlowsTable = ({ folderId }: { folderId: string }) => {
   const { view, setView } = useFlowsView();
 
   const { showArchived, setShowArchived } = useShowArchived();
-  const { allRows, rows, folders, isFoldersLoaded, isFoldersFailed, isListReady, hasTU } =
-    useAgentRows(showArchived);
+  const { allBuildRows, buildRows, folders, isFoldersLoaded, isFoldersFailed, isListReady } =
+    useAgentRows(showArchived, false);
 
-  const folderSummaries = useMemo(() => buildFolderSummaries(rows, folders), [rows, folders]);
+  const folderSummaries = useMemo(
+    () => buildFolderSummaries(buildRows, folders),
+    [buildRows, folders],
+  );
   const currentSummary = folderSummaries.find(({ folder }) => folder.id === folderId);
   const isFolderMissing = !currentSummary && (isFoldersLoaded || isFoldersFailed);
 
@@ -63,16 +66,16 @@ export const FolderFlowsTable = ({ folderId }: { folderId: string }) => {
   const [searchText, setSearchText] = useState("");
   const isSearching = searchText.trim() !== "";
 
-  const agents = useMemo(() => buildFolderPageAgents(rows, folderId), [rows, folderId]);
+  const agents = useMemo(() => buildFolderPageAgents(buildRows, folderId), [buildRows, folderId]);
   const archivedCount = useMemo(
-    () => buildFolderPageAgents(allRows, folderId).filter((flow) => flow.isArchived).length,
-    [allRows, folderId],
+    () => buildFolderPageAgents(allBuildRows, folderId).filter((flow) => flow.isArchived).length,
+    [allBuildRows, folderId],
   );
 
   const filterOptions = useMemo(() => getAgentFilterOptions(agents), [agents]);
   const flowsTableColumnsArray = useMemo(
-    () => flowsTableColumns({ filterOptions, canRun: hasTU }),
-    [filterOptions, hasTU],
+    () => flowsTableColumns({ filterOptions }),
+    [filterOptions],
   );
 
   const { table } = useAgentsTable({
