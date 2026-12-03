@@ -75,8 +75,6 @@ export function useNodeGrouping() {
       return;
     }
 
-    const hasBlock = fullSelectedNodes.some((node) => node.type === "blockNode");
-
     const isValidGroup = areNodesConnected(fullSelectedNodes, edges);
     if (!isValidGroup) {
       toast.warning("Selected nodes are not continuos in order.");
@@ -125,7 +123,6 @@ export function useNodeGrouping() {
           data: {
             ...node.data,
             groupId,
-            hasBlock,
             count: selectedNodes.length,
             isGroupHead: true,
             isExpanded: false,

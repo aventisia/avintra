@@ -216,16 +216,6 @@ export const ReactFlowContextMenu = memo(() => {
                   ungroupNodes();
                 }}
               />
-              {/* {import.meta.env.MODE !== "production" &&
-                selectedNode?.type !== "blockNode" &&
-                !selectedNode?.data?.hasBlock && (
-                  <>
-                    <Separator className="my-0.5" />
-                    <div className="px-2 py-1">
-                      <FBCreateButton />
-                    </div>
-                  </>
-                )} */}
             </>
           ) : (
             !isGroupMember && (

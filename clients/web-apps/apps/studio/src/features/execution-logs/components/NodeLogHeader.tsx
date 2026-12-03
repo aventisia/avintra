@@ -1,6 +1,6 @@
 import { FALLBACK_VALUE } from "@avplatform/ui/constants";
 import { cn } from "@avplatform/ui/lib";
-import { ArrowsSplitIcon, PackageIcon, RepeatIcon } from "@phosphor-icons/react";
+import { ArrowsSplitIcon, RepeatIcon } from "@phosphor-icons/react";
 import type { ReactElement } from "react";
 
 import { iconMapper } from "@/components/icon-mapper";
@@ -21,7 +21,6 @@ export type NodeLogIdentity = {
 const canvasFallbackIcons: Record<string, ReactElement> = {
   ConditionalNodeIcon: <ArrowsSplitIcon className="rotate-180" />,
   LoopNodeIcon: <RepeatIcon />,
-  BlockNodeIcon: <PackageIcon />,
 };
 
 const isPresent = (value?: string) => !!value && value !== FALLBACK_VALUE;

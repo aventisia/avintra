@@ -18,7 +18,6 @@ const nodeKindLookup: Partial<Record<CustomNodeType, string>> = {
   breakLoopNode: "Loop",
   continueLoopNode: "Loop",
   aiNode: "AI",
-  blockNode: "Block",
   callAgentNode: "Agent",
   flowExitNode: "Exit",
 };

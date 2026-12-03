@@ -81,7 +81,7 @@ const GenerateButton = ({
       disabled={isPending}
       onClick={() => {
         mutate({
-          refType: FlowTypesEnum.Agent, // Agent, ChatAgent, Block all comes under Agent umbrella
+          refType: FlowTypesEnum.Agent, // All template sources come under the Agent umbrella
           refId: currentFlow.versionId,
           refName: currentFlow.name,
           payload: JSON.stringify(

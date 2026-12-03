@@ -35,15 +35,10 @@ const getJsonFilepath = (nodeUniqueName: string): string => {
  * For now, loads the JSON statically from the constants/config-json folder.
  * @param nodeUniqueName The node Unique name/activity name (e.g., "WriteTextToFileActivity")
  */
-export const getNodeConfig = async (nodeUniqueName: string, nodeType?: string) => {
+export const getNodeConfig = async (nodeUniqueName: string) => {
   // Check cache first
   if (nodeConfigCache[nodeUniqueName]) {
     return nodeConfigCache[nodeUniqueName];
-  }
-
-  if (nodeType == "blockNode") {
-    const blockConfig = JSON.parse(sessionStorage.getItem("block-config") || "{}");
-    return blockConfig[nodeUniqueName];
   }
 
   if (nodeUniqueName.length > 9 && nodeUniqueName.slice(-9) === "Connector") {

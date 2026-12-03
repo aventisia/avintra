@@ -11,7 +11,7 @@ public class FlowExecutionContext
     private readonly Dictionary<string, object?> _variables = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Id of the parent-flow node (callAgentNode/blockNode) that invoked the sub-flow currently
+    /// Id of the parent-flow node (callAgentNode) that invoked the sub-flow currently
     /// executing. Empty for the top-level flow. This is an internal runtime marker, deliberately
     /// NOT stored in <see cref="_variables"/> so it stays invisible to node template resolution.
     /// </summary>

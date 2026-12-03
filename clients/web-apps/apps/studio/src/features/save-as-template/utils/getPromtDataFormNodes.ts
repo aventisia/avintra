@@ -6,7 +6,6 @@ import { NodeDataType } from "@/types/node-data-type";
 // Define the allowed node types to filter relevant nodes
 const allowedNodeTypes: CustomNodeType[] = [
   "callAgentNode",
-  "blockNode",
   "aiNode",
   "conditionalNode",
   "forLoopNode",

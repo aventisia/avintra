@@ -40,7 +40,7 @@ they are stamped and returned by `ExecutedAt`.
 
 - The flow's `flowEndNode` is never logged: it is a visual terminator, so a completed run
   leaves the End step unmarked and the last executed node remains the visible end.
-- A Block or Call Agent caller log is written when its sub-flow starts and flipped when it
+- A Call Agent caller log is written when its sub-flow starts and flipped when it
   returns. It is unsuccessful when the sub-flow fails, and carries the failing node's `Status`;
   on cancellation it reads `Sub-flow execution aborted.` A nested caller's status is prefixed
   once.
@@ -48,5 +48,5 @@ they are stamped and returned by `ExecutedAt`.
   `IsSuccess = false`, `Outputs["Status"] = "Execution aborted."`. A node that already logged
   its failure (a sub-flow caller whose log was flipped) keeps that one row.
 - Every log carries `LoopReferenceId`, `LoopIterationIndex` and `CallerReferenceId`, inherited
-  from the enclosing loop and the invoking Block/Call Agent, so a step inside a sub-flow can
+  from the enclosing loop and the invoking Call Agent, so a step inside a sub-flow can
   be attributed to the iteration and caller that ran it.
