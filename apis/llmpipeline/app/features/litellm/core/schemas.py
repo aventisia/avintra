@@ -323,3 +323,64 @@ class TTSResponse(BaseModel):
     ref_type: Optional[str] = None
     ref_name: Optional[str] = None
     action: Optional[str] = None
+
+
+# Common web image types accepted as reference input. Enforced by the images
+# route, the provider and the Studio picker so rejects share one message.
+IMAGE_REFERENCE_MIME_TYPES = ("image/png", "image/jpeg", "image/webp")
+
+# One shared cap enforced in Studio, the provider and the runner before any
+# provider call: at most 4 references and 10 MB total per run.
+IMAGE_REFERENCE_MAX_COUNT = 4
+IMAGE_REFERENCE_MAX_TOTAL_BYTES = 10 * 1024 * 1024
+IMAGE_REFERENCE_LIMIT_MESSAGE = (
+    "You can attach up to 4 reference images with a combined size of 10 MB."
+)
+
+# Empty prompts are rejected in the Test tab and the runner with this message.
+IMAGE_EMPTY_PROMPT_MESSAGE = "Enter a prompt first."
+
+# gpt-image-1 sets with model-default fallbacks; Gemini ignores size.
+IMAGE_ALLOWED_SIZES = ("1024x1024", "1536x1024", "1024x1536", "auto")
+IMAGE_ALLOWED_QUALITIES = ("low", "medium", "high")
+
+
+class ImageRequest(LegacyByokWarningModel):
+    """Self-contained image generation/edit request for the LiteLLM feature.
+
+    One request covers both modes: ``reference_images`` empty generates a new
+    image from ``prompt``, otherwise those images are edited. References are
+    base64 data URLs (PNG, JPEG or WebP). Image models run on the caller's own
+    workspace credentials only, so platform credits never apply.
+    """
+    model_config = ConfigDict(extra="ignore")
+
+    provider: str
+    model: str
+    prompt: str
+    reference_images: list[str] = Field(default_factory=list)
+    size: Optional[str] = None
+    quality: Optional[str] = None
+    credential_name: Optional[str] = Field(default=None, validation_alias='credential_name', serialization_alias='credential_name')
+    ref_type: str = ""
+    ref_id: str = ""
+    ref_name: str = ""
+    action: str = ""
+
+
+class ImageResponse(BaseModel):
+    provider: str
+    model: str
+    output: Optional[str] = None  # data URL of the single result image
+    mime_type: Optional[str] = None
+    status: Literal["completed", "failed"] = "completed"
+    error: Optional[str] = None
+    credential_name: Optional[str] = Field(default=None, validation_alias='credential_name', serialization_alias='credential_name')
+    size: Optional[str] = None
+    quality: Optional[str] = None
+    time_taken: Optional[float] = None
+    created_on: datetime = Field(default_factory=_utc_now)
+    ref_id: Optional[str] = None
+    ref_type: Optional[str] = None
+    ref_name: Optional[str] = None
+    action: Optional[str] = None

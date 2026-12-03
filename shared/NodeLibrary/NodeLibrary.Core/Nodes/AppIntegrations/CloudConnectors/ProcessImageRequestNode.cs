@@ -1,0 +1,251 @@
+using System.IO;
+
+namespace NodeLibrary.CloudConnectorNodes;
+
+// Internal workflow node responsible for processing Image AI generation/edit requests. This node is intentionally hidden from the node selector.
+public class ProcessImageRequestNode : BaseNode
+{
+    // IMPORTANT NOTE: image models can take a minute; the runner uses the same 5-minute budget as the Test tab.
+    private static readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromMinutes(5) };
+
+    private const int MaxReferenceImages = 4;
+    private const long MaxReferenceTotalBytes = 10L * 1024 * 1024;
+    private const string ReferenceLimitMessage = "You can attach up to 4 reference images with a combined size of 10 MB.";
+    private const string EmptyPromptMessage = "Enter a prompt first.";
+
+    [DisplayName("Model Configuration")]
+    public required InArgument<JsonElement> ModelConfig { get; set; }
+
+    [DisplayName("Prompt")]
+    public InArgument<string> Prompt { get; set; } = new InArgument<string>();
+
+    [DisplayName("Reference Images")]
+    public InArgument<List<string>> ReferenceImages { get; set; } = new InArgument<List<string>>();
+
+    [DisplayName("Image Size")]
+    public InArgument<string> ImageSize { get; set; } = new InArgument<string>();
+
+    [DisplayName("Image Quality")]
+    public InArgument<string> ImageQuality { get; set; } = new InArgument<string>();
+
+    [DisplayName("Result")]
+    public OutArgument<JsonElement> Result { get; set; } = new OutArgument<JsonElement>();
+
+    protected override async Task ExecuteAsync(INodeContext context)
+    {
+        try
+        {
+            // Retrieve the workflow inputs required to process the request.
+            var modelConfig = ModelConfig.Get(context);
+            var prompt = Prompt.Get(context);
+            if (string.IsNullOrWhiteSpace(prompt))
+                throw new ArgumentException(EmptyPromptMessage);
+            var referenceImages = FormatReferenceImages(ReferenceImages.Get(context));
+
+            var flowMetadata = FlowMetadata.Get(context) ?? throw new InvalidOperationException("Agent metadata is required");
+            var callerContext = CallerContext.Get(context) ?? throw new InvalidOperationException("Caller context is required");
+
+            // Resolve the application base URL from the caller context and construct the Image API endpoint.
+            var baseUrl = callerContext.AppBaseUrl ?? throw new InvalidOperationException("App base URL is required");
+            var apiUrl = $"{baseUrl}/llmpipeline/api/v2/llm/images/generate";
+
+            // One endpoint serves both modes: reference images switch it to editing.
+            var requestObj = new
+            {
+                provider = GetStringProperty(modelConfig, "provider"),
+                model = GetStringProperty(modelConfig, "model"),
+                prompt = prompt ?? "",
+                reference_images = referenceImages,
+                size = NullIfBlank(ImageSize.Get(context)),
+                quality = NullIfBlank(ImageQuality.Get(context)),
+                credential_name = CredentialReferenceHelper.Read(modelConfig),
+
+                // Metadata used for request tracking and auditing.
+                ref_type = "Agent",
+                ref_id = flowMetadata.Id,
+                ref_name = flowMetadata.Name,
+                action = "AgentExecution"
+            };
+
+            var requestJson = JsonSerializer.Serialize(requestObj);
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
+
+            // Configure the request headers.
+            request.Headers.Accept.Add(
+                new MediaTypeWithQualityHeaderValue("application/json"));
+
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", callerContext.AccessToken);
+
+            // Forward the execution environment so backend resources resolve in the same env.
+            NodeHttpHeaders.ApplyEnvHeader(request, callerContext);
+
+            // Attach the serialized JSON payload.
+            request.Content = new StringContent(
+                requestJson,
+                Encoding.UTF8,
+                "application/json");
+
+            // Submit the generation request to the backend service.
+            var response = await _httpClient.SendAsync(request);
+
+            // Surface the API's friendly reason (missing credential, refused prompt,
+            // unsupported reference) instead of only the status code.
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorContent = await response.Content.ReadAsStringAsync();
+                throw new InvalidOperationException(
+                    ReadableApiError(errorContent, (int)response.StatusCode));
+            }
+
+            // Read and parse the service response.
+            var responseContent = await response.Content.ReadAsStringAsync();
+
+            using var responseDoc = JsonDocument.Parse(responseContent);
+
+            // The inline data-URL image travels to the next node inside the response.
+            Result.Set(context, responseDoc.RootElement.Clone());
+
+            StatusMessage.Set(context, "Request processed successfully.");
+            IsSuccess.Set(context, true);
+        }
+        catch (Exception ex)
+        {
+            // Expose the root cause of the failure to the workflow.
+            StatusMessage.Set(context, $"Error: {ex.GetBaseException().Message}");
+            IsSuccess.Set(context, false);
+        }
+    }
+
+    /// <summary>
+    /// Normalizes reference image inputs into base64 data URLs.
+    ///
+    /// Data URLs are forwarded unchanged; local PNG/JPEG/WebP files are read and
+    /// encoded. Anything else fails with a readable message instead of sending an
+    /// unusable reference to the provider.
+    /// </summary>
+    private static List<string> FormatReferenceImages(List<string>? references)
+    {
+        var formatted = new List<string>();
+        long totalBytes = 0;
+
+        if (references == null)
+            return formatted;
+
+        foreach (var reference in references)
+        {
+            if (string.IsNullOrWhiteSpace(reference))
+                continue;
+
+            // Remove surrounding brackets and quotation marks that may be
+            // introduced by workflow serialization.
+            var value = reference.Trim().Trim('[', ']', '"');
+
+            if (value.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            {
+                totalBytes += EstimatedDataUrlBytes(value);
+                formatted.Add(value);
+            }
+            else
+            {
+                if (!File.Exists(value))
+                {
+                    throw new ArgumentException(
+                        $"Reference image '{value}' was not found. Use an existing PNG, JPEG or WebP file, or a data URL.");
+                }
+
+                var mimeType = GetImageMimeType(Path.GetExtension(value));
+                if (mimeType == null)
+                {
+                    throw new ArgumentException(
+                        $"Reference image '{value}' must be a PNG, JPEG or WebP file.");
+                }
+
+                var bytes = File.ReadAllBytes(value);
+                totalBytes += bytes.LongLength;
+                formatted.Add($"data:{mimeType};base64,{Convert.ToBase64String(bytes)}");
+            }
+
+            if (formatted.Count > MaxReferenceImages || totalBytes > MaxReferenceTotalBytes)
+                throw new ArgumentException(ReferenceLimitMessage);
+        }
+
+        return formatted;
+    }
+
+    private static long EstimatedDataUrlBytes(string dataUrl)
+    {
+        var comma = dataUrl.IndexOf(',');
+        if (comma < 0)
+            return 0;
+        return ((long)(dataUrl.Length - comma - 1) * 3) / 4;
+    }
+
+    private static string? GetImageMimeType(string fileExtension)
+    {
+        switch (fileExtension.ToLowerInvariant())
+        {
+            case ".png": return "image/png";
+            case ".jpg":
+            case ".jpeg": return "image/jpeg";
+            case ".webp": return "image/webp";
+            default: return null;
+        }
+    }
+
+    /// <summary>
+    /// Reads the API's friendly failure reason so the flow shows it instead of only
+    /// the status code. The llmpipeline answers HTTPException with its detail as
+    /// plain text; a gateway may answer HTML, which is never surfaced.
+    /// </summary>
+    private static string ReadableApiError(string responseContent, int statusCode)
+    {
+        var trimmed = responseContent.Trim();
+
+        if (trimmed.StartsWith("{", StringComparison.Ordinal))
+        {
+            try
+            {
+                using var errorDoc = JsonDocument.Parse(trimmed);
+                if (errorDoc.RootElement.ValueKind == JsonValueKind.Object &&
+                    errorDoc.RootElement.TryGetProperty("detail", out var detail) &&
+                    detail.ValueKind == JsonValueKind.String)
+                {
+                    var message = detail.GetString();
+                    if (!string.IsNullOrWhiteSpace(message))
+                    {
+                        return message;
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Fall through to the status-only message below.
+            }
+        }
+        else if (trimmed.Length > 0 && !trimmed.StartsWith("<", StringComparison.Ordinal))
+        {
+            return trimmed.Length <= 500 ? trimmed : trimmed[..500];
+        }
+
+        return $"The image API rejected the request (HTTP {statusCode}).";
+    }
+
+    /// <summary>
+    /// Retrieves a string property from a <see cref="JsonElement"/>.
+    /// Returns null if the property is missing or the element is null.
+    /// </summary>
+    private static string? GetStringProperty(JsonElement element, string propertyName)
+    {
+        if (element.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+            return null;
+
+        return element.TryGetProperty(propertyName, out var prop)
+            ? prop.GetString()
+            : null;
+    }
+
+    private static string? NullIfBlank(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
