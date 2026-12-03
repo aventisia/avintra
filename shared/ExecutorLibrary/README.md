@@ -10,7 +10,7 @@ Cross-platform .NET 8 flow execution engine for the Aventisia Avintra.
 
 - **FlowProcessor** — Core engine that processes the full flow graph
 - **Models** — Flow, node, edge, and execution-status models
-- **Helpers** — Utilities for graph traversal, condition evaluation, and logging
+- **Helpers** — Utilities for ReactFlow parsing, flow validation, and node arguments (condition evaluation lives in `FlowProcessor/Helpers`)
 
 ## Usage
 
@@ -24,7 +24,7 @@ dotnet build
 ## Relationship to Other Projects
 
 - Uses `shared/NodeLibrary` for node definitions and strategies.
-- Complements `clients/RunnerApp` (cross-platform runner) and the `apis/WorcBackend` services.
+- Complements `clients/RunnerApp` (cross-platform runner) and the `apis/WorcBackend-legacy` services.
 - For a detailed execution spec, see `apis/WorcBackend-legacy/WorkspaceAPIs/Features/ExecuteFlow/README.md`.
 
 ## Notes

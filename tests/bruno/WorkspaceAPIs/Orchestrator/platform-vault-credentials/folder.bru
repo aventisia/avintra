@@ -1,0 +1,21 @@
+meta {
+  name: Platform vault credentials
+  seq: 92
+}
+
+docs {
+  > Platform-level model-provider credentials (issue #708). Run the folder in order; `01-` stores
+  > `PLATFORM_CRED_ID` / `PLATFORM_CRED_NAME` for the later requests.
+  >
+  > Prerequisites: the default session is a tenant admin (TA). `SUPER_ADMIN_ACCESS_TOKEN` is a
+  > super admin's (SA) Workspace access token. `SPACE_USER_ACCESS_TOKEN` is a non-admin tenant user's
+  > token. `TENANT_MODEL_CALL_TOKEN` is any valid model-call token minted for a tenant credential
+  > name (the pipeline mints these; the request that uses it only needs a signed token that does not
+  > carry `platform:openai`). No other OpenAI or Anthropic platform credential may exist: there is
+  > one platform credential per type. `21-` deletes what `01-` created.
+  >
+  > `23-` to `28-` sign their own model-call token (HS512, the same claims the pipeline mints), so they need
+  > `MODEL_CALL_JWT_SECRET` (the Workspace API's `JWT_SECRET_KEY`), `MODEL_CALL_APP_BASE_URL` (its `APP_BASE_URL`, host
+  > only) and `MODEL_CALL_TENANT_ID` (the tenant of the `SPACE_USER_ACCESS_TOKEN` user), set in `.env`. `23-` creates a
+  > Gemini platform credential and `28-` deletes it; `27-` needs no existing credential.
+}

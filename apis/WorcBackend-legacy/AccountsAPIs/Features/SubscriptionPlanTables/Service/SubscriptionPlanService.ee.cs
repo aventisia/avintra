@@ -45,10 +45,11 @@ public class SubscriptionPlanService : ISubscriptionPlanService
             // Start building the database query; nothing is executed yet.
             IQueryable<SubscriptionPlan> query = _unitOfWork.SubscriptionPlanRepo
                 .GetByConditionAsync(w =>
+                    !w.IsDisabled &&
                     (
-                        w.Status == PlanStatusTypesEnum.Current
-                    ) ||
-                    w.Type == SubscriptionPlanTypeEnum.Starter
+                        w.Status == PlanStatusTypesEnum.Current ||
+                        w.Type == SubscriptionPlanTypeEnum.Starter
+                    )
                 )
                 .Include(plan => plan.CreatedByUser);
 
@@ -360,12 +361,6 @@ public class SubscriptionPlanService : ISubscriptionPlanService
                 _logger.LogWarning("Duplicate plan name detected: {PlanName}", subscriptionPlanDto.Name);
                 serviceResponse.Message = $"A subscription plan with the name '{subscriptionPlanDto.Name}' already exists.";
                 serviceResponse.StatusCode = 409;
-                return serviceResponse;
-            }
-
-            if (existingPlan.IsDefault && subscriptionPlanDto.IsDisabled == true)
-            {
-                serviceResponse.Message = "Default subscription plans cannot be disabled.";
                 return serviceResponse;
             }
 

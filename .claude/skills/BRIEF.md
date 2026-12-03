@@ -1,6 +1,6 @@
 # Issue Brief
 
-Shared reference for `refine-issue`, `create-issue`, and the agent loop. A **brief** is an issue body the user approves before work starts: plain-English requirements on top, verified implementation pointers folded below them, and the reporter's words at the end. Implementation starts from it without re-investigating.
+Shared reference for `refine-issue`, `create-issue`, and `implement-issue`. A **brief** is an issue body the user approves before work starts: plain-English requirements on top, verified implementation pointers folded below them, and the reporter's words at the end. Implementation starts from it without re-investigating.
 
 ## One problem per brief
 
@@ -80,7 +80,7 @@ Size each section to the problem: a one-line fix gets a few lines. Drop an optio
 
 ## Route
 
-**Light** | **Full loop**: <one line why.>
+**Standard** | **Security**: <one line why.>
 
 <details>
 <summary>Implementation pointers</summary>
@@ -99,7 +99,7 @@ Verify with: <existing commands that check the behavior: typecheck, lint, build,
 ```
 
 - **Checklist**: AC IDs stay stable across revisions; strike a dropped item through (`~~AC3~~`) rather than renumbering.
-- **Route**: **Light** by default: `/implement-issue` takes it to a reviewed change in one session, contract, schema, migration, and ordinary endpoint changes included. **Full loop** (start the `orchestrator` agent on the issue) only when the change alters who can see or do what (auth checks, tenant or space filters, IDs that cross tenants), or touches raw SQL, credentials or vault, LLM prompt or tool-output assembly, file or path handling, Tauri commands or `capabilities/`, RunnerApp execution inputs, or dependency manifests, where an independent pentest and QA pass earn their time. A Light brief may still go to the `orchestrator` for an unattended run.
+- **Route**: `/implement-issue` takes either route to a reviewed, code-checked change in one session, ready for a UI walk on `local-main`. **Standard** by default, contract, schema, migration, and ordinary endpoint changes included. **Security** only when the change alters who can see or do what (auth checks, tenant or space filters, IDs that cross tenants), or touches raw SQL, credentials or vault, LLM prompt or tool-output assembly, file or path handling, Tauri commands or `capabilities/`, RunnerApp execution inputs, or dependency manifests; `/implement-issue` then adds an independent security pass with the `pentest` skill. Briefs posted before this naming say **Light** for Standard and **Full loop** for Security.
 - **Original report**: each combined issue adds a `### #<number> <title>` subsection after the main report.
 
 ## Review
@@ -130,12 +130,12 @@ After the skill writes the approved file into the issue description:
    gh issue close --repo "$REPO" "$OTHER"
    ```
 
-## Reuse in the agent loop
+## Current brief
 
-Scout checks an issue whose description is a brief. The brief is **current** when every condition holds:
+`/implement-issue` checks an issue whose description is a brief. The brief is **current** when every condition holds:
 
-- The latest `Brief approved` comment's fingerprint equals the description's, computed as in Post, and no later comment adds or changes a requirement.
-- The verified commit exists locally, the Verified line notes no uncommitted changes, and no cited path changed since that commit: `git diff --quiet <sha> HEAD -- <cited paths>`.
-- The current behavior scout traces matches How it works today.
+- **Fingerprint**: the latest `Brief approved` comment's fingerprint equals the description's, computed as in Post, and no later comment adds or changes a requirement.
+- **Pointers**: the verified commit exists locally, the Verified line notes no uncommitted changes, and no cited path changed since that commit: `git diff --quiet <sha> HEAD -- <cited paths>`.
+- **Behavior**: the current behavior traced in the code matches How it works today.
 
-A current brief stands as the loop's approved brief. A **stale** one is revised from what changed, and the user approves the new revision.
+A current brief is ready to implement. A **stale** one is revised from what changed, and the user approves the new revision.

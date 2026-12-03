@@ -28,6 +28,7 @@ public class UnitOfWork : IUnitOfWork
     public ISpaceRepo SpaceRepo => new SpaceRepo(_accountsDbContext);
     public ISpaceUserRepo SpaceUserRepo => new SpaceUserRepo(_accountsDbContext);
     public IAppIntegrationRepo AppIntegrationRepo => new AppIntegrationRepo(_accountsDbContext);
+    public IPlatformVaultCredentialRepo PlatformVaultCredentialRepo => new PlatformVaultCredentialRepo(_accountsDbContext);
     public ISubscriptionPlanRepo SubscriptionPlanRepo => new SubscriptionPlanRepo(_accountsDbContext);
     public ITenantSubscriptionRepo TenantSubscriptionRepo => new TenantSubscriptionRepo(_accountsDbContext);
     public ITenantCreditRepo TenantCreditRepo => new TenantCreditRepo(_accountsDbContext);

@@ -6,6 +6,11 @@ namespace AccountsAPIs.Helpers;
 public static class EditionSubscriptionPlanHelpers
 {
     /// <summary>
+    /// Prefix of the unique name a retired pre-#467 Default plan keeps, so it never matches a seeded plan.
+    /// </summary>
+    public const string RetiredDefaultUniqueNamePrefix = "default-";
+
+    /// <summary>
     /// Builds the <c>type-frequency-currency</c> unique name shared by every plan of that combination.
     /// </summary>
     public static string BuildUniqueName(SubscriptionPlanTypeEnum type, SubscriptionFrequenciesEnum frequency, CurrencyTypesEnum currency)
@@ -19,7 +24,13 @@ public static class EditionSubscriptionPlanHelpers
     public static List<SubscriptionPlan> GetSeedPlans(EnvironmentConfig environmentConfig, Guid userId)
     {
         return IsCommercialDeployment(environmentConfig)
-            ? [CommercialHostPlan(userId), StarterMonthlyPlan(userId), ProMonthlyPlan(userId), ProYearlyPlan(userId)]
+            ? [
+                StarterMonthlyPlan(userId),
+                ProMonthlyPlan(CurrencyTypesEnum.INR, 5700, userId),
+                ProMonthlyPlan(CurrencyTypesEnum.USD, 60, userId),
+                ProYearlyInrPlan(userId),
+                ProYearlyPlan(CurrencyTypesEnum.USD, 576, userId)
+            ]
             : [GetHostPlan(environmentConfig, userId)];
     }
 
@@ -30,7 +41,7 @@ public static class EditionSubscriptionPlanHelpers
     {
         if (environmentConfig.IsCommunityDeployment) return CommunityPlan(userId);
 
-        return IsCommercialDeployment(environmentConfig) ? CommercialHostPlan(userId) : EnterprisePlan(userId);
+        return IsCommercialDeployment(environmentConfig) ? ProYearlyInrPlan(userId) : EnterprisePlan(userId);
     }
 
     /// <summary>
@@ -41,45 +52,42 @@ public static class EditionSubscriptionPlanHelpers
         return IsCommercialDeployment(environmentConfig) ? StarterMonthlyPlan(userId) : GetHostPlan(environmentConfig, userId);
     }
 
-    private static bool IsCommercialDeployment(EnvironmentConfig environmentConfig)
+    /// <summary>
+    /// Whether the running deployment is the paid multi-tenant Commercial edition.
+    /// </summary>
+    public static bool IsCommercialDeployment(EnvironmentConfig environmentConfig)
     {
         return !environmentConfig.IsCommunityDeployment &&
             environmentConfig.OnPremTenantType.Equals(OnPremTenantTypesEnum.Commercial.ToString(), StringComparison.InvariantCultureIgnoreCase);
     }
 
     private static SubscriptionPlan CommunityPlan(Guid userId) =>
-        CreatePlan("Community", SubscriptionPlanTypeEnum.None, SubscriptionFrequenciesEnum.Yearly, PlanStatusTypesEnum.Custom, 0, ulong.MaxValue, 0, 0, 1, 1, userId);
+        CreatePlan("Community", SubscriptionPlanTypeEnum.None, SubscriptionFrequenciesEnum.Yearly, CurrencyTypesEnum.INR, PlanStatusTypesEnum.Custom, 0, ulong.MaxValue, 0, 0, 1, 1, userId);
 
     private static SubscriptionPlan EnterprisePlan(Guid userId) =>
-        CreatePlan("Enterprise", SubscriptionPlanTypeEnum.Enterprise, SubscriptionFrequenciesEnum.Yearly, PlanStatusTypesEnum.Custom, 0, ulong.MaxValue, 0, 0, 0, 365, userId);
+        CreatePlan("Enterprise", SubscriptionPlanTypeEnum.Enterprise, SubscriptionFrequenciesEnum.Yearly, CurrencyTypesEnum.INR, PlanStatusTypesEnum.Custom, 0, ulong.MaxValue, 0, 0, 0, 365, userId);
 
     private static SubscriptionPlan StarterMonthlyPlan(Guid userId) =>
-        CreatePlan("Starter", SubscriptionPlanTypeEnum.Starter, SubscriptionFrequenciesEnum.Monthly, PlanStatusTypesEnum.Current, 0, 500, 50, 3, 1, 1, userId);
+        CreatePlan("Starter", SubscriptionPlanTypeEnum.Starter, SubscriptionFrequenciesEnum.Monthly, CurrencyTypesEnum.INR, PlanStatusTypesEnum.Current, 0, 500, 50, 3, 1, 1, userId);
 
-    private static SubscriptionPlan ProMonthlyPlan(Guid userId) =>
-        CreatePlan("Pro", SubscriptionPlanTypeEnum.Pro, SubscriptionFrequenciesEnum.Monthly, PlanStatusTypesEnum.Current, 5700, 30000, 200, 0, 3, 30, userId);
+    private static SubscriptionPlan ProMonthlyPlan(CurrencyTypesEnum currency, decimal price, Guid userId) =>
+        CreatePlan("Pro", SubscriptionPlanTypeEnum.Pro, SubscriptionFrequenciesEnum.Monthly, currency, PlanStatusTypesEnum.Current, price, 30000, 200, 0, 0, 30, userId);
 
-    private static SubscriptionPlan ProYearlyPlan(Guid userId) =>
-        CreatePlan("Pro", SubscriptionPlanTypeEnum.Pro, SubscriptionFrequenciesEnum.Yearly, PlanStatusTypesEnum.Current, 54720, 360000, 200, 0, 3, 30, userId);
+    private static SubscriptionPlan ProYearlyInrPlan(Guid userId) =>
+        ProYearlyPlan(CurrencyTypesEnum.INR, 54720, userId);
 
-    private static SubscriptionPlan CommercialHostPlan(Guid userId)
-    {
-        var plan = CreatePlan("Default", SubscriptionPlanTypeEnum.Pro, SubscriptionFrequenciesEnum.Yearly, PlanStatusTypesEnum.Custom, 0, ulong.MaxValue, 0, 0, 0, int.MaxValue, userId);
+    private static SubscriptionPlan ProYearlyPlan(CurrencyTypesEnum currency, decimal price, Guid userId) =>
+        CreatePlan("Pro", SubscriptionPlanTypeEnum.Pro, SubscriptionFrequenciesEnum.Yearly, currency, PlanStatusTypesEnum.Current, price, 360000, 200, 0, 0, 30, userId);
 
-        // IMPORTANT NOTE: shares type, frequency and currency with the purchasable Pro yearly plan, so the prefix keeps its unique name distinct.
-        plan.UniqueName = $"default-{plan.UniqueName}";
-        return plan;
-    }
-
-    private static SubscriptionPlan CreatePlan(string name, SubscriptionPlanTypeEnum type, SubscriptionFrequenciesEnum frequency, PlanStatusTypesEnum status, decimal price, ulong maxCredits, int storageLimitMB, int maxUsers, int maxSpaces, int historyRetentionDays, Guid userId)
+    private static SubscriptionPlan CreatePlan(string name, SubscriptionPlanTypeEnum type, SubscriptionFrequenciesEnum frequency, CurrencyTypesEnum currency, PlanStatusTypesEnum status, decimal price, ulong maxCredits, int storageLimitMB, int maxUsers, int maxSpaces, int historyRetentionDays, Guid userId)
     {
         return new SubscriptionPlan
         {
             Name = name,
             Type = type,
             Frequency = frequency,
-            Currency = CurrencyTypesEnum.INR,
-            UniqueName = BuildUniqueName(type, frequency, CurrencyTypesEnum.INR),
+            Currency = currency,
+            UniqueName = BuildUniqueName(type, frequency, currency),
             Price = price,
             MaxCredits = maxCredits,
             MaxPublishedItems = 0,

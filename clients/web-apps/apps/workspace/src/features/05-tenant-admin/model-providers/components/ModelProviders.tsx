@@ -13,10 +13,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@avplatform/ui/popover"
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 
-import { getProviderIcon, modelProviderDefinitions } from "../constants/model-provider-definitions";
+import { modelProviderDefinitions } from "../constants/model-provider-definitions";
 import { useFetchModelProviders } from "../hooks/useFetchModelProviders";
 import { useModelProviderDialogStore } from "../store/model-provider-dialog-store";
 import { ModelProviderSetupDialog } from "./ModelProviderSetupDialog";
+import { ProviderIcon } from "./ProviderIcon";
 
 /**
  * Renders the grid of model provider cards under Tenant Admin > Model Providers.
@@ -91,7 +92,7 @@ export const ModelProviders = () => {
               <Card key={provider.value} className="flex flex-col p-4 hover:border-line-strong">
                 <CardHeader className="flex-row items-center gap-3 p-0">
                   <div className={`rounded-lg bg-sunken p-2 ${isDisabled ? "opacity-60" : ""}`}>
-                    <img src={getProviderIcon(provider)} alt={provider.label} className="h-6 w-6" />
+                    <ProviderIcon provider={provider} />
                   </div>
                   <CardTitle className="!mt-0 text-base capitalize">{provider.label}</CardTitle>
                   {config && !config.isDisabled ? <Badge variant="completed">Enabled</Badge> : null}

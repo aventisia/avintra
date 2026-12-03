@@ -1,6 +1,5 @@
 ---
 name: close-issue
-disable-model-invocation: true
 argument-hint: "Issue number or URL, and optional closing comment"
 description: "Close a GitHub issue, posting the user's closing comment first when one is given."
 ---

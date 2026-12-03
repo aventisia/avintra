@@ -32,8 +32,11 @@ import {
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 
+import { BrandIcon } from "@/components/brand-icon/BrandIcon";
+import { DEFAULT_BRAND_ICON_PATH } from "@/components/brand-icon/brand-icon.constant";
 import { getNodeConfig } from "@/features/dynamic-config-panel";
 
+import { useVaultCredentialScope } from "../../contexts/vault-credential-scope.context";
 import type { VaultCredentialDto } from "../../dtos/vault-credentials.dto";
 import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";
 import { useFetchVaultCredentials } from "../../hooks/useFetchVaultCredentials.hook";
@@ -69,6 +72,7 @@ type VaultCredentialViewProps = {
  * identifier and the names of the stored fields. Secret values are never rendered.
  */
 export const VaultCredentialView = ({ rowId }: VaultCredentialViewProps) => {
+  const scope = useVaultCredentialScope();
   const { data, isLoading } = useFetchVaultCredentials();
   const credential = data?.data.find((item) => item.id === rowId);
   useCrudDialogRecordView(credential?.name);
@@ -95,9 +99,7 @@ export const VaultCredentialView = ({ rowId }: VaultCredentialViewProps) => {
   const isOAuth = isOAuthCredentialType(credential.type);
   const connectionStatus = isOAuth ? (credential.corsairStatus ?? "Unknown") : undefined;
   const lastChangedOn = credential.lastModifiedOn ?? credential.createdOn;
-  const appLogo =
-    import.meta.env.VITE_WORKSPACE_PATH.replace(/\/$/, "") +
-    (getVaultCredentialAppIcon(credential.type) ?? "/brand-img/default-provider.svg");
+  const appLogoPath = getVaultCredentialAppIcon(credential.type) ?? DEFAULT_BRAND_ICON_PATH;
   const appLabel =
     vaultCredentialAppsSelectOptions[
       VaultCredentialAppsEnum[credential.type as keyof typeof VaultCredentialAppsEnum]
@@ -136,7 +138,7 @@ export const VaultCredentialView = ({ rowId }: VaultCredentialViewProps) => {
             Icon={AppWindowIcon}
             label="App"
             value={appLabel}
-            prefix={<img src={appLogo} alt="" className="size-4 object-contain" />}
+            prefix={<BrandIcon iconPath={appLogoPath} className="size-4 object-contain" />}
           />
           {isCustomApiTool && (
             <RecordFact
@@ -147,16 +149,22 @@ export const VaultCredentialView = ({ rowId }: VaultCredentialViewProps) => {
               }
             />
           )}
-          <RecordFact
-            Icon={UsersThreeIcon}
-            label="Your access"
-            value={credential.accessLevel?.replace(/([A-Z])/g, " $1").trim()}
-          />
-          <RecordFact
-            Icon={RobotIcon}
-            label="Agent access"
-            value={credential.isResourceAccessRestricted ? "Assigned agents only" : "All agents"}
-          />
+          {scope === "space" && (
+            <>
+              <RecordFact
+                Icon={UsersThreeIcon}
+                label="Your access"
+                value={credential.accessLevel?.replace(/([A-Z])/g, " $1").trim()}
+              />
+              <RecordFact
+                Icon={RobotIcon}
+                label="Agent access"
+                value={
+                  credential.isResourceAccessRestricted ? "Assigned agents only" : "All agents"
+                }
+              />
+            </>
+          )}
           <RecordFact
             Icon={UserCircleIcon}
             label="Created by"

@@ -6,8 +6,8 @@ This directory contains the AccountsAPIs .NET service, including Dockerfile and 
 
 - `AccountsAPIs.csproj`: Project file for the AccountsAPIs service
 - `Dockerfile`: Multi-stage build for .NET 8.0
-- `appsettings.json`, `appsettings.Development.json`: Application configuration
-- `AspNetToolkit/`: Project dependency (ensure not excluded in Docker build)
+- `appsettings.json`: Application configuration
+- `../AspNetToolkit/`: Sibling project dependency (ensure not excluded in Docker build)
 
 ## Usage
 
@@ -36,7 +36,7 @@ sudo docker login hub.aventisia.com
 ### 2. Environment variables
 
 - `ASPNETCORE_URLS` (default: `http://+:4000`)
-- `ASPNETCORE_ENVIRONMENT` (default: `Development`)
+- `ASPNETCORE_ENVIRONMENT` (default: `Production`)
 
 Override these at runtime as needed:
 
@@ -120,4 +120,4 @@ consume at boot.
 On error `net::ERR_CERT_AUTHORITY_INVALID`
 
 - Ensure that your local development environment is set up to trust the self-signed SSL certificate.
-- Open `https://localhost:4000` in your browser and accept the risk to add the certificate exception.
+- Open `http://localhost:4000` in your browser and accept the risk to add the certificate exception.

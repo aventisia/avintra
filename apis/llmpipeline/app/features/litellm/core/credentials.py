@@ -43,7 +43,8 @@ def resolve_credentials(provider: str, credential_name: str | None, user: User) 
       so no platform credits apply. An attached credential that cannot be
       resolved fails loudly instead of falling back to the platform key.
     - No credential name (null / empty / whitespace): return the platform
-      credentials from settings, so platform credit tracking applies.
+      credentials, so platform credit tracking applies. A platform-level vault
+      credential for the provider wins; otherwise the credentials from settings.
 
     Returns a `CredentialResolution` carrying the provider-aware kwargs and a
     flag indicating whether platform (env) credentials are in use. This is the
@@ -51,8 +52,7 @@ def resolve_credentials(provider: str, credential_name: str | None, user: User) 
     generation, streaming, STT and TTS.
     """
     if not is_byok(credential_name):
-        kwargs = _platform_credentials_kwargs(provider)
-        return CredentialResolution(kwargs=kwargs, uses_platform_credentials=True)
+        return CredentialResolution(kwargs=_platform_kwargs(provider, user), uses_platform_credentials=True)
 
     credential_name = str(credential_name).strip()
     vault_credential = VaultCredentialManager()
@@ -62,6 +62,7 @@ def resolve_credentials(provider: str, credential_name: str | None, user: User) 
         env_type=user.env_type,
         tenant_id=str(user.tenant_id) if user.tenant_id else None,
         space_id=user.space_id,
+        model_call=True,
     )
     if not credential:
         logger.error(f"[LLM-V2] Invalid BYOK credentials for provider {provider}")
@@ -72,7 +73,15 @@ def resolve_credentials(provider: str, credential_name: str | None, user: User) 
     # credential name when it is not present so BYOK usage can still be attributed.
     resolved_name = credential.get("Name") or credential_data.get("Name") or credential_name
 
-    # AWS-style providers authenticate via AWS credentials, not an api_key.
+    return CredentialResolution(
+        kwargs=_credential_kwargs(provider, credential_data),
+        uses_platform_credentials=False,
+        credential_name=resolved_name,
+    )
+
+
+def _credential_kwargs(provider: str, credential_data: dict) -> dict:
+    """Map a decrypted vault credential payload to provider-aware LiteLLM kwargs."""
     if provider in _AWS_PROVIDERS:
         kwargs: dict = {
             "aws_access_key_id": credential_data.get("AccessKeyId"),
@@ -82,62 +91,31 @@ def resolve_credentials(provider: str, credential_name: str | None, user: User) 
         session_token = credential_data.get("SessionToken")
         if session_token:
             kwargs["aws_session_token"] = session_token
-        return CredentialResolution(
-            kwargs={k: v for k, v in kwargs.items() if v is not None},
-            uses_platform_credentials=False,
-            credential_name=resolved_name,
-        )
-
-    # Google Vertex AI uses a service-account JSON + project + location.
-    if provider in _VERTEX_PROVIDERS:
+    elif provider in _VERTEX_PROVIDERS:
         kwargs = {
             "vertex_project": credential_data.get("ProjectId"),
             "vertex_location": credential_data.get("Location"),
             "vertex_credentials": credential_data.get("ServiceAccountJson"),
         }
-        return CredentialResolution(
-            kwargs={k: v for k, v in kwargs.items() if v is not None},
-            uses_platform_credentials=False,
-            credential_name=resolved_name,
-        )
-
-    # Azure OpenAI uses a key + endpoint + version.
-    if provider in _AZURE_PROVIDERS:
+    elif provider in _AZURE_PROVIDERS:
         kwargs = {
             "api_key": credential_data.get("ApiKey"),
             "api_base": credential_data.get("Endpoint") or credential_data.get("Url"),
             "api_version": credential_data.get("ApiVersion"),
         }
-        return CredentialResolution(
-            kwargs={k: v for k, v in kwargs.items() if v is not None},
-            uses_platform_credentials=False,
-            credential_name=resolved_name,
-        )
-
-    # IBM WatsonX uses a key + project id + region.
-    if provider in _WATSONX_PROVIDERS:
+    elif provider in _WATSONX_PROVIDERS:
         kwargs = {
             "api_key": credential_data.get("ApiKey"),
             "watsonx_project_id": credential_data.get("ProjectId"),
             "watsonx_region": credential_data.get("Region"),
         }
-        return CredentialResolution(
-            kwargs={k: v for k, v in kwargs.items() if v is not None},
-            uses_platform_credentials=False,
-            credential_name=resolved_name,
-        )
-
-    # Key-based providers: api_key + optional api_base/api_version.
-    kwargs = {
-        "api_key": credential_data.get("ApiKey"),
-        "api_base": _normalize_api_base(provider, credential_data.get("Url") or credential_data.get("Host")),
-        "api_version": credential_data.get("ApiVersion"),
-    }
-    return CredentialResolution(
-        kwargs={k: v for k, v in kwargs.items() if v is not None},
-        uses_platform_credentials=False,
-        credential_name=resolved_name,
-    )
+    else:
+        kwargs = {
+            "api_key": credential_data.get("ApiKey"),
+            "api_base": _normalize_api_base(provider, credential_data.get("Url") or credential_data.get("Host")),
+            "api_version": credential_data.get("ApiVersion"),
+        }
+    return {k: v for k, v in kwargs.items() if v is not None}
 
 
 def resolve_credential_name(
@@ -181,6 +159,7 @@ def resolve_credential_name(
             env_type=env_type,
             tenant_id=tenant_id,
             space_id=space_id,
+            model_call=True,
         )
         if not credential:
             return credential_name
@@ -205,6 +184,67 @@ def is_byok(credential_name: str | None) -> bool:
         return False
     cleaned = str(credential_name).strip()
     return cleaned != ""
+
+
+def _platform_kwargs(provider: str, user: User | None) -> dict:
+    """Platform vault credential kwargs for the provider, else the settings credentials."""
+    credential_data = _platform_vault_credential_data(provider, user)
+    if credential_data:
+        kwargs = {k: v for k, v in _credential_kwargs(provider.lower(), credential_data).items() if v != ""}
+        if _has_secret(provider.lower(), kwargs):
+            return kwargs
+    return _platform_credentials_kwargs(provider)
+
+
+def resolve_platform_api_credentials(provider: str, user: User | None) -> tuple[str | None, str | None]:
+    """Platform api key and base URL for a key-based provider: the platform vault credential, else settings."""
+    provider = provider.lower()
+    credential_data = _platform_vault_credential_data(provider, user)
+    if credential_data and credential_data.get("ApiKey"):
+        return credential_data["ApiKey"], credential_data.get("Url") or credential_data.get("Host") or _settings_api_url(provider)
+    return _settings_api_key(provider), _settings_api_url(provider)
+
+
+def _platform_vault_credential_data(provider: str, user: User | None) -> dict | None:
+    access_token = getattr(user, "access_token", None)
+    if not access_token:
+        return None
+    credential = VaultCredentialManager().get_platform_model_credential(
+        provider=provider.lower(),
+        jwt=access_token,
+        env_type=getattr(user, "env_type", "dev"),
+        tenant_id=str(user.tenant_id) if getattr(user, "tenant_id", None) else None,
+        space_id=getattr(user, "space_id", None),
+    )
+    if not credential:
+        return None
+    return credential.get("data") or credential
+
+
+def _has_secret(provider: str, kwargs: dict) -> bool:
+    if provider in _AWS_PROVIDERS:
+        return bool(kwargs.get("aws_secret_access_key"))
+    if provider in _VERTEX_PROVIDERS:
+        return bool(kwargs.get("vertex_credentials"))
+    return bool(kwargs.get("api_key"))
+
+
+def _settings_api_key(provider: str) -> str | None:
+    return {
+        "openai": settings.OPENAI_API_KEY,
+        "anthropic": settings.CLAUDE_API_KEY,
+        "gemini": settings.GEMINI_API_KEY,
+        "openrouter": settings.OPENROUTER_API_KEY,
+    }.get(provider)
+
+
+def _settings_api_url(provider: str) -> str | None:
+    return {
+        "openai": settings.OPENAI_API_URL,
+        "anthropic": settings.CLAUDE_API_URL,
+        "gemini": settings.GEMINI_API_URL,
+        "openrouter": settings.OPENROUTER_API_URL,
+    }.get(provider)
 
 
 def _platform_credentials_kwargs(provider: str) -> dict:

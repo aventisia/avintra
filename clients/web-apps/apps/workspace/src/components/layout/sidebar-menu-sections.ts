@@ -46,6 +46,13 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         type: ["Commercial", "Enterprise", "Community"],
       },
       {
+        permissions: ["TU"],
+        Icon: ListIcon,
+        name: "Queues",
+        route: "/queues",
+        type: ["Commercial", "Enterprise", "Community"],
+      },
+      {
         Icon: BooksIcon,
         name: "Library",
         route: "/library",
@@ -112,7 +119,7 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         type: ["Commercial", "Enterprise", "Community"],
       },
       {
-        permissions: ["OM", "TD"],
+        permissions: ["OM", "TD", "TA"],
         Icon: ShieldIcon,
         name: "Vault",
         route: "/configure/vault",
@@ -150,14 +157,6 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
     // sectionInternalName: assist
     sectionName: "Assist",
     menuItems: [
-      {
-        permissions: ["TU"],
-        Icon: ListIcon,
-        name: "Queues",
-        route: "/assist/queues",
-        hub: "assist",
-        type: ["Commercial", "Enterprise", "Community"],
-      },
       {
         permissions: ["TU"],
         Icon: NewChatIcon,
@@ -232,7 +231,7 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
   },
   {
     // sectionInternalName: tenantAdmin
-    sectionName: "Tenant admin",
+    sectionName: "Admin console",
     menuItems: [
       {
         permissions: ["TA"],
@@ -276,6 +275,14 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         Icon: CpuIcon,
         name: "Models",
         route: "/tenant/model-providers",
+        hub: "admin",
+        type: ["Commercial", "Enterprise", "Community"],
+      },
+      {
+        permissions: ["TA"],
+        Icon: PasswordIcon,
+        name: "Credentials",
+        route: "/tenant/credentials",
         hub: "admin",
         type: ["Commercial", "Enterprise", "Community"],
       },
@@ -332,7 +339,7 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
   },
   {
     // sectionInternalName: superAdmin
-    sectionName: "Multi-tenant admin",
+    sectionName: "Multi-tenant console",
     menuItems: [
       {
         permissions: ["SA"],
@@ -359,6 +366,14 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         type: ["Commercial", "Enterprise"],
       },
 
+      {
+        permissions: ["SA"],
+        Icon: ShieldIcon,
+        name: "Credentials",
+        route: "/sa/credentials",
+        hub: "multi-tenant",
+        type: ["Commercial", "Enterprise"],
+      },
       {
         permissions: ["SA"],
         Icon: CurrencyCircleDollarIcon,

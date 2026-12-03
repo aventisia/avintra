@@ -9,8 +9,8 @@
   border-bottom: 1px solid var(--border) !important;
 }
 
-.cm-line {
-  max-width: 55vw;
+.md-editor .cm-line {
+  max-width: 34rem;
   text-wrap: wrap;
 }
 
@@ -37,18 +37,6 @@
 /* Apply font to Codemirror JSON editor */
 .cm-content {
   font-family: theme("fontFamily.mono");
-}
-
-/* Wrap line to avoid overflow in Codemirror JSON editor */
-.cm-line {
-  max-width: 34rem;
-  text-wrap: wrap;
-}
-
-/* Wrap line to avoid overflow in DCP code editor */
-.dcp-code-editor .cm-line {
-  max-width: 28rem;
-  text-wrap: wrap;
 }
 
 /* Match the Workspace header height. */

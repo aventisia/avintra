@@ -1,0 +1,23 @@
+meta {
+  name: Platform PUT refused for a tenant admin (expect 403)
+  type: http
+  seq: 11
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/platform-vault-credential
+  body: json
+  auth: none
+}
+
+body:json {
+  {"id": "{{PLATFORM_CRED_ID}}", "name": "{{PLATFORM_CRED_NAME}}", "type": "OpenAI", "data": {"apiKey": "sk-bruno-tenant-admin"}}
+}
+
+script:post-response {
+  const body = res.getBody() || {};
+  const message = typeof body.message === "string" ? body.message : "";
+  const status = res.getStatus();
+  const d = body.data || {};
+  if (status === 403) { bru.pass("Tenant admin refused"); } else { bru.fail("Tenant admin refused: got " + status + " - " + message); }
+}

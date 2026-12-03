@@ -23,13 +23,13 @@
   - `<Feature>Controller.cs` and `<Feature>MappingProfile.cs` at the feature root
   - `Service/` for the interface and implementation
   - `DTOs/`
-  - `Helpers/` when the feature needs helper logic
+  - `<Feature>Helpers.cs` at the feature root when the feature needs helper logic
 - Entities live in the project-level `Entities/` folder, not in features. Name many-to-many join entities `Entity1_Entity2` (singular, PascalCase), and place them in `Entities/M2M/`.
 - Before modifying a feature, read its `README.md` when one exists; it records domain boundaries, contracts, and exceptions. Add a README only when a feature has non-obvious boundaries or invariants.
 
 ## Feature helpers
 
-- Put helper methods in `public static` methods of a `public static class` named `<Feature>Helpers` (for example, `MachinesTableHelpers.cs`) inside the feature's `Helpers/` folder.
+- Put helper methods in `public static` methods of a `public static class` named `<Feature>Helpers` (for example, `MachinesTableHelpers.cs`) at the feature root.
 - Move a helper to `AspNetToolkit` only when multiple features or projects reuse it.
 
 ## Global usings
@@ -91,13 +91,6 @@ Apply every item to each touched file:
 7. Service methods start with a failed `ServiceResponse` and return through `Update`.
 8. Delete-multiple endpoints return the deleted count.
 9. String normalization follows each field's contract and preserves exact values.
-10. Service logic is correct, complete, and consistent; defects outside your role's write scope become findings.
+10. Service logic is correct, complete, and consistent; defects outside the task's scope are reported, not fixed.
 11. XML docs sit only on public boundaries; the only inline comments are `IMPORTANT NOTE:`s; logging is minimal.
 12. No `using` duplicates a `GlobalUsings.cs` import.
-
-## Artifact contents
-
-These formats apply inside reports and explicitly requested standalone output; agent returns follow `AGENT-LOOP.md`.
-
-- Code review: findings first, ordered by severity, each with file and line; then open questions or assumptions; then a minimal change summary.
-- Code generation: complete, compilable code for every affected layer, with naming and ordering kept in sync across files.

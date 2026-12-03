@@ -5,11 +5,15 @@ namespace WorkspaceAPIs.Controllers;
 [Authorize]
 public class VaultCredentialController : BaseApiController
 {
-    private readonly IVaultCredentialService _vaultCredentialService;
+    private const string CredentialWriterRoles = "TA,OM,TD";
 
-    public VaultCredentialController(IVaultCredentialService vaultCredentialService)
+    private readonly IVaultCredentialService _vaultCredentialService;
+    private readonly EnvironmentConfig _environmentConfig;
+
+    public VaultCredentialController(IVaultCredentialService vaultCredentialService, EnvironmentConfig environmentConfig)
     {
         _vaultCredentialService = vaultCredentialService;
+        _environmentConfig = environmentConfig;
     }
 
     /// <summary>Retrieves list of vault credentials.</summary>
@@ -56,6 +60,7 @@ public class VaultCredentialController : BaseApiController
 
     /// <summary>Insert a new vault credential.</summary>
     [HttpPost]
+    [Authorize(Roles = CredentialWriterRoles)]
     public async Task<ActionResult<ServiceResponse<VaultCredentialDto>>> CreateVaultCredential([FromBody] VaultCredentialDto vaultCredentialDto)
     {
         return ResultHelper(await _vaultCredentialService.CreateVaultCredentialAsync(vaultCredentialDto));
@@ -63,6 +68,7 @@ public class VaultCredentialController : BaseApiController
 
     /// <summary>Updates an existing vault credential.</summary>
     [HttpPut]
+    [Authorize(Roles = CredentialWriterRoles)]
     public async Task<ActionResult<ServiceResponse<VaultCredentialDto>>> UpdateVaultCredential([FromBody] VaultCredentialDto vaultCredentialDto)
     {
         return ResultHelper(await _vaultCredentialService.UpdateVaultCredentialAsync(vaultCredentialDto));
@@ -70,6 +76,7 @@ public class VaultCredentialController : BaseApiController
 
     /// <summary>Deletes an existing vault credential.</summary>
     [HttpDelete("{vaultCredentialId}")]
+    [Authorize(Roles = CredentialWriterRoles)]
     public async Task<ActionResult<ServiceResponse<bool>>> DeleteVaultCredential(Guid vaultCredentialId)
     {
         return ResultHelper(await _vaultCredentialService.DeleteVaultCredentialAsync(vaultCredentialId));
@@ -77,6 +84,7 @@ public class VaultCredentialController : BaseApiController
 
     /// <summary>Deletes multiple vault credentials by their IDs.</summary>
     [HttpPost("delete-multiple")]
+    [Authorize(Roles = CredentialWriterRoles)]
     public async Task<ActionResult<ServiceResponse<int>>> DeleteVaultCredentials([FromBody] List<Guid> vaultCredentialIds)
     {
         return ResultHelper(await _vaultCredentialService.DeleteVaultCredentialsAsync(vaultCredentialIds));
@@ -93,11 +101,20 @@ public class VaultCredentialController : BaseApiController
     [HttpGet("decrypted-data/by-name/{vaultCredentialName}")]
     public async Task<ActionResult<ServiceResponse<VaultCredentialDto>>> GetVaultCredentialDetailByName(string vaultCredentialName)
     {
-        return ResultHelper(await _vaultCredentialService.GetVaultCredentialDetailByNameAsync(vaultCredentialName));
+        // IMPORTANT NOTE: without a valid model-call token a tenant-level credential must look exactly like a missing name, so a caller cannot learn it exists.
+        var isModelCall = await ModelCallTokenHelper.IsValidAsync(
+            HttpContext,
+            _environmentConfig,
+            vaultCredentialName);
+
+        return ResultHelper(await _vaultCredentialService.GetVaultCredentialDetailByNameAsync(
+            vaultCredentialName,
+            isModelCall ? TenantCredentialAccessEnum.ProviderCredentials : TenantCredentialAccessEnum.None));
     }
 
     /// <summary>Creates a Corsair OAuth connect link for a vault credential.</summary>
     [HttpPost("{vaultCredentialId}/connect-link")]
+    [Authorize(Roles = CredentialWriterRoles)]
     public async Task<ActionResult<ServiceResponse<CorsairConnectLink>>> CreateOAuthConnectLink(Guid vaultCredentialId)
     {
         return ResultHelper(await _vaultCredentialService.CreateOAuthConnectLinkAsync(vaultCredentialId));
@@ -112,6 +129,7 @@ public class VaultCredentialController : BaseApiController
 
     /// <summary>Tests a Corsair vault credential connection.</summary>
     [HttpPost("{vaultCredentialId}/connection-test")]
+    [Authorize(Roles = CredentialWriterRoles)]
     public async Task<ActionResult<ServiceResponse<CorsairCredentialTestResult>>> TestCorsairCredential(Guid vaultCredentialId)
     {
         return ResultHelper(await _vaultCredentialService.TestCorsairCredentialAsync(vaultCredentialId));

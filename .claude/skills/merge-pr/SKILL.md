@@ -1,6 +1,5 @@
 ---
 name: merge-pr
-disable-model-invocation: true
 argument-hint: "PR number or URL, and optional merge style (squash, rebase, merge)"
 description: "Merge a reviewed GitHub pull request once it is open, mergeable, and passing CI."
 ---

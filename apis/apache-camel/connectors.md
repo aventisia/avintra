@@ -256,11 +256,11 @@ Optional. Use `auth.type`:
 
 ```json
 {
-  "ok": true,
+  "success": true,
   "connector": "http",
-  "targetUri": "http://localhost:8081/echo",
-  "body": { "message": "hello" },
-  "headers": { "Content-Type": "application/json" }
+  "operation": "POST",
+  "data": { "message": "hello" },
+  "error": null
 }
 ```
 
@@ -268,11 +268,14 @@ Optional. Use `auth.type`:
 
 ```json
 {
-  "ok": false,
+  "success": false,
   "connector": "http",
-  "targetUri": "http://unknown-host/echo",
-  "error": "Connection refused: no further information",
-  "type": "java.net.ConnectException"
+  "operation": "POST",
+  "data": null,
+  "error": {
+    "code": "CONNECTOR_FAILURE",
+    "message": "Connection refused: no further information"
+  }
 }
 ```
 
@@ -287,7 +290,7 @@ Optional. Use `auth.type`:
 
 - **Connector name:** `sql`
 - **Camel URI scheme:** `sql`
-- **Supported operations:** `select`, `insert`, `update`, `delete`
+- **Supported operations:** `query`, `select`, `insert`, `update`, `delete`, `execute`
 
 ### Required configuration
 
@@ -384,11 +387,11 @@ is missing, the missing value is filled in from the URL userinfo.
 
 ```json
 {
-  "ok": true,
+  "success": true,
   "connector": "sql",
-  "targetUri": "sql:SELECT%20*%20FROM%20users%20WHERE%20id%20=%20?",
-  "body": [[1, "Alice"]],
-  "headers": { "breadcrumbId": "..." }
+  "operation": "query",
+  "data": [[1, "Alice"]],
+  "error": null
 }
 ```
 
@@ -396,11 +399,14 @@ is missing, the missing value is filled in from the URL userinfo.
 
 ```json
 {
-  "ok": false,
+  "success": false,
   "connector": "sql",
-  "targetUri": "sql:SELECT%20*%20FROM%20missing_table",
-  "error": "ERROR: relation \"missing_table\" does not exist",
-  "type": "org.postgresql.util.PSQLException"
+  "operation": "query",
+  "data": null,
+  "error": {
+    "code": "CONNECTOR_FAILURE",
+    "message": "ERROR: relation \"missing_table\" does not exist"
+  }
 }
 ```
 
@@ -459,11 +465,11 @@ Use `auth.type=database` to bind a per-request datasource, or pre-register a `Da
 
 ```json
 {
-  "ok": true,
+  "success": true,
   "connector": "jdbc",
-  "targetUri": "jdbc?dataSource=#requestDataSource_...",
-  "body": [[1, "Alice"]],
-  "headers": {}
+  "operation": "execute",
+  "data": [[1, "Alice"]],
+  "error": null
 }
 ```
 
@@ -517,11 +523,11 @@ None.
 
 ```json
 {
-  "ok": true,
+  "success": true,
   "connector": "file",
-  "targetUri": "file:/tmp/camel-harness?fileName=hello.txt",
-  "body": "Hello from Camel file component",
-  "headers": { "CamelFileName": "hello.txt" }
+  "operation": "write",
+  "data": "Hello from Camel file component",
+  "error": null
 }
 ```
 
@@ -535,13 +541,12 @@ None.
 
 - **Connector name:** `ftp`
 - **Camel URI schemes:** `ftp`, `ftps`, `sftp`
-- **Supported operations:** `read`, `write`, `append`, `delete`, `list`
+- **Supported operations:** `read`, `write`, `append`, `delete`, `list`, `check`
 
 ### Required configuration
 
 | Field | Description |
 |---|---|
-| `scheme` | One of `ftp`, `ftps`, `sftp` |
 | `host` | FTP server host |
 | `directoryName` | Remote directory |
 
@@ -549,11 +554,13 @@ None.
 
 | Field | Description |
 |---|---|
+| `scheme` | One of `ftp` (default), `ftps`, `sftp` |
 | `port` | Server port |
 | `fileName` | Target file name |
 | `passiveMode` | Use passive mode for FTP |
 | `binary` | Binary transfer mode |
 | `strictHostKeyChecking` | SSH host key checking for SFTP |
+| `appendPosition` | Where `append` inserts the payload: `start`, `end` (default), or a numeric character offset |
 
 ### Authentication
 
@@ -584,11 +591,11 @@ Optional but common. Use `auth.type=basic` with `username` and `password`. For S
 
 ```json
 {
-  "ok": true,
+  "success": true,
   "connector": "ftp",
-  "targetUri": "sftp://localhost:2222/upload?username=ftpuser&password=ftppass",
-  "body": "SFTP file content",
-  "headers": {}
+  "operation": "write",
+  "data": "SFTP file content",
+  "error": null
 }
 ```
 
@@ -653,11 +660,11 @@ Optional. Use `auth.type=basic` with:
 
 ```json
 {
-  "ok": true,
+  "success": true,
   "connector": "jms",
-  "targetUri": "jms:orders?connectionFactory=#jmsConnectionFactory_...",
-  "body": { "orderId": "ORD-123" },
-  "headers": { "JMSDestination": "orders" }
+  "operation": "send",
+  "data": { "orderId": "ORD-123" },
+  "error": null
 }
 ```
 
@@ -688,6 +695,7 @@ Optional. Use `auth.type=basic` with:
 | `groupId` | Consumer group id |
 | `key` | Record key |
 | `partitionKey` | Partition to send to |
+| `offset` | Offset to read from |
 | `autoCommitEnable` | Auto-commit offsets |
 
 ### Authentication
@@ -718,11 +726,11 @@ Optional. Use `auth.type=basic` for SASL/PLAIN or `auth.type=bearer` for OAuth. 
 
 ```json
 {
-  "ok": true,
+  "success": true,
   "connector": "kafka",
-  "targetUri": "kafka:events?brokers=localhost:9092&key=order-123",
-  "body": { "status": "created" },
-  "headers": { "kafka.TOPIC": "events" }
+  "operation": "send",
+  "data": { "status": "created" },
+  "error": null
 }
 ```
 
@@ -831,11 +839,11 @@ Optional. Use `auth.type=basic` with `username` and `password`.
 
 ```json
 {
-  "ok": true,
+  "success": true,
   "connector": "mail",
-  "targetUri": "smtp://smtp.example.com:587",
-  "body": "Hello from Camel mail component",
-  "headers": { "CamelMailTo": "receiver@example.com" }
+  "operation": "send",
+  "data": "Hello from Camel mail component",
+  "error": null
 }
 ```
 
@@ -843,6 +851,84 @@ Optional. Use `auth.type=basic` with `username` and `password`.
 
 - `to`, `from`, and `subject` can also be supplied via `headers.To`, `headers.From`, and `headers.Subject`.
 - Avoid putting passwords in the URI; use the `auth` block.
+
+---
+
+## Salesforce
+
+- **Connector name:** `salesforce`
+- **Camel URI scheme:** `salesforce`
+- **Supported operations:** `oauth2Token`, `createSObject`, `getSObject`, `updateSObject`, `upsertSObject`, `deleteSObject`, `undeleteSObject`, `query`, `queryAll`, `search`, `describeSObject`, `composite`, `batch`
+
+### Required configuration
+
+| Field | Description |
+|---|---|
+| `loginUrl` | Salesforce login URL |
+| `clientId` | Connected app client id |
+| `clientSecret` | Connected app client secret |
+
+### Optional configuration
+
+| Field | Description |
+|---|---|
+| `apiVersion` | Salesforce API version |
+| `objectName` | SObject type for the `*SObject` and `describeSObject` operations |
+| `sObjectId` | SObject record id |
+| `externalIdFieldName` | External id field for `upsertSObject` |
+| `externalIdValue` | External id value for `upsertSObject` |
+| `soql` | Query for `query`/`queryAll` |
+| `sosl` | Search for `search` |
+| `batchRequests` | Requests for `batch` |
+| `compositeRequests` | Requests for `composite` |
+
+### Authentication
+
+Use `auth.type` `oauth2` or `accessToken` (optional `accessToken`, `refreshToken`, `tokenUrl`). Tokens are never stored in connector configuration.
+
+### Notes
+
+- Put Salesforce records and composite/batch requests in `payload`.
+
+---
+
+## SAP NetWeaver
+
+- **Connector name:** `sap-netweaver`
+- **Camel URI scheme:** `sap-netweaver`
+- **Supported operations:** `statelessRfc`, `statefulBapi`, `commit`, `rollback`, `readTable`, `sendIdoc`, `receiveIdoc`, `repositoryLookup`
+
+### Required configuration
+
+| Field | Description |
+|---|---|
+| `url` | SAP HTTP/OData endpoint |
+| `username` | SAP user |
+| `password` | SAP password |
+
+### Optional configuration
+
+| Field | Description |
+|---|---|
+| `client` | SAP client |
+| `language` | Logon language |
+| `functionName` | RFC function name |
+| `bapiName` | BAPI name |
+| `tableName` | Table for `readTable` |
+| `fields` | Table fields |
+| `where` | Table filter |
+| `idocType` | IDoc type |
+| `idocData` | IDoc data |
+| `repositoryObject` | Object for `repositoryLookup` |
+
+### Authentication
+
+Optional key store and trust store: `keyStoreLocation`, `keyStorePassword`, `trustStoreLocation`, `trustStorePassword`.
+
+### Notes
+
+- Requests go through the configured SAP HTTP/OData endpoint; RFC/JCo availability is supplied by the target SAP gateway.
+- Put RFC/BAPI parameters, table extraction options, IDoc data, and repository lookup criteria in `payload`.
 
 ---
 
@@ -879,7 +965,7 @@ Some components are normally consumers (`timer`, `scheduler`, `direct`, `seda`, 
 1. Add the corresponding `org.apache.camel.springboot:camel-{component}-starter` dependency to [pom.xml](pom.xml) (or a Maven profile).
 2. Optionally add a metadata entry to [src/main/resources/connectors.yml](src/main/resources/connectors.yml) for operations and auth requirements.
 3. Optionally implement a `ConnectorConfigurer` bean for special auth/body handling.
-4. Update this document and the [Bruno collection](bruno/apache-camel-connectors) with request samples (regenerate it with `node bruno/generate-collection.mjs`).
+4. Update this document and the [Bruno collection](../../tests/bruno/CamelAPIs) with request samples.
 5. Run `./mvnw.cmd clean verify` to compile and test.
 
 The harness will automatically discover the new configurer via Spring and route matching requests through it.

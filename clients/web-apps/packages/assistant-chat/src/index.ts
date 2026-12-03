@@ -20,6 +20,7 @@ export { ThinkingIndicator } from "./components/thinking-indicator";
 export type { ThinkingIndicatorProps } from "./components/thinking-indicator";
 
 export { humanizeToolLabel } from "./lib/tool-labels";
+export { backgroundReplyEnd } from "./lib/background-replies";
 export { getPendingApprovalParts, isPendingApprovalPart } from "./lib/approval-parts";
 export type { ApprovalPartMeta, ApprovalToolCallPart } from "./lib/approval-parts";
 

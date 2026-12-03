@@ -12,6 +12,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@avplatform/ui/popover"
 import { CaretUpDownIcon, CheckIcon } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 
+import { BrandIcon } from "@/components/brand-icon/BrandIcon";
+import {
+  DEFAULT_BRAND_ICON_PATH,
+  getBrandIconUrl,
+} from "@/components/brand-icon/brand-icon.constant";
+
 import { getVaultCredentialAppIcon } from "../constants/vault-credential-app-icon-mapper.constant";
 
 type AppOption = {
@@ -52,16 +58,12 @@ const POPULAR_VALUES = new Set([
   "Mistral",
 ]);
 
-const BASE_PATH = import.meta.env.VITE_WORKSPACE_PATH.replace(/\/$/, "");
-const FALLBACK_ICON = `${BASE_PATH}/brand-img/default-provider.svg`;
-
 const AppIcon = ({ value }: { value: string }) => (
-  <img
-    src={BASE_PATH + (getVaultCredentialAppIcon(value) ?? "/brand-img/default-provider.svg")}
-    alt=""
+  <BrandIcon
+    iconPath={getVaultCredentialAppIcon(value) ?? DEFAULT_BRAND_ICON_PATH}
     className="size-4 shrink-0 object-contain"
     onError={(event) => {
-      event.currentTarget.src = FALLBACK_ICON;
+      event.currentTarget.src = getBrandIconUrl(DEFAULT_BRAND_ICON_PATH);
     }}
   />
 );

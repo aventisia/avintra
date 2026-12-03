@@ -124,3 +124,65 @@ Legacy `ResourceType` strings persisted before this rename (the former credentia
 `RenameAppSecretToVaultCredential` migration. The legacy `Vault` entity, its table
 (`Vaults`), controller, service, repo, and DTO were removed; the `RemoveVaultEntity`
 migration drops the table.
+
+## Tenant-level credentials
+
+A credential has a `Scope` (`VaultCredentialScopeEnum`): `Space` (the default, everything above) or
+`Tenant`. Invariant: a `Tenant` row has `EnvType == Any` and `SpaceId == null`, and is not a Central row.
+
+- The `WorkspaceDbContext` query filter excludes `Tenant` rows, and the `SpaceId` stamp on save skips them, so no
+  space list, picker, by-id or decrypt endpoint on `VaultCredentialController` can see one. Code that must see them
+  (tenant endpoints, provider credential resolution, StreamingChat) uses `IgnoreQueryFilters()` and filters on `Scope`.
+- Admin endpoints live on `TenantVaultCredentialController` (`tenant-vault-credential`, role `TA`): `list`,
+  `option-to-select`, `is-available`, `POST`, `PUT`, `DELETE {id}`. AI model provider types only
+  (`IsAllowedTenantCredentialType`: a `LLMProviderTypesEnum` name or `GoogleGemini`, with no Corsair OAuth plugin).
+- Uniqueness: a tenant name is unique among tenant credentials and against every Dev/Prod/space credential of the
+  tenant, and the other way round. Update never changes a name. The service checks this; the filtered unique index
+  `IX_vault_Credentials_TenantId_Name_TenantScope` (`TenantId`, `Name` where `Scope = 'Tenant'`) backs it, because the
+  `(TenantId, SpaceId, EnvType, Name)` index treats the NULL `SpaceId` of tenant rows as distinct. A race on create
+  answers 409.
+- Delete is blocked while a `TenantModelProvider` references the credential (`CredentialId`); the message names the provider.
+- `TenantResolver.ResolveEnvType` accepts only a trimmed, case-insensitive `dev` or `prod`; anything else is Dev, so a
+  forged env header cannot reach `Any`.
+- Decrypt: only an enabled (`!IsDisabled`) tenant credential is returned, and only by `decrypted-data/by-name/{name}` and only with a valid `X-Model-Call-Token`
+  (`ModelCallTokenHelper`: HS512, signed with `JWT_SECRET_KEY`, `iss` `https://{APP_BASE_URL}`, `aud`
+  `https://{APP_BASE_URL}/model-credential`, claim `cred` = the name, 60 s). The LLM pipeline mints it only for model calls
+  (`model_call=True` in `vault_credential_manager.py`), and the token reaches only a credential that an enabled
+  `TenantModelProvider` uses (`TenantCredentialAccessEnum.ProviderCredentials`); the tenant admin's model list in the
+  provider dialog reads any tenant credential (`All`). Otherwise the response is identical to a missing name.
+- Provider credential id-to-name resolution (StreamingChat, `TenantModelProviderService`) goes through
+  `IVaultCredentialRepo.GetProviderCredentialNamesAsync`.
+- Older provider rows keep their space credential (shown as "legacy"). Roll back by reverting the migration
+  `AddTenantScopeToVaultCredentials`: its `Down` deletes the tenant rows first (otherwise they would turn into Central
+  credentials), and existing space credentials are untouched.
+- Write roles on `VaultCredentialController` (`CredentialWriterRoles`: `TA,OM,TD`) cover create, update, delete,
+  delete-multiple, `connect-link` and `connection-test`; reads stay open to every tenant user.
+- Not done on purpose: `TenantModelProvider.CredentialId` has no foreign key (legacy rows may point at deleted space
+  credentials, so adding one would fail on existing data); the in-use check on delete is the guard.
+
+
+## Platform-level credentials
+
+A platform credential is managed by the super admin (role `SA`) and is not tenant data: it lives in the Accounts DB table
+`PlatformVaultCredentials` (`AccountsAPIs/Entities/PlatformVaultCredential.ee.cs`), so the `IMustHaveTenant` filter of
+`WorkspaceDbContext` is untouched. Tenants and space users never list, pick, edit, delete or decrypt one; they benefit
+only through platform-level integrations, such as the platform-credits fallback of the LLM pipeline.
+
+- Write path: `PlatformVaultCredentialController` (`platform-vault-credential`, role `SA`: `list`, `is-available`, `POST`,
+  `PUT`, `DELETE {id}`) validates and encrypts with `IVaultCredentialService.ValidatePlatformModelCredential`, then
+  forwards the validated payload with the caller's `Authorization` header to `sa/platform-vault-credential` on AccountsAPIs,
+  the only writer of the table. Workspace reads it through `TenantDbContext.ReadOnlyPlatformVaultCredentials`.
+- Rules: AI model provider types only (same allowlist as tenant credentials), one credential per type, names unique across
+  the platform, no type change after creation. A blank secret on update keeps the stored one; on create a model type that needs a secret (every type except Ollama)
+  is refused with 400 when all its secret values are blank. Delete is not blocked by
+  provider usage: with no platform credential the pipeline falls back to its environment keys.
+- Decrypt: only `vault-credential/platform-model-credential/{provider}` (`PlatformModelCredentialController`) returns a
+  secret, resolved by provider type, and only with a valid `X-Model-Call-Token` whose `cred` claim is `platform:{provider}`.
+  Without it the response is a plain not-found. The route provider is matched against the stored type ignoring case,
+  `_` and `-`, with `gemini`, `google` and `googleai` meaning `GoogleGemini`, so the pipeline's provider names resolve to
+  the stored enum names. The LLM pipeline tries it first in `resolve_credentials` for non-BYOK
+  calls, then falls back to its environment keys with platform credits as before.
+- `CreatedByUserId` / `LastModifiedByUserId` reference `AspNetUsers` with `Restrict`, so deleting a super-admin user
+  cannot silently delete platform credentials.
+- Rollback: delete the rows and revert the Accounts migration `AddPlatformVaultCredentials`; tenant, space and
+  environment credentials are untouched.

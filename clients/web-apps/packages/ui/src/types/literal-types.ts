@@ -33,6 +33,8 @@ type CrudEntityKey =
   | "skill"
   | "tool"
   | "vault"
+  | "tenantVaultCredential"
+  | "platformVaultCredential"
   | "emailTrigger"
   | "messageTrigger"
   | "timeTrigger"

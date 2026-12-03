@@ -17,7 +17,7 @@ Install these with apt (for Ubuntu/Debian):
 
 ```sh
 sudo apt update
-sudo apt -y install python3 python3-pip python3-venv tesseract-ocr ocrmypdf ffmpeg pandoc
+sudo apt -y install python3 python3-pip python3-venv tesseract-ocr ffmpeg pandoc
 ```
 
 ### Python dependencies
@@ -29,14 +29,13 @@ sudo apt -y install python3 python3-pip python3-venv tesseract-ocr ocrmypdf ffmp
   - [Uvicorn](https://www.uvicorn.org/) (ASGI server)
   - [pytesseract](https://pypi.org/project/pytesseract/) (Python wrapper for Tesseract OCR)
   - [chardet](https://pypi.org/project/chardet/) (encoding detection)
-  - [ocrmypdf](https://pypi.org/project/ocrmypdf/) (for OCR on PDFs)
 
 ## Setup
 
 1. **Clone the repository:**
    ```sh
    git clone <your-repo-url>
-   cd llmpipelineapis
+   cd <repo>/apis/llmpipeline
    ```
 2. **Create a virtual environment with Python 3.12:**
 
@@ -106,13 +105,15 @@ without going through nginx. Only llmpipeline and the worker hold LiveKit
 credentials; WorkspaceAPIs calls llmpipeline through its existing base URL.
 
 For production, point the LiveKit URL(s) and key pair at the LiveKit Cloud project;
-the root `README.md` lists the outbound rules voice media needs.
+`DEVELOPMENT.md` lists the outbound rules voice media needs.
 
 Run the voice tests with:
 
 ```sh
 ./venv/Scripts/python.exe -m pytest tests -k voice -q
 ```
+
+On Linux/macOS use `./venv/bin/python`.
 
 See `app/features/voice_sessions/README.md` for the architecture, job binding,
 event contract, cleanup, latency measurement, and v1 limits.
@@ -128,7 +129,6 @@ app/
   main.py            # FastAPI app entry point
   features/          # Feature modules (e.g., extract_file_text)
   core/              # Core utilities (config, logger, etc.)
-  models/            # Pydantic models
   ...
 requirements.txt     # Python dependencies
 ```

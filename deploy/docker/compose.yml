@@ -1,7 +1,12 @@
-# Aventisia's stack for one host (UAT, then production server 2), run by deploy.sh next to the host's own nginx,
-# avdb Postgres and Azure Blob; images come from .github/workflows/docker-images.yml. Setup: README.md.
-# /opt/avintra/.env (template: .env.example) fills the ${...} values below; env/*.env hold each container's own settings.
+# Aventisia's stack for one host (UAT, then production server 2), run by deploy.sh next to the host's own nginx
+# and Azure Blob, with an external Postgres or the bundled one (profile db); images come from
+# .github/workflows/docker-images.yml. Setup: DEPLOYMENT.md, reference: README.md.
+# Aventisia's servers add compose.aventisia.yml (docs site, Global Admin) through COMPOSE_FILE in .env; customer installs use this file alone.
+# /opt/avintra/.env (template: .env.example) holds every setting: it fills the ${...} values below and is the env_file of
+# the .NET services and LLM Pipeline.
 # IMPORTANT NOTE: Docker-published ports bypass UFW, so every port binds to 127.0.0.1 except LiveKit's media ports.
+# IMPORTANT NOTE: the apps read the shared folders at /var/www/aventisia.com inside the containers; AVINTRA_FILES_ROOT in .env
+# moves only the host side (default /var/www/aventisia.com, Aventisia's servers).
 # The -apis and corsair aliases are the backend's default service URLs and the edge image's upstreams.
 name: avintra
 
@@ -19,69 +24,65 @@ services:
     image: ${DOCKERHUB_NS:?}/avintra-frontend:${AVINTRA_TAG:?}
     ports: ["127.0.0.1:8080:8080"]
 
-  docs:
-    <<: *service
-    image: ${DOCKERHUB_NS:?}/avintra-docs:${AVINTRA_TAG:?}
-    ports: ["127.0.0.1:8081:8080"]
-
-  global-admin-app:
-    <<: *service
-    image: ${DOCKERHUB_NS:?}/avintra-global-admin:app-${AVINTRA_TAG:?}
-    ports: ["127.0.0.1:8082:8080"]
-
   accounts-api:
     <<: *dotnet
     image: ${DOCKERHUB_NS:?}/avintra-accounts-api:${AVINTRA_TAG:?}
-    env_file: [env/shared.env, env/accounts-api.env]
+    env_file: [.env]
     ports: ["127.0.0.1:4000:4000"]
     networks:
       default:
         aliases: [accounts-apis]
     volumes:
-      - /var/www/aventisia.com/files:/var/www/aventisia.com/files
+      - ${AVINTRA_FILES_ROOT:-/var/www/aventisia.com}/files:/var/www/aventisia.com/files
       - ./logs/accounts-api:/app/logs
 
   workspace-api:
     <<: *dotnet
     image: ${DOCKERHUB_NS:?}/avintra-workspace-api:${AVINTRA_TAG:?}
-    env_file: [env/shared.env, env/workspace-api.env]
+    env_file: [.env]
     ports: ["127.0.0.1:4001:4001"]
     networks:
       default:
         aliases: [workspace-apis]
     volumes:
-      - /var/www/aventisia.com/files:/var/www/aventisia.com/files
-      - /var/www/aventisia.com/temp-files:/var/www/aventisia.com/temp-files
+      - ${AVINTRA_FILES_ROOT:-/var/www/aventisia.com}/files:/var/www/aventisia.com/files
+      - ${AVINTRA_FILES_ROOT:-/var/www/aventisia.com}/temp-files:/var/www/aventisia.com/temp-files
       - ./logs/workspace-api:/app/logs
-
-  global-admin-api:
-    <<: *dotnet
-    image: ${DOCKERHUB_NS:?}/avintra-global-admin:api-${AVINTRA_TAG:?}
-    env_file: [env/shared.env, env/global-admin-api.env]
-    ports: ["127.0.0.1:4004:4004"]
-    volumes:
-      - ./logs/global-admin-api:/app/logs
 
   # IMPORTANT NOTE: one replica with one uvicorn worker; chat tool-approval pauses live in process memory.
   llmpipeline-api:
     <<: *service
     image: ${DOCKERHUB_NS:?}/avintra-llmpipeline-api:${AVINTRA_TAG:?}
-    env_file: [env/shared.env, env/llmpipeline-api.env]
+    env_file: [.env]
     environment:
       LIVEKIT_HTTP_URL: http://livekit:7880
       LIVEKIT_WS_URL: ${LIVEKIT_WS_URL:?set the browser URL, wss://<host>/livekit, in .env}
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?generate a key pair and set it in .env}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?generate a key pair and set it in .env}
     ports: ["127.0.0.1:4003:4003"]
     networks:
       default:
         aliases: [llmpipeline-apis]
 
   # IMPORTANT NOTE: Corsair has no authentication of its own; only the Workspace API and LLM Pipeline may reach it, so it publishes no port.
+  # It runs third-party integrations, so it receives only the settings it reads, never the whole .env; a name unset in .env stays unset.
   corsair-api:
     <<: *service
     image: ${DOCKERHUB_NS:?}/avintra-corsair-api:${AVINTRA_TAG:?}
-    env_file: [env/shared.env, env/corsair-api.env]
+    environment:
+      - APP_BASE_URL
+      - WORKSPACE_API_BASE_URL
+      - CORSAIR_API_BASE_URL
+      - CORSAIR_KEK
+      - CORSAIR_REDIRECT_URI
+      - CORSAIR_CONFIG_DIR
+      - CORSAIR_VAULT_CREDENTIAL_CONFIG_DIR
+      - POSTGRESQL_HOST
+      - POSTGRESQL_PORT
+      - POSTGRESQL_USERNAME
+      - POSTGRESQL_PASSWORD
+      - POSTGRESQL_DATABASE
+      - POSTGRESQL_WORKSPACE_DB_NAME
+      - HTTP_PROXY
+      - HTTPS_PROXY
     networks:
       default:
         aliases: [corsair]
@@ -103,3 +104,22 @@ services:
       - "127.0.0.1:7880:7880"
       - "7881:7881"
       - "7882:7882/udp"
+
+  # Bundled database: COMPOSE_PROFILES=db and POSTGRESQL_HOST=postgres in .env (the template's defaults).
+  # pgvector image because the Workspace database needs the vector extension. Publishes no port.
+  postgres:
+    <<: *service
+    profiles: [db]
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRESQL_USERNAME:-}
+      POSTGRES_PASSWORD: ${POSTGRESQL_PASSWORD:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 5s
+      retries: 12
+
+volumes:
+  pgdata:

@@ -7,6 +7,7 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./background-replies": "./src/lib/background-replies.ts",
     "./content-parts": "./src/lib/content-parts.ts",
     "./conversation-messages": "./src/lib/conversation-messages.ts",
     "./model-adapter": "./src/adapters/create-assistant-ui-model-adapter.ts",

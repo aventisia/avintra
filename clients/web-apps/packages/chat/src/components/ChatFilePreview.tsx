@@ -2,6 +2,7 @@ import { Skeleton } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
 import { FIELD_SURFACE, cn } from "@avplatform/ui/lib";
 import { toast } from "@avplatform/ui/sonner";
+import { Tooltip } from "@avplatform/ui/tooltip";
 import { downloadBlob } from "@avplatform/ui/utils";
 import {
   ArrowCounterClockwiseIcon,
@@ -24,6 +25,7 @@ import {
   type MouseEvent,
   type RefObject,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -77,6 +79,8 @@ type ChatFilePreviewProps = {
   loadVersionText?: (id: string) => Promise<string | null>;
   /** Quotes selected text into the chat; without it no selection button is shown. */
   onQuoteSelection?: (quote: ChatSelectionQuote) => void;
+  /** A line shown under the header, for text that stands in for the original file. */
+  notice?: string;
 };
 
 const linkClassName =
@@ -98,6 +102,11 @@ const pointAtStandalonePage = (
   link: HTMLAnchorElement,
   file: ChatPreviewFile & { url: string },
 ) => {
+  // IMPORTANT NOTE: the wrapper page's PDF frame is blocked by the production frame-src policy, so a PDF held as a blob URL opens directly.
+  if (file.contentType === "application/pdf" && file.url.startsWith("blob:")) {
+    link.href = file.url;
+    return;
+  }
   const pageUrl = URL.createObjectURL(
     new Blob([standalonePage(file, readDataUrl(file.url))], { type: "text/html" }),
   );
@@ -184,6 +193,26 @@ const DelimitedTable = ({ rows }: { rows: string[][] }) => {
   );
 };
 
+const PdfFrame = ({ file }: { file: ChatPreviewFile & { url: string } }) => {
+  const [isBlocked, setIsBlocked] = useState(false);
+  useLayoutEffect(() => {
+    // IMPORTANT NOTE: the production frame-src policy blocks the PDF frame without an error; the policy-violation event is the only signal.
+    const onViolation = (event: SecurityPolicyViolationEvent) => {
+      if (event.effectiveDirective === "frame-src" || event.effectiveDirective === "child-src")
+        setIsBlocked(true);
+    };
+    document.addEventListener("securitypolicyviolation", onViolation);
+    return () => document.removeEventListener("securitypolicyviolation", onViolation);
+  }, []);
+  if (isBlocked)
+    return (
+      <p className="p-6 text-sm text-muted-foreground">
+        This PDF can't be shown here. Use Download or Open in new tab to read it.
+      </p>
+    );
+  return <iframe src={file.url} title={file.name} className="size-full border-0" />;
+};
+
 /** Text bodies render as DOM and print to PDF; binaries and sandboxed pages use Download or a new tab. */
 const isPrintableType = (file: ChatPreviewFile) => {
   const type = file.contentType.toLowerCase();
@@ -200,8 +229,7 @@ const renderFileBody = (file: ChatPreviewFile & { url: string }) => {
         <img src={file.url} alt={file.name} className="max-h-full max-w-full" />
       </div>
     );
-  if (type === "application/pdf")
-    return <iframe src={file.url} title={file.name} className="size-full border-0" />;
+  if (type === "application/pdf") return <PdfFrame key={file.url} file={file} />;
   if (body === null) return null;
   if (type === "text/html") return <ChatHtmlPreviewFrame html={body} title={file.name} />;
   if (type === "text/jsx") return <ChatJsxPreviewFrame source={body} title={file.name} />;
@@ -242,6 +270,7 @@ export const ChatFilePreview = ({
   isSavingVersion,
   loadVersionText,
   onQuoteSelection,
+  notice,
 }: ChatFilePreviewProps) => {
   const loadable = file?.url ? { ...file, url: file.url } : null;
   const language = loadable && SOURCE_LANGUAGES[loadable.contentType.toLowerCase()];
@@ -332,19 +361,20 @@ export const ChatFilePreview = ({
           </span>
         )}
         {versions.length > 1 && !isComparing && (
-          <select
-            value={activeVersionId ?? ""}
-            onChange={(event) => onSelectVersion?.(event.target.value)}
-            aria-label="Artifact version"
-            title="Artifact version"
-            className={cn(FIELD_SURFACE, "h-8 shrink-0 px-1 text-xs")}
-          >
-            {sortVersions(versions).map((version) => (
-              <option key={version.id} value={version.id}>
-                v{version.versionNumber}
-              </option>
-            ))}
-          </select>
+          <Tooltip content="Artifact version" side="bottom">
+            <select
+              value={activeVersionId ?? ""}
+              onChange={(event) => onSelectVersion?.(event.target.value)}
+              aria-label="Artifact version"
+              className={cn(FIELD_SURFACE, "h-8 shrink-0 px-1 text-xs")}
+            >
+              {sortVersions(versions).map((version) => (
+                <option key={version.id} value={version.id}>
+                  v{version.versionNumber}
+                </option>
+              ))}
+            </select>
+          </Tooltip>
         )}
         {source !== null && !isComparing && (
           <>
@@ -369,32 +399,39 @@ export const ChatFilePreview = ({
         ) : (
           <>
             {canCompare && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5 [&_svg]:size-3.5"
-                title={isComparing ? "Close compare" : "Compare two versions"}
-                aria-label={isComparing ? "Close compare" : "Compare"}
-                onClick={toggleCompare}
+              <Tooltip
+                content={isComparing ? "Close compare" : "Compare two versions"}
+                side="bottom"
               >
-                <ColumnsIcon />
-                <span className="hidden sm:inline">
-                  {isComparing ? "Close compare" : "Compare"}
-                </span>
-              </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 [&_svg]:size-3.5"
+                  aria-label={isComparing ? "Close compare" : "Compare"}
+                  onClick={toggleCompare}
+                >
+                  <ColumnsIcon />
+                  <span className="hidden sm:inline">
+                    {isComparing ? "Close compare" : "Compare"}
+                  </span>
+                </Button>
+              </Tooltip>
             )}
             {canRestore && !isComparing && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5 [&_svg]:size-3.5"
-                title="Save this version again as the latest"
-                disabled={isSavingVersion}
-                onClick={() => void onSaveVersion?.(body!)}
-              >
-                <ArrowCounterClockwiseIcon />
-                {isSavingVersion ? "Restoring…" : "Restore"}
-              </Button>
+              <Tooltip content="Save this version again as the latest" side="bottom">
+                <span className="inline-flex">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 [&_svg]:size-3.5"
+                    disabled={isSavingVersion}
+                    onClick={() => void onSaveVersion?.(body!)}
+                  >
+                    <ArrowCounterClockwiseIcon />
+                    {isSavingVersion ? "Restoring…" : "Restore"}
+                  </Button>
+                </span>
+              </Tooltip>
             )}
             {canEdit && !isComparing && (
               <ChatIconButton label="Edit file" onClick={() => setDraft(body)}>
@@ -411,15 +448,16 @@ export const ChatFilePreview = ({
                   >
                     <MagnifyingGlassMinusIcon />
                   </ChatIconButton>
-                  <button
-                    type="button"
-                    aria-label="Reset zoom"
-                    title="Reset zoom"
-                    onClick={() => zoomTo(ZOOM_LEVELS.indexOf(1))}
-                    className="h-8 min-w-11 rounded-lg px-1 text-xs tabular-nums text-muted-foreground transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                  >
-                    {Math.round(zoom * 100)}%
-                  </button>
+                  <Tooltip content="Reset zoom" side="bottom">
+                    <button
+                      type="button"
+                      aria-label="Reset zoom"
+                      onClick={() => zoomTo(ZOOM_LEVELS.indexOf(1))}
+                      className="h-8 min-w-11 rounded-lg px-1 text-xs tabular-nums text-muted-foreground transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                    >
+                      {Math.round(zoom * 100)}%
+                    </button>
+                  </Tooltip>
                   <ChatIconButton
                     label="Zoom in"
                     disabled={zoomIndex === ZOOM_LEVELS.length - 1}
@@ -436,15 +474,16 @@ export const ChatFilePreview = ({
                     {isFullscreen ? <CornersInIcon /> : <CornersOutIcon />}
                   </ChatIconButton>
                 )}
-                <a
-                  href={loadable.url}
-                  download={loadable.name}
-                  aria-label={`Download ${loadable.name}`}
-                  title="Download"
-                  className={linkClassName}
-                >
-                  <DownloadSimpleIcon />
-                </a>
+                <Tooltip content="Download" side="bottom">
+                  <a
+                    href={loadable.url}
+                    download={loadable.name}
+                    aria-label={`Download ${loadable.name}`}
+                    className={linkClassName}
+                  >
+                    <DownloadSimpleIcon />
+                  </a>
+                </Tooltip>
                 {isSvg && !isComparing && (
                   <ChatIconButton
                     label="Download as PNG"
@@ -455,17 +494,20 @@ export const ChatFilePreview = ({
                     <FileImageIcon />
                   </ChatIconButton>
                 )}
-                <a
-                  href="about:blank"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(event) => openInNewTab(event, loadable)}
-                  aria-label={`Open ${loadable.name} in a new tab`}
-                  title="Open in new tab"
-                  className={linkClassName}
-                >
-                  <ArrowSquareOutIcon />
-                </a>
+                {fileBody && (
+                  <Tooltip content="Open in new tab" side="bottom">
+                    <a
+                      href="about:blank"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(event) => openInNewTab(event, loadable)}
+                      aria-label={`Open ${loadable.name} in a new tab`}
+                      className={linkClassName}
+                    >
+                      <ArrowSquareOutIcon />
+                    </a>
+                  </Tooltip>
+                )}
                 {isPrintable && (
                   <ChatIconButton
                     label="Print or save as PDF"
@@ -486,6 +528,11 @@ export const ChatFilePreview = ({
           <XIcon />
         </ChatIconButton>
       </header>
+      {notice && file && !isLoading && (
+        <p className="shrink-0 border-b border-line bg-sunken px-4 py-1.5 text-xs text-muted-foreground">
+          {notice}
+        </p>
+      )}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {isLoading ? (
           <div role="status" aria-label="Loading preview" className="space-y-3 p-6">

@@ -7,7 +7,13 @@ import {
   streamChatCompletion,
 } from "../apis/streaming-chat-apis";
 import { isPendingApprovalPart } from "../lib/approval-parts";
+import { trackBackgroundReply } from "../lib/background-replies";
 import { createContentPartsBuilder } from "../lib/content-parts";
+import {
+  type DetachAwareStream,
+  holdOpenWhenDetached,
+  stopOnlySignal,
+} from "../lib/detach-aware-stream";
 import { readFollowUps, untilDone } from "../lib/release-at-done";
 import { LLMMessageType } from "../types/llm-message.type";
 
@@ -25,6 +31,8 @@ export type CreateAssistantUIModelAdapterParams = {
   onTextComplete?: (text: string) => void;
   /** Called once when a run starts (VoiceAgent session start). */
   onRunStart?: () => void;
+  /** Called once when the turn's first frame arrives, whatever its type. */
+  onReplyStart?: () => void;
   /** Called for every streamed tool-call frame (VoiceAgent cue trigger). */
   onToolCallFrame?: () => void;
   /** Called when a voice frame carries `metadata.sfx` (deployed config source). */
@@ -174,6 +182,7 @@ export const createAssistantUIModelAdapter = ({
   onTextDelta,
   onTextComplete,
   onRunStart,
+  onReplyStart,
   onToolCallFrame,
   onSfxConfig,
   onRunFinished,
@@ -278,6 +287,11 @@ export const createAssistantUIModelAdapter = ({
       };
 
       let streamEnd: Promise<void> | null = null;
+      let detachAware: DetachAwareStream | null = null;
+      const holdOpen = (source: AsyncGenerator<string>) => {
+        detachAware = holdOpenWhenDetached(source, options.abortSignal);
+        return detachAware.frames;
+      };
       const releaseAtDone = (frames: AsyncGenerator<string>) =>
         releaseRunAtDone
           ? untilDone(frames, (rest) => {
@@ -296,7 +310,12 @@ export const createAssistantUIModelAdapter = ({
       // Processes normalized SSE frames into the assistant message content.
       // Shared by regular completions and approval resumes.
       async function* processFrames(frames: AsyncGenerator<string>) {
+        let hasReplyStarted = false;
         for await (const rawPayload of frames) {
+          if (!hasReplyStarted) {
+            hasReplyStarted = true;
+            onReplyStart?.();
+          }
           let frame: any;
           try {
             frame = JSON.parse(rawPayload);
@@ -345,15 +364,17 @@ export const createAssistantUIModelAdapter = ({
           }
           yield* processFrames(
             releaseAtDone(
-              streamApprovalDecisions(
-                {
-                  flowVersionId: flowVersionId ?? "",
-                  conversationId: conversationId ?? "",
-                  isTempChat,
-                  decisions: approvalDecisions,
-                },
-                options.abortSignal,
-                getExtraHeaders?.(),
+              holdOpen(
+                streamApprovalDecisions(
+                  {
+                    flowVersionId: flowVersionId ?? "",
+                    conversationId: conversationId ?? "",
+                    isTempChat,
+                    decisions: approvalDecisions,
+                  },
+                  stopOnlySignal(options.abortSignal),
+                  getExtraHeaders?.(),
+                ),
               ),
             ),
           );
@@ -361,26 +382,28 @@ export const createAssistantUIModelAdapter = ({
           const modelSelection = getModelSelection?.();
           yield* processFrames(
             releaseAtDone(
-              streamChatCompletion(
-                {
-                  flowVersionId,
-                  conversationId: conversationId || null,
-                  threadMessages,
-                  userInput: userInputText,
-                  files: files.length > 0 ? files : undefined,
-                  isTempChat,
-                  modelProvider: modelSelection?.provider,
-                  modelId: modelSelection?.model,
-                  credentialName: modelSelection?.credentialName,
-                  reasoningEffort: modelSelection?.reasoningEffort,
-                  webSearch: modelSelection?.webSearch,
-                  destinations: getDestinations?.(),
-                  keepUserTurns: getKeepUserTurns?.(
-                    options.messages.filter((message) => message.role === "user").length - 1,
-                  ),
-                },
-                options.abortSignal,
-                getExtraHeaders?.(),
+              holdOpen(
+                streamChatCompletion(
+                  {
+                    flowVersionId,
+                    conversationId: conversationId || null,
+                    threadMessages,
+                    userInput: userInputText,
+                    files: files.length > 0 ? files : undefined,
+                    isTempChat,
+                    modelProvider: modelSelection?.provider,
+                    modelId: modelSelection?.model,
+                    credentialName: modelSelection?.credentialName,
+                    reasoningEffort: modelSelection?.reasoningEffort,
+                    webSearch: modelSelection?.webSearch,
+                    destinations: getDestinations?.(),
+                    keepUserTurns: getKeepUserTurns?.(
+                      options.messages.filter((message) => message.role === "user").length - 1,
+                    ),
+                  },
+                  stopOnlySignal(options.abortSignal),
+                  getExtraHeaders?.(),
+                ),
               ),
             ),
           );
@@ -430,6 +453,12 @@ export const createAssistantUIModelAdapter = ({
         }
         yield { content: builder.parts.map((part) => ({ ...part })) as any[] };
       } finally {
+        // IMPORTANT NOTE: navigating within the app detaches the run but must not end the turn; the server still saves the reply while the stream is drained. Closing or reloading the tab still cancels it.
+        const backgroundReply =
+          (detachAware as DetachAwareStream | null)?.drainIfDetached() ?? null;
+        if (backgroundReply && conversationId && !isTempChat)
+          trackBackgroundReply(conversationId, backgroundReply);
+        streamEnd ??= backgroundReply;
         afterStreamEnd(() => onRunFinished?.());
       }
     },

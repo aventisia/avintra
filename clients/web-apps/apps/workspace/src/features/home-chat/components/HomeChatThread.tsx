@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
+import { BrandIcon } from "@/components/brand-icon/BrandIcon";
 import {
   createChatArtifact,
   getChatArtifact,
@@ -39,9 +40,11 @@ import { useHomeChatStarters } from "../hooks/useHomeChatStarters.hook";
 import {
   type HomeChatComposerPreferences,
   getHomeChatComposerPreferences,
+  getHomeChatRememberedSettings,
   resolveHomeChatModel,
   saveHomeChatComposerPreferences,
 } from "../utils/home-chat-model-preference.util";
+import { HomeChatComposerToolsSkeleton } from "./HomeChatComposerToolsSkeleton";
 import { HomeChatNoModelNotice } from "./HomeChatNoModelNotice";
 import { HomeChatPreview } from "./HomeChatPreview";
 import { HomeChatWelcome } from "./HomeChatWelcome";
@@ -63,6 +66,7 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     speechModel,
     hasUsableModel,
     isSuccess: areModelsLoaded,
+    isError: haveModelsFailed,
   } = useHomeChatModels();
   const tenantId = useUserSessionStore((state) => state.userSession?.tenantId ?? "");
   const userEmail = useUserSessionStore((state) => state.userSession?.email ?? "");
@@ -70,37 +74,52 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
   const [pickedModelKey, setPickedModelKey] = useState<string | null>(preferences.modelKey);
   const [effort, setEffort] = useState<ChatEffort | null>(preferences.effort);
   const [webSearch, setWebSearch] = useState(preferences.webSearch);
-  const selectedModel = resolveHomeChatModel(models, pickedModelKey);
+  const selectedModel = resolveHomeChatModel(models, pickedModelKey, preferences.modelKey);
+  const pickedBeforeLoadRef = useRef({ model: false, effort: false, webSearch: false });
 
   const initialConversationIdRef = useRef(props.conversationId);
+  const isRestorable =
+    !!props.conversationId &&
+    !props.isTemporary &&
+    initialConversationIdRef.current === props.conversationId;
   const conversationQuery = useQuery({
     queryKey: [...HOME_CHAT_CONVERSATION_QUERY_KEY, props.conversationId],
     queryFn: () => getConversation(props.conversationId!),
-    enabled:
-      !!props.conversationId &&
-      !props.isTemporary &&
-      initialConversationIdRef.current === props.conversationId,
+    enabled: isRestorable,
     retry: false,
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const hasAppliedSettingsRef = useRef(false);
+  const [hasAppliedSettings, setHasAppliedSettings] = useState(false);
   useEffect(() => {
-    if (hasAppliedSettingsRef.current || !conversationQuery.data) return;
-    hasAppliedSettingsRef.current = true;
-    const conversation = conversationQuery.data.data;
-    if (conversation.modelProvider && conversation.modelId) {
-      setPickedModelKey(`${conversation.modelProvider}::${conversation.modelId}`);
-    }
     if (
-      conversation.reasoningEffort === "low" ||
-      conversation.reasoningEffort === "medium" ||
-      conversation.reasoningEffort === "high"
-    ) {
-      setEffort(conversation.reasoningEffort);
-    }
-    if (conversation.webSearch !== null) setWebSearch(conversation.webSearch);
-  }, [conversationQuery.data]);
+      !isRestorable ||
+      hasAppliedSettings ||
+      !areModelsLoaded ||
+      !conversationQuery.isFetchedAfterMount ||
+      conversationQuery.isError ||
+      !conversationQuery.data
+    )
+      return;
+    setHasAppliedSettings(true);
+    const remembered = getHomeChatRememberedSettings(conversationQuery.data.data);
+    if (!remembered) return;
+    const isModelOffered = models.some((model) => model.key === remembered.modelKey);
+    const picked = pickedBeforeLoadRef.current;
+    if (!picked.model) setPickedModelKey(remembered.modelKey);
+    if (!picked.effort) setEffort(isModelOffered ? remembered.effort : null);
+    if (!picked.webSearch) setWebSearch(remembered.webSearch);
+  }, [
+    isRestorable,
+    hasAppliedSettings,
+    areModelsLoaded,
+    models,
+    conversationQuery.data,
+    conversationQuery.isFetchedAfterMount,
+    conversationQuery.isError,
+  ]);
+  const isRestoringSettings =
+    isRestorable && !hasAppliedSettings && !conversationQuery.isError && !haveModelsFailed;
 
   const modelSelectionRef = useRef<ChatModelSelection | null>(null);
   modelSelectionRef.current = selectedModel
@@ -130,16 +149,19 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
   };
   const selectModel = (key: string | null) => {
     if (!key) return;
+    pickedBeforeLoadRef.current.model = true;
     setPickedModelKey(key);
     rememberPreferences({ modelKey: key, effort, webSearch });
     persistSettings(resolveHomeChatModel(models, key), effort, webSearch);
   };
   const selectEffort = (next: ChatEffort | null) => {
+    pickedBeforeLoadRef.current.effort = true;
     setEffort(next);
     rememberPreferences({ modelKey: selectedModel?.key ?? null, effort: next, webSearch });
     persistSettings(selectedModel, next, webSearch);
   };
   const toggleWebSearch = (next: boolean) => {
+    pickedBeforeLoadRef.current.webSearch = true;
     setWebSearch(next);
     rememberPreferences({ modelKey: selectedModel?.key ?? null, effort, webSearch: next });
     persistSettings(selectedModel, effort, next);
@@ -278,13 +300,18 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
             }
             transcribe={(audio) => transcribeSpeech(audio, speechModel, props.conversationId)}
             composerTools={
-              groups.length > 0 ? (
+              isRestoringSettings ? (
+                <HomeChatComposerToolsSkeleton />
+              ) : groups.length > 0 ? (
                 <div className="flex min-w-0 items-center gap-0.5">
                   <ChatModelPicker
                     groups={groups}
                     value={selectedModel?.key ?? null}
                     onChange={selectModel}
                     allowAuto={false}
+                    renderIcon={(icon, className) => (
+                      <BrandIcon iconPath={icon} className={className} />
+                    )}
                   />
                   {selectedModel?.supportsEffort && (
                     <ChatEffortPicker value={effort} onChange={selectEffort} />

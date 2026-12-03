@@ -1,4 +1,4 @@
-The **Support** page lets you raise and track support tickets. Get help from the Avintra team when you need it.
+The **Support** page lets you raise and track support tickets. Get help from the Avintra team when you need it. Open it from the account menu → **Admin console** → **Support**.
 
 ## Purpose
 
@@ -6,52 +6,51 @@ Use this page to report issues, ask questions, and follow the progress of your s
 
 ## The table
 
-The page shows a table of support tickets with columns such as:
+The **Support Tickets** table shows your tickets with columns such as:
 
 - **Ticket** — the ticket's title, number, who opened it, and when.
-- **Type** — whether it is a Service Request or a Change Request.
-- **Status** — the ticket's current state (e.g. New, In Progress, Closed).
-- **Created By** — who raised the ticket.
-- **Created On** — when the ticket was raised.
-- **Total Comments** — how many comments the ticket has.
-- **Total Attachments** — how many attachments the ticket has.
+- **Type** — whether it is a Service request or a Change request.
+- **Status** — the ticket's current state (New, In progress, or Closed).
+- **Created by** — who raised the ticket.
+- **Created on** — when the ticket was raised.
 
-Use the search box to find a ticket by title or ticket number. Select one or more rows to delete tickets in bulk.
+Use the column options to also show **Ticket number**, **Total comments**, and **Total attachments**. Use the search box to find a ticket by title or ticket number. Select one or more rows to delete tickets in bulk.
 
 ## Row actions (the three dots)
 
 Each row has a **⋮** menu with actions such as:
 
 - **Open** — open the ticket to see its details, comments, and attachments.
-- **Edit** — update the ticket.
+- **Edit** — update the ticket, or turn on **Disable ticket** when it is no longer relevant.
 - **Delete** — remove the ticket.
 
 ## Creating a ticket
 
-Click the **Create Support Ticket** button. Fill in:
+Click the **Create** button. Fill in:
 
-- **Request Type** — Service Request or Change Request. Change Request appears only when your tenant has it enabled.
 - **Title** — a short summary of the request.
 - **Description** — the full details of the request.
-- **Required By** — the date the service request is needed by (Service Request only).
+- **Request type** — Service request or Change request. Change request appears only when your tenant has it enabled.
+- **Required by** — the date the service request is needed by (Service request only).
 
-For a Change Request, also fill in:
+For a Change request, fill in these instead of **Required by**:
 
+- **Requested timeline** — when the change is needed.
 - **Agent** — the agent the change applies to.
-- **Change Summary** — what should change.
-- **Change Reason** — why the change is needed.
-- **Expected Behavior** — how the agent should behave after the change.
-- **Requested Timeline** — when the change is needed.
+- **Change summary** — what should change.
+- **Change reason** — why the change is needed.
+- **Expected behavior** — how the agent should behave after the change.
+
+Click **Create ticket** to submit it.
 
 ## Ticket details
 
-Open a ticket to see its metadata, description, and change-request details. You can:
+Open a ticket to see its details, description, and change-request details. You can:
 
-- **Mark as In Progress** or **Close Ticket**.
 - Add, download, and delete attachments.
 - Read comments and add a new comment.
 
-Closed tickets cannot receive new comments or attachments.
+The Avintra team moves the ticket to In progress and closes it. Closed tickets cannot receive new comments or attachments.
 
 ## Tips
 

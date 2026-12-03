@@ -494,23 +494,30 @@ public static class AccountsDbInitialSeed
             await ConvertLegacyDefaultPlanAsync(accountsDbContext, environmentConfig, superUser, logger);
 
             var seedPlans = EditionSubscriptionPlanHelpers.GetSeedPlans(environmentConfig, superUser.Id);
-            var seedPlanUniqueNames = seedPlans.Select(p => p.UniqueName).ToList();
 
+            // IMPORTANT NOTE: plans created before the UniqueName column carry an empty one, and the retired Default row keeps a "default-" prefix, so plans match on type, frequency and currency and the prefixed rows never count.
             var existingPlans = await accountsDbContext.SubscriptionPlans
-                .Where(w => seedPlanUniqueNames.Contains(w.UniqueName))
+                .Where(w => !w.UniqueName.StartsWith(EditionSubscriptionPlanHelpers.RetiredDefaultUniqueNamePrefix))
                 .ToListAsync();
 
             foreach (var seedPlan in seedPlans)
             {
-                var matchingPlans = existingPlans.Where(p => p.UniqueName == seedPlan.UniqueName).ToList();
+                var matchingPlans = existingPlans
+                    .Where(p => p.Type == seedPlan.Type && p.Frequency == seedPlan.Frequency && p.Currency == seedPlan.Currency)
+                    .ToList();
 
                 if (matchingPlans.Count == 0)
                 {
                     await accountsDbContext.SubscriptionPlans.AddAsync(seedPlan);
+                    continue;
                 }
-                else if (!matchingPlans.Any(p => p.IsDefault))
+
+                var defaultPlan = matchingPlans.FirstOrDefault(p => p.IsDefault) ?? PromoteToDefaultPlan(matchingPlans, superUser);
+
+                if (defaultPlan.UniqueName != seedPlan.UniqueName)
                 {
-                    PromoteToDefaultPlan(matchingPlans, superUser);
+                    defaultPlan.UniqueName = seedPlan.UniqueName;
+                    defaultPlan.LastModifiedByUserId = superUser.Id;
                 }
             }
 
@@ -525,7 +532,7 @@ public static class AccountsDbInitialSeed
         }
     }
 
-    private static void PromoteToDefaultPlan(List<SubscriptionPlan> matchingPlans, AccountUser superUser)
+    private static SubscriptionPlan PromoteToDefaultPlan(List<SubscriptionPlan> matchingPlans, AccountUser superUser)
     {
         var plan = matchingPlans
             .OrderBy(p => p.IsDisabled)
@@ -534,37 +541,48 @@ public static class AccountsDbInitialSeed
             .First();
 
         plan.IsDefault = true;
-        plan.IsDisabled = false;
         plan.LastModifiedByUserId = superUser.Id;
+        return plan;
     }
 
     // IMPORTANT NOTE: before #467 every edition seeded one shared "Default" plan that existing tenant
-    // subscriptions still reference, so it is converted in place into the edition's host plan.
+    // subscriptions still reference. Community and Enterprise convert it in place into the edition's plan;
+    // Commercial keeps its name, price and limits and only frees its unique name for the Pro yearly INR plan.
     private static async Task ConvertLegacyDefaultPlanAsync(AccountsDbContext accountsDbContext, EnvironmentConfig environmentConfig, AccountUser superUser, ILogger logger)
     {
         var hostPlan = EditionSubscriptionPlanHelpers.GetHostPlan(environmentConfig, superUser.Id);
 
         var legacyPlan = await accountsDbContext.SubscriptionPlans
-            .Where(w => w.Name == "Default" && w.IsDefault && w.UniqueName != hostPlan.UniqueName)
-            .SingleOrDefaultAsync();
+            .Where(w => w.Name == "Default" && w.IsDefault)
+            .OrderBy(w => w.CreatedOn)
+            .FirstOrDefaultAsync();
 
         if (legacyPlan == null) return;
 
-        legacyPlan.Name = hostPlan.Name;
-        legacyPlan.Type = hostPlan.Type;
-        legacyPlan.Currency = hostPlan.Currency;
-        legacyPlan.Frequency = hostPlan.Frequency;
-        legacyPlan.UniqueName = hostPlan.UniqueName;
-
-        // IMPORTANT NOTE: a Community boot must never rewrite stored limits.
-        if (!environmentConfig.IsCommunityDeployment)
+        if (EditionSubscriptionPlanHelpers.IsCommercialDeployment(environmentConfig))
         {
-            legacyPlan.MaxCredits = hostPlan.MaxCredits;
-            legacyPlan.MaxPublishedItems = hostPlan.MaxPublishedItems;
-            legacyPlan.MaxSpaces = hostPlan.MaxSpaces;
-            legacyPlan.MaxUsers = hostPlan.MaxUsers;
-            legacyPlan.StorageLimitMB = hostPlan.StorageLimitMB;
-            legacyPlan.HistoryRetentionDays = hostPlan.HistoryRetentionDays;
+            if (legacyPlan.UniqueName != hostPlan.UniqueName) return;
+
+            legacyPlan.UniqueName = $"{EditionSubscriptionPlanHelpers.RetiredDefaultUniqueNamePrefix}{EditionSubscriptionPlanHelpers.BuildUniqueName(legacyPlan.Type, legacyPlan.Frequency, legacyPlan.Currency)}";
+        }
+        else
+        {
+            legacyPlan.Name = hostPlan.Name;
+            legacyPlan.Type = hostPlan.Type;
+            legacyPlan.Currency = hostPlan.Currency;
+            legacyPlan.Frequency = hostPlan.Frequency;
+            legacyPlan.UniqueName = hostPlan.UniqueName;
+
+            // IMPORTANT NOTE: a Community boot must never rewrite stored limits.
+            if (!environmentConfig.IsCommunityDeployment)
+            {
+                legacyPlan.MaxCredits = hostPlan.MaxCredits;
+                legacyPlan.MaxPublishedItems = hostPlan.MaxPublishedItems;
+                legacyPlan.MaxSpaces = hostPlan.MaxSpaces;
+                legacyPlan.MaxUsers = hostPlan.MaxUsers;
+                legacyPlan.StorageLimitMB = hostPlan.StorageLimitMB;
+                legacyPlan.HistoryRetentionDays = hostPlan.HistoryRetentionDays;
+            }
         }
 
         legacyPlan.LastModifiedByUserId = superUser.Id;

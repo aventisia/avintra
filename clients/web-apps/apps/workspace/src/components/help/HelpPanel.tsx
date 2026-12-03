@@ -26,8 +26,8 @@ const SECTION_LABELS: Record<HelpSection, string> = {
   configure: "Configure",
   orchestrator: "Orchestrator",
   assist: "Assist",
-  "tenant-admin": "Tenant admin",
-  "super-admin": "Multi-tenant admin",
+  "tenant-admin": "Admin console",
+  "super-admin": "Multi-tenant console",
 };
 
 const ICON_BUTTON_CLASS_NAME = cn(

@@ -40,6 +40,8 @@ public interface IUnitOfWork
 
     IAppIntegrationRepo AppIntegrationRepo { get; }
 
+    IPlatformVaultCredentialRepo PlatformVaultCredentialRepo { get; }
+
     ISubscriptionPlanRepo SubscriptionPlanRepo { get; }
 
     ITenantSubscriptionRepo TenantSubscriptionRepo { get; }

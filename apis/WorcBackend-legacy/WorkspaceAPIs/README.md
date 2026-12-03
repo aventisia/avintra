@@ -6,8 +6,8 @@ This directory contains the WorkspaceAPIs .NET service, including Dockerfile and
 
 - `WorkspaceAPIs.csproj`: Project file for the WorkspaceAPIs service
 - `Dockerfile`: Multi-stage build for .NET 8.0
-- `appsettings.json`, `appsettings.Development.json`: Application configuration
-- `AspNetToolkit/`: Project dependency (ensure not excluded in Docker build)
+- `appsettings.json`: Application configuration
+- `../AspNetToolkit/`: Sibling project dependency (ensure not excluded in Docker build)
 
 ## Usage
 
@@ -34,7 +34,7 @@ sudo docker push hub.aventisia.com/avplatform/workspace-apis:0.1.0
 ### 2. Environment variables
 
 - `ASPNETCORE_URLS` (default: `http://+:4001`)
-- `ASPNETCORE_ENVIRONMENT` (default: `Development`)
+- `ASPNETCORE_ENVIRONMENT` (default: `Production`)
 
 Override these at runtime as needed:
 

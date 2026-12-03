@@ -85,7 +85,7 @@ Every non-component feature module uses a dot suffix. Components, `index.ts` bar
 - When an entity has `Id` and `IsDisabled`, hide them on create and show them on edit.
 - For an optional `IpAddress`, default to `0.0.0.0` and label the field `(optional)`.
 - In display views, show `-` for empty dates and the sentinel date `01 Jan 0001`.
-- In display views, show `-` for IP `0.0.0.0`; mask any other IP with `maskIP` from `@avplatform/ui`.
+- In display views, show `-` for IP `0.0.0.0`; mask any other IP with `maskIP` from `@avplatform/ui/utils`.
 
 ## Review checklist
 
@@ -101,13 +101,6 @@ Apply every item to each touched file:
 8. New or touched non-component modules use the dot suffixes.
 9. `interface` appears only in `.dto.ts` files; `type` everywhere else.
 10. Feature, `.apis.ts`, and DTO names match the backend controller, service, and DTO names for the same domain, differing only in casing.
-
-## Artifact contents
-
-These formats apply inside reports and explicitly requested standalone output; agent returns follow `AGENT-LOOP.md`.
-
-- Code review: findings first, ordered by severity, each with file and line; then open questions or assumptions; then a concise change summary.
-- Code generation: complete, compilable code for every affected file, with backend/frontend naming and ordering kept in sync.
 
 <!-- BEGIN:turborepo-agent-rules -->
 

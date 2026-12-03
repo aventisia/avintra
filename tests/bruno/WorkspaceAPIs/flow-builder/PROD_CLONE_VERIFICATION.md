@@ -101,7 +101,8 @@ WHERE "TenantId" = :tenant_id
   AND "Name" IN (:tool_names)
 ORDER BY "Name", "EnvType";
 -- Expect: a Dev and a Prod row per configured *custom* tool, same Name/SpaceId.
--- Platform library tools (Type = 'Platform') must never get a Prod clone (see §2.7).
+-- Platform tools (library tools in ai_PlatformTools, Camel-seeded Type = 'Platform'
+-- rows in ai_Tools) must never get a Prod clone (see §2.7).
 ```
 
 ### 2.4 Knowledge bases (header, files, vectors)
@@ -141,13 +142,8 @@ SELECT
       AND (v."Metadata" ->> 'kb_name') = :kb_name
       AND COALESCE(v."Metadata" ->> 'env_type', 'dev') = 'prod') AS prod_vectors;
 -- Expect: prod_vectors = dev_vectors for each referenced KB.
-
--- Prod vectors must not be shared with Dev (distinct Ids, no Dev ids present).
-SELECT count(*) FROM "ai_VectorStore" v
-JOIN "ai_VectorStore" d ON d."Id" = v."Id"
-WHERE v."TenantId" = :tenant_id
-  AND COALESCE(v."Metadata" ->> 'env_type', 'dev') = 'prod';
--- Expect: 0 (a Prod vector Id can never equal a Dev vector Id).
+-- Prod vectors are inserted as new rows with fresh Ids ("Id" is the primary key),
+-- so they can never share an Id with a Dev vector; no separate check is needed.
 ```
 
 ### 2.5 Skills
@@ -196,12 +192,22 @@ available in every environment, so publishing a flow that references them must *
 create Prod clones and must **not** fail the publish.
 
 ```sql
--- Platform tools are seeded with TenantId = guid-empty, SpaceId = null.
+-- Library platform tools live in ai_PlatformTools (no TenantId/SpaceId/EnvType) and
+-- are enabled per tenant through ai_TenantPlatformTools.
+SELECT pt."Name", pt."IsDisabled", (tpt."Id" IS NOT NULL) AS enabled_for_tenant
+FROM "ai_PlatformTools" pt
+LEFT JOIN "ai_TenantPlatformTools" tpt
+       ON tpt."PlatformToolId" = pt."Id" AND tpt."TenantId" = :tenant_id
+WHERE pt."Name" IN (:platform_tool_names);
+-- Expect: one row per library tool, IsDisabled = false, enabled_for_tenant = true,
+-- and no ai_Tools row (Dev or Prod) created for that name by the publish.
+
+-- Camel-seeded platform tools stay in ai_Tools with TenantId = guid-empty, SpaceId = null.
 SELECT "Name", "Type", "TenantId", "SpaceId", "EnvType"
 FROM "ai_Tools"
-WHERE "Name" IN (:platform_tool_names)
+WHERE "Name" IN (:camel_platform_tool_names)
   AND "Type" = 'Platform';
--- Expect: exactly one row per platform tool, TenantId = '00000000-0000-0000-0000-000000000000',
+-- Expect: exactly one row per Camel platform tool, TenantId = '00000000-0000-0000-0000-000000000000',
 -- SpaceId IS NULL, EnvType = 'Dev', and no matching 'Prod' row exists for that name.
 
 -- Platform skills are seeded Type = 'Platform', SpaceId = null.
@@ -270,10 +276,10 @@ failed partway must be repairable by re-running it.
 
 | Scenario | Expected |
 | --- | --- |
-| Referenced Dev resource does not exist | `PUT /flow/publish` returns 5xx listing the missing reference; no partial Prod rows survive (transaction rolled back). |
-| Referenced KB uses a non-pgvector store (e.g. qdrant) | Publish fails with the "vectors cannot be copied to Production" message. |
+| Referenced Dev resource does not exist | `PUT /flow/publish` returns 500 with the generic "Failed to publish the flow version. No changes were applied…" message; the server log names the missing reference; no partial Prod rows survive (transaction rolled back). |
+| Referenced KB uses a non-pgvector store (e.g. qdrant) | Publish returns 500; the server log carries the "vectors cannot be copied to Production" message. |
 | KB header references a credential missing its Prod twin and the clone fails | Publish fails; no Prod record points at the Dev credential GUID. |
-| Corsair sidecar unreachable while mirroring a Prod credential | Publish fails with the "failed to mirror credential … to the Corsair sidecar" message; transaction rolls back. |
+| Corsair sidecar unreachable while mirroring a Prod credential | Publish returns 500; the server log carries the "failed to mirror credential … to the Corsair sidecar" message; transaction rolls back. |
 
 ## 5. Runtime parity (llmpipeline)
 
