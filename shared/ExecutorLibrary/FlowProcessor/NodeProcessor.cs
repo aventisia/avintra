@@ -601,6 +601,10 @@ public class NodeProcessor : INodeProcessor
         {
             return ("ProcessSTTRequestNode", newInputs);
         }
+        else if (rawName == "CreateImageAIAgent")
+        {
+            return ("ProcessImageRequestNode", newInputs);
+        }
         else
             return ("ProcessLLMRequestNode", newInputs);
     }

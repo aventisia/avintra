@@ -61,6 +61,16 @@
             "icon": "",
             "img": "/assets/TextToSpeechModel.svg",
             "supportedPlatforms": ["cloud", "windows"]
+          },
+          {
+            "type": "aiNode",
+            "name": "CreateImageAIAgent",
+            "label": "Image AI",
+            "description": "Generate a new image from a prompt, or edit reference images, using AI.",
+            "docsLink": null,
+            "icon": "",
+            "img": "/assets/ImageModel.svg",
+            "supportedPlatforms": ["cloud", "windows"]
           }
         ]
       }
