@@ -1,7 +1,6 @@
 import { Switch } from "@avplatform/ui";
 import { Badge } from "@avplatform/ui/badge";
 import { Button } from "@avplatform/ui/buttons";
-import { CrudCreateButton } from "@avplatform/ui/crud-dialog";
 import { crudDialogFieldClasses } from "@avplatform/ui/form";
 import { FIELD_CONTAINER, cn } from "@avplatform/ui/lib";
 import {
@@ -256,7 +255,6 @@ export const ModelProviderSetupDialog = () => {
           ))}
         </SelectContent>
       </Select>
-      <CrudCreateButton buttonText="Create credential" entity="tenantVaultCredential" />
     </FormField>
   );
 
