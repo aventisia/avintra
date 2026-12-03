@@ -91,13 +91,6 @@ Apply every item to each touched file:
 7. Service methods start with a failed `ServiceResponse` and return through `Update`.
 8. Delete-multiple endpoints return the deleted count.
 9. String normalization follows each field's contract and preserves exact values.
-10. Service logic is correct, complete, and consistent; defects outside your role's write scope become findings.
+10. Service logic is correct, complete, and consistent; defects outside the task's scope are reported, not fixed.
 11. XML docs sit only on public boundaries; the only inline comments are `IMPORTANT NOTE:`s; logging is minimal.
 12. No `using` duplicates a `GlobalUsings.cs` import.
-
-## Artifact contents
-
-These formats apply inside reports and explicitly requested standalone output; agent returns follow `AGENT-LOOP.md`.
-
-- Code review: findings first, ordered by severity, each with file and line; then open questions or assumptions; then a minimal change summary.
-- Code generation: complete, compilable code for every affected layer, with naming and ordering kept in sync across files.

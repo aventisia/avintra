@@ -8,14 +8,13 @@
 - Local stack: from the checkout or worktree root, `dekit up`, then `dekit restart <service>` after a change, `dekit screen <service>` for output, `dekit down` to stop; `dekit.yaml` lists the services. Ports come from each service's env files, so a worktree made by `scripts/create-worktree.sh` runs on its own.
 - Env files: `scripts/initial-setup.sh` (or `.ps1`) copies each committed `.env.example` to the gitignored `.env.local` (`.env` for the web apps and `tests/bruno`). For the .NET APIs and llmpipeline (under `ENV=local`), `.env.local` overrides the OS environment, so templates hold no secrets: each key reads `__GENERATED_BY_INITIAL_SETUP__`, which setup fills from an existing env file, the OS environment, or a random value.
 - Builds: `dotnet build Avplatform.sln` covers the legacy APIs, shared libs, and RunnerApp (alone: `clients/RunnerApp/RunnerApp.slnx`). Web apps (`clients/web-apps`, npm workspaces + Turborepo) check with `npx turbo run typecheck --filter=<package>` and `npx eslint <changed files>` from the package, formatting only changed files with prettier; `npm run pregit` fails (no root ESLint config) after its prettier pass reformats unrelated files. Corsair (`apis/corsair`) installs with `npm ci --force`; read its `README.md` before changing the Workspace↔Corsair boundary.
-- Checks: there is no xUnit/NUnit suite. Verify with the Bruno collection in `tests/bruno/`, `dotnet run --project shared/ExecutorLibrary.Tests`, or the Windows-only `dotnet run --project tests/NodeLibrary.WindowsInterop.Tests -- <n|A>` (one test or all).
+- Checks: there is no xUnit/NUnit suite. Web apps and packages with `*.test.ts(x)` files run them with `npx vitest run [files]` from the package (Turborepo has no `test` task, and `workspace` has no `test` script). Otherwise verify with the Bruno collection in `tests/bruno/`, `dotnet run --project shared/ExecutorLibrary.Tests`, or the Windows-only `dotnet run --project tests/NodeLibrary.WindowsInterop.Tests -- <n|A>` (one test or all).
 - Desktop and Runner apps take the version of the latest `vX.Y.Z` git tag; `scripts/release-version.sh` (or `.ps1`) writes it into their manifests, and desktop publish scripts run it.
 - `local-*` directories are gitignored scratch and context, not source.
-- Agent definitions in `.claude/agents/` and `.opencode/agents/` share one body under tool-specific frontmatter; edit both together. Skills live only in `.claude/skills/`, which OpenCode also reads.
+- Skills and their shared references live only in `.claude/skills/`, which Claude Code and OpenCode both read; the repo defines no custom agents. Issue work goes `/refine-issue`, then `/implement-issue` (with a `pentest` pass on a **Security** brief), then `/commit` and `/create-pr`.
 
 ## Where conventions live
 
-- Agent loop (orchestrator and its subagents): `AGENT-LOOP.md`
 - Backend, including build and EF migration gotchas: `apis/WorcBackend-legacy/AGENTS.md`
 - Frontend: `clients/web-apps/AGENTS.md`
 - Full setup, Docker commands, custom HTTP headers: `DEVELOPMENT.md`

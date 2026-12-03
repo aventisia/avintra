@@ -102,13 +102,6 @@ Apply every item to each touched file:
 9. `interface` appears only in `.dto.ts` files; `type` everywhere else.
 10. Feature, `.apis.ts`, and DTO names match the backend controller, service, and DTO names for the same domain, differing only in casing.
 
-## Artifact contents
-
-These formats apply inside reports and explicitly requested standalone output; agent returns follow `AGENT-LOOP.md`.
-
-- Code review: findings first, ordered by severity, each with file and line; then open questions or assumptions; then a concise change summary.
-- Code generation: complete, compilable code for every affected file, with backend/frontend naming and ordering kept in sync.
-
 <!-- BEGIN:turborepo-agent-rules -->
 
 # This is NOT the Turborepo you know

@@ -6,7 +6,7 @@ argument-hint: "Optional: paths to include, issue number, or message focus"
 
 # Commit
 
-Create exactly one commit from the user-authorized change set. Run it only on the user's explicit request in a primary session. It is not a coder dependency, and QA success never authorizes formatting or Git mutations.
+Create exactly one commit from the user-authorized change set. Run it only on the user's explicit request in a primary session. A finished implementation or a passing check never authorizes formatting or Git mutations.
 
 If any git command fails, stop at that step and report the exact error.
 
@@ -48,7 +48,7 @@ Read the in-scope diff (`git diff -- <paths>`, `git diff --cached -- <paths>`, p
 
 ## 4. Determine the issue reference
 
-Use only the active work item's issue reference from the current request or orchestrator handoff: `#123`, `issue 123`, `[#123]`, or an issue URL, reduced to the number. Several issues become ` #123, #124`. With no reference on the active work item, the subject carries none. Unrelated session history is never a source.
+Use only the active work item's issue reference from the current request or session: `#123`, `issue 123`, `[#123]`, or an issue URL, reduced to the number. Several issues become ` #123, #124`. With no reference on the active work item, the subject carries none. Unrelated session history is never a source.
 
 ## 5. Commit
 
