@@ -1,7 +1,6 @@
 import {
   ArrowCircleRightIcon,
   ArrowsSplitIcon,
-  PackageIcon,
   PowerIcon,
   ProhibitIcon,
   RepeatIcon,
@@ -37,14 +36,6 @@ const CallAgentIcon = () => {
   );
 };
 
-const BlockNodeIcon = () => {
-  return (
-    <IconContainer>
-      <PackageIcon className="h-5 w-5" />
-    </IconContainer>
-  );
-};
-
 const BreakLoopNodeIcon = () => (
   <IconContainer>
     <ProhibitIcon className="h-5 w-5 " />
@@ -67,7 +58,6 @@ export {
   ConditionalNodeIcon,
   LoopNodeIcon,
   CallAgentIcon,
-  BlockNodeIcon,
   BreakLoopNodeIcon,
   ContinueLoopNodeIcon,
   ExitFlowNodeIcon,

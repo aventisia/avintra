@@ -32,14 +32,13 @@ public class SpaceSummaryService : ISpaceSummaryService
 
         try
         {
-            // Count published agents per space. Only published, non-archived, non-block agents count.
+            // Count published agents per space. Only published, non-archived agents count.
             var publishedAgentData = await _workspaceInternalDbContext.FlowVersions
                 .Where(w =>
                     w.TenantId == _tenantId &&
                     w.IsPublished &&
                     !w.IsArchived &&
-                    w.Flow != null &&
-                    w.Flow.Type != FlowTypesEnum.Block)
+                    w.Flow != null)
                 .GroupBy(g => g.SpaceId)
                 .Select(s => new
                 {

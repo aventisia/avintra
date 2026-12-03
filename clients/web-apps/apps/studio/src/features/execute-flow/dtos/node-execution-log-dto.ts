@@ -8,7 +8,7 @@ export interface NodeExecutionLogDto {
   duration: number;
   inputs: Record<string, string>;
   outputs: Record<string, string>;
-  /** Id of the parent-flow node (callAgentNode/blockNode) that invoked the sub-flow; empty at top level. */
+  /** Id of the parent-flow node (callAgentNode) that invoked the sub-flow; empty at top level. */
   callerReferenceId?: string;
   /** Id of the innermost active loop (forLoopNode); empty when not inside a loop. */
   loopReferenceId?: string;

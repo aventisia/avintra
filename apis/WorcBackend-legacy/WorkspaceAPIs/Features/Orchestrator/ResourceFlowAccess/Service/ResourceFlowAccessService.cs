@@ -216,8 +216,7 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
                     var candidates = await _unitOfWork.FlowRepo
                         .GetByConditionAsync(w =>
                             flowIdList.Contains(w.Id) &&
-                            w.TenantId == _tenantId &&
-                            w.Type != FlowTypesEnum.Block)
+                            w.TenantId == _tenantId)
                         .IgnoreQueryFilters()
                         .Select(w => new
                         {
@@ -476,7 +475,7 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
                 .ToListAsync();
 
             var flows = await _unitOfWork.FlowRepo
-                .GetByConditionAsync(w => assignedIds.Contains(w.Id) && w.TenantId == _tenantId && w.Type != FlowTypesEnum.Block)
+                .GetByConditionAsync(w => assignedIds.Contains(w.Id) && w.TenantId == _tenantId)
                 .IgnoreQueryFilters()
                 .ProjectToType<ResourceAssignedFlowDto>()
                 .ToListAsync();
@@ -1150,9 +1149,9 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
         foreach (var node in graph.Nodes)
         {
             var reference = string.Equals(node.Type, "callAgentNode", StringComparison.OrdinalIgnoreCase)
-                ? node.Data?.SelectedAgent
+                ? node.Data?.SelectedAgent ?? node.Data?.SelectedBlock
                 : string.Equals(node.Type, "blockNode", StringComparison.OrdinalIgnoreCase)
-                    ? node.Data?.SelectedBlock
+                    ? node.Data?.SelectedBlock ?? node.Data?.SelectedAgent
                     : null;
 
             if (ResourceFlowAccessHelpers.TryExtractFlowVersionId(reference, out var subFlowVersionId))
@@ -1161,7 +1160,7 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
             }
         }
 
-        // IMPORTANT NOTE: a called agent or block is checked as its own agent with its own grants,
+        // IMPORTANT NOTE: a called agent is checked as its own agent with its own grants,
         // and the visited set stops a graph that calls itself directly or indirectly from recursing forever.
         // The root version is not pre-seeded, so a graph that calls the root re-checks it once.
         var pendingIds = subFlowVersionIds.Where(visitedVersionIds.Add).ToList();

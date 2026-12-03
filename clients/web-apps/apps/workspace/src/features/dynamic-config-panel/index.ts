@@ -9,7 +9,6 @@ export * from "./components/RenderField";
 
 // hooks
 export * from "./hooks/useDefineDCPForm";
-export * from "./hooks/useUpdateNodeDataIO";
 
 // stores
 export * from "./stores/dcp-store";

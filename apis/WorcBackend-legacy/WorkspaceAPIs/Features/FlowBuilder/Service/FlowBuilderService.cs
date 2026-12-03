@@ -258,7 +258,7 @@ public class FlowBuilderService : IFlowBuilderService
         return serviceResponse;
     }
 
-    // Publishes a flow version based on the specified type (Agent, Block, VoiceAgent, Template).
+    // Publishes a flow version based on the specified type (Agent, ChatAgent, VoiceAgent).
     public async Task<ServiceResponse<bool>> PublishFlowVersionAsync(PublishFlowVersionDto publishFlowVersionDto)
     {
         var serviceResponse = new ServiceResponse<bool>
@@ -411,7 +411,6 @@ public class FlowBuilderService : IFlowBuilderService
             {
                 case PublishTypesEnum.Agent:
                 case PublishTypesEnum.ChatAgent:
-                case PublishTypesEnum.Block:
                 case PublishTypesEnum.VoiceAgent:
                     // Determine the publish type for logging and message purposes
                     var publishType = publishFlowVersionDto.Type.ToString();

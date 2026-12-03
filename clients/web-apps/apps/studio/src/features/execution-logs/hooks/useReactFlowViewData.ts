@@ -7,6 +7,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import { ZOOM_ANIMATION_DURATION } from "@/constants";
 import { getFlowToLoad } from "@/features/react-flow/apis/react-flow-apis";
+import { normalizeLegacySubFlowNodes } from "@/features/react-flow/utils/normalize-legacy-subflow-nodes.util";
 import { useBreadcrumbStore } from "@/stores/breadcrumb-store";
 import { useReactFlowExtStore } from "@/stores/react-flow-ext-store";
 import { useReactFlowViewStore } from "@/stores/react-flow-view-store";
@@ -110,7 +111,7 @@ export const useReactFlowViewData = () => {
       (flowId === data.flowId && versionId === data.flowVersionId));
 
   // The job detail always carries the ROOT flow's graph. When the user navigates into a
-  // sub-flow (call-block / call-agent), `f`/`v` point at the sub-flow version, so we load
+  // sub-flow (call-agent), `f`/`v` point at the sub-flow version, so we load
   // that version's graph instead and map the SAME job node logs onto it — the sub-flow's
   // node logs are already part of the root job's log list.
   const isSubFlowView =
@@ -203,7 +204,7 @@ export const useReactFlowViewData = () => {
     );
 
     if (flow) {
-      setNodes(flow?.nodes);
+      setNodes(normalizeLegacySubFlowNodes(flow?.nodes));
       setEdges(flow?.edges);
 
       if (data.nodeExecutionLogs) {

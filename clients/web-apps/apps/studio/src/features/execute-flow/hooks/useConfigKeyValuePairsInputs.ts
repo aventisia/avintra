@@ -7,6 +7,7 @@ import { useCallback } from "react";
 import { fetchConfigKeyValuePairs } from "@/features/react-flow/apis/config-store-apis";
 import { getFlowToLoad } from "@/features/react-flow/apis/react-flow-apis";
 import { ConfigKeyValueDto } from "@/features/react-flow/dtos/config-key-value-dto";
+import { normalizeLegacySubFlowNodes } from "@/features/react-flow/utils/normalize-legacy-subflow-nodes.util";
 import { NodeDataType } from "@/types/node-data-type";
 import { getStudioSpaceId } from "@/utils/space-headers";
 
@@ -14,7 +15,7 @@ import { NodeInputType } from "../types/node-input-type";
 import { extractUniqueConfigKeys } from "../utils/config-key-utils";
 
 const CONFIG_KEY_PREFIX = "__config__";
-const SUBFLOW_NODE_TYPES = new Set(["blockNode", "callAgentNode"]);
+const SUBFLOW_NODE_TYPES = new Set(["callAgentNode"]);
 
 type SubflowReference = {
   flowId: string;
@@ -24,16 +25,6 @@ type SubflowReference = {
 const isSubflowNode = (node: Node<NodeDataType>) => SUBFLOW_NODE_TYPES.has(node?.type ?? "");
 
 const getSubflowReference = (node: Node<NodeDataType>): SubflowReference | null => {
-  if (node.type === "blockNode") {
-    const selectedBlock = node.data?.selectedBlock;
-    if (selectedBlock?.flowId && selectedBlock?.id) {
-      return {
-        flowId: selectedBlock.flowId,
-        versionId: selectedBlock.id,
-      };
-    }
-  }
-
   if (node.type === "callAgentNode") {
     const selectedAgent = node.data?.selectedAgent;
     if (selectedAgent?.flowId && selectedAgent?.id) {
@@ -56,7 +47,7 @@ const toFlowNodes = (reactFlowObject: unknown): Node<NodeDataType>[] => {
     return [];
   }
 
-  return parsedFlow.nodes;
+  return normalizeLegacySubFlowNodes(parsedFlow.nodes) as Node<NodeDataType>[];
 };
 
 /**

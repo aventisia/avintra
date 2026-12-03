@@ -300,8 +300,7 @@ public class ManageTenantService : IManageTenantService
                 .Where(w =>
                     w.TenantId == tenantId &&
                     w.IsPublished &&
-                    !w.IsArchived &&
-                    w.Flow.Type != FlowTypesEnum.Block)
+                    !w.IsArchived)
                 .Include(i => i.Flow)
                 .AsNoTracking()
                 .ToListAsync();
