@@ -19,6 +19,7 @@ import { subscribeWithSelector } from "zustand/middleware";
 import { MARKER_ARROW_PREFIX } from "@/constants";
 import { DCPFieldSchemaType } from "@/features/dynamic-config-panel";
 import { normalizeChatAgentGraph } from "@/features/react-flow/utils/chat-agent-graph.util";
+import { normalizeLegacySubFlowNodes } from "@/features/react-flow/utils/normalize-legacy-subflow-nodes.util";
 import {
   isSingleNodeAgentFlow,
   notifySingleNodeAgentActionNotAllowed,
@@ -123,7 +124,7 @@ type State = {
   /** Flag to track if flow is published */
   isPublished: boolean;
 
-  /** Type of the flow - Agent, ChatAgent or Block. TODO: we can combine flow meta data like isPublished and flowType into a single object */
+  /** Type of the flow - Agent, ChatAgent or VoiceAgent. TODO: we can combine flow meta data like isPublished and flowType into a single object */
   flowType: FlowTypesEnum;
 
   /** Output flow variables */
@@ -348,12 +349,13 @@ export const useReactFlowExtStore = create<State & Actions>()(
     setViewport: (viewport) => set({ viewport }),
 
     hydrateFlow: (nodes, edges, variables) => {
+      const legacyNodes = normalizeLegacySubFlowNodes(nodes);
       const graph =
         get().flowType === FlowTypesEnum.ChatAgent
-          ? normalizeChatAgentGraph(nodes, edges)
+          ? normalizeChatAgentGraph(legacyNodes, edges)
           : get().flowType === FlowTypesEnum.VoiceAgent
-            ? normalizeVoiceAgentGraph(nodes, edges)
-            : { nodes, edges, flowVariablesObject: variables };
+            ? normalizeVoiceAgentGraph(legacyNodes, edges)
+            : { nodes: legacyNodes, edges, flowVariablesObject: variables };
       const baseline: HistoryState = {
         nodes: graph.nodes,
         edges: graph.edges,

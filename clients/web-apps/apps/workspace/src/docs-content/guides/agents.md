@@ -62,7 +62,7 @@ Each agent has a **⋮** (three-dot) menu. Which actions you see depends on your
 Click the **Create** button (or press **Ctrl+Alt+N**) to open the create form. On a folder page, the new agent is created in that folder. Fill in:
 
 - **Name** — a unique, descriptive name for the agent.
-- **Type** — choose **Automation agent**, **Chat agent**, **Voice Agent**, or **Block** (a reusable piece that other agents can call). The type can't be changed after creation.
+- **Type** — choose **Automation agent**, **Chat agent**, or **Voice Agent**. The type can't be changed after creation.
 - **Description** — optional, but recommended so others understand the agent's purpose.
 
 To bring in an agent exported earlier, open the menu next to **Create** and choose **Import**, then pick the JSON file.

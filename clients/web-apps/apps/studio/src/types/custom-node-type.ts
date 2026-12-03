@@ -19,6 +19,5 @@ export type CustomNodeType =
   | "flowEndNode"
   | "flowExitNode"
   | "aiNode"
-  | "blockNode"
   | "modelNode"
   | "callAgentNode";

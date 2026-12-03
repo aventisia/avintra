@@ -7,6 +7,5 @@
 export enum ProjectTemplateTypesEnum {
   Agent = "Agent",
   ChatAgent = "ChatAgent",
-  Block = "Block",
   Prompt = "Prompt",
 }

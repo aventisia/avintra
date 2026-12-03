@@ -7,7 +7,6 @@ import { useShallow } from "zustand/react/shallow";
 import { Panel } from "@/components/panel/components/Panel";
 import { usePanelStore } from "@/components/panel/stores/panel-store";
 import CallAgentConfigForm from "@/features/call-agent/CallAgentConfigForm";
-import CallBlockConfigForm from "@/features/call-block/CallBlockConfigForm";
 import { CANVAS_NODE_DETAIL_PANEL_ID } from "@/features/execute-flow/components/ClearRunResultsPanel";
 import FileViewer from "@/features/file-viewer/components/FileViewer";
 import { useLocalFileStore } from "@/features/file-viewer/stores/file-list-store";
@@ -173,8 +172,6 @@ export const DCPDialog = memo(({ children, closeWhenNodeRemoved = false }: DCPDi
     switch (nodeData?.type) {
       case "callAgentNode":
         return <CallAgentConfigForm />;
-      case "blockNode":
-        return <CallBlockConfigForm />;
       default:
         return <DCPForm />;
     }

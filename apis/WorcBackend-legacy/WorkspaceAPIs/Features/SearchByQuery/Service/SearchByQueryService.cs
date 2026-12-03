@@ -100,7 +100,7 @@ public class SearchByQueryService : ISearchByQueryService
         try
         {
             var trimmedSearchKey = searchKey?.Trim() ?? string.Empty;
-            var flowTypes = types?.Where(t => t != FlowTypesEnum.Block).Distinct().ToArray() ?? Array.Empty<FlowTypesEnum>();
+            var flowTypes = types?.Distinct().ToArray() ?? Array.Empty<FlowTypesEnum>();
             var escapedSearchKey = SearchByQueryHelpers.EscapeLikePattern(trimmedSearchKey);
             var tenantId = _currentTenantService.CurrentTenantId;
             var currentSpaceId = _currentTenantService.CurrentSpaceId;
@@ -115,7 +115,7 @@ public class SearchByQueryService : ISearchByQueryService
 
             flowsQuery = flowTypes.Length > 0
                 ? flowsQuery.Where(w => flowTypes.Contains(w.Type))
-                : flowsQuery.Where(w => w.Type != FlowTypesEnum.Block);
+                : flowsQuery;
 
             if (string.IsNullOrWhiteSpace(trimmedSearchKey))
             {

@@ -15,7 +15,6 @@ export type FlushFormFn = () => void | Promise<void>;
 
 type FlushExtras = {
   selectAgent?: { [key: string]: string } | null;
-  selectBlock?: { [key: string]: string } | null;
   selectModel?: { [key: string]: string } | null;
 };
 
@@ -27,8 +26,6 @@ type UseFlushNodeConfigArgs = {
   outputKeys: string[];
   nodeLabel?: string;
   isLabelDirty: boolean;
-  /** De-maps namespaced CallBlock output keys back to original names. */
-  outputKeyMap?: Record<string, string>;
   extras?: FlushExtras;
   /** Runs before the dirty check; returning true forces the commit through. */
   beforeFlush?: (form: UseFormReturn<FieldValues>) => boolean | void;
@@ -45,7 +42,7 @@ export const stableStringify = (value: unknown): string => {
 };
 
 /**
- * Shared commit for all node-config forms (DCP / CallAgent / CallBlock).
+ * Shared commit for all node-config forms (DCP / CallAgent).
  *
  * Reads priors from the DCP store at flush time so boundary handlers never
  * use a stale closure. Values are persisted as-is regardless of validation:
@@ -53,7 +50,7 @@ export const stableStringify = (value: unknown): string => {
  * to keep after closing the panel and complete later. No validation runs and
  * no error/revert toasts are shown at any boundary.
  *
- * IMPORTANT NOTE: selector extras (selectAgent/selectBlock/selectModel) are
+ * IMPORTANT NOTE: selector extras (selectAgent/selectModel) are
  * part of the change check — comparing inputs/outputs alone silently drops
  * selector-only changes.
  */
@@ -65,7 +62,6 @@ export const useFlushNodeConfig = ({
   outputKeys,
   nodeLabel,
   isLabelDirty,
-  outputKeyMap,
   extras,
   beforeFlush,
 }: UseFlushNodeConfigArgs) => {
@@ -98,12 +94,7 @@ export const useFlushNodeConfig = ({
       outputKeys,
     );
 
-    const outputs: NodeOutputType[] = outputKeyMap
-      ? rawOutputs.map((output) => ({
-          ...output,
-          key: outputKeyMap[output.key] ?? output.key,
-        }))
-      : rawOutputs;
+    const outputs: NodeOutputType[] = rawOutputs;
 
     if (!nodeId) {
       toast.error("Node id is undefined. Cannot update node data");
@@ -117,7 +108,6 @@ export const useFlushNodeConfig = ({
     const priorOutputs: NodeOutputType[] = prior?.outputs ?? [];
 
     const selectAgent = extras?.selectAgent ?? undefined;
-    const selectBlock = extras?.selectBlock ?? undefined;
     const selectModel = extras?.selectModel ?? undefined;
 
     const isChanged =
@@ -126,13 +116,11 @@ export const useFlushNodeConfig = ({
       stableStringify(outputs) !== stableStringify(priorOutputs) ||
       (selectAgent !== undefined &&
         stableStringify(selectAgent ?? null) !== stableStringify(prior?.selectedAgent ?? null)) ||
-      (selectBlock !== undefined &&
-        stableStringify(selectBlock ?? null) !== stableStringify(prior?.selectedBlock ?? null)) ||
       (selectModel !== undefined &&
         stableStringify(selectModel ?? null) !== stableStringify(prior?.selectedModel ?? null));
 
     if (isChanged) {
-      updateNodeDataIO(nodeId, inputs, outputs, nodeLabel, selectAgent, selectBlock, selectModel);
+      updateNodeDataIO(nodeId, inputs, outputs, nodeLabel, selectAgent, selectModel);
 
       // Update flow variables object from real outputs or from SetVariableNode's dynamic variable name
       const variableName = formData["VariableName"]?.toString();

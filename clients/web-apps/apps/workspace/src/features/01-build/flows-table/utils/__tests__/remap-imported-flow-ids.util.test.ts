@@ -57,7 +57,6 @@ const collapsedGroupCanvas = () =>
           isGroupHead: true,
           isExpanded: false,
           count: 2,
-          hasBlock: false,
         },
       },
       { id: "node-member-a", type: "actionNode", data: { groupId: GROUP_A }, hidden: true },

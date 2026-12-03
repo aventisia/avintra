@@ -94,12 +94,7 @@ const buildSchemaAwareCustomToolConfig = async (
 /**
  * Gets the node config JSON for a given nodeUniqueName.
  */
-export const getNodeConfig = async (nodeUniqueName: string, nodeType?: string) => {
-  if (nodeType == "blockNode") {
-    const blockConfig = JSON.parse(sessionStorage.getItem("block-config") || "{}");
-    return blockConfig[nodeUniqueName];
-  }
-
+export const getNodeConfig = async (nodeUniqueName: string) => {
   if (nodeConfigCache[nodeUniqueName]) {
     return nodeConfigCache[nodeUniqueName];
   }

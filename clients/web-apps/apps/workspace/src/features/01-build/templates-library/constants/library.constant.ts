@@ -1,4 +1,4 @@
-import { ChatTextIcon, CubeIcon } from "@phosphor-icons/react";
+import { ChatTextIcon } from "@phosphor-icons/react";
 import { InitialTableState } from "@tanstack/react-table";
 
 import { AGENT_TYPES } from "@/features/01-build/flows-table/constants/agent-attributes.constant";
@@ -21,7 +21,6 @@ export const LIBRARY_INITIAL_STATE: InitialTableState = {
 /** Label, icon and tint of each template type; agent types match the Agents page. */
 export const TEMPLATE_TYPES = [
   ...AGENT_TYPES,
-  { value: ProjectTemplateTypesEnum.Block, label: "Block", icon: CubeIcon, tint: "" },
   { value: ProjectTemplateTypesEnum.Prompt, label: "Prompt", icon: ChatTextIcon, tint: "" },
 ];
 
