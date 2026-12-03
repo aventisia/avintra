@@ -418,7 +418,6 @@ export enum VaultCredentialAppsEnum {
   Eventzilla,
   Everhour,
   Exa,
-  Excel,
   Exist,
   Extractaai,
   Facebook,
