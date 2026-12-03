@@ -587,7 +587,6 @@ public enum VaultCredentialTypesEnum
     Eventzilla,
     Everhour,
     Exa,
-    Excel,
     Exist,
     Extractaai,
     Facebook,
