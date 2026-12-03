@@ -47,7 +47,14 @@ public class ProcessImageRequestNode : BaseNode
 
             // Resolve the application base URL from the caller context and construct the Image API endpoint.
             var baseUrl = callerContext.AppBaseUrl ?? throw new InvalidOperationException("App base URL is required");
-            var apiUrl = $"{baseUrl}/llmpipeline/api/v2/llm/images/generate";
+            if (string.IsNullOrWhiteSpace(baseUrl))
+                throw new InvalidOperationException("App base URL is required");
+            // IMPORTANT NOTE: AppBaseUrl is configured as a bare host, so it must be made absolute here.
+            var normalizedBaseUrl = baseUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                                    baseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                ? baseUrl.TrimEnd('/')
+                : $"https://{baseUrl.TrimEnd('/')}";
+            var apiUrl = $"{normalizedBaseUrl}/llmpipeline/api/v2/llm/images/generate";
 
             // One endpoint serves both modes: reference images switch it to editing.
             var requestObj = new
