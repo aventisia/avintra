@@ -43,6 +43,7 @@ import {
   resolveHomeChatModel,
   saveHomeChatComposerPreferences,
 } from "../utils/home-chat-model-preference.util";
+import { HomeChatComposerToolsSkeleton } from "./HomeChatComposerToolsSkeleton";
 import { HomeChatNoModelNotice } from "./HomeChatNoModelNotice";
 import { HomeChatPreview } from "./HomeChatPreview";
 import { HomeChatWelcome } from "./HomeChatWelcome";
@@ -87,18 +88,18 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     staleTime: 0,
     refetchOnMount: "always",
   });
-  const hasAppliedSettingsRef = useRef(false);
+  const [hasAppliedSettings, setHasAppliedSettings] = useState(false);
   useEffect(() => {
     if (
       !isRestorable ||
-      hasAppliedSettingsRef.current ||
+      hasAppliedSettings ||
       !areModelsLoaded ||
       !conversationQuery.isFetchedAfterMount ||
       conversationQuery.isError ||
       !conversationQuery.data
     )
       return;
-    hasAppliedSettingsRef.current = true;
+    setHasAppliedSettings(true);
     const remembered = getHomeChatRememberedSettings(conversationQuery.data.data);
     if (!remembered) return;
     const isModelOffered = models.some((model) => model.key === remembered.modelKey);
@@ -108,16 +109,14 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     if (!picked.webSearch) setWebSearch(remembered.webSearch);
   }, [
     isRestorable,
+    hasAppliedSettings,
     areModelsLoaded,
     models,
     conversationQuery.data,
     conversationQuery.isFetchedAfterMount,
     conversationQuery.isError,
   ]);
-  const isRestoringSettings =
-    isRestorable &&
-    !hasAppliedSettingsRef.current &&
-    (conversationQuery.isFetching || !areModelsLoaded);
+  const isRestoringSettings = isRestorable && !hasAppliedSettings && !conversationQuery.isError;
 
   const modelSelectionRef = useRef<ChatModelSelection | null>(null);
   modelSelectionRef.current = selectedModel
@@ -298,7 +297,9 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
             }
             transcribe={(audio) => transcribeSpeech(audio, speechModel, props.conversationId)}
             composerTools={
-              groups.length > 0 ? (
+              isRestoringSettings ? (
+                <HomeChatComposerToolsSkeleton />
+              ) : groups.length > 0 ? (
                 <div className="flex min-w-0 items-center gap-0.5">
                   <ChatModelPicker
                     groups={groups}
