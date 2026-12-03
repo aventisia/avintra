@@ -9,7 +9,7 @@ import {
 
 const destinations = [
   { route: "/configure/queues", label: "Queues", section: "Configure" },
-  { route: "/tenant/users", label: "Users", section: "Tenant admin" },
+  { route: "/tenant/users", label: "Users", section: "Admin console" },
 ];
 
 describe("findDestination", () => {

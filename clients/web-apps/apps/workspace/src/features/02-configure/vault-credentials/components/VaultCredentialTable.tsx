@@ -10,6 +10,8 @@ import {
 import { formatDate } from "@avplatform/ui/utils";
 import { CheckCircleIcon, ClockIcon, WarningCircleIcon } from "@phosphor-icons/react";
 
+import { BrandIcon } from "@/components/brand-icon/BrandIcon";
+import { DEFAULT_BRAND_ICON_PATH } from "@/components/brand-icon/brand-icon.constant";
 import ResourceFlowAccessDialog from "@/features/resource-flow-access/components/resource-flow-access/ResourceFlowAccessDialog";
 import ResourceUserAccessDialog from "@/features/resource-user-access/components/ResourceUserAccessDialog";
 import { Tooltip } from "@/ui/components/tooltip";
@@ -69,8 +71,6 @@ export const VaultCredentialTable = () => {
     searchColumns: ["name"],
   });
 
-  const basePath = import.meta.env.VITE_WORKSPACE_PATH.replace(/\/$/, "");
-
   return (
     <>
       {!isVaultCredentialsLoading ? (
@@ -105,11 +105,10 @@ export const VaultCredentialTable = () => {
                       />
                     )}
                     <div>
-                      <img
-                        src={
-                          basePath +
-                          (getVaultCredentialAppIcon(String(row.getValue("type"))) ??
-                            "/brand-img/default-provider.svg")
+                      <BrandIcon
+                        iconPath={
+                          getVaultCredentialAppIcon(String(row.getValue("type"))) ??
+                          DEFAULT_BRAND_ICON_PATH
                         }
                         alt="icon"
                         className="size-6"

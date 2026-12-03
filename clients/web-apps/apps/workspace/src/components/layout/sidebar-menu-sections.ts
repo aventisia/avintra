@@ -231,7 +231,7 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
   },
   {
     // sectionInternalName: tenantAdmin
-    sectionName: "Tenant admin",
+    sectionName: "Admin console",
     menuItems: [
       {
         permissions: ["TA"],
@@ -339,7 +339,7 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
   },
   {
     // sectionInternalName: superAdmin
-    sectionName: "Multi-tenant admin",
+    sectionName: "Multi-tenant console",
     menuItems: [
       {
         permissions: ["SA"],

@@ -10,11 +10,8 @@ export interface ModelProviderDefinition {
   description: string;
 }
 
-const basePath = import.meta.env.VITE_WORKSPACE_PATH.replace(/\/$/, "");
-
-export const getProviderIcon = (provider: ModelProviderDefinition): string => {
-  return `${basePath}${vaultCredentialAppIconMapper[provider.vaultCredentialType]}`;
-};
+export const getProviderIconPath = (provider: ModelProviderDefinition): string =>
+  vaultCredentialAppIconMapper[provider.vaultCredentialType];
 
 export const modelProviderDefinitions: ModelProviderDefinition[] = [
   {
@@ -928,7 +925,7 @@ export const getVaultCredentialTypeForProvider = (providerType: ModelProviderEnu
   ];
 
 const providerIcons = new Map(
-  modelProviderDefinitions.map((provider) => [provider.value, getProviderIcon(provider)]),
+  modelProviderDefinitions.map((provider) => [provider.value, getProviderIconPath(provider)]),
 );
 
 export const getProviderIconByType = (providerType: ModelProviderEnum): string | undefined =>

@@ -2,6 +2,7 @@ import { type FeedbackAdapter, useLocalRuntime } from "@assistant-ui/react";
 import {
   type ChatDestination,
   type ChatModelSelection,
+  backgroundReplyEnd,
   createAssistantUIModelAdapter,
 } from "@avplatform/assistant-chat";
 import {
@@ -67,7 +68,7 @@ export const useHomeChatRuntime = ({
 
   const queryClient = useQueryClient();
   const isHistoryFreshRef = useRef(false);
-  // The server titles and reorders the chat as the turn starts, so the history refreshes on the first reply text and again once the turn ends.
+  // The server titles and reorders the chat as the turn starts, so the history refreshes on the first reply frame and again once the turn ends.
   const refreshHistory = (onlyOncePerTurn: boolean) => {
     if (onlyOncePerTurn && isHistoryFreshRef.current) return;
     isHistoryFreshRef.current = onlyOncePerTurn;
@@ -102,7 +103,7 @@ export const useHomeChatRuntime = ({
           getModelSelection,
           getDestinations,
           getKeepUserTurns: isTemporary ? undefined : getKeepUserTurns,
-          onTextDelta: () => refreshHistory(true),
+          onReplyStart: () => refreshHistory(true),
           onTextComplete: onReplyComplete,
           releaseRunAtDone: true,
           onSuggestionsUpdate: onSuggestions,
@@ -126,6 +127,8 @@ export const useHomeChatRuntime = ({
   const [history] = useState(() =>
     createConversationHistoryAdapter(conversationId, async (id) => {
       try {
+        // IMPORTANT NOTE: a reply left running by navigating away is still being written; sends wait for this load, so none can start a second turn on top of it.
+        await backgroundReplyEnd(id);
         const messages = (await getMessages(id)).data;
         storedUserTurnsRef.current = messages.filter(
           (message) => message.role.toLowerCase() === "user",

@@ -10,7 +10,7 @@ const VaultCredentialTable = lazy(() =>
 );
 
 /**
- * Renders the platform-level credentials page under Multi-tenant admin.
+ * Renders the platform-level credentials page under Multi-tenant console.
  */
 export const PlatformVaultCredentialsPage = () => (
   <VaultCredentialScopeProvider scope="platform">
