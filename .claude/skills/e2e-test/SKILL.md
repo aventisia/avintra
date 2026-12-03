@@ -44,4 +44,4 @@ If any command fails, stop at that step and report the exact error.
 
 - Never edit source, tests, fixtures, or configuration; never run Git mutations (commit, merge, reset, push); `local-main` is never pushed.
 - Writes are limited to `local-issues/<n>/` in the main checkout, the copy back to the worktree's `local-issues/<n>/`, and what the walk itself creates and removes.
-- Only localhost web apps from this repository, per `UI-WALK.md`.
+- Only the local stack at `https://local-avintra.aventisia.com/<app>/` from this repository, per `UI-WALK.md`; never a `localhost:<port>` URL.
