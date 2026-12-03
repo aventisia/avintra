@@ -26,10 +26,7 @@ import { TENANT_OPTIONS_QUERY_KEY } from "@/features/02-configure/vault-credenti
 import { pluralize } from "@/utils/pluralize.util";
 
 import { getLlmModelsV2, upsertModelProvider } from "../apis/model-provider-apis";
-import {
-  getProviderIcon,
-  getVaultCredentialTypeForProvider,
-} from "../constants/model-provider-definitions";
+import { getVaultCredentialTypeForProvider } from "../constants/model-provider-definitions";
 import { EnabledModelDto } from "../dtos/enabled-model.dto";
 import { LlmModelInfoDto } from "../dtos/llm-provider-v2-dto";
 import { TenantModelProviderDto } from "../dtos/model-provider-dto";
@@ -41,6 +38,7 @@ import {
   canonicalizeProviderModels,
 } from "../utils/model-id.util";
 import { getSupportedModalities } from "../utils/supported-modalities.util";
+import { ProviderIcon } from "./ProviderIcon";
 
 type Step = "credential" | "models";
 
@@ -256,7 +254,7 @@ export const ModelProviderSetupDialog = () => {
       widthClassName="w-[min(38rem,calc(100vw-2rem))]"
       mark={
         <span className="inline-grid size-12 shrink-0 place-items-center rounded-lg bg-sunken ring-1 ring-inset ring-line">
-          <img src={provider ? getProviderIcon(provider) : undefined} alt="" className="size-6" />
+          {provider && <ProviderIcon provider={provider} />}
         </span>
       }
       eyebrow={config ? "Edit model provider" : "Set up model provider"}

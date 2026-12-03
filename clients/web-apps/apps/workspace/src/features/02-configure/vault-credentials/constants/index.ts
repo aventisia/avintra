@@ -36,7 +36,7 @@ const VAULT_CREDENTIAL_DIALOG_ENTITIES = {
 
 const TENANT_TABLE_HEADING = "Tenant Credentials";
 
-const PLATFORM_TABLE_HEADING = "Platform Credentials";
+const PLATFORM_TABLE_HEADING = "Credentials";
 
 const TABLE_KEY = "vault";
 

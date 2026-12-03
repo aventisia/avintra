@@ -32,6 +32,8 @@ import {
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 
+import { BrandIcon } from "@/components/brand-icon/BrandIcon";
+import { DEFAULT_BRAND_ICON_PATH } from "@/components/brand-icon/brand-icon.constant";
 import { getNodeConfig } from "@/features/dynamic-config-panel";
 
 import { useVaultCredentialScope } from "../../contexts/vault-credential-scope.context";
@@ -97,9 +99,7 @@ export const VaultCredentialView = ({ rowId }: VaultCredentialViewProps) => {
   const isOAuth = isOAuthCredentialType(credential.type);
   const connectionStatus = isOAuth ? (credential.corsairStatus ?? "Unknown") : undefined;
   const lastChangedOn = credential.lastModifiedOn ?? credential.createdOn;
-  const appLogo =
-    import.meta.env.VITE_WORKSPACE_PATH.replace(/\/$/, "") +
-    (getVaultCredentialAppIcon(credential.type) ?? "/brand-img/default-provider.svg");
+  const appLogoPath = getVaultCredentialAppIcon(credential.type) ?? DEFAULT_BRAND_ICON_PATH;
   const appLabel =
     vaultCredentialAppsSelectOptions[
       VaultCredentialAppsEnum[credential.type as keyof typeof VaultCredentialAppsEnum]
@@ -138,7 +138,7 @@ export const VaultCredentialView = ({ rowId }: VaultCredentialViewProps) => {
             Icon={AppWindowIcon}
             label="App"
             value={appLabel}
-            prefix={<img src={appLogo} alt="" className="size-4 object-contain" />}
+            prefix={<BrandIcon iconPath={appLogoPath} className="size-4 object-contain" />}
           />
           {isCustomApiTool && (
             <RecordFact

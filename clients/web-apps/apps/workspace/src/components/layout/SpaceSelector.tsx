@@ -1,6 +1,7 @@
 import { useUserSessionStore } from "@avplatform/ui/stores";
 import { CaretUpDownIcon } from "@phosphor-icons/react";
 import { useEffect } from "react";
+import { useMatch, useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 
 import {
@@ -11,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/select-field/Select";
 import { useFetchSpaceOptions } from "@/features/05-tenant-admin/spaces/hooks/useFetchSpaceOptions";
+import { HOME_CHAT_CONVERSATION_ROUTE } from "@/features/home-chat";
 import { CENTRAL_SPACE_VALUE, useCurrentSpaceStore } from "@/stores/current-space-store";
 
 /**
@@ -25,6 +27,9 @@ export const SpaceSelector = ({
   className?: string;
   showLabel?: boolean;
 }) => {
+  const navigate = useNavigate();
+  const isOnSavedChat = !!useMatch(`${HOME_CHAT_CONVERSATION_ROUTE}/:conversationId`);
+
   // Fetch space options
   const { data } = useFetchSpaceOptions();
 
@@ -58,19 +63,26 @@ export const SpaceSelector = ({
   // dropdown always shows a value and is never blank.
   const selectValue = currentSpace ? currentSpace.id : CENTRAL_SPACE_VALUE;
 
+  const leaveSavedChat = () => {
+    if (isOnSavedChat) navigate("/");
+  };
+
   return (
     <div className={className}>
       <Select
         value={selectValue}
         onValueChange={(value) => {
+          if (value === selectValue) return;
           if (value === CENTRAL_SPACE_VALUE) {
             // Central is represented by null (no X-Space-Id header is sent).
             setCurrentSpace(null);
+            leaveSavedChat();
             return;
           }
           const selected = spaceOptions.find((option) => option.value === value);
           if (selected) {
             setCurrentSpace({ id: selected.value, name: selected.label });
+            leaveSavedChat();
           }
         }}
       >

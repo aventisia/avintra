@@ -68,7 +68,7 @@ The same table, form, mutations, and row delete serve tenant-level credentials t
 `scope="platform"` reuses the same table, form, and mutations for platform-wide credentials that every tenant can consume
 indirectly (never listed or picked by tenants):
 
-- The Multi-tenant admin page `/sa/credentials` (`PlatformVaultCredentialsPage.ee`, sidebar entry limited to `SA`) and the
+- The Multi-tenant console page `/sa/credentials` (`PlatformVaultCredentialsPage.ee`, sidebar entry limited to `SA`) and the
   `platformVaultCredential` crud dialog provide the scope.
 - Platform scope talks to `/platform-vault-credential`, keeps its list under `["platform-vault-credential"]`, offers AI
   model types only, and hides sharing, agent assignment, and bulk actions like tenant scope.

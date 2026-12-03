@@ -1,7 +1,7 @@
 import { cn } from "@avplatform/ui/lib";
 import { Popover, PopoverContent, PopoverTrigger } from "@avplatform/ui/popover";
 import { CaretDownIcon, CheckIcon, MagnifyingGlassIcon, SparkleIcon } from "@phosphor-icons/react";
-import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useMemo, useRef, useState } from "react";
 
 /** A model offered in the composer's model picker. */
 export type ChatModelOption = {
@@ -14,7 +14,7 @@ export type ChatModelOption = {
 /** A provider's models in the composer's model picker. */
 export type ChatModelGroup = {
   label: string;
-  /** Provider logo shown next to the group label. */
+  /** Provider logo shown next to the group label; an image URL unless `renderIcon` is given. */
   icon?: string;
   models: readonly ChatModelOption[];
 };
@@ -26,6 +26,8 @@ export type ChatModelPickerProps = {
   onChange: (key: string | null) => void;
   /** Offers the Auto option; defaults to true. */
   allowAuto?: boolean;
+  /** Draws a group's `icon`, so the host can theme it; defaults to a plain image. */
+  renderIcon?: (icon: string, className: string) => ReactNode;
 };
 
 const AUTO = "auto";
@@ -45,6 +47,7 @@ export const ChatModelPicker = ({
   value,
   onChange,
   allowAuto = true,
+  renderIcon = (icon, className) => <img src={icon} alt="" className={className} />,
 }: ChatModelPickerProps) => {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -52,6 +55,8 @@ export const ChatModelPicker = ({
   const listId = useId();
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const renderGroupIcon = (icon: string) =>
+    renderIcon(icon, "size-3.5 shrink-0 rounded-sm object-contain");
 
   const allModels = useMemo(
     () =>
@@ -128,13 +133,7 @@ export const ChatModelPicker = ({
         {value === null && allowAuto && (
           <SparkleIcon weight="fill" className="size-3.5 shrink-0 text-primary" />
         )}
-        {value !== null && selected?.groupIcon && (
-          <img
-            src={selected.groupIcon}
-            alt=""
-            className="size-3.5 shrink-0 rounded-sm object-contain"
-          />
-        )}
+        {value !== null && selected?.groupIcon && renderGroupIcon(selected.groupIcon)}
         <span className="truncate">{chipLabel}</span>
         <CaretDownIcon weight="bold" className="size-3 shrink-0 opacity-70" />
       </PopoverTrigger>
@@ -200,13 +199,7 @@ export const ChatModelPicker = ({
                       index === 0 ? "pt-1.5" : "mt-1 border-t border-line pt-2.5",
                     )}
                   >
-                    {option.groupIcon && (
-                      <img
-                        src={option.groupIcon}
-                        alt=""
-                        className="size-3.5 shrink-0 rounded-sm object-contain"
-                      />
-                    )}
+                    {option.groupIcon && renderGroupIcon(option.groupIcon)}
                     {option.groupLabel}
                   </p>
                 )}

@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
+import { BrandIcon } from "@/components/brand-icon/BrandIcon";
 import {
   createChatArtifact,
   getChatArtifact,
@@ -308,6 +309,9 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
                     value={selectedModel?.key ?? null}
                     onChange={selectModel}
                     allowAuto={false}
+                    renderIcon={(icon, className) => (
+                      <BrandIcon iconPath={icon} className={className} />
+                    )}
                   />
                   {selectedModel?.supportsEffort && (
                     <ChatEffortPicker value={effort} onChange={selectEffort} />
