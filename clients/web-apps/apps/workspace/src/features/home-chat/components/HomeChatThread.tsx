@@ -39,6 +39,7 @@ import { useHomeChatStarters } from "../hooks/useHomeChatStarters.hook";
 import {
   type HomeChatComposerPreferences,
   getHomeChatComposerPreferences,
+  getHomeChatRememberedSettings,
   resolveHomeChatModel,
   saveHomeChatComposerPreferences,
 } from "../utils/home-chat-model-preference.util";
@@ -70,37 +71,53 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
   const [pickedModelKey, setPickedModelKey] = useState<string | null>(preferences.modelKey);
   const [effort, setEffort] = useState<ChatEffort | null>(preferences.effort);
   const [webSearch, setWebSearch] = useState(preferences.webSearch);
-  const selectedModel = resolveHomeChatModel(models, pickedModelKey);
+  const selectedModel = resolveHomeChatModel(models, pickedModelKey, preferences.modelKey);
+  const pickedBeforeLoadRef = useRef({ model: false, effort: false, webSearch: false });
 
   const initialConversationIdRef = useRef(props.conversationId);
+  const isRestorable =
+    !!props.conversationId &&
+    !props.isTemporary &&
+    initialConversationIdRef.current === props.conversationId;
   const conversationQuery = useQuery({
     queryKey: [...HOME_CHAT_CONVERSATION_QUERY_KEY, props.conversationId],
     queryFn: () => getConversation(props.conversationId!),
-    enabled:
-      !!props.conversationId &&
-      !props.isTemporary &&
-      initialConversationIdRef.current === props.conversationId,
+    enabled: isRestorable,
     retry: false,
     staleTime: 0,
     refetchOnMount: "always",
   });
   const hasAppliedSettingsRef = useRef(false);
   useEffect(() => {
-    if (hasAppliedSettingsRef.current || !conversationQuery.data) return;
-    hasAppliedSettingsRef.current = true;
-    const conversation = conversationQuery.data.data;
-    if (conversation.modelProvider && conversation.modelId) {
-      setPickedModelKey(`${conversation.modelProvider}::${conversation.modelId}`);
-    }
     if (
-      conversation.reasoningEffort === "low" ||
-      conversation.reasoningEffort === "medium" ||
-      conversation.reasoningEffort === "high"
-    ) {
-      setEffort(conversation.reasoningEffort);
-    }
-    if (conversation.webSearch !== null) setWebSearch(conversation.webSearch);
-  }, [conversationQuery.data]);
+      !isRestorable ||
+      hasAppliedSettingsRef.current ||
+      !areModelsLoaded ||
+      !conversationQuery.isFetchedAfterMount ||
+      conversationQuery.isError ||
+      !conversationQuery.data
+    )
+      return;
+    hasAppliedSettingsRef.current = true;
+    const remembered = getHomeChatRememberedSettings(conversationQuery.data.data);
+    if (!remembered) return;
+    const isModelOffered = models.some((model) => model.key === remembered.modelKey);
+    const picked = pickedBeforeLoadRef.current;
+    if (!picked.model) setPickedModelKey(remembered.modelKey);
+    if (!picked.effort) setEffort(isModelOffered ? remembered.effort : null);
+    if (!picked.webSearch) setWebSearch(remembered.webSearch);
+  }, [
+    isRestorable,
+    areModelsLoaded,
+    models,
+    conversationQuery.data,
+    conversationQuery.isFetchedAfterMount,
+    conversationQuery.isError,
+  ]);
+  const isRestoringSettings =
+    isRestorable &&
+    !hasAppliedSettingsRef.current &&
+    (conversationQuery.isFetching || !areModelsLoaded);
 
   const modelSelectionRef = useRef<ChatModelSelection | null>(null);
   modelSelectionRef.current = selectedModel
@@ -119,7 +136,7 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     nextEffort: ChatEffort | null,
     nextWebSearch: boolean,
   ) => {
-    if (!props.conversationId || props.isTemporary) return;
+    if (!props.conversationId || props.isTemporary || isRestoringSettings) return;
     void updateLandingConversationSettings({
       id: props.conversationId,
       modelProvider: model?.provider ?? null,
@@ -130,16 +147,19 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
   };
   const selectModel = (key: string | null) => {
     if (!key) return;
+    pickedBeforeLoadRef.current.model = true;
     setPickedModelKey(key);
     rememberPreferences({ modelKey: key, effort, webSearch });
     persistSettings(resolveHomeChatModel(models, key), effort, webSearch);
   };
   const selectEffort = (next: ChatEffort | null) => {
+    pickedBeforeLoadRef.current.effort = true;
     setEffort(next);
     rememberPreferences({ modelKey: selectedModel?.key ?? null, effort: next, webSearch });
     persistSettings(selectedModel, next, webSearch);
   };
   const toggleWebSearch = (next: boolean) => {
+    pickedBeforeLoadRef.current.webSearch = true;
     setWebSearch(next);
     rememberPreferences({ modelKey: selectedModel?.key ?? null, effort, webSearch: next });
     persistSettings(selectedModel, effort, next);

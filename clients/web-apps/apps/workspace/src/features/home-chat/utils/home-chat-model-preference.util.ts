@@ -1,5 +1,7 @@
 import { type ChatEffort } from "@avplatform/chat";
 
+import { type ConversationDto } from "../dtos/conversation.dto";
+
 /** The model, effort and web search a Home composer starts with. */
 export type HomeChatComposerPreferences = {
   modelKey: string | null;
@@ -63,8 +65,34 @@ export const saveHomeChatComposerPreferences = (
   }
 };
 
-/** The saved model when the tenant still offers it, otherwise the first model offered. */
+/** The saved model when the tenant still offers it, then the fallback model, otherwise the first model offered. */
 export const resolveHomeChatModel = <TModel extends { key: string }>(
   models: readonly TModel[],
   savedKey: string | null,
-): TModel | undefined => models.find((model) => model.key === savedKey) ?? models[0];
+  fallbackKey: string | null = null,
+): TModel | undefined =>
+  models.find((model) => model.key === savedKey) ??
+  models.find((model) => model.key === fallbackKey) ??
+  models[0];
+
+/** The composer choices a conversation remembers. */
+export type HomeChatRememberedSettings = {
+  modelKey: string;
+  effort: ChatEffort | null;
+  webSearch: boolean;
+};
+
+/** What a conversation remembers, or null when no message has been sent in it with a model yet. */
+export const getHomeChatRememberedSettings = (
+  conversation: Pick<
+    ConversationDto,
+    "modelProvider" | "modelId" | "reasoningEffort" | "webSearch"
+  >,
+): HomeChatRememberedSettings | null =>
+  conversation.modelProvider && conversation.modelId
+    ? {
+        modelKey: `${conversation.modelProvider}::${conversation.modelId}`,
+        effort: isChatEffort(conversation.reasoningEffort) ? conversation.reasoningEffort : null,
+        webSearch: conversation.webSearch === true,
+      }
+    : null;
