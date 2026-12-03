@@ -18,6 +18,6 @@ Shared reference for testing a change on the running app, which happens only in 
 
 ## Where things are
 
-- Web apps: `http://localhost:<VITE_PORT>` from `clients/web-apps/apps/<app>/.env`.
+- Web apps in the main checkout: through the local reverse proxy at `https://local-avintra.aventisia.com/<app>/`, such as `/workspace/` and `/accounts/login`. Open these, never `http://localhost:<VITE_PORT>`. The ports in `clients/web-apps/apps/<app>/.env` are only what the proxy forwards to.
 - API base URLs and fixture users: `tests/bruno/environments/localhost.bru`.
 - Service output after it scrolls away: `local-logs/dekit/<service>.log`.
