@@ -20,7 +20,9 @@ from app.features.litellm.core.schemas import LLMGenerationRequest
 
 from .state import DECLINED, GRANTED, PURPOSE_AUDIO, UNCLEAR
 
-CLASSIFIER_TIMEOUT_SECONDS = 2.0
+# IMPORTANT NOTE: the first classification of a call pays for the vault lookup and
+# a cold provider connection; 2s timed out on the caller's actual consent answer.
+CLASSIFIER_TIMEOUT_SECONDS = 6.0
 CLASSIFIER_MAX_OUTPUT_TOKENS = 200
 
 INTENTS = (
@@ -311,6 +313,7 @@ class ConsentClassifier:
                 timeout=CLASSIFIER_TIMEOUT_SECONDS,
             )
         except TimeoutError:
+            logger.warning("[voice-agent] consent classification timed out")
             return _unclear("timeout")
         except Exception as error:
             logger.warning(
