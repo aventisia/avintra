@@ -10,7 +10,7 @@ export const ASSIGNED_AGENTS_TABLE_KEY = "flows-assigned";
 export const ASSIGNED_AGENTS_TABLE_QUERY_KEYS = {
   page: "assignedPage",
   perPage: "assignedPerPage",
-  sort: "assignedSort",
+  sort: "sort",
 };
 
 export const AGENTS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100, 200, 500, 1000];
