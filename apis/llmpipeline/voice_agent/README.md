@@ -110,13 +110,13 @@ from 8 characters instead of 12, so audio starts on a short lead-in.
 
 ## Call recording and consent
 
-`recording.py` starts a room-composite egress only when the agent enables
+`recording.py` starts an in-worker recorder only when the agent enables
 `__CallRecording__Voice` and the consent service has issued a `ConsentGrant` for
-`audio_recording`. The caller hears one short question before egress starts;
+`audio_recording`. The caller hears one short question before recording starts;
 chat history is stored regardless of the answer, so recording is the only thing
-asked about. The worker never announces the decision: a yes starts egress, a no
-or timeout continues the call unrecorded, and both go straight into the agent's
-opening when the agent speaks first. Silence, an unclear or low-confidence
+asked about. The worker never announces the decision: a yes starts the recorder,
+a no or timeout continues the call unrecorded, and both go straight into the
+agent's opening when the agent speaks first. Silence, an unclear or low-confidence
 answer, an off-topic reply, and any STT/LLM failure never grant; they are
 re-asked within a small attempt and time budget and then treated as no.
 
@@ -127,26 +127,32 @@ refused. Nothing said before the decision is replayed after it, and a decline or
 timeout starts an unrecorded call rather than muting it.
 
 Consent decisions are kept in memory for the call and published to the caller UI;
-nothing about the decision is written to Azure. Egress startup runs behind the
-caller's reply, so LiveKit does not delay the opening. WorkspaceAPIs still reads
+nothing about the decision is written to Azure. Recording startup runs behind the
+caller's reply, so the opening is not delayed. WorkspaceAPIs still reads
 any older `consent.json` sidecar to gate a recording download; a call without one
 keeps the old allowed behaviour. A caller who
-says "stop recording" stops egress first, deletes the partial audio and its status
-sidecar, and cannot re-grant in that call. When the agent waives consent
-(`__CallRecordingConsentRequired__Voice` off), egress starts after join under
-`method=waiver` and the quality notice plays before the opening. Audio-only OGG
-files go to the tenant's private blob container at `recordings/{conversationId}.ogg`;
+says "stop recording" stops the recorder first, deletes the partial audio, its
+status sidecar, and the local file, and cannot re-grant in that call. When the
+agent waives consent (`__CallRecordingConsentRequired__Voice` off), recording
+starts after the agent session joins under `method=waiver` and the quality notice
+plays before the opening. Audio-only OGG files go to the tenant's private blob
+container at `recordings/{conversationId}.ogg`;
 WorkspaceAPIs uses the same path for the owner's short-lived download link, and
 the tenant-retention job deletes the file, its status sidecar, and any older
-consent sidecar with the conversation. Recording needs LiveKit Egress, Redis, and
-`AZURE_BLOB_STORAGE_CONNECTION_STRING`; `deploy/livekit/docker-compose.yml` runs
-the first two locally. Set `LIVEKIT_NODE_IP` in `deploy/livekit/.env` to the host
-LAN IPv4 so egress can join the room; `127.0.0.1` breaks recording. Live speech
-and captions keep the actual values; when voice redaction is on,
+consent sidecar with the conversation.
+
+The recorder is the LiveKit Agents SDK's in-process `RecorderIO`: caller on the
+left channel, agent on the right, 48 kHz OGG/Opus. It runs on the worker's own
+encoder thread, so no Egress container, Redis, or extra server is required.
+Recording needs `AZURE_BLOB_STORAGE_CONNECTION_STRING`; the worker uploads the
+finalized file with bounded retries before the existing redaction pass runs.
+A recorder failure never fails the call, and a worker crash before the upload
+loses that call's recording. Live speech and captions keep the actual values;
+when voice redaction is on,
 `recording_redaction.py` mutes the matching segments in the stored file after the
 call ends and leaves it non-downloadable until that pass writes `redacted` or
-`not_required`. The status sidecar also carries `startedAt`, the UTC time egress
-began, which Studio uses to highlight the turn being played.
+`not_required`. The status sidecar also carries `startedAt`, the UTC time the
+recorder began, which Studio uses to highlight the turn being played.
 
 ## Realtime providers
 

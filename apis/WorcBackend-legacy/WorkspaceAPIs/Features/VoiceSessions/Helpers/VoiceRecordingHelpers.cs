@@ -3,7 +3,7 @@ using System.Globalization;
 namespace WorkspaceAPIs.Features.VoiceSessions.Helpers;
 
 /// <summary>
-/// Shared storage names for voice call recordings written by the LiveKit egress service.
+/// Shared storage names for voice call recordings written by the Voice Agent worker.
 /// </summary>
 public static class VoiceRecordingHelpers
 {

@@ -9,9 +9,11 @@ from __future__ import annotations
 import asyncio
 import io
 import json
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from app.core.config import settings
@@ -20,9 +22,9 @@ from app.features.redaction import RedactionPolicy
 
 from .metadata import VoiceJobClaims
 from .recording import (
-    azure_upload,
     container_name_is_valid,
     recording_blob_name,
+    recording_storage_configured,
 )
 
 STATUS_NOT_REQUIRED = "not_required"
@@ -31,7 +33,10 @@ STATUS_REDACTED = "redacted"
 STATUS_FAILED = "failed"
 
 RECORDING_BLOB_WAIT_DELAYS = (0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0)
-DISCARD_BLOB_WAIT_DELAYS = (0.5, 1.0, 2.0, 3.0)
+UPLOAD_ATTEMPTS = 3
+UPLOAD_RETRY_DELAY_SECONDS = 1.0
+DISCARD_DELETE_ATTEMPTS = 3
+DISCARD_RETRY_DELAY_SECONDS = 0.5
 
 # IMPORTANT NOTE: the BlobServiceClient is thread-safe and kept for the process so
 # finalization reuses one connection instead of opening one per blob operation.
@@ -132,7 +137,7 @@ def _download_blob(claims: VoiceJobClaims, blob_name: str) -> bytes | None:
         blob = client.get_blob_client(container=claims.tenant_container, blob=blob_name)
         return blob.download_blob().readall()
     except ResourceNotFoundError:
-        # IMPORTANT NOTE: egress writes the file after stop_egress returns, so
+        # IMPORTANT NOTE: the worker uploads the file after the recorder stops, so
         # the polling loop expects a missing blob until the upload lands.
         return None
     except Exception:
@@ -143,19 +148,73 @@ def _download_blob(claims: VoiceJobClaims, blob_name: str) -> bytes | None:
         return None
 
 
-def _upload_blob(claims: VoiceJobClaims, blob_name: str, data: bytes) -> bool:
+def _upload_blob_with_retries(
+    claims: VoiceJobClaims,
+    blob_name: str,
+    write_blob: Callable[[Any], None],
+    *,
+    log_label: str,
+) -> bool:
     client = _blob_service_client(claims)
     if client is None:
         return False
+    for attempt in range(UPLOAD_ATTEMPTS):
+        if attempt:
+            time.sleep(UPLOAD_RETRY_DELAY_SECONDS * attempt)
+        try:
+            write_blob(
+                client.get_blob_client(container=claims.tenant_container, blob=blob_name)
+            )
+            return True
+        except Exception:
+            logger.exception(
+                "[voice-agent] failed to upload %s conversation=%s attempt=%s",
+                log_label,
+                claims.conversation_id,
+                attempt + 1,
+            )
+    return False
+
+
+def _upload_blob(claims: VoiceJobClaims, blob_name: str, data: bytes) -> bool:
+    return _upload_blob_with_retries(
+        claims,
+        blob_name,
+        lambda blob: blob.upload_blob(data, overwrite=True, content_type="audio/ogg"),
+        log_label="redacted recording",
+    )
+
+
+def _upload_file_with_retries(
+    claims: VoiceJobClaims, blob_name: str, path: Path
+) -> bool:
+    def write_blob(blob) -> None:
+        # IMPORTANT NOTE: open per attempt so a retry never reuses a consumed stream.
+        with path.open("rb") as stream:
+            blob.upload_blob(stream, overwrite=True, content_type="audio/ogg")
+
+    return _upload_blob_with_retries(claims, blob_name, write_blob, log_label="recording")
+
+
+async def upload_raw_recording(claims: VoiceJobClaims, path: Path) -> bool:
+    """Upload the finalized local recording, or return ``False`` when it cannot land."""
+
+    if not recording_file_ready(path):
+        return False
+    return await asyncio.to_thread(
+        _upload_file_with_retries,
+        claims,
+        recording_blob_name(claims),
+        path,
+    )
+
+
+def recording_file_ready(path: Path) -> bool:
+    """Whether the local recording exists and holds audio, never raising."""
+
     try:
-        blob = client.get_blob_client(container=claims.tenant_container, blob=blob_name)
-        blob.upload_blob(data, overwrite=True, content_type="audio/ogg")
-        return True
-    except Exception:
-        logger.exception(
-            "[voice-agent] failed to upload redacted recording conversation=%s",
-            claims.conversation_id,
-        )
+        return path.stat().st_size > 0
+    except OSError:
         return False
 
 
@@ -171,29 +230,36 @@ def _delete_blob(claims: VoiceJobClaims, blob_name: str) -> bool:
         client.get_blob_client(container=claims.tenant_container, blob=blob_name).delete_blob()
         return True
     except ResourceNotFoundError:
-        return False
+        return True
     except Exception:
-        # IMPORTANT NOTE: the consent gate already hides the recording, so a
-        # storage error must not block teardown; it only leaves a non-downloadable
-        # orphan for the retention job.
+        # IMPORTANT NOTE: a storage error must not block teardown; the caller
+        # retries it and the retention job owns any orphan left behind.
         logger.exception(
             "[voice-agent] failed to delete recording conversation=%s blob=%s",
             claims.conversation_id,
             blob_name,
         )
-        return True
+        return False
 
 
 async def discard_recording(claims: VoiceJobClaims) -> None:
     """Delete the partial audio and its sidecar after a withdrawal."""
 
-    # IMPORTANT NOTE: egress writes the file after stop_egress returns, so the
-    # delete waits for the blob instead of racing the upload.
+    # IMPORTANT NOTE: the recorder is discarded before this runs and a withdrawn
+    # call skips the upload, so no upload is in flight to wait for; the retry
+    # covers a transient storage error on the delete itself.
     for blob_name in (recording_blob_name(claims), status_blob_name(claims)):
-        for delay_s in DISCARD_BLOB_WAIT_DELAYS:
+        for attempt in range(DISCARD_DELETE_ATTEMPTS):
             if await asyncio.to_thread(_delete_blob, claims, blob_name):
                 break
-            await asyncio.sleep(delay_s)
+            if attempt + 1 < DISCARD_DELETE_ATTEMPTS:
+                await asyncio.sleep(DISCARD_RETRY_DELAY_SECONDS * (attempt + 1))
+        else:
+            logger.warning(
+                "[voice-agent] recording delete gave up conversation=%s blob=%s",
+                claims.conversation_id,
+                blob_name,
+            )
 
 
 def _replacement_segment(duration_ms: int, audio, replacement: str):
@@ -274,9 +340,9 @@ def _merge_segments(
 
 
 async def _wait_for_blob(claims: VoiceJobClaims, blob_name: str) -> bytes | None:
-    # IMPORTANT NOTE: egress finalization can lag stop_egress; the retry budget must
-    # stay below RECORDING_FINALIZE_TIMEOUT_SECONDS or teardown cancels the status
-    # write.
+    # IMPORTANT NOTE: the raw upload and redaction both take time; the retry budget
+    # must stay below RECORDING_FINALIZE_TIMEOUT_SECONDS or teardown cancels the
+    # status write.
     for delay_s in RECORDING_BLOB_WAIT_DELAYS:
         data = await asyncio.to_thread(_download_blob, claims, blob_name)
         if data:
@@ -290,6 +356,21 @@ async def _wait_for_blob(claims: VoiceJobClaims, blob_name: str) -> bytes | None
     return None
 
 
+async def _recording_bytes(
+    claims: VoiceJobClaims,
+    blob_name: str,
+    local_path: Path | None,
+) -> bytes | None:
+    if local_path is not None and local_path.exists():
+        # IMPORTANT NOTE: the worker just wrote this file, so reading it beats
+        # downloading the copy it uploaded.
+        try:
+            return await asyncio.to_thread(local_path.read_bytes)
+        except OSError:
+            return None
+    return await _wait_for_blob(claims, blob_name)
+
+
 async def finalize_recording(
     claims: VoiceJobClaims,
     agent_settings: dict,
@@ -297,6 +378,7 @@ async def finalize_recording(
     *,
     had_recording: bool,
     started_at: datetime | None = None,
+    local_path: Path | None = None,
 ) -> None:
     """Apply post-call redaction and write the downloadable status sidecar."""
 
@@ -326,7 +408,7 @@ async def finalize_recording(
         )
         return
 
-    if not azure_upload(claims.tenant_container):
+    if not recording_storage_configured(claims.tenant_container):
         await asyncio.to_thread(
             write_recording_status,
             claims,
@@ -341,7 +423,7 @@ async def finalize_recording(
     )
 
     blob_name = recording_blob_name(claims)
-    data = await _wait_for_blob(claims, blob_name)
+    data = await _recording_bytes(claims, blob_name, local_path)
     if not data:
         await asyncio.to_thread(
             write_recording_status,
