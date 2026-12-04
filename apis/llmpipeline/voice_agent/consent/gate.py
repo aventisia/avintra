@@ -42,6 +42,10 @@ class ConsentGate:
         return self._service.awaiting
 
     @property
+    def introduction_pending(self) -> bool:
+        return bool(self._introduction and not self._introduction_spoken)
+
+    @property
     def disclosure(self) -> str:
         return RECORDING_REQUEST
 
