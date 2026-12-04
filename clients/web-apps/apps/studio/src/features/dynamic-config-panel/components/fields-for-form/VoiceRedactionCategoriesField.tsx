@@ -112,12 +112,6 @@ export const VoiceRedactionCategoriesField = ({
           {label && <FormLabelExt size={size} {...{ label, disabled, isRequired, description }} />}
 
           <div className="space-y-2">
-            {categories.length === 0 && draftName === null && (
-              <div className="rounded-md border border-warn/40 bg-warn/5 px-3 py-2 text-hint text-warn-foreground">
-                No categories configured. Nothing will be redacted until you add one.
-              </div>
-            )}
-
             {categories.map((category) => {
               const isEditing = editingName === category.name && draftName !== null;
               if (isEditing) {
@@ -135,6 +129,12 @@ export const VoiceRedactionCategoriesField = ({
                       maxLength={MAX_REDACTION_NAME_LENGTH}
                       fieldSize="sm"
                     />
+                    {draftName && draftName.trim() && (
+                      <p className="text-hint text-muted-foreground">
+                        Redaction label{" "}
+                        <span className="font-mono text-ink-2">{redactionMarker(draftName)}</span>
+                      </p>
+                    )}
                     <div className="flex justify-end gap-2">
                       <Button
                         type="button"
@@ -159,13 +159,11 @@ export const VoiceRedactionCategoriesField = ({
                   className="rounded-md border border-line px-3 py-2"
                 >
                   <div className="flex items-center gap-2">
-                    <div className="min-w-0 flex-1">
-                      <span className="truncate text-body-sm font-medium text-ink">
-                        {category.name}
-                      </span>
-                      <span className="ml-2 font-mono text-label text-muted-foreground">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="truncate text-body-sm font-medium text-ink">{category.name}</p>
+                      <p className="truncate font-mono text-label text-muted-foreground">
                         {redactionMarker(category.name)}
-                      </span>
+                      </p>
                     </div>
                     <Button
                       type="button"
@@ -204,6 +202,12 @@ export const VoiceRedactionCategoriesField = ({
                   maxLength={MAX_REDACTION_NAME_LENGTH}
                   fieldSize="sm"
                 />
+                {draftName.trim() && (
+                  <p className="text-hint text-muted-foreground">
+                    Redaction label{" "}
+                    <span className="font-mono text-ink-2">{redactionMarker(draftName)}</span>
+                  </p>
+                )}
                 <div className="flex justify-end gap-2">
                   <Button
                     type="button"

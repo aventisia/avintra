@@ -342,6 +342,11 @@ public static class InitialNodesAndEdgesUtil
                     .Select(name => new { name })
                     .ToArray(),
             },
+            new
+            {
+                Key = "__ModelConfig__Redaction",
+                Value = (object?)new { provider = "", credential_name = "", model = "" },
+            },
             new { Key = "__SfxToolCallCueEnabled__Voice", Value = (object?)false },
             new { Key = "__SfxToolCallCueUrl__Voice", Value = (object?)"" },
             new { Key = "__SfxAmbienceEnabled__Voice", Value = (object?)false },

@@ -324,7 +324,7 @@ events because the worker never joins.
   failed join, or dispose. WorkspaceAPIs marks it `Completed` at once, so a
   dispatch that never got a worker cannot hold the per-user cap for the sweep
   window.
-- Teardown is bounded by `FINISH_TIMEOUT_SECONDS` (20 seconds), and the terminal
+- Teardown is bounded by `FINISH_TIMEOUT_SECONDS` (120 seconds), and the terminal
   status is persisted before the slow provider/room closes. A close that never
   returns therefore cannot hold a worker job process and starve later dispatches.
   A timed-out teardown retries room deletion best-effort, itself bounded by

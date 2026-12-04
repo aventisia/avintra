@@ -3,7 +3,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useFormContext } from "react-hook-form";
 
 import { VOICE_AGENT_NODE_NAME } from "@/features/react-flow/utils/voice-agent-graph.util";
-import { redactionCategoryCount } from "@/utils/voice-redaction/voice-redaction.util";
+import {
+  hasRedactionModel,
+  redactionCategoryCount,
+} from "@/utils/voice-redaction/voice-redaction.util";
 
 import { getCachedNodeConfig, getNodeConfig } from "../../apis/get-node-config";
 import { useDynamicConfigPanelStore } from "../../stores/dcp-store";
@@ -37,6 +40,7 @@ const CONFIG_FIELD_NAMES = {
     "__RedactionTranscriptEnabled__Voice",
     "__RedactionRecordingEnabled__Voice",
     "__RedactionCategories__Voice",
+    "__ModelConfig__Redaction",
   ],
   sfx: ["__SfxToolCallCueUrl__Voice", "__SfxAmbienceUrl__Voice"],
   comingSoon: ["__VirtualAvatar__Voice", "__ScreenShare__Voice", "__CameraFeed__Voice"],
@@ -121,6 +125,10 @@ export const VoiceFeaturesTab = () => {
   const escalationCondition = watch("__EscalationCondition__Voice");
   const webhookUrl = watch("__TranscriptWebhookUrl__Voice");
   const redactionCategories = watch("__RedactionCategories__Voice");
+  const redactionModel = watch("__ModelConfig__Redaction");
+  const redactionEnabled =
+    watch("__RedactionTranscriptEnabled__Voice") === true ||
+    watch("__RedactionRecordingEnabled__Voice") === true;
   const cueUrl = watch("__SfxToolCallCueUrl__Voice");
   const ambienceUrl = watch("__SfxAmbienceUrl__Voice");
   const cueToggle = watch(TOGGLE_NAMES.sfxToolCallCue);
@@ -224,7 +232,20 @@ export const VoiceFeaturesTab = () => {
       >
         {renderConfigField("__RedactionTranscriptEnabled__Voice")}
         {renderConfigField("__RedactionRecordingEnabled__Voice")}
+        {renderConfigField("__ModelConfig__Redaction")}
         {renderConfigField("__RedactionCategories__Voice")}
+        {redactionEnabled && redactionCategoryCount(redactionCategories) === 0 && (
+          <p className="text-2xs text-warn">
+            Add at least one category. Nothing will be redacted without a category.
+          </p>
+        )}
+        {redactionEnabled &&
+          redactionCategoryCount(redactionCategories) > 0 &&
+          !hasRedactionModel(redactionModel) && (
+            <p className="text-2xs text-warn">
+              Pick an AI redaction model. Redaction cannot be published without one.
+            </p>
+          )}
         <p className="text-2xs text-muted-foreground">
           Transcript redaction removes matching data from saved transcripts, chat history, and
           webhooks; live captions keep the actual values. Voice redaction mutes matching speech in

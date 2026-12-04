@@ -115,6 +115,16 @@ class Settings(BaseSettings):
     VOICE_CONSENT_MAX_ATTEMPTS: int = 2
     VOICE_CONSENT_TIMEOUT_SECONDS: float = 25.0
 
+    # Voice transcript AI redaction: background batches detect names, addresses,
+    # and dates of birth without blocking the call. These are global limits.
+    VOICE_PII_BATCH_MAX_MESSAGES: int = 20
+    VOICE_PII_BATCH_MAX_CHARS: int = 8000
+    VOICE_PII_BATCH_MAX_AGE_SECONDS: float = 30.0
+    VOICE_PII_BATCH_POLL_SECONDS: float = 5.0
+    VOICE_PII_MAX_ATTEMPTS: int = 3
+    VOICE_PII_REQUEST_TIMEOUT_SECONDS: float = 20.0
+    VOICE_PII_FLUSH_TIMEOUT_SECONDS: float = 30.0
+
     # Corsair sidecar configuration
     # URL of the Corsair sidecar (llmpipeline calls this directly for Corsair tools).
     # The sidecar is backend-only and private; no auth header is required.

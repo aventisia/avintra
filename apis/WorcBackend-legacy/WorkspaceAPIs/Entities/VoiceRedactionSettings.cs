@@ -23,11 +23,11 @@ public sealed class VoiceRedactionSettings
     [JsonPropertyName("mode")]
     public string Mode { get; set; } = "mask";
 
-    /// <summary>Gets or sets whether matching data is replaced in saved transcripts, chat history, and webhook payloads.</summary>
+    /// <summary>Gets or sets whether AI-detected data is replaced in saved transcripts, chat history, and webhook payloads.</summary>
     [JsonPropertyName("transcriptEnabled")]
     public bool TranscriptEnabled { get; set; } = true;
 
-    /// <summary>Gets or sets whether matching speech is muted in the stored recording after the call ends.</summary>
+    /// <summary>Gets or sets whether AI-detected speech is muted in the stored recording after the call ends.</summary>
     [JsonPropertyName("recordingEnabled")]
     public bool RecordingEnabled { get; set; } = true;
 
@@ -38,6 +38,10 @@ public sealed class VoiceRedactionSettings
     /// <summary>Gets or sets the user-defined categories. An empty list protects nothing.</summary>
     [JsonPropertyName("categories")]
     public List<VoiceRedactionCategory> Categories { get; set; } = [];
+
+    /// <summary>Gets or sets the model that detects the configured personal-data categories.</summary>
+    [JsonPropertyName("ai")]
+    public VoiceRedactionAiSettings? Ai { get; set; } = new();
 
     /// <summary>
     /// Returns the policy to apply: invalid and duplicate names are dropped, categories beyond
@@ -78,8 +82,41 @@ public sealed class VoiceRedactionSettings
             RecordingEnabled = settings.RecordingEnabled,
             RecordingReplacement = replacement,
             Categories = categories,
+            Ai = new VoiceRedactionAiSettings
+            {
+                Provider = NormalizeOptional(settings.Ai?.Provider),
+                Model = NormalizeOptional(settings.Ai?.Model),
+                CredentialName = NormalizeCredential(settings.Ai?.CredentialName),
+            },
         };
     }
+
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    // IMPORTANT NOTE: an all-zero GUID is how the flow builder clears a credential reference.
+    private static string? NormalizeCredential(string? value) =>
+        string.IsNullOrWhiteSpace(value) || value.Trim() == "00000000-0000-0000-0000-000000000000"
+            ? null
+            : value.Trim();
+}
+
+/// <summary>
+/// The model used to detect the configured personal-data categories in saved transcripts.
+/// </summary>
+public sealed class VoiceRedactionAiSettings
+{
+    /// <summary>Gets or sets the model provider name.</summary>
+    [JsonPropertyName("provider")]
+    public string? Provider { get; set; }
+
+    /// <summary>Gets or sets the model name.</summary>
+    [JsonPropertyName("model")]
+    public string? Model { get; set; }
+
+    /// <summary>Gets or sets the credential reference name; empty uses platform credentials.</summary>
+    [JsonPropertyName("credentialName")]
+    public string? CredentialName { get; set; }
 }
 
 /// <summary>

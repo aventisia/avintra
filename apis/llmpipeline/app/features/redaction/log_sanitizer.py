@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from .policy import sanitize_log_text, sanitize_log_value
+from .log_redaction import sanitize_log_text, sanitize_log_value
 
 
 class SensitiveDataFilter(logging.Filter):
@@ -38,13 +38,21 @@ class SensitiveDataFilter(logging.Filter):
 
 
 _INSTALLED = False
+_RECORD_FILTER = SensitiveDataFilter()
+_PREVIOUS_RECORD_FACTORY = logging.getLogRecordFactory()
+
+
+def _sanitized_record_factory(*args: Any, **kwargs: Any) -> logging.LogRecord:
+    record = _PREVIOUS_RECORD_FACTORY(*args, **kwargs)
+    _RECORD_FILTER.filter(record)
+    return record
 
 
 def install_log_sanitization() -> None:
     global _INSTALLED
     if _INSTALLED:
         return
-    filt = SensitiveDataFilter()
-    for handler in logging.getLogger().handlers:
-        handler.addFilter(filt)
+    # IMPORTANT NOTE: handlers added after install would bypass a handler filter,
+    # so the record factory sanitizes every record before any handler sees it.
+    logging.setLogRecordFactory(_sanitized_record_factory)
     _INSTALLED = True

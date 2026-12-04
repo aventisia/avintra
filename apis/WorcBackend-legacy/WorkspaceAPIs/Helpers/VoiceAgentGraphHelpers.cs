@@ -187,6 +187,11 @@ public static class VoiceAgentGraphHelpers
     public const string RedactionCategoriesKey = "__RedactionCategories__Voice";
 
     /// <summary>
+    /// Input key holding the model that detects free-text personal data.
+    /// </summary>
+    public const string RedactionModelKey = "__ModelConfig__Redaction";
+
+    /// <summary>
     /// Input key holding the pre-migration single redaction switch.
     /// </summary>
     public const string RedactionEnabledKey = "__RedactionEnabled__Voice";
@@ -378,6 +383,22 @@ public static class VoiceAgentGraphHelpers
             return null;
 
         var enabled = enabledModels.ToList();
+
+        // IMPORTANT NOTE: publishing requires a redaction model when redaction is enabled
+        // with categories; this check still rejects a partial pair or an unusable model.
+        var redactionSettings = ReadRedactionSettings(GetVoiceAgentNodeConfig(parsedFlow));
+        if (redactionSettings.Enabled && redactionSettings.Categories.Count > 0)
+        {
+            var redactionProvider = redactionSettings.Ai?.Provider;
+            var redactionModel = redactionSettings.Ai?.Model;
+
+            if (string.IsNullOrWhiteSpace(redactionProvider) ||
+                string.IsNullOrWhiteSpace(redactionModel))
+                return "Voice agent redaction needs a model. Pick a provider and model, or turn personal data redaction off.";
+
+            if (!IsModelEnabled(redactionProvider, redactionModel, "Text", enabled))
+                return $"Voice agent redaction model '{redactionModel}' is not enabled for this tenant.";
+        }
 
         if (string.Equals(GetInputString(voiceNode, EngineModeKey)?.Trim(), "realtime", StringComparison.OrdinalIgnoreCase))
         {
@@ -697,6 +718,15 @@ public static class VoiceAgentGraphHelpers
         var transcriptEnabled = GetConfigBool(nodeConfig, RedactionTranscriptEnabledKey) ?? legacyEnabled ?? true;
         var recordingEnabled = GetConfigBool(nodeConfig, RedactionRecordingEnabledKey) ?? legacyEnabled ?? true;
         var categories = ReadRedactionCategories(nodeConfig);
+        var aiConfig = GetConfigObject(nodeConfig, RedactionModelKey);
+        var ai = aiConfig is not null
+            ? new VoiceRedactionAiSettings
+            {
+                Provider = GetConfigString(aiConfig, "provider"),
+                Model = GetConfigString(aiConfig, "model"),
+                CredentialName = CredentialReferenceUtil.Resolve(aiConfig),
+            }
+            : new VoiceRedactionAiSettings();
 
         // IMPORTANT NOTE: pre-migration agents treated an empty list as "redact every known
         // category"; seeding the legacy set keeps their protection after the semantic change.
@@ -711,41 +741,54 @@ public static class VoiceAgentGraphHelpers
             RecordingEnabled = recordingEnabled,
             RecordingReplacement = GetConfigString(nodeConfig, "redactionRecordingReplacement") ?? "silence",
             Categories = categories,
+            Ai = ai,
         });
     }
 
     /// <summary>
-    /// Validates the configured redaction categories before a VoiceAgent is published.
+    /// Validates the redaction categories and model before a VoiceAgent is published.
     /// </summary>
     /// <param name="parsedFlow">The parsed ReactFlow object.</param>
     /// <returns>An error message when invalid; otherwise, null.</returns>
     public static string? ValidateVoiceAgentRedaction(ReactFlowDataModel? parsedFlow)
     {
         var nodeConfig = GetVoiceAgentNodeConfig(parsedFlow);
-        if (nodeConfig is null ||
-            !nodeConfig.TryGetPropertyValue(RedactionCategoriesKey, out var value) ||
-            value is not JsonArray categories)
+        if (nodeConfig is null)
             return null;
 
-        if (categories.Count > VoiceRedactionSettings.MaxCategories)
-            return $"Voice agent cannot define more than {VoiceRedactionSettings.MaxCategories} redaction categories.";
-
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var category in categories)
+        if (nodeConfig.TryGetPropertyValue(RedactionCategoriesKey, out var value) &&
+            value is JsonArray categories)
         {
-            var name = category switch
+            if (categories.Count > VoiceRedactionSettings.MaxCategories)
+                return $"Voice agent cannot define more than {VoiceRedactionSettings.MaxCategories} redaction categories.";
+
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var category in categories)
             {
-                JsonValue entry when entry.TryGetValue<string>(out var legacyName) => legacyName?.Trim(),
-                JsonObject rule => GetConfigString(rule, "name")?.Trim(),
-                _ => null,
-            };
-            if (string.IsNullOrEmpty(name))
-                return "Every redaction category needs a name.";
-            if (name.Length > VoiceRedactionSettings.MaxNameLength)
-                return $"Redaction category \"{DisplayName(name)}\" needs a name of {VoiceRedactionSettings.MaxNameLength} characters or fewer.";
-            if (!names.Add(name))
-                return $"Redaction category \"{DisplayName(name)}\" is listed more than once.";
+                var name = category switch
+                {
+                    JsonValue entry when entry.TryGetValue<string>(out var legacyName) => legacyName?.Trim(),
+                    JsonObject rule => GetConfigString(rule, "name")?.Trim(),
+                    _ => null,
+                };
+                if (string.IsNullOrEmpty(name))
+                    return "Every redaction category needs a name.";
+                if (name.Length > VoiceRedactionSettings.MaxNameLength)
+                    return $"Redaction category \"{DisplayName(name)}\" needs a name of {VoiceRedactionSettings.MaxNameLength} characters or fewer.";
+                if (!names.Add(name))
+                    return $"Redaction category \"{DisplayName(name)}\" is listed more than once.";
+            }
         }
+
+        // IMPORTANT NOTE: without a model nothing can be redacted; allow it only when
+        // every path is off or no category is configured, so publishing never leaves
+        // raw transcripts behind.
+        var settings = ReadRedactionSettings(nodeConfig);
+        if (settings.Enabled &&
+            settings.Categories.Count > 0 &&
+            (string.IsNullOrWhiteSpace(settings.Ai?.Provider) ||
+             string.IsNullOrWhiteSpace(settings.Ai?.Model)))
+            return "Voice agent redaction needs a model. Pick a provider and model, or turn personal data redaction off.";
 
         return null;
     }
@@ -934,6 +977,20 @@ public static class VoiceAgentGraphHelpers
         jsonValue.TryGetValue<string>(out var text)
             ? text
             : null;
+
+    private static JsonObject? GetConfigObject(JsonObject? config, string key)
+    {
+        if (config is null)
+            return null;
+
+        foreach (var (name, value) in config)
+        {
+            if (string.Equals(name, key, StringComparison.OrdinalIgnoreCase) && value is JsonObject obj)
+                return obj;
+        }
+
+        return null;
+    }
 
     private static bool? GetConfigBool(JsonObject? config, string key)
     {
