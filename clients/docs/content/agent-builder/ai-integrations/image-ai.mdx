@@ -45,8 +45,9 @@ Add the **Image AI Model** node into your flow.
 
 ### Step 2
 
-In **Model Configuration**, turn on **Bring your own API key**, pick the provider,
-choose an image model enabled for the workspace, and attach its credential.
+In **Model Configuration**, pick the provider, choose an image model enabled
+for the workspace, and attach its credential. Image models always use your
+workspace's own API key, so the BYOK switch is on by default and hidden.
 
 ### Step 3
 
@@ -85,7 +86,7 @@ response in **Result**.
 | Problem                                | Solution                                                                                                             |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | **No models in the picker**            | Enable an image generation or image editing model for the workspace under Tenant Admin → Model Providers.            |
-| **"Image generation needs workspace credentials"** | Turn on **Bring your own API key** and attach the provider credential that owns the image model.          |
+| **"Image generation needs workspace credentials"** | Attach the provider credential that owns the image model.                                                |
 | **"Only PNG, JPEG and WebP images can be used as reference images."** | Pick a supported image; other formats are rejected before they reach the model.                       |
 | **"Only https:// image URLs are accepted as references."** | Use an `https://` image URL, a local PNG/JPEG/WebP path, or a picked file.                             |
 | **"The reference image URL did not return a PNG, JPEG or WebP image."** | Link directly to a PNG, JPEG or WebP file rather than a page or SVG.                                |
