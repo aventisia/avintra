@@ -11,7 +11,7 @@ export default defineConfig({
   retries: 0,
   reporter: "list",
   use: {
-    baseURL: "http://localhost:3002/workspace/",
+    baseURL: `${process.env.E2E_WEB_ORIGIN ?? "http://localhost:3002"}/workspace/`,
     trace: "retain-on-failure",
     video: "retain-on-failure",
     screenshot: "only-on-failure",

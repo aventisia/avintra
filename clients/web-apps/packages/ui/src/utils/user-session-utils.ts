@@ -57,8 +57,13 @@ const getUserDisplayName = (userSession: IUserSessionStore | null | undefined) =
 const isCommunityDeployment = (userSession: IUserSessionStore | null | undefined) =>
   userSession?.deploymentType === "Community";
 
+/** True when the deployment runs the paid Commercial edition. */
+const isCommercialDeployment = (userSession: IUserSessionStore | null | undefined) =>
+  userSession?.deploymentType === "Commercial";
+
 export {
   getUserDisplayName,
+  isCommercialDeployment,
   isCommunityDeployment,
   isTenantSetupPending,
   needsDeferredProfile,
