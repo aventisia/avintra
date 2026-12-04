@@ -15,6 +15,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -185,6 +188,7 @@ class _FakeJobContext:
         self.room = _FakeRoom()
         self.proc = SimpleNamespace(userdata={"vad": object()})
         self.caller = SimpleNamespace(identity=f"user-{USER_ID}")
+        self.session_directory = Path(tempfile.gettempdir())
         self.connected: list[dict] = []
         self.participant_requests: list[str] = []
         self.shutdowns: list[str] = []
@@ -936,6 +940,7 @@ def test_pipeline_asks_before_starting_the_recording(monkeypatch, voice_persiste
 
     [session] = fake_session.instances
     assert started == []
+    assert session.started["record"] is False
     [said] = session.said
     assert said[0] == RECORDING_REQUEST
     events = _payloads(ctx)
@@ -945,6 +950,45 @@ def test_pipeline_asks_before_starting_the_recording(monkeypatch, voice_persiste
         and event["decision"] == "expired"
         for event in events
     )
+
+
+def test_waiver_records_after_the_agent_session_starts(
+    monkeypatch, voice_persistence, tmp_path
+):
+    ctx = _FakeJobContext()
+    ctx.session_directory = tmp_path
+    claims = _claims()
+    (tmp_path / session_runtime.recording_filename(claims)).write_bytes(b"ogg")
+    fake_session = _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
+    started_with: list[object] = []
+
+    async def fake_start(agent_session, path, _claims, _settings, _grant):
+        started_with.append(agent_session)
+        return SimpleNamespace(
+            path=path,
+            started_at=datetime.now(UTC),
+            stop=noop,
+        )
+
+    async def noop(*_args, **_kwargs):
+        return None
+
+    async def uploaded(*_args, **_kwargs):
+        return True
+
+    monkeypatch.setattr(session_runtime, "start_recording", fake_start)
+    monkeypatch.setattr(
+        session_runtime, "write_recording_status", lambda *_args, **_kwargs: True
+    )
+    monkeypatch.setattr(session_runtime, "upload_raw_recording", uploaded)
+    monkeypatch.setattr(session_runtime, "finalize_recording", noop)
+
+    asyncio.run(run_session(ctx, claims, _settings(callRecording=True)))
+
+    [session] = fake_session.instances
+    assert session.calls[0] == "start"
+    assert started_with == [session]
+    assert session.said[0][0] == session_runtime.recording_announcement({})
 
 
 @pytest.mark.parametrize(

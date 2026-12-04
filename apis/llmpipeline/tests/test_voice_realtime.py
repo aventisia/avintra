@@ -736,6 +736,7 @@ def test_realtime_session_greets_with_generate_reply(
     assert session.started["room"] is ctx.room
     assert session.started["room_options"].participant_identity == ctx.caller.identity
     assert session.started["room_options"].audio_output is True
+    assert session.started["record"] is False
 
     instructions = session.started["agent"].instructions
     assert "Goal:\nHelp the caller." in instructions

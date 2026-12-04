@@ -101,8 +101,9 @@ class Settings(BaseSettings):
     LIVEKIT_API_SECRET: str = ""
     LIVEKIT_AGENT_NAME: str = "avintra-voice-agent"
 
-    # Call recording: LiveKit Egress uploads the mixed call audio to this Azure
-    # Blob Storage account. Unset disables recording while keeping calls usable.
+    # Call recording: the Voice Agent worker records the call in-process and
+    # uploads the OGG to this Azure Blob Storage account. Unset disables
+    # recording while keeping calls usable.
     AZURE_BLOB_STORAGE_CONNECTION_STRING: str = ""
 
     # Voice consent: the small model that classifies a caller's answer before
