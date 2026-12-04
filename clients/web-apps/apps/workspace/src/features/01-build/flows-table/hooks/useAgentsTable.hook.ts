@@ -16,8 +16,6 @@ type UseAgentsTableOptions = {
   /** Table state key; the Assigned and Build tables keep separate URL state. */
   tableKey?: string;
   queryKeys?: TableCNQueryKeys;
-  /** False for Assigned, which has no sorting. */
-  enableSorting?: boolean;
   /** Initial table state override, e.g. a larger page size without a pager. */
   initialState?: InitialTableState;
 };
@@ -35,7 +33,6 @@ export const useAgentsTable = ({
   onSearchTextChange,
   tableKey = TABLE_KEY,
   queryKeys,
-  enableSorting,
   initialState = AGENTS_TABLE_INITIAL_STATE,
 }: UseAgentsTableOptions) =>
   useTableCN({
@@ -43,7 +40,6 @@ export const useAgentsTable = ({
     columns,
     getRowId: getAgentRowId,
     enableRowSelection: (row) => row.original.hasStudioLink !== false,
-    enableSorting,
     initialState,
     persistKey: tableKey,
     queryKeys,
