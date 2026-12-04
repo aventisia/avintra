@@ -53,6 +53,7 @@ export type DCPControlType =
   | "voice-config-select"
   | "prompt-input"
   | "prompt-input-v2"
+  | "video-options"
   | "knowledge-base-config"
   | "skills-config"
   | "memory-config"

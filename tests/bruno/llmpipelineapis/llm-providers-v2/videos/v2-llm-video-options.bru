@@ -1,0 +1,14 @@
+meta {
+  name: v2 llm videos - options
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{LLMPIPELINE_API_BASE_URL}}/v2/llm/videos/options?provider=openai&model=sora-2
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}

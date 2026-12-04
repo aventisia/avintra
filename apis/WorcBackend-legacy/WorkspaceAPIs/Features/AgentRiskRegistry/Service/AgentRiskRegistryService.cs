@@ -514,6 +514,7 @@ public class AgentRiskRegistryService : IAgentRiskRegistryService
         if (suffix.Equals("SpeechToText", StringComparison.OrdinalIgnoreCase)) return "generative";
         if (suffix.Equals("TextToSpeech", StringComparison.OrdinalIgnoreCase)) return "generative";
         if (suffix.Equals("Image", StringComparison.OrdinalIgnoreCase)) return "generative";
+        if (suffix.Equals("Video", StringComparison.OrdinalIgnoreCase)) return "generative";
         return null;
     }
 

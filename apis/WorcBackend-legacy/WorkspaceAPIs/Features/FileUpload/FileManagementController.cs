@@ -23,6 +23,8 @@ public class UploadedDocController : BaseApiController
 
     // Upload a single file
     [HttpPost("upload/single")]
+    [RequestSizeLimit(105 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 105 * 1024 * 1024)]
     public async Task<ActionResult<ServiceResponse<FileDetailDto>>> UploadFile(IFormFile file)
     {
         return ResultHelper(await _uploadFileService.UploadSingleFileAsync(file));

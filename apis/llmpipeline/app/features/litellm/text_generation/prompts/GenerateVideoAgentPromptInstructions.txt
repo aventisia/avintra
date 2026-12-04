@@ -1,0 +1,2 @@
+Describe the short video clip to generate. Be specific about subject, motion, setting and style.
+{{PAYLOAD_CONTENT}}

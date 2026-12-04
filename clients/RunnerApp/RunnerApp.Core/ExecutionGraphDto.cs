@@ -24,6 +24,11 @@ public class ExecutionGraphDto
     /// "X-Env-Type" on outbound backend calls.
     /// </summary>
     public string EnvType { get; set; } = "dev";
+
+    /// <summary>
+    /// Maximum in-process flow execution time in minutes, from the flow version settings (default 30).
+    /// </summary>
+    public int MaxExecutionTimeInMinutes { get; set; } = 30;
 }
 
 public class SubFlowGraphDto

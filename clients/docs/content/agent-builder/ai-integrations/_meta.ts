@@ -13,6 +13,9 @@ const meta: MetaRecord = {
   "image-ai": {
     title: "Image AI",
   },
+  "video-ai": {
+    title: "Video AI",
+  },
 };
 
 export default meta;

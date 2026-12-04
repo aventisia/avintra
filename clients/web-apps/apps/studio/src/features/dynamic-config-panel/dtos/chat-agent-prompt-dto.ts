@@ -1,4 +1,5 @@
-export type PromptGenerationTarget = "ChatAgentSystemPrompt" | "ImageAgentPrompt";
+export type PromptGenerationTarget =
+  "ChatAgentSystemPrompt" | "ImageAgentPrompt" | "VideoAgentPrompt";
 
 export type ChatAgentPromptRequestDto = {
   /** Credit source type; prompt generation is billed under Agent. */

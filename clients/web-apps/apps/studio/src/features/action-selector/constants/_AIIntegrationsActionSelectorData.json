@@ -71,6 +71,16 @@
             "icon": "",
             "img": "/assets/ImageModel.svg",
             "supportedPlatforms": ["cloud", "windows"]
+          },
+          {
+            "type": "aiNode",
+            "name": "CreateVideoAIAgent",
+            "label": "Video AI",
+            "description": "Generate short video clips from a text prompt and an optional start image.",
+            "docsLink": null,
+            "icon": "",
+            "img": "/assets/VideoModel.svg",
+            "supportedPlatforms": ["cloud", "windows"]
           }
         ]
       }

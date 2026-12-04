@@ -1,0 +1,14 @@
+meta {
+  name: v2 llm videos - status
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{LLMPIPELINE_API_BASE_URL}}/v2/llm/videos/{{VIDEO_JOB_ID}}
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}

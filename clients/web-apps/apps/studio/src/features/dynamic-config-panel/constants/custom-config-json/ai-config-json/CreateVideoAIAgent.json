@@ -1,0 +1,82 @@
+{
+  "name": "CreateVideoAIAgent",
+  "label": "Video AI",
+  "description": "Generate short video clips from a text prompt and an optional start image.",
+  "version": "1.0.0",
+  "auther": "@aventisia",
+  "supportedPlatforms": ["cloud", "desktop"],
+  "errorHandling": "standard",
+  "testScreenType": "llmGenerateRequest",
+  "fields": [
+    {
+      "direction": "Input",
+      "type": "model-config-select",
+      "name": "__ModelConfig__Video",
+      "defaultValue": {
+        "provider": "",
+        "credential_name": "",
+        "model": ""
+      },
+      "hideByok": true,
+      "required": false,
+      "category": "Models"
+    },
+    {
+      "direction": "Input",
+      "type": "prompt-input-v2",
+      "name": "Prompt",
+      "label": "Prompt",
+      "description": "What to create. Use {{variables}} for values from earlier nodes.",
+      "defaultValue": "",
+      "showTokenCount": true,
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Input",
+      "type": "tag-input",
+      "name": "StartImage",
+      "label": "Start Image",
+      "description": "Optional start image: picked file, local PNG/JPEG/WebP path or https:// image URL.",
+      "placeholder": "Add a URL or path, press Enter or Space — {{variables}} supported",
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Input",
+      "type": "video-options",
+      "name": "VideoOptions",
+      "label": "Video Options",
+      "description": "Duration in seconds (optional), aspect ratio and quality for the clip. Leave empty for model defaults.",
+      "defaultValue": {
+        "shape": "auto",
+        "quality": "auto"
+      },
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Input",
+      "type": "number",
+      "name": "TimeoutMinutes",
+      "label": "Wait limit (minutes)",
+      "description": "How long the Test tab and flow runs wait for the clip before stopping.",
+      "defaultValue": 10,
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Output",
+      "type": "config-panel-output",
+      "name": "Result",
+      "label": "Result",
+      "description": "Reference to the finished clip in workspace file storage.",
+      "defaultValue": {
+        "value": "Result",
+        "enabled": true
+      },
+      "required": false,
+      "category": "Models"
+    }
+  ]
+}

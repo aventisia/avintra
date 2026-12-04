@@ -2,6 +2,7 @@ import ImageTestContent from "./llmGenerated/ImageTestContent";
 import LLMTestContent from "./llmGenerated/LLMTestContent";
 import STTTestContent from "./llmGenerated/STTTestContent";
 import TTSTestContent from "./llmGenerated/TTSTestContent";
+import VideoTestContent from "./llmGenerated/VideoTestContent";
 import StandardTestContent from "./standard/StandardTestContent";
 
 type AINodeUniqueName =
@@ -9,7 +10,8 @@ type AINodeUniqueName =
   | "CreateConversationAIAgent"
   | "CreateSTTAIAgent"
   | "CreateTTSAIAgent"
-  | "CreateImageAIAgent";
+  | "CreateImageAIAgent"
+  | "CreateVideoAIAgent";
 
 const TestTabContent = ({
   type,
@@ -45,6 +47,9 @@ const TestTabContent = ({
 
     case "CreateImageAIAgent":
       return <ImageTestContent formData={formData} />;
+
+    case "CreateVideoAIAgent":
+      return <VideoTestContent formData={formData} />;
 
     default:
       return null;

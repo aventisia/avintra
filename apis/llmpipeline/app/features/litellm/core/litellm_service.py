@@ -45,6 +45,9 @@ def _should_send_top_p(request: LLMGenerationRequest) -> bool:
 _IMAGE_FETCH_TIMEOUT_SECONDS = 60.0
 _IMAGE_FETCH_MAX_REDIRECTS = 3
 _MAX_IMAGE_BYTES = 10 * 1024 * 1024
+_VIDEO_FETCH_TIMEOUT_SECONDS = 300.0
+_VIDEO_FETCH_MAX_REDIRECTS = 3
+_MAX_VIDEO_BYTES = 110 * 1024 * 1024
 _IMAGE_REQUEST_TIMEOUT_SECONDS = 300.0
 _IMAGE_CONCRETE_SIZES = ("1024x1024", "1536x1024", "1024x1536")
 _IMAGE_CONCRETE_QUALITIES = ("low", "medium", "high")
@@ -78,6 +81,17 @@ async def _read_capped_image(response: httpx.Response, subject: str = "provider 
     return bytes(buffer)
 
 
+async def _read_capped_video(response: httpx.Response, subject: str = "provider video") -> bytes:
+    buffer = bytearray()
+    async for chunk in response.aiter_bytes():
+        if len(buffer) + len(chunk) > _MAX_VIDEO_BYTES:
+            raise UnsafeUrlError(
+                f"The {subject} is larger than {_MAX_VIDEO_BYTES // (1024 * 1024)} MB."
+            )
+        buffer.extend(chunk)
+    return bytes(buffer)
+
+
 async def _fetch_image_bytes(url: str, *, subject: str = "provider image") -> bytes:
     """Fetch an image URL through the guarded path so it can be carried inline."""
     await resolve_public_addresses_async(_require_https_host(url))
@@ -101,6 +115,33 @@ async def _fetch_image_bytes(url: str, *, subject: str = "provider image") -> by
                     continue
                 response.raise_for_status()
                 return await _read_capped_image(response, subject)
+
+    raise UnsafeUrlError(f"The {subject} URL redirected too many times.")
+
+
+async def _fetch_video_bytes(url: str, *, subject: str = "provider video") -> bytes:
+    """Fetch a provider video URL through the guarded path with the 100 MB clip cap."""
+    await resolve_public_addresses_async(_require_https_host(url))
+    # IMPORTANT NOTE: the pre-check denies early, while the pinned transport re-validates every connection at connect time; together they close the resolve→connect DNS-rebinding gap, including across redirects.
+    async with httpx.AsyncClient(
+        timeout=_VIDEO_FETCH_TIMEOUT_SECONDS,
+        verify=settings.SSL_VERIFY,
+        follow_redirects=False,
+        transport=PublicHostTransport(verify=settings.SSL_VERIFY),
+    ) as client:
+        current = url
+        for _ in range(_VIDEO_FETCH_MAX_REDIRECTS + 1):
+            async with client.stream("GET", current) as response:
+                if response.is_redirect:
+                    location = response.headers.get("location")
+                    if not location:
+                        response.raise_for_status()
+                        raise UnsafeUrlError(f"The {subject} redirected without a location.")
+                    current = urljoin(current, location)
+                    await resolve_public_addresses_async(_require_https_host(current))
+                    continue
+                response.raise_for_status()
+                return await _read_capped_video(response, subject)
 
     raise UnsafeUrlError(f"The {subject} URL redirected too many times.")
 
@@ -528,6 +569,100 @@ class LiteLLMService:
         raw = await _fetch_image_bytes(image_url)
         mime_type = _image_mime_type(raw)
         return _as_data_url(raw, mime_type), mime_type, text
+
+    async def generate_video(
+        self,
+        provider: str,
+        model: str,
+        *,
+        prompt: str,
+        start_image_bytes: bytes | None = None,
+        duration: str | int | None = None,
+        shape: str | None = None,
+        quality: str | None = None,
+        credential_name: str | None = None,
+        user: User,
+    ) -> str:
+        """Start one video generation job and return the provider job id."""
+        from io import BytesIO
+
+        from ..videos.options import resolve_size
+
+        litellm_model = build_litellm_model(provider, model)
+        credential_resolution = resolve_credentials(provider, credential_name, user)
+        kwargs: dict = dict(credential_resolution.kwargs)
+        size = resolve_size(shape, quality)
+        seconds = None
+        try:
+            seconds = int(str(duration).strip()) if duration is not None and str(duration).strip() else None
+        except ValueError:
+            seconds = None
+        kwargs.update({"model": litellm_model, "prompt": prompt, "timeout": 600})
+        if seconds:
+            kwargs["seconds"] = str(seconds)
+        if size:
+            kwargs["size"] = size
+        if start_image_bytes:
+            named = BytesIO(start_image_bytes)
+            named.name = "start-image.png"
+            kwargs["input_reference"] = named
+        try:
+            response = await litellm.avideo_generation(**kwargs)
+        except HTTPException:
+            raise
+        except Exception as e:
+            log_exception(logger, e, f"[LLM-V2] generate_video error for {provider}/{model}: ")
+            raise HTTPException(status_code=502, detail=f"Provider '{provider}' failed to start video generation for model '{model}'. {friendly_error(e)}")
+        job_id = getattr(response, "id", None) or getattr(response, "job_id", None) or ""
+        if not job_id and isinstance(response, dict):
+            job_id = response.get("id") or response.get("job_id") or ""
+        return str(job_id)
+
+    async def get_video_status(self, provider: str, model: str, provider_job_id: str, user: User, *, credential_name: str | None = None) -> tuple[str, float | None]:
+        """Read the provider video job stage and optional percentage."""
+        litellm_model = build_litellm_model(provider, model)
+        credential_resolution = resolve_credentials(provider, credential_name, user)
+        kwargs: dict = dict(credential_resolution.kwargs)
+        kwargs.update({"model": litellm_model, "job_id": provider_job_id})
+        try:
+            response = await litellm.avideo_status(**kwargs)
+        except HTTPException:
+            raise
+        except Exception as e:
+            log_exception(logger, e, f"[LLM-V2] video status error for {provider}/{model}: ")
+            raise HTTPException(status_code=502, detail=f"Provider '{provider}' failed to read video status for model '{model}'. {friendly_error(e)}")
+        status = getattr(response, "status", None) or (response.get("status") if isinstance(response, dict) else None) or "generating"
+        progress = getattr(response, "progress", None) or (response.get("progress") if isinstance(response, dict) else None)
+        mapping = {"queued": "queued", "in_progress": "generating", "generating": "generating", "completed": "completed", "succeeded": "completed", "failed": "failed", "cancelled": "cancelled"}
+        return mapping.get(str(status).lower(), "generating"), progress
+
+    async def download_video(self, provider: str, model: str, provider_job_id: str, user: User, *, credential_name: str | None = None) -> bytes:
+        """Download the finished provider clip as MP4 bytes."""
+        litellm_model = build_litellm_model(provider, model)
+        credential_resolution = resolve_credentials(provider, credential_name, user)
+        kwargs: dict = dict(credential_resolution.kwargs)
+        kwargs.update({"model": litellm_model, "job_id": provider_job_id})
+        try:
+            response = await litellm.avideo_content(**kwargs)
+        except HTTPException:
+            raise
+        except Exception as e:
+            log_exception(logger, e, f"[LLM-V2] video download error for {provider}/{model}: ")
+            raise HTTPException(status_code=502, detail=f"Provider '{provider}' failed to download video for model '{model}'. {friendly_error(e)}")
+        content = getattr(response, "content", None) or getattr(response, "video", None) or response
+        if isinstance(content, bytes):
+            return content
+        if isinstance(content, str):
+            import base64 as _b64
+
+            if content.startswith("data:"):
+                return _b64.b64decode(content.split(",", 1)[1])
+            if content.startswith("https://"):
+                # IMPORTANT NOTE: providers commonly return a URL; fetch it
+                # through the guarded video path (100 MB clip cap).
+                return await _fetch_video_bytes(content, subject="provider video")
+            return content.encode("utf-8")
+        return bytes(content)  # type: ignore[arg-type]
 
     async def list_providers(
         self,

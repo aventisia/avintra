@@ -27,6 +27,7 @@ import { SuggestionsField } from "./fields-for-form/SuggestionsField";
 import { TagInputField } from "./fields-for-form/TagInputField";
 import { ToolsConfigField } from "./fields-for-form/ToolsConfigField";
 import { VaultCredentialSelectField } from "./fields-for-form/VaultCredentialSelectField";
+import { VideoOptionsField } from "./fields-for-form/VideoOptionsField";
 import { VoiceFeaturesTab } from "./fields-for-form/VoiceFeaturesTab";
 import { VoicePronunciationTab } from "./fields-for-form/VoicePronunciationTab";
 import { PromptConfigFieldV2 } from "./fields-for-form/prompt-field/PromptConfigFieldV2";
@@ -131,6 +132,8 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
       return <PromptConfigField {...baseProps} rows={field.min ?? 5} />;
     case "prompt-input-v2":
       return <PromptConfigFieldV2 {...baseProps} showTokenCount={field.showTokenCount} />;
+    case "video-options":
+      return <VideoOptionsField name={field.name} />;
     case "multi-selector":
       return <MultiSelectField {...baseProps} selectOptions={field.selectOptions || []} />;
     case "slider":

@@ -605,6 +605,10 @@ public class NodeProcessor : INodeProcessor
         {
             return ("ProcessImageRequestNode", newInputs);
         }
+        else if (rawName == "CreateVideoAIAgent")
+        {
+            return ("ProcessVideoRequestNode", newInputs);
+        }
         else
             return ("ProcessLLMRequestNode", newInputs);
     }

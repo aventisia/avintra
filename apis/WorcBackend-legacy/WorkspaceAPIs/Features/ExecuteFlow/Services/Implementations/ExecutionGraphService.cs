@@ -97,6 +97,7 @@ public class ExecutionGraphService : IExecutionGraphService
                 // Published agents run against production resources; unpublished/draft flows run
                 // against development resources.
                 EnvType = flowVersion.IsPublished ? "prod" : "dev",
+                MaxExecutionTimeInMinutes = ReadMaxExecutionTime(flowVersion.Settings),
             };
 
             serviceResponse.Data = dto;
@@ -110,6 +111,21 @@ public class ExecutionGraphService : IExecutionGraphService
         }
 
         return serviceResponse;
+    }
+
+    private static int ReadMaxExecutionTime(System.Text.Json.JsonDocument? settings)
+    {
+        try
+        {
+            var raw = settings?.RootElement.GetRawText();
+            if (string.IsNullOrWhiteSpace(raw)) return 30;
+            var parsed = System.Text.Json.JsonSerializer.Deserialize<WorkspaceAPIs.DTOs.ExecutionSettings>(
+                raw,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (parsed?.MaxExecutionTimeInMinutes > 0) return parsed.MaxExecutionTimeInMinutes;
+        }
+        catch { }
+        return 30;
     }
 
     private async Task RecordRunDenialAsync(Job job, string message)

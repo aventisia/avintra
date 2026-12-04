@@ -76,6 +76,7 @@ const ModelConfigField = ({
   const isEmbedding = nodeKey === "Embedding";
   const isRealtime = name === "__ModelConfig__RealtimeVoice";
   const isImage = nodeKey === "Image";
+  const isVideo = nodeKey === "Video";
   const isSpeechSpecialty = specialty === "stt" || specialty === "tts";
 
   const configCapability = isRealtime
@@ -88,7 +89,9 @@ const ModelConfigField = ({
           ? ModelCapabilityEnum.Embedding
           : isImage
             ? ModelCapabilityEnum.ImageGeneration
-            : ModelCapabilityEnum.Text;
+            : isVideo
+              ? ModelCapabilityEnum.VideoGeneration
+              : ModelCapabilityEnum.Text;
 
   const fieldNames = useMemo(
     () =>
@@ -131,12 +134,14 @@ const ModelConfigField = ({
   const credentialName = watch(fieldNames.credential_name);
   // IMPORTANT NOTE: image models are workspace-credential (BYOK) only — the platform hosts
   // no image models and has no image credit mapping — so the Image node opens in BYOK view.
-  const [byokView, setByokView] = useState(isImage);
+  // IMPORTANT NOTE: video models are workspace-credential (BYOK) only for the same reason,
+  // so the Video node opens in BYOK view as well.
+  const [byokView, setByokView] = useState(isImage || isVideo);
   const showByok = hideByok || byokView || Boolean(String(credentialName ?? "").trim());
 
   useEffect(() => {
-    setByokView(isImage);
-  }, [name, isImage]);
+    setByokView(isImage || isVideo);
+  }, [name, isImage, isVideo]);
 
   const enabledModelsQuery = useFetchTenantEnabledModels(configCapability, showByok);
   // IMPORTANT NOTE: a tenant can enable an image model for generation or for editing only,
@@ -516,6 +521,26 @@ const ModelConfigField = ({
         !hasEnabledModelsForSpecialty && (
           <p className="text-xs text-muted-foreground">
             No image generation or editing models are enabled for this tenant. Enable one under{" "}
+            <a
+              href={modelProvidersHref}
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2"
+            >
+              Tenant Admin → Model Providers
+            </a>
+            .
+          </p>
+        )}
+
+      {isVideo &&
+        showByok &&
+        isInitialized &&
+        !isLoading &&
+        !isError &&
+        !hasEnabledModelsForSpecialty && (
+          <p className="text-xs text-muted-foreground">
+            No video generation models are enabled for this tenant. Enable one under{" "}
             <a
               href={modelProvidersHref}
               target="_blank"

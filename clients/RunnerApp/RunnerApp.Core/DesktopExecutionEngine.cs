@@ -74,7 +74,7 @@ public class DesktopExecutionEngine : IExecutionEngine
             initialVariables[kvp.Key] = kvp.Value;
         }
 
-        var processor = new FlowProcessor(new NodeProcessor(), flowGraphProvider: provider);
+        var processor = new FlowProcessor(new NodeProcessor(), flowGraphProvider: provider, executionTimeout: TimeSpan.FromMinutes(graph.MaxExecutionTimeInMinutes > 0 ? graph.MaxExecutionTimeInMinutes : 30));
 
         // Run the entire flow on a single persistent STA thread. Office/COM automation nodes
         // (e.g. Excel) create COM objects on an STA thread and return them as outputs. If the

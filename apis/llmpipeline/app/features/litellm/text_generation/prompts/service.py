@@ -25,6 +25,7 @@ TEMPLATE_DIR = Path(__file__).parent
 CHAT_AGENT_TARGET = "ChatAgentSystemPrompt"
 VOICE_AGENT_TARGET = "VoiceAgentSystemPrompt"
 IMAGE_AGENT_TARGET = "ImageAgentPrompt"
+VIDEO_AGENT_TARGET = "VideoAgentPrompt"
 TEMPLATE_TARGET = "Template"
 
 AGENT_TARGET_TEMPERATURE = 0.4
@@ -70,6 +71,12 @@ def _template_file_name(prompt_target: str, ref_type: str, payload: str) -> str:
             if is_improve
             else "GenerateImageAgentPromptInstructions.txt"
         )
+    if target == VIDEO_AGENT_TARGET.lower():
+        return (
+            "ImproveVideoAgentPromptInstructions.txt"
+            if is_improve
+            else "GenerateVideoAgentPromptInstructions.txt"
+        )
     if target != TEMPLATE_TARGET.lower():
         raise HTTPException(status_code=400, detail=UNKNOWN_TARGET_MESSAGE)
     template_name = TEMPLATE_BY_REF_TYPE.get(ref_type.strip().lower())
@@ -80,7 +87,7 @@ def _template_file_name(prompt_target: str, ref_type: str, payload: str) -> str:
 
 def _temperature_for(prompt_target: str) -> float:
     target = prompt_target.strip().lower()
-    if target in (CHAT_AGENT_TARGET.lower(), VOICE_AGENT_TARGET.lower()):
+    if target in (CHAT_AGENT_TARGET.lower(), VOICE_AGENT_TARGET.lower(), VIDEO_AGENT_TARGET.lower()):
         return AGENT_TARGET_TEMPERATURE
     return DEFAULT_TEMPERATURE
 

@@ -1,0 +1,2 @@
+Improve the video prompt below for a short AI clip. Keep the subject, add motion and setting detail.
+{{PAYLOAD_CONTENT}}

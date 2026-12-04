@@ -1,0 +1,52 @@
+import { Callout, Steps } from "nextra/components";
+
+# Video AI Model
+
+The **Video AI Model** node generates one short video clip from a text prompt and an optional start image. A run takes minutes: the Test tab shows the current stage, elapsed time and a percentage where the provider reports one, and the finished MP4 plays in the Test tab with a download button.
+
+## Configuration Options
+
+| Field Name              | Description                                                                                                                                  | Input Type          | Required? | Default Value |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------- | ------------- |
+| **Model Configuration** | Pick the workspace's video model and its provider credential. The picker lists models enabled for video generation.         | Model Config Select | No        | _(empty)_     |
+| **Prompt**              | What to create. Uses the same prompt component as Chat AI: `{{variables}}`, templates and Generate/Improve-with-AI. | Prompt              | No        | _(empty)_     |
+| **Start Image**    | Optional single PNG, JPEG or WebP start image: picked file, local path or `https://` URL. | Tag input           | No        | _(empty)_     |
+| **Video Options** | Duration in seconds (optional), aspect ratio and quality. Leave empty for the model default. | Duration number + Aspect Ratio/Quality selects | No | Model default |
+| **Wait limit** | How long the Test tab and flow runs wait for the clip before stopping. | Number | No | 10 minutes |
+
+<Callout type="info" title="Workspace credentials only">
+  Video models run on the workspace's own provider credentials. Platform credits
+  are not used, so a model only appears in the picker after it is enabled for
+  the workspace under **Tenant Admin → Model Providers**.
+</Callout>
+
+<Callout type="warning" title="Long-running job">
+  Closing the Test tab or panel does not stop the run; reopening shows progress
+  or the finished clip. A page reload or model-service restart loses track of the
+  run, and the provider job may still finish and be billed. Cancel and the wait
+  limit stop the wait only.
+</Callout>
+
+## Expected Output Format
+
+The node outputs **Result**, a reference to the finished clip in workspace file storage: `{ file_url, mime_type, provider, model, seconds, size }` (`seconds` = requested duration, `size` = WxH resolution derived from aspect ratio + quality, e.g. `1280x720`). No video bytes travel in flow data or run logs. Clips are stored as MP4 and count toward stored-file size.
+
+## Step-by-Step Guide
+
+<Steps>
+### Step 1
+
+Add the **Video AI Model** node into your flow.
+
+### Step 2
+
+Pick a video model enabled for the workspace and attach its credential.
+
+### Step 3
+
+Write the **Prompt**, optionally add a **Start Image**, and choose **Duration**, **Aspect Ratio** and **Quality** (or leave them on Model default).
+
+### Step 4
+
+Press **Execute**. When the clip is ready it plays in the Test tab and can be downloaded.
+</Steps>

@@ -1,0 +1,19 @@
+meta {
+  name: v2 llm videos - cancel
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{LLMPIPELINE_API_BASE_URL}}/v2/llm/videos/{{VIDEO_JOB_ID}}/cancel
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {}
+}

@@ -51,9 +51,12 @@ const PromptConfigFieldV2 = ({
   const isImageAgent = useDynamicConfigPanelStore(
     (state) => state.nodeData?.name === "CreateImageAIAgent",
   );
-  const showPromptAction = isChatAgent || isImageAgent;
-  // The Image AI Inputs tab stacks other fields below the prompt, so it cannot fill the whole tab.
-  const editorHeight = isImageAgent ? "16rem" : height;
+  const isVideoAgent = useDynamicConfigPanelStore(
+    (state) => state.nodeData?.name === "CreateVideoAIAgent",
+  );
+  const showPromptAction = isChatAgent || isImageAgent || isVideoAgent;
+  // The Image/Video AI Inputs tab stacks other fields below the prompt, so it cannot fill the whole tab.
+  const editorHeight = isImageAgent || isVideoAgent ? "16rem" : height;
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
@@ -152,7 +155,13 @@ const PromptConfigFieldV2 = ({
           <ChatAgentPromptAction
             name={name}
             disabled={disabled}
-            promptTarget={isImageAgent ? "ImageAgentPrompt" : "ChatAgentSystemPrompt"}
+            promptTarget={
+              isVideoAgent
+                ? "VideoAgentPrompt"
+                : isImageAgent
+                  ? "ImageAgentPrompt"
+                  : "ChatAgentSystemPrompt"
+            }
           />
         </div>
       )}

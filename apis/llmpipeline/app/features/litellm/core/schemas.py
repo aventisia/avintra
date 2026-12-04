@@ -390,3 +390,47 @@ class ImageResponse(BaseModel):
     ref_type: Optional[str] = None
     ref_name: Optional[str] = None
     action: Optional[str] = None
+
+
+VIDEO_EMPTY_PROMPT_MESSAGE = "Enter a prompt first."
+
+
+class VideoStartRequest(LegacyByokWarningModel):
+    model_config = ConfigDict(extra="ignore")
+
+    provider: str
+    model: str
+    prompt: str
+    start_image: Optional[str] = None
+    duration: Optional[Union[str, int]] = None
+    shape: Optional[str] = None
+    quality: Optional[str] = None
+    credential_name: Optional[str] = Field(default=None, validation_alias='credential_name', serialization_alias='credential_name')
+    ref_type: str = ""
+    ref_id: str = ""
+    ref_name: str = ""
+    action: str = ""
+
+
+class VideoJobResponse(BaseModel):
+    job_id: str
+    stage: str
+    progress: Optional[float] = None
+    provider: str
+    model: str
+    error: Optional[str] = None
+
+
+class VideoContentResponse(BaseModel):
+    job_id: str
+    file_url: str
+    mime_type: str = "video/mp4"
+    provider: str
+    model: str
+
+
+class VideoOptionsResponse(BaseModel):
+    durations: list[str] = Field(default_factory=list)
+    shapes: list[str] = Field(default_factory=list)
+    qualities: list[str] = Field(default_factory=list)
+    supports_start_image: bool = False

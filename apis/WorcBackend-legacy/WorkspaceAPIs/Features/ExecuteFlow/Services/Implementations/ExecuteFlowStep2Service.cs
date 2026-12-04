@@ -18,6 +18,26 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
     // Maximum length allowed for a job remark.
     private const int MaxRemarkLength = 2000;
 
+    // IMPORTANT NOTE: the in-process runner must honor the flow's configured
+    // limit (default 30) so a 10-minute video wait fits inside the flow.
+    private static TimeSpan ExecutionTimeoutFor(Job job)
+    {
+        try
+        {
+            var raw = job.FlowVersion?.Settings?.RootElement.GetRawText();
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                var settings = System.Text.Json.JsonSerializer.Deserialize<WorkspaceAPIs.DTOs.ExecutionSettings>(
+                    raw,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (settings?.MaxExecutionTimeInMinutes > 0)
+                    return TimeSpan.FromMinutes(settings.MaxExecutionTimeInMinutes);
+            }
+        }
+        catch { }
+        return TimeSpan.FromMinutes(30);
+    }
+
     public ExecuteFlowStep2Service(
         IServiceScopeFactory scopeFactory,
         ILogger<ExecuteFlowStep2Service> logger,
@@ -186,7 +206,7 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
             // Parse InputArgumentsJson and inject chat-specific variables when triggeredBy == "chat"
             InjectChatVariables(job.InputArgumentsJson, initialVariables);
 
-            var flowProcessor = new FlowProcessor(new NodeProcessor());
+            var flowProcessor = new FlowProcessor(new NodeProcessor(), executionTimeout: ExecutionTimeoutFor(job));
             var flowResult = await flowProcessor.ExecuteAsync(flowExecutionArgs.FlowData, initialVariables);
 
             // Only persist output data for chat-triggered executions, ChatAgent flows, and
@@ -305,7 +325,7 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
             // Parse InputArgumentsJson and inject chat-specific variables when triggeredBy == "chat"
             InjectChatVariables(job.InputArgumentsJson, initialVariables);
 
-            var flowProcessor = new FlowProcessor(new NodeProcessor());
+            var flowProcessor = new FlowProcessor(new NodeProcessor(), executionTimeout: ExecutionTimeoutFor(job));
             var flowResult = await flowProcessor.ExecuteAsync(flowExecutionArgs.FlowData, initialVariables);
 
             // Only persist output data for chat-triggered executions or ChatAgent flows.

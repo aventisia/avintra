@@ -1,0 +1,32 @@
+meta {
+  name: v2 llm videos - start (BYOK)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{LLMPIPELINE_API_BASE_URL}}/v2/llm/videos/generate
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "provider": "openai",
+    "model": "sora-2",
+    "prompt": "A product demo clip panning across a sunny storefront",
+    "start_image": null,
+    "duration": "4",
+    "shape": "landscape",
+    "quality": "720p",
+    "credential_name": "{{BYOK_CREDENTIAL_ID}}",
+    "ref_type": "Workflow",
+    "ref_id": "wf_video_1",
+    "ref_name": "LiteLLM Video Pipeline",
+    "action": "WorkflowExecution"
+  }
+}

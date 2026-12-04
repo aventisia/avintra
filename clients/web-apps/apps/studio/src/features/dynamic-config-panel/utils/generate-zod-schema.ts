@@ -457,6 +457,14 @@ function getZodType(field: DCPFieldSchemaType): ZodTypeAny {
     case "string-array":
     case "tag-input":
       return getStringArraySchema(field);
+    case "video-options":
+      return z
+        .object({
+          duration: z.union([z.string(), z.number()]).optional(),
+          shape: z.string().optional(),
+          quality: z.string().optional(),
+        })
+        .optional();
     case "suggestions":
       return getSuggestionsSchema(field);
     default:
