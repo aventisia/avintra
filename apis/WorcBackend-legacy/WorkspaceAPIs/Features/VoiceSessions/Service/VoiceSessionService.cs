@@ -338,7 +338,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
             conversation_id = conversationId,
             mode = mode == VoiceAgentSettingsMode.Test ? "test" : "live",
             // IMPORTANT NOTE: this only enables the recording capability. The worker
-            // starts egress after the caller grants consent, never on this flag alone.
+            // starts recording after the caller grants consent, never on this flag alone.
             recording_enabled = recordingEnabled,
             // IMPORTANT NOTE: the pre-rename key, kept for one release so an older
             // llmpipeline still enables recording on an in-flight deploy.
@@ -404,7 +404,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
 
         try
         {
-            // IMPORTANT NOTE: LiveKit egress cannot create the destination container,
+            // IMPORTANT NOTE: the worker cannot create the destination container,
             // so the tenant container is prepared before the worker starts its recording.
             await BlobStorage.CreateContainerAsync(containerName);
             return true;

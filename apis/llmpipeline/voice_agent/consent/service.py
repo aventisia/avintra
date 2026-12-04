@@ -1,7 +1,7 @@
 """Server-side consent authority for one voice call.
 
 Only this module can produce a ``ConsentGrant``, and the recording module
-refuses to start egress without one. The normal chat LLM never touches it.
+refuses to start recording without one. The normal chat LLM never touches it.
 The decisions live in memory for the call and are published to the caller UI;
 nothing is stored in Azure.
 """
@@ -216,7 +216,7 @@ class VoiceConsentService:
         self._grants.pop(purpose, None)
 
     def begin_withdrawal(self, transcript: str) -> bool:
-        """Mark consent withdrawn synchronously, before egress is stopped."""
+        """Mark consent withdrawn synchronously, before recording is stopped."""
 
         if not self.audio_granted or not withdrawal_requested(transcript):
             return False
