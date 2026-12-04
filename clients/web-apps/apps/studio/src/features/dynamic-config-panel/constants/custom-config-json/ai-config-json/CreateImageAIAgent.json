@@ -17,6 +17,7 @@
         "credential_name": "",
         "model": ""
       },
+      "hideByok": true,
       "required": false,
       "category": "Models"
     },
