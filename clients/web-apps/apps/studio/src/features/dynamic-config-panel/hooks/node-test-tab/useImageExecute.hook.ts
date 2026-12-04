@@ -7,9 +7,12 @@ import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
 import { getModelConfig } from "../../utils/ai-node-config-helper";
 import {
+  IMAGE_EMPTY_PROMPT_MESSAGE,
   IMAGE_REFERENCE_LIMIT_MESSAGE,
   IMAGE_REFERENCE_MAX_COUNT,
   IMAGE_REFERENCE_MAX_TOTAL_BYTES,
+  isDataUrlReference,
+  validateImageReferenceUrl,
 } from "../../utils/image-reference.util";
 import { useResetOnTestTabOpen } from "./useResetOnTestTabOpen";
 
@@ -21,15 +24,9 @@ export function useImageExecute(formData: Record<string, unknown>) {
   const mutation = useExecuteImageMutation();
   useResetOnTestTabOpen(mutation.reset);
 
-  async function buildPayload(
-    prompt: string,
-    referenceImages: string[],
-  ): Promise<ImageRequestDto | null> {
+  function buildPayload(prompt: string, referenceImages: string[]): ImageRequestDto | null {
     const modelConfigData = getModelConfig(formData);
-    if (!modelConfigData) {
-      toast.error("Model configuration is missing");
-      return null;
-    }
+    if (!modelConfigData) return null;
 
     return {
       provider: modelConfigData.config.provider,
@@ -46,9 +43,17 @@ export function useImageExecute(formData: Record<string, unknown>) {
     };
   }
 
-  async function execute(prompt: string, referenceImages: string[]) {
+  function execute(prompt: string, referenceImages: string[]) {
     if (!prompt.trim()) {
-      toast.error("Enter a prompt first.");
+      toast.error(IMAGE_EMPTY_PROMPT_MESSAGE);
+      return;
+    }
+    const invalidUrlMessage = referenceImages
+      .filter((reference) => !isDataUrlReference(reference))
+      .map(validateImageReferenceUrl)
+      .find((message) => message !== null);
+    if (invalidUrlMessage) {
+      toast.error(invalidUrlMessage);
       return;
     }
     if (
@@ -58,18 +63,22 @@ export function useImageExecute(formData: Record<string, unknown>) {
       toast.error(IMAGE_REFERENCE_LIMIT_MESSAGE);
       return;
     }
-    const payload = await buildPayload(prompt, referenceImages);
-    if (!payload) return;
+    const payload = buildPayload(prompt, referenceImages);
+    if (!payload) {
+      toast.error("Model configuration is missing");
+      return;
+    }
     mutation.mutate(payload);
   }
 
-  return { ...mutation, execute };
+  return { ...mutation, buildPayload, execute };
 }
 
-/** Estimates decoded bytes of data-URL references without decoding them. */
-function estimatedDataUrlBytes(dataUrls: string[]): number {
-  return dataUrls.reduce((total, dataUrl) => {
-    const payload = dataUrl.split(",", 2)[1] ?? "";
+/** Estimates decoded bytes of inline references without decoding them; remote URLs are capped on the server. */
+function estimatedDataUrlBytes(references: string[]): number {
+  return references.reduce((total, reference) => {
+    if (!isDataUrlReference(reference)) return total;
+    const payload = reference.split(",", 2)[1] ?? "";
     return total + Math.floor((payload.length * 3) / 4);
   }, 0);
 }

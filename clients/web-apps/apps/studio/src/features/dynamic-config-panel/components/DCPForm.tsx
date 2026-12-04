@@ -1,8 +1,15 @@
 import { LoadingSpinner } from "@avplatform/ui";
 import { Form } from "@avplatform/ui/form";
 import { cn } from "@avplatform/ui/lib";
-import { FlaskIcon, InfoIcon, MagnifyingGlassIcon, PlayIcon } from "@phosphor-icons/react";
-import { useEffect, useMemo, useState } from "react";
+import {
+  CpuIcon,
+  FlaskIcon,
+  ImageSquareIcon,
+  InfoIcon,
+  MagnifyingGlassIcon,
+  PlayIcon,
+} from "@phosphor-icons/react";
+import { type ComponentType, useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import ImproveWithAIButton from "@/features/dynamic-config-panel/components/dcp-tabs/ImproveWithAIButton";
@@ -20,6 +27,13 @@ import { DCPTabsTrigger } from "./dcp-tabs/DCPTabsTrigger";
 import { DCPTabsWrapper } from "./dcp-tabs/DCPTabsWrapper";
 import TestTabContent from "./dcp-tabs/node-test-tab/TestTabContent";
 import { VoiceAgentPromptAction } from "./fields-for-form/prompt-field/VoiceAgentPromptAction";
+
+const IMAGE_AI_NODE_NAME = "CreateImageAIAgent";
+
+const IMAGE_AI_TAB_ICONS: Record<string, ComponentType<{ className?: string }>> = {
+  Models: CpuIcon,
+  Inputs: ImageSquareIcon,
+};
 
 export const DCPForm = () => {
   const [showOuputFields, setShowOutputFields] = useState(false);
@@ -48,6 +62,8 @@ export const DCPForm = () => {
     setSelectedTab,
     tabKeys,
   } = useDefineDCPForm();
+
+  const isImageAgentNode = nodeUniqueName === IMAGE_AI_NODE_NAME;
 
   // Watch all form values
   const watchedValues = watch();
@@ -121,11 +137,15 @@ export const DCPForm = () => {
         <DCPTabsWrapper setTabValue={handleTabChange} tabValue={selectedTab}>
           <DCPTabsListWrapper>
             <DCPTabsList>
-              {tabKeys?.map((key) => (
-                <DCPTabsTrigger key={key} tabValue={key}>
-                  {key.replace(/([a-z])([A-Z])/g, "$1 $2")}
-                </DCPTabsTrigger>
-              ))}
+              {tabKeys?.map((key) => {
+                const TabIcon = isImageAgentNode ? IMAGE_AI_TAB_ICONS[key] : undefined;
+                return (
+                  <DCPTabsTrigger key={key} tabValue={key}>
+                    {TabIcon && <TabIcon className="size-3.5" />}
+                    {key.replace(/([a-z])([A-Z])/g, "$1 $2")}
+                  </DCPTabsTrigger>
+                );
+              })}
               {isTestTabVisible && (
                 <DCPTabsTrigger tabValue="Test" handleClick={() => void flushNow()}>
                   <TestIcon className="size-3.5" />
@@ -212,11 +232,13 @@ export const DCPForm = () => {
 
             {/* Prompt helpers / history notice. Changes auto-commit at panel boundaries. */}
             {selectedTab !== "Test" &&
-              (isAgentHistory || isVoicePersonaTab || (promptField && !isChatAgent)) && (
+              (isAgentHistory ||
+                isVoicePersonaTab ||
+                (promptField && !isChatAgent && !isImageAgentNode)) && (
                 <DCPTabsFooterWrapper className={cn("justify-between")}>
                   {isVoicePersonaTab && !isAgentHistory && <VoiceAgentPromptAction />}
 
-                  {promptField && !isAgentHistory && !isChatAgent && (
+                  {promptField && !isAgentHistory && !isChatAgent && !isImageAgentNode && (
                     <ImproveWithAIButton
                       disabled={isAgentHistory}
                       name={promptField.name}

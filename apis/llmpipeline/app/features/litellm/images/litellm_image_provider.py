@@ -1,24 +1,30 @@
-# LiteLLM-backed image generation/editing provider.
+# LiteLLM-backed image provider.
 #
-# One capability covers both modes: reference images switch the provider call
-# from generation to editing. Image models run on the caller's own (BYOK)
-# workspace credentials only, because the platform has no image models of its
-# own and no credit mapping for them; usable usage is recorded against the
-# caller's key and platform credits never apply.
+# One capability covers every image prompt: reference images are optional
+# context and the prompt decides the job. Image models run on the caller's own
+# (BYOK) workspace credentials only, because the platform has no image models
+# of its own and no credit mapping for them; usable usage is recorded against
+# the caller's key and platform credits never apply.
 from __future__ import annotations
 
 import base64
 import time
 
+import httpx
 from fastapi import HTTPException
 
 from app.core.logger import log_exception, logger
 from app.features.auth.authenticated_user import User
+from app.features.custom_tools.url_guard import UnsafeUrlError
 from app.utils.errors import friendly_error
 
 from ..core.credit_utils import build_byok_entry, post_byok_usage, should_record_byok
 from ..core.credentials import is_byok, resolve_credential_name
-from ..core.litellm_service import litellm_service
+from ..core.litellm_service import (
+    _fetch_image_bytes,
+    litellm_service,
+    sniff_image_mime_type,
+)
 from ..core.provider_registry import (
     get_credit_service_type,
     normalize_provider,
@@ -29,10 +35,12 @@ from ..core.schemas import (
     IMAGE_ALLOWED_QUALITIES,
     IMAGE_ALLOWED_SIZES,
     IMAGE_EMPTY_PROMPT_MESSAGE,
+    IMAGE_REFERENCE_CONTENT_MESSAGE,
     IMAGE_REFERENCE_LIMIT_MESSAGE,
     IMAGE_REFERENCE_MAX_COUNT,
     IMAGE_REFERENCE_MAX_TOTAL_BYTES,
     IMAGE_REFERENCE_MIME_TYPES,
+    IMAGE_REFERENCE_URL_MESSAGE,
     ImageRequest,
     ImageResponse,
 )
@@ -74,6 +82,36 @@ def decode_reference_image(data_url: str) -> bytes:
         raise HTTPException(status_code=400, detail="Reference image is not valid base64.")
 
 
+async def load_reference_image(reference: str) -> bytes:
+    """Load an inline data URL or fetch an https:// reference, returning raw bytes.
+
+    Anything else is refused with a readable 400 so the Test tab and flow runs
+    can show the reason; fetched content must sniff as PNG, JPEG or WebP.
+    """
+    trimmed = reference.strip()
+    if trimmed.lower().startswith("data:"):
+        return decode_reference_image(trimmed)
+    if not trimmed.lower().startswith("https://"):
+        raise HTTPException(status_code=400, detail=IMAGE_REFERENCE_URL_MESSAGE)
+
+    try:
+        raw = await _fetch_image_bytes(trimmed, subject="reference image")
+    except UnsafeUrlError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=f"The reference image URL could not be used. {error}",
+        )
+    except httpx.HTTPError:
+        raise HTTPException(
+            status_code=400,
+            detail="The reference image URL could not be downloaded.",
+        )
+
+    if sniff_image_mime_type(raw) is None:
+        raise HTTPException(status_code=400, detail=IMAGE_REFERENCE_CONTENT_MESSAGE)
+    return raw
+
+
 def _effective_size(size: str | None) -> str | None:
     normalized = (size or "").strip().lower()
     if not normalized or normalized == "auto":
@@ -108,7 +146,7 @@ class LiteLLMImageProvider:
     """Image provider that delegates to LiteLLM's image generation/edit calls."""
 
     async def generate(self, image_request: ImageRequest, user: User) -> ImageResponse:
-        """Generate (no references) or edit (one or more references) one image.
+        """Run one image prompt, using reference images as optional context.
 
         A workspace credential is required: image models are always called with
         the caller's own key, so no platform credits are checked or posted.
@@ -136,14 +174,17 @@ class LiteLLMImageProvider:
         effective_size = _effective_size(image_request.size)
         effective_quality = _effective_quality(image_request.quality)
 
-        reference_images = [
-            decode_reference_image(reference) for reference in image_request.reference_images
-        ]
-        if sum(len(raw) for raw in reference_images) > IMAGE_REFERENCE_MAX_TOTAL_BYTES:
-            raise HTTPException(status_code=400, detail=IMAGE_REFERENCE_LIMIT_MESSAGE)
+        reference_images: list[bytes] = []
+        total_reference_bytes = 0
+        for reference in image_request.reference_images:
+            raw = await load_reference_image(reference)
+            total_reference_bytes += len(raw)
+            if total_reference_bytes > IMAGE_REFERENCE_MAX_TOTAL_BYTES:
+                raise HTTPException(status_code=400, detail=IMAGE_REFERENCE_LIMIT_MESSAGE)
+            reference_images.append(raw)
 
         try:
-            output, mime_type = await litellm_service.generate_image(
+            output, mime_type, text = await litellm_service.generate_image(
                 image_request.provider,
                 image_request.model,
                 prompt=image_request.prompt.strip(),
@@ -173,6 +214,7 @@ class LiteLLMImageProvider:
             model=image_request.model,
             output=output,
             mime_type=mime_type,
+            text=text,
             status="completed",
             credential_name=image_request.credential_name,
             size=effective_size,
