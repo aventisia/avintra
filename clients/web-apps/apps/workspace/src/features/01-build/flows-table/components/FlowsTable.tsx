@@ -213,7 +213,6 @@ export const FlowsTable = () => {
     onSearchTextChange: setSearchText,
     tableKey: ASSIGNED_AGENTS_TABLE_KEY,
     queryKeys: ASSIGNED_AGENTS_TABLE_QUERY_KEYS,
-    enableSorting: false,
     initialState: ASSIGNED_AGENTS_TABLE_INITIAL_STATE,
   });
 
@@ -282,7 +281,7 @@ export const FlowsTable = () => {
                   onPressedChange={setShowArchived}
                 />
               )}
-              {hasTD && <TableCNSortMenu table={buildTable} />}
+              <TableCNSortMenu table={toolbarTable} />
             </TableCNToolbar>
           </div>
 
