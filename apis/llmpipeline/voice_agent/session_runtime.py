@@ -28,7 +28,7 @@ from livekit.rtc import RemoteParticipant
 from app.core.config import settings, voice_tts_stream_url
 from app.core.logger import logger
 from app.features.litellm.tts.litellm_tts_provider import supports_streaming
-from app.features.redaction import RedactionPolicy, redaction_spans
+from app.features.redaction import RedactionPolicy
 
 from .chat_bridge import (
     KnowledgePrefetcher,
@@ -75,6 +75,12 @@ from .persistence import (
     persist_voice_introduction,
 )
 from .realtime_adapters import RealtimeConfigurationError, build_realtime_model
+from .recording_redaction_batcher import (
+    MIN_SPEAKING_WINDOW_SECONDS,
+    SPEAKING_RATE_CHARS_PER_SECOND,
+    RecordingRedactionBatcher,
+)
+from .redaction_batcher import VoiceRedactionBatcher
 from .stt_adapter import (
     STTConfigurationError,
     build_stt,
@@ -95,18 +101,14 @@ RECORDING_FINALIZE_TIMEOUT_SECONDS = 60.0
 # IMPORTANT NOTE: the initial consent wait is a conversation pause; the second one
 # follows an audible re-ask, so a long one reads as a hung call.
 CONSENT_REASK_GRACE_SECONDS = 10.0
-SPEAKING_RATE_CHARS_PER_SECOND = 15.0
-RECORDING_MUTE_MARGIN_SECONDS = 0.15
-MIN_MUTE_SECONDS = 0.25
-MIN_SPEAKING_WINDOW_SECONDS = 1.0
-MIN_SPEECH_DURATION_SECONDS = 0.2
 
 # IMPORTANT NOTE: a provider or LiveKit close that never returns holds the job
 # process forever; the default pool has two, so two such calls starve every
 # later dispatch. Bound teardown so the process always returns to the pool.
 # Redaction finalization gets its own shorter bound so a timeout can still write
-# a terminal status before teardown ends.
-FINISH_TIMEOUT_SECONDS = 75.0
+# a terminal status before teardown ends. The bound covers a recording flush plus
+# finalize (recording and transcript flushes run concurrently).
+FINISH_TIMEOUT_SECONDS = 120.0
 DELETE_ROOM_TIMEOUT_SECONDS = 5.0
 MAX_CALL_DURATION_SECONDS = 3600.0
 
@@ -230,9 +232,10 @@ class VoiceSession:
     # IMPORTANT NOTE: this is a perf_counter base for mute offsets, distinct from
     # recording.started_at, which is wall-clock time for the status sidecar.
     recording_started_at: float | None = None
-    recording_segments: list[RecordingSegment] = field(default_factory=list)
     recording_redaction_active: bool = False
+    recording_redaction_batcher: RecordingRedactionBatcher | None = None
     redaction_policy: RedactionPolicy = field(default_factory=RedactionPolicy)
+    redaction_batcher: VoiceRedactionBatcher | None = None
     caller_speaking_started_at: float | None = None
     caller_spoken_at: float | None = None
     agent_speaking_started_at: float | None = None
@@ -378,15 +381,16 @@ class VoiceSession:
         end_at: float | None,
         transcript: str,
     ) -> None:
-        if not self.recording_redaction_active:
+        batcher = self.recording_redaction_batcher
+        if not self.recording_redaction_active or batcher is None:
             return
-        spans = redaction_spans(transcript, self.redaction_policy, speech=True)
-        if not spans:
+        transcript = (transcript or "").strip()
+        if not transcript:
             return
         if self.recording_started_at is None:
-            # IMPORTANT NOTE: PII was detected but the recording clock is unknown;
-            # the negative sentinel makes finalization fail closed instead of shipping audio.
-            self.recording_segments.append(RecordingSegment(start_s=-1.0, end_s=-1.0))
+            # IMPORTANT NOTE: speech exists but the recording clock is unknown;
+            # finalization fails closed instead of shipping unaligned audio.
+            self.recording_uncertain = True
             return
 
         end_at = end_at or time.perf_counter()
@@ -395,22 +399,9 @@ class VoiceSession:
                 MIN_SPEAKING_WINDOW_SECONDS,
                 len(transcript) / SPEAKING_RATE_CHARS_PER_SECOND,
             )
-        duration = max(MIN_SPEECH_DURATION_SECONDS, end_at - start_at)
-        text_length = max(1, len(transcript))
-        for span in spans:
-            span_start = start_at + duration * (span.start / text_length)
-            span_end = start_at + duration * (span.end / text_length)
-            # IMPORTANT NOTE: text position only estimates playout time; a small
-            # margin keeps the edge of a spoken value inside the muted range.
-            start_s = max(
-                0.0,
-                span_start - self.recording_started_at - RECORDING_MUTE_MARGIN_SECONDS,
-            )
-            end_s = max(
-                start_s + MIN_MUTE_SECONDS,
-                span_end - self.recording_started_at + RECORDING_MUTE_MARGIN_SECONDS,
-            )
-            self.recording_segments.append(RecordingSegment(start_s=start_s, end_s=end_s))
+        start_s = max(0.0, start_at - self.recording_started_at)
+        end_s = max(0.0, end_at - self.recording_started_at)
+        batcher.add_window(start_s, end_s, transcript)
 
     def _capture_assistant_text(self, text: str) -> None:
         text = " ".join(part for part in (self.pending_assistant_text, text) if part)
@@ -654,7 +645,7 @@ class VoiceSession:
                 "[voice-agent] call recording start timed out conversation=%s",
                 self.claims.conversation_id,
             )
-            if self.redaction_policy.recording_active:
+            if self.redaction_policy.recording_required:
                 await asyncio.to_thread(
                     write_recording_status,
                     self.claims,
@@ -674,6 +665,13 @@ class VoiceSession:
 
         self.recording_started_at = time.perf_counter()
         self.recording_redaction_active = self.redaction_policy.recording_active
+        if self.recording_redaction_active:
+            self.recording_redaction_batcher = RecordingRedactionBatcher(
+                self.claims,
+                self.agent_settings,
+                self.redaction_policy,
+            )
+            self.recording_redaction_batcher.start()
         # IMPORTANT NOTE: the status blob gates the download, but the audio only
         # exists after egress stops; never make the caller wait for this upload.
         self.recording_status_task = asyncio.create_task(
@@ -681,7 +679,7 @@ class VoiceSession:
                 write_recording_status,
                 self.claims,
                 STATUS_PROCESSING
-                if self.recording_redaction_active
+                if self.redaction_policy.recording_required
                 else STATUS_NOT_REQUIRED,
                 started_at=self.recording.started_at,
             )
@@ -902,7 +900,6 @@ async def run_session(
         claims.conversation_id,
         publish=RoomEventPublisher(ctx.room),
         persist_turn=turn_timing,
-        redaction_policy=redaction_policy,
         engine=mode,
     )
     lifecycle = VoiceConversationLifecycle(claims)
@@ -977,6 +974,15 @@ async def run_session(
         claims.flow_version_id,
         agent_settings.get("agentName"),
     )
+
+    if redaction_policy.ai_active:
+        session.redaction_batcher = VoiceRedactionBatcher(
+            claims,
+            agent_settings,
+            redaction_policy,
+            build_user(claims),
+        )
+        session.redaction_batcher.start()
 
     try:
         if session.disconnected.is_set():
@@ -1353,10 +1359,47 @@ async def _finish(session: VoiceSession) -> None:
         # IMPORTANT NOTE: the finalize write must land after the start write, or a
         # late "processing" would overwrite a terminal status and block the file.
         await asyncio.gather(recording_status_task, return_exceptions=True)
+    if session.realtime_transcript is not None:
+        # IMPORTANT NOTE: the writer flushes queued turns only on close, so the
+        # transcript redaction flush has to start after this.
+        await session.realtime_transcript.aclose()
+    redaction_batcher = getattr(session, "redaction_batcher", None)
+    transcript_redaction_close = (
+        asyncio.create_task(
+            _flush_transcript_redaction(
+                redaction_batcher, session.claims.conversation_id
+            )
+        )
+        if redaction_batcher is not None
+        else None
+    )
+    recording_segments: list[RecordingSegment] = []
+    recording_batcher = getattr(session, "recording_redaction_batcher", None)
+    if recording_batcher is not None:
+        try:
+            recording_segments = await asyncio.wait_for(
+                recording_batcher.aclose(flush=True),
+                timeout=settings.VOICE_PII_FLUSH_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            logger.warning(
+                "[voice-agent] recording AI redaction flush timed out conversation=%s",
+                session.claims.conversation_id,
+            )
+            recording_segments = await recording_batcher.aclose(flush=False)
+        except Exception:
+            logger.exception(
+                "[voice-agent] recording AI redaction flush failed conversation=%s",
+                session.claims.conversation_id,
+            )
+            recording_segments = await recording_batcher.aclose(flush=False)
     recording_started_at = getattr(session.recording, "started_at", None)
     had_recording = session.recording is not None or session.recording_uncertain
     if had_recording:
-        if session.recording_uncertain and session.redaction_policy.recording_active:
+        if (
+            session.recording_uncertain
+            and session.redaction_policy.recording_required
+        ):
             await asyncio.to_thread(
                 write_recording_status,
                 session.claims,
@@ -1370,7 +1413,7 @@ async def _finish(session: VoiceSession) -> None:
                     finalize_recording(
                         session.claims,
                         session.agent_settings,
-                        session.recording_segments,
+                        recording_segments,
                         had_recording=session.recording is not None,
                         started_at=recording_started_at,
                     ),
@@ -1413,12 +1456,12 @@ async def _finish(session: VoiceSession) -> None:
         await session.pipeline_bridge.aclose()
     elif session.knowledge_prefetcher is not None:
         await session.knowledge_prefetcher.aclose()
-    if session.realtime_transcript is not None:
-        await session.realtime_transcript.aclose()
     if session.realtime_usage is not None:
         await session.realtime_usage.flush()
     if session.stt_usage is not None:
         await session.stt_usage.flush()
+    if transcript_redaction_close is not None:
+        await transcript_redaction_close
     session.events.close(
         session.close_reason or "job_shutdown",
         error=session.close_failed,
@@ -1430,3 +1473,30 @@ async def _finish(session: VoiceSession) -> None:
         "[voice-agent] ended conversation=%s",
         session.claims.conversation_id,
     )
+
+
+async def _flush_transcript_redaction(
+    batcher: VoiceRedactionBatcher,
+    conversation_id: str,
+) -> None:
+    """Flush the transcript batcher, marking pending rows failed when that is impossible."""
+
+    try:
+        await asyncio.wait_for(
+            batcher.aclose(flush=True),
+            timeout=settings.VOICE_PII_FLUSH_TIMEOUT_SECONDS,
+        )
+    except TimeoutError:
+        logger.warning(
+            "[voice-agent] transcript redaction flush timed out conversation=%s",
+            conversation_id,
+        )
+        await batcher.aclose(flush=False)
+        await batcher.mark_failed()
+    except Exception:
+        logger.exception(
+            "[voice-agent] transcript redaction flush failed conversation=%s",
+            conversation_id,
+        )
+        await batcher.aclose(flush=False)
+        await batcher.mark_failed()

@@ -117,7 +117,7 @@ def recording_redaction_policy(agent_settings: Mapping[str, Any] | None) -> Reda
 
 
 def recording_needs_redaction(agent_settings: Mapping[str, Any] | None) -> bool:
-    return recording_redaction_policy(agent_settings).recording_active
+    return recording_redaction_policy(agent_settings).recording_required
 
 
 def _download_blob(claims: VoiceJobClaims, blob_name: str) -> bytes | None:
@@ -125,8 +125,16 @@ def _download_blob(claims: VoiceJobClaims, blob_name: str) -> bytes | None:
     if client is None:
         return None
     try:
+        from azure.core.exceptions import ResourceNotFoundError
+    except Exception:
+        return None
+    try:
         blob = client.get_blob_client(container=claims.tenant_container, blob=blob_name)
         return blob.download_blob().readall()
+    except ResourceNotFoundError:
+        # IMPORTANT NOTE: egress writes the file after stop_egress returns, so
+        # the polling loop expects a missing blob until the upload lands.
+        return None
     except Exception:
         logger.exception(
             "[voice-agent] failed to download recording conversation=%s",
@@ -274,6 +282,11 @@ async def _wait_for_blob(claims: VoiceJobClaims, blob_name: str) -> bytes | None
         if data:
             return data
         await asyncio.sleep(delay_s)
+    logger.warning(
+        "[voice-agent] recording blob missing after retries conversation=%s blob=%s",
+        claims.conversation_id,
+        blob_name,
+    )
     return None
 
 
@@ -291,12 +304,24 @@ async def finalize_recording(
         return
 
     policy = recording_redaction_policy(agent_settings)
-    if not policy.recording_active:
+    if not policy.recording_required:
         await asyncio.to_thread(
             write_recording_status,
             claims,
             STATUS_NOT_REQUIRED,
             reason="disabled",
+            started_at=started_at,
+        )
+        return
+
+    # IMPORTANT NOTE: patterns no longer detect PII, so a required recording
+    # without an AI model must stay non-downloadable instead of shipping raw audio.
+    if not policy.recording_active:
+        await asyncio.to_thread(
+            write_recording_status,
+            claims,
+            STATUS_FAILED,
+            reason="redaction_unavailable",
             started_at=started_at,
         )
         return
@@ -327,10 +352,8 @@ async def finalize_recording(
         )
         return
 
-    # IMPORTANT NOTE: if PII was detected but we have no usable segments, fail closed.
-    # A segment list is captured during the call; empty list with recording active means
-    # either no PII (safe) or detection was not possible. We only mute when segments exist.
-    # The caller marks detection uncertainty via a sentinel segment.
+    # IMPORTANT NOTE: the batcher marks detection failure with a negative segment;
+    # an empty list means it ran and found nothing, so only the sentinel fails closed.
     if any(segment.start_s < 0 for segment in segments):
         await asyncio.to_thread(
             write_recording_status,

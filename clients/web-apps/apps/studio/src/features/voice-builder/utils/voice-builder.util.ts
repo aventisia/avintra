@@ -1,3 +1,8 @@
+import {
+  hasRedactionModel,
+  redactionCategoryCount,
+} from "@/utils/voice-redaction/voice-redaction.util";
+
 import { VOICE_ENGINE_MODEL_FIELDS, VOICE_FIELDS } from "../constants/voice-builder.constant";
 import type {
   VoiceEngineMode,
@@ -167,11 +172,23 @@ const getPromptReadiness = (values: FormValues) => {
   return { hint: "", isReady: true };
 };
 
+const getPrivacyReadiness = (values: FormValues) => {
+  const enabled =
+    values[VOICE_FIELDS.redactionTranscriptEnabled] === true ||
+    values[VOICE_FIELDS.redactionRecordingEnabled] === true;
+  if (!enabled || redactionCategoryCount(values[VOICE_FIELDS.redactionCategories]) === 0)
+    return { hint: "", isReady: true };
+  if (!hasRedactionModel(values[VOICE_FIELDS.redactionModel]))
+    return { hint: "Pick an AI redaction model.", isReady: false };
+  return { hint: "", isReady: true };
+};
+
 /** Every required setup check in tab order, each with the hint for its first unmet step. */
 export const getVoiceReadiness = (values: FormValues): VoiceReadinessCheck[] => {
   return [
     { section: "prompt", label: "Prompt", ...getPromptReadiness(values) },
     { section: "engine", label: "Engine", ...getEngineReadiness(values) },
+    { section: "privacy", label: "Privacy", ...getPrivacyReadiness(values) },
   ];
 };
 

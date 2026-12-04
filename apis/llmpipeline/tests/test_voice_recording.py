@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
+from azure.core.exceptions import ResourceNotFoundError
 from livekit.api import EncodedFileType
 
 from app.core.config import settings
@@ -18,6 +20,7 @@ from voice_agent.events import VoiceSessionEvents
 from voice_agent.consent import ConsentGrant
 from voice_agent.consent.state import PURPOSE_AUDIO
 from voice_agent.metadata import VoiceJobClaims
+from voice_agent.recording_redaction_batcher import RecordingRedactionBatcher
 
 TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
 USER_ID = UUID("22222222-2222-2222-2222-222222222222")
@@ -91,14 +94,27 @@ def test_recording_blob_matches_the_workspace_path():
     )
 
 
-def test_pipeline_assistant_speech_is_captured_for_recording():
-    policy = RedactionPolicy.from_settings(
+class _RecordingBatcher:
+    def __init__(self) -> None:
+        self.windows: list[tuple[float, float, str]] = []
+
+    def add_window(self, start_s: float, end_s: float, text: str) -> None:
+        self.windows.append((start_s, end_s, text))
+
+
+def _recording_policy():
+    return RedactionPolicy.from_settings(
         {
             "recording": {"enabled": True},
             "categories": [{"name": "email"}],
+            "ai": {"provider": "openai", "model": "gpt-4o-mini"},
         }
     )
-    events = VoiceSessionEvents(CONVERSATION_ID, redaction_policy=policy)
+
+
+def test_pipeline_assistant_speech_is_captured_for_recording():
+    events = VoiceSessionEvents(CONVERSATION_ID)
+    batcher = _RecordingBatcher()
     session = session_runtime.VoiceSession(
         ctx=SimpleNamespace(),
         claims=_claims(),
@@ -109,7 +125,8 @@ def test_pipeline_assistant_speech_is_captured_for_recording():
         caller_identity="user",
         recording_started_at=time.perf_counter(),
         recording_redaction_active=True,
-        redaction_policy=policy,
+        recording_redaction_batcher=batcher,
+        redaction_policy=_recording_policy(),
     )
     events.assistant_speech = session.on_assistant_speech
 
@@ -123,40 +140,39 @@ def test_pipeline_assistant_speech_is_captured_for_recording():
         SimpleNamespace(old_state="speaking", new_state="listening")
     )
 
-    [segment] = session.recording_segments
-    assert segment.start_s >= 0
-    assert segment.end_s > segment.start_s
+    [(start_s, end_s, text)] = batcher.windows
+    assert start_s >= 0
+    assert end_s > start_s
+    assert text == "Your email is jane@example.com."
 
 
 def test_pending_assistant_text_is_captured_without_a_speaking_timer():
-    policy = RedactionPolicy.from_settings(
-        {
-            "recording": {"enabled": True},
-            "categories": [{"name": "email"}],
-        }
-    )
+    batcher = _RecordingBatcher()
     session = session_runtime.VoiceSession(
         ctx=SimpleNamespace(),
         claims=_claims(),
         agent_settings={},
         started_at=time.perf_counter(),
-        events=VoiceSessionEvents(CONVERSATION_ID, redaction_policy=policy),
+        events=VoiceSessionEvents(CONVERSATION_ID),
         lifecycle=SimpleNamespace(),
         caller_identity="user",
         recording_started_at=time.perf_counter() - 60.0,
         recording_redaction_active=True,
-        redaction_policy=policy,
+        recording_redaction_batcher=batcher,
+        redaction_policy=_recording_policy(),
         pending_assistant_text="Your email is jane@example.com.",
     )
 
     session._capture_pending_assistant_text()
 
-    [segment] = session.recording_segments
-    assert segment.start_s >= 0
-    assert segment.end_s > segment.start_s
+    [(start_s, end_s, text)] = batcher.windows
+    assert start_s >= 0
+    assert end_s > start_s
+    assert text == "Your email is jane@example.com."
 
 
 def test_empty_assistant_item_keeps_the_speaking_window():
+    batcher = SimpleNamespace(add_window=lambda *args: pytest.fail("no window expected"))
     session = session_runtime.VoiceSession(
         ctx=SimpleNamespace(),
         claims=_claims(),
@@ -167,6 +183,7 @@ def test_empty_assistant_item_keeps_the_speaking_window():
         caller_identity="user",
         recording_started_at=100.0,
         recording_redaction_active=True,
+        recording_redaction_batcher=batcher,
     )
     session.agent_speaking_started_at = 105.0
     session.agent_spoken_at = 110.0
@@ -175,7 +192,6 @@ def test_empty_assistant_item_keeps_the_speaking_window():
 
     assert session.agent_speaking_started_at == 105.0
     assert session.agent_spoken_at == 110.0
-    assert session.recording_segments == []
 
 
 def test_blob_wait_budget_fits_the_finalize_timeout():
@@ -183,6 +199,50 @@ def test_blob_wait_budget_fits_the_finalize_timeout():
         sum(recording_redaction.RECORDING_BLOB_WAIT_DELAYS)
         < session_runtime.RECORDING_FINALIZE_TIMEOUT_SECONDS
     )
+
+
+class _BlobClient:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def get_blob_client(self, **_kwargs):
+        return self
+
+    def download_blob(self):
+        raise self.error
+
+
+def test_missing_recording_blob_is_expected_while_egress_finalizes(
+    monkeypatch, caplog
+):
+    missing = _BlobClient(
+        ResourceNotFoundError("The specified blob does not exist.")
+    )
+    monkeypatch.setattr(
+        recording_redaction, "_blob_service_client", lambda _claims: missing
+    )
+
+    with caplog.at_level(logging.ERROR):
+        assert (
+            recording_redaction._download_blob(_claims(), "recordings/x.ogg") is None
+        )
+
+    assert caplog.records == []
+
+
+def test_unexpected_recording_download_error_is_logged(monkeypatch, caplog):
+    broken = _BlobClient(RuntimeError("storage down"))
+    monkeypatch.setattr(
+        recording_redaction, "_blob_service_client", lambda _claims: broken
+    )
+
+    with caplog.at_level(logging.ERROR):
+        assert (
+            recording_redaction._download_blob(_claims(), "recordings/x.ogg") is None
+        )
+
+    assert len(caplog.records) == 1
+    assert "failed to download recording" in caplog.records[0].getMessage()
 
 
 def test_discard_recording_waits_for_the_audio_then_removes_the_status(monkeypatch):
@@ -207,24 +267,20 @@ def test_discard_recording_waits_for_the_audio_then_removes_the_status(monkeypat
     assert deleted[-1].endswith(".status.json")
 
 
-def test_recording_window_mutes_only_the_pii_value():
-    policy = RedactionPolicy.from_settings(
-        {
-            "recording": {"enabled": True},
-            "categories": [{"name": "email"}],
-        }
-    )
+def test_recording_window_is_captured_with_its_playout_times():
+    batcher = _RecordingBatcher()
     session = session_runtime.VoiceSession(
         ctx=SimpleNamespace(),
         claims=_claims(),
         agent_settings={},
         started_at=100.0,
-        events=VoiceSessionEvents(CONVERSATION_ID, redaction_policy=policy),
+        events=VoiceSessionEvents(CONVERSATION_ID),
         lifecycle=SimpleNamespace(),
         caller_identity="user",
         recording_started_at=100.0,
         recording_redaction_active=True,
-        redaction_policy=policy,
+        recording_redaction_batcher=batcher,
+        redaction_policy=_recording_policy(),
     )
 
     session._capture_recording_window(
@@ -233,9 +289,139 @@ def test_recording_window_mutes_only_the_pii_value():
         "Hello there. Your email is jane@example.com. Thanks.",
     )
 
-    [segment] = session.recording_segments
-    assert 14.5 < segment.start_s < 16.0
-    assert 18.0 < segment.end_s < 19.0
+    assert batcher.windows == [
+        (
+            10.0,
+            20.0,
+            "Hello there. Your email is jane@example.com. Thanks.",
+        )
+    ]
+
+
+class _DetectFake:
+    def __init__(self, values=None, *, error=None):
+        self.values = values or {}
+        self.error = error
+        self.calls: list[list[str]] = []
+
+    async def detect(self, texts):
+        self.calls.append(list(texts))
+        if self.error is not None:
+            raise self.error
+        return [tuple(self.values.get(text, [])) for text in texts]
+
+
+def _recording_batcher(detector) -> RecordingRedactionBatcher:
+    batcher = RecordingRedactionBatcher(
+        _claims(recording_enabled=True),
+        {},
+        _recording_policy(),
+    )
+    batcher._detector = detector
+    return batcher
+
+
+def test_recording_batcher_maps_detected_values_to_mute_segments():
+    detector = _DetectFake(
+        {"Your email is jane@example.com.": [("email", "jane@example.com")]}
+    )
+    batcher = _recording_batcher(detector)
+    batcher.add_window(10.0, 20.0, "Your email is jane@example.com.")
+
+    async def run():
+        batcher.start()
+        return await batcher.aclose(flush=True)
+
+    [segment] = asyncio.run(run())
+
+    assert 10.0 <= segment.start_s < segment.end_s <= 20.0
+    assert detector.calls == [["Your email is jane@example.com."]]
+
+
+def test_recording_batcher_batches_queued_windows():
+    detector = _DetectFake()
+    batcher = _recording_batcher(detector)
+    batcher.add_window(1.0, 2.0, "first")
+    batcher.add_window(3.0, 4.0, "second")
+
+    async def run():
+        batcher.start()
+        return await batcher.aclose(flush=True)
+
+    assert asyncio.run(run()) == []
+    assert detector.calls == [["first", "second"]]
+
+
+def test_recording_batcher_fails_closed_after_a_detection_error(monkeypatch):
+    async def no_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr(
+        "voice_agent.recording_redaction_batcher.asyncio.sleep", no_sleep
+    )
+    monkeypatch.setattr(settings, "VOICE_PII_MAX_ATTEMPTS", 1)
+    detector = _DetectFake(error=RuntimeError("provider down"))
+    batcher = _recording_batcher(detector)
+    batcher.add_window(1.0, 2.0, "Call Jane Doe")
+
+    async def run():
+        batcher.start()
+        return await batcher.aclose(flush=True)
+
+    [segment] = asyncio.run(run())
+
+    assert segment.start_s < 0
+
+
+def test_abandoned_close_returns_the_failed_sentinel():
+    batcher = _recording_batcher(_DetectFake())
+
+    async def run():
+        batcher.start()
+        return await batcher.aclose(flush=False)
+
+    [segment] = asyncio.run(run())
+
+    assert segment.start_s < 0
+
+
+def test_a_window_arriving_after_close_fails_the_recording():
+    batcher = _recording_batcher(_DetectFake())
+    asyncio.run(batcher.aclose(flush=True))
+
+    batcher.add_window(1.0, 2.0, "late")
+
+    assert batcher._failed is True
+
+
+def test_finalize_without_ai_fails_closed(monkeypatch):
+    written = []
+    monkeypatch.setattr(
+        recording_redaction,
+        "write_recording_status",
+        lambda *args, **kwargs: written.append((args[1], kwargs)) or True,
+    )
+
+    asyncio.run(
+        recording_redaction.finalize_recording(
+            _claims(recording_enabled=True),
+            {
+                "redaction": {
+                    "recording": {"enabled": True},
+                    "categories": [{"name": "email"}],
+                }
+            },
+            [],
+            had_recording=True,
+        )
+    )
+
+    assert written == [
+        (
+            recording_redaction.STATUS_FAILED,
+            {"reason": "redaction_unavailable", "started_at": None},
+        )
+    ]
 
 
 def test_finish_waits_for_the_start_status_before_finalizing(monkeypatch):

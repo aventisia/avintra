@@ -74,19 +74,30 @@ The test console reads the saved engine mode and model label through
 
 The Privacy tab edits `__CallRecording__Voice`,
 `__CallRecordingConsentRequired__Voice`, `__RedactionTranscriptEnabled__Voice`,
-`__RedactionRecordingEnabled__Voice`, and `__RedactionCategories__Voice`. Call
-recording is off by default. When on, a second switch controls whether the test
-console asks for consent before starting: with consent required, the agent
-announces recording and a caller who leaves consent unchecked gets an unrecorded
-call; without it, the agent records and announces recording for quality
-purposes. Transcript and voice redaction are on by
-default, seeded with email, phone, credit card, SSN, and IBAN. Categories are
-name-only; an empty category list redacts nothing. Agents saved before the split
-toggles keep their old single switch and, when it was on with no categories, the
-legacy five-category set. The runtime replaces matching values with
-`[REDACTED:category]` in saved transcripts, fetched chat history, and webhooks;
-live captions and speech keep the actual values. When voice redaction is on, the
-stored recording is muted after the call ends.
+`__RedactionRecordingEnabled__Voice`, `__RedactionCategories__Voice`, and
+`__ModelConfig__Redaction`. Call recording is off by default. When on, a second
+switch controls whether the test console asks for consent before starting: with
+consent required, the agent announces recording and a caller who leaves consent
+unchecked gets an unrecorded call; without it, the agent records and announces
+recording for quality purposes. Personal Data Redaction is a master switch over
+two independent paths: saving transcripts, chat history, and webhooks, and
+muting the stored recording. Turning the master off disables both paths; each
+path can still be turned off on its own. The configured AI model detects every
+configured category; publishing is blocked when redaction is on with categories
+but no model, so raw transcripts and recordings are never shipped. Transcript
+and voice redaction are on by default, seeded with email,
+phone, credit card, SSN, and IBAN. Categories are name-only; each row shows the
+`[REDACTED:<name>]` label it writes, and an empty category list redacts nothing,
+even when a model is configured. Agents saved before the split toggles keep
+their old single switch and, when it was on with no categories, the legacy
+five-category set. The batcher replaces detected values with
+`[REDACTED:category]` in saved transcripts, chat history, and tool calls after
+the row is written; webhook delivery runs one more detection pass, so a row the
+batcher has not reached yet still leaves redacted. Live captions keep the actual
+values. Recorded speech is detected
+from text windows during the call and muted by timestamp after the call ends;
+audio is never sent to the model. Voice redaction can only be changed while call
+recording is on.
 
 ## Shared settings
 
