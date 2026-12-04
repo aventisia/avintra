@@ -203,7 +203,54 @@ describe("getVoiceReadiness", () => {
     expect(getVoiceReadiness(READY_PIPELINE)).toEqual([
       { section: "prompt", label: "Prompt", hint: "", isReady: true },
       { section: "engine", label: "Engine", hint: "", isReady: true },
+      { section: "privacy", label: "Privacy", hint: "", isReady: true },
     ]);
+  });
+
+  it("blocks publishing when redaction is on with categories but no model", () => {
+    const redacting = {
+      ...READY_PIPELINE,
+      [VOICE_FIELDS.redactionTranscriptEnabled]: true,
+      [VOICE_FIELDS.redactionCategories]: [{ name: "email" }],
+    };
+
+    expect(getVoiceReadiness(redacting)[2]).toMatchObject({
+      section: "privacy",
+      isReady: false,
+      hint: "Pick an AI redaction model.",
+    });
+    expect(
+      getVoiceReadiness({
+        ...redacting,
+        [VOICE_FIELDS.redactionModel]: { provider: "openai", model: "gpt-4o-mini" },
+      })[2].isReady,
+    ).toBe(true);
+  });
+
+  it("blocks recording-only redaction without a model", () => {
+    const recording = {
+      ...READY_PIPELINE,
+      [VOICE_FIELDS.redactionTranscriptEnabled]: false,
+      [VOICE_FIELDS.redactionRecordingEnabled]: true,
+      [VOICE_FIELDS.redactionCategories]: [{ name: "email" }],
+    };
+
+    expect(getVoiceReadiness(recording)[2]).toMatchObject({
+      section: "privacy",
+      isReady: false,
+      hint: "Pick an AI redaction model.",
+    });
+  });
+
+  it("treats a whitespace-only provider or model as missing", () => {
+    const redacting = {
+      ...READY_PIPELINE,
+      [VOICE_FIELDS.redactionTranscriptEnabled]: true,
+      [VOICE_FIELDS.redactionCategories]: [{ name: "email" }],
+      [VOICE_FIELDS.redactionModel]: { provider: "  ", model: "gpt-4o-mini" },
+    };
+
+    expect(getVoiceReadiness(redacting)[2].isReady).toBe(false);
   });
 
   it("asks for the language model before the speech models", () => {

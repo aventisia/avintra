@@ -147,6 +147,14 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
         { name: "iban" },
       ],
     },
+    {
+      key: "__ModelConfig__Redaction",
+      value: {
+        provider: "",
+        credential_name: "",
+        model: "",
+      },
+    },
     { key: "__SfxToolCallCueEnabled__Voice", value: false },
     { key: "__SfxToolCallCueUrl__Voice", value: "" },
     { key: "__SfxAmbienceEnabled__Voice", value: false },

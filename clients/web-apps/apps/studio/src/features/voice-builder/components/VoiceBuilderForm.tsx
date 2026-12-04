@@ -201,7 +201,7 @@ export const VoiceBuilderForm = () => {
           >
             <VoicePronunciationTab />
           </VoiceBuilderSection>
-          <VoicePrivacySection renderField={renderField} />
+          <VoicePrivacySection renderField={renderField} renderModelField={renderModelField} />
         </Form>
       </div>
     </Tabs>

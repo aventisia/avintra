@@ -630,6 +630,7 @@ public class ConversationService : IConversationService
                         recordingEnabled = redaction.RecordingEnabled,
                         recordingReplacement = redaction.RecordingReplacement,
                         categories = redaction.Categories,
+                        ai = redaction.Ai,
                     },
                 }),
                 Encoding.UTF8,
