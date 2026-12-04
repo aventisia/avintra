@@ -7,8 +7,9 @@ never interrupt a voice conversation.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 from urllib.parse import urlsplit
 
 import httpx
@@ -29,11 +30,18 @@ from app.features.langgraph.checkpoint.models import (
 from app.features.redaction import (
     RedactionPolicy,
     add_counts,
-    redact_text,
     redaction_summary,
 )
+from app.features.redaction.ai_detector import AiPiiDetector
 
 WEBHOOK_TIMEOUT_SECONDS = 15.0
+
+
+@dataclass(frozen=True)
+class _TranscriptEntry:
+    role: str | None
+    content: str
+    message_metadata: dict[str, Any]
 
 
 async def validate_webhook_url(webhook_url: str) -> str:
@@ -75,14 +83,13 @@ def _redacted_host(url: str) -> str:
 
 def compose_transcript_payload(
     conversation: Conversation,
-    messages: list[ConversationMessage],
+    messages: Sequence[ConversationMessage | _TranscriptEntry],
     redaction_policy: RedactionPolicy | None = None,
 ) -> dict[str, Any]:
     """Build the transcript webhook payload from a persisted conversation.
 
-    When a redaction policy is supplied, every transcript entry is redacted
-    again at delivery so data persisted before the policy existed cannot leave
-    the platform, and the payload reports what was redacted.
+    The stored rows are expected to be redacted already; delivery-time redaction
+    in ``send_transcript_webhook`` protects rows the background batcher missed.
     """
 
     policy = redaction_policy or RedactionPolicy()
@@ -91,9 +98,6 @@ def compose_transcript_payload(
 
     for message in messages:
         content = message.content or ""
-        if policy.active:
-            content, current = redact_text(content, policy)
-            counts = add_counts(counts, current)
         stored = (getattr(message, "message_metadata", None) or {}).get("redaction") or {}
         counts = add_counts(counts, stored.get("categories") or {})
         transcript.append({"role": message.role or "unknown", "content": content})
@@ -205,9 +209,80 @@ async def send_transcript_webhook(
         if not (record.message_metadata or {}).get("ui_transcript")
     ]
 
-    payload = compose_transcript_payload(
-        conversation,
-        messages,
-        RedactionPolicy.from_settings(redaction),
-    )
+    policy = RedactionPolicy.from_settings(redaction)
+    entries = await _redact_for_delivery(messages, policy, user, conversation_id)
+    if entries is None:
+        return False
+    payload = compose_transcript_payload(conversation, entries, policy)
     return await deliver_transcript_webhook(webhook_url, payload)
+
+
+async def _redact_for_delivery(
+    messages: Sequence[ConversationMessage],
+    policy: RedactionPolicy,
+    user: User,
+    conversation_id: str,
+) -> list[_TranscriptEntry] | None:
+    """Return redacted entries, or None when delivery must be skipped.
+
+    Rows the background batcher has not reached yet are still on disk raw; the
+    webhook never ships them without a detection pass.
+    """
+
+    entries = [
+        _TranscriptEntry(
+            record.role,
+            record.content or "",
+            dict(record.message_metadata)
+            if isinstance(record.message_metadata, dict)
+            else {},
+        )
+        for record in messages
+    ]
+    if not policy.transcript_enabled or not policy.categories:
+        return entries
+    if policy.ai is None:
+        logger.warning(
+            "Transcript webhook skipped; redaction needs a model | conversation_id=%s",
+            conversation_id,
+        )
+        return None
+
+    detector = AiPiiDetector(
+        policy.ai,
+        user,
+        categories=policy.ai_categories,
+        mode=policy.mode,
+        ref_id=conversation_id,
+    )
+    try:
+        results = await detector.redact([entry.content for entry in entries])
+    except Exception as exc:
+        logger.warning(
+            "Transcript webhook skipped; delivery redaction failed | conversation_id=%s error=%s",
+            conversation_id,
+            type(exc).__name__,
+        )
+        return None
+
+    return [
+        _TranscriptEntry(
+            entry.role,
+            result.content,
+            _with_redaction_counts(entry.message_metadata, result.counts),
+        )
+        for entry, result in zip(entries, results)
+    ]
+
+
+def _with_redaction_counts(
+    metadata: dict[str, Any], counts: dict[str, int]
+) -> dict[str, Any]:
+    if not counts:
+        return metadata
+    existing = metadata.get("redaction")
+    existing = existing if isinstance(existing, dict) else {}
+    categories = dict(existing.get("categories") or {})
+    for category, count in counts.items():
+        categories[category] = categories.get(category, 0) + count
+    return {**metadata, "redaction": {**existing, "categories": categories}}

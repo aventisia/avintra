@@ -36,6 +36,7 @@ export const VOICE_FIELDS = {
   redactionTranscriptEnabled: "__RedactionTranscriptEnabled__Voice",
   redactionRecordingEnabled: "__RedactionRecordingEnabled__Voice",
   redactionCategories: "__RedactionCategories__Voice",
+  redactionModel: "__ModelConfig__Redaction",
   knowledgeBases: "__KbConfig__Voice",
   skills: "__SkillsConfig__Voice",
   memory: "__MemoryConfig__Voice",

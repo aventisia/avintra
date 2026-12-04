@@ -43,6 +43,17 @@ export const normalizeRedactionCategories = (value: unknown): VoiceRedactionCate
 export const redactionCategoryCount = (value: unknown): number =>
   normalizeRedactionCategories(value).length;
 
+/** Whether the redaction model config carries both a provider and a model. */
+export const hasRedactionModel = (value: unknown): boolean => {
+  const record = asRecord(value);
+  return (
+    typeof record?.provider === "string" &&
+    record.provider.trim().length > 0 &&
+    typeof record?.model === "string" &&
+    record.model.trim().length > 0
+  );
+};
+
 /** Returns the marker written into redacted text for a category. */
 export const redactionMarker = (name: string): string => `[REDACTED:${name.trim()}]`;
 

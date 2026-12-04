@@ -8,7 +8,6 @@ error codes, and close codes stay fixed across pipeline versions.
 from __future__ import annotations
 
 import asyncio
-import copy
 import json
 import time
 from dataclasses import dataclass, field
@@ -17,7 +16,7 @@ from typing import Any, Awaitable, Callable
 from livekit import rtc
 
 from app.core.logger import logger
-from app.features.redaction import RedactionPolicy, redact_structure
+from app.features.redaction import sanitize_log_value
 from .contracts import (
     ERROR_CODE_CREDENTIALS_UNAVAILABLE,
     ERROR_CODE_INVALID_CONFIG,
@@ -145,13 +144,11 @@ class VoiceSessionEvents:
         *,
         publish: SessionEventPublisher | None = None,
         persist_turn: TurnTimingRecorder | None = None,
-        redaction_policy: RedactionPolicy | None = None,
         engine: str = "pipeline",
     ) -> None:
         self._conversation_id = conversation_id
         self._publish = publish
         self._persist_turn = persist_turn
-        self._redaction_policy = redaction_policy or RedactionPolicy()
         self._engine = engine
         self._started_at = time.perf_counter()
         self._state: str | None = None
@@ -448,7 +445,7 @@ class VoiceSessionEvents:
         self._emit_turn_timing(turn, interrupted=True)
 
     def tool_call(self, payload: Any, *, turn_id: int | None = None) -> None:
-        self._emit("tool.call", tool=self._redact_payload(payload), turnId=turn_id)
+        self._emit("tool.call", tool=sanitize_log_value(payload), turnId=turn_id)
 
     def skill_call(self, name: str, *, turn_id: int | None = None) -> None:
         name = name.strip()
@@ -597,13 +594,6 @@ class VoiceSessionEvents:
 
     def _transcript_text(self, text: str) -> str:
         return (text or "").strip()
-
-    def _redact_payload(self, payload: Any) -> Any:
-        if payload is None:
-            return payload
-        redacted = copy.deepcopy(payload)
-        redact_structure(redacted, self._redaction_policy, {})
-        return redacted
 
     def _emit(self, event_type: str, **fields: Any) -> None:
         payload = {
