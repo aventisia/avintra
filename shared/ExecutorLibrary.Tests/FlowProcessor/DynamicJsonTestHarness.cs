@@ -132,6 +132,19 @@ public static class DynamicJsonTestHarness
             AssertEqual("Jane Doe", result);
         });
 
+        failures += RunCase("ResolveTemplateObjectResolvesListItems", () =>
+        {
+            var ctx = new FlowExecutionContext();
+            ctx.Set("reference", "https://example.com/a.png");
+            var value = JsonDocument.Parse("""["{{reference}}","literal"]""").RootElement;
+            var resolved = ctx.ResolveTemplateObject(value);
+            AssertTrue(
+                resolved is List<object?> list
+                && list.Count == 2
+                && list[0] as string == "https://example.com/a.png"
+                && list[1] as string == "literal");
+        });
+
         failures += RunCase("NodeArgumentHelperSerializesDynamicJson", () =>
         {
             var dyn = new DynamicJson();

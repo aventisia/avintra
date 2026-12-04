@@ -1,5 +1,6 @@
-# Image generation/edit capability for the LiteLLM feature.
+# Image capability for the LiteLLM feature.
 #
-# One route covers both modes: supplied reference images switch the provider
-# call from generating to editing. Image models run on workspace (BYOK)
-# credentials only, so the platform posts no credits for them.
+# One route runs every image prompt; reference images are optional context and
+# the prompt decides whether the model generates, edits, captions or answers.
+# Image models run on workspace (BYOK) credentials only, so the platform posts
+# no credits for them.
