@@ -178,4 +178,11 @@ public class EnvironmentConfig
     /// True when deployment branding may be applied for this deployment.
     /// </summary>
     public bool IsBrandingAllowedForDeployment => !IsCommunityDeployment && BrandingAllowed;
+
+    /// <summary>
+    /// True when the deployment may publish, clone, or approve shared project templates.
+    /// </summary>
+    public bool IsTemplateSharingAllowedForDeployment =>
+        !IsCommunityDeployment &&
+        string.Equals(OnPremTenantType, OnPremTenantTypesEnum.Commercial.ToString(), StringComparison.OrdinalIgnoreCase);
 }

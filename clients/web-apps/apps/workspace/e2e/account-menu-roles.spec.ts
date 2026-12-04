@@ -53,6 +53,10 @@ test.afterAll(async () => {
   await api?.dispose();
 });
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("A tenant admin sees only the admin console, even with a stale role choice saved", async ({
   page,
 }) => {

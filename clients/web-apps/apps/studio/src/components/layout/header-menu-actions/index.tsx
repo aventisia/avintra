@@ -1,6 +1,8 @@
 import { IS_TAURI } from "@avplatform/ui/constants";
 import { DropdownMenu, DropdownMenuContent, SimpleDDMenuItem } from "@avplatform/ui/dropdown-menu";
 import { toast } from "@avplatform/ui/sonner";
+import { useUserSessionStore } from "@avplatform/ui/stores";
+import { isCommercialDeployment } from "@avplatform/ui/utils";
 import {
   ArchiveIcon,
   ArrowSquareOutIcon,
@@ -39,6 +41,8 @@ import { useCurrentFlowStore } from "@/stores/current-flow-store";
 import { HeaderActionMenuTrigger } from "./HeaderActionMenuTrigger";
 
 export const HeaderActionMenu = () => {
+  const canUseTemplates = useUserSessionStore((state) => isCommercialDeployment(state.userSession));
+
   const setSearchOpen = useSearchStore((state) => state.setShowDialog);
   const openPanel = usePanelStore((state) => state.openPanel);
 
@@ -154,12 +158,14 @@ export const HeaderActionMenu = () => {
           }}
         />
 
-        <SimpleDDMenuItem
-          size="md"
-          Icon={BooksIcon}
-          content="Save as template"
-          onClick={() => void guardDirtyNodeConfig(() => setSATDialog(true))}
-        />
+        {canUseTemplates ? (
+          <SimpleDDMenuItem
+            size="md"
+            Icon={BooksIcon}
+            content="Save as template"
+            onClick={() => void guardDirtyNodeConfig(() => setSATDialog(true))}
+          />
+        ) : null}
 
         {!isChatAgent ? (
           <SimpleDDMenuItem
