@@ -43,6 +43,7 @@ from .consent import (
     ConsentOutcome,
     VoiceConsentService,
 )
+from .consent.classifier import classify_deterministic
 from .consent.state import PURPOSE_AUDIO
 from .events import (
     RoomEventPublisher,
@@ -54,8 +55,9 @@ from .events import (
 from .llm_adapter import VoiceEngineLLM
 from .metadata import VoiceJobClaims
 from .recording import (
-    VoiceRecording,
+    RecordingManager,
     recording_announcement,
+    recording_filename,
     start_recording,
 )
 from .recording_redaction import (
@@ -65,6 +67,8 @@ from .recording_redaction import (
     RecordingSegment,
     discard_recording,
     finalize_recording,
+    recording_file_ready,
+    upload_raw_recording,
     write_recording_status,
 )
 from .settings_client import claims_with_tenant_container
@@ -96,11 +100,18 @@ from .usage import RealtimeUsageRecorder, StreamingSTTUsageRecorder
 USAGE_FLUSH_INTERVAL_SECONDS = 60.0
 CALLER_JOIN_TIMEOUT_SECONDS = 30.0
 RECORDING_START_TIMEOUT_SECONDS = 5.0
+RECORDING_STOP_TIMEOUT_SECONDS = 15.0
+RECORDING_UPLOAD_TIMEOUT_SECONDS = 30.0
 CONSENT_RESOLUTION_TIMEOUT_SECONDS = 10.0
 RECORDING_FINALIZE_TIMEOUT_SECONDS = 60.0
 # IMPORTANT NOTE: the initial consent wait is a conversation pause; the second one
 # follows an audible re-ask, so a long one reads as a hung call.
 CONSENT_REASK_GRACE_SECONDS = 10.0
+# IMPORTANT NOTE: a realtime provider only finalizes the caller's transcript when
+# its own reply to that utterance ends, which costs seconds. A short quiet window
+# keeps a partial "yes" from resolving before the caller has finished. The
+# interim transcript is the consent decision; the delayed final is not reprocessed.
+CONSENT_INTERIM_GRACE_SECONDS = 0.4
 
 # IMPORTANT NOTE: a provider or LiveKit close that never returns holds the job
 # process forever; the default pool has two, so two such calls starve every
@@ -220,12 +231,17 @@ class VoiceSession:
     consent_gate: ConsentGate | None = None
     consent_timeout: asyncio.Task[None] | None = None
     consent_turn: asyncio.Task[None] | None = None
+    consent_interim_task: asyncio.Task[None] | None = None
+    consent_interim_text: str | None = None
+    consent_answer_text: str | None = None
+    consent_answer_pending_final: bool = False
     consent_resolution_task: asyncio.Task[set[str]] | None = None
     introduction_task: asyncio.Task[None] | None = None
+    opening_pending: bool = False
     consent_exchange: bool = False
     consent_speaking: bool = False
     withdrawal_task: asyncio.Task[None] | None = None
-    recording: VoiceRecording | None = None
+    recording: RecordingManager | None = None
     recording_uncertain: bool = False
     recording_withdrawn: bool = False
     recording_status_task: asyncio.Task[bool] | None = None
@@ -266,6 +282,16 @@ class VoiceSession:
         """Whether realtime items still belong to the consent exchange."""
 
         return self.consent_pending() or self.consent_exchange
+
+    def consent_answer_resolves_silently(self) -> bool:
+        """Whether a clear yes/no answer resolves the gate without a scripted reply."""
+
+        return (
+            self.consent_gate is not None
+            and self.consent_pending()
+            and not self.consent_gate.introduction_pending
+            and classify_deterministic(self.consent_answer_text or "") is not None
+        )
 
     def persist_introduction(self) -> None:
         """Publish and persist the configured opening once it is spoken."""
@@ -309,13 +335,16 @@ class VoiceSession:
         state = str(getattr(event.new_state, "value", event.new_state))
         old_state = str(getattr(event.old_state, "value", event.old_state))
         if state == "speaking":
+            self.opening_pending = False
             # IMPORTANT NOTE: a realtime model answers on its own; until the
             # caller's first post-consent turn, only the audited script may
-            # reach the caller.
+            # reach the caller. A clear yes/no ends the gate without a script,
+            # so its natural answer is the only thing that keeps the call going.
             if (
                 self.consent_turn_blocked()
                 and self.realtime_usage is not None
                 and not self.consent_speaking
+                and not self.consent_answer_resolves_silently()
             ):
                 self._interrupt_unscripted_speech()
             self.agent_speaking_started_at = time.perf_counter()
@@ -325,6 +354,8 @@ class VoiceSession:
         elif old_state == "speaking" or self.agent_speaking_started_at is not None:
             self.agent_spoken_at = time.perf_counter()
             self._capture_pending_assistant_text()
+        if state == "listening" and self.opening_pending:
+            return
         self.events.state(event.new_state, event.old_state)
 
     def consent_speech_done(self, _handle) -> None:
@@ -346,11 +377,31 @@ class VoiceSession:
             self.caller_spoken_at = None
         elif state == "listening" and self.caller_speaking_started_at is not None:
             self.caller_spoken_at = time.perf_counter()
+        if state == "listening" and self.consent_answer_pending_final:
+            # IMPORTANT NOTE: the provider's end-of-turn for the consent answer
+            # arrives with its delayed final transcript, not as a new caller turn.
+            return
         self.events.user_state(event.new_state)
 
     def on_user_input_transcribed(self, event) -> None:
         if event.is_final:
             transcript = event.transcript or ""
+            if self.consent_pending() and transcript.strip():
+                self.consent_answer_text = transcript
+            if self.consent_answer_pending_final:
+                self.consent_answer_pending_final = False
+                self._cancel_consent_interim()
+                start_at = self.caller_speaking_started_at
+                end_at = self.caller_spoken_at
+                self.caller_speaking_started_at = None
+                self.caller_spoken_at = None
+                if transcript.strip():
+                    self._capture_recording_window(start_at, end_at, transcript)
+                self.discard_realtime_marks()
+                self.events.caller_transcript(transcript)
+                self.events.resume_listening()
+                return
+            self._cancel_consent_interim()
             if self.knowledge_prefetcher is not None:
                 self.knowledge_prefetcher.start_turn()
             if transcript.strip():
@@ -374,6 +425,7 @@ class VoiceSession:
             self.events.caller_interim(event.transcript)
             if self.knowledge_prefetcher is not None and not self.consent_pending():
                 self.knowledge_prefetcher.prefetch(event.transcript)
+            self._observe_consent_interim(event.transcript or "")
 
     def _capture_recording_window(
         self,
@@ -505,7 +557,7 @@ class VoiceSession:
             return
         if self.consent.begin_withdrawal(transcript):
             # IMPORTANT NOTE: stop-first — the state and the flag flip before the
-            # egress stop and the blob delete run in the background task.
+            # recording stop and the blob delete run in the background task.
             self.recording_withdrawn = True
             self.withdrawal_task = asyncio.create_task(self._withdraw_recording())
             return
@@ -523,11 +575,62 @@ class VoiceSession:
             self._realtime_consent_turn(transcript)
         )
 
-    async def _realtime_consent_turn(self, transcript: str) -> None:
+    def _observe_consent_interim(self, transcript: str) -> None:
+        if (
+            self.realtime_usage is None
+            or not self.consent_pending()
+            or self.consent_speaking
+            or not transcript.strip()
+        ):
+            return
+        self.consent_interim_text = transcript
+        self.consent_answer_text = transcript
+        if self.consent_interim_task is not None:
+            self.consent_interim_task.cancel()
+        self.consent_interim_task = asyncio.create_task(
+            self._consent_interim_turn()
+        )
+
+    def _cancel_consent_interim(self) -> None:
+        self.consent_interim_text = None
+        if self.consent_interim_task is not None:
+            self.consent_interim_task.cancel()
+            self.consent_interim_task = None
+
+    async def _consent_interim_turn(self) -> None:
+        try:
+            await asyncio.sleep(CONSENT_INTERIM_GRACE_SECONDS)
+            transcript = self.consent_interim_text
+            if (
+                transcript is None
+                or self.consent_speaking
+                or not self.consent_pending()
+                or classify_deterministic(transcript) is None
+            ):
+                return
+            await self._realtime_consent_turn(transcript, interim=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "[voice-agent] realtime consent interim turn failed conversation=%s",
+                self.claims.conversation_id,
+            )
+
+    async def _realtime_consent_turn(
+        self, transcript: str, *, interim: bool = False
+    ) -> None:
         try:
             reply = await self.consent_gate.handle_turn(transcript)
             if not self.consent_gate.awaiting:
-                self.consent_exchange = True
+                # IMPORTANT NOTE: a scripted reply leaves the exchange voice-only;
+                # a silent resolution must let the model's answer through or the
+                # caller is left with no agent turn at all.
+                self.consent_exchange = reply is not None
+                if interim:
+                    self.consent_answer_pending_final = True
+                if reply is None:
+                    self.events.resume_listening()
             if reply is not None:
                 await self.speak_scripted(reply)
         except asyncio.CancelledError:
@@ -540,7 +643,7 @@ class VoiceSession:
 
     async def _withdraw_recording(self) -> None:
         if self.recording is not None:
-            await self.recording.stop()
+            await self.recording.discard()
         if self.recording_status_task is not None:
             await asyncio.gather(self.recording_status_task, return_exceptions=True)
         await discard_recording(self.claims)
@@ -607,7 +710,7 @@ class VoiceSession:
                     await self.consent.demote(PURPOSE_AUDIO)
         except Exception:
             # IMPORTANT NOTE: this runs as a background task, so an uncaught
-            # failure would leave the caller UI showing a grant with no egress.
+            # failure would leave the caller UI showing a grant with no recording.
             logger.exception(
                 "[voice-agent] consent side effects failed conversation=%s",
                 self.claims.conversation_id,
@@ -632,7 +735,10 @@ class VoiceSession:
         try:
             self.recording = await asyncio.wait_for(
                 start_recording(
-                    self.ctx.room.name,
+                    self.agent_session,
+                    # IMPORTANT NOTE: the job's session_directory is a temporary
+                    # directory the SDK removes when the job is dispatched down.
+                    self.ctx.session_directory / recording_filename(self.claims),
                     self.claims,
                     self.agent_settings,
                     grant,
@@ -673,7 +779,7 @@ class VoiceSession:
             )
             self.recording_redaction_batcher.start()
         # IMPORTANT NOTE: the status blob gates the download, but the audio only
-        # exists after egress stops; never make the caller wait for this upload.
+        # exists after the recorder stops; never make the caller wait for this upload.
         self.recording_status_task = asyncio.create_task(
             asyncio.to_thread(
                 write_recording_status,
@@ -719,6 +825,18 @@ def _consent_gate_for(
     gate.on_resolved = on_resolved
     gate.on_introduction = session.persist_introduction
     return gate
+
+
+def opening_expected(session: VoiceSession) -> bool:
+    """Whether the agent speaks before the caller's first turn."""
+
+    # IMPORTANT NOTE: keep this predicate in sync with the opening branches in
+    # run_pipeline_session and run_realtime_session.
+    return bool(
+        (session.consent_gate is not None and session.consent_gate.awaiting)
+        or introduction_for(session.agent_settings)
+        or session.agent_settings.get("callRecording")
+    )
 
 
 async def delete_room(ctx: JobContext) -> None:
@@ -962,10 +1080,6 @@ async def run_session(
     )
     await session.consent.begin()
     session.consent_gate = _consent_gate_for(session, session.consent)
-    if not session.consent.requires_disclosure:
-        # IMPORTANT NOTE: the agent waived caller consent, so recording starts
-        # before the announcement exactly as it did before consent existed.
-        await session.apply_consent_resolution()
 
     logger.info(
         "[voice-agent] joined room=%s conversation=%s flow_version=%s agent=%s",
@@ -1102,17 +1216,23 @@ async def run_pipeline_session(session: VoiceSession) -> None:
     session.agent_session.on("metrics_collected", session.on_metrics_collected)
 
     try:
+        session.opening_pending = opening_expected(session)
         if not await _start_agent_session(
             session,
             session.agent_session.start(
                 agent=Agent(instructions=""),
                 room=session.ctx.room,
                 room_options=_room_options(session),
+                record=False,
             ),
         ):
             return
         session.timing.agent_started_at = time.perf_counter()
         _publish_connection_timing(session, "pipeline")
+        if session.consent is not None and not session.consent.requires_disclosure:
+            # IMPORTANT NOTE: the waiver path has no consent turn, so recording
+            # starts after the session is wired and before the quality notice.
+            await session.apply_consent_resolution()
         if session.consent_gate is not None and session.consent_gate.awaiting:
             session.agent_session.say(
                 session.consent_gate.disclosure,
@@ -1120,11 +1240,13 @@ async def run_pipeline_session(session: VoiceSession) -> None:
             )
             session.start_consent_timeout()
         else:
+            spoke = False
             if session.recording is not None or session.recording_uncertain:
                 session.agent_session.say(
                     recording_announcement(agent_settings),
                     add_to_chat_ctx=False,
                 )
+                spoke = True
             introduction = introduction_for(agent_settings)
             if introduction:
                 # IMPORTANT NOTE: `say(add_to_chat_ctx=False)` never emits
@@ -1133,6 +1255,10 @@ async def run_pipeline_session(session: VoiceSession) -> None:
                 session.pending_assistant_text = introduction
                 session.persist_introduction()
                 session.agent_session.say(introduction, add_to_chat_ctx=False)
+                spoke = True
+            if not spoke:
+                session.opening_pending = False
+                session.events.resume_listening()
         for skill_name in agent_settings.get("skills") or []:
             session.events.skill_call(str(skill_name))
         await _wait_for_disconnect(session)
@@ -1198,6 +1324,7 @@ async def run_realtime_session(
         )
 
     try:
+        session.opening_pending = opening_expected(session)
         if not await _start_agent_session(
             session,
             session.agent_session.start(
@@ -1208,11 +1335,16 @@ async def run_realtime_session(
                 ),
                 room=session.ctx.room,
                 room_options=_room_options(session),
+                record=False,
             ),
         ):
             return
         session.timing.agent_started_at = time.perf_counter()
         _publish_connection_timing(session, "realtime")
+        if session.consent is not None and not session.consent.requires_disclosure:
+            # IMPORTANT NOTE: the waiver path has no consent turn, so recording
+            # starts after the session is wired and before the quality notice.
+            await session.apply_consent_resolution()
         consent_opening = (
             session.consent_gate is not None and session.consent_gate.awaiting
         )
@@ -1235,6 +1367,9 @@ async def run_realtime_session(
             )
             if consent_opening and handle is not None:
                 handle.add_done_callback(session.consent_speech_done)
+        else:
+            session.opening_pending = False
+            session.events.resume_listening()
         for skill_name in agent_settings.get("skills") or []:
             session.events.skill_call(str(skill_name))
         await _wait_for_disconnect(session)
@@ -1308,6 +1443,12 @@ async def _finish(session: VoiceSession) -> None:
         # session and could persist a decision after teardown already expired it.
         consent_turn.cancel()
         await asyncio.gather(consent_turn, return_exceptions=True)
+    consent_interim = getattr(session, "consent_interim_task", None)
+    if consent_interim is not None and not consent_interim.done():
+        # IMPORTANT NOTE: the interim path can create consent side effects after
+        # the task above.
+        consent_interim.cancel()
+        await asyncio.gather(consent_interim, return_exceptions=True)
     consent_timeout = getattr(session, "consent_timeout", None)
     if consent_timeout is not None and not consent_timeout.done():
         consent_timeout.cancel()
@@ -1338,8 +1479,24 @@ async def _finish(session: VoiceSession) -> None:
                 )
                 consent_resolution.cancel()
         await asyncio.gather(consent_resolution, return_exceptions=True)
+    recording_stop_error: str | None = None
     if session.recording is not None:
-        await session.recording.stop()
+        try:
+            await asyncio.wait_for(
+                session.recording.stop(), timeout=RECORDING_STOP_TIMEOUT_SECONDS
+            )
+        except TimeoutError:
+            logger.error(
+                "[voice-agent] call recording stop timed out conversation=%s",
+                session.claims.conversation_id,
+            )
+            recording_stop_error = "recording_stop_timeout"
+        except Exception:
+            logger.exception(
+                "[voice-agent] call recording stop failed conversation=%s",
+                session.claims.conversation_id,
+            )
+            recording_stop_error = "recording_stop_error"
     if getattr(session, "recording_withdrawn", False):
         withdrawal = getattr(session, "withdrawal_task", None)
         if withdrawal is not None and not withdrawal.done():
@@ -1395,9 +1552,48 @@ async def _finish(session: VoiceSession) -> None:
             recording_segments = await recording_batcher.aclose(flush=False)
     recording_started_at = getattr(session.recording, "started_at", None)
     had_recording = session.recording is not None or session.recording_uncertain
+    upload_failed = False
+    if not getattr(session, "recording_withdrawn", False) and (
+        session.recording is not None or recording_stop_error is not None
+    ):
+        uploaded = False
+        upload_reason = recording_stop_error or "upload_failed"
+        if recording_stop_error is None:
+            path = session.recording.path
+            if not recording_file_ready(path):
+                upload_reason = "recording_missing"
+            else:
+                try:
+                    uploaded = await asyncio.wait_for(
+                        upload_raw_recording(session.claims, path),
+                        timeout=RECORDING_UPLOAD_TIMEOUT_SECONDS,
+                    )
+                except TimeoutError:
+                    logger.error(
+                        "[voice-agent] call recording upload timed out conversation=%s",
+                        session.claims.conversation_id,
+                    )
+                except Exception:
+                    logger.exception(
+                        "[voice-agent] call recording upload failed conversation=%s",
+                        session.claims.conversation_id,
+                    )
+                if not uploaded:
+                    upload_reason = "upload_failed"
+        if not uploaded:
+            upload_failed = True
+            await asyncio.to_thread(
+                write_recording_status,
+                session.claims,
+                STATUS_FAILED,
+                reason=upload_reason,
+                started_at=recording_started_at,
+            )
+            session.recording = None
     if had_recording:
         if (
-            session.recording_uncertain
+            not upload_failed
+            and session.recording_uncertain
             and session.redaction_policy.recording_required
         ):
             await asyncio.to_thread(
@@ -1407,7 +1603,7 @@ async def _finish(session: VoiceSession) -> None:
                 reason="recording_uncertain",
                 started_at=recording_started_at,
             )
-        else:
+        elif not upload_failed:
             try:
                 await asyncio.wait_for(
                     finalize_recording(
@@ -1416,6 +1612,9 @@ async def _finish(session: VoiceSession) -> None:
                         recording_segments,
                         had_recording=session.recording is not None,
                         started_at=recording_started_at,
+                        local_path=session.recording.path
+                        if session.recording is not None
+                        else None,
                     ),
                     timeout=RECORDING_FINALIZE_TIMEOUT_SECONDS,
                 )
@@ -1443,7 +1642,7 @@ async def _finish(session: VoiceSession) -> None:
                     reason="redaction_error",
                     started_at=recording_started_at,
                 )
-    elif not getattr(session, "recording_withdrawn", False):
+    elif not getattr(session, "recording_withdrawn", False) and not upload_failed:
         await asyncio.to_thread(
             write_recording_status,
             session.claims,

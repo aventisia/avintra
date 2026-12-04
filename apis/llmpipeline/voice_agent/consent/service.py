@@ -1,7 +1,7 @@
 """Server-side consent authority for one voice call.
 
 Only this module can produce a ``ConsentGrant``, and the recording module
-refuses to start egress without one. The normal chat LLM never touches it.
+refuses to start recording without one. The normal chat LLM never touches it.
 The decisions live in memory for the call and are published to the caller UI;
 nothing is stored in Azure.
 """
@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 from app.core.config import settings
 from app.features.auth.authenticated_user import User
+from app.features.redaction.policy import RedactionPolicy
 
 from .classifier import ConsentClassifier, ConsentVerdict, withdrawal_requested
 from .state import (
@@ -68,23 +69,32 @@ class ConsentOutcome:
 
 
 def build_classifier(agent_settings: dict, user: User) -> ConsentClassifier:
-    """Prefer the platform classifier settings, falling back to the agent's LLM."""
+    """Prefer the platform classifier settings, else the agent's LLM, then its redaction model."""
 
-    llm = agent_settings.get("llm") or {}
+    provider = settings.VOICE_CONSENT_CLASSIFIER_PROVIDER.strip()
+    model = settings.VOICE_CONSENT_CLASSIFIER_MODEL.strip()
+    credential_name = settings.VOICE_CONSENT_CLASSIFIER_CREDENTIAL_NAME.strip()
+
+    if not (provider and model):
+        llm = agent_settings.get("llm") or {}
+        provider = str(llm.get("provider") or "")
+        model = str(llm.get("model") or "")
+        credential_name = str(llm.get("credentialName") or "")
+
+    if not (provider and model):
+        redaction_ai = RedactionPolicy.from_settings(agent_settings.get("redaction")).ai
+        # IMPORTANT NOTE: a realtime agent has no pipeline LLM, so its configured
+        # redaction model is the only text model the call can use for consent.
+        if redaction_ai is not None:
+            provider = redaction_ai.provider
+            model = redaction_ai.model
+            credential_name = redaction_ai.credential_name or ""
+
     return ConsentClassifier(
         user=user,
-        provider=(
-            settings.VOICE_CONSENT_CLASSIFIER_PROVIDER.strip()
-            or str(llm.get("provider") or "")
-        ),
-        model=(
-            settings.VOICE_CONSENT_CLASSIFIER_MODEL.strip()
-            or str(llm.get("model") or "")
-        ),
-        credential_name=(
-            settings.VOICE_CONSENT_CLASSIFIER_CREDENTIAL_NAME.strip()
-            or str(llm.get("credentialName") or "")
-        ),
+        provider=provider,
+        model=model,
+        credential_name=credential_name,
     )
 
 
@@ -216,7 +226,7 @@ class VoiceConsentService:
         self._grants.pop(purpose, None)
 
     def begin_withdrawal(self, transcript: str) -> bool:
-        """Mark consent withdrawn synchronously, before egress is stopped."""
+        """Mark consent withdrawn synchronously, before recording is stopped."""
 
         if not self.audio_granted or not withdrawal_requested(transcript):
             return False

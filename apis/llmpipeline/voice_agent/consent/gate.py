@@ -42,6 +42,10 @@ class ConsentGate:
         return self._service.awaiting
 
     @property
+    def introduction_pending(self) -> bool:
+        return bool(self._introduction and not self._introduction_spoken)
+
+    @property
     def disclosure(self) -> str:
         return RECORDING_REQUEST
 
@@ -56,8 +60,8 @@ class ConsentGate:
         if outcome is None:
             return None
         if outcome.resolved and self.on_resolved is not None:
-            # IMPORTANT NOTE: egress startup runs behind the reply; the caller
-            # must not wait for LiveKit before hearing the opening.
+            # IMPORTANT NOTE: recording startup runs behind the reply; the caller
+            # must not wait for it before hearing the opening.
             self.on_resolved()
         return self.reply_for(outcome) or None
 

@@ -736,6 +736,7 @@ def test_realtime_session_greets_with_generate_reply(
     assert session.started["room"] is ctx.room
     assert session.started["room_options"].participant_identity == ctx.caller.identity
     assert session.started["room_options"].audio_output is True
+    assert session.started["record"] is False
 
     instructions = session.started["agent"].instructions
     assert "Goal:\nHelp the caller." in instructions
@@ -1034,6 +1035,7 @@ class _ConsentStub:
 
 class _GateStub:
     awaiting = True
+    introduction_pending = False
 
     async def handle_turn(self, _transcript: str) -> str:
         self.awaiting = False
@@ -1119,7 +1121,7 @@ def test_unscripted_realtime_speech_is_interrupted_while_the_decision_is_pending
     agent_session = _AgentSessionStub()
     session = _realtime_session(
         realtime_usage=_UsageStub(),
-        consent_gate=SimpleNamespace(awaiting=True),
+        consent_gate=SimpleNamespace(awaiting=True, introduction_pending=False),
         agent_session=agent_session,
     )
 
@@ -1137,6 +1139,205 @@ def test_unscripted_realtime_speech_is_interrupted_while_the_decision_is_pending
     )
 
     assert agent_session.interrupted == [True]
+
+
+class _ResolvingGateStub:
+    def __init__(self) -> None:
+        self.awaiting = True
+        self.introduction_pending = False
+        self.transcripts: list[str] = []
+
+    async def handle_turn(self, transcript: str) -> None:
+        self.transcripts.append(transcript)
+        self.awaiting = False
+
+
+def test_a_clear_interim_answer_resolves_consent_without_the_final_transcript(
+    monkeypatch,
+):
+    monkeypatch.setattr(session_runtime, "CONSENT_INTERIM_GRACE_SECONDS", 0.0)
+    published: list[dict] = []
+    gate = _ResolvingGateStub()
+    session = _realtime_session(
+        events=session_runtime.VoiceSessionEvents(
+            "conversation-1", publish=published.append
+        ),
+        realtime_usage=_UsageStub(),
+        consent=_ConsentStub(),
+        consent_gate=gate,
+    )
+
+    async def run() -> None:
+        session.on_agent_state_changed(
+            SimpleNamespace(new_state="listening", old_state="initializing")
+        )
+        session.on_user_state_changed(
+            SimpleNamespace(new_state="speaking", old_state="listening")
+        )
+        session.on_user_state_changed(
+            SimpleNamespace(new_state="listening", old_state="speaking")
+        )
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=False, transcript="Yes.")
+        )
+        await session.consent_interim_task
+
+    asyncio.run(run())
+
+    assert gate.transcripts == ["Yes."]
+    assert session.consent_exchange is False
+    assert session.consent_answer_pending_final is True
+    assert [
+        event["state"] for event in _of_type(published, "session.state")
+    ] == ["listening", "processing", "listening"]
+
+
+def test_the_delayed_final_of_an_interim_consent_answer_is_not_a_new_turn(monkeypatch):
+    monkeypatch.setattr(session_runtime, "CONSENT_INTERIM_GRACE_SECONDS", 0.0)
+    published: list[dict] = []
+    writer = _RealtimeWriterStub()
+    session = _realtime_session(
+        events=session_runtime.VoiceSessionEvents(
+            "conversation-1", publish=published.append
+        ),
+        realtime_usage=_UsageStub(),
+        consent=_ConsentStub(),
+        consent_gate=_ResolvingGateStub(),
+        realtime_transcript=writer,
+    )
+
+    async def run() -> None:
+        session.on_user_state_changed(
+            SimpleNamespace(new_state="speaking", old_state="listening")
+        )
+        session.on_user_state_changed(
+            SimpleNamespace(new_state="listening", old_state="speaking")
+        )
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=False, transcript="Yes.")
+        )
+        await session.consent_interim_task
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=True, transcript="Yes.")
+        )
+        session.on_conversation_item_added(
+            SimpleNamespace(
+                item=llm.ChatMessage(role="assistant", content=["Sure, recording."])
+            )
+        )
+
+    asyncio.run(run())
+
+    assert session.consent_exchange is False
+    assert session.consent_answer_pending_final is False
+    assert session.caller_speaking_started_at is None
+    assert session.caller_spoken_at is None
+    assert session.consent_interim_text is None
+    assert session.events.take_caller_stopped_at() is None
+    assert [event["text"] for event in _of_type(published, "transcript.final")] == [
+        "Yes.",
+        "Sure, recording.",
+    ]
+    assert writer.items == [("assistant", "Sure, recording.")]
+
+
+@pytest.mark.parametrize("answer", ["Yes.", "No."])
+def test_a_clear_consent_answer_leaves_the_model_reply_alone(answer):
+    agent_session = _AgentSessionStub()
+    session = _realtime_session(
+        realtime_usage=_UsageStub(),
+        consent_gate=_ResolvingGateStub(),
+        agent_session=agent_session,
+    )
+    session.consent_answer_text = answer
+
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="speaking", old_state="listening")
+    )
+
+    assert agent_session.interrupted == []
+
+
+def test_an_unclear_consent_answer_still_interrupts_the_model_reply():
+    agent_session = _AgentSessionStub()
+    session = _realtime_session(
+        realtime_usage=_UsageStub(),
+        consent_gate=_ResolvingGateStub(),
+        agent_session=agent_session,
+    )
+    session.consent_answer_text = "What do you mean?"
+
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="speaking", old_state="listening")
+    )
+
+    assert agent_session.interrupted == [True]
+
+
+def test_a_clear_consent_answer_waits_for_the_scripted_introduction():
+    agent_session = _AgentSessionStub()
+    session = _realtime_session(
+        realtime_usage=_UsageStub(),
+        consent_gate=SimpleNamespace(awaiting=True, introduction_pending=True),
+        agent_session=agent_session,
+    )
+    session.consent_answer_text = "Yes."
+
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="speaking", old_state="listening")
+    )
+
+    assert agent_session.interrupted == [True]
+
+
+def test_initial_listening_waits_for_the_first_agent_speech():
+    published: list[dict] = []
+    session = _realtime_session(
+        events=session_runtime.VoiceSessionEvents(
+            "conversation-1", publish=published.append
+        ),
+        opening_pending=True,
+    )
+
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="listening", old_state="initializing")
+    )
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="speaking", old_state="listening")
+    )
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="listening", old_state="speaking")
+    )
+
+    assert [event["state"] for event in _of_type(published, "session.state")] == [
+        "speaking",
+        "listening",
+    ]
+
+
+def test_realtime_initial_listening_is_suppressed_until_the_greeting(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+
+    def on_start(session) -> None:
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(old_state="initializing", new_state="listening")
+        )
+        session.handlers["agent_state_changed"](
+            SimpleNamespace(old_state="listening", new_state="speaking")
+        )
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
+
+    _fake_agent_session(monkeypatch, on_start=on_start)
+    _realtime_model(monkeypatch)
+
+    asyncio.run(run_session(ctx, _claims(), _realtime_settings()))
+
+    states = [
+        event["state"] for event in _of_type(_payloads(ctx), "session.state")
+    ]
+    assert states == ["speaking"]
 
 
 def test_realtime_configuration_error_closes_before_connecting(
