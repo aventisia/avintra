@@ -492,8 +492,8 @@
       "direction": "Input",
       "type": "switch",
       "name": "__RedactionTranscriptEnabled__Voice",
-      "label": "Transcript redaction",
-      "description": "Remove matching data from saved transcripts, chat history, and webhooks. Live captions are unchanged.",
+      "label": "Redact saved transcripts",
+      "description": "Redact AI-detected PII from saved transcripts, chat history, tool calls, and webhooks. Live captions are unchanged.",
       "defaultValue": true,
       "required": false,
       "category": "Features"
@@ -502,8 +502,8 @@
       "direction": "Input",
       "type": "switch",
       "name": "__RedactionRecordingEnabled__Voice",
-      "label": "Voice redaction",
-      "description": "Mute matching data in the stored recording after the call. Live audio is unchanged.",
+      "label": "Mute saved recordings",
+      "description": "Mute AI-detected PII in saved call recordings using detected timestamps. Live audio is unchanged.",
       "defaultValue": true,
       "required": false,
       "category": "Features"
@@ -522,6 +522,34 @@
         { "name": "iban" }
       ],
       "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "model-config-select",
+      "name": "__ModelConfig__Redaction",
+      "label": "AI redaction model",
+      "description": "Required when redaction is on. Provider, text model, and credential used to detect every configured category in saved transcripts and recorded speech. Leave the credential empty to use platform credentials.",
+      "defaultValue": {
+        "provider": "",
+        "credential_name": "",
+        "model": ""
+      },
+      "required": false,
+      "showJsonOutput": false,
+      "hideByok": true,
+      "renderIf": {
+        "conditions": [
+          {
+            "field": "__RedactionTranscriptEnabled__Voice",
+            "equals": true
+          },
+          {
+            "field": "__RedactionRecordingEnabled__Voice",
+            "equals": true
+          }
+        ]
+      },
       "category": "Features"
     },
     {

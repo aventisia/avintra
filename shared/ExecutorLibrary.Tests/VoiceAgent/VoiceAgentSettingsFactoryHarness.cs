@@ -199,6 +199,7 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual(true, defaults.Redaction.TranscriptEnabled);
             AssertEqual(true, defaults.Redaction.RecordingEnabled);
             AssertEqual(0, defaults.Redaction.Categories.Count);
+            AssertEqual(null, defaults.Redaction.Ai.Provider);
 
             var configured = Create(
                 Guid.NewGuid(),
@@ -208,7 +209,12 @@ public static class VoiceAgentSettingsFactoryHarness
                 {
                   "__RedactionTranscriptEnabled__Voice": false,
                   "__RedactionRecordingEnabled__Voice": true,
-                  "__RedactionCategories__Voice": ["email", "passport", "email"]
+                  "__RedactionCategories__Voice": ["email", "passport", "email"],
+                  "__ModelConfig__Redaction": {
+                    "provider": "openai",
+                    "model": "gpt-4o-mini",
+                    "credential_name": "redaction-key"
+                  }
                 }
                 """));
 
@@ -217,6 +223,9 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual(2, configured.Redaction.Categories.Count);
             AssertEqual("email", configured.Redaction.Categories[0].Name);
             AssertEqual("passport", configured.Redaction.Categories[1].Name);
+            AssertEqual("openai", configured.Redaction.Ai.Provider);
+            AssertEqual("gpt-4o-mini", configured.Redaction.Ai.Model);
+            AssertEqual("redaction-key", configured.Redaction.Ai.CredentialName);
 
             var empty = Create(
                 Guid.NewGuid(),
@@ -368,6 +377,108 @@ public static class VoiceAgentSettingsFactoryHarness
                 VoiceAgentGraphHelpers.ValidateVoiceAgentRedaction(parsed));
         });
 
+        failures += Run("Redaction validation requires a model when enabled with categories", () =>
+        {
+            var parsed = VoiceNodeFlow(
+                """{ "key": "__RedactionCategories__Voice", "value": [{ "name": "Email" }] }""");
+
+            AssertEqual(
+                "Voice agent redaction needs a model. Pick a provider and model, or turn personal data redaction off.",
+                VoiceAgentGraphHelpers.ValidateVoiceAgentRedaction(parsed));
+        });
+
+        failures += Run("Redaction validation requires a model for a legacy enabled agent", () =>
+        {
+            var parsed = VoiceNodeFlow(
+                """{ "key": "__RedactionEnabled__Voice", "value": true }""");
+
+            AssertEqual(
+                "Voice agent redaction needs a model. Pick a provider and model, or turn personal data redaction off.",
+                VoiceAgentGraphHelpers.ValidateVoiceAgentRedaction(parsed));
+        });
+
+        failures += Run("Redaction validation accepts a configured model", () =>
+        {
+            var parsed = VoiceNodeFlow("""
+                { "key": "__RedactionCategories__Voice", "value": [{ "name": "Email" }] },
+                {
+                  "key": "__ModelConfig__Redaction",
+                  "value": { "provider": "openai", "model": "gpt-4o-mini", "credential_name": "" }
+                }
+                """);
+
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentRedaction(parsed));
+        });
+
+        failures += Run("Redaction validation accepts no model when nothing is protected", () =>
+        {
+            var disabled = VoiceNodeFlow("""
+                { "key": "__RedactionTranscriptEnabled__Voice", "value": false },
+                { "key": "__RedactionRecordingEnabled__Voice", "value": false },
+                { "key": "__RedactionCategories__Voice", "value": [{ "name": "Email" }] }
+                """);
+            var empty = VoiceNodeFlow(
+                """{ "key": "__RedactionCategories__Voice", "value": [] }""");
+
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentRedaction(disabled));
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentRedaction(empty));
+        });
+
+        failures += Run("Redaction model checks are skipped when redaction is off", () =>
+        {
+            var parsed = VoiceNodeFlow("""
+                { "key": "__EngineMode__Voice", "value": "realtime" },
+                { "key": "__RedactionTranscriptEnabled__Voice", "value": false },
+                { "key": "__RedactionRecordingEnabled__Voice", "value": false },
+                {
+                  "key": "__ModelConfig__Redaction",
+                  "value": { "provider": "openai", "model": "" }
+                }
+                """);
+
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentModelsEnabled(parsed, []));
+        });
+
+        failures += Run("Tenant model checks require a redaction model when categories are set", () =>
+        {
+            var parsed = VoiceNodeFlow(
+                """{ "key": "__RedactionCategories__Voice", "value": [{ "name": "Email" }] }""");
+
+            AssertEqual(
+                "Voice agent redaction needs a model. Pick a provider and model, or turn personal data redaction off.",
+                VoiceAgentGraphHelpers.ValidateVoiceAgentModelsEnabled(parsed, []));
+        });
+
+        failures += Run("Redaction model lookup ignores key casing", () =>
+        {
+            const string graph = """
+            {
+              "nodes": [
+                {
+                  "id": "voice",
+                  "type": "aiNode",
+                  "data": {
+                    "name": "CreateVoiceAIAgent",
+                    "inputs": [
+                      { "key": "__RedactionCategories__Voice", "value": ["email"] },
+                      {
+                        "key": "__modelconfig__redaction",
+                        "value": { "provider": "openai", "model": "gpt-4o-mini" }
+                      }
+                    ]
+                  }
+                }
+              ],
+              "edges": []
+            }
+            """;
+
+            var policy = VoiceAgentGraphHelpers.GetRedactionSettings(graph);
+
+            AssertEqual("openai", policy.Ai!.Provider);
+            AssertEqual("gpt-4o-mini", policy.Ai!.Model);
+        });
+
         failures += Run("Voice node extraction fails closed when missing", () =>
         {
             var parsed = new ReactFlowDataModel
@@ -391,6 +502,20 @@ public static class VoiceAgentSettingsFactoryHarness
     }
 
     private static JsonObject Parse(string json) => JsonNode.Parse(json)!.AsObject();
+
+    private static ReactFlowDataModel VoiceNodeFlow(string inputsJson) =>
+        VoiceAgentGraphHelpers.TryParseFlow($$"""
+        {
+          "nodes": [
+            {
+              "id": "voice",
+              "type": "aiNode",
+              "data": { "name": "CreateVoiceAIAgent", "inputs": [ {{inputsJson}} ] }
+            }
+          ],
+          "edges": []
+        }
+        """)!;
 
     private static VoiceAgentSettingsDto Create(
         Guid flowVersionId,

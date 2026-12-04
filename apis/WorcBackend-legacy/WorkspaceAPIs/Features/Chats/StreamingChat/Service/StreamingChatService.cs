@@ -828,6 +828,7 @@ public class StreamingChatService : IStreamingChatService
                     recordingEnabled = voiceSettings.Redaction.RecordingEnabled,
                     recordingReplacement = voiceSettings.Redaction.RecordingReplacement,
                     categories = voiceSettings.Redaction.Categories,
+                    ai = voiceSettings.Redaction.Ai,
                 }
                 : null,
             flow_version_id = flowVersion.Id.ToString(),
