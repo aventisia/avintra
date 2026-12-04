@@ -17,7 +17,7 @@ from voice_agent.consent import classifier as classifier_module
 from voice_agent.consent import state as consent_state
 from voice_agent.consent.classifier import ConsentClassifier, ConsentVerdict, PurposeVerdict
 from voice_agent.consent.gate import ConsentGate, REASK
-from voice_agent.consent.service import VoiceConsentService
+from voice_agent.consent.service import VoiceConsentService, build_classifier
 from voice_agent.consent.state import (
     DECLINED,
     EXPIRED,
@@ -183,6 +183,45 @@ def test_unconfigured_classifier_never_grants(monkeypatch):
     assert outcome is not None
     assert outcome.unclear
     assert service.authorize(PURPOSE_AUDIO) is None
+
+
+def test_classifier_falls_back_to_the_redaction_model(monkeypatch):
+    payload = {
+        "intent": "explicit_positive",
+        "refers_to_recording": True,
+        "purposes": {
+            "audio_recording": {"decision": "granted", "confidence": 0.95},
+        },
+        "conditions": [],
+        "requires_clarification": False,
+    }
+    captured = {}
+
+    async def complete(request, **_kwargs):
+        captured["request"] = request
+        message = SimpleNamespace(content=json.dumps(payload))
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    monkeypatch.setattr(classifier_module.litellm_service, "chat_completion", complete)
+    classifier = build_classifier(
+        {
+            "redaction": {
+                "ai": {
+                    "provider": "openai",
+                    "model": "small",
+                    "credentialName": "cred",
+                }
+            }
+        },
+        _user(),
+    )
+
+    verdict = asyncio.run(classifier.classify("that would be acceptable to me"))
+
+    assert verdict.decision(PURPOSE_AUDIO).decision == GRANTED
+    assert captured["request"].provider == "openai"
+    assert captured["request"].model == "small"
+    assert captured["request"].credential_name == "cred"
 
 
 def test_model_verdict_grants_only_above_threshold(monkeypatch):

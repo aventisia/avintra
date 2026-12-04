@@ -221,6 +221,12 @@ class VoiceSessionEvents:
         if self._state == "processing":
             self._set_state("listening", "processing")
 
+    def resume_listening(self) -> None:
+        """Return to listening when no assistant speech will follow."""
+
+        if self._state in (None, "connecting", "processing"):
+            self._set_state("listening", self._state)
+
     def take_caller_stopped_at(self) -> float | None:
         """Return LiveKit's caller stop speaking for the current turn, once."""
 
