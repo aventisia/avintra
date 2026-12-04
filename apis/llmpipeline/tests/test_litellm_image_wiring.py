@@ -299,6 +299,43 @@ def test_service_reuses_the_edit_call_when_references_exist(monkeypatch):
 
     assert captured["image"] == FIXED_IMAGE
     assert captured["model"].endswith("gpt-image-1")
+    assert "drop_params" not in captured
+
+
+def test_edit_retries_without_size_and_quality_when_unsupported(monkeypatch):
+    calls: list[dict] = []
+
+    async def _aimage_edit(**kwargs):
+        calls.append(dict(kwargs))
+        if len(calls) == 1:
+            raise litellm_service_module.litellm.UnsupportedParamsError(
+                message="size is not supported",
+                model="gpt-image-1",
+            )
+        return SimpleNamespace(
+            data=[SimpleNamespace(b64_json=base64.b64encode(FIXED_IMAGE).decode("utf-8"))]
+        )
+
+    monkeypatch.setattr(litellm_service_module.litellm, "aimage_edit", _aimage_edit)
+
+    asyncio.run(
+        litellm_service.generate_image(
+            "openai",
+            "gpt-image-1",
+            prompt="Make it night",
+            reference_images=[FIXED_IMAGE],
+            size="1024x1024",
+            quality="medium",
+            user=_user(),
+        )
+    )
+
+    assert "drop_params" not in calls[0]
+    assert calls[0]["size"] == "1024x1024"
+    assert calls[0]["quality"] == "medium"
+    assert "drop_params" not in calls[1]
+    assert "size" not in calls[1]
+    assert "quality" not in calls[1]
 
 
 def test_conversational_gemini_returns_text_and_image(monkeypatch):

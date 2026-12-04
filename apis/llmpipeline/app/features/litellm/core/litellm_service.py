@@ -453,7 +453,18 @@ class LiteLLMService:
                     credential_kwargs=dict(credential_resolution.kwargs),
                 )
             if reference_images:
-                response = await litellm.aimage_edit(**kwargs)
+                # IMPORTANT NOTE: LiteLLM's image edit call forwards `drop_params`
+                # to the provider as a form field, which OpenAI rejects. Retry
+                # without size/quality when the edit model does not support them.
+                edit_kwargs = {key: value for key, value in kwargs.items() if key != "drop_params"}
+                try:
+                    response = await litellm.aimage_edit(**edit_kwargs)
+                except litellm.UnsupportedParamsError:
+                    if "size" not in edit_kwargs and "quality" not in edit_kwargs:
+                        raise
+                    edit_kwargs.pop("size", None)
+                    edit_kwargs.pop("quality", None)
+                    response = await litellm.aimage_edit(**edit_kwargs)
             else:
                 response = await litellm.aimage_generation(**kwargs)
             raw = await _first_image_bytes(response)
