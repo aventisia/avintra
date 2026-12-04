@@ -13,7 +13,6 @@ import { isRouteWithin } from "@avplatform/ui/utils";
 import agentRiskRegistry from "./guides/agent-risk-registry.md?raw";
 import agents from "./guides/agents.md?raw";
 import apiKeys from "./guides/api-keys.md?raw";
-import assistAgents from "./guides/assist-agents.md?raw";
 import assistChats from "./guides/assist-chats.md?raw";
 import assistQueues from "./guides/assist-queues.md?raw";
 import configstore from "./guides/config-store.md?raw";
@@ -243,15 +242,6 @@ const guides: HelpGuideContent[] = [
     content: apiKeys,
   },
   // Assist
-  {
-    id: "assist-agents",
-    routes: ["/assist/agents"],
-    title: "Assist — agents",
-    summary: "Interact with the agents available to you.",
-    section: "assist",
-    docsSiteUrl: "https://docs.aventisia.com/workspace",
-    content: assistAgents,
-  },
   {
     id: "assist-chats",
     routes: ["/assist/chats"],
