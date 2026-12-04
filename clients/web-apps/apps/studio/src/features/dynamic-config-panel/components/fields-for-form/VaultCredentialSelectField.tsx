@@ -19,6 +19,7 @@ import { FieldPath, FieldValues, useFormContext } from "react-hook-form";
 
 import { getVaultCredentialSelectOptions } from "../../apis/vault-credential-select.apis.ts";
 import { VaultCredentialSelectDto } from "../../dtos/vault-credential-select.dto";
+import { useDynamicConfigPanelStore } from "../../stores/dcp-store";
 
 interface VaultCredentialSelectFieldProps
   extends React.ComponentPropsWithoutRef<typeof SelectTrigger>, BaseFieldProps {
@@ -67,6 +68,7 @@ const VaultCredentialSelectField = ({
     // Fetch credential list. Note: Every credential-field should have name ending with 'Credential'
     getVaultCredentialSelectOptions(
       name.includes("credential_name") ? modelProvider : name.replace("__CredentialName__", ""),
+      useDynamicConfigPanelStore.getState().nodeData?.name,
     )
       .then((data) => {
         setSelectOptions(data?.data ?? []);

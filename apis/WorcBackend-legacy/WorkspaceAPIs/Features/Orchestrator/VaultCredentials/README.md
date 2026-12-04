@@ -86,6 +86,34 @@ Types are supported through `CorsairConfigRepository` plugin mappings; the
 "VaultCredentialType"/"Vault credential" terminology in Corsair/CloudConnectors code refers to a
 credential type, not a legacy entity.
 
+### Per-credential OAuth registration and per-service types
+
+Each OAuth credential now owns its provider plugin instance
+(`<plugin>__<credential-id>`), so saving one credential never changes another
+credential's OAuth app registration.
+
+- The one-off database script renames `M365` to `Outlook` and `GoogleWorkspace` to
+  `Gmail` before the build that deploys this change:
+
+  ```sql
+  UPDATE "vault_Credentials" SET "Type" = 'Outlook' WHERE "Type" = 'M365';
+  UPDATE "vault_Credentials" SET "Type" = 'Gmail' WHERE "Type" = 'GoogleWorkspace';
+  ```
+
+- `CorsairOAuthAliasBackfillHostedService` runs at startup and asks the sidecar to copy
+  each credential's legacy base-plugin tokens onto its own instance, so existing OAuth
+  connections keep working without a reconnect.
+
+Vault credential types map one-to-one to Corsair plugins (`Outlook`, `Teams`,
+`Onedrive`, `Sharepoint`, `Gmail`, `Googlecalendar`, ...). `M365` and
+`GoogleWorkspace` are not valid types in this release.
+
+`Excel` is the exception: it is a platform-only flat type for the in-house Excel
+connectors, uses the same app-only Microsoft form, and is not mirrored to Corsair.
+The rename script above leaves Excel-node flows working (connectors resolve their
+credential by name), but the Excel dropdown only lists `Excel` credentials, so users
+create one before selecting a credential for an Excel node.
+
 ## Persistence and compatibility
 
 `VaultCredential` owns `EncryptedKeyValue` rows (cascade delete) that hold the encrypted

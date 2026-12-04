@@ -41,7 +41,7 @@ stays disabled on PROD rows.
 
 ## Corsair OAuth connect flow
 
-OAuth-capable credential types (M365, Google Workspace, and catalog integrations with an
+OAuth-capable credential types (Outlook, Gmail, and catalog integrations with an
 `oauth_2` auth mode) require consent after saving:
 
 1. On submit, the mutation opens a popup inside the user gesture to avoid popup blockers.

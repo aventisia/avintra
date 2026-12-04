@@ -7,10 +7,10 @@ export const appToVaultCredentialNameMapper: Record<string, string> = {
   [VaultCredentialAppsEnum.Twilio]: "twilio_auth_token",
   [VaultCredentialAppsEnum.SendGrid]: "sendgrid_api_key",
   [VaultCredentialAppsEnum.GitHub]: "github_access_token",
-  [VaultCredentialAppsEnum.M365]: "m365_credential",
+  [VaultCredentialAppsEnum.Outlook]: "outlook_credentials",
   [VaultCredentialAppsEnum.GeneralCredentials]: "general_credentials",
   [VaultCredentialAppsEnum.GoogleGemini]: "google_gemini",
-  [VaultCredentialAppsEnum.GoogleWorkspace]: "google_workspace",
+  [VaultCredentialAppsEnum.Gmail]: "gmail_credentials",
   [VaultCredentialAppsEnum.OpenRouter]: "open_router",
   [VaultCredentialAppsEnum.ElevenLabs]: "eleven_labs",
   [VaultCredentialAppsEnum.AzureStorage]: "azure_storage",
@@ -23,6 +23,7 @@ export const appToVaultCredentialNameMapper: Record<string, string> = {
   [VaultCredentialAppsEnum.Groq]: "groq_api_key",
   [VaultCredentialAppsEnum.Bedrock]: "bedrock_aws_access_key",
   [VaultCredentialAppsEnum.Mistral]: "mistral_api_key",
+  [VaultCredentialAppsEnum.Excel]: "excel_credentials",
 
   // --- Individual LiteLLM provider types (generated) ---
   [VaultCredentialAppsEnum.A2a]: "a2a_credentials",
