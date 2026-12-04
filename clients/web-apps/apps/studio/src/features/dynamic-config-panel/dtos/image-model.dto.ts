@@ -7,7 +7,7 @@ export interface ImageRequestDto {
   provider: string;
   model: string;
   prompt: string;
-  /** base64 data URLs; one or more switches the request to editing. */
+  /** Data URLs for picked files, or https:// URLs fetched server-side. */
   reference_images: string[];
   size?: string | null;
   quality?: string | null;
@@ -27,9 +27,11 @@ export interface ImageResponseDto {
   provider: string;
   model: string;
 
-  /** The single result image as a data URL. */
+  /** The first result image as a data URL, when the response carries one. */
   output?: string | null;
   mime_type?: string | null;
+  /** The model's text answer, when the prompt asks a question instead of drawing. */
+  text?: string | null;
 
   status: "completed" | "failed";
   error?: string | null;

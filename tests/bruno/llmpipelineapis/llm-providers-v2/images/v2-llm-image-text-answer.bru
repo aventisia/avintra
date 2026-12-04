@@ -1,0 +1,49 @@
+meta {
+  name: v2 llm images - text answer with a reference
+  type: http
+  seq: 22
+}
+
+docs {
+  Set {{IMAGE_DATA_URL}} to a `data:image/png;base64,…` reference. A question
+  prompt on a conversational image model returns its answer in `text`, and the
+  node passes that text on in `Result`.
+}
+
+post {
+  url: {{LLMPIPELINE_API_BASE_URL}}/v2/llm/images/generate
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "provider": "gemini",
+    "model": "gemini-2.5-flash-image",
+    "prompt": "Describe this image in one short sentence.",
+    "reference_images": ["{{IMAGE_DATA_URL}}"],
+    "credential_name": "{{BYOK_CREDENTIAL_ID}}",
+    "ref_type": "Workflow",
+    "ref_id": "wf_11225",
+    "ref_name": "LiteLLM Image Pipeline",
+    "action": "WorkflowExecution"
+  }
+}
+
+script:post-response {
+  test("status is 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("response carries the text answer", function() {
+    expect(res.getBody().text).to.be.a("string").and.not.equal("");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

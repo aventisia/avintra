@@ -53,9 +53,14 @@ _IMAGE_CONCRETE_SIZES = ("1024x1024", "1536x1024", "1024x1536")
 _IMAGE_CONCRETE_QUALITIES = ("low", "medium", "high")
 
 
-def _is_gemini_image_model(provider: str, model: str) -> bool:
-    lowered = f"{provider} {model}".lower()
-    return any(token in lowered for token in ("gemini", "nano-banana", "flash-image", "imagen"))
+def _is_conversational_image_model(model: str) -> bool:
+    """Answer-style image models return text and/or an image; pure predictors only return images."""
+    lowered = model.lower()
+    return (
+        "nano-banana" in lowered
+        or "flash-image" in lowered
+        or ("gemini" in lowered and "image" in lowered)
+    )
 
 
 def _require_https_host(url: str) -> str:
@@ -65,19 +70,19 @@ def _require_https_host(url: str) -> str:
     return parsed.hostname
 
 
-async def _read_capped_image(response: httpx.Response) -> bytes:
+async def _read_capped_image(response: httpx.Response, subject: str = "provider image") -> bytes:
     buffer = bytearray()
     async for chunk in response.aiter_bytes():
         if len(buffer) + len(chunk) > _MAX_IMAGE_BYTES:
             raise UnsafeUrlError(
-                f"The provider image is larger than {_MAX_IMAGE_BYTES // (1024 * 1024)} MB."
+                f"The {subject} is larger than {_MAX_IMAGE_BYTES // (1024 * 1024)} MB."
             )
         buffer.extend(chunk)
     return bytes(buffer)
 
 
-async def _fetch_image_bytes(url: str) -> bytes:
-    """Fetch a provider-hosted image URL so it can be carried inline."""
+async def _fetch_image_bytes(url: str, *, subject: str = "provider image") -> bytes:
+    """Fetch an image URL through the guarded path so it can be carried inline."""
     await resolve_public_addresses_async(_require_https_host(url))
     # IMPORTANT NOTE: the pre-check denies early, while the pinned transport re-validates every connection at connect time; together they close the resolve→connect DNS-rebinding gap, including across redirects.
     async with httpx.AsyncClient(
@@ -93,14 +98,14 @@ async def _fetch_image_bytes(url: str) -> bytes:
                     location = response.headers.get("location")
                     if not location:
                         response.raise_for_status()
-                        raise UnsafeUrlError("The provider image redirected without a location.")
+                        raise UnsafeUrlError(f"The {subject} redirected without a location.")
                     current = urljoin(current, location)
                     await resolve_public_addresses_async(_require_https_host(current))
                     continue
                 response.raise_for_status()
-                return await _read_capped_image(response)
+                return await _read_capped_image(response, subject)
 
-    raise UnsafeUrlError("The provider image URL redirected too many times.")
+    raise UnsafeUrlError(f"The {subject} URL redirected too many times.")
 
 
 async def _first_image_bytes(response) -> bytes:
@@ -125,17 +130,37 @@ async def _first_image_bytes(response) -> bytes:
     return await _fetch_image_bytes(url)
 
 
-def _image_mime_type(raw: bytes) -> str:
-    """Sniff the MIME type of image bytes for the inline data URL."""
+def sniff_image_mime_type(raw: bytes) -> str | None:
+    """Return the MIME type of PNG, JPEG or WebP bytes, or None for anything else."""
     if raw.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     if raw.startswith(b"\xff\xd8\xff"):
         return "image/jpeg"
     if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
         return "image/webp"
+    return None
+
+
+def _image_mime_type(raw: bytes) -> str:
+    """Sniff the MIME type of image bytes for the inline data URL."""
     # IMPORTANT NOTE: an unrecognized format still has to produce a well-formed
     # data URL; the bytes are forwarded untouched under the generic image type.
-    return "image/png"
+    return sniff_image_mime_type(raw) or "image/png"
+
+
+def _as_data_url(raw: bytes, mime_type: str) -> str:
+    return f"data:{mime_type};base64,{base64.b64encode(raw).decode('utf-8')}"
+
+
+def _message_image_url(image: object) -> str | None:
+    """Read the URL from one LiteLLM chat message image entry."""
+    image_url = (
+        image.get("image_url") if isinstance(image, dict) else getattr(image, "image_url", None)
+    )
+    if isinstance(image_url, dict):
+        url = image_url.get("url")
+        return url if isinstance(url, str) else None
+    return image_url if isinstance(image_url, str) else None
 
 
 class LiteLLMService:
@@ -385,13 +410,16 @@ class LiteLLMService:
         quality: str | None = None,
         credential_name: str | None = None,
         user: User,
-    ) -> tuple[str, str]:
-        """Generate one image, or edit the reference images, via LiteLLM.
+    ) -> tuple[str | None, str | None, str | None]:
+        """Run one image prompt through LiteLLM and return `(data_url, mime, text)`.
 
-        No references calls `litellm.aimage_generation`; one or more calls
-        `litellm.aimage_edit`. The first image the provider returns wins and is
-        normalized to a `data:<mime>;base64,` URL so it can travel inline to the
-        next flow node, exactly as TTS audio does. Returns `(data_url, mime)`.
+        Answer-style image models go through chat completions so a question
+        prompt returns its text answer alongside any image. Other image models
+        call `litellm.aimage_generation` (no references) or `litellm.aimage_edit`
+        (references); the first returned image wins and is normalized to a
+        `data:<mime>;base64,` URL, as TTS audio is. Size and quality pass
+        through where the model supports them and are dropped otherwise, so the
+        model default applies.
         """
         litellm_model = build_litellm_model(provider, model)
         credential_resolution = resolve_credentials(
@@ -406,11 +434,12 @@ class LiteLLMService:
                 "prompt": prompt,
                 "n": 1,
                 "timeout": _IMAGE_REQUEST_TIMEOUT_SECONDS,
+                # IMPORTANT NOTE: size/quality support varies by model; dropping
+                # unsupported params keeps one provider-neutral call path.
+                "drop_params": True,
             }
         )
-        effective_size = None if _is_gemini_image_model(provider, model) else size
-        if effective_size not in _IMAGE_CONCRETE_SIZES:
-            effective_size = None
+        effective_size = size if size in _IMAGE_CONCRETE_SIZES else None
         effective_quality = quality if quality in _IMAGE_CONCRETE_QUALITIES else None
         if effective_size:
             kwargs["size"] = effective_size
@@ -426,13 +455,20 @@ class LiteLLMService:
             f"references={len(reference_images or [])}"
         )
         try:
+            if _is_conversational_image_model(model):
+                return await self._conversational_image(
+                    litellm_model=litellm_model,
+                    prompt=prompt,
+                    reference_images=reference_images,
+                    credential_kwargs=dict(credential_resolution.kwargs),
+                )
             if reference_images:
                 response = await litellm.aimage_edit(**kwargs)
             else:
                 response = await litellm.aimage_generation(**kwargs)
             raw = await _first_image_bytes(response)
             mime_type = _image_mime_type(raw)
-            return f"data:{mime_type};base64,{base64.b64encode(raw).decode('utf-8')}", mime_type
+            return _as_data_url(raw, mime_type), mime_type, None
         except HTTPException:
             raise
         except Exception as e:
@@ -447,6 +483,55 @@ class LiteLLMService:
                     f"for model '{model}'. {friendly_error(e)}"
                 ),
             )
+
+    async def _conversational_image(
+        self,
+        *,
+        litellm_model: str,
+        prompt: str,
+        reference_images: list[bytes] | None,
+        credential_kwargs: dict,
+    ) -> tuple[str | None, str | None, str | None]:
+        """Ask an answer-style image model for text and/or an image in one chat turn."""
+        content: list[dict] = [{"type": "text", "text": prompt}]
+        for raw in reference_images or []:
+            mime_type = _image_mime_type(raw)
+            content.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": _as_data_url(raw, mime_type)},
+                }
+            )
+
+        kwargs: dict = dict(credential_kwargs)
+        kwargs.update(
+            {
+                "model": litellm_model,
+                "messages": [{"role": "user", "content": content}],
+                "modalities": ["image", "text"],
+                "drop_params": True,
+                "timeout": _IMAGE_REQUEST_TIMEOUT_SECONDS,
+            }
+        )
+        response = await litellm.acompletion(**kwargs)
+        message = response.choices[0].message
+        text = message.content.strip() if isinstance(message.content, str) else None
+
+        images = getattr(message, "images", None) or []
+        image_url = _message_image_url(images[0]) if images else None
+        if not image_url:
+            if text:
+                return None, None, text
+            raise ValueError("The provider returned no image or text.")
+
+        if image_url.startswith("data:"):
+            _, _, payload = image_url.partition(",")
+            mime_type = _image_mime_type(base64.b64decode(payload))
+            return f"data:{mime_type};base64,{payload}", mime_type, text
+
+        raw = await _fetch_image_bytes(image_url)
+        mime_type = _image_mime_type(raw)
+        return _as_data_url(raw, mime_type), mime_type, text
 
     async def list_providers(
         self,

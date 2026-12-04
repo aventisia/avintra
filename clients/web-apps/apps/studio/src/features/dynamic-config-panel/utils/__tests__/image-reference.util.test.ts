@@ -4,10 +4,14 @@ import {
   IMAGE_REFERENCE_MAX_COUNT,
   IMAGE_REFERENCE_MAX_TOTAL_BYTES,
   IMAGE_REFERENCE_MIME_TYPES,
+  IMAGE_REFERENCE_REJECT_MESSAGE,
+  IMAGE_REFERENCE_URL_MESSAGE,
   imageExtensionFor,
+  isDataUrlReference,
   isSupportedImageReference,
   totalReferenceBytes,
   trimImageErrorToFirstSentence,
+  validateImageReferenceUrl,
 } from "../image-reference.util";
 
 function imageFile(type: string, size = 1): File {
@@ -36,6 +40,34 @@ describe("imageExtensionFor", () => {
     expect(imageExtensionFor("image/jpeg")).toBe("jpg");
     expect(imageExtensionFor("image/webp")).toBe("webp");
     expect(imageExtensionFor(null)).toBe("png");
+  });
+});
+
+describe("validateImageReferenceUrl", () => {
+  it("accepts https URLs and data URLs", () => {
+    expect(validateImageReferenceUrl("https://example.com/photo.png")).toBeNull();
+    expect(validateImageReferenceUrl("  ")).toBeNull();
+  });
+
+  it("rejects non-https URLs", () => {
+    expect(validateImageReferenceUrl("http://example.com/photo.png")).toBe(
+      IMAGE_REFERENCE_URL_MESSAGE,
+    );
+    expect(validateImageReferenceUrl("file:///tmp/photo.png")).toBe(IMAGE_REFERENCE_URL_MESSAGE);
+    expect(validateImageReferenceUrl("not a url")).toBe(IMAGE_REFERENCE_URL_MESSAGE);
+  });
+
+  it("rejects SVG URLs early", () => {
+    expect(validateImageReferenceUrl("https://example.com/logo.svg")).toBe(
+      IMAGE_REFERENCE_REJECT_MESSAGE,
+    );
+  });
+});
+
+describe("isDataUrlReference", () => {
+  it("tells inline data URLs from remote URLs", () => {
+    expect(isDataUrlReference("data:image/png;base64,AAAA")).toBe(true);
+    expect(isDataUrlReference("https://example.com/photo.png")).toBe(false);
   });
 });
 

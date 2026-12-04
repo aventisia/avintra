@@ -62,7 +62,7 @@ const TagInput = forwardRef<HTMLInputElement, TagInputProps>(
         ))}
         <Input
           value={pendingDataPoint}
-          placeholder={placeholder}
+          placeholder={value.length === 0 ? placeholder : undefined}
           disabled={disabled}
           onChange={(e) => setPendingDataPoint(e.target.value)}
           onKeyDown={(e) => {

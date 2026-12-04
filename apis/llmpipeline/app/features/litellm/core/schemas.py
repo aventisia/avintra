@@ -340,18 +340,24 @@ IMAGE_REFERENCE_LIMIT_MESSAGE = (
 # Empty prompts are rejected in the Test tab and the runner with this message.
 IMAGE_EMPTY_PROMPT_MESSAGE = "Enter a prompt first."
 
-# gpt-image-1 sets with model-default fallbacks; Gemini ignores size.
+# Generic size and quality sets with model-default fallbacks. Each model uses
+# what it supports and falls back to its own default otherwise.
 IMAGE_ALLOWED_SIZES = ("1024x1024", "1536x1024", "1024x1536", "auto")
 IMAGE_ALLOWED_QUALITIES = ("low", "medium", "high")
+IMAGE_REFERENCE_URL_MESSAGE = "Only https:// image URLs are accepted as references."
+IMAGE_REFERENCE_CONTENT_MESSAGE = (
+    "The reference image URL did not return a PNG, JPEG or WebP image."
+)
 
 
 class ImageRequest(LegacyByokWarningModel):
     """Self-contained image generation/edit request for the LiteLLM feature.
 
-    One request covers both modes: ``reference_images`` empty generates a new
-    image from ``prompt``, otherwise those images are edited. References are
-    base64 data URLs (PNG, JPEG or WebP). Image models run on the caller's own
-    workspace credentials only, so platform credits never apply.
+    The prompt decides the job: generation, editing, captioning, analysis or
+    anything else. ``reference_images`` are optional base64 data URLs or
+    ``https://`` image URLs fetched server-side (PNG, JPEG or WebP). Image
+    models run on the caller's own workspace credentials only, so platform
+    credits never apply.
     """
     model_config = ConfigDict(extra="ignore")
 
@@ -373,6 +379,7 @@ class ImageResponse(BaseModel):
     model: str
     output: Optional[str] = None  # data URL of the single result image
     mime_type: Optional[str] = None
+    text: Optional[str] = None  # the model's text answer, when the prompt asks a question
     status: Literal["completed", "failed"] = "completed"
     error: Optional[str] = None
     credential_name: Optional[str] = Field(default=None, validation_alias='credential_name', serialization_alias='credential_name')

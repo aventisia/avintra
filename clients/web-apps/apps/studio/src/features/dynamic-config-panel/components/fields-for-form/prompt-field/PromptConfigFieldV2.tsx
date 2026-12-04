@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useController, useFormContext } from "react-hook-form";
 import { useShallow } from "zustand/react/shallow";
 
+import { useDynamicConfigPanelStore } from "@/features/dynamic-config-panel/stores/dcp-store";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
 import { ChatAgentPromptAction } from "./ChatAgentPromptAction";
@@ -47,6 +48,12 @@ const PromptConfigFieldV2 = ({
       isChatAgent: state.isChatAgent,
     })),
   );
+  const isImageAgent = useDynamicConfigPanelStore(
+    (state) => state.nodeData?.name === "CreateImageAIAgent",
+  );
+  const showPromptAction = isChatAgent || isImageAgent;
+  // The Image AI Inputs tab stacks other fields below the prompt, so it cannot fill the whole tab.
+  const editorHeight = isImageAgent ? "16rem" : height;
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
@@ -71,7 +78,7 @@ const PromptConfigFieldV2 = ({
   }, [value, syncScroll]);
 
   return (
-    <div className="flex min-h-[15rem] w-full flex-col" style={{ height }}>
+    <div className="flex min-h-[15rem] w-full flex-col" style={{ height: editorHeight }}>
       <div className={cn(FIELD_CONTAINER, "flex min-h-0 flex-1 flex-col overflow-hidden")}>
         <div className="flex min-h-0 flex-1" onMouseDown={() => textareaRef.current?.focus()}>
           <div
@@ -140,9 +147,13 @@ const PromptConfigFieldV2 = ({
         )}
       </div>
 
-      {isChatAgent && (
+      {showPromptAction && (
         <div className="mt-2 flex items-center justify-start">
-          <ChatAgentPromptAction name={name} disabled={disabled} />
+          <ChatAgentPromptAction
+            name={name}
+            disabled={disabled}
+            promptTarget={isImageAgent ? "ImageAgentPrompt" : "ChatAgentSystemPrompt"}
+          />
         </div>
       )}
     </div>

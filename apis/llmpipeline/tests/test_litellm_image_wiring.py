@@ -94,7 +94,7 @@ def test_generate_without_reference_images_uses_generation(monkeypatch):
 
     async def _generate_image(provider, model, **kwargs):
         captured.update({"provider": provider, "model": model, **kwargs})
-        return FIXED_PNG_DATA_URL, "image/png"
+        return FIXED_PNG_DATA_URL, "image/png", None
 
     monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
 
@@ -110,12 +110,29 @@ def test_generate_without_reference_images_uses_generation(monkeypatch):
     assert captured["quality"] is None
 
 
+def test_text_answer_passes_through_the_response(monkeypatch):
+    async def _generate_image(provider, model, **kwargs):
+        return None, None, "The image shows a cat."
+
+    monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
+
+    response = asyncio.run(
+        LiteLLMImageProvider().generate(
+            _byok_request(prompt="What is in this image?"), _user()
+        )
+    )
+
+    assert response.text == "The image shows a cat."
+    assert response.output is None
+    assert response.mime_type is None
+
+
 def test_reference_images_switch_the_request_to_editing(monkeypatch):
     captured: dict = {}
 
     async def _generate_image(provider, model, **kwargs):
         captured.update(kwargs)
-        return FIXED_PNG_DATA_URL, "image/png"
+        return FIXED_PNG_DATA_URL, "image/png", None
 
     monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
 
@@ -145,14 +162,48 @@ def test_unsupported_reference_image_type_is_rejected():
     assert "PNG, JPEG or WebP" in error.value.detail
 
 
-def test_reference_image_must_be_a_base64_data_url():
-    request = _byok_request(reference_images=["https://example.com/photo.png"])
+def test_https_reference_url_is_fetched_and_forwarded(monkeypatch):
+    fetched: list[tuple[str, str]] = []
+
+    async def _fetch(url, *, subject="provider image"):
+        fetched.append((url, subject))
+        return FIXED_IMAGE
+
+    monkeypatch.setattr(image_provider_module, "_fetch_image_bytes", _fetch)
+
+    async def _generate_image(provider, model, **kwargs):
+        return FIXED_PNG_DATA_URL, "image/png", None
+
+    monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
+    request = _byok_request(reference_images=["https://cdn.example/photo.png"])
+
+    asyncio.run(LiteLLMImageProvider().generate(request, _user()))
+
+    assert fetched == [("https://cdn.example/photo.png", "reference image")]
+
+
+def test_non_https_reference_url_is_rejected():
+    request = _byok_request(reference_images=["http://example.com/photo.png"])
 
     with pytest.raises(HTTPException) as error:
         asyncio.run(LiteLLMImageProvider().generate(request, _user()))
 
     assert error.value.status_code == 400
-    assert "data URLs" in error.value.detail
+    assert error.value.detail == "Only https:// image URLs are accepted as references."
+
+
+def test_reference_url_content_must_be_png_jpeg_or_webp(monkeypatch):
+    async def _fetch(url, *, subject="provider image"):
+        return b"<svg xmlns='http://www.w3.org/2000/svg'></svg>"
+
+    monkeypatch.setattr(image_provider_module, "_fetch_image_bytes", _fetch)
+    request = _byok_request(reference_images=["https://cdn.example/logo"])
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(LiteLLMImageProvider().generate(request, _user()))
+
+    assert error.value.status_code == 400
+    assert error.value.detail == image_provider_module.IMAGE_REFERENCE_CONTENT_MESSAGE
 
 
 def test_image_requests_require_workspace_credentials():
@@ -190,7 +241,7 @@ def test_no_platform_credit_path_exists(monkeypatch):
     )
 
     async def _generate_image(*args, **kwargs):
-        return FIXED_PNG_DATA_URL, "image/png"
+        return FIXED_PNG_DATA_URL, "image/png", None
 
     monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
 
@@ -207,7 +258,7 @@ def test_service_normalizes_inline_b64_output_to_a_data_url(monkeypatch):
 
     monkeypatch.setattr(litellm_service_module.litellm, "aimage_generation", _aimage_generation)
 
-    output, mime_type = asyncio.run(
+    output, mime_type, text = asyncio.run(
         litellm_service.generate_image(
             "openai",
             "gpt-image-1",
@@ -218,6 +269,7 @@ def test_service_normalizes_inline_b64_output_to_a_data_url(monkeypatch):
 
     assert output == FIXED_PNG_DATA_URL
     assert mime_type == "image/png"
+    assert text is None
 
 
 def test_service_reuses_the_edit_call_when_references_exist(monkeypatch):
@@ -247,6 +299,69 @@ def test_service_reuses_the_edit_call_when_references_exist(monkeypatch):
 
     assert captured["image"] == FIXED_IMAGE
     assert captured["model"].endswith("gpt-image-1")
+
+
+def test_conversational_gemini_returns_text_and_image(monkeypatch):
+    captured: dict = {}
+
+    async def _acompletion(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(
+                        content="A cat on a mat.",
+                        images=[{"image_url": {"url": FIXED_PNG_DATA_URL}}],
+                    )
+                )
+            ]
+        )
+
+    monkeypatch.setattr(litellm_service_module.litellm, "acompletion", _acompletion)
+
+    output, mime_type, text = asyncio.run(
+        litellm_service.generate_image(
+            "gemini",
+            "gemini-2.5-flash-image",
+            prompt="Generate a cat on a mat",
+            reference_images=[FIXED_IMAGE],
+            user=_user(),
+        )
+    )
+
+    assert output == FIXED_PNG_DATA_URL
+    assert mime_type == "image/png"
+    assert text == "A cat on a mat."
+    assert captured["modalities"] == ["image", "text"]
+    content = captured["messages"][0]["content"]
+    assert content[0] == {"type": "text", "text": "Generate a cat on a mat"}
+    assert content[1]["image_url"]["url"] == FIXED_PNG_DATA_URL
+
+
+def test_conversational_gemini_allows_a_text_only_answer(monkeypatch):
+    async def _acompletion(**kwargs):
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="It is a dog.", images=[])
+                )
+            ]
+        )
+
+    monkeypatch.setattr(litellm_service_module.litellm, "acompletion", _acompletion)
+
+    output, mime_type, text = asyncio.run(
+        litellm_service.generate_image(
+            "gemini",
+            "gemini-2.5-flash-image",
+            prompt="What is in this image?",
+            user=_user(),
+        )
+    )
+
+    assert output is None
+    assert mime_type is None
+    assert text == "It is a dog."
 
 
 def test_service_fetches_url_output_inline(monkeypatch):
@@ -450,10 +565,12 @@ def test_more_than_four_references_is_rejected():
 
 
 def test_reference_total_over_10mb_is_rejected(monkeypatch):
-    big = b"x" * (10 * 1024 * 1024 + 1)
-    monkeypatch.setattr(
-        image_provider_module, "decode_reference_image", lambda _url: big
-    )
+    big = FIXED_IMAGE + b"x" * (10 * 1024 * 1024)
+
+    async def _load(_reference):
+        return big
+
+    monkeypatch.setattr(image_provider_module, "load_reference_image", _load)
 
     request = _byok_request(reference_images=[FIXED_PNG_DATA_URL])
 
@@ -485,7 +602,7 @@ def test_auto_size_maps_to_the_model_default(monkeypatch):
 
     async def _generate_image(provider, model, **kwargs):
         captured.update(kwargs)
-        return FIXED_PNG_DATA_URL, "image/png"
+        return FIXED_PNG_DATA_URL, "image/png", None
 
     monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
 
@@ -499,6 +616,33 @@ def test_auto_size_maps_to_the_model_default(monkeypatch):
     assert response.quality is None
 
 
+def test_size_and_quality_echo_the_request_for_any_provider(monkeypatch):
+    captured: dict = {}
+
+    async def _generate_image(provider, model, **kwargs):
+        captured.update(kwargs)
+        return FIXED_PNG_DATA_URL, "image/png", None
+
+    monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
+
+    response = asyncio.run(
+        LiteLLMImageProvider().generate(
+            _byok_request(
+                provider="gemini",
+                model="gemini-2.5-flash-image",
+                size="1024x1024",
+                quality="high",
+            ),
+            _user(),
+        )
+    )
+
+    assert captured["size"] == "1024x1024"
+    assert captured["quality"] == "high"
+    assert response.size == "1024x1024"
+    assert response.quality == "high"
+
+
 def test_strict_base64_is_rejected():
     bad = "data:image/png;base64,!!!not-base64!!!"
 
@@ -509,7 +653,7 @@ def test_strict_base64_is_rejected():
     assert "not valid base64" in error.value.detail
 
 
-def test_service_ignores_size_for_gemini_and_uses_a_timeout(monkeypatch):
+def test_service_passes_size_and_quality_with_drop_params(monkeypatch):
     captured: dict = {}
 
     async def _aimage_generation(**kwargs):
@@ -522,8 +666,8 @@ def test_service_ignores_size_for_gemini_and_uses_a_timeout(monkeypatch):
 
     asyncio.run(
         litellm_service.generate_image(
-            "gemini",
-            "gemini-2.5-flash-image",
+            "openai",
+            "gpt-image-1",
             prompt="A lighthouse",
             size="1024x1024",
             quality="medium",
@@ -531,6 +675,7 @@ def test_service_ignores_size_for_gemini_and_uses_a_timeout(monkeypatch):
         )
     )
 
-    assert "size" not in captured
+    assert captured["size"] == "1024x1024"
     assert captured["quality"] == "medium"
+    assert captured["drop_params"] is True
     assert captured["timeout"] == litellm_service_module._IMAGE_REQUEST_TIMEOUT_SECONDS
