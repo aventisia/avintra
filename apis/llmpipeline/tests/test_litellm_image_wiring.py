@@ -401,6 +401,71 @@ def test_conversational_gemini_allows_a_text_only_answer(monkeypatch):
     assert text == "It is a dog."
 
 
+def test_conversational_gemini_forwards_size_in_every_provider_schema(monkeypatch):
+    captured: dict = {}
+
+    async def _acompletion(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(
+                        content="A cat on a mat.",
+                        images=[{"image_url": {"url": FIXED_PNG_DATA_URL}}],
+                    )
+                )
+            ]
+        )
+
+    monkeypatch.setattr(litellm_service_module.litellm, "acompletion", _acompletion)
+
+    asyncio.run(
+        litellm_service.generate_image(
+            "gemini",
+            "gemini-2.5-flash-image",
+            prompt="Generate a cat on a mat",
+            size="1536x1024",
+            quality="high",
+            user=_user(),
+        )
+    )
+
+    assert captured["size"] == "1536x1024"
+    assert captured["quality"] == "high"
+    assert captured["imageConfig"] == {"aspectRatio": "3:2", "imageSize": "4K"}
+    assert captured["aspectRatio"] == "3:2"
+    assert captured["imageSize"] == "4K"
+    assert captured["drop_params"] is True
+
+
+def test_conversational_text_parts_list_is_kept(monkeypatch):
+    async def _acompletion(**kwargs):
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(
+                        content=[{"type": "text", "text": "A cat"}, {"type": "text", "text": "on a mat."}],
+                        images=[],
+                    )
+                )
+            ]
+        )
+
+    monkeypatch.setattr(litellm_service_module.litellm, "acompletion", _acompletion)
+
+    output, mime_type, text = asyncio.run(
+        litellm_service.generate_image(
+            "gemini",
+            "gemini-2.5-flash-image",
+            prompt="What is in this image?",
+            user=_user(),
+        )
+    )
+
+    assert output is None
+    assert text == "A cat on a mat."
+
+
 def test_service_fetches_url_output_inline(monkeypatch):
     async def _fetch_image_bytes(url: str) -> bytes:
         assert url == "https://provider.example/image.png"

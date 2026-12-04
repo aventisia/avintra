@@ -52,6 +52,31 @@ _IMAGE_REQUEST_TIMEOUT_SECONDS = 300.0
 _IMAGE_CONCRETE_SIZES = ("1024x1024", "1536x1024", "1024x1536")
 _IMAGE_CONCRETE_QUALITIES = ("low", "medium", "high")
 
+# Provider-neutral size/quality plus each provider's native keys. LiteLLM maps
+# `size` for image_generation/image_edit calls (Gemini becomes imageConfig),
+# while chat completions only keep what the provider understands, so every
+# schema is sent and `drop_params` drops the rest.
+_OPENAI_SIZE_TO_GEMINI_ASPECT = {
+    "1024x1024": "1:1",
+    "1536x1024": "3:2",
+    "1024x1536": "2:3",
+}
+_QUALITY_TO_GEMINI_IMAGE_SIZE = {
+    "low": "1K",
+    "medium": "2K",
+    "high": "4K",
+}
+
+
+def _gemini_image_config(size: str | None, quality: str | None) -> dict | None:
+    """Map the generic size/quality to Gemini's native imageConfig."""
+    config: dict = {}
+    if size in _OPENAI_SIZE_TO_GEMINI_ASPECT:
+        config["aspectRatio"] = _OPENAI_SIZE_TO_GEMINI_ASPECT[size]
+    if quality in _QUALITY_TO_GEMINI_IMAGE_SIZE:
+        config["imageSize"] = _QUALITY_TO_GEMINI_IMAGE_SIZE[quality]
+    return config or None
+
 
 def _is_conversational_image_model(model: str) -> bool:
     """Answer-style image models return text and/or an image; pure predictors only return images."""
@@ -161,6 +186,30 @@ def _message_image_url(image: object) -> str | None:
         url = image_url.get("url")
         return url if isinstance(url, str) else None
     return image_url if isinstance(image_url, str) else None
+
+
+def _message_text(content: object) -> str | None:
+    """Read text from a chat message, whether providers return a string or parts."""
+    if isinstance(content, str):
+        stripped = content.strip()
+        return stripped or None
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                if item.strip():
+                    parts.append(item.strip())
+            elif isinstance(item, dict):
+                text = item.get("text")
+                if isinstance(text, str) and text.strip():
+                    parts.append(text.strip())
+            else:
+                text = getattr(item, "text", None)
+                if isinstance(text, str) and text.strip():
+                    parts.append(text.strip())
+        joined = " ".join(parts).strip()
+        return joined or None
+    return None
 
 
 class LiteLLMService:
@@ -460,6 +509,8 @@ class LiteLLMService:
                     litellm_model=litellm_model,
                     prompt=prompt,
                     reference_images=reference_images,
+                    size=effective_size,
+                    quality=effective_quality,
                     credential_kwargs=dict(credential_resolution.kwargs),
                 )
             if reference_images:
@@ -501,9 +552,16 @@ class LiteLLMService:
         litellm_model: str,
         prompt: str,
         reference_images: list[bytes] | None,
+        size: str | None = None,
+        quality: str | None = None,
         credential_kwargs: dict,
     ) -> tuple[str | None, str | None, str | None]:
-        """Ask an answer-style image model for text and/or an image in one chat turn."""
+        """Ask an answer-style image model for text and/or an image in one chat turn.
+
+        Size and quality travel in every provider schema at once (OpenAI
+        `size`/`quality` plus Gemini `aspectRatio`/`imageSize`/`imageConfig`)
+        so each provider uses what it supports and `drop_params` drops the rest.
+        """
         content: list[dict] = [{"type": "text", "text": prompt}]
         for raw in reference_images or []:
             mime_type = _image_mime_type(raw)
@@ -524,9 +582,20 @@ class LiteLLMService:
                 "timeout": _IMAGE_REQUEST_TIMEOUT_SECONDS,
             }
         )
+        if size in _IMAGE_CONCRETE_SIZES:
+            kwargs["size"] = size
+        if quality in _IMAGE_CONCRETE_QUALITIES:
+            kwargs["quality"] = quality
+        image_config = _gemini_image_config(size, quality)
+        if image_config is not None:
+            kwargs["imageConfig"] = image_config
+            if "aspectRatio" in image_config:
+                kwargs["aspectRatio"] = image_config["aspectRatio"]
+            if "imageSize" in image_config:
+                kwargs["imageSize"] = image_config["imageSize"]
         response = await litellm.acompletion(**kwargs)
         message = response.choices[0].message
-        text = message.content.strip() if isinstance(message.content, str) else None
+        text = _message_text(message.content)
 
         images = getattr(message, "images", None) or []
         image_url = _message_image_url(images[0]) if images else None
@@ -537,6 +606,11 @@ class LiteLLMService:
 
         if image_url.startswith("data:"):
             _, _, payload = image_url.partition(",")
+            payload = payload.strip()
+            if not payload:
+                if text:
+                    return None, None, text
+                raise ValueError("The provider returned no image or text.")
             mime_type = _image_mime_type(base64.b64decode(payload))
             return f"data:{mime_type};base64,{payload}", mime_type, text
 

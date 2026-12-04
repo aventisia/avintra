@@ -215,7 +215,7 @@ public class ProcessImageRequestNode : BaseNode
     /// <summary>
     /// Reads the API's friendly failure reason so the flow shows it instead of only
     /// the status code. The llmpipeline answers HTTPException with its detail as
-    /// plain text; a gateway may answer HTML, which is never surfaced.
+    /// a string or a validation list; a gateway may answer HTML, which is never surfaced.
     /// </summary>
     private static string ReadableApiError(string responseContent, int statusCode)
     {
@@ -227,10 +227,9 @@ public class ProcessImageRequestNode : BaseNode
             {
                 using var errorDoc = JsonDocument.Parse(trimmed);
                 if (errorDoc.RootElement.ValueKind == JsonValueKind.Object &&
-                    errorDoc.RootElement.TryGetProperty("detail", out var detail) &&
-                    detail.ValueKind == JsonValueKind.String)
+                    errorDoc.RootElement.TryGetProperty("detail", out var detail))
                 {
-                    var message = detail.GetString();
+                    var message = ReadDetailValue(detail);
                     if (!string.IsNullOrWhiteSpace(message))
                     {
                         return message;
@@ -248,6 +247,68 @@ public class ProcessImageRequestNode : BaseNode
         }
 
         return $"The image API rejected the request (HTTP {statusCode}).";
+    }
+
+    /// <summary>
+    /// Unpacks a FastAPI detail value (string, validation list, or nested object) into one line.
+    /// </summary>
+    private static string? ReadDetailValue(JsonElement detail)
+    {
+        if (detail.ValueKind == JsonValueKind.String)
+        {
+            var message = detail.GetString();
+            return string.IsNullOrWhiteSpace(message) ? null : message;
+        }
+
+        if (detail.ValueKind == JsonValueKind.Array)
+        {
+            var parts = new List<string>();
+            foreach (var item in detail.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String)
+                {
+                    var text = item.GetString();
+                    if (!string.IsNullOrWhiteSpace(text))
+                        parts.Add(text);
+                }
+                else if (item.ValueKind == JsonValueKind.Object)
+                {
+                    string? message = null;
+                    string? location = null;
+                    if (item.TryGetProperty("msg", out var msg) && msg.ValueKind == JsonValueKind.String)
+                        message = msg.GetString();
+                    if (item.TryGetProperty("loc", out var loc) && loc.ValueKind == JsonValueKind.Array)
+                    {
+                        var segments = loc.EnumerateArray()
+                            .Where(segment => segment.ValueKind == JsonValueKind.String
+                                && segment.GetString() != "body")
+                            .Select(segment => segment.GetString());
+                        location = string.Join(".", segments);
+                    }
+                    var combined = !string.IsNullOrWhiteSpace(location) && !string.IsNullOrWhiteSpace(message)
+                        ? $"{location}: {message}"
+                        : message;
+                    if (!string.IsNullOrWhiteSpace(combined))
+                        parts.Add(combined);
+                }
+            }
+            return parts.Count > 0 ? string.Join("; ", parts) : null;
+        }
+
+        if (detail.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var key in new[] { "message", "detail", "error" })
+            {
+                if (detail.TryGetProperty(key, out var nested))
+                {
+                    var message = ReadDetailValue(nested);
+                    if (!string.IsNullOrWhiteSpace(message))
+                        return message;
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

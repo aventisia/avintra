@@ -148,7 +148,15 @@ const ModelConfigField = ({
   const enabledModels = useMemo(() => {
     const generationModels = enabledModelsQuery.data?.data ?? [];
     if (!isImage) return generationModels;
-    return [...generationModels, ...(imageEditModelsQuery.data?.data ?? [])];
+    // IMPORTANT NOTE: a model enabled for both generation and editing appears in
+    // both lists, so dedupe here instead of relying on downstream helpers.
+    const seen = new Set<string>();
+    return [...generationModels, ...(imageEditModelsQuery.data?.data ?? [])].filter((model) => {
+      const key = `${model.providerType}/${model.modelId}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   }, [isImage, enabledModelsQuery.data, imageEditModelsQuery.data]);
   const isLoading = enabledModelsQuery.isLoading || (isImage && imageEditModelsQuery.isLoading);
   const isError = enabledModelsQuery.isError || (isImage && imageEditModelsQuery.isError);

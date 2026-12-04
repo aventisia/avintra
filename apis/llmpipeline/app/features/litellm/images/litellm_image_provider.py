@@ -243,6 +243,10 @@ class LiteLLMImageProvider:
                 image_request.provider, image_request.model, "service"
             )
             if not service:
+                logger.warning(
+                    "[LLM-Image] BYOK usage unposted: no credit-service enum for "
+                    f"{image_request.provider}/{image_request.model}."
+                )
                 return
             entry = build_byok_entry(
                 service,

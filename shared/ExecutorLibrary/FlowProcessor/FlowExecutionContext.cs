@@ -159,6 +159,7 @@ public class FlowExecutionContext
         // resolve each item so a {{variable}} in a list behaves like a scalar input.
         if (value is IEnumerable enumerable
             && value is not string
+            && value is not byte[]
             && value is not IDictionary
             && value is not IDictionary<string, object?>)
         {
