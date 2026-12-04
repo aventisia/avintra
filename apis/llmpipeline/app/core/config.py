@@ -107,8 +107,10 @@ class Settings(BaseSettings):
     AZURE_BLOB_STORAGE_CONNECTION_STRING: str = ""
 
     # Voice consent: the small model that classifies a caller's answer before
-    # the call may be recorded. Unset falls back to the agent's LLM;
-    # if that is unavailable, only deterministic yes/no still works.
+    # the call may be recorded. Unset falls back to the agent's LLM, then its
+    # redaction model; if all are unavailable, only deterministic yes/no works.
+    # The provider, model, and credential are one set; the credential applies
+    # only to the platform model.
     VOICE_CONSENT_CLASSIFIER_PROVIDER: str = ""
     VOICE_CONSENT_CLASSIFIER_MODEL: str = ""
     VOICE_CONSENT_CLASSIFIER_CREDENTIAL_NAME: str = ""

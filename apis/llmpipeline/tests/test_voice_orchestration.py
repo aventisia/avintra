@@ -1142,7 +1142,7 @@ def test_streaming_stt_credential_failure_closes_with_the_credentials_code(
     assert voice_persistence.lifecycles[0].failed is True
 
 
-def test_state_caller_transcript_and_provider_error_events_are_published(
+def test_caller_transcript_and_provider_error_events_are_published(
     monkeypatch, voice_persistence
 ):
     ctx = _FakeJobContext()
@@ -1165,9 +1165,7 @@ def test_state_caller_transcript_and_provider_error_events_are_published(
     asyncio.run(run_session(ctx, _claims(), _settings()))
 
     events = _payloads(ctx)
-    [state] = _of_type(events, "session.state")
-    assert state["state"] == "listening"
-    assert state["previousState"] == "idle"
+    assert _of_type(events, "session.state") == []
     transcripts = _of_type(events, "transcript.final")
     assert sorted((event["role"], event["text"]) for event in transcripts) == [
         ("assistant", "Hi Alice from Acme."),
@@ -1216,7 +1214,6 @@ def test_user_state_events_publish_processing_before_the_reply(
         for event in _of_type(_payloads(ctx), "session.state")
     ]
     assert states == [
-        ("listening", "idle"),
         ("processing", "listening"),
         ("speaking", "processing"),
     ]
