@@ -10,8 +10,14 @@ import { AgentPlatform } from "../types/agent-platform.type";
 /**
  * Where an agent runs; anything but a Windows-only agent also runs in the cloud.
  */
-export const getAgentPlatform = (flow: Pick<FlowsTableDto, "supportedPlatform">): AgentPlatform =>
-  flow.supportedPlatform === "windows" ? "windows" : "cloud";
+/**
+ * Where an agent runs: `windows`, `cloud` (the default when a platform is set), or `undefined`
+ * when the row carries no platform.
+ */
+export const getAgentPlatform = (
+  flow: Pick<FlowsTableDto, "supportedPlatform">,
+): AgentPlatform | undefined =>
+  flow.supportedPlatform === "windows" ? "windows" : flow.supportedPlatform ? "cloud" : undefined;
 
 /**
  * Display label of an access level, falling back to the raw value split into words.
