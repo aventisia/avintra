@@ -123,8 +123,6 @@ const DCPDialogHeader = () => {
   const nodeIcon =
     nodeData?.type === "callAgentNode" ? (
       iconMapper.CallAgentIcon
-    ) : nodeData?.type === "blockNode" ? (
-      iconMapper.BlockNodeIcon
     ) : nodeData?.type === "branchNode1" ? (
       <GitBranchIcon className="size-4" />
     ) : nodeData?.iconUrl ? (

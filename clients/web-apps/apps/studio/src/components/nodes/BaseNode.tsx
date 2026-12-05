@@ -6,7 +6,6 @@ import {
   ArrowsOutIcon,
   ArrowsSplitIcon,
   MonitorIcon,
-  PackageIcon,
   RepeatIcon,
   SelectionPlusIcon,
 } from "@phosphor-icons/react";
@@ -56,7 +55,6 @@ const BaseNode: React.FC<BaseNodeProps> = ({
   const customIconMapper: { [key: string]: JSX.Element } = {
     ConditionalNodeIcon: <ArrowsSplitIcon className="rotate-180" />,
     LoopNodeIcon: <RepeatIcon />,
-    BlockNodeIcon: <PackageIcon />,
   };
 
   const isCollapsedGroup = nodeData?.isGroupHead && !nodeData?.isExpanded;

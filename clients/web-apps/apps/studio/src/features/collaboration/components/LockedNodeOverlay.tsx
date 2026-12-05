@@ -5,7 +5,7 @@ import { LockHolderBadge } from "./LockHolderBadge";
 
 interface LockedNodeOverlayProps {
   nodeId: string;
-  /** Optional extra classes. Pass `rounded-full` for circular nodes (e.g. Call Agent / Call Block). */
+  /** Optional extra classes. Pass `rounded-full` for circular nodes (e.g. Call Agent). */
   className?: string;
 }
 

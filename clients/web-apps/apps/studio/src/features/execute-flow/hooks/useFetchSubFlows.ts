@@ -5,11 +5,12 @@ import { Edge, Node } from "@xyflow/react";
 import { set } from "idb-keyval";
 import { useCallback } from "react";
 
+import { normalizeLegacySubFlowNodes } from "@/features/react-flow/utils/normalize-legacy-subflow-nodes.util";
 import { NodeDataType } from "@/types/node-data-type";
 
 import { fetchSubFlows } from "../apis/flow-builder-apis";
 
-const SUBFLOW_NODE_TYPES = new Set(["blockNode", "callAgentNode"]);
+const SUBFLOW_NODE_TYPES = new Set(["callAgentNode"]);
 const SUB_FLOW_GRAPH_DB_KEY = "subFlowGraphs";
 
 type ParsedFlowGraph = {
@@ -34,10 +35,6 @@ const extractSubFlowVersionIds = (nodes: Node<NodeDataType>[]): string[] => {
     if (node.type === "callAgentNode" && nodeData?.selectedAgent?.id) {
       subFlowVersionIds.add(nodeData.selectedAgent.id);
     }
-
-    if (node.type === "blockNode" && nodeData?.selectedBlock?.id) {
-      subFlowVersionIds.add(nodeData.selectedBlock.id);
-    }
   });
 
   return Array.from(subFlowVersionIds);
@@ -50,7 +47,9 @@ const parseFlowGraph = (reactFlowObject?: string | null): ParsedFlowGraph => {
   } | null;
 
   return {
-    nodes: Array.isArray(parsedFlow?.nodes) ? parsedFlow.nodes : [],
+    nodes: normalizeLegacySubFlowNodes(
+      Array.isArray(parsedFlow?.nodes) ? parsedFlow.nodes : [],
+    ) as Node<NodeDataType>[],
     edges: Array.isArray(parsedFlow?.edges) ? parsedFlow.edges : [],
   };
 };

@@ -1,5 +1,5 @@
 import { FlowTypesEnum } from "@avplatform/ui/enums/flow-types-enum";
-import { ChatsIcon, CubeIcon, FlowArrowIcon, MicrophoneIcon, type Icon } from "@phosphor-icons/react";
+import { ChatsIcon, FlowArrowIcon, type Icon, MicrophoneIcon } from "@phosphor-icons/react";
 
 export type FlowTypeOption = {
   value: FlowTypesEnum;
@@ -30,11 +30,5 @@ export const FLOW_TYPE_OPTIONS: FlowTypeOption[] = [
     description:
       "A voice-driven agent flow designed for spoken conversations, handling real-time voice interactions instead of text or scheduled tasks",
     icon: MicrophoneIcon,
-  },
-  {
-    value: FlowTypesEnum.Block,
-    label: "Block",
-    description: "A reusable piece that other agents can call",
-    icon: CubeIcon,
   },
 ];

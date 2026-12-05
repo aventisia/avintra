@@ -28,7 +28,6 @@ export const nodeDimensionLookup: Record<CustomNodeType, NodeDimensionType> = {
   continueLoopNode: { width: NODE_WIDTH, height: NODE_HEIGHT },
   aiNode: { width: 3 * NODE_WIDTH, height: NODE_HEIGHT },
   modelNode: { width: NODE_WIDTH, height: NODE_HEIGHT },
-  blockNode: { width: NODE_WIDTH, height: NODE_HEIGHT },
   callAgentNode: { width: NODE_WIDTH, height: NODE_HEIGHT },
   flowExitNode: { width: NODE_WIDTH, height: NODE_HEIGHT },
 };

@@ -13,11 +13,6 @@ public enum ProjectTemplateTypesEnum
     ChatAgent,
 
     /// <summary>
-    /// A modular or block-based project template.
-    /// </summary>
-    Block,
-
-    /// <summary>
     /// A template type used for prompts or keyword-based templates.
     /// </summary>
     Prompt,

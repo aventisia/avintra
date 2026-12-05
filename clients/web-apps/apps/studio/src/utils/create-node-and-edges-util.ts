@@ -9,7 +9,6 @@ import { NodeDataType } from "@/types/node-data-type";
 import { createActivityNode } from "./create-nodes/create-activity-node";
 import { createAgentNode } from "./create-nodes/create-agent-node";
 import { createAINode } from "./create-nodes/create-ai-node";
-import { createBlockNode } from "./create-nodes/create-block-node";
 import { createCloudConnectorNode } from "./create-nodes/create-cloud-connector-node";
 import { createConditionalNode } from "./create-nodes/create-conditional-node";
 import { createFlowEndNode } from "./create-nodes/create-flow-end-node";
@@ -63,9 +62,6 @@ const createNodesAndEdgesUtil = (
       break;
     case "aiNode":
       nodesAndEdgesObj = createAINode(newNodeData, sourceNode);
-      break;
-    case "blockNode":
-      nodesAndEdgesObj = createBlockNode(newNodeData, sourceNode);
       break;
     case "callAgentNode":
       nodesAndEdgesObj = createAgentNode(newNodeData, sourceNode);

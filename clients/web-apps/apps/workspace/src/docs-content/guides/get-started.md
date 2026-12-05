@@ -41,7 +41,7 @@ Connect and enable the AI models your agents will use.
 Once users, spaces, credentials, and models are ready, you can build your first agent.
 
 - Click **Agents** in the sidebar.
-- Click **Create**, give it a name, choose a type (**Automation agent**, **Chat agent**, **Voice Agent**, or **Block**), and add an optional description.
+- Click **Create**, give it a name, choose a type (**Automation agent**, **Chat agent**, or **Voice Agent**), and add an optional description.
 - Open the agent to build out its workflow by chaining nodes, then test and publish it.
 
 ## You're all set
