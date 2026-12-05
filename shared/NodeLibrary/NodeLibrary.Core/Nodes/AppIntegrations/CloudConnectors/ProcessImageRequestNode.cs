@@ -2,7 +2,7 @@ using System.IO;
 
 namespace NodeLibrary.CloudConnectorNodes;
 
-// Internal workflow node responsible for processing Image AI generation/edit requests. This node is intentionally hidden from the node selector.
+// Internal workflow node responsible for processing Image AI requests. This node is intentionally hidden from the node selector.
 public class ProcessImageRequestNode : BaseNode
 {
     // IMPORTANT NOTE: image models can take a minute; the runner uses the same 5-minute budget as the Test tab.
@@ -22,10 +22,10 @@ public class ProcessImageRequestNode : BaseNode
     [DisplayName("Reference Images")]
     public InArgument<List<string>> ReferenceImages { get; set; } = new InArgument<List<string>>();
 
-    [DisplayName("Image Size")]
+    [DisplayName("Aspect Ratio")]
     public InArgument<string> ImageSize { get; set; } = new InArgument<string>();
 
-    [DisplayName("Image Quality")]
+    [DisplayName("Quality")]
     public InArgument<string> ImageQuality { get; set; } = new InArgument<string>();
 
     [DisplayName("Result")]
@@ -56,7 +56,7 @@ public class ProcessImageRequestNode : BaseNode
                 : $"https://{baseUrl.TrimEnd('/')}";
             var apiUrl = $"{normalizedBaseUrl}/llmpipeline/api/v2/llm/images/generate";
 
-            // One endpoint serves both modes: reference images switch it to editing.
+            // One endpoint runs every image prompt; references are optional context.
             var requestObj = new
             {
                 provider = GetStringProperty(modelConfig, "provider"),
@@ -111,7 +111,7 @@ public class ProcessImageRequestNode : BaseNode
 
             using var responseDoc = JsonDocument.Parse(responseContent);
 
-            // The inline data-URL image travels to the next node inside the response.
+            // The complete response (image and/or text plus metadata) travels to the next node.
             Result.Set(context, responseDoc.RootElement.Clone());
 
             StatusMessage.Set(context, "Request processed successfully.");
@@ -126,10 +126,11 @@ public class ProcessImageRequestNode : BaseNode
     }
 
     /// <summary>
-    /// Normalizes reference image inputs into base64 data URLs.
+    /// Normalizes reference image inputs into data URLs or https URLs.
     ///
     /// Data URLs are forwarded unchanged; local PNG/JPEG/WebP files are read and
-    /// encoded. Anything else fails with a readable message instead of sending an
+    /// encoded; https URLs are forwarded for the server to download and validate.
+    /// Anything else fails with a readable message instead of sending an
     /// unusable reference to the provider.
     /// </summary>
     private static List<string> FormatReferenceImages(List<string>? references)
@@ -154,12 +155,22 @@ public class ProcessImageRequestNode : BaseNode
                 totalBytes += EstimatedDataUrlBytes(value);
                 formatted.Add(value);
             }
+            else if (value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                formatted.Add(value);
+            }
+            else if (value.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                     value.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException(
+                    "Only https:// image URLs are accepted as references.");
+            }
             else
             {
                 if (!File.Exists(value))
                 {
                     throw new ArgumentException(
-                        $"Reference image '{value}' was not found. Use an existing PNG, JPEG or WebP file, or a data URL.");
+                        $"Reference image '{value}' was not found. Use an existing PNG, JPEG or WebP file, a data URL, or an https:// image URL.");
                 }
 
                 var mimeType = GetImageMimeType(Path.GetExtension(value));

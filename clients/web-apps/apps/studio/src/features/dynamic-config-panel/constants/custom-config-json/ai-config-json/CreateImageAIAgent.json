@@ -1,7 +1,7 @@
 {
   "name": "CreateImageAIAgent",
   "label": "Image AI",
-  "description": "Generate a new image from a prompt, or edit reference images, using AI.",
+  "description": "Run any image prompt — generate, edit, caption, analyse or compare images — using AI.",
   "version": "1.0.0",
   "auther": "@aventisia",
   "supportedPlatforms": ["cloud", "desktop"],
@@ -17,16 +17,18 @@
         "credential_name": "",
         "model": ""
       },
+      "hideByok": true,
       "required": false,
       "category": "Models"
     },
     {
       "direction": "Input",
-      "type": "textarea",
+      "type": "prompt-input-v2",
       "name": "Prompt",
       "label": "Prompt",
-      "description": "What the image should show, or how the reference images should change.",
+      "description": "What to create, ask or change. Use {{variables}} for values from earlier nodes.",
       "defaultValue": "",
+      "showTokenCount": true,
       "required": false,
       "category": "Inputs"
     },
@@ -34,14 +36,30 @@
       "direction": "Input",
       "type": "select",
       "name": "ImageSize",
-      "label": "Image Size",
-      "description": "Passed to the model where it supports the size; otherwise the model default applies.",
+      "label": "Aspect Ratio",
+      "description": "Shape of the generated image. Models use what they support; otherwise the model default applies.",
       "defaultValue": "auto",
       "selectOptions": [
-        { "label": "Auto (model default)", "value": "auto" },
-        { "label": "Square (1024x1024)", "value": "1024x1024" },
-        { "label": "Landscape (1536x1024)", "value": "1536x1024" },
-        { "label": "Portrait (1024x1536)", "value": "1024x1536" }
+        {
+          "label": "Model default",
+          "value": "auto",
+          "description": "Let the model choose."
+        },
+        {
+          "label": "Square (1:1)",
+          "value": "1024x1024",
+          "description": "1024 × 1024 · avatars and posts"
+        },
+        {
+          "label": "Landscape (3:2)",
+          "value": "1536x1024",
+          "description": "1536 × 1024 · banners and scenes"
+        },
+        {
+          "label": "Portrait (2:3)",
+          "value": "1024x1536",
+          "description": "1024 × 1536 · stories and posters"
+        }
       ],
       "required": false,
       "category": "Inputs"
@@ -50,25 +68,37 @@
       "direction": "Input",
       "type": "select",
       "name": "ImageQuality",
-      "label": "Image Quality",
-      "description": "Passed to the model where it supports quality; otherwise the model default applies.",
+      "label": "Quality",
+      "description": "Detail tier of the generated image. Models use what they support; otherwise the model default applies.",
       "defaultValue": "",
       "selectOptions": [
-        { "label": "Model default", "value": "" },
-        { "label": "Low", "value": "low" },
-        { "label": "Medium", "value": "medium" },
-        { "label": "High", "value": "high" }
+        { "label": "Model default", "value": "", "description": "Let the model choose." },
+        {
+          "label": "SD",
+          "value": "low",
+          "description": "Fastest and lowest cost"
+        },
+        {
+          "label": "HD",
+          "value": "medium",
+          "description": "Balanced everyday detail"
+        },
+        {
+          "label": "4K",
+          "value": "high",
+          "description": "Maximum detail, slowest"
+        }
       ],
       "required": false,
       "category": "Inputs"
     },
     {
       "direction": "Input",
-      "type": "string-array",
+      "type": "tag-input",
       "name": "ReferenceImages",
       "label": "Reference Images",
-      "description": "Leave empty to generate a new image. Add one or more PNG, JPEG or WebP images to edit them instead.",
-      "placeholder": "Paste an image file path or data URL, then press Enter",
+      "description": "Optional images the prompt works on: local PNG, JPEG or WebP paths, https:// image URLs fetched server-side, or {{variables}} from earlier nodes.",
+      "placeholder": "Add a URL or path, press Enter or Space — {{variables}} supported",
       "required": false,
       "category": "Inputs"
     },
@@ -77,7 +107,7 @@
       "type": "config-panel-output",
       "name": "Result",
       "label": "Result",
-      "description": "The generated or edited image, carried inline as a data URL.",
+      "description": "The complete model response: the result image (when any) as a data URL, any text answer, and metadata.",
       "defaultValue": {
         "value": "Result",
         "enabled": true

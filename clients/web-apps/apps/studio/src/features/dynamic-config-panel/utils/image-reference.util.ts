@@ -13,9 +13,36 @@ export const IMAGE_REFERENCE_MAX_TOTAL_BYTES = 10 * 1024 * 1024;
 export const IMAGE_REFERENCE_LIMIT_MESSAGE =
   "You can attach up to 4 reference images with a combined size of 10 MB.";
 
+/** Empty prompts are rejected in the Test tab and the runner with this message. */
+export const IMAGE_EMPTY_PROMPT_MESSAGE = "Enter a prompt first.";
+
+/** Reference URLs are fetched server-side; plain http and local files are refused. */
+export const IMAGE_REFERENCE_URL_MESSAGE = "Only https:// image URLs are accepted as references.";
+
 /** Reports whether a picked file can be sent as a reference image. */
 export function isSupportedImageReference(file: File): boolean {
   return (IMAGE_REFERENCE_MIME_TYPES as readonly string[]).includes(file.type);
+}
+
+/** Returns a readable error for an invalid reference URL, or null when it is accepted. */
+export function validateImageReferenceUrl(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || isDataUrlReference(trimmed)) return null;
+
+  try {
+    if (new URL(trimmed).protocol !== "https:") return IMAGE_REFERENCE_URL_MESSAGE;
+  } catch {
+    return IMAGE_REFERENCE_URL_MESSAGE;
+  }
+
+  // The server sniffs the downloaded bytes; catch the obvious SVG case early.
+  if (/\.svg(?:[?#]|$)/i.test(trimmed)) return IMAGE_REFERENCE_REJECT_MESSAGE;
+  return null;
+}
+
+/** Reports whether a reference string is an inline data URL rather than a remote URL. */
+export function isDataUrlReference(value: string): boolean {
+  return value.trim().toLowerCase().startsWith("data:");
 }
 
 /** Returns the file extension to use when downloading a result image. */
