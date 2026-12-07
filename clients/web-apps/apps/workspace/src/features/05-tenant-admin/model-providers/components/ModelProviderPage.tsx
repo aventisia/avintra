@@ -172,6 +172,7 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
               key={draft.credentialName}
               providerModels={editor.providerModels}
               isLoading={editor.isModelsLoading}
+              loadError={editor.modelsLoadError}
               enabledModelIds={draft.enabledModelIds}
               pinnedModelIds={editor.pinnedModelIds}
               onSetModelsEnabled={editor.setModelsEnabled}

@@ -28,6 +28,11 @@ PROVIDER_ALIASES: dict[str, str] = {
     "amazon-nova": "bedrock",
 }
 
+# Providers whose model list comes live from the provider's own API (using the selected
+# credential) rather than from LiteLLM's bundled catalog.
+OLLAMA_PROVIDERS = {"ollama", "ollamachat", "ollamacloud"}
+LIVE_SOURCE_PROVIDERS = OLLAMA_PROVIDERS | {"openrouter"}
+
 # Map LiteLLM's `litellm.model_cost[model]["mode"]` to our capability enum.
 # `mode` is LiteLLM's only reliable capability classifier. Unknown modes are
 # dropped (they map to no capability).
@@ -279,10 +284,12 @@ def validate_model(provider: str, model: str, credential_name: str | None = None
     - Platform (no real credential_name; POST credit-based): must be in the hardcoded
       `PROVIDER_MODEL_MAP` list.
     - BYOK (real credential_name): must be in `litellm.models_by_provider[provider]`.
-      Providers with no model catalog (empty set) are accepted — LiteLLM will
-      validate the model at call time, so we don't reject catalog-less providers.
+      Providers with no model catalog (empty set) and live-source providers are
+      accepted; the provider reports a bad model when it is called.
     """
     if is_byok(credential_name):
+        if provider in LIVE_SOURCE_PROVIDERS:
+            return
         available = _litellm_models(provider)
         # Catalog-less providers (empty model set) are valid; don't reject them.
         if not available:

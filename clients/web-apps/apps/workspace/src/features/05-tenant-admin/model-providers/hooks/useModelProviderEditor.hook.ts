@@ -14,6 +14,7 @@ import { LlmModelInfoDto, LlmModelsResponseDto } from "../dtos/llm-provider-v2-d
 import { TenantModelProviderDto } from "../dtos/model-provider-dto";
 import { canonicalizeProviderModels } from "../utils/model-id.util";
 import { applyModelsEnabled } from "../utils/model-list.util";
+import { toLoadModelsErrorMessage } from "../utils/model-load-error.util";
 import {
   type ProviderDraft,
   buildProviderDraft,
@@ -79,9 +80,10 @@ export const useModelProviderEditor = (provider: ModelProviderDefinition, onSave
     enabled: Boolean(credentialName),
     select: selectModels,
   });
+  const modelsLoadError = modelsQuery.isError ? toLoadModelsErrorMessage(modelsQuery.error) : null;
   useEffect(() => {
-    if (modelsQuery.isError) toast.error("Failed to load models.");
-  }, [modelsQuery.isError]);
+    if (modelsLoadError) toast.error(modelsLoadError);
+  }, [modelsLoadError]);
 
   const upsertMutation = useMutation({
     mutationFn: (payload: TenantModelProviderDto) => upsertModelProvider(payload),
@@ -125,6 +127,7 @@ export const useModelProviderEditor = (provider: ModelProviderDefinition, onSave
     isCredentialError: credentialsQuery.isError,
     providerModels,
     isModelsLoading: modelsQuery.isLoading,
+    modelsLoadError,
     isSaving: upsertMutation.isPending,
     canSave: Boolean(draft?.credentialName || config?.credentialName || config?.credentialId),
     selectCredential: (name: string) => updateDraft({ credentialName: name }),

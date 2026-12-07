@@ -39,6 +39,7 @@ const getEmptyMessage = ({ view, search, catalogSize }: EmptyMessageInput) => {
 type ProviderModelsSectionProps = {
   providerModels: LlmModelInfoDto[];
   isLoading: boolean;
+  loadError: string | null;
   enabledModelIds: string[];
   pinnedModelIds: string[];
   onSetModelsEnabled: (models: LlmModelInfoDto[], enable: boolean) => void;
@@ -52,6 +53,7 @@ type ProviderModelsSectionProps = {
 export const ProviderModelsSection = ({
   providerModels,
   isLoading,
+  loadError,
   enabledModelIds,
   pinnedModelIds,
   onSetModelsEnabled,
@@ -130,7 +132,7 @@ export const ProviderModelsSection = ({
           </ul>
         ) : visibleModels.length === 0 ? (
           <p className="px-4 py-10 text-center text-body-sm text-muted-foreground">
-            {getEmptyMessage({ view, search, catalogSize: providerModels.length })}
+            {loadError ?? getEmptyMessage({ view, search, catalogSize: providerModels.length })}
           </p>
         ) : (
           <ul className="divide-y divide-line">
