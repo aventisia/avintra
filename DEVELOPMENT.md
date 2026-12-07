@@ -160,7 +160,7 @@ Allow outbound `*.livekit.cloud` TCP 443, `*.turn.livekit.cloud` TCP 443,
 TURN/UDP rows the room joins but media never establishes, and the call ends. The
 self-hosted compose file above is local-only and must not run in production. The Docker
 stack in `deploy/docker/` instead runs its own LiveKit server, which the host nginx
-proxies at `/livekit/` (`deploy/docker/README.md`).
+proxies at `/livekit/` (`deploy/docker/HOSTING.md`).
 
 ## Secret Scanning
 
@@ -175,7 +175,7 @@ proxies at `/livekit/` (`deploy/docker/README.md`).
 
 ## Docker Build & Push
 
-Every push to `main` or `uat` builds and pushes all images to Docker Hub through `.github/workflows/docker-images.yml`, tagged `sha-<7-char commit>` from `main` and `uat-sha-<7-char commit>` (staging web builds) from `uat`; UAT runs the `uat` images, and server 2 will run `main`'s (`deploy/docker/README.md`). To build by hand, log in to Docker Hub if you push:
+Every push to `main` or `uat` builds and pushes all images to Docker Hub through `.github/workflows/docker-images.yml`, tagged `sha-<7-char commit>` from `main` and `uat-sha-<7-char commit>` (staging web builds) from `uat`; UAT runs the `uat` images and deploys them on every push; the production servers run `main`'s, deployed by hand with the **Deploy production** workflow (`deploy/docker/HOSTING.md`). To build by hand, log in to Docker Hub if you push:
 
 ```sh
 sudo docker login -u aventisia

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Deploys one avintra release or commit on this server; installed as /opt/avintra/deploy.sh (see README.md).
-#   GitHub Actions: ssh deploy@<host> <full-sha>   (forced command; the SHA arrives in SSH_ORIGINAL_COMMAND)
+# Deploys one avintra release or commit on this server; installed as /opt/avintra/deploy.sh (see HOSTING.md or SELF-HOSTING.md).
+#   GitHub Actions: ssh deploy@<host> <full-sha or version>   (forced command; the target arrives in SSH_ORIGINAL_COMMAND)
 #   By hand:        sudo -H -u deploy /opt/avintra/deploy.sh <version, e.g. 1.4.0>
 #                   sudo -H -u deploy /opt/avintra/deploy.sh <full-sha>
 set -euo pipefail
@@ -21,7 +21,7 @@ require_filled_settings() {
   local key missing
   for key in APP_BASE_URL POSTGRESQL_HOST JWT_SECRET_KEY AES_ENCRYPTION_KEY CORSAIR_KEK; do
     grep -q "^$key=" .env \
-      || { echo "$key is missing from .env; every setting now lives there, so merge env/*.env into it (README.md)" >&2; exit 2; }
+      || { echo "$key is missing from .env; every setting now lives there, so merge env/*.env into it (HOSTING.md)" >&2; exit 2; }
   done
   missing="$(grep -nE '^[A-Z0-9_]+=CHANGE_ME' .env | cut -d= -f1 || true)"
   [ -z "$missing" ] || { printf 'replace CHANGE_ME in .env first (line:setting):\n%s\n' "$missing" >&2; exit 2; }
@@ -194,7 +194,7 @@ for i in "${!live_files[@]}"; do
 done
 curl -fsSL -o deploy.next.sh "$SOURCE_URL/deploy.sh"
 cmp -s deploy.next.sh "${BASH_SOURCE[0]}" \
-  || echo "WARNING: this deploy.sh differs from the one at $TARGET; reinstall it (deploy/docker/README.md)" >&2
+  || echo "WARNING: this deploy.sh differs from the one at $TARGET; reinstall it (deploy/docker/HOSTING.md or SELF-HOSTING.md)" >&2
 rm -f deploy.next.sh
 
 echo "==> pulling (waits up to 20 min for CI to finish pushing)"

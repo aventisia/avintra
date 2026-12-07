@@ -1,6 +1,6 @@
 name: Docker images
 
-# IMPORTANT NOTE: never add pull_request_target or a self-hosted runner; this workflow holds the Docker Hub token and the server deploy keys.
+# IMPORTANT NOTE: never add pull_request_target or a self-hosted runner; this workflow holds the Docker Hub token and UAT's deploy key.
 on:
   push:
     branches: [main, uat]
@@ -74,12 +74,12 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.repo }}-${{ matrix.tag }}${{ env.BUILD_MODE }}
           cache-to: type=gha,mode=max,scope=${{ matrix.repo }}-${{ matrix.tag }}${{ env.BUILD_MODE }}
 
-  # IMPORTANT NOTE: uat deploys on every push; main deploys server 2 only while the SERVER2_DOCKER_DEPLOY variable is true, after its reviewers approve.
+  # IMPORTANT NOTE: only uat deploys on push; production deploys only when someone runs deploy-production.yml.
   deploy:
     needs: build
-    if: github.ref == 'refs/heads/uat' || (github.ref == 'refs/heads/main' && vars.SERVER2_DOCKER_DEPLOY == 'true')
+    if: github.ref == 'refs/heads/uat'
     runs-on: ubuntu-latest
-    environment: ${{ github.ref == 'refs/heads/uat' && 'uat' || 'production-server2' }}
+    environment: uat
     steps:
       - name: Run deploy.sh on the server
         env:

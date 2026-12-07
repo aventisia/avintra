@@ -1,0 +1,592 @@
+# Host Avintra on Aventisia's servers
+
+Set up an Aventisia server to run Avintra (Commercial edition, plus docs and Global Admin) from the Docker Hub images. Customers use [SELF-HOSTING.md](SELF-HOSTING.md).
+
+Run commands on the server unless noted. Commands use production host names; on UAT use the UAT ones.
+
+## Servers and hosts
+
+| Server               | Branch | Deployed by                                                 |
+| -------------------- | ------ | ----------------------------------------------------------- |
+| `avuat`              | `uat`  | GitHub Actions, on every push to `uat`                      |
+| `avweb01`, `avweb02` | `main` | **Deploy production** workflow, run by hand for each server |
+
+| Host         | UAT                             | Production                  | Serves                                                          |
+| ------------ | ------------------------------- | --------------------------- | --------------------------------------------------------------- |
+| App          | `uat-avintra.aventisia.com`     | `avintra.aventisia.com`     | Accounts, Workspace, Studio, their APIs, voice calls, downloads |
+| Global Admin | `uat-globaladmin.aventisia.com` | `globaladmin.aventisia.com` | Global Admin app, API at `/api`                                 |
+| Docs         | `uat-docs.aventisia.com`        | `docs.aventisia.com`        | Docs site                                                       |
+
+- Containers: `compose.yml` (apps, APIs, Corsair, LiveKit) and `compose.aventisia.yml` (docs, Global Admin).
+- nginx on the server handles HTTPS. Shared folder: `/var/www/aventisia.com`. Uploads: Aventisia's Azure Storage.
+- Deploys never touch the Runner App and desktop app downloads in `files/binaries/`; their publish scripts upload them. Jenkins plays no part.
+
+## Requirements
+
+- Ubuntu 22.04+ (x86-64), `sudo`, 2 vCPU, 8 GB RAM, 100 GB SSD.
+- DNS for the three hosts pointing at the server or its load balancer, and the load balancer's source address.
+- Aventisia's certificate (full chain and key) covering the three hosts, and `aventisia.com` if the server hosts the marketing site.
+- Cloud firewall open: 22, 80, 443, 7881/tcp, 7882/udp.
+- Docker Hub `aventisia` read token; GitHub admin on `aventisia/avintra`.
+- Values for `.env`: Azure Storage, AI keys, Qdrant, SMTP, OAuth apps, Razorpay, Commercial tenant ID and instance key.
+
+## Install
+
+### Step 1: Docker
+
+Install Docker Engine and the Compose plugin from [Docker's Ubuntu guide](https://docs.docker.com/engine/install/ubuntu/) (not Ubuntu's `docker.io`). Then:
+
+```sh
+sudo systemctl enable --now docker
+sudo tee /etc/docker/daemon.json <<'EOF'
+{ "log-driver": "json-file", "log-opts": { "max-size": "50m", "max-file": "5" }, "live-restore": true }
+EOF
+sudo systemctl restart docker
+sudo docker run --rm hello-world   # "Hello from Docker!"
+```
+
+### Step 2: User, folders, Docker Hub login
+
+The `admin` user (with the publishers' SSH keys) must exist: the publish scripts upload as `admin`.
+
+```sh
+sudo adduser --disabled-password --gecos "" deploy
+sudo usermod -aG docker deploy
+sudo install -d -o deploy -g deploy -m 750 /opt/avintra /opt/avintra/logs
+sudo install -d -o admin -g www-data -m 2775 /var/www/aventisia.com/files /var/www/aventisia.com/files/binaries /var/www/aventisia.com/files/scripts
+sudo mkdir -p /var/www/aventisia.com/temp-files
+sudo -H -u deploy docker login -u aventisia   # password: the read token
+```
+
+New server: copy `/var/www/aventisia.com/files/binaries/` from another server of the same branch.
+
+### Step 3: Deploy script and settings
+
+```sh
+BRANCH=main   # uat on UAT
+B=https://raw.githubusercontent.com/aventisia/avintra/$BRANCH/deploy/docker
+curl -fsSL -o /tmp/deploy.sh $B/deploy.sh
+curl -fsSL -o /tmp/avintra.env $B/.env.example
+sudo test -e /opt/avintra/.env && echo "KEEPING the existing /opt/avintra/.env" \
+  || sudo install -o deploy -g deploy -m 600 /tmp/avintra.env /opt/avintra/.env
+sudo install -o root -g root -m 755 /tmp/deploy.sh /opt/avintra/deploy.sh
+```
+
+### Step 4: Fill in `.env`
+
+`sudo -u deploy nano /opt/avintra/.env`. Single-quote values containing `$`. Never commit it.
+
+| Setting                                | UAT                                               | Production                            |
+| -------------------------------------- | ------------------------------------------------- | ------------------------------------- |
+| `APP_BASE_URL`                         | `uat-avintra.aventisia.com`                       | `avintra.aventisia.com`               |
+| `LIVEKIT_WS_URL`                       | `wss://uat-avintra.aventisia.com/livekit`         | `wss://avintra.aventisia.com/livekit` |
+| `ON_PREM_ADMIN_EMAIL`                  | Platform admin email (existing DB: today's value) | Same                                  |
+| `AZURE_BLOB_STORAGE_CONNECTION_STRING` | UAT storage                                       | Production storage                    |
+| `COMPOSE_FILE`                         | `compose.yml:compose.aventisia.yml`               | Same                                  |
+| `AVINTRA_FILES_ROOT`                   | `/var/www/aventisia.com`                          | Same                                  |
+| `AVINTRA_TAG_PREFIX`                   | `uat-`                                            | Empty                                 |
+| `EXTRA_CORS_ORIGINS`                   | `https://uat-globaladmin.aventisia.com`           | `https://globaladmin.aventisia.com`   |
+| `ON_PREM_TENANT_ID`                    | Global Admin → **On-prem Tenants**                | Same                                  |
+| `ON_PREM_INSTANCE_KEY`                 | This server's instance key                        | Same                                  |
+
+Also uncomment and set:
+
+- **Razorpay:** `RAZORPAY_ENABLED=true` plus `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (test keys on UAT, live on production).
+- **AI, email, sign-in:** `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, other provider keys, `QDRANT_URL`, `QDRANT_API_KEY`, `SMTP_*`, `GOOGLE_OAUTH_*`, `GITHUB_OAUTH_*`, `MICROSOFT_SSO_*` (redirect URL `https://<app host>/accounts/sso-redirect`).
+- **Database**, one of:
+  - Container (new UAT or test, no data to keep): keep the template's `COMPOSE_PROFILES=db` and `POSTGRESQL_HOST=postgres`.
+  - PostgreSQL on another server (production): empty `COMPOSE_PROFILES`, set `POSTGRESQL_HOST` to its address, `_PORT`, `_USERNAME`, `_PASSWORD`. Needs pgvector, a `pg_hba.conf` entry for `172.16.0.0/12`, and a user that can create databases.
+  - PostgreSQL installed on this server (single-server UAT or test): see below.
+- **Secrets** (`JWT_SECRET_KEY`, `AES_*`, `CORSAIR_KEK`, `LIVEKIT_API_*`, `POSTGRESQL_PASSWORD`):
+  - Empty database: leave `GENERATE_ON_FIRST_DEPLOY`.
+
+> Once .env is filled. It is good idea to back it up.
+
+**PostgreSQL installed on this server.** Containers can't use `localhost` or the server's name (inside a container both mean the container itself), so they connect to the server's private IP:
+
+```sh
+ip -4 addr show scope global | grep inet                    # the server's private IP
+sudo -u postgres psql -tc 'SHOW config_file' -c 'SHOW hba_file'   # where the two files below are
+```
+
+1. `.env`: empty `COMPOSE_PROFILES`, `POSTGRESQL_HOST=<private IP>`, and the port, username and password the server uses today.
+2. `postgresql.conf`: `listen_addresses = 'localhost,<private IP>'`.
+3. `pg_hba.conf`: add `host all <POSTGRESQL_USERNAME> 172.16.0.0/12 scram-sha-256` (`md5` if the existing lines use it).
+4. Restart PostgreSQL, let only the containers reach it, and check:
+
+```sh
+sudo systemctl restart postgresql
+sudo ufw allow from 172.16.0.0/12 to any port 5432 proto tcp
+docker run --rm postgres:16-alpine pg_isready -h <private IP> -p 5432   # "accepting connections"
+```
+
+Keep 5432 closed in the cloud firewall. The database needs pgvector and a user that can create databases.
+
+### Step 5: nginx and HTTPS
+
+**Install nginx.org's stable package** (needs 1.25.1+, Ubuntu's is older). If Ubuntu's nginx is installed, remove it first:
+
+```sh
+sudo cp -a /etc/nginx /etc/nginx.ubuntu-package
+sudo apt-get purge -y nginx nginx-common && sudo apt-get autoremove --purge -y
+```
+
+Install from [nginx.org's Ubuntu guide](https://nginx.org/en/linux_packages.html#Ubuntu), then:
+
+```sh
+sudo systemctl enable --now nginx
+nginx -v   # 1.25.1 or newer
+sudo rm -f /etc/nginx/conf.d/default.conf
+sudo install -d -m 755 /etc/nginx/snippets /etc/nginx/avintra-app.d
+sudo install -d -m 755 /etc/ssl/avplatform
+sudo install -m 644 ssl-bundle.crt /etc/ssl/avplatform/ssl-bundle.crt
+sudo install -m 600 ssl.key /etc/ssl/avplatform/ssl.key
+```
+
+**`/etc/nginx/nginx.conf`**:
+
+```nginx
+## NOTE: Replace LOAD_BALANCER_ADDRESS with the load balancer's source address.
+
+user www-data;
+worker_processes auto;
+worker_rlimit_nofile 65535;
+pid /run/nginx.pid;
+error_log /var/log/nginx/error.log warn;
+
+events {
+    worker_connections 4096;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    sendfile on;
+    tcp_nopush on;
+    tcp_nodelay on;
+    types_hash_max_size 2048;
+    keepalive_timeout 65;
+    client_header_timeout 12s;
+    client_body_timeout 12s;
+    server_tokens off;
+
+    ssl_certificate     /etc/ssl/avplatform/ssl-bundle.crt;
+    ssl_certificate_key /etc/ssl/avplatform/ssl.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    set_real_ip_from LOAD_BALANCER_ADDRESS;
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
+
+    log_format main '$remote_addr - $remote_user [$time_local] "$request" $status $body_bytes_sent '
+                    '"$http_referer" "$http_user_agent" "$http_x_forwarded_for" '
+                    'rt=$request_time uct="$upstream_connect_time" uht="$upstream_header_time" urt="$upstream_response_time"';
+    access_log /var/log/nginx/access.log main buffer=32k flush=5s;
+
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 6;
+    gzip_min_length 1000;
+    gzip_types text/plain text/css text/javascript text/xml application/javascript application/json application/xml application/xml+rss application/wasm image/svg+xml;
+
+    include /etc/nginx/conf.d/*.conf;
+    include /etc/nginx/sites-enabled/*;
+}
+```
+
+**`/etc/nginx/snippets/avintra-proxy.conf`**:
+
+```nginx
+proxy_http_version 1.1;
+proxy_set_header Host $host;
+# IMPORTANT NOTE: the APIs read the first X-Forwarded-For entry, so pass only the address nginx trusts.
+proxy_set_header X-Real-IP $remote_addr;
+proxy_set_header X-Forwarded-For $remote_addr;
+proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header X-Forwarded-Host $host;
+proxy_set_header X-Forwarded-Port $server_port;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection $connection_upgrade;
+
+proxy_connect_timeout 10s;
+proxy_send_timeout 600s;
+proxy_read_timeout 600s;
+send_timeout 300s;
+
+proxy_buffer_size 128k;
+proxy_buffers 8 256k;
+proxy_busy_buffers_size 256k;
+
+client_max_body_size 100M;
+client_body_buffer_size 128k;
+```
+
+**`/etc/nginx/snippets/avintra-headers.conf`**:
+
+```nginx
+add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header X-Frame-Options "DENY" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header Permissions-Policy "camera=(), microphone=(self), geolocation=(), fullscreen=(self), payment=(), usb=()" always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com data:; object-src 'none'; frame-ancestors 'self' https://aventisia.com; base-uri 'self'; frame-src 'self' https://api.razorpay.com; connect-src 'self' blob: https://*.aventisia.com https://lumberjack.razorpay.com $avintra_csp_desktop;" always;
+```
+
+`/etc/nginx/conf.d/avintra.conf`:
+
+```nginx
+# NOTE: (on UAT, use the UAT host names)
+map $http_user_agent $avintra_csp_desktop {
+    ~^AvintraDesktopApp "http://ipc.localhost ws://127.0.0.1:*;";
+    default "";
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name avintra.aventisia.com globaladmin.aventisia.com docs.aventisia.com;
+    return 301 https://$host$request_uri;
+}
+
+# App host. default_server so a load balancer health check without a host name reaches /health.
+server {
+    listen 443 ssl default_server;
+    listen [::]:443 ssl default_server;
+    http2 on;
+    server_name avintra.aventisia.com;
+
+    include /etc/nginx/snippets/avintra-headers.conf;
+    include /etc/nginx/snippets/avintra-proxy.conf;
+
+    location /health {
+        access_log off;
+        default_type text/plain;
+        return 200 "OK\n";
+    }
+
+    location = / { return 301 /accounts/; }
+
+    # Responses with tokens, credentials or API keys are never compressed.
+    location ~ ^/accounts/api/(auth|me|sa/platform-vault-credential) {
+        gzip off;
+        rewrite ^/accounts/api/(.*)$ /api/$1 break;
+        proxy_pass http://127.0.0.1:4000;
+    }
+    location /accounts/api/    { proxy_pass http://127.0.0.1:4000/api/; }
+    location ~ ^/workspace/api/([a-z-]*vault-credential|api-keys|trigger/api-key) {
+        gzip off;
+        rewrite ^/workspace/api/(.*)$ /api/$1 break;
+        proxy_pass http://127.0.0.1:4001;
+    }
+    location /workspace/api/   { proxy_pass http://127.0.0.1:4001/api/; }
+    location /llmpipeline/api/ { proxy_pass http://127.0.0.1:4003/api/; }
+
+    location /livekit/ {
+        proxy_pass http://127.0.0.1:7880/;
+        proxy_buffering off;
+        proxy_read_timeout 86400s;
+        proxy_send_timeout 86400s;
+    }
+
+    # Only downloads and the Runner install script are public.
+    location /files/binaries/ { proxy_pass http://127.0.0.1:4000/api/binaries/; }
+    location /files/scripts/  { proxy_pass http://127.0.0.1:4000/api/scripts/; }
+
+    # The chat preview sends its own sandbox headers; its add_header keeps the host's off it.
+    location = /workspace/chat-preview.html {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_hide_header Strict-Transport-Security;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    }
+
+    location /accounts/  { proxy_pass http://127.0.0.1:8080; }
+    location /workspace/ { proxy_pass http://127.0.0.1:8080; }
+    location /studio/    { proxy_pass http://127.0.0.1:8080; }
+
+    # Other aventisia apps on this host, such as CRM and Atlas etc
+    include /etc/nginx/aventisia-apps.d/*.conf;
+
+    location / { return 404; }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name globaladmin.aventisia.com;
+
+    include /etc/nginx/snippets/avintra-headers.conf;
+    include /etc/nginx/snippets/avintra-proxy.conf;
+
+    location /api/ { proxy_pass http://127.0.0.1:4004; }
+    location /     { proxy_pass http://127.0.0.1:8082; }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name docs.aventisia.com;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), fullscreen=(self), payment=(), usb=()" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.aventisia.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; connect-src 'self' https://*.aventisia.com;" always;
+
+    include /etc/nginx/snippets/avintra-proxy.conf;
+
+    location / { proxy_pass http://127.0.0.1:8081; }
+}
+```
+
+```sh
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Rules:
+
+- A `location` with its own `add_header` or `proxy_set_header` loses **all** inherited ones; repeat the snippet inside it.
+- Never route port 4006 (Corsair has no sign-in).
+- Certificate renewal: replace the two files in `/etc/ssl/avplatform/` and reload.
+
+### Step 6: Firewall
+
+```sh
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow 22/tcp   # keep open to all: GitHub Actions deploys over SSH
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+sudo ufw allow 7881/tcp
+sudo ufw allow 7882/udp
+sudo ufw logging low
+sudo ufw --force enable
+sudo ufw status verbose
+```
+
+Behind a load balancer, once DNS points at it, allow web traffic only from it:
+
+```sh
+sudo ufw allow proto tcp from <load balancer address> to any port 80,443
+sudo ufw delete allow 80/tcp
+sudo ufw delete allow 443/tcp
+```
+
+### Step 7: Connect to GitHub Actions
+
+Create the server's environment in GitHub (**Settings → Environments**):
+
+| Environment  | Server           | Deployment branches | Required reviewers |
+| ------------ | ---------------- | ------------------- | ------------------ |
+| `uat`        | UAT              | Only `uat`          | None               |
+| `production` | avweb01, avweb02 | Only `main`         | Yes                |
+
+On your machine:
+
+```sh
+SERVER=uat   # avweb01 or avweb02
+ssh-keygen -t ed25519 -N '' -C github-actions-$SERVER -f avintra-$SERVER-deploy
+```
+
+On the server, with the contents of `avintra-<server>-deploy.pub`:
+
+```sh
+sudo install -d -o deploy -g deploy -m 700 /home/deploy/.ssh
+echo 'restrict,command="/opt/avintra/deploy.sh" <content_of_avintra-<server>-deploy.pub'
+' | sudo -u deploy tee -a /home/deploy/.ssh/authorized_keys
+sudo chmod 600 /home/deploy/.ssh/authorized_keys
+```
+
+On your machine:
+
+```sh
+ENVIRONMENT=uat            # avweb01 or avweb02
+HOST=avuat.aventisia.com   # host GitHub Actions connects to
+gh secret set DEPLOY_SSH_KEY --env $ENVIRONMENT --repo aventisia/avintra < avintra-$SERVER-deploy
+ssh-keyscan -t ed25519 $HOST | gh secret set DEPLOY_KNOWN_HOSTS --env $ENVIRONMENT --repo aventisia/avintra
+gh variable set DEPLOY_HOST --env $ENVIRONMENT --repo aventisia/avintra --body $HOST
+rm avintra-$SERVER-deploy avintra-$SERVER-deploy.pub
+```
+
+Once per repository: variable `DOCKERHUB_USERNAME` and secret `DOCKERHUB_TOKEN` (read-write).
+
+### Step 8: First deploy
+
+```sh
+SHA=$(git ls-remote https://github.com/aventisia/avintra refs/heads/main | cut -f1)   # refs/heads/uat on UAT
+sudo -H -u deploy /opt/avintra/deploy.sh $SHA
+```
+
+A new server prints its generated secrets: **back up `/opt/avintra/.env` straight away.** If a service fails to start, the script stops and restores the previous release.
+
+### Step 9: Check
+
+```sh
+cd /opt/avintra
+docker compose ps
+tail deploy.log
+curl -s --connect-to ::127.0.0.1: https://avintra.aventisia.com/health                      # OK
+curl -sI --connect-to ::127.0.0.1: https://avintra.aventisia.com/accounts/ | grep -iE '^HTTP|strict-transport|content-security'
+curl -sI --connect-to ::127.0.0.1: https://avintra.aventisia.com/files/configs/ | head -1   # 404
+curl -sI --connect-to ::127.0.0.1: https://globaladmin.aventisia.com/ | head -1
+curl -sI --connect-to ::127.0.0.1: https://docs.aventisia.com/ | head -1
+```
+
+New database: get the first admin password with `docker compose logs accounts-api | grep -E 'Super user|Password:'`, then sign in and change it.
+
+In the browser: sign in, open Workspace and Studio, chat with an agent, query a knowledge base, run a flow, start a voice call, connect an integration, download the Runner App, open docs, sign in to Global Admin.
+
+## Deploy production
+
+1. GitHub → **Actions → Deploy production → Run workflow** on `main`; pick `avweb01` or `avweb02`.
+2. Target: a full `main` SHA or a version like `1.4.0`; empty deploys the latest `main`.
+3. A reviewer of the environment approves.
+
+Or: `gh workflow run deploy-production.yml --repo aventisia/avintra --ref main -f server=avweb01 -f target=<sha or version>`.
+
+One server at a time. Roll back by running it again with an earlier SHA or version (see `deploy.log`). A failed deploy leaves the server on its previous release.
+
+## Deploy by hand
+
+In `/opt/avintra`:
+
+| Task                    | Command                                                  |
+| ----------------------- | -------------------------------------------------------- |
+| Deploy a commit         | `sudo -H -u deploy ./deploy.sh <full sha>`               |
+| Deploy a release (prod) | `sudo -H -u deploy ./deploy.sh <version>`                |
+| Roll back               | `sudo -H -u deploy ./deploy.sh <earlier sha or version>` |
+
+UAT deploys commits only. Images older than 30 days are pruned, so older rollbacks re-download.
+
+## Keep the server's files up to date
+
+**deploy.sh**, when a deploy warns that it differs:
+
+```sh
+BRANCH=main   # uat on UAT
+curl -fsSL -o /tmp/deploy.sh https://raw.githubusercontent.com/aventisia/avintra/$BRANCH/deploy/docker/deploy.sh
+less /tmp/deploy.sh
+sudo install -o root -g root -m 755 /tmp/deploy.sh /opt/avintra/deploy.sh
+```
+
+**.env**, when `.env.example` gains a setting: add it by hand before the change deploys. Never overwrite `.env` with the template (the secrets are lost). See what changed:
+
+```sh
+BRANCH=main   # uat on UAT
+OLD=$(sudo tail -1 /opt/avintra/deploy.log | cut -d' ' -f2)
+OLD_REF=$([[ $OLD =~ ^[0-9a-f]{40}$ ]] && echo $OLD || echo refs/tags/v${OLD#v})
+diff <(curl -fsSL https://raw.githubusercontent.com/aventisia/avintra/$OLD_REF/deploy/docker/.env.example) \
+     <(curl -fsSL https://raw.githubusercontent.com/aventisia/avintra/$BRANCH/deploy/docker/.env.example)
+```
+
+Apply with `docker compose up -d`.
+
+## Back up
+
+- **`/opt/avintra/.env`**, off the server. Without its secrets the data cannot be read.
+- **Container database:** `docker compose exec -T postgres pg_dumpall -U avintra | gzip > avintra-$(date +%F).sql.gz` (volume `avintra_pgdata`; `down -v` deletes it).
+- **`/var/www/aventisia.com/files`.**
+- **PostgreSQL on this server:** `sudo -u postgres pg_dumpall | gzip > avintra-$(date +%F).sql.gz`.
+- Aventisia's PostgreSQL server and Azure Storage have their own backups.
+
+## Everyday tasks
+
+In `/opt/avintra`:
+
+| Task                 | Command                                                                            |
+| -------------------- | ---------------------------------------------------------------------------------- |
+| What is running      | `grep AVINTRA_TAG .env`, `docker compose ps`, `tail deploy.log`                    |
+| Follow a log         | `docker compose logs -f --tail=200 <service>` (.NET also writes `logs/<service>/`) |
+| Apply `.env` changes | `docker compose up -d` (`restart` does not reload settings)                        |
+| Restart everything   | `docker compose up -d --force-recreate`                                            |
+| Stop everything      | `docker compose down` (keeps data)                                                 |
+
+Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsair-api`, `livekit`, `docs`, `global-admin-app`, `global-admin-api`, `postgres`.
+
+## Troubleshooting
+
+| Problem                                                                 | Check                                                                                    |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| "images for … not found"                                                | CI run for that commit failed or unfinished; on production `AVINTRA_TAG_PREFIX` is empty |
+| "pull access denied" for `avintra-global-admin`                         | `deploy` not logged in to Docker Hub (step 2)                                            |
+| GitHub Actions can't connect                                            | `DEPLOY_HOST`, `DEPLOY_KNOWN_HOSTS` (rerun `ssh-keyscan`), `authorized_keys` (step 7)    |
+| **Deploy production** skipped or waiting                                | Runs only from `main`, after reviewer approval                                           |
+| "is not answering"                                                      | `docker compose ps`, then the failing service's log; usually a wrong setting             |
+| "release versions are main builds"                                      | UAT takes a full SHA                                                                     |
+| "… is missing from .env"                                                | See **Servers set up before the single `.env`**                                          |
+| "… is GENERATE\_ON\_FIRST\_DEPLOY on a server that has deployed before" | Restore the secret from backup                                                           |
+| Accounts/Workspace won't start: edition                                 | Set both `ON_PREM_TENANT_ID` and `ON_PREM_INSTANCE_KEY`; server must reach Global Admin  |
+| Accounts/Workspace won't start: `RAZORPAY_*`                            | `RAZORPAY_ENABLED=true` needs all three keys                                             |
+| Global Admin CORS error                                                 | `EXTRA_CORS_ORIGINS` = `https://<Global Admin host>`                                     |
+| 502 Bad Gateway                                                         | `docker compose ps`, `sudo nginx -t`                                                     |
+| `host not found in set_real_ip_from`                                    | `LOAD_BALANCER_ADDRESS` still in `nginx.conf`                                            |
+| `unknown directive "http2"` or `… directive is duplicate`               | nginx older than 1.25.1, or a bare-metal `common_*.conf` left in `conf.d`                |
+| Load balancer marks server down                                         | `/health` check in step 9; `sudo systemctl status nginx`                                 |
+| All visitors show the LB address / "too many requests"                  | `set_real_ip_from` doesn't match the load balancer's address                             |
+| Live updates stop or reconnect                                          | A `location` with its own `proxy_set_header` lost the WebSocket headers (step 5 rules)   |
+| CSP error in browser, Razorpay won't open                               | Add the source to `avintra-headers.conf` (docs: its own server block), reload            |
+| Voice calls fail                                                        | `LIVEKIT_WS_URL`, nginx `/livekit/`, 7881/tcp and 7882/udp open in both firewalls        |
+| `ECONNREFUSED 127.0.0.1:5432` or `127.0.1.1:5432`                       | `POSTGRESQL_HOST` is `localhost` or the server's name: use its private IP (step 4)       |
+| Database connection times out                                           | PostgreSQL on this server: the `ufw allow … 5432` rule and `listen_addresses` (step 4)   |
+| `no pg_hba.conf entry for host "172.…"`                                 | Add the `172.16.0.0/12` line to `pg_hba.conf` and restart PostgreSQL (step 4)            |
+| Container database unreachable                                          | `COMPOSE_PROFILES=db`, `POSTGRESQL_HOST=postgres`                                        |
+| Runner/desktop download missing or old                                  | Copy `files/binaries/` from another server of the branch; check `AVINTRA_FILES_ROOT`     |
+| Publish script `Permission denied`                                      | Folder owners from step 2                                                                |
+
+## Switch a server from bare metal
+
+Bare metal stays installed but stopped, so you can go back.
+
+1. Do steps 1–7 except 5, copying every secret, database setting and `ON_PREM_ADMIN_EMAIL` from bare metal. A local PostgreSQL needs its private IP, not `localhost` (step 4, **PostgreSQL installed on this server**).
+2. Stop Jenkins deploying the server (production: no Jenkins `main` builds while switching avweb01).
+3. Stop and disable `accounts_apis`, `workspace_apis`, `globaladmin_apis`, `llmpipeline_apis`, `corsair_apis`; remove any standalone `livekit` container. Downtime starts.
+4. nginx: `sudo cp -a /etc/nginx /etc/nginx.bare-metal`, then step 5 (the load balancer address: `grep set_real_ip_from /etc/nginx.bare-metal/nginx.conf`). Before `nginx -t`:
+   - Move CRM and Atlas `location` blocks from `conf.d/avplatform.app.conf` to `avintra-app.d/crm.conf` and `atlas.conf`, without `include` lines.
+   - `cd /etc/nginx/conf.d && sudo rm avplatform.app.conf docs.aventisia.com.conf globaladmin.aventisia.com.conf common_*.conf`
+   - Delete `include /etc/nginx/conf.d/common_….conf;` lines from the remaining `conf.d` files.
+5. Deploy (step 8) and check (step 9).
+
+To go back:
+
+```sh
+cd /opt/avintra && docker compose down
+sudo systemctl enable --now accounts_apis workspace_apis globaladmin_apis llmpipeline_apis corsair_apis
+sudo mv /etc/nginx /etc/nginx.docker && sudo cp -a /etc/nginx.bare-metal /etc/nginx && sudo nginx -t && sudo systemctl reload nginx
+```
+
+Then stop GitHub Actions deploying it (UAT: remove the `authorized_keys` line; production: stop running **Deploy production** for it), remove the branch from `dockerDeployedBranches()`, and run a full Jenkins build of the branch.
+
+## Servers set up before the single `.env`
+
+Old servers have `env/*.env` files that are no longer read. Merge them once:
+
+```sh
+cd /opt/avintra
+sudo -u deploy sh -c 'cat .env env/*.env | grep -E "^[A-Z0-9_]+=." | sort -u > .env.merged && chmod 600 .env.merged'
+sudo -u deploy cut -d= -f1 .env.merged | uniq -d   # must print nothing
+sudo -u deploy sh -c 'mv .env .env.before-merge && mv .env.merged .env'
+```
+
+If a name prints, keep the right line in `.env.merged` and rerun the last line. Delete `env/` and `.env.before-merge` after the next successful deploy.
+
+## Remove Avintra from a server
+
+Follow [SELF-HOSTING.md → Remove Avintra](SELF-HOSTING.md#remove-avintra), except:
+
+- Delete only `/var/www/aventisia.com/files` and `temp-files`.
+- Also delete `/etc/nginx/snippets/avintra-*.conf` and `/etc/nginx/avintra-app.d` (move any app still in use first).
+- Keep `/etc/ssl/avplatform` and the TLS lines in `nginx.conf` while other sites run.
+- Delete the server's GitHub environment.
