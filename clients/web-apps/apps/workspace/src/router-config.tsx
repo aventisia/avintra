@@ -9,14 +9,11 @@ import { AppRedirectPage } from "./components/layout/AppRedirectPage";
 import { ConfigureLayout } from "./features/02-configure/ConfigureLayout";
 import { ConversationsTable } from "./features/03-orchestrator/conversations-table/components/ConversationsTable";
 import Chat from "./features/04-assist/my-chats/components/ChatSection";
-import { InterfaceDetailPane } from "./features/04-assist/my-interfaces/components/InterfaceDetailPane";
-import { InterfaceNoSelection } from "./features/04-assist/my-interfaces/components/InterfaceNoSelection";
 import { DESKTOP_DOWNLOAD_ROUTE } from "./features/desktop-download";
 import { HOME_CHAT_CONVERSATION_ROUTE, HOME_CHAT_SHARED_ROUTE } from "./features/home-chat";
 import { FlowsPage } from "./pages/01-build/FlowsPage";
 import { FolderFlowsPage } from "./pages/01-build/FolderFlowsPage";
 import { LibraryPage } from "./pages/01-build/LibraryPage";
-import { UiBuilderPage } from "./pages/01-build/UiBuilderPage";
 import { ConfigStorePage } from "./pages/02-configure/ConfigStorePage";
 import { OAuthCallbackPage } from "./pages/02-configure/OAuthCallbackPage";
 import { VaultCredentialPage } from "./pages/02-configure/VaultCredentialPage";
@@ -41,7 +38,6 @@ import { PublishedAgentsPage } from "./pages/03-orchestrator/PublishedAgentsPage
 import { ConversationDetailsPage } from "./pages/03-orchestrator/conversations/ConversationDetailsPage";
 import { MyChatsPage } from "./pages/04-assist/MyChatsPage";
 import { MyQueuePage } from "./pages/04-assist/MyQueuePage";
-import { UserInterfacesPage } from "./pages/04-assist/UserInterfacesPage";
 import { VoicePage } from "./pages/04-assist/VoicePage";
 import { WorkspaceChatArtifactsPage } from "./pages/04-assist/WorkspaceChatArtifactsPage";
 import { AchievesPage } from "./pages/05-tenant-admin/AchievesPage";
@@ -113,10 +109,6 @@ const routerConfig: RouteObject[] = [
       {
         path: "/library",
         element: <LibraryPage />,
-      },
-      {
-        path: "/ui-builder",
-        element: <UiBuilderPage />,
       },
       // configure section
       {
@@ -290,20 +282,6 @@ const routerConfig: RouteObject[] = [
           {
             path: "artifacts",
             element: <WorkspaceChatArtifactsPage />,
-          },
-          {
-            path: "user-interfaces",
-            element: <UserInterfacesPage />,
-            children: [
-              {
-                index: true,
-                element: <InterfaceNoSelection />,
-              },
-              {
-                path: ":id",
-                element: <InterfaceDetailPane />,
-              },
-            ],
           },
           {
             path: "voice",

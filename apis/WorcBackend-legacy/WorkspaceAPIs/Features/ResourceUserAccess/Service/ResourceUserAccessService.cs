@@ -817,10 +817,6 @@ public class ResourceUserAccessService : IResourceUserAccessService
                             _unitOfWork.ToolRepo.Update(tool);
                         });
                 }
-            case ResourceTypeEnum.UiBuilder:
-                return await LoadShareTargetAsync(_unitOfWork.UiBuilderProjectRepo, resourceId, w => w.IsTenantWideAccess, (w, isOn) => w.IsTenantWideAccess = isOn);
-            case ResourceTypeEnum.UiBuilderPublished:
-                return await LoadShareTargetAsync(_unitOfWork.UiBuilderProjectRepo, resourceId, w => w.IsPublishedTenantWide, (w, isOn) => w.IsPublishedTenantWide = isOn);
             default:
                 return null;
         }
@@ -849,8 +845,6 @@ public class ResourceUserAccessService : IResourceUserAccessService
 
     // IMPORTANT NOTE: share rows carry a client-chosen ResourceType, so a Workspace resource's type is
     // resolved from its own table; only an id no Workspace table holds counts as a Space.
-    // IMPORTANT NOTE: a UI Builder project and its published UI share one id, so callers that know which
-    // one they mean pass requestedResourceType instead of taking the first table that holds the id.
     private async Task<(ResourceTypeEnum ResourceType, ShareTarget ShareTarget)?> FindWorkspaceShareTargetAsync(
         Guid resourceId,
         ResourceTypeEnum? requestedResourceType = null)
