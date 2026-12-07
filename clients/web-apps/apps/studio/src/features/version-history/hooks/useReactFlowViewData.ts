@@ -6,6 +6,7 @@ import { useSearchParams } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 
 import { ZOOM_ANIMATION_DURATION } from "@/constants";
+import { normalizeLegacySubFlowNodes } from "@/features/react-flow/utils/normalize-legacy-subflow-nodes.util";
 import { useReactFlowViewStore } from "@/stores/react-flow-view-store";
 
 import { getAgentsHistoryById } from "../apis/agents-history-apis";
@@ -67,7 +68,7 @@ export const useReactFlowViewData = () => {
 
     if (flow) {
       // Set nodes and edges
-      setNodes(flow?.nodes);
+      setNodes(normalizeLegacySubFlowNodes(flow?.nodes));
       setEdges(flow?.edges);
 
       setFlowVariablesObject(flowVarObjs || []);

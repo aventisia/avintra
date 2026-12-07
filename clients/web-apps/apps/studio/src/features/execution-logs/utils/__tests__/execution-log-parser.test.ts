@@ -16,7 +16,7 @@ const log = (overrides: Partial<NodeExecutionLogType>): NodeExecutionLogType => 
 
 const loopNodes: Node[] = [
   { id: "loop", type: "forLoopNode", position: { x: 0, y: 0 }, data: {} },
-  { id: "block", type: "blockNode", position: { x: 0, y: 0 }, data: {} },
+  { id: "block", type: "callAgentNode", position: { x: 0, y: 0 }, data: {} },
 ];
 
 const innerNodes: Node[] = [
@@ -93,7 +93,7 @@ describe("mapLogsToFlow", () => {
   it("marks a nested caller when the stop is inside the viewed sub-flow", () => {
     const nodes: Node[] = [
       ...innerNodes,
-      { id: "nested", type: "blockNode", position: { x: 0, y: 0 }, data: {} },
+      { id: "nested", type: "callAgentNode", position: { x: 0, y: 0 }, data: {} },
     ];
     const logs = [
       log({ nodeExecutionId: "block", nodeId: "block" }),

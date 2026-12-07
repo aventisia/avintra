@@ -41,11 +41,9 @@ type NodeDataType = {
   isExpanded?: boolean;
   count?: number;
   color?: string;
-  isBlock?: boolean;
   isDisabled?: boolean;
   selectedAgent?: { [key: string]: string };
   selectedModel?: { [key: string]: string };
-  selectedBlock?: { [key: string]: string };
 };
 
 export type {

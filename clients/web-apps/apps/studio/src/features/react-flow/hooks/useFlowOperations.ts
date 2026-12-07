@@ -350,7 +350,6 @@ export const useFlowOperations = () => {
               delete data.isGroupHead;
               delete data.isExpanded;
               delete data.count;
-              delete data.isBlock;
             }
 
             return {
@@ -570,7 +569,6 @@ export const useFlowOperations = () => {
           newData.isGroupHead = false;
           delete newData.isExpanded;
           delete newData.count;
-          delete newData.hasBlock;
           return { ...n, hidden: false, data: newData };
         });
       } else {
@@ -590,7 +588,6 @@ export const useFlowOperations = () => {
                 ? `group-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`
                 : oldGroupId;
             const groupHead = members.find((m) => m.data.clipboardGroupHead) || members[0];
-            const hasBlock = members.some((m) => m.type === "blockNode");
             members.forEach((m) => {
               m.data.groupId = newGroupId;
               delete m.data.clipboardGroupId;
@@ -599,7 +596,6 @@ export const useFlowOperations = () => {
                 m.data.isGroupHead = true;
                 m.data.isExpanded = false;
                 m.data.count = members.length;
-                m.data.hasBlock = hasBlock;
                 m.hidden = false;
               } else {
                 m.hidden = true;

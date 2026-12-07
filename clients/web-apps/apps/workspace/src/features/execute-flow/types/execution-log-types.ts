@@ -15,7 +15,7 @@ type NodeExecutionLogType = {
   duration: number; // Duration in seconds
   inputs: Array<{ key: string; value: string }>;
   outputs: Array<{ key: string; value: string }>;
-  /** Id of the parent-flow node (callAgentNode/blockNode) that invoked the sub-flow; empty at top level. */
+  /** Id of the parent-flow node (callAgentNode) that invoked the sub-flow; empty at top level. */
   callerReferenceId?: string;
   /** Id of the innermost active loop (forLoopNode); empty when not inside a loop. */
   loopReferenceId?: string;

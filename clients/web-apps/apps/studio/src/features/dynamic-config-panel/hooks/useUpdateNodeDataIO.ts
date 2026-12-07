@@ -41,7 +41,6 @@ export const useUpdateNodeDataIO = () => {
     newOutputs: NodeOutputType[],
     nodeLabel?: string,
     selectedAgent?: { [key: string]: string }, // agent param
-    selectedBlock?: { [key: string]: string }, // block param
     selectedModel?: { [key: string]: string }, // model param
   ) => {
     //  node by id and update its inputs and outputs
@@ -65,7 +64,6 @@ export const useUpdateNodeDataIO = () => {
       outputs: newOutputs,
       ...(validNodeLabel && { label: validNodeLabel }), //  node label
       ...(selectedAgent !== undefined && { selectedAgent }), //  agent add if defined
-      ...(selectedBlock !== undefined && { selectedBlock }), //  block add if defined
       ...(selectedModel !== undefined && { selectedModel }), //  model add if defined
     });
 
@@ -81,7 +79,6 @@ export const useUpdateNodeDataIO = () => {
               outputs: newOutputs,
               ...(validNodeLabel && { label: validNodeLabel }),
               ...(selectedAgent !== undefined && { selectedAgent }),
-              ...(selectedBlock !== undefined && { selectedBlock }),
               ...(selectedModel !== undefined && { selectedModel }),
             },
           }

@@ -81,7 +81,7 @@ export const useExecutionViewQueryParams = () => {
   }, []);
 
   // Keep the store in sync with the `ci` param. Entering a sub-flow sets `ci` directly on the
-  // URL (from BlockNode/CallAgentNode), so without this the store would still hold `null` and
+  // URL (from CallAgentNode), so without this the store would still hold `null` and
   // the mirror effect below would immediately delete the param again. Tracked against the last
   // value we synced so clearing the caller (leaving a sub-flow) is not undone here.
   const callerParam = searchParams.get(CALLER_PARAM);
