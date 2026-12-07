@@ -10,7 +10,7 @@ def getTargetServers(branchName) {
     }
 }
 
-// IMPORTANT NOTE: these branches' servers run the Docker stack (deploy/docker/README.md), so Jenkins deploys only
+// IMPORTANT NOTE: these branches' servers run the Docker stack (deploy/docker/HOSTING.md), so Jenkins deploys only
 // Apache Camel and the Runner App there; a bare-metal service would fight the containers for their ports.
 def dockerDeployedBranches() {
     return ['uat']

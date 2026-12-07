@@ -67,7 +67,7 @@ sudo docker info --format '{{.LoggingDriver}} {{.LiveRestoreEnabled}}'   # print
 
 ### Step 2: Create the user and folders
 
-Avintra lives in `/opt/avintra` and runs as a user named `deploy`. Uploaded files, default skills, integration definitions and downloads are kept in `/var/www/avintra`. To use another folder, also change `AVINTRA_FILES_ROOT` in `/opt/avintra/.env` (step 4) and the `/files/` path in the nginx configuration (step 5).
+Avintra lives in `/opt/avintra` and runs as a user named `deploy`. Uploaded files, default skills, integration definitions and downloads are kept in `/var/www/avintra`. To use another folder, also change `AVINTRA_FILES_ROOT` in `/opt/avintra/.env` (step 4).
 
 ```sh
 sudo useradd --create-home --shell /bin/bash deploy
@@ -173,13 +173,12 @@ Install and start nginx.
 sudo apt-get install -y nginx
 ```
 
-**Red Hat family:** also let nginx pass requests to Avintra and serve its files, which SELinux blocks by default.
+**Red Hat family:** also let nginx pass requests to Avintra, which SELinux blocks by default.
 
 ```sh
 sudo dnf install -y nginx
 sudo systemctl enable --now nginx
 sudo setsebool -P httpd_can_network_connect 1
-sudo restorecon -R /var/www/avintra
 ```
 
 Get a certificate in one of two ways:
@@ -253,7 +252,7 @@ server {
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_connect_timeout 600s;
     proxy_send_timeout 600s;
@@ -268,7 +267,6 @@ server {
         proxy_pass http://127.0.0.1:4000;
     }
     location /accounts/api/    { proxy_pass http://127.0.0.1:4000/api/; }
-    location /files/binaries/  { proxy_pass http://127.0.0.1:4000/api/binaries/; }
     location ~ ^/workspace/api/vault-credential {
         gzip off;
         rewrite ^/workspace/api/(.*)$ /api/$1 break;
@@ -298,16 +296,23 @@ server {
     location /workspace/ { proxy_pass http://127.0.0.1:8080; }
     location /studio/    { proxy_pass http://127.0.0.1:8080; }
 
-    # Uploaded files and downloads.
-    location /files/ {
-        alias /var/www/avintra/files/;
-        gzip off;
+    # Runner App and desktop app downloads. Everything else in the files folder stays private.
+    location /files/binaries/ {
+        proxy_pass http://127.0.0.1:4000/api/binaries/;
         send_timeout 300s;
     }
+    location /files/scripts/ { proxy_pass http://127.0.0.1:4000/api/scripts/; }
 }
 ```
 
-Do not add any other routes. In particular, never expose port 4006: the integrations service behind it has no sign-in of its own.
+Do not add any other routes. In particular, never expose port 4006: the integrations service behind it has no sign-in of its own, and never serve the files folder directly: it holds integration definitions and skills.
+
+Behind your own load balancer or reverse proxy, add these two lines under `server_tokens off;`, with the address it connects from, so Avintra sees each visitor's real address:
+
+```nginx
+    set_real_ip_from 10.0.0.5;
+    real_ip_header   X-Forwarded-For;
+```
 
 Check the configuration and load it:
 
@@ -460,7 +465,6 @@ Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsa
 | Services cannot reach the database | With the default database: `COMPOSE_PROFILES=db` and `POSTGRESQL_HOST=postgres`. With your own PostgreSQL: a host the containers can reach (never `localhost`), `listen_addresses` and `pg_hba.conf` |
 | Accounts or Workspace refuses to start because of the edition | Only one of `ON_PREM_TENANT_ID` and `ON_PREM_INSTANCE_KEY` is set. Set both or neither |
 | The browser shows 502 Bad Gateway | A service is down (`docker compose ps`) or the nginx site has an error (`sudo nginx -t`). On the Red Hat family, also check that `getsebool httpd_can_network_connect` says `on` |
-| Downloads under `/files/` return 403 on the Red Hat family | SELinux labels: run `sudo restorecon -R /var/www/avintra` |
 | Chat answers "AI model isn't configured" | No key for the model's provider: set it as in **AI provider keys** (step 4), then `docker compose up -d`, or add the key as a Vault credential in the space |
 | Knowledge base uploads fail | `OPENAI_API_KEY`, which creates the search index. With your own PostgreSQL, the pgvector extension. With Qdrant, `QDRANT_URL` and `QDRANT_API_KEY` |
 | Voice calls do not connect | `LIVEKIT_WS_URL` is `wss://` plus your host name plus `/livekit`, the nginx `/livekit/` block is present, and ports 7881/tcp and 7882/udp are open in both firewalls |

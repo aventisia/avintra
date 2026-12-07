@@ -1,6 +1,6 @@
-# Aventisia's stack for one host (UAT, then production server 2), run by deploy.sh next to the host's own nginx
+# Avintra's stack for one host (Aventisia's servers and customer installs), run by deploy.sh next to the host's own nginx
 # and Azure Blob, with an external Postgres or the bundled one (profile db); images come from
-# .github/workflows/docker-images.yml. Setup: DEPLOYMENT.md, reference: README.md.
+# .github/workflows/docker-images.yml. Guides: HOSTING.md (Aventisia's servers), SELF-HOSTING.md (customers).
 # Aventisia's servers add compose.aventisia.yml (docs site, Global Admin) through COMPOSE_FILE in .env; customer installs use this file alone.
 # /opt/avintra/.env (template: .env.example) holds every setting: it fills the ${...} values below and is the env_file of
 # the .NET services and LLM Pipeline.

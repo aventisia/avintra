@@ -1,0 +1,42 @@
+name: Deploy production
+run-name: Deploy ${{ inputs.target || github.sha }} to ${{ inputs.server }}
+
+# IMPORTANT NOTE: never add pull_request_target, another trigger or a self-hosted runner; this workflow holds the production deploy keys.
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: Production server
+        type: choice
+        options: [avweb1, avweb2]
+      target:
+        description: Full 40-character commit SHA from main, or a release version such as 1.4.0. Empty deploys the main commit this run starts from.
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production-${{ inputs.server }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production-${{ inputs.server }}
+    steps:
+      - name: Run deploy.sh on the server
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ vars.DEPLOY_HOST }}
+          TARGET: ${{ inputs.target || github.sha }}
+        run: |
+          [[ "$TARGET" =~ ^[0-9a-f]{40}$ || "$TARGET" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::target must be a full 40-character commit SHA or a version such as 1.4.0"; exit 2; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes "deploy@$HOST" "$TARGET"
