@@ -128,6 +128,10 @@ class VaultCredentialManager:
             space_id=space_id,
             model_call=model_call,
         )
+        if data:
+            self._store(key, data)
+            return dict(data)
+        return data
 
     def get_platform_model_credential(
         self,
@@ -209,10 +213,6 @@ class VaultCredentialManager:
             settings.JWT_SECRET_KEY,
             algorithm="HS512",
         )
-        if data:
-            self._store(key, data)
-            return dict(data)
-        return data
 
     def _get_vault_credential_secret_by_name(
         self,

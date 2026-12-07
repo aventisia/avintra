@@ -7,20 +7,29 @@ from app.core.vault_credential_manager import VaultCredentialManager, clear_plat
 
 
 @pytest.fixture(autouse=True)
-def _fresh_platform_credential_cache():
+def _fresh_caches():
+    VaultCredentialManager.clear_cache()
     clear_platform_credential_cache()
     yield
+    VaultCredentialManager.clear_cache()
     clear_platform_credential_cache()
+
+
+def _by_name_session():
+    response = MagicMock(ok=True)
+    response.json.return_value = {"data": {"apiKey": "x"}}
+    session = MagicMock()
+    session.get.return_value = response
+    return session
 
 
 def _fetch(model_call):
-    response = MagicMock(ok=True)
-    response.json.return_value = {"data": {"apiKey": "x"}}
-    with patch("app.core.vault_credential_manager.requests.get", return_value=response) as get:
+    session = _by_name_session()
+    with patch("app.core.vault_credential_manager.requests_session", return_value=session):
         VaultCredentialManager(api_url="http://x/vault-credential").get_vault_credential_secret_by_name(
             "my-cred", jwt="t", model_call=model_call
         )
-    return get.call_args.kwargs["headers"]
+    return session.get.call_args.kwargs["headers"]
 
 
 def _decode(token):
@@ -78,13 +87,12 @@ def test_platform_credential_backend_error_returns_none():
 
 
 def test_model_call_token_carries_tenant_claim():
-    response = MagicMock(ok=True)
-    response.json.return_value = {"data": {"apiKey": "x"}}
-    with patch("app.core.vault_credential_manager.requests.get", return_value=response) as get:
+    session = _by_name_session()
+    with patch("app.core.vault_credential_manager.requests_session", return_value=session):
         VaultCredentialManager(api_url="http://x/vault-credential").get_vault_credential_secret_by_name(
             "my-cred", jwt="t", tenant_id="tenant-1", model_call=True
         )
-    assert _decode(get.call_args.kwargs["headers"]["X-Model-Call-Token"])["tid"] == "tenant-1"
+    assert _decode(session.get.call_args.kwargs["headers"]["X-Model-Call-Token"])["tid"] == "tenant-1"
 
 
 def test_platform_credential_token_carries_tenant_claim_and_is_short_lived():
