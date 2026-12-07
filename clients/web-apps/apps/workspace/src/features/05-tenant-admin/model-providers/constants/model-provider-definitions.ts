@@ -930,3 +930,9 @@ const providerIcons = new Map(
 
 export const getProviderIconByType = (providerType: ModelProviderEnum): string | undefined =>
   providerIcons.get(providerType);
+
+/** Finds the provider definition for an address segment, ignoring case. */
+export const findModelProviderDefinition = (segment?: string) =>
+  segment
+    ? modelProviderDefinitions.find((p) => p.value.toLowerCase() === segment.toLowerCase())
+    : undefined;

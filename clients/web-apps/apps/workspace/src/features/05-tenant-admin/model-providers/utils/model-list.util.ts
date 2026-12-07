@@ -56,6 +56,19 @@ export const listVisibleModels = ({
   );
 };
 
+export type ShownSelection = "all" | "some" | "none";
+
+/** Tells whether all, some, or none of the shown models are enabled; an empty list counts as none. */
+export const getShownSelection = (
+  shownModels: LlmModelInfoDto[],
+  enabledModelIds: string[],
+): ShownSelection => {
+  const enabled = new Set(enabledModelIds);
+  const enabledCount = shownModels.filter((m) => enabled.has(m.id)).length;
+  if (enabledCount === 0) return "none";
+  return enabledCount === shownModels.length ? "all" : "some";
+};
+
 /** Adds the models to the enabled set, or removes them, keeping both saved lists in step. */
 export const applyModelsEnabled = (
   state: { enabledModelIds: string[]; enabledModels: EnabledModelDto[] },

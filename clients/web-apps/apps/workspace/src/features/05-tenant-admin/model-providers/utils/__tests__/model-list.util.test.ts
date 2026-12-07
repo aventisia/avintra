@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { LlmModelInfoDto } from "../../dtos/llm-provider-v2-dto";
-import { applyModelsEnabled, listVisibleModels, orderPinnedFirst } from "../model-list.util";
+import {
+  applyModelsEnabled,
+  getShownSelection,
+  listVisibleModels,
+  orderPinnedFirst,
+} from "../model-list.util";
 
 const model = (id: string, capability?: string): LlmModelInfoDto => ({ id, capability });
 const catalog = [model("a", "text"), model("b", "embedding"), model("c", "text"), model("d")];
@@ -81,5 +86,20 @@ describe("applyModelsEnabled", () => {
     const next = applyModelsEnabled(start, [model("a")], false);
     expect(next.enabledModelIds).toEqual(["x"]);
     expect(next.enabledModels.map((m) => m.modelId)).toEqual(["x"]);
+  });
+});
+
+describe("getShownSelection", () => {
+  it("is all when every shown model is enabled, ignoring hidden enabled ones", () => {
+    expect(getShownSelection([model("a"), model("b")], ["a", "b", "z"])).toBe("all");
+  });
+
+  it("is some when only part of the shown models is enabled", () => {
+    expect(getShownSelection([model("a"), model("b")], ["b"])).toBe("some");
+  });
+
+  it("is none when no shown model is enabled or nothing is shown", () => {
+    expect(getShownSelection([model("a")], ["z"])).toBe("none");
+    expect(getShownSelection([], ["a"])).toBe("none");
   });
 });
