@@ -87,7 +87,7 @@ sudo install -o root -g root -m 755 /tmp/deploy.sh /opt/avintra/deploy.sh
 | `AVINTRA_TAG_PREFIX`                   | `uat-`                                            | Empty                                 |
 | `EXTRA_CORS_ORIGINS`                   | `https://uat-globaladmin.aventisia.com`           | `https://globaladmin.aventisia.com`   |
 | `ON_PREM_TENANT_ID`                    | Global Admin → **On-prem Tenants**                | Same                                  |
-| `ON_PREM_INSTANCE_KEY`                 | This server's instance key                        | Same                                  |
+| `ON_PREM_INSTANCE_KEY`                 | This server's instance key                        | Production instance key               |
 
 Also uncomment and set:
 
@@ -137,7 +137,7 @@ Install from [nginx.org's Ubuntu guide](https://nginx.org/en/linux_packages.html
 sudo systemctl enable --now nginx
 nginx -v   # 1.25.1 or newer
 sudo rm -f /etc/nginx/conf.d/default.conf
-sudo install -d -m 755 /etc/nginx/snippets /etc/nginx/avintra-app.d
+sudo install -d -m 755 /etc/nginx/snippets /etc/nginx/aventisia-apps.d
 sudo install -d -m 755 /etc/ssl/avplatform
 sudo install -m 644 ssl-bundle.crt /etc/ssl/avplatform/ssl-bundle.crt
 sudo install -m 600 ssl.key /etc/ssl/avplatform/ssl.key
@@ -389,10 +389,11 @@ sudo ufw delete allow 443/tcp
 
 Create the server's environment in GitHub (**Settings → Environments**):
 
-| Environment  | Server           | Deployment branches | Required reviewers |
-| ------------ | ---------------- | ------------------- | ------------------ |
-| `uat`        | UAT              | Only `uat`          | None               |
-| `production` | avweb01, avweb02 | Only `main`         | Yes                |
+| Environment    | Server  | Deployment branches | Required reviewers |
+| -------------- | ------- | ------------------- | ------------------ |
+| `uat`          | UAT     | Only `uat`          | None               |
+| `prod-avweb01` | avweb01 | Only `main`         | Yes                |
+| `prod-avweb02` | avweb02 | Only `main`         | Yes                |
 
 On your machine:
 
@@ -405,20 +406,19 @@ On the server, with the contents of `avintra-<server>-deploy.pub`:
 
 ```sh
 sudo install -d -o deploy -g deploy -m 700 /home/deploy/.ssh
-echo 'restrict,command="/opt/avintra/deploy.sh" <content_of_avintra-<server>-deploy.pub'
-' | sudo -u deploy tee -a /home/deploy/.ssh/authorized_keys
+echo 'restrict,command="/opt/avintra/deploy.sh" <contents of avintra-<server>-deploy.pub>' | sudo -u deploy tee -a /home/deploy/.ssh/authorized_keys
 sudo chmod 600 /home/deploy/.ssh/authorized_keys
 ```
 
 On your machine:
 
 ```sh
-ENVIRONMENT=uat            # avweb01 or avweb02
+ENVIRONMENT=uat            # prod-avweb01 or prod-avweb02
 HOST=avuat.aventisia.com   # host GitHub Actions connects to
-gh secret set DEPLOY_SSH_KEY --env $ENVIRONMENT --repo aventisia/avintra < avintra-$SERVER-deploy
-ssh-keyscan -t ed25519 $HOST | gh secret set DEPLOY_KNOWN_HOSTS --env $ENVIRONMENT --repo aventisia/avintra
-gh variable set DEPLOY_HOST --env $ENVIRONMENT --repo aventisia/avintra --body $HOST
-rm avintra-$SERVER-deploy avintra-$SERVER-deploy.pub
+gh secret set DEPLOY_SSH_KEY --env $ENVIRONMENT --repo aventisia/avintra < avintra-$SERVER-deploy \
+  && ssh-keyscan -t ed25519 $HOST | gh secret set DEPLOY_KNOWN_HOSTS --env $ENVIRONMENT --repo aventisia/avintra \
+  && gh variable set DEPLOY_HOST --env $ENVIRONMENT --repo aventisia/avintra --body $HOST \
+  && rm avintra-$SERVER-deploy avintra-$SERVER-deploy.pub
 ```
 
 Once per repository: variable `DOCKERHUB_USERNAME` and secret `DOCKERHUB_TOKEN` (read-write).
@@ -554,7 +554,7 @@ Bare metal stays installed but stopped, so you can go back.
 2. Stop Jenkins deploying the server (production: no Jenkins `main` builds while switching avweb01).
 3. Stop and disable `accounts_apis`, `workspace_apis`, `globaladmin_apis`, `llmpipeline_apis`, `corsair_apis`; remove any standalone `livekit` container. Downtime starts.
 4. nginx: `sudo cp -a /etc/nginx /etc/nginx.bare-metal`, then step 5 (the load balancer address: `grep set_real_ip_from /etc/nginx.bare-metal/nginx.conf`). Before `nginx -t`:
-   - Move CRM and Atlas `location` blocks from `conf.d/avplatform.app.conf` to `avintra-app.d/crm.conf` and `atlas.conf`, without `include` lines.
+   - Move CRM and Atlas `location` blocks from `conf.d/avplatform.app.conf` to `aventisia-apps.d/crm.conf` and `atlas.conf`, without `include` lines.
    - `cd /etc/nginx/conf.d && sudo rm avplatform.app.conf docs.aventisia.com.conf globaladmin.aventisia.com.conf common_*.conf`
    - Delete `include /etc/nginx/conf.d/common_….conf;` lines from the remaining `conf.d` files.
 5. Deploy (step 8) and check (step 9).
@@ -587,6 +587,6 @@ If a name prints, keep the right line in `.env.merged` and rerun the last line. 
 Follow [SELF-HOSTING.md → Remove Avintra](SELF-HOSTING.md#remove-avintra), except:
 
 - Delete only `/var/www/aventisia.com/files` and `temp-files`.
-- Also delete `/etc/nginx/snippets/avintra-*.conf` and `/etc/nginx/avintra-app.d` (move any app still in use first).
+- Also delete `/etc/nginx/snippets/avintra-*.conf` and `/etc/nginx/aventisia-apps.d` (move any app still in use first).
 - Keep `/etc/ssl/avplatform` and the TLS lines in `nginx.conf` while other sites run.
 - Delete the server's GitHub environment.
