@@ -55,6 +55,15 @@ from .events import (
     error_code_for_source,
     milliseconds,
 )
+from .handover import (
+    DELEGATE_ACCEPTED,
+    DELEGATE_UNAVAILABLE,
+    ManagerHandover,
+    build_handover_context,
+    build_delegate_tool,
+    manager_instructions,
+    realtime_history,
+)
 from .llm_adapter import VoiceEngineLLM
 from .metadata import VoiceJobClaims
 from .recording import (
@@ -1231,12 +1240,24 @@ async def run_pipeline_session(session: VoiceSession) -> None:
     bridge = VoiceChatBridge(claims=claims, agent_settings=agent_settings)
     session.pipeline_bridge = bridge
     session.knowledge_prefetcher = bridge.knowledge_prefetcher
+    handover = (
+        ManagerHandover(claims, agent_settings)
+        if agent_settings.get("managerChain")
+        else None
+    )
+
+    def _on_bridge(new_bridge: VoiceChatBridge) -> None:
+        session.pipeline_bridge = new_bridge
+        session.knowledge_prefetcher = new_bridge.knowledge_prefetcher
+
     engine_llm = VoiceEngineLLM(
         bridge=bridge,
         model=llm_settings.get("model") or "",
         provider=llm_settings.get("provider") or "",
         events=session.events,
         gate=session.consent_gate,
+        handover=handover,
+        on_bridge=_on_bridge,
     )
     try:
         pipeline_stt = build_stt(
@@ -1384,6 +1405,79 @@ async def run_realtime_session(
 
     knowledge_prefetcher = KnowledgePrefetcher(session.claims, agent_settings)
     session.knowledge_prefetcher = knowledge_prefetcher
+    handover = (
+        ManagerHandover(session.claims, agent_settings)
+        if agent_settings.get("managerChain")
+        else None
+    )
+
+    async def on_delegate(reason: str) -> str:
+        if handover is None or not handover.available:
+            return DELEGATE_UNAVAILABLE
+        manager = handover.next_settings
+        if manager is None or session.agent_session is None:
+            return DELEGATE_UNAVAILABLE
+
+        merged = handover.manager_settings(manager)
+        manager_knowledge = KnowledgePrefetcher(session.claims, merged)
+        try:
+            current = handover.active_settings
+            context = build_handover_context(
+                claims=session.claims,
+                from_agent=handover.active_name,
+                to_agent=str(manager.get("agentName") or ""),
+                reason=reason,
+                variables=current.get("variables"),
+                history=realtime_history(session.agent_session.history),
+            )
+            next_delegate = on_delegate if merged.get("managerChain") else None
+            new_bridge = RealtimeToolBridge(
+                session.claims,
+                merged,
+                session.events,
+                on_tool_call=session.realtime_transcript.add_tool_call,
+                blocked=session.consent_turn_blocked,
+                knowledge=manager_knowledge,
+                on_delegate=next_delegate,
+            )
+            new_tools = await new_bridge.build()
+            instructions = manager_instructions(manager, context)
+            pronunciation_prompt = pronunciation_instruction(
+                merged.get("pronunciations") or []
+            )
+            if pronunciation_prompt:
+                instructions = f"{instructions}\n\n{pronunciation_prompt}".strip()
+            skill_prompt = await load_realtime_skill_prompt(session.claims, merged)
+            if skill_prompt:
+                instructions = f"{instructions}\n\n{skill_prompt}".strip()
+            if new_bridge.has_knowledge_search:
+                instructions = (
+                    f"{instructions}\n\n{KNOWLEDGE_SYSTEM_INSTRUCTION}".strip()
+                )
+            agent = session.agent_session.current_agent
+            await agent.update_instructions(instructions)
+            await agent.update_tools(new_tools)
+        except Exception:
+            logger.exception(
+                "[voice-agent] realtime handover failed conversation=%s",
+                session.claims.conversation_id,
+            )
+            await manager_knowledge.aclose()
+            return (
+                "The manager agent could not be reached. Keep helping the caller "
+                "yourself."
+            )
+
+        handover.advance()
+        previous_knowledge = session.knowledge_prefetcher
+        session.knowledge_prefetcher = manager_knowledge
+        if previous_knowledge is not None:
+            await previous_knowledge.aclose()
+        session.realtime_transcript.set_agent_settings(merged)
+        session.realtime_usage.set_agent_settings(merged)
+        for skill_name in merged.get("skills") or []:
+            session.events.skill_call(str(skill_name))
+        return DELEGATE_ACCEPTED
 
     tool_bridge = RealtimeToolBridge(
         session.claims,
@@ -1392,6 +1486,7 @@ async def run_realtime_session(
         on_tool_call=session.realtime_transcript.add_tool_call,
         blocked=session.consent_turn_blocked,
         knowledge=knowledge_prefetcher,
+        on_delegate=on_delegate if handover is not None else None,
     )
     # IMPORTANT NOTE: these three reads are independent network/database calls on
     # the caller's first-turn path; running them in sequence adds their latency.

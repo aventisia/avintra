@@ -1,7 +1,7 @@
 import type { Icon } from "@phosphor-icons/react";
 
 export type VoiceBuilderSectionId =
-  "prompt" | "engine" | "context" | "tools" | "pronunciation" | "privacy";
+  "prompt" | "engine" | "context" | "tools" | "pronunciation" | "handover" | "privacy";
 
 export type VoiceReadinessCheck = {
   section: VoiceBuilderSectionId;

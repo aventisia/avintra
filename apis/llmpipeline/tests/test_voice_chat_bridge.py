@@ -109,7 +109,6 @@ def _agent_settings(**overrides) -> dict:
             "toolCallCueUrl": "https://cue.example",
             "ambienceUrl": "https://ambience.example",
         },
-        "managerAgentTarget": "billing",
     }
     settings.update(overrides)
     return settings
@@ -198,14 +197,9 @@ class TestRequestMapping:
             "ambience_url": "https://ambience.example",
         }
 
-        assert request.manager_agent == {
-            "target": "billing",
-            "context": {
-                "current_turn_summary": "book a demo",
-                "voice_system_prompt": "Goal:\nHelp the caller.\n\nBe brief.",
-                "conversation_id": claims.conversation_id,
-            },
-        }
+        assert request.manager_agent is None
+        assert request.manager_chain is None
+        assert request.persist_user_message is True
 
         assert request.tool_config is not None
         tool_config = request.tool_config[0]
@@ -217,15 +211,52 @@ class TestRequestMapping:
     def test_test_mode_is_persisted_and_missing_manager_is_omitted(self):
         request = build_voice_llm_request(
             _claims(mode="test"),
-            _agent_settings(managerAgentTarget=None, knowledgeBase={"names": []}),
+            _agent_settings(knowledgeBase={"names": []}),
             "hello",
         )
 
         assert request.is_temp_chat is False
         assert request.manager_agent is None
+        assert request.manager_chain is None
         assert request.kb_names is None
         assert request.top_k is None
         assert request.source_threshold is None
+
+    def test_manager_chain_and_turn_attribution_come_from_manager_settings(self):
+        manager = {
+            "flowVersionId": str(UUID("55555555-5555-5555-5555-555555555555")),
+            "flowId": str(UUID("66666666-6666-6666-6666-666666666666")),
+            "agentName": "Billing Manager",
+            "persona": {"systemPrompt": "Resolve billing questions."},
+            "tools": [],
+            "managerChain": [],
+        }
+
+        request = build_voice_llm_request(
+            _claims(),
+            _agent_settings(
+                managerChain=[manager],
+                flowVersionId=manager["flowVersionId"],
+                flowId=manager["flowId"],
+                agentName="Billing Manager",
+            ),
+            "where is my invoice",
+        )
+
+        assert request.manager_chain == [manager]
+        assert request.flow_version_id == manager["flowVersionId"]
+        assert request.ref_id == manager["flowId"]
+        assert request.ref_name == "Billing Manager"
+
+    def test_handover_turn_can_skip_user_persistence(self):
+        request = build_voice_llm_request(
+            _claims(),
+            _agent_settings(),
+            "hello",
+            persist_user_message=False,
+        )
+
+        assert request.persist_user_message is False
 
     def test_unknown_approval_fails_closed_to_human(self):
         settings = _agent_settings(

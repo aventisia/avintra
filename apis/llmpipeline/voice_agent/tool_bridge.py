@@ -40,6 +40,7 @@ from .chat_bridge import (
     build_voice_llm_request,
 )
 from .events import VoiceSessionEvents
+from .handover import DelegateHandler, build_delegate_tool
 from .metadata import VoiceJobClaims
 from .stt_adapter import build_user
 
@@ -105,6 +106,7 @@ class RealtimeToolBridge:
         on_tool_call: Callable[[dict], None] | None = None,
         blocked: Callable[[], bool] | None = None,
         knowledge: KnowledgePrefetcher | None = None,
+        on_delegate: DelegateHandler | None = None,
     ) -> None:
         self._claims = claims
         self._agent_settings = agent_settings
@@ -112,6 +114,7 @@ class RealtimeToolBridge:
         self._on_tool_call = on_tool_call
         self._blocked = blocked
         self._knowledge = knowledge
+        self._on_delegate = on_delegate
         self._registry = registry or ToolRegistry()
         self._request = _tool_request(claims, agent_settings)
         self._user = build_user(claims)
@@ -149,6 +152,8 @@ class RealtimeToolBridge:
 
         if self.has_knowledge_search:
             tools.append(self._knowledge_tool())
+        if self._on_delegate is not None:
+            tools.append(build_delegate_tool(self._on_delegate))
         return tools
 
     async def _configured_tools(self) -> list[BaseTool]:
