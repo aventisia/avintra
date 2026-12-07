@@ -15,7 +15,7 @@
     desktop app's runner check reports the correct installed version.
 
     This script is intended for local development only. Use
-    ..\RunnerApp.Linux\publish-ci.sh for CI/distribution builds that produce a
+    ..\RunnerApp.Linux\publish-ci.sh for distribution builds that produce a
     versioned zip artifact.
 
 .PARAMETER Version

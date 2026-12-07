@@ -19,7 +19,7 @@ Run commands on the server unless noted. Commands use production host names; on 
 
 - Containers: `compose.yml` (apps, APIs, Corsair, LiveKit) and `compose.aventisia.yml` (docs, Global Admin).
 - nginx on the server handles HTTPS. Shared folder: `/var/www/aventisia.com`. Uploads: Aventisia's Azure Storage.
-- Deploys never touch the Runner App and desktop app downloads in `files/binaries/`; their publish scripts upload them. Jenkins plays no part.
+- Deploys never touch the Runner App and desktop app downloads in `files/binaries/`; their publish scripts upload them.
 
 ## Requirements
 
@@ -551,13 +551,12 @@ Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsa
 Bare metal stays installed but stopped, so you can go back.
 
 1. Do steps 1–7 except 5, copying every secret, database setting and `ON_PREM_ADMIN_EMAIL` from bare metal. A local PostgreSQL needs its private IP, not `localhost` (step 4, **PostgreSQL installed on this server**).
-2. Stop Jenkins deploying the server (production: no Jenkins `main` builds while switching avweb01).
-3. Stop and disable `accounts_apis`, `workspace_apis`, `globaladmin_apis`, `llmpipeline_apis`, `corsair_apis`; remove any standalone `livekit` container. Downtime starts.
-4. nginx: `sudo cp -a /etc/nginx /etc/nginx.bare-metal`, then step 5 (the load balancer address: `grep set_real_ip_from /etc/nginx.bare-metal/nginx.conf`). Before `nginx -t`:
+2. Stop and disable `accounts_apis`, `workspace_apis`, `globaladmin_apis`, `llmpipeline_apis`, `corsair_apis`; remove any standalone `livekit` container. Downtime starts.
+3. nginx: `sudo cp -a /etc/nginx /etc/nginx.bare-metal`, then step 5 (the load balancer address: `grep set_real_ip_from /etc/nginx.bare-metal/nginx.conf`). Before `nginx -t`:
    - Move CRM and Atlas `location` blocks from `conf.d/avplatform.app.conf` to `aventisia-apps.d/crm.conf` and `atlas.conf`, without `include` lines.
    - `cd /etc/nginx/conf.d && sudo rm avplatform.app.conf docs.aventisia.com.conf globaladmin.aventisia.com.conf common_*.conf`
    - Delete `include /etc/nginx/conf.d/common_….conf;` lines from the remaining `conf.d` files.
-5. Deploy (step 8) and check (step 9).
+4. Deploy (step 8) and check (step 9).
 
 To go back:
 
@@ -567,7 +566,7 @@ sudo systemctl enable --now accounts_apis workspace_apis globaladmin_apis llmpip
 sudo mv /etc/nginx /etc/nginx.docker && sudo cp -a /etc/nginx.bare-metal /etc/nginx && sudo nginx -t && sudo systemctl reload nginx
 ```
 
-Then stop GitHub Actions deploying it (UAT: remove the `authorized_keys` line; production: stop running **Deploy production** for it), remove the branch from `dockerDeployedBranches()`, and run a full Jenkins build of the branch.
+Then stop GitHub Actions deploying it (UAT: remove the `authorized_keys` line; production: stop running **Deploy production** for it). Jenkins is retired, so the bare-metal services stay on the last build it installed.
 
 ## Servers set up before the single `.env`
 

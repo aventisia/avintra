@@ -83,10 +83,7 @@ dotnet ef database update
 `POSTGRESQL_*` environment variables for the tooling. New migrations need the EF CLI (`dotnet-ef`); this project's
 tool manifest pins `8.0.7` to match the project's EF Core packages, so run `dotnet tool restore` once.
 
-Jenkins also runs `dotnet ef database update` against each target before deploying, in the
-`Database migration - Global Admin API` stage. That stage reads `POSTGRESQL_*` from the target's `/etc/environment`,
-so `POSTGRESQL_HOST` must be reachable from the Jenkins agent as well as from the target; the service still applies
-pending migrations on boot.
+Deployed servers need no separate migration step: the service applies pending migrations on boot.
 
 ## Endpoints
 

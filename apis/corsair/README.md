@@ -103,7 +103,7 @@ npm run generate:configs
 ```
 
 - **Small sibling artifacts** always go to the Workspace API codebase ConfigFiles folder: `Features/CloudConnectors/ConfigFiles/` (`CorsairActionMap.json`, `CorsairIntegrationCatalog.json`, `CorsairVaultCredentialTypeToPluginId.json`). These are committed and deploy with the Workspace API.
-- **Corsair action-selector mapping + per-plugin configs** (the thousands of `{Plugin}/{Action}.json` files + OpenAPI specs) go to `CORSAIR_CONFIG_DIR` when set (server deploy dir, e.g. `/var/www/aventisia.com/files/configs/Corsair`). When unset (local dev) the mapping file falls back to `Features/CloudConnectors/ConfigFiles/` and the per-plugin configs to `Features/CloudConnectors/ConfigFiles/Corsair/`, which every dev shares. These are **not** committed — they are rsynced to the shared server files path by Jenkins.
+- **Corsair action-selector mapping + per-plugin configs** (the thousands of `{Plugin}/{Action}.json` files + OpenAPI specs) go to `CORSAIR_CONFIG_DIR` when set (server deploy dir, e.g. `/var/www/aventisia.com/files/configs/Corsair`). When unset (local dev) the mapping file falls back to `Features/CloudConnectors/ConfigFiles/` and the per-plugin configs to `Features/CloudConnectors/ConfigFiles/Corsair/`, which every dev shares. These are **not** committed: the Corsair image generates them at build time and `deploy/docker/deploy.sh` copies them to the shared server files path.
 
 The Workspace API serves per-plugin configs from the shared server path derived from the configured upload directory (`AppDefaultConfig:FileUploadConfig:UploadDirectory` → `.../files/configs/Corsair`) when present, falling back to the codebase folder locally. The committed sibling artifacts are always read from the codebase ConfigFiles folder.
 
@@ -194,13 +194,13 @@ When deploying the Corsair sidecar, follow this order:
 
    The sibling config artifacts are committed and deploy with the
    Workspace API. The Corsair action-selector mapping and the thousands of
-   per-plugin configs are generated into `CORSAIR_CONFIG_DIR` (set by Jenkins) and rsynced to the shared server files
+   per-plugin configs are generated into `CORSAIR_CONFIG_DIR` while the Docker image builds and copied by `deploy/docker/deploy.sh` to the shared server files
    path (`/var/www/aventisia.com/files/configs/Corsair`). They are not generated
    inside the sidecar container at runtime.
 
 **Important — `generate:configs` and `seed:tools` are intentionally NOT part of
-`prestart`.** Config generation is an explicit CI/CD step (Jenkins `Generate -
-Corsair Configs` stage) because the per-plugin configs are deployed to the shared
+`prestart`.** Config generation is an explicit build step (the
+Corsair `Dockerfile`) because the per-plugin configs are deployed to the shared
 server files path, not generated at runtime. `seed:tools` is also explicit
 because it writes into the **Workspace database** (`ai_PlatformTools`), which is owned by
 the Workspace API — not the sidecar. The sidecar's runtime (OAuth,

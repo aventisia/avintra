@@ -2,7 +2,7 @@
 # Publishes the RunnerApp Linux binary as a framework-dependent single-file executable
 # and packages it into a versioned zip ready for upload/distribution.
 #
-# This script is intended to run on the Jenkins Ubuntu agent (or any Linux dev box).
+# This script runs on any Linux box; publish-and-upload-linux.sh builds and uploads in one step.
 # The Windows runner is published manually from a Windows developer machine using
 # ../RunnerApp.Windows/publish-and-upload-windows.ps1; it can no longer be built on
 # Linux because RunnerApp.Windows targets net8.0-windows.

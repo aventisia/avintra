@@ -3,7 +3,7 @@ FROM node:22-slim AS builder
 WORKDIR /build
 
 COPY package.json package-lock.json* ./
-# IMPORTANT NOTE: --force is required; the @corsair-dev plugins have conflicting zod peer ranges (same as Jenkins).
+# IMPORTANT NOTE: --force is required; the @corsair-dev plugins have conflicting zod peer ranges.
 RUN npm ci --force
 
 COPY tsconfig.json ./
