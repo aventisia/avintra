@@ -90,7 +90,7 @@ def test_stt_request_carries_settings_and_credit_references():
 
     assert request.provider == "elevenlabs"
     assert request.model == "scribe_v1"
-    assert request.language == "en-US"
+    assert request.language is None
     assert request.credential_name == "caller-stt-key"
     assert not hasattr(request, "is_byok_enabled")
     assert request.ref_type == "Agent"

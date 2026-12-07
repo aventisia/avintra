@@ -98,8 +98,6 @@ def _build_streaming_stt(request: STTRequest, user: User) -> stt.STT:
         # provider answers 403.
         base = api_base.rstrip("/")
         options["base_url"] = base if base.endswith("/v1") else f"{base}/v1"
-    if request.language:
-        options["language_code"] = request.language
     return elevenlabs.STT(**options)
 
 
@@ -112,7 +110,6 @@ def build_stt_request(claims: VoiceJobClaims, agent_settings: dict) -> STTReques
         provider=stt_settings.get("provider") or "",
         model=stt_settings.get("model") or "",
         input="",
-        language=(agent_settings.get("ttsVoice") or {}).get("language"),
         credential_name=stt_settings.get("credentialName") or None,
         ref_type="Agent",
         ref_id=str(claims.flow_id),

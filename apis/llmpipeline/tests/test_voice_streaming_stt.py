@@ -86,7 +86,7 @@ def test_realtime_scribe_model_builds_the_streaming_elevenlabs_adapter(monkeypat
     assert options is not None
     assert getattr(options, "api_key", None) == "eleven-key"
     assert getattr(options, "base_url", None) == "https://api.elevenlabs.io/v1"
-    assert getattr(options, "language_code", None) == "en-US"
+    assert not getattr(options, "language_code", None)
 
 
 def test_a_base_url_without_the_api_version_is_completed(monkeypatch):

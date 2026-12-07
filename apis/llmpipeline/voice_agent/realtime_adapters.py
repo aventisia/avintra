@@ -132,15 +132,13 @@ def build_realtime_model(agent_settings: dict, user: User) -> llm.RealtimeModel:
     credentials = _resolve_credentials(provider, realtime_settings, user)
     voice_settings = agent_settings.get("ttsVoice") or {}
     voice = voice_settings.get("voice") or None
-    language = voice_settings.get("language") or None
     speed = voice_settings.get("speed")
 
     logger.info(
-        "[voice-agent] realtime model provider=%s model=%s voice=%s language=%s speed=%s",
+        "[voice-agent] realtime model provider=%s model=%s voice=%s speed=%s",
         provider,
         model,
         voice,
-        language,
         speed,
     )
 
@@ -148,9 +146,11 @@ def build_realtime_model(agent_settings: dict, user: User) -> llm.RealtimeModel:
         return _openai_model(model, voice, speed, credentials, profile)
     if provider == "azure":
         return _azure_model(model, voice, speed, credentials, profile)
-    # IMPORTANT NOTE: Gemini Live exposes voice and language but no speech-speed
-    # option, so ttsVoice.speed applies only to the OpenAI and Azure realtime models.
-    return _gemini_model(model, voice, language, credentials, profile)
+    # IMPORTANT NOTE: Gemini Live exposes a voice but no speech-speed option, so
+    # ttsVoice.speed applies only to the OpenAI and Azure realtime models.
+    # ttsVoice.language only filters the Studio voice list: realtime models listen
+    # and answer in the language the caller speaks, so it is never sent to a provider.
+    return _gemini_model(model, voice, credentials, profile)
 
 
 def turn_detection_profile(value: str | None = None) -> str:
@@ -304,7 +304,6 @@ def _azure_model(
 def _gemini_model(
     model: str,
     voice: str | None,
-    language: str | None,
     credentials: CredentialResolution,
     profile: str,
 ) -> llm.RealtimeModel:
@@ -318,8 +317,6 @@ def _gemini_model(
         # ("Puck", "Kore"), while the Studio voice list stores them lowercase.
         voice = voice.strip()
         options["voice"] = voice[:1].upper() + voice[1:]
-    if language:
-        options["language"] = language
     input_config = _gemini_input_config(profile)
     if input_config is not None:
         options["realtime_input_config"] = input_config
