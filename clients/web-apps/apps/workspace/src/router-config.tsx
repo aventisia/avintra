@@ -47,6 +47,7 @@ import { WorkspaceChatArtifactsPage } from "./pages/04-assist/WorkspaceChatArtif
 import { AchievesPage } from "./pages/05-tenant-admin/AchievesPage";
 import { CreditsUsagePage } from "./pages/05-tenant-admin/CreditsUsagePage";
 import { AppIntegrationsPage } from "./pages/05-tenant-admin/IntegrationsPage";
+import { ModelProviderDetailPage } from "./pages/05-tenant-admin/ModelProviderDetailPage";
 import { ModelProvidersPage } from "./pages/05-tenant-admin/ModelProvidersPage";
 import { NotificationsPage } from "./pages/05-tenant-admin/NotificationsPage";
 import { PreferencesPage } from "./pages/05-tenant-admin/PreferencesPage";
@@ -349,6 +350,10 @@ const routerConfig: RouteObject[] = [
           {
             path: "model-providers",
             element: <ModelProvidersPage />,
+          },
+          {
+            path: "model-providers/:provider",
+            element: <ModelProviderDetailPage />,
           },
           {
             path: "usage",

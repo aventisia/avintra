@@ -9,7 +9,7 @@ type ProviderEnabledSwitchProps = {
 };
 
 /**
- * Switch on a configured provider card that turns the provider on or off without opening the dialog.
+ * Switch on a configured provider card that turns the provider on or off without opening its page.
  */
 export const ProviderEnabledSwitch = ({ config, label }: ProviderEnabledSwitchProps) => {
   const { mutate, isPending } = useSetModelProviderDisabled(config);
@@ -17,7 +17,7 @@ export const ProviderEnabledSwitch = ({ config, label }: ProviderEnabledSwitchPr
   return (
     <Switch
       size="sm"
-      className="ml-auto aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+      className="relative z-10 shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
       aria-label={`${label} provider enabled`}
       aria-disabled={isPending}
       checked={!config.isDisabled}
