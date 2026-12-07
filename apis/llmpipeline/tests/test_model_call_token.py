@@ -16,7 +16,7 @@ def _fresh_platform_credential_cache():
 def _fetch(model_call):
     response = MagicMock(ok=True)
     response.json.return_value = {"data": {"apiKey": "x"}}
-    with patch("app.core.vault_credential_manager.requests.get", return_value=response) as get:
+    with patch("requests.Session.get", return_value=response) as get:
         VaultCredentialManager(api_url="http://x/vault-credential").get_vault_credential_secret_by_name(
             "my-cred", jwt="t", model_call=model_call
         )
@@ -44,7 +44,7 @@ def _platform_fetch(status=200, body=None):
     clear_platform_credential_cache()
     response = MagicMock(ok=status < 400, status_code=status)
     response.json.return_value = body if body is not None else {"data": {"ApiKey": "x"}}
-    with patch("app.core.vault_credential_manager.requests.get", return_value=response) as get:
+    with patch("requests.Session.get", return_value=response) as get:
         result = VaultCredentialManager(api_url="http://x/vault-credential").get_platform_model_credential(
             "openai", jwt="t", env_type="prod", tenant_id="tenant-1", space_id="space-1"
         )
@@ -73,14 +73,14 @@ def test_platform_credential_not_found_returns_none():
 
 def test_platform_credential_backend_error_returns_none():
     assert _platform_fetch(status=500)[0] is None
-    with patch("app.core.vault_credential_manager.requests.get", side_effect=RuntimeError("down")):
+    with patch("requests.Session.get", side_effect=RuntimeError("down")):
         assert VaultCredentialManager(api_url="http://x/vault-credential").get_platform_model_credential("openai", jwt="t") is None
 
 
 def test_model_call_token_carries_tenant_claim():
     response = MagicMock(ok=True)
     response.json.return_value = {"data": {"apiKey": "x"}}
-    with patch("app.core.vault_credential_manager.requests.get", return_value=response) as get:
+    with patch("requests.Session.get", return_value=response) as get:
         VaultCredentialManager(api_url="http://x/vault-credential").get_vault_credential_secret_by_name(
             "my-cred", jwt="t", tenant_id="tenant-1", model_call=True
         )
@@ -107,7 +107,7 @@ def test_platform_credential_is_cached_per_tenant():
     response = MagicMock(ok=True, status_code=200)
     response.json.return_value = {"data": {"ApiKey": "x"}}
     manager = VaultCredentialManager(api_url="http://x/vault-credential")
-    with patch("app.core.vault_credential_manager.requests.get", return_value=response) as get:
+    with patch("requests.Session.get", return_value=response) as get:
         assert _manager_get(manager) == {"ApiKey": "x"}
         assert _manager_get(manager) == {"ApiKey": "x"}
         assert get.call_count == 1
@@ -117,7 +117,7 @@ def test_platform_credential_is_cached_per_tenant():
 
 def test_platform_credential_not_found_is_cached():
     manager = VaultCredentialManager(api_url="http://x/vault-credential")
-    with patch("app.core.vault_credential_manager.requests.get", return_value=MagicMock(ok=False, status_code=404)) as get:
+    with patch("requests.Session.get", return_value=MagicMock(ok=False, status_code=404)) as get:
         assert _manager_get(manager) is None
         assert _manager_get(manager) is None
         assert get.call_count == 1
@@ -133,7 +133,7 @@ def test_platform_credential_cache_expires():
     response = MagicMock(ok=True, status_code=200)
     response.json.return_value = {"data": {"ApiKey": "x"}}
     clock = [100.0]
-    with patch("app.core.vault_credential_manager.requests.get", return_value=response) as get, \
+    with patch("requests.Session.get", return_value=response) as get, \
             patch("app.core.vault_credential_manager.time.monotonic", side_effect=lambda: clock[0]):
         _get_after(manager, clock, 0)
         _get_after(manager, clock, 29)
@@ -145,10 +145,22 @@ def test_platform_credential_cache_expires():
 def test_platform_lookup_failure_is_only_cached_briefly():
     manager = VaultCredentialManager(api_url="http://x/vault-credential")
     clock = [100.0]
-    with patch("app.core.vault_credential_manager.requests.get", side_effect=RuntimeError("down")) as get, \
+    with patch("requests.Session.get", side_effect=RuntimeError("down")) as get, \
             patch("app.core.vault_credential_manager.time.monotonic", side_effect=lambda: clock[0]):
         _get_after(manager, clock, 0)
         _get_after(manager, clock, 4)
         assert get.call_count == 1
         _get_after(manager, clock, 2)
         assert get.call_count == 2
+
+
+def test_cached_model_call_secret_is_not_served_to_a_non_model_call():
+    VaultCredentialManager.clear_cache()
+    response = MagicMock(ok=True)
+    response.json.return_value = {"data": {"apiKey": "x"}}
+    manager = VaultCredentialManager(api_url="http://x/vault-credential")
+    with patch("requests.Session.get", return_value=response) as get:
+        manager.get_vault_credential_secret_by_name("my-cred", jwt="t", model_call=True)
+        manager.get_vault_credential_secret_by_name("my-cred", jwt="t", model_call=False)
+    VaultCredentialManager.clear_cache()
+    assert get.call_count == 2
