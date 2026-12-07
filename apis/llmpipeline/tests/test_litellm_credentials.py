@@ -371,7 +371,7 @@ def test_platform_lookup_backend_error_falls_back_to_settings():
     with patch(
         "app.features.litellm.core.credentials.VaultCredentialManager.get_platform_model_credential",
         VaultCredentialManager.get_platform_model_credential,
-    ), patch("app.core.vault_credential_manager.requests.get", return_value=response):
+    ), patch("requests.Session.get", return_value=response):
         result = resolve_credentials("openai", None, _FakeUser())
 
     assert result.kwargs.get("api_key") == settings.OPENAI_API_KEY

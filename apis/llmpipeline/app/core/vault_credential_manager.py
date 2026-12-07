@@ -1,3 +1,4 @@
+import jwt as pyjwt
 from fastapi import HTTPException
 from app.core.http_clients import requests_session
 from app.core.logger import logger
@@ -10,6 +11,17 @@ from app.core.config import settings, workspace_api_url
 
 VAULT_CACHE_TTL_SECONDS = 300.0
 VAULT_CACHE_MAX_ENTRIES = 1000
+PLATFORM_CREDENTIAL_TIMEOUT = (2, 5)
+PLATFORM_CREDENTIAL_CACHE_SECONDS = 30
+PLATFORM_CREDENTIAL_FAILURE_CACHE_SECONDS = 5
+
+_platform_credential_cache: dict[tuple, tuple[float, Dict[str, Any] | None]] = {}
+_platform_credential_cache_lock = threading.Lock()
+
+
+def clear_platform_credential_cache() -> None:
+    with _platform_credential_cache_lock:
+        _platform_credential_cache.clear()
 
 
 class VaultCredentialManager:
@@ -60,6 +72,7 @@ class VaultCredentialManager:
         tenant_id: str | None,
         space_id: str | None,
         api_url: str | None = None,
+        model_call: bool = False,
     ) -> tuple:
         # IMPORTANT NOTE: the token is part of the key, so a cached secret never
         # crosses users even though the vault itself scopes by tenant and space.
@@ -71,6 +84,7 @@ class VaultCredentialManager:
             str(tenant_id or ""),
             str(space_id or ""),
             api_url or "",
+            model_call,
         )
 
     def get_vault_credential_secret_by_name(
@@ -80,6 +94,7 @@ class VaultCredentialManager:
         env_type: str = "dev",
         tenant_id: str | None = None,
         space_id: str | None = None,
+        model_call: bool = False,
     ) -> Dict[str, Any] | None:
         """
         Fetches vault credential details by its NAME from the API.
@@ -95,11 +110,12 @@ class VaultCredentialManager:
         :param env_type: The deployment environment ("dev" or "prod") forwarded as X-Env-Type.
         :param tenant_id: The tenant id used to scope the credential lookup (X-Tenant-Id header).
         :param space_id: The space id used to scope the credential lookup (X-Space-Id header).
+        :param model_call: True only at sites that run or attribute a model call; it attaches a short-lived token that lets the backend also resolve tenant-level credentials.
         :return: A dictionary containing vault credential data or an error message.
         """
         if not credential:
             return None
-        key = self._cache_key(credential, jwt, env_type, tenant_id, space_id, self.api_url)
+        key = self._cache_key(credential, jwt, env_type, tenant_id, space_id, self.api_url, model_call)
         cached = self._cached(key)
         if cached is not None:
             return dict(cached)
@@ -109,11 +125,93 @@ class VaultCredentialManager:
             env_type=env_type,
             tenant_id=tenant_id,
             space_id=space_id,
+            model_call=model_call,
         )
         if data:
             self._store(key, data)
             return dict(data)
         return data
+
+    def get_platform_model_credential(
+        self,
+        provider: str,
+        jwt: str = None,
+        env_type: str = "dev",
+        tenant_id: str = None,
+        space_id: str = None,
+    ) -> Dict[str, Any] | None:
+        """
+        Fetches the platform-level credential for a model provider, or None when
+        the platform has none or the lookup fails, so the caller falls back to
+        the environment keys instead of failing the model call.
+        """
+        if not provider:
+            return None
+
+        cache_key = (self.api_url, provider, str(tenant_id or ""), env_type)
+        now = time.monotonic()
+        with _platform_credential_cache_lock:
+            cached = _platform_credential_cache.get(cache_key)
+        if cached and cached[0] > now:
+            return cached[1]
+
+        credential, cache_seconds = self._fetch_platform_model_credential(
+            provider, jwt, env_type, tenant_id, space_id
+        )
+        with _platform_credential_cache_lock:
+            _platform_credential_cache[cache_key] = (now + cache_seconds, credential)
+        return credential
+
+    def _fetch_platform_model_credential(
+        self,
+        provider: str,
+        jwt: str | None,
+        env_type: str,
+        tenant_id: str | None,
+        space_id: str | None,
+    ) -> tuple[Dict[str, Any] | None, int]:
+        headers = {
+            "Content-Type": "application/json",
+            "X-Env-Type": env_type,
+            "X-Model-Call-Token": self._issue_model_call_token(f"platform:{provider}", tenant_id),
+        }
+        if tenant_id:
+            headers["X-Tenant-Id"] = str(tenant_id)
+        if space_id:
+            headers["X-Space-Id"] = str(space_id)
+        if jwt:
+            headers["Authorization"] = f"Bearer {jwt}"
+
+        try:
+            response = requests_session().get(
+                f"{self.api_url}/platform-model-credential/{quote(provider, safe='')}",
+                headers=headers,
+                timeout=PLATFORM_CREDENTIAL_TIMEOUT,
+                verify=settings.SSL_VERIFY,
+            )
+            if response.status_code == 404:
+                return None, PLATFORM_CREDENTIAL_CACHE_SECONDS
+            if not response.ok:
+                logger.warning(
+                    f"Platform credential lookup for provider '{provider}' failed with status {response.status_code}."
+                )
+                return None, PLATFORM_CREDENTIAL_FAILURE_CACHE_SECONDS
+            return response.json().get("data") or None, PLATFORM_CREDENTIAL_CACHE_SECONDS
+        except Exception as ex:
+            logger.warning(f"Platform credential lookup for provider '{provider}' failed: {ex}")
+            return None, PLATFORM_CREDENTIAL_FAILURE_CACHE_SECONDS
+
+    def _issue_model_call_token(self, credential_name: str, tenant_id: str | None = None) -> str:
+        base = f"https://{settings.APP_BASE_URL}"
+        now = int(time.time())
+        claims = {"cred": credential_name, "iss": base, "aud": f"{base}/model-credential", "iat": now, "exp": now + 30}
+        if tenant_id:
+            claims["tid"] = str(tenant_id)
+        return pyjwt.encode(
+            claims,
+            settings.JWT_SECRET_KEY,
+            algorithm="HS512",
+        )
 
     def _get_vault_credential_secret_by_name(
         self,
@@ -122,6 +220,7 @@ class VaultCredentialManager:
         env_type: str = "dev",
         tenant_id: str | None = None,
         space_id: str | None = None,
+        model_call: bool = False,
     ) -> Dict[str, Any] | None:
         """Fetches vault credential details by its NAME from the API."""
         try:
@@ -137,6 +236,9 @@ class VaultCredentialManager:
                 headers["X-Tenant-Id"] = str(tenant_id)
             if space_id:
                 headers["X-Space-Id"] = str(space_id)
+
+            if model_call:
+                headers["X-Model-Call-Token"] = self._issue_model_call_token(vault_credential_name, tenant_id)
 
             # Include Authorization header if JWT is provided
             if jwt:
