@@ -70,27 +70,6 @@ _MODEL_PREFIXES = {
 }
 
 
-# IMPORTANT NOTE: Studio stores bare ISO 639-1 language codes ("en") while the Gemini
-# Live API rejects them ("Unsupported language code 'en'") and accepts only BCP-47
-# codes with a region ("en-US").
-_GEMINI_LANGUAGE_CODES = {
-    "ar": "ar-XA",
-    "de": "de-DE",
-    "en": "en-US",
-    "es": "es-US",
-    "fr": "fr-FR",
-    "hi": "hi-IN",
-    "id": "id-ID",
-    "it": "it-IT",
-    "ja": "ja-JP",
-    "ko": "ko-KR",
-    "nl": "nl-NL",
-    "pl": "pl-PL",
-    "pt": "pt-BR",
-    "tr": "tr-TR",
-}
-
-
 class RealtimeConfigurationError(Exception):
     """A realtime provider cannot be executed; no provider call is made."""
 
@@ -340,7 +319,7 @@ def _gemini_model(
         voice = voice.strip()
         options["voice"] = voice[:1].upper() + voice[1:]
     if language:
-        options["language"] = _gemini_language_code(language)
+        options["language"] = language
     input_config = _gemini_input_config(profile)
     if input_config is not None:
         options["realtime_input_config"] = input_config
@@ -350,11 +329,6 @@ def _gemini_model(
             thinking_budget=thinking_budget
         )
     return google.beta.realtime.RealtimeModel(model=model, **options)
-
-
-def _gemini_language_code(language: str) -> str:
-    language = language.strip()
-    return _GEMINI_LANGUAGE_CODES.get(language.lower(), language)
 
 
 def _connection_options(credentials: CredentialResolution) -> dict:
