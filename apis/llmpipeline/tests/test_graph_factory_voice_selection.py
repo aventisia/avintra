@@ -15,6 +15,7 @@ from app.features.langgraph.services.tool_skill_selector import (
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from app.features.langgraph.tools.tool_registry import ToolRegistry
+from app.features.langgraph.tools.voice_handover_tool import VOICE_DELEGATE_TOOL_NAME
 from app.features.llm_providers.llm_providers_schemas import (
     LLMRequest,
     ToolAction,
@@ -22,7 +23,9 @@ from app.features.llm_providers.llm_providers_schemas import (
 )
 
 
-def _request(input_text: str, *, voice: bool) -> LLMRequest:
+def _request(
+    input_text: str, *, voice: bool, tool_names: list[str] | None = None
+) -> LLMRequest:
     return LLMRequest(
         provider="openai",
         model="gpt-4o",
@@ -42,6 +45,7 @@ def _select(
     request: LLMRequest,
     reply: ToolSkillSelectionResponse,
     skill_names: list[str] | None = None,
+    tool_names: list[str] | None = None,
 ):
     calls = []
 
@@ -64,7 +68,9 @@ def _select(
         skill_registry=SkillRegistry(),
         request=request,
         user=user,
-        explicit_tool_names=["email_send", "email_delete"],
+        explicit_tool_names=(
+            ["email_send", "email_delete"] if tool_names is None else tool_names
+        ),
         explicit_skill_names=skill_names,
     )
 
@@ -613,3 +619,39 @@ def test_registry_lookup_is_case_insensitive():
     )
     assert registry.get_tenant_skill("BILLING-faq", "t1") is not None
     assert registry.get_for_tenant("BILLING-FAQ", "t1") is not None
+
+
+def test_voice_manager_turn_binds_the_handover_tool(monkeypatch):
+    request = _request("I need a specialist", voice=True)
+    request.manager_chain = [{"agentName": "Billing Manager"}]
+
+    calls, result = _select(
+        monkeypatch,
+        request,
+        ToolSkillSelectionResponse(tool_names=[], skill_names=[]),
+        tool_names=["email_send"],
+    )
+
+    assert calls == []
+    assert result["metadata"]["selected_tool_names"] == [
+        "email_send",
+        "end_call",
+        VOICE_DELEGATE_TOOL_NAME,
+    ]
+
+
+def test_chat_turn_strips_an_explicitly_configured_handover_tool(monkeypatch):
+    request = _request("hand this over", voice=False)
+
+    calls, result = _select(
+        monkeypatch,
+        request,
+        ToolSkillSelectionResponse(
+            tool_names=[VOICE_DELEGATE_TOOL_NAME], skill_names=[]
+        ),
+        tool_names=["email_send", VOICE_DELEGATE_TOOL_NAME],
+    )
+
+    assert VOICE_DELEGATE_TOOL_NAME not in calls[0]["allowed_tool_names"]
+    selected = result["metadata"]["selected_tool_names"] or []
+    assert VOICE_DELEGATE_TOOL_NAME not in selected
