@@ -214,7 +214,6 @@ def test_gemini_alias_builds_the_google_plugin(monkeypatch, fake_plugins):
         "api_key": "google-key",
         "api_version": "v1beta",
         "voice": "Alloy",
-        "language": "en-US",
         "realtime_input_config": google_types.RealtimeInputConfig(
             automatic_activity_detection=google_types.AutomaticActivityDetection(
                 silence_duration_ms=300,

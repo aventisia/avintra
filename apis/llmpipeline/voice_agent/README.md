@@ -169,10 +169,12 @@ same `resolve_credentials` path as the pipeline.
 Tenant model lists store LiteLLM model IDs (`openai/...`, `gemini/...`), so the
 adapter strips the provider prefix before handing the model to the plugin.
 
-The realtime voice and language come from the same TTS voice setting the Studio
-realtime panel shows (`ttsVoice.voice` / `ttsVoice.language`).
+The realtime voice comes from the same TTS voice setting the Studio realtime panel
+shows (`ttsVoice.voice`). `ttsVoice.language` only filters that voice list in Studio:
+the worker never sends it to a realtime, TTS, or STT provider, because the models
+listen and answer in the language the caller speaks.
 `ttsVoice.speed` applies to the OpenAI and Azure realtime models, which expose a
-speed multiplier; Gemini Live uses voice and language only.
+speed multiplier; Gemini Live uses the voice only.
 
 Turn detection is provider-side and selected by
 `VOICE_REALTIME_TURN_DETECTION`:

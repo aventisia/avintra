@@ -120,7 +120,6 @@ def build_tts_request(claims: VoiceJobClaims, agent_settings: dict) -> TTSReques
         model=tts_settings.get("model") or "",
         input="",
         voice_id=voice_settings.get("voice") or None,
-        language=voice_settings.get("language") or None,
         speed=speed if speed is not None else 1.0,
         pronunciations=pronunciations or None,
         credential_name=tts_settings.get("credentialName") or None,

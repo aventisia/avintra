@@ -111,7 +111,7 @@ def test_tts_request_carries_voice_pronunciations_and_credit_references():
     assert request.provider == "openai"
     assert request.model == "tts-1"
     assert request.voice_id == "alloy"
-    assert request.language == "en-US"
+    assert request.language is None
     assert request.speed == 1.25
     assert request.credential_name == "caller-tts-key"
     assert not hasattr(request, "is_byok_enabled")
@@ -247,7 +247,7 @@ def test_first_sentence_is_synthesized_before_the_rest_of_the_answer():
 
     request = requests[0]
     assert request.voice_id == "alloy"
-    assert request.language == "en-US"
+    assert request.language is None
     assert request.speed == 1.25
     assert request.credential_name == "caller-tts-key"
     assert request.ref_id == str(FLOW_ID)
