@@ -103,7 +103,7 @@ public class VaultCredentialService : IVaultCredentialService
             });
 
             var oauthStatusTasks = vaultCredentialData
-                .Select(dto => (dto, plugin: MapVaultCredentialTypeToCorsairOAuthPlugin(dto.Type)))
+                .Select(dto => (dto, plugin: MapVaultCredentialTypeToCorsairPluginInstance(dto.Type, dto.Id)))
                 .Where(item => item.plugin is not null)
                 .Select(async item =>
                 {
@@ -474,7 +474,7 @@ public class VaultCredentialService : IVaultCredentialService
 
             if (MapVaultCredentialTypeToCorsairOAuthPlugin(newVaultCredential.Type) is not null)
             {
-                var link = await _corsairSidecarService.CreateConnectLinkAsync(newVaultCredential.Id, MapVaultCredentialTypeToCorsairOAuthPlugin(newVaultCredential.Type)!);
+                var link = await _corsairSidecarService.CreateConnectLinkAsync(newVaultCredential.Id, MapVaultCredentialTypeToCorsairPluginInstance(newVaultCredential.Type, newVaultCredential.Id)!);
                 if (link != null)
                 {
                     serviceResponse.Data.OAuthConnectUrl = link.ConnectUrl;
@@ -742,7 +742,7 @@ public class VaultCredentialService : IVaultCredentialService
 
             if (MapVaultCredentialTypeToCorsairOAuthPlugin(existingVaultCredential.Type) is not null)
             {
-                var link = await _corsairSidecarService.CreateConnectLinkAsync(existingVaultCredential.Id, MapVaultCredentialTypeToCorsairOAuthPlugin(existingVaultCredential.Type)!);
+                var link = await _corsairSidecarService.CreateConnectLinkAsync(existingVaultCredential.Id, MapVaultCredentialTypeToCorsairPluginInstance(existingVaultCredential.Type, existingVaultCredential.Id)!);
                 if (link != null)
                 {
                     serviceResponse.Data.OAuthConnectUrl = link.ConnectUrl;
@@ -1327,7 +1327,8 @@ public class VaultCredentialService : IVaultCredentialService
             return serviceResponse;
         }
 
-        var plugin = MapVaultCredentialTypeToCorsairPlugin(vaultCredential.Type);
+        var plugin = MapVaultCredentialTypeToCorsairPluginInstance(vaultCredential.Type, vaultCredential.Id)
+            ?? MapVaultCredentialTypeToCorsairPlugin(vaultCredential.Type);
         if (string.IsNullOrWhiteSpace(plugin))
         {
             serviceResponse.Message = "This credential is not mapped to Corsair.";
@@ -1391,7 +1392,7 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse;
             }
 
-            var plugin = MapVaultCredentialTypeToCorsairOAuthPlugin(vaultCredential.Type);
+            var plugin = MapVaultCredentialTypeToCorsairPluginInstance(vaultCredential.Type, vaultCredential.Id);
             if (string.IsNullOrWhiteSpace(plugin))
             {
                 serviceResponse.Message = "This credential type does not support OAuth connect.";
@@ -1438,7 +1439,7 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse;
             }
 
-            var plugin = MapVaultCredentialTypeToCorsairOAuthPlugin(vaultCredential.Type);
+            var plugin = MapVaultCredentialTypeToCorsairPluginInstance(vaultCredential.Type, vaultCredential.Id);
             if (string.IsNullOrWhiteSpace(plugin))
             {
                 serviceResponse.Message = "This credential type does not support OAuth connect.";
@@ -1477,6 +1478,11 @@ public class VaultCredentialService : IVaultCredentialService
         };
 
         var rawJson = System.Text.Json.JsonSerializer.Serialize(data, jsonOptions);
+
+        if (IsMicrosoftOAuthCredentialType(type))
+        {
+            return ValidateMicrosoftOAuthData(rawJson, jsonOptions);
+        }
 
         if (_corsairConfigRepository.GetPluginIdForVaultCredentialType(type.ToString()) is not null)
         {
@@ -1583,23 +1589,6 @@ public class VaultCredentialService : IVaultCredentialService
                     break;
                 }
 
-            case VaultCredentialTypesEnum.M365:
-                {
-                    var m365Credentials = System.Text.Json.JsonSerializer.Deserialize<M365CredentialsDto>(rawJson, jsonOptions);
-                    if (m365Credentials != null)
-                    {
-
-                        validationResult.EncryptedValues["ClientSecret"] = _encryptionService.EncryptString(m365Credentials.ClientSecret);
-                        m365Credentials.ClientSecret = string.Empty;
-                        sanitizedDataJson = System.Text.Json.JsonSerializer.Serialize(m365Credentials, jsonOptions);
-                    }
-                    else
-                    {
-                        validationResult.Remark = "Invalid M365 credentials: required fields missing or format incorrect.";
-                    }
-                    break;
-                }
-
             case VaultCredentialTypesEnum.GeneralCredentials:
                 {
                     var generalCredential = System.Text.Json.JsonSerializer.Deserialize<GeneralCredentialsDto>(rawJson, jsonOptions);
@@ -1682,25 +1671,6 @@ public class VaultCredentialService : IVaultCredentialService
                         validationResult.Remark = "Invalid Google Gemini credentials: required fields missing or format incorrect.";
                     }
                     break;
-                }
-
-            case VaultCredentialTypesEnum.GoogleWorkspace:
-                {
-                    var googleWorkspaceCredentials = System.Text.Json.JsonSerializer.Deserialize<GoogleWorkspaceCredentialsDto>(rawJson, jsonOptions);
-                    if (googleWorkspaceCredentials != null)
-                    {
-
-                        validationResult.EncryptedValues["ClientSecret"] = _encryptionService.EncryptString(googleWorkspaceCredentials.ClientSecret);
-                        googleWorkspaceCredentials.ClientSecret = string.Empty;
-
-                        sanitizedDataJson = System.Text.Json.JsonSerializer.Serialize(googleWorkspaceCredentials, jsonOptions);
-                    }
-                    else
-                    {
-                        validationResult.Remark = "Invalid Google Workspace credentials: required fields missing or format incorrect.";
-                    }
-                    break;
-
                 }
 
             case VaultCredentialTypesEnum.AzureOpenAI:
@@ -4123,6 +4093,33 @@ public class VaultCredentialService : IVaultCredentialService
         return validationResult;
     }
 
+    private static bool IsMicrosoftOAuthCredentialType(VaultCredentialTypesEnum type) =>
+        type is VaultCredentialTypesEnum.Outlook
+            or VaultCredentialTypesEnum.Teams
+            or VaultCredentialTypesEnum.Onedrive
+            or VaultCredentialTypesEnum.Sharepoint
+            or VaultCredentialTypesEnum.Excel;
+
+    /// <summary>
+    /// Validates the shared Microsoft OAuth app form. The directory (tenant) id is not a
+    /// secret and stays in the stored data; the client secret is encrypted.
+    /// </summary>
+    private VaultCredentialValidationResult ValidateMicrosoftOAuthData(string rawJson, JsonSerializerOptions jsonOptions)
+    {
+        var validationResult = new VaultCredentialValidationResult();
+        var credentials = System.Text.Json.JsonSerializer.Deserialize<M365CredentialsDto>(rawJson, jsonOptions);
+        if (credentials is null)
+        {
+            validationResult.Remark = "Invalid Microsoft OAuth credentials: required fields missing or format incorrect.";
+            return validationResult;
+        }
+
+        validationResult.EncryptedValues["ClientSecret"] = _encryptionService.EncryptString(credentials.ClientSecret);
+        credentials.ClientSecret = string.Empty;
+        validationResult.SanitizedDataJson = System.Text.Json.JsonSerializer.Serialize(credentials, jsonOptions);
+        return validationResult;
+    }
+
     private VaultCredentialValidationResult ValidateGeneratedCorsairData(string rawJson, JsonSerializerOptions jsonOptions)
     {
         var result = new VaultCredentialValidationResult();
@@ -4189,23 +4186,26 @@ public class VaultCredentialService : IVaultCredentialService
     /// Returns <c>null</c> when the type does not correspond to a Corsair-supported OAuth plugin.
     /// </summary>
     /// <remarks>
-    /// Explicit cases below are legacy aliases kept for clarity/back-compat. Any other OAuth-capable
-    /// credential type falls back to <see cref="CorsairConfigRepository.GetOAuthPluginIdForVaultCredentialType"/>,
+    /// Explicit cases below map Microsoft per-service types to their base plugin. Any other
+    /// OAuth-capable credential type falls back to <see cref="CorsairConfigRepository.GetOAuthPluginIdForVaultCredentialType"/>,
     /// so newly generated Corsair OAuth plugins work without a code change here.
     /// </remarks>
     private string? MapVaultCredentialTypeToCorsairOAuthPlugin(VaultCredentialTypesEnum type)
     {
-        var mappedPlugin = type switch
-        {
-            VaultCredentialTypesEnum.M365 => "outlook",
-            VaultCredentialTypesEnum.Teams => "teams",
-            VaultCredentialTypesEnum.Onedrive => "onedrive",
-            VaultCredentialTypesEnum.Sharepoint => "sharepoint",
-            VaultCredentialTypesEnum.GoogleWorkspace => "gmail",
-            _ => null
-        };
+        return CorsairPluginResolver.ResolveOAuthPlugin(type, _corsairConfigRepository);
+    }
 
-        return mappedPlugin ?? _corsairConfigRepository.GetOAuthPluginIdForVaultCredentialType(type.ToString());
+    /// <summary>
+    /// Maps an <see cref="VaultCredentialTypesEnum"/> to the per-credential Corsair OAuth
+    /// plugin instance id (<c>&lt;plugin&gt;__&lt;credential-id&gt;</c>).
+    /// Returns <c>null</c> when the type does not correspond to a Corsair-supported OAuth plugin.
+    /// </summary>
+    private string? MapVaultCredentialTypeToCorsairPluginInstance(VaultCredentialTypesEnum type, Guid credentialId)
+    {
+        var plugin = MapVaultCredentialTypeToCorsairOAuthPlugin(type);
+        return string.IsNullOrWhiteSpace(plugin)
+            ? null
+            : CorsairPluginResolver.ToPluginInstance(plugin, credentialId);
     }
 
     /// <summary>
@@ -4244,6 +4244,13 @@ public class VaultCredentialService : IVaultCredentialService
     /// </summary>
     private async Task UnmirrorCredentialFromCorsairAsync(Guid vaultCredentialId, VaultCredentialTypesEnum type)
     {
+        var oauthPluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(type, vaultCredentialId);
+        if (!string.IsNullOrWhiteSpace(oauthPluginInstance))
+        {
+            await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, oauthPluginInstance);
+            return;
+        }
+
         var plugin = MapVaultCredentialTypeToCorsairPlugin(type);
         var plugins = _corsairConfigRepository.GetPluginIdsForVaultCredentialType(type.ToString());
         if (string.IsNullOrWhiteSpace(plugin) && plugins.Count == 0)
@@ -4367,6 +4374,12 @@ public class VaultCredentialService : IVaultCredentialService
             return true;
         }
 
+        var pluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(vaultCredential.Type, vaultCredential.Id);
+        if (string.IsNullOrWhiteSpace(pluginInstance))
+        {
+            return true;
+        }
+
         var decryptedValues = encryptedValues.ToDictionary(
             kv => kv.Key,
             kv => _encryptionService.DecryptString(kv.Value));
@@ -4398,7 +4411,7 @@ public class VaultCredentialService : IVaultCredentialService
 
         return await _corsairSidecarService.StoreIntegrationKeysAsync(
             vaultCredential.Id,
-            plugin,
+            pluginInstance,
             clientId,
             clientSecret,
             redirectUrl);

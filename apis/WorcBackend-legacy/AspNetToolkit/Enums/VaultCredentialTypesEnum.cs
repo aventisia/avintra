@@ -15,16 +15,12 @@ public enum VaultCredentialTypesEnum
     SendGrid,
     [Description("github Credentials")]
     GitHub,
-    [Description("M365 Credentials")]
-    M365,
     [Description("General Credentials")]
     GeneralCredentials,
     [Description("Anthropic Credentials")]
     Anthropic,
     [Description("Google Gemini Credentials")]
     GoogleGemini,
-    [Description("Google Workspace Credentials")]
-    GoogleWorkspace,
     [Description("Azure OpenAI Credentials")]
     AzureOpenAI,
     [Description("ElevenLabs Credentials")]
@@ -51,6 +47,8 @@ public enum VaultCredentialTypesEnum
     AzureBlobStorage,
     [Description("Custom API Tool Credentials")]
     CustomApiTool,
+    [Description("Excel Credentials")]
+    Excel,
 
     // --- Individual LiteLLM provider types (generated) ---
     [Description("a2a Credentials")]
@@ -483,7 +481,27 @@ public enum VaultCredentialTypesEnum
     Formbricks,
     Gitlab,
     Gladia,
+    [Description("Gmail Credentials")]
+    Gmail,
+    [Description("Google Address Validation Credentials")]
+    Googleaddressvalidation,
     Googleanalytics,
+    [Description("Google BigQuery Credentials")]
+    Googlebigquery,
+    [Description("Google Calendar Credentials")]
+    Googlecalendar,
+    [Description("Google Cloud Vision Credentials")]
+    Googlecloudvision,
+    [Description("Google Docs Credentials")]
+    Googledocs,
+    [Description("Google Drive Credentials")]
+    Googledrive,
+    [Description("Google Maps Credentials")]
+    Googlemaps,
+    [Description("Google Meet Credentials")]
+    Googlemeet,
+    [Description("Google Sheets Credentials")]
+    Googlesheets,
     Grafana,
     Griptape,
     Groqcloud,
@@ -521,6 +539,8 @@ public enum VaultCredentialTypesEnum
     Onepassword,
     Openweathermap,
     Oura,
+    [Description("Outlook Credentials")]
+    Outlook,
     Pagerduty,
     Parseur,
     Pdfmonkey,
@@ -530,6 +550,8 @@ public enum VaultCredentialTypesEnum
     Razorpay,
     Reddit,
     Removebg,
+    [Description("Resend Credentials")]
+    Resend,
     Retailed,
     Runpod,
     Salesforce,
