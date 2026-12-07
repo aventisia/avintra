@@ -57,7 +57,7 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         name: "Library",
         route: "/library",
         permissions: ["TD"],
-        type: ["Commercial", "Enterprise", "Community"],
+        type: ["Commercial"],
       },
       {
         permissions: ["TU"],
@@ -300,7 +300,7 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         name: "Approvals",
         route: "/tenant/approvals",
         hub: "admin",
-        type: ["Commercial", "Enterprise", "Community"],
+        type: ["Commercial"],
       },
       // Add notifications menu item for tenant admin
       {

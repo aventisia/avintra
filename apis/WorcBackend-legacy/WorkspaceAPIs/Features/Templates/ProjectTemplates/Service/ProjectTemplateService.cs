@@ -160,6 +160,11 @@ namespace WorkspaceAPIs.Services
                 Message = "Failed to insert template. Please try again."
             };
 
+            if (!_environmentConfig.IsTemplateSharingAllowedForDeployment)
+            {
+                return serviceResponse.Update("Project templates are not available in this edition.", 400);
+            }
+
             try
             {
                 // Check for existing template with same RefId to avoid duplicates
@@ -216,6 +221,11 @@ namespace WorkspaceAPIs.Services
                 Data = null,
                 Message = "Failed to update template. Please try again."
             };
+
+            if (!_environmentConfig.IsTemplateSharingAllowedForDeployment)
+            {
+                return serviceResponse.Update("Project templates are not available in this edition.", 400);
+            }
 
             try
             {
@@ -373,6 +383,11 @@ namespace WorkspaceAPIs.Services
                 Message = "Failed to delete template. Please try again."
             };
 
+            if (!_environmentConfig.IsTemplateSharingAllowedForDeployment)
+            {
+                return serviceResponse.Update("Project templates are not available in this edition.", 400);
+            }
+
             try
             {
                 // Query for existing template by ID, tenant, user, including related resources
@@ -437,6 +452,11 @@ namespace WorkspaceAPIs.Services
                 Data = false,
                 Message = "Failed to delete templates. Please try again."
             };
+
+            if (!_environmentConfig.IsTemplateSharingAllowedForDeployment)
+            {
+                return serviceResponse.Update("Project templates are not available in this edition.", 400);
+            }
 
             try
             {
@@ -588,6 +608,11 @@ namespace WorkspaceAPIs.Services
                 Message = "Failed to update template status. Please try again."
             };
 
+            if (!_environmentConfig.IsTemplateSharingAllowedForDeployment)
+            {
+                return serviceResponse.Update("Project templates are not available in this edition.", 400);
+            }
+
             try
             {
                 // Query existing template by ID, tenant, and user to ensure ownership
@@ -694,6 +719,11 @@ namespace WorkspaceAPIs.Services
                 Data = null,
                 Message = "Failed to publish the template. Please try again."
             };
+
+            if (!_environmentConfig.IsTemplateSharingAllowedForDeployment)
+            {
+                return serviceResponse.Update("Project templates are not available in this edition.", 400);
+            }
 
             try
             {
@@ -972,6 +1002,11 @@ namespace WorkspaceAPIs.Services
             {
                 Message = "Failed to use the template. Please try again."
             };
+
+            if (!_environmentConfig.IsTemplateSharingAllowedForDeployment)
+            {
+                return serviceResponse.Update("Project templates are not available in this edition.", 400);
+            }
 
             try
             {

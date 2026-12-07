@@ -1,6 +1,6 @@
 import { type APIRequestContext, type Page, type Route, expect } from "@playwright/test";
 
-const WEB_ORIGIN = "http://localhost:3002";
+export const WEB_ORIGIN = process.env.E2E_WEB_ORIGIN ?? "http://localhost:3002";
 export const ACCOUNTS_API = process.env.E2E_ACCOUNTS_API_URL ?? "http://localhost:4000";
 export const WORKSPACE_API = process.env.E2E_WORKSPACE_API_URL ?? "http://localhost:4001";
 export const EMAIL = process.env.E2E_EMAIL ?? "admin@aventisia.com";
@@ -27,7 +27,7 @@ const parseSessionCookies = (headers: { name: string; value: string }[]): Sessio
       return {
         name: pair.slice(0, separator),
         value: pair.slice(separator + 1),
-        domain: "localhost",
+        domain: new URL(WEB_ORIGIN).hostname,
         path: "/",
         sameSite: "Lax",
       };

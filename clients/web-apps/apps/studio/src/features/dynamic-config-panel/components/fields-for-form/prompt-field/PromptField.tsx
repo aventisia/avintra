@@ -1,7 +1,9 @@
 import { Button } from "@avplatform/ui/buttons";
 import { TextareaField } from "@avplatform/ui/form";
 import { useShowAlertHandler } from "@avplatform/ui/hooks";
+import { useUserSessionStore } from "@avplatform/ui/stores";
 import { Tooltip } from "@avplatform/ui/tooltip";
+import { isCommercialDeployment } from "@avplatform/ui/utils";
 import { BooksIcon } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { useController, useFormContext } from "react-hook-form";
@@ -20,6 +22,8 @@ interface PromptConfigFieldProps {
 }
 
 const PromptConfigField = ({ name, rows, disabled }: PromptConfigFieldProps) => {
+  const canUseTemplates = useUserSessionStore((state) => isCommercialDeployment(state.userSession));
+
   const { control, setValue, getValues } = useFormContext();
 
   const { field: promptField } = useController({
@@ -31,7 +35,7 @@ const PromptConfigField = ({ name, rows, disabled }: PromptConfigFieldProps) => 
 
   const [selectedTemplate, setSelectedTemplate] = useState<string>();
 
-  const { data: templatesData } = useFetchTemplateList();
+  const { data: templatesData } = useFetchTemplateList(canUseTemplates);
 
   const templateOptions = useMemo(() => {
     return (
@@ -130,44 +134,47 @@ const PromptConfigField = ({ name, rows, disabled }: PromptConfigFieldProps) => 
 
   return (
     <div className="w-full">
-      <div className="flex items-center justify-end gap-2 rounded-lg rounded-b-none border border-b-0 p-2">
-        <PromptSelect
-          options={templateOptions}
-          value={selectedTemplate}
-          disabled={disabled}
-          placeholder="Select a prompt"
-          size="sm"
-          className="max-w-md"
-          onValueChange={handleOptionChange}
-        />
+      {canUseTemplates ? (
+        <div className="flex items-center justify-end gap-2 rounded-lg rounded-b-none border border-b-0 p-2">
+          <PromptSelect
+            options={templateOptions}
+            value={selectedTemplate}
+            disabled={disabled}
+            placeholder="Select a prompt"
+            size="sm"
+            className="max-w-md"
+            onValueChange={handleOptionChange}
+          />
 
-        <Tooltip content="Save prompt template">
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            className="min-w-5"
-            onClick={() => {
-              setShowDialog(true);
-              setFormData(getValues());
-              setTemplateId(selectedTemplate || "");
-            }}
-          >
-            <BooksIcon className="mr-1 size-3.5" />
-            Save
-          </Button>
-        </Tooltip>
-      </div>
+          <Tooltip content="Save prompt template">
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="min-w-5"
+              aria-label="Save prompt template"
+              onClick={() => {
+                setShowDialog(true);
+                setFormData(getValues());
+                setTemplateId(selectedTemplate || "");
+              }}
+            >
+              <BooksIcon className="mr-1 size-3.5" />
+              Save
+            </Button>
+          </Tooltip>
+        </div>
+      ) : null}
 
       <TextareaField
-        className="rounded-t-none"
+        className={canUseTemplates ? "rounded-t-none" : undefined}
         autoFocus
         placeholder="Enter the prompt..."
         name={name}
         rows={rows}
       />
 
-      <SaveAsTemplateDialog />
+      {canUseTemplates ? <SaveAsTemplateDialog /> : null}
     </div>
   );
 };
