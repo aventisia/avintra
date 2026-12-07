@@ -55,5 +55,5 @@ Per-environment defaults live in `.env.<environment>`: `VITE_GLOBALADMIN_API_URL
 
 ## Deploying
 
-- **Web files** - Jenkins rsyncs the build to `/var/www/aventisia.com/clients/globaladmin/`, which the Global Admin host serves at its root: `https://uat-globaladmin.aventisia.com` in staging, `https://globaladmin.aventisia.com` in production.
+- **Web files** - the `avintra-global-admin` image (`deploy/docker/HOSTING.md`) serves the build at the Global Admin host root: `https://uat-globaladmin.aventisia.com` in staging, `https://globaladmin.aventisia.com` in production.
 - **Sign-in** - published builds read the Accounts session and API from the app host (`https://uat-avintra.aventisia.com` in staging, `https://avintra.aventisia.com` in production) as absolute URLs, because the app runs on its own host. The Accounts API therefore needs `EXTRA_CORS_ORIGINS` (semicolon-separated) to carry `https://uat-globaladmin.aventisia.com;https://globaladmin.aventisia.com`, and its session cookie stays `SameSite=None; Secure` so the browser sends it cross-site. The Global Admin API is called same-origin and authenticated with the `Authorization: Bearer` header.

@@ -149,7 +149,7 @@ the resolved agent settings. The full session contract, event/error codes, clean
 rules, and latency/test commands are in
 `apis/llmpipeline/app/features/voice_sessions/README.md`.
 
-Bare-metal production uses LiveKit Cloud. Set `LIVEKIT_WS_URL=wss://<project>.livekit.cloud` and
+To use LiveKit Cloud instead, set `LIVEKIT_WS_URL=wss://<project>.livekit.cloud` and
 `LIVEKIT_HTTP_URL=https://<project>.livekit.cloud` (either one is enough; the other is
 derived) plus that project's API key pair in the process environment, and keep
 `SSL_VERIFY=true`. Clients connect to the cloud `wss://` URL directly, so nginx needs no
@@ -164,7 +164,7 @@ proxies at `/livekit/` (`deploy/docker/HOSTING.md`).
 
 ## Secret Scanning
 
-[gitleaks](https://github.com/gitleaks/gitleaks) blocks commits and CI builds that contain credentials. `scripts/initial-setup.sh` installs the pinned binary and enables the pre-commit hook (`core.hooksPath=scripts/hooks`), which scans staged changes; Jenkins installs the same pinned binary, scans the full history in its first stage, and stops the build on a finding.
+[gitleaks](https://github.com/gitleaks/gitleaks) blocks commits and CI builds that contain credentials. `scripts/initial-setup.sh` installs the pinned binary and enables the pre-commit hook (`core.hooksPath=scripts/hooks`), which scans staged changes; the Docker images workflow installs the same pinned binary, scans the full history before building, and stops on a finding.
 
 ```sh
 ./scripts/secret-scan.sh            # full history (what CI runs)

@@ -18,8 +18,7 @@
                 missing updater .sig is regenerated before upload.
 
     This script is intended to run on a Windows developer machine because NSIS
-    Windows installers cannot be cross-compiled from macOS/Linux and no Windows
-    Jenkins agent is available.
+    Windows installers cannot be cross-compiled from macOS/Linux.
 
 .PARAMETER Version
     Version string used in artifact name checks. Defaults to the "version"
@@ -172,8 +171,8 @@ function Resolve-Servers {
     }
     switch ($normalized) {
         "uat" { return @("avuat.aventisia.com") }
-        "prod" { return @("avweb1.aventisia.com") }
-        "both" { return @("avuat.aventisia.com", "avweb1.aventisia.com") }
+        "prod" { return @("avweb01.aventisia.com", "avweb02.aventisia.com") }
+        "both" { return @("avuat.aventisia.com", "avweb01.aventisia.com", "avweb02.aventisia.com") }
         default { throw "Unsupported server combination: $Choice" }
     }
 }

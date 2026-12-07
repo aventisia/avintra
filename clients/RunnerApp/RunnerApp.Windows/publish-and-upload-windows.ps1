@@ -15,8 +15,8 @@
                 AvintraRunnerService_<Version>_<Runtime>.zip and
                 Install-AvintraRunnerService.ps1.
 
-    This script is intended to run on a Windows developer machine because no
-    Windows Jenkins agent is available.
+    This script is intended to run on a Windows developer machine because
+    RunnerApp.Windows targets net8.0-windows.
 
 .PARAMETER Version
     Version string used in the artifact name. Defaults to the <Version> value
@@ -135,8 +135,8 @@ function Resolve-Servers {
     }
     switch ($normalized) {
         "uat" { return @("avuat.aventisia.com") }
-        "prod" { return @("avweb1.aventisia.com") }
-        "both" { return @("avuat.aventisia.com", "avweb1.aventisia.com") }
+        "prod" { return @("avweb01.aventisia.com", "avweb02.aventisia.com") }
+        "both" { return @("avuat.aventisia.com", "avweb01.aventisia.com", "avweb02.aventisia.com") }
         default { throw "Unsupported server combination: $Choice" }
     }
 }

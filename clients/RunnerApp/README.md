@@ -83,13 +83,13 @@ dotnet build clients/RunnerApp/RunnerApp.Linux/RunnerApp.Linux.csproj -r linux-x
 
 ## Publish
 
-The runner is published per platform. Jenkins (Ubuntu agent) only builds the **Linux** runner. Windows and macOS runners must be published from the appropriate developer machine because no Jenkins agents exist for those platforms.
+The runner is published per platform, by hand from a developer machine of that platform. No pipeline builds or uploads it.
 
-### Linux (Jenkins + local dev)
+### Linux
 
 `publish-ci.sh` and `publish-and-upload-linux.sh` both build `RunnerApp.Linux.csproj` as a framework-dependent single-file executable for `linux-x64` and produce `artifacts/AvintraRunnerApp_<version>_linux-x64.zip`.
 
-`publish-ci.sh` is the version used by Jenkins and can be run standalone:
+`publish-ci.sh` only builds the zip:
 
 ```sh
 ./clients/RunnerApp/RunnerApp.Linux/publish-ci.sh
@@ -121,7 +121,7 @@ Operation mode options (`--mode` or interactive prompt):
 Target server options (`--target-servers` or interactive prompt):
 
 1. `uat` → `avuat.aventisia.com`
-2. `prod` → `avweb1.aventisia.com`
+2. `prod` → `avweb01.aventisia.com` and `avweb02.aventisia.com`
 3. `both` → uat + prod
 
 ### macOS (developer machine)
@@ -144,15 +144,7 @@ Target server options (`--target-servers` or interactive prompt):
 .\clients\RunnerApp\RunnerApp.Windows\publish-and-upload-windows.ps1 -TargetServers uat -WhatIf
 ```
 
-### Jenkins (CI)
-
-Jenkins runs on an Ubuntu agent and can no longer build the Windows runner
-because `RunnerApp.Windows` targets `net8.0-windows`. The `Runner App` stage now
-calls `publish-ci.sh` to produce the **Linux** runner and uploads
-`AvintraRunnerApp_*.zip` to the server(s) mapped from the branch
-(`uat` → avuat, `main` → avweb1).
-
-All upload scripts place platform-specific zips in `/var/www/aventisia.com/files/binaries/`. Windows uploads and the Jenkins `Runner App` stage also place `Install-AvintraRunnerService.ps1` in `/var/www/aventisia.com/files/scripts/`. Linux/macOS zips are framework-dependent, so the target machine must have the matching .NET 8 runtime installed.
+All upload scripts place platform-specific zips in `/var/www/aventisia.com/files/binaries/`. Windows uploads also place `Install-AvintraRunnerService.ps1` in `/var/www/aventisia.com/files/scripts/`. Linux/macOS zips are framework-dependent, so the target machine must have the matching .NET 8 runtime installed.
 
 ## Run (Local Desktop Mode)
 
@@ -421,7 +413,7 @@ clients/RunnerApp/
 │   └── publish-local.ps1                # Local Windows staging for desktop app dev
 ├── RunnerApp.Linux/                # Linux shell executable (compile-ready stub)
 │   ├── RunnerApp.Linux.csproj
-│   ├── publish-ci.sh               # CI publish (Linux framework-dependent binary)
+│   ├── publish-ci.sh               # Build-only publish (Linux framework-dependent binary)
 │   ├── publish-and-upload-linux.sh # Linux publish + upload
 │   ├── publish-local.sh            # Local Linux/WSL staging for desktop app dev
 │   ├── GlobalUsings.cs

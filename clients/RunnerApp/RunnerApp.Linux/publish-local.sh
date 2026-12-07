@@ -13,7 +13,7 @@
 # correct installed version.
 #
 # This script is intended for local development only. Use publish-ci.sh (same
-# folder) for CI/distribution builds that produce a versioned zip artifact.
+# folder) for distribution builds that produce a versioned zip artifact.
 #
 # Usage:
 #   ./publish-local.sh [--version <ver>] [--runtime <rid>] [--force]

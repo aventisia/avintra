@@ -157,7 +157,7 @@ Version requirements:
 
 | Tool / Framework | Required Version         | Configuration Source                     | Notes                                                                 |
 | ---------------- | ------------------------ | ---------------------------------------- | --------------------------------------------------------------------- |
-| Java             | 21+ (build target is 21) | `pom.xml` → `java.version`, `Dockerfile` | Java 21 is verified on the Jenkins build server                       |
+| Java             | 21+ (build target is 21) | `pom.xml` → `java.version`, `Dockerfile` | The `Dockerfile` builds with Java 21                                  |
 | Maven            | 3.9+                     | `.mvn/wrapper/maven-wrapper.properties`  | Ubuntu package `maven` is 3.8.x and will fail; use 3.9.11 from Apache |
 | Spring Boot      | 3.5.5                    | `pom.xml` parent                         |                                                                       |
 | Apache Camel     | 4.18.4                   | `pom.xml` → `camel.version`              |                                                                       |
@@ -425,14 +425,7 @@ src/main/java/camel/harness/
 
 ## Deployment
 
-The harness is wired into the monorepo Jenkins pipeline:
-
-- Automatic builds trigger when files under `apis/apache-camel/` change.
-- Manual builds can include `apachecamel_api` in the `REPOS_TO_BUILD` parameter.
-- The pipeline builds the Spring Boot JAR with `/opt/maven/bin/mvn clean package -DskipTests`, transfers it to the target servers, and restarts the `apachecamel_apis.service` systemd unit.
-- Nginx exposes the service at `https://<host>/apache-camel/api/`, proxying to the internal `camel-apis:4005` upstream.
-
-The [Dockerfile](Dockerfile) is kept for local/containerized use, but production deployment currently follows the same JAR + systemd pattern used by the other backend services.
+Not deployed: neither the Docker stack nor any pipeline runs the harness. The [Dockerfile](Dockerfile) is kept for local/containerized use.
 
 ## API tests
 

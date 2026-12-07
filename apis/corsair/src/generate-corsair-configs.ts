@@ -35,7 +35,7 @@ const outputDir = path.join(
   "apis/WorcBackend-legacy/WorkspaceAPIs/Features/CloudConnectors/ConfigFiles",
 );
 
-// Per-plugin config root. When CORSAIR_CONFIG_DIR is set (Jenkins/server deploy)
+// Per-plugin config root. When CORSAIR_CONFIG_DIR is set (Docker image build)
 // the thousands of per-plugin configs are written there so they do not bloat the
 // codebase. When unset (local dev) they fall back to the codebase ConfigFiles/
 // Corsair folder, which every dev shares.

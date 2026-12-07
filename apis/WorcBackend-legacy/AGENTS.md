@@ -7,8 +7,8 @@
 
 ## Build and data gotchas
 
-- `AccountsAPIs` and `AspNetToolkit` treat warnings as errors; `WorkspaceAPIs` only suppresses CS8602 and NU1701. The local .NET 10 SDK can skip CS1998 that the Jenkins .NET 8 SDK raises, so scan for `async` methods without `await` before trusting a local build.
-- Both APIs reference `AspNetToolkit`; after changing it, rebuild both (Jenkins does this on its own).
+- `AccountsAPIs` and `AspNetToolkit` treat warnings as errors; `WorkspaceAPIs` only suppresses CS8602 and NU1701. The local .NET 10 SDK can skip CS1998 that the .NET 8 SDK in the Docker builds raises, so scan for `async` methods without `await` before trusting a local build.
+- Both APIs reference `AspNetToolkit`; after changing it, rebuild both (the Docker builds do this on their own).
 - EF Core migrations use the design-time factory and `~/.dotnet/tools/dotnet-ef`, with `ASPNETCORE_ENVIRONMENT=Localhost` so `.env.local` loads:
   ```sh
   export ASPNETCORE_ENVIRONMENT=Localhost
