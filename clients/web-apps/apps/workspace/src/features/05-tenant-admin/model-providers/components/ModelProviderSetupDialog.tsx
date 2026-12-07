@@ -15,7 +15,7 @@ import { Tooltip } from "@avplatform/ui/tooltip";
 import { formatCapabilityLabel, toModelCapability } from "@avplatform/ui/utils";
 import { CircleNotchIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { CardDialog } from "@/components/card-dialog/CardDialog";
 import { CardDialogButton } from "@/components/card-dialog/CardDialogButton";
@@ -35,11 +35,13 @@ import { LlmModelInfoDto } from "../dtos/llm-provider-v2-dto";
 import { TenantModelProviderDto } from "../dtos/model-provider-dto";
 import { MODEL_PROVIDERS_QUERY_KEY } from "../hooks/useFetchModelProviders";
 import { useModelProviderDialogStore } from "../store/model-provider-dialog-store";
+import { withEnabledModelRows } from "../utils/enabled-model-rows.util";
 import {
   canonicalizeEnabledModels,
   canonicalizeModelIds,
   canonicalizeProviderModels,
 } from "../utils/model-id.util";
+import { toLoadModelsErrorMessage } from "../utils/model-load-error.util";
 import { getSupportedModalities } from "../utils/supported-modalities.util";
 
 type Step = "credential" | "models";
@@ -63,15 +65,19 @@ export const ModelProviderSetupDialog = () => {
 
   const [providerModels, setProviderModels] = useState<LlmModelInfoDto[]>([]);
   const [isProvidersLoading, setIsProvidersLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [modelSearch, setModelSearch] = useState("");
+  const latestLoadRef = useRef(0);
 
   const resetState = () => {
+    latestLoadRef.current += 1;
     setStep("credential");
     setSelectedCredentialName("");
     setEnabledModelIds([]);
     setEnabledModels([]);
     setIsDisabled(false);
     setProviderModels([]);
+    setLoadError(null);
     setModelSearch("");
   };
 
@@ -129,12 +135,15 @@ export const ModelProviderSetupDialog = () => {
     onError: () => toast.error("Failed to save provider configuration."),
   });
 
-  // IMPORTANT NOTE: The provider name is sent lowercase; for ollama providers the selected
-  // credential id is forwarded so the pipeline echoes it back on each returned model.
+  // IMPORTANT NOTE: The provider name is sent lowercase. The selected credential name is forwarded
+  // because the pipeline lists models live with it for OpenRouter and Ollama. A reload started by
+  // picking another credential supersedes any request still in flight, so a late reply is dropped.
   const loadProviderModels = async (credentialName?: string) => {
     if (!provider) return;
+    const loadId = ++latestLoadRef.current;
     setIsProvidersLoading(true);
     setProviderModels([]);
+    setLoadError(null);
     setModelSearch("");
     try {
       const modelsRes = await getLlmModelsV2(
@@ -142,13 +151,20 @@ export const ModelProviderSetupDialog = () => {
         undefined,
         credentialName ?? selectedCredentialName,
       );
+      if (loadId !== latestLoadRef.current) return;
       setProviderModels(canonicalizeProviderModels(provider.value, modelsRes?.models ?? []));
     } catch (err) {
+      if (loadId !== latestLoadRef.current) return;
       console.error("Failed to fetch models", err);
-      toast.error("Failed to load models.");
+      setLoadError(toLoadModelsErrorMessage(err));
     } finally {
-      setIsProvidersLoading(false);
+      if (loadId === latestLoadRef.current) setIsProvidersLoading(false);
     }
+  };
+
+  const handleCredentialChange = (credentialName: string) => {
+    setSelectedCredentialName(credentialName);
+    if (step === "models") void loadProviderModels(credentialName);
   };
 
   const handleNext = () => {
@@ -199,9 +215,27 @@ export const ModelProviderSetupDialog = () => {
     );
   };
 
+  const savedEnabledModels = useMemo(() => {
+    if (!provider || !config) return [];
+    const stored = canonicalizeEnabledModels(provider.value, config.enabledModels ?? []);
+    return canonicalizeModelIds(provider.value, config.enabledModelIds ?? []).map(
+      (modelId): EnabledModelDto => ({
+        modelId,
+        capability: stored.find((m) => m.modelId === modelId)?.capability ?? null,
+      }),
+    );
+  }, [provider, config]);
+
+  const modelRows = useMemo(
+    () => withEnabledModelRows(providerModels, savedEnabledModels),
+    [providerModels, savedEnabledModels],
+  );
+
+  const modelSearchQuery = modelSearch.trim();
+
   const filteredModels = useMemo(() => {
-    const query = modelSearch.trim().toLowerCase();
-    return providerModels.filter((m) => {
+    const query = modelSearchQuery.toLowerCase();
+    return modelRows.filter((m) => {
       if (!query) return true;
       const capability = m.capability?.toLowerCase() ?? "";
       const capabilityLabel = formatCapabilityLabel(m.capability)?.toLowerCase() ?? "";
@@ -211,7 +245,7 @@ export const ModelProviderSetupDialog = () => {
         capabilityLabel.includes(query)
       );
     });
-  }, [providerModels, modelSearch]);
+  }, [modelRows, modelSearchQuery]);
 
   const isSaving = upsertMutation.isPending;
   const enabledCount = enabledModelIds.length;
@@ -220,7 +254,7 @@ export const ModelProviderSetupDialog = () => {
     <FormField htmlFor={credentialFieldId} label="Credential">
       <Select
         value={selectedCredentialName}
-        onValueChange={(value) => setSelectedCredentialName(value)}
+        onValueChange={handleCredentialChange}
         disabled={isCredentialLoading}
       >
         <SelectTrigger
@@ -349,10 +383,20 @@ export const ModelProviderSetupDialog = () => {
                 />
               </div>
 
-              {filteredModels.length === 0 ? (
-                <p className="py-8 text-center text-[13px] text-muted-foreground">
-                  No models match your search.
+              {loadError && (
+                <p role="alert" className="text-[13px] font-medium text-bad">
+                  {loadError}
                 </p>
+              )}
+
+              {filteredModels.length === 0 ? (
+                !loadError && (
+                  <p className="py-8 text-center text-[13px] text-muted-foreground">
+                    {modelSearchQuery
+                      ? "No models match your search."
+                      : "No models available for this provider."}
+                  </p>
+                )
               ) : (
                 <ul className="max-h-[320px] divide-y divide-line overflow-y-auto overscroll-contain rounded-md ring-1 ring-line">
                   {filteredModels.map((model) => {
