@@ -8,7 +8,7 @@ on:
       server:
         description: Production server
         type: choice
-        options: [avweb1, avweb2]
+        options: [avweb01, avweb02]
       target:
         description: Full 40-character commit SHA from main, or a release version such as 1.4.0. Empty deploys the main commit this run starts from.
         required: false
@@ -25,7 +25,7 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: production-${{ inputs.server }}
+    environment: prod-${{ inputs.server }}
     steps:
       - name: Run deploy.sh on the server
         env:
