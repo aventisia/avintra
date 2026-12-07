@@ -7,6 +7,7 @@ import { CircleNotchIcon, DownloadSimpleIcon, WarningCircleIcon } from "@phospho
 import { useEffect, useState } from "react";
 
 import { DCPTabsContent } from "@/features/dynamic-config-panel/components/dcp-tabs/DCPTabsContent";
+import { ImageResponseDto } from "@/features/dynamic-config-panel/dtos/image-model.dto";
 import { useImageExecute } from "@/features/dynamic-config-panel/hooks/node-test-tab/useImageExecute.hook";
 import { filesToDataUrls } from "@/features/dynamic-config-panel/utils/file-to-data-url";
 import {
@@ -19,20 +20,17 @@ import {
   totalReferenceBytes,
 } from "@/features/dynamic-config-panel/utils/image-reference.util";
 
-import ImageReferencePicker from "./ImageReferencePicker";
+import ImageReferencePicker, { ImageReferenceItem } from "./ImageReferencePicker";
 import { SectionLabel } from "./SectionLabel";
 import { TestTabExecuteButton } from "./TestTabExecuteButton";
 
-type ImageReference = {
-  file: File;
-  dataUrl: string;
-};
+type ReferenceWithBytes = ImageReferenceItem & { bytes: number };
 
 /** Dedicated test screen for the Image AI agent node. */
 const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) => {
   const configuredPrompt = (formData["Prompt"] as string) ?? "";
   const [prompt, setPrompt] = useState<string>(configuredPrompt);
-  const [references, setReferences] = useState<ImageReference[]>([]);
+  const [references, setReferences] = useState<ReferenceWithBytes[]>([]);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   // Keep the prompt in sync if the node config panel edits it while this screen stays mounted.
@@ -40,8 +38,11 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
     setPrompt(configuredPrompt);
   }, [configuredPrompt]);
 
-  const { isPending, data, errorMessage, execute } = useImageExecute(formData);
-  const imageData = data;
+  const { isPending, data, errorMessage, buildPayload, execute } = useImageExecute(formData);
+  const imageData = data as ImageResponseDto | undefined;
+  const referenceSources = references.map((reference) => reference.source);
+  // Use the same builder Execute uses, so the input viewer cannot drift from the request.
+  const previewPayload = buildPayload(prompt, referenceSources);
 
   // Tick the elapsed time while the model works; image models can take a minute.
   useEffect(() => {
@@ -61,18 +62,43 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
     }
 
     const supported = files.filter(isSupportedImageReference);
-    const nextFiles = [...references.map((reference) => reference.file), ...supported];
-    if (
-      nextFiles.length > IMAGE_REFERENCE_MAX_COUNT ||
-      totalReferenceBytes(nextFiles) > IMAGE_REFERENCE_MAX_TOTAL_BYTES
-    ) {
+    if (supported.length === 0) return;
+
+    const nextCount = references.length + supported.length;
+    const nextBytes =
+      references.reduce((total, reference) => total + reference.bytes, 0) +
+      totalReferenceBytes(supported);
+    if (nextCount > IMAGE_REFERENCE_MAX_COUNT || nextBytes > IMAGE_REFERENCE_MAX_TOTAL_BYTES) {
       toast.error(IMAGE_REFERENCE_LIMIT_MESSAGE);
       return;
     }
+
     const dataUrls = await filesToDataUrls(supported);
     setReferences((current) => [
       ...current,
-      ...supported.map((file, index) => ({ file, dataUrl: dataUrls[index] })),
+      ...supported.map((file, index) => ({
+        id: crypto.randomUUID(),
+        name: file.name,
+        source: dataUrls[index],
+        previewUrl: dataUrls[index],
+        bytes: file.size,
+      })),
+    ]);
+  }
+
+  function addReferenceUrl(url: string) {
+    if (references.length >= IMAGE_REFERENCE_MAX_COUNT) {
+      toast.error(IMAGE_REFERENCE_LIMIT_MESSAGE);
+      return;
+    }
+    setReferences((current) => [
+      ...current,
+      {
+        id: crypto.randomUUID(),
+        name: url,
+        source: url,
+        bytes: 0,
+      },
     ]);
   }
 
@@ -86,12 +112,7 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
       footer={
         <TestTabExecuteButton
           isPending={isPending}
-          onExecute={() =>
-            execute(
-              prompt,
-              references.map((reference) => reference.dataUrl),
-            )
-          }
+          onExecute={() => execute(prompt, referenceSources)}
         />
       }
     >
@@ -102,7 +123,7 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
             rows={4}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Describe the image to generate, or how the reference images should change…"
+            placeholder="Describe what to create, ask or change…"
             className="resize-none"
           />
         </div>
@@ -112,14 +133,26 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
           <ImageReferencePicker
             references={references}
             onFilesSelected={addReferences}
+            onUrlAdd={addReferenceUrl}
             onRemove={removeReference}
           />
           <p className="text-muted-foreground text-2xs mt-1.5">
             {references.length === 0
-              ? "No reference images — the prompt alone generates a new image."
-              : "With one or more reference images the node edits them instead of generating a new image."}
+              ? "No reference images — the prompt runs on its own."
+              : "The model works on the reference images following the prompt."}
           </p>
         </div>
+
+        <details className="border-border/50 rounded-lg border">
+          <summary className="cursor-pointer p-2 text-xs font-medium select-none">Input</summary>
+          <div className="border-border/50 border-t">
+            <JsonViewer
+              jsonData={JSON.stringify(previewPayload ?? {}, null, 2)}
+              enableValueClipboard
+              className="min-h-40"
+            />
+          </div>
+        </details>
 
         <div>
           <SectionLabel>Result</SectionLabel>
@@ -127,7 +160,7 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
             {isPending ? (
               <div className="text-muted-foreground flex flex-col items-center justify-center gap-2 p-8 text-xs">
                 <CircleNotchIcon className="h-5 w-5 animate-spin" />
-                <span>Generating image… {elapsedSeconds}s</span>
+                <span>Working… {elapsedSeconds}s</span>
               </div>
             ) : errorMessage ? (
               <div className="bg-destructive/10 text-destructive flex items-start gap-2 p-3 text-sm">
@@ -149,10 +182,13 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
                   <DownloadSimpleIcon className="mr-2 h-4 w-4" />
                   Download
                 </a>
+                {imageData.text && <p className="text-sm whitespace-pre-wrap">{imageData.text}</p>}
               </div>
+            ) : imageData?.text ? (
+              <p className="p-3 text-sm whitespace-pre-wrap">{imageData.text}</p>
             ) : (
               <div className="text-muted-foreground flex items-center justify-center p-8 text-xs">
-                The image will appear here after execution
+                The result will appear here after execution
               </div>
             )}
           </div>
@@ -164,7 +200,7 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
               Raw response
             </summary>
             <JsonViewer
-              jsonData={JSON.stringify(imageData)}
+              jsonData={JSON.stringify(imageData, null, 2)}
               enableValueClipboard
               className="max-h-80"
             />

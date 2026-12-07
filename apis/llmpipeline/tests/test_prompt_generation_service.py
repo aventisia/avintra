@@ -91,6 +91,14 @@ def test_template_choice_covers_agent_targets():
         _template_file_name("voiceagentsystemprompt", "Agent", "x")
         == "ImproveVoiceAgentPromptInstructions.txt"
     )
+    assert (
+        _template_file_name("ImageAgentPrompt", "Agent", "")
+        == "GenerateImageAgentPromptInstructions.txt"
+    )
+    assert (
+        _template_file_name("imageagentprompt", "Agent", "x")
+        == "ImproveImageAgentPromptInstructions.txt"
+    )
 
 
 def test_template_choice_falls_back_to_ref_type():

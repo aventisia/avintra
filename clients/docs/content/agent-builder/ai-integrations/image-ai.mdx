@@ -2,17 +2,17 @@ import { Callout, Steps } from "nextra/components";
 
 # Image AI Model
 
-The **Image AI Model** node creates a picture from a written prompt, or edits pictures you give it, using an AI image model. Use it in flows that build marketing visuals, product mock-ups, document illustrations, or restyled versions of an uploaded image — without leaving Studio.
+The **Image AI Model** node runs any image prompt on an AI image model: create a picture, edit or restyle references, caption and analyse images, moderate content, compare pictures, or anything else you can describe. It takes a text prompt plus optional images and passes the complete response — image and/or text — to the next node.
 
 ## Configuration Options
 
-| Field Name              | Description                                                                                  | Input Type          | Required? | Default Value |
-| ----------------------- | -------------------------------------------------------------------------------------------- | ------------------- | --------- | ------------- |
-| **Model Configuration** | Pick the workspace's image model and its provider credential.                                 | Model Config Select | No        | _(empty)_     |
-| **Prompt**              | Describes the image to create, or how the reference images should change.                     | Text                | No        | _(empty)_     |
-| **Image Size**          | Requested output size: square (1024x1024), landscape (1536x1024), portrait (1024x1536) or auto (model default). Gemini models ignore size. | Select              | No        | auto          |
-| **Image Quality**       | Low, medium or high where the model supports it; "Model default" sends no quality setting. Unsupported values fail fast. | Select              | No        | Model default |
-| **Reference Images**    | Leave empty to generate a new image. Add one or more images to edit them instead.             | List of images      | No        | _(empty)_     |
+| Field Name              | Description                                                                                                                                  | Input Type          | Required? | Default Value |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------- | ------------- |
+| **Model Configuration** | Pick the workspace's image model and its provider credential. The picker lists models enabled for image generation or image editing.         | Model Config Select | No        | _(empty)_     |
+| **Prompt**              | What to create, ask or change. Uses the same prompt component as Chat AI: line numbers, `{{variables}}`, token count and Generate/Improve-with-AI. | Prompt              | No        | _(empty)_     |
+| **Aspect Ratio**        | Shape of the generated image: Model default, Square (1:1 · 1024 × 1024), Landscape (3:2 · 1536 × 1024) or Portrait (2:3 · 1024 × 1536). Models use what they support. | Select              | No        | Model default |
+| **Quality**             | Detail tier of the generated image: Model default, SD, HD or 4K. Models use what they support.             | Select              | No        | Model default |
+| **Reference Images**    | Optional images the prompt works on: local PNG, JPEG or WebP paths, `https://` image URLs fetched server-side, or `{{variables}}` from earlier nodes.             | Tag input           | No        | _(empty)_     |
 
 <Callout type="info" title="Workspace credentials only">
   Image models run on the workspace's own provider credentials. Platform credits
@@ -22,14 +22,19 @@ The **Image AI Model** node creates a picture from a written prompt, or edits pi
 
 ## Expected Output Format
 
-The node outputs **Result**, which holds the generated image inline as a
-`data:<type>;base64,…` URL — the same inline style Text To Speech uses for audio.
-One image is produced per run; if a model returns several, the first one is kept.
+The node outputs **Result**, which carries the complete model response:
 
-- Output Format: **AI Model Result** with `provider`, `model`, `output` (the image),
-  `mime_type`, and `time_taken`.
-- Reference images must be PNG, JPEG or WebP. Any other format fails with a clear
-  message instead of being sent to the model.
+- `output` — the first result image inline as a `data:<type>;base64,…` URL,
+  the same inline style Text To Speech uses for audio. One image is produced per
+  run; if a model returns several, the first one is kept.
+- `text` — the model's text answer when the prompt asks for one, such as a
+  caption, description or pass/flag verdict.
+- Metadata such as `provider`, `model`, `mime_type`, `size`, `quality` and
+  `time_taken`.
+
+Reference images must be PNG, JPEG or WebP. Remote references must use `https://`;
+`http://`, `file:` URLs and SVG are rejected with a readable message. At most four
+reference images and 10 MB total are accepted per run.
 
 ## Step-by-Step Guide
 
@@ -40,47 +45,56 @@ Add the **Image AI Model** node into your flow.
 
 ### Step 2
 
-In **Model Configuration**, turn on **Bring your own API key**, pick the provider,
-choose an image model enabled for the workspace, and attach its credential.
+In **Model Configuration**, pick the provider, choose an image model enabled
+for the workspace, and attach its credential. Image models always use your
+workspace's own API key, so the BYOK switch is on by default and hidden.
 
 ### Step 3
 
-Enter what you want to see in the **Prompt** field.
+Write the **Prompt**. Use `{{variables}}` for values from earlier nodes, or the
+prompt actions to generate or improve it with AI.
 
 ### Step 4
 
-Optionally choose an **Image Size** and **Image Quality**.
+Optionally choose an **Aspect Ratio** and **Quality**.
 
 ### Step 5
 
-To edit existing pictures, add one or more **Reference Images**. Leave the list
-empty to create a brand-new image.
+Optionally add **Reference Images** — picked files in the Test tab, local runner paths,
+or `https://` URLs. Leave the list empty when the prompt needs no image input.
 
 ### Step 6
 
-Run the node from its **Test** tab to preview the image and download it, or run
-the flow. The next node receives the image in **Result**.
+Run the node from its **Test** tab to preview and download an image result and
+inspect the JSON response, or run the flow. The next node receives the complete
+response in **Result**.
 
 </Steps>
 
 ## Input/Output Examples
 
-| Input Configuration                    | Reference Images | Prompt                                     | Output          | Output Type        |
-| -------------------------------------- | ---------------- | ------------------------------------------ | --------------- | ------------------ |
-| gpt-image-1, workspace credential      | None             | "A lighthouse on a cliff at dusk"           | New image       | Image (data URL)   |
-| gpt-image-1, workspace credential      | One PNG photo    | "Make the sky a sunset orange"              | Edited image    | Image (data URL)   |
+| Prompt                                  | Reference Images          | Output                     | Output Type              |
+| --------------------------------------- | ------------------------- | -------------------------- | ------------------------ |
+| "A lighthouse on a cliff at dusk"        | None                      | Generated image            | Image (data URL)         |
+| "Make the sky a sunset orange"           | One PNG photo             | Edited image               | Image (data URL)         |
+| "Make the sky a sunset orange"           | One `https://` JPEG URL   | Edited image               | Image (data URL)         |
+| "Caption this image"                     | One WebP image            | Text caption               | Text                     |
+| "Is this image safe for work? Reply PASS or FLAG and list categories." | One image | Text verdict | Text |
 
 ## Common Mistakes & Troubleshooting
 
 | Problem                                | Solution                                                                                                             |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | **No models in the picker**            | Enable an image generation or image editing model for the workspace under Tenant Admin → Model Providers.            |
-| **"Image generation needs workspace credentials"** | Turn on **Bring your own API key** and attach the provider credential that owns the image model.          |
-| **"Unsupported reference image type"** | Use a PNG, JPEG or WebP image; other formats are rejected before they reach the model.                                |
-| **"The provider returned no image"**   | The model refused the prompt or returned nothing; reword the prompt or check the credential and model.                |
+| **"Image generation needs workspace credentials"** | Attach the provider credential that owns the image model.                                                |
+| **"Only PNG, JPEG and WebP images can be used as reference images."** | Pick a supported image; other formats are rejected before they reach the model.                       |
+| **"Only https:// image URLs are accepted as references."** | Use an `https://` image URL, a local PNG/JPEG/WebP path, or a picked file.                             |
+| **"The reference image URL did not return a PNG, JPEG or WebP image."** | Link directly to a PNG, JPEG or WebP file rather than a page or SVG.                                |
+| **"The reference image URL could not be used."** | The host is private or unreachable; use a publicly reachable `https://` image URL.                          |
+| **"The provider returned no image or text"** | The model refused the prompt or returned nothing; reword the prompt or check the credential and model.                |
 | **"You can attach up to 4 reference images with a combined size of 10 MB."** | Remove extra images or shrink them below 10 MB total, then try again. |
 | **"Enter a prompt first."** | Type a prompt in the Test tab or the **Prompt** field before running. |
-| **"Unsupported image size" or "Unsupported image quality"** | Pick a listed size (1024x1024, 1536x1024, 1024x1536, auto) or quality (low, medium, high, model default). |
+| **"Unsupported image size" or "Unsupported image quality"** | Pick a listed aspect ratio (Model default, Square, Landscape, Portrait) or quality (Model default, SD, HD, 4K). |
 | **A run seems slow**                   | Image models can take about a minute. The Test tab keeps counting elapsed seconds and waits; it does not time out early. |
 
 ## Real-World Use Cases
@@ -88,4 +102,5 @@ the flow. The next node receives the image in **Result**.
 - **Marketing assets**: generate campaign visuals from a short description.
 - **Product mock-ups**: restyle an existing product photo for a seasonal campaign.
 - **Documents and reports**: create illustrations for generated content.
-- **Style exploration**: apply the same prompt to several reference images.
+- **Trust and safety**: classify an image and return a pass/flag verdict with categories.
+- **Image comparison**: ask which of two references better matches a brief.

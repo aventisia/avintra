@@ -18,11 +18,11 @@ async def generate_image(
     req: ImageRequest,
     _user: User = Depends(authorize()),
 ):
-    """Generate an image, or edit the supplied reference images, via LiteLLM.
+    """Run one image prompt through LiteLLM.
 
-    One route covers both modes: any reference image switches the provider call
-    from generation to editing. Each run returns exactly one image inline as a
-    data URL.
+    The prompt decides the job (generate, edit, caption, analyse or anything
+    else); reference images are optional context. The complete response — image
+    data URL and/or text — is returned for the next node to use.
     """
     try:
         # Normalize credential_name:
