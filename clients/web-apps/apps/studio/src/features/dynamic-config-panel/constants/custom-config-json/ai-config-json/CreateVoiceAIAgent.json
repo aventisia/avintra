@@ -83,7 +83,7 @@
       "type": "text",
       "name": "__ManagerAgent__Voice",
       "label": "Manager Agent",
-      "description": "Optional manager agent name or id used when this agent hands work over.",
+      "description": "Published Voice Agent flow id this agent hands work over to. Leave empty for no manager.",
       "defaultValue": "",
       "required": false,
       "category": "Conversation"

@@ -26,6 +26,7 @@ import {
 import { VoiceBuilderSection } from "./VoiceBuilderSection";
 import { VoiceContextSection } from "./VoiceContextSection";
 import { VoiceEngineSection } from "./VoiceEngineSection";
+import { VoiceHandoverSection } from "./VoiceHandoverSection";
 import { VoicePrivacySection } from "./VoicePrivacySection";
 import { VoicePromptSection } from "./VoicePromptSection";
 import { VoiceSectionTabs } from "./VoiceSectionTabs";
@@ -194,6 +195,7 @@ export const VoiceBuilderForm = ({ onRetry }: { onRetry: () => void }) => {
               <ToolsConfigField name={VOICE_FIELDS.tools} lockApprovalToAuto hideGroup />
             )}
           </VoiceBuilderSection>
+          <VoiceHandoverSection />
           <VoicePrivacySection renderField={renderField} renderModelField={renderModelField} />
         </Form>
       </div>

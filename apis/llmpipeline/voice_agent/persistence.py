@@ -169,10 +169,15 @@ class VoiceRealtimeTranscriptWriter:
         self._agent_settings = agent_settings
         self._user = build_user(claims)
         self._queue: asyncio.Queue[
-            tuple[BaseMessage, dict | None] | None
+            tuple[BaseMessage, dict | None, dict] | None
         ] = asyncio.Queue()
         self._persisted_ids: set[str] = set()
         self._task: asyncio.Task[None] | None = None
+
+    def set_agent_settings(self, agent_settings: dict) -> None:
+        """Attribute items added from now on to the agent that produced them."""
+
+        self._agent_settings = agent_settings
 
     def start(self) -> None:
         if self._task is None:
@@ -199,7 +204,7 @@ class VoiceRealtimeTranscriptWriter:
         if message_id:
             message.id = message_id
         metadata = {"voice_turn_timing": timing} if timing else None
-        self._queue.put_nowait((message, metadata))
+        self._queue.put_nowait((message, metadata, self._agent_settings))
 
     def add_tool_call(self, tool_call: dict) -> None:
         if self._task is None:
@@ -218,7 +223,7 @@ class VoiceRealtimeTranscriptWriter:
             "status": tool_call.get("status"),
             "duration_ms": tool_call.get("duration_ms"),
         }
-        self._queue.put_nowait((message, metadata))
+        self._queue.put_nowait((message, metadata, self._agent_settings))
 
     async def aclose(self) -> None:
         if self._task is None:
@@ -246,8 +251,9 @@ class VoiceRealtimeTranscriptWriter:
         self,
         message: BaseMessage,
         metadata: dict | None,
+        agent_settings: dict,
     ) -> None:
-        request = _voice_message_request(self._claims, self._agent_settings)
+        request = _voice_message_request(self._claims, agent_settings)
 
         async with get_db_session_context(
             settings.POSTGRESQL_WORKSPACE_DB_NAME

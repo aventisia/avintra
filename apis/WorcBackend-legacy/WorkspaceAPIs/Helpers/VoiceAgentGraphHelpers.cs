@@ -467,6 +467,17 @@ public static class VoiceAgentGraphHelpers
     }
 
     /// <summary>
+    /// Reads the configured manager target from a parsed VoiceAgent graph.
+    /// </summary>
+    /// <param name="parsedFlow">The parsed ReactFlow object.</param>
+    /// <returns>The trimmed target, or null when unset.</returns>
+    public static string? GetManagerAgentTarget(ReactFlowDataModel? parsedFlow)
+    {
+        var target = GetInputString(FindVoiceAgentNode(parsedFlow), ManagerAgentKey);
+        return string.IsNullOrWhiteSpace(target) ? null : target.Trim();
+    }
+
+    /// <summary>
     /// Validates the VoiceAgent transcript webhook URL: when set, it must be an
     /// absolute http or https endpoint.
     /// </summary>

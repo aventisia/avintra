@@ -1,4 +1,5 @@
 import {
+  ArrowsLeftRightIcon,
   BookOpenTextIcon,
   ChatTextIcon,
   CpuIcon,
@@ -17,6 +18,7 @@ export const VOICE_FIELDS = {
   goal: "__Goal__Voice",
   role: "__Role__Voice",
   instructions: "__Instructions__Voice",
+  managerAgent: "__ManagerAgent__Voice",
   firstSpeaker: "__FirstSpeaker__Voice",
   introduction: "__Introduction__Voice",
   engineMode: "__EngineMode__Voice",
@@ -89,6 +91,11 @@ export const VOICE_BUILDER_SECTION_META: Record<VoiceBuilderSectionId, VoiceBuil
     id: "tools",
     label: "Tools",
     icon: WrenchIcon,
+  },
+  handover: {
+    id: "handover",
+    label: "Handover",
+    icon: ArrowsLeftRightIcon,
   },
   privacy: {
     id: "privacy",

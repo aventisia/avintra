@@ -105,13 +105,61 @@ public sealed class VoiceAgentSettingsDto
     [JsonPropertyName("soundEffects")]
     public VoiceSoundEffectsSettingsDto? SoundEffects { get; init; }
 
-    /// <summary>The optional manager-agent reference retained for compatibility.</summary>
-    [JsonPropertyName("managerAgentTarget")]
-    public string? ManagerAgentTarget { get; init; }
+    /// <summary>The resolved manager chain, nearest manager first.</summary>
+    [JsonPropertyName("managerChain")]
+    public List<VoiceManagerAgentSettingsDto> ManagerChain { get; init; } = [];
 
     /// <summary>The personal-data policy applied to voice transcripts and webhook payloads.</summary>
     [JsonPropertyName("redaction")]
     public VoiceRedactionSettings Redaction { get; init; } = new();
+}
+
+/// <summary>One published manager agent in the delegation chain.</summary>
+public sealed class VoiceManagerAgentSettingsDto
+{
+    /// <summary>The published flow version that owns the manager settings.</summary>
+    [JsonPropertyName("flowVersionId")]
+    public Guid FlowVersionId { get; init; }
+
+    /// <summary>The manager's parent flow identifier.</summary>
+    [JsonPropertyName("flowId")]
+    public Guid FlowId { get; init; }
+
+    /// <summary>The human-readable manager agent name.</summary>
+    [JsonPropertyName("agentName")]
+    public string AgentName { get; init; } = string.Empty;
+
+    /// <summary>The resolved manager persona and system prompt.</summary>
+    [JsonPropertyName("persona")]
+    public VoicePersonaSettingsDto Persona { get; init; } = new();
+
+    /// <summary>The fixed spoken-style guidance included in the manager prompt.</summary>
+    [JsonPropertyName("spokenStyleGuidance")]
+    public string SpokenStyleGuidance { get; init; } = string.Empty;
+
+    /// <summary>The manager's configured tools and their allowed actions.</summary>
+    [JsonPropertyName("tools")]
+    public List<VoiceToolSettingsDto> Tools { get; init; } = [];
+
+    /// <summary>The manager's knowledge-base retrieval settings.</summary>
+    [JsonPropertyName("knowledgeBase")]
+    public VoiceKnowledgeBaseSettingsDto KnowledgeBase { get; init; } = new();
+
+    /// <summary>The manager's configured skill names.</summary>
+    [JsonPropertyName("skills")]
+    public List<string> Skills { get; init; } = [];
+
+    /// <summary>The manager's memory settings.</summary>
+    [JsonPropertyName("memory")]
+    public VoiceMemorySettingsDto Memory { get; init; } = new();
+
+    /// <summary>The manager's variable defaults.</summary>
+    [JsonPropertyName("variables")]
+    public Dictionary<string, string> Variables { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>The manager's pronunciation aliases.</summary>
+    [JsonPropertyName("pronunciations")]
+    public List<VoicePronunciationSettingsDto> Pronunciations { get; init; } = [];
 }
 
 /// <summary>Provider and model settings for one voice pipeline component.</summary>
