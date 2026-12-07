@@ -229,12 +229,59 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
                 _currentTenantService.CurrentTenantId)
             : null;
 
+        var managerChain = await ResolveManagerChainAsync(
+            flowVersion.FlowId,
+            nodeConfig,
+            cancellationToken);
+
         return VoiceAgentSettingsResolution.Succeeded(VoiceAgentSettingsFactory.Create(
             flowVersion.Id,
             flowVersion.FlowId,
             flowVersion.Flow.Name,
             nodeConfig,
-            tenantContainer ?? string.Empty));
+            tenantContainer ?? string.Empty,
+            managerChain));
+    }
+
+    // IMPORTANT NOTE: an unreadable target (legacy free text, archived manager, lost
+    // access) only disables delegation; it must never fail the call itself.
+    private async Task<List<VoiceManagerAgentSettingsDto>> ResolveManagerChainAsync(
+        Guid flowId,
+        JsonObject nodeConfig,
+        CancellationToken cancellationToken)
+    {
+        var chain = new List<VoiceManagerAgentSettingsDto>();
+        var visited = new HashSet<Guid> { flowId };
+        var target = VoiceAgentManagerChainHelpers.GetManagerTarget(nodeConfig);
+
+        while (chain.Count < 2 && Guid.TryParse(target, out var managerFlowId))
+        {
+            if (!visited.Add(managerFlowId))
+                break;
+
+            var level = await VoiceAgentManagerChainHelpers.LoadManagerLevelAsync(
+                _unitOfWork,
+                _resourceUserAccessService,
+                _userId,
+                _currentTenantService.CurrentTenantId,
+                managerFlowId,
+                cancellationToken);
+
+            if (level.Status != VoiceManagerLevelStatus.Ok
+                || level.Version is null
+                || level.NodeConfig is null)
+                break;
+
+            chain.Add(VoiceAgentSettingsFactory.CreateManager(
+                level.Version.Id,
+                level.Version.FlowId,
+                level.Version.Flow.Name,
+                level.NodeConfig));
+
+            target = VoiceAgentManagerChainHelpers.GetManagerTarget(level.NodeConfig);
+        }
+
+        return chain;
     }
 
     private Task<bool> HasNewerPublishedVersionAsync(Entities.FlowVersion flowVersion, CancellationToken cancellationToken) =>

@@ -52,11 +52,18 @@ class RealtimeUsageRecorder:
         realtime = agent_settings.get("realtime") or {}
         self._claims = claims
         self._agent_name = str(agent_settings.get("agentName") or "")
+        self._flow_id = str(agent_settings.get("flowId") or claims.flow_id)
         self._provider = normalize_realtime_provider(realtime.get("provider"))
         self._model = str(realtime.get("model") or "")
         self._credential_name = realtime.get("credentialName") or None
         self._pending = _PendingUsage()
         self._response_timing: dict[str, int] | None = None
+
+    def set_agent_settings(self, agent_settings: dict) -> None:
+        """Attribute usage reported from now on to the agent that produced it."""
+
+        self._agent_name = str(agent_settings.get("agentName") or "")
+        self._flow_id = str(agent_settings.get("flowId") or self._claims.flow_id)
 
     def on_metrics_collected(self, event: Any) -> None:
         collected = getattr(event, "metrics", event)
@@ -142,7 +149,7 @@ class RealtimeUsageRecorder:
             unit_type,
             self._credential_name,
             "Agent",
-            str(self._claims.flow_id),
+            self._flow_id,
             self._agent_name,
             "AgentExecution",
             self._agent_name or None,

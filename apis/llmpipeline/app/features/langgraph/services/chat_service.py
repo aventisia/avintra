@@ -46,12 +46,15 @@ from app.features.langgraph.skills.skill_loader import (
     load_platform_skills,
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
+from app.features.langgraph.tools.tool_config_utils import expand_tool_config
 from app.features.langgraph.tools.tool_loader import load_platform_tools
 from app.features.langgraph.tools.tool_registry import ToolRegistry
-from app.features.langgraph.tools.tool_config_utils import expand_tool_config
 from app.features.langgraph.tools.tool_resolver import (
     register_configured_custom_tools,
     resolve_configured_platform_tools,
+)
+from app.features.langgraph.tools.voice_handover_tool import (
+    VOICE_DELEGATE_TOOL_NAME,
 )
 from app.features.litellm.core.background_usage import post_in_background
 from app.features.litellm.core.credit_utils import agent_has_fixed_credits
@@ -521,7 +524,12 @@ class ChatService:
             )
             mark_turn_stage("input_prepared")
 
-            if not request.is_temp_chat and db_session is not None and request_messages:
+            if (
+                not request.is_temp_chat
+                and request.persist_user_message is not False
+                and db_session is not None
+                and request_messages
+            ):
                 await self.conversation_service.save_message(
                     db_session=db_session,
                     request=request,
@@ -690,12 +698,13 @@ class ChatService:
                     if tool_call_id:
                         completed_tool_call_ids.add(tool_call_id)
                     meta = tool_call_meta.get(tool_call_id, {})
+                    tool_name = event.get("name") or meta.get("name", "")
                     yield LLMChunkResponse(
                         provider=request.provider,
                         model=request.model,
                         output={
                             "tool_call_id": tool_call_id,
-                            "name": event.get("name") or meta.get("name", ""),
+                            "name": tool_name,
                             "args": meta.get("args", {}),
                             "content": getattr(output, "content", ""),
                             "status": getattr(output, "status", "success"),
@@ -703,6 +712,17 @@ class ChatService:
                         type="tool_call",
                         conversation_id=conversation_id,
                     )
+                    if tool_name == VOICE_DELEGATE_TOOL_NAME:
+                        yield LLMChunkResponse(
+                            provider=request.provider,
+                            model=request.model,
+                            output={
+                                "reason": (meta.get("args") or {}).get("reason", ""),
+                                "content": getattr(output, "content", ""),
+                            },
+                            type="handover",
+                            conversation_id=conversation_id,
+                        )
                     if not request.is_temp_chat and db_session is not None:
                         await self.conversation_service.save_message(
                             db_session=db_session,
@@ -1261,6 +1281,15 @@ class ChatService:
         persisted = self._sanitize_tool_history(persisted)
         persisted_ids = self.conversation_service.extract_persisted_ids(persisted)
 
+        # IMPORTANT NOTE: a handover reuses the caller message the previous agent
+        # already stored; replaying it again would duplicate the user turn.
+        if request.persist_user_message is False and persisted:
+            return (
+                self._with_voice_context(request, persisted),
+                request_messages,
+                persisted_ids,
+            )
+
         try:
             state = await graph.aget_state(config)
             if state.values.get("messages"):
@@ -1412,6 +1441,7 @@ class ChatService:
             request.is_temp_chat,
             request.reasoning_effort,
             request.web_search,
+            bool(request.manager_chain),
         )
 
         if cache_key not in self._graphs:

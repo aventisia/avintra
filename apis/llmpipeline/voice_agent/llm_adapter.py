@@ -8,6 +8,7 @@ tools. The engine is the single owner of history and tool execution.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
 from uuid import uuid4
 
 from livekit.agents import llm
@@ -21,9 +22,15 @@ from livekit.agents.types import (
 from app.core.logger import logger
 from app.core.turn_trace import begin_turn_trace
 
-from .chat_bridge import VOICE_FALLBACK_APOLOGY, VoiceChatBridge
+from .chat_bridge import VOICE_FALLBACK_APOLOGY, VoiceChatBridge, VoiceTurnFrame
 from .consent import ConsentGate
 from .events import VoiceSessionEvents, error_code_for_source
+from .handover import (
+    HANDOVER_FALLBACK_APOLOGY,
+    ManagerHandover,
+    build_handover_context,
+    load_call_history,
+)
 
 
 def latest_user_text(chat_ctx: llm.ChatContext) -> str:
@@ -46,6 +53,8 @@ class VoiceEngineLLM(llm.LLM):
         provider: str,
         events: VoiceSessionEvents | None = None,
         gate: ConsentGate | None = None,
+        handover: ManagerHandover | None = None,
+        on_bridge: Callable[[VoiceChatBridge], Awaitable[None] | None] | None = None,
     ) -> None:
         super().__init__()
         self._bridge = bridge
@@ -53,6 +62,8 @@ class VoiceEngineLLM(llm.LLM):
         self._provider = provider
         self._session_events = events
         self._gate = gate
+        self._handover = handover
+        self._on_bridge = on_bridge
 
     @property
     def model(self) -> str:
@@ -61,6 +72,24 @@ class VoiceEngineLLM(llm.LLM):
     @property
     def provider(self) -> str:
         return self._provider
+
+    @property
+    def bridge(self) -> VoiceChatBridge:
+        return self._bridge
+
+    @property
+    def handover(self) -> ManagerHandover | None:
+        return self._handover
+
+    async def set_bridge(self, bridge: VoiceChatBridge) -> None:
+        """Continue the call with another agent's bridge."""
+
+        previous, self._bridge = self._bridge, bridge
+        await previous.aclose()
+        if self._on_bridge is not None:
+            result = self._on_bridge(bridge)
+            if asyncio.iscoroutine(result):
+                await result
 
     def chat(
         self,
@@ -97,6 +126,7 @@ class VoiceEngineLLMStream(llm.LLMStream):
         events: VoiceSessionEvents | None,
         gate: ConsentGate | None = None,
     ) -> None:
+        self._engine = llm_
         self._bridge = bridge
         self._session_events = events
         self._gate = gate
@@ -128,7 +158,7 @@ class VoiceEngineLLMStream(llm.LLMStream):
         marks = begin_turn_trace()
 
         try:
-            async for frame in self._bridge.stream_turn(transcript):
+            async for frame in self._turn_frames(transcript):
                 if frame.kind == "delta" and frame.text:
                     if not sent_text and self._session_events is not None and turn_id is not None:
                         self._session_events.record_llm_marks(turn_id, marks)
@@ -194,6 +224,101 @@ class VoiceEngineLLMStream(llm.LLMStream):
             raise
         except Exception:
             pass  # logged by the done callback
+
+    async def _turn_frames(self, transcript: str) -> AsyncIterator[VoiceTurnFrame]:
+        """Stream the current agent's turn, then each manager that takes over."""
+
+        handover = self._engine.handover
+        bridge = self._bridge
+        persist_override: bool | None = None
+        pending: dict | None = None
+
+        while True:
+            payload = pending
+            pending = None
+
+            if payload is None:
+                frames = (
+                    bridge.stream_turn(transcript)
+                    if persist_override is None
+                    else bridge.stream_turn(
+                        transcript,
+                        persist_user_message=persist_override,
+                    )
+                )
+                async for frame in frames:
+                    if frame.kind == "handover":
+                        payload = frame.payload or {}
+                        continue
+                    yield frame
+
+            if payload is None:
+                return
+
+            if handover is None or not handover.available:
+                yield VoiceTurnFrame(kind="delta", text=HANDOVER_FALLBACK_APOLOGY)
+                return
+
+            manager = handover.next_settings
+            if manager is None:
+                yield VoiceTurnFrame(kind="delta", text=HANDOVER_FALLBACK_APOLOGY)
+                return
+
+            try:
+                context = build_handover_context(
+                    claims=bridge.claims,
+                    from_agent=handover.active_name,
+                    to_agent=str(manager.get("agentName") or ""),
+                    reason=str(payload.get("reason") or ""),
+                    variables=handover.active_settings.get("variables"),
+                    history=await load_call_history(bridge.claims),
+                )
+                manager_bridge = VoiceChatBridge(
+                    claims=bridge.claims,
+                    agent_settings=handover.manager_settings(manager),
+                    context_block=context,
+                )
+            except Exception:
+                logger.exception("[voice-agent] manager bridge build failed")
+                yield VoiceTurnFrame(
+                    kind="error",
+                    text="The manager agent could not be reached.",
+                )
+                yield VoiceTurnFrame(kind="delta", text=HANDOVER_FALLBACK_APOLOGY)
+                return
+
+            failed = False
+            manager_spoke = False
+            try:
+                async for frame in manager_bridge.stream_turn(
+                    transcript,
+                    persist_user_message=False,
+                ):
+                    if frame.kind == "error":
+                        failed = True
+                    elif frame.kind == "delta" and frame.text:
+                        manager_spoke = True
+                    elif frame.kind == "handover":
+                        pending = frame.payload or {}
+                        continue
+                    yield frame
+            except Exception:
+                failed = True
+                logger.exception("[voice-agent] manager turn failed")
+
+            if failed:
+                await manager_bridge.aclose()
+                if not manager_spoke:
+                    yield VoiceTurnFrame(kind="delta", text=HANDOVER_FALLBACK_APOLOGY)
+                return
+
+            handover.advance()
+            await self._engine.set_bridge(manager_bridge)
+            bridge = manager_bridge
+            persist_override = False
+
+            if pending is None:
+                return
 
     def _send(self, text: str) -> None:
         self._event_ch.send_nowait(

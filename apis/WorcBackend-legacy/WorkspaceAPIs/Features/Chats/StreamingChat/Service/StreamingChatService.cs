@@ -924,20 +924,8 @@ public class StreamingChatService : IStreamingChatService
         var voiceSystemPrompt = voiceSettings?.Persona.SystemPrompt;
         var firstSpeaker = voiceSettings?.FirstSpeaker ?? "human";
         var introductionText = voiceSettings?.Introduction;
-        var managerAgentTarget = voiceSettings?.ManagerAgentTarget;
+        var managerChain = isVoiceAgent ? voiceSettings?.ManagerChain : null;
         var conversationId = request.ConversationId?.ToString() ?? (request.IsTempChat ? null : Guid.NewGuid().ToString());
-        object? managerAgent = string.IsNullOrWhiteSpace(managerAgentTarget)
-            ? null
-            : new
-            {
-                target = managerAgentTarget,
-                context = new
-                {
-                    current_turn_summary = request.UserInput,
-                    voice_system_prompt = voiceSystemPrompt,
-                    conversation_id = conversationId,
-                },
-            };
 
         // Build the ordered input message list: system prompt, follow-up prompt, then chat history.
         var messages = new List<object>();
@@ -1061,7 +1049,7 @@ public class StreamingChatService : IStreamingChatService
             first_speaker = isVoiceAgent ? firstSpeaker : null,
             introduction_text = introductionText,
             voice_system_prompt = voiceSystemPrompt,
-            manager_agent = managerAgent,
+            manager_chain = managerChain,
             generate_followup_messages = enableDynamicActions,
             stream = true,
             is_temp_chat = request.IsTempChat,

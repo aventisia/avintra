@@ -74,6 +74,9 @@ def build_voice_llm_request(
     claims: VoiceJobClaims,
     agent_settings: dict,
     transcript: str,
+    *,
+    context_block: str | None = None,
+    persist_user_message: bool = True,
 ) -> LLMRequest:
     """Build this turn's request from the resolved S2 settings."""
 
@@ -82,19 +85,12 @@ def build_voice_llm_request(
     memory = agent_settings.get("memory") or {}
     agent_name = agent_settings.get("agentName") or ""
     system_prompt = voice_system_prompt(agent_settings)
+    if context_block:
+        system_prompt = f"{system_prompt}\n\n{context_block}".strip()
     kb_names = knowledge_base.get("names") or None
-    manager_target = (agent_settings.get("managerAgentTarget") or "").strip()
-
-    manager_agent = None
-    if manager_target:
-        manager_agent = {
-            "target": manager_target,
-            "context": {
-                "current_turn_summary": transcript,
-                "voice_system_prompt": system_prompt,
-                "conversation_id": claims.conversation_id,
-            },
-        }
+    manager_chain = agent_settings.get("managerChain") or None
+    flow_id = agent_settings.get("flowId") or claims.flow_id
+    flow_version_id = agent_settings.get("flowVersionId") or claims.flow_version_id
 
     return LLMRequest(
         provider=llm.get("provider") or "",
@@ -106,7 +102,8 @@ def build_voice_llm_request(
         first_speaker=agent_settings.get("firstSpeaker") or "human",
         introduction_text=agent_settings.get("introduction"),
         voice_system_prompt=system_prompt,
-        manager_agent=manager_agent,
+        manager_chain=manager_chain,
+        persist_user_message=persist_user_message,
         pronunciations=_pronunciations(agent_settings.get("pronunciations") or []),
         sfx=_sound_effects(agent_settings.get("soundEffects")),
         stream=True,
@@ -122,10 +119,10 @@ def build_voice_llm_request(
         skill_names=agent_settings.get("skills") or None,
         max_short_term_turns=memory.get("maxShortTermTurns"),
         redaction=agent_settings.get("redaction"),
-        flow_version_id=str(claims.flow_version_id),
+        flow_version_id=str(flow_version_id),
         channel="voice",
         ref_type="Agent",
-        ref_id=str(claims.flow_id),
+        ref_id=str(flow_id),
         ref_name=agent_name,
         action="AgentExecution",
     )
@@ -494,12 +491,17 @@ class VoiceChatBridge:
         *,
         service: ChatService | None = None,
         retrieve_kb: RetrieveKnowledgeBase | None = None,
+        context_block: str | None = None,
+        persist_user_message: bool = True,
     ) -> None:
         self._claims = claims
         self._agent_settings = agent_settings
         self._user = build_user(claims)
         self._service = service or chat_service
         self._retrieve_kb = retrieve_kb or retrieve_kb_context
+        self._context_block = context_block
+        self._context_block_sent = False
+        self._persist_user_message = persist_user_message
         self._knowledge = KnowledgePrefetcher(
             claims,
             agent_settings,
@@ -542,6 +544,14 @@ class VoiceChatBridge:
             await asyncio.shield(self._warm_up_task)
 
     @property
+    def claims(self) -> VoiceJobClaims:
+        return self._claims
+
+    @property
+    def agent_settings(self) -> dict:
+        return self._agent_settings
+
+    @property
     def knowledge_prefetcher(self) -> KnowledgePrefetcher:
         return self._knowledge
 
@@ -563,7 +573,12 @@ class VoiceChatBridge:
             await asyncio.gather(self._warm_up_task, return_exceptions=True)
         await self._knowledge.aclose()
 
-    async def stream_turn(self, transcript: str) -> AsyncIterator[VoiceTurnFrame]:
+    async def stream_turn(
+        self,
+        transcript: str,
+        *,
+        persist_user_message: bool | None = None,
+    ) -> AsyncIterator[VoiceTurnFrame]:
         """Stream one caller turn, always ending with exactly one ``done`` frame."""
 
         transcript = merge_unanswered(self._unanswered, transcript)
@@ -583,7 +598,16 @@ class VoiceChatBridge:
                 self._claims,
                 self._agent_settings,
                 transcript,
+                context_block=(
+                    self._context_block if not self._context_block_sent else None
+                ),
+                persist_user_message=(
+                    self._persist_user_message
+                    if persist_user_message is None
+                    else persist_user_message
+                ),
             )
+            self._context_block_sent = True
             if request.kb_names:
                 context = await self._prefetched_context(transcript)
                 if context is None:
@@ -609,6 +633,8 @@ class VoiceChatBridge:
                             yield VoiceTurnFrame(kind="delta", text=output)
                     elif chunk_type == "tool_call":
                         yield VoiceTurnFrame(kind="tool_call", payload=output)
+                    elif chunk_type == "handover":
+                        yield VoiceTurnFrame(kind="handover", payload=output)
                     elif chunk_type == "followup":
                         yield VoiceTurnFrame(kind="followup", payload=output)
                     elif chunk_type == "error":

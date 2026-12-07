@@ -397,6 +397,21 @@ public class FlowBuilderService : IFlowBuilderService
 
                 if (VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(parsedVoiceFlow) is string voiceWebhookError)
                     return serviceResponse.Update(voiceWebhookError, 400);
+
+                if (VoiceAgentGraphHelpers.GetManagerAgentTarget(parsedVoiceFlow) is string managerTarget)
+                {
+                    if (!Guid.TryParse(managerTarget, out _))
+                    {
+                        _logger.LogWarning(
+                            "Voice agent flow {FlowId} has a legacy free-text manager target; delegation is disabled.",
+                            flowVersion.FlowId);
+                    }
+                    else if (await ValidateVoiceAgentManagerChainAsync(flowVersion.FlowId, flowVersion.TenantId, managerTarget)
+                             is string voiceManagerError)
+                    {
+                        return serviceResponse.Update(voiceManagerError, 400);
+                    }
+                }
             }
 
             // TODO: Bug When there is a call block or call agent node exists then parsed flow is empty
@@ -545,6 +560,60 @@ public class FlowBuilderService : IFlowBuilderService
         }
 
         return serviceResponse;
+    }
+
+    // IMPORTANT NOTE: the publish check walks the same two-level chain the runtime
+    // resolves, so a cycle or a stale/draft manager is caught before callers see it.
+    private async Task<string?> ValidateVoiceAgentManagerChainAsync(Guid flowId, Guid tenantId, string target)
+    {
+        var visited = new HashSet<Guid> { flowId };
+        var currentTarget = target;
+
+        for (var depth = 1; depth <= 2; depth++)
+        {
+            if (!Guid.TryParse(currentTarget, out var managerFlowId))
+                return "Voice agent manager must reference a published voice agent.";
+
+            if (!visited.Add(managerFlowId))
+                return "Voice agent manager chain contains a cycle. A manager cannot delegate back to an agent already in the chain.";
+
+            var level = await VoiceAgentManagerChainHelpers.LoadManagerLevelAsync(
+                _unitOfWork,
+                _resourceUserAccessService,
+                _userId,
+                tenantId,
+                managerFlowId);
+
+            if (level.Status == VoiceManagerLevelStatus.NoAccess)
+                return "You do not have access to the selected manager voice agent.";
+
+            if (level.Status == VoiceManagerLevelStatus.NoVoiceNode)
+                return "The selected manager voice agent has no Voice AI node.";
+
+            if (level.Status != VoiceManagerLevelStatus.Ok)
+                return $"Voice agent manager '{managerFlowId}' must be a published voice agent.";
+
+            var nextTarget = VoiceAgentManagerChainHelpers.GetManagerTarget(level.NodeConfig!);
+            if (nextTarget is null)
+                return null;
+
+            if (!Guid.TryParse(nextTarget, out var nextFlowId))
+            {
+                _logger.LogWarning(
+                    "Voice agent manager flow {FlowId} has a legacy free-text manager target; delegation is disabled.",
+                    managerFlowId);
+                return null;
+            }
+
+            if (visited.Contains(nextFlowId))
+            {
+                return "Voice agent manager chain contains a cycle. A manager cannot delegate back to an agent already in the chain.";
+            }
+
+            currentTarget = nextTarget;
+        }
+
+        return "Voice agents support at most two manager levels.";
     }
 
     // Saves the flow version nodes, edges, and viewport in the background when the user makes changes. 

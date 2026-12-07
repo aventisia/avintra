@@ -23,13 +23,12 @@ public static class VoiceAgentSettingsFactory
         Guid flowId,
         string? agentName,
         JsonObject nodeConfig,
-        string tenantContainer)
+        string tenantContainer,
+        IReadOnlyList<VoiceManagerAgentSettingsDto>? managerChain = null)
     {
         var variables = ReadVariables(nodeConfig);
+        var persona = ReadPersona(nodeConfig, variables);
         var firstSpeaker = NormalizeFirstSpeaker(GetString(nodeConfig, VoiceAgentGraphHelpers.FirstSpeakerKey));
-        var goal = ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.GoalKey), variables);
-        var role = ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.RoleKey), variables);
-        var instructions = ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.InstructionsKey), variables);
         var introduction = string.Equals(firstSpeaker, "ai", StringComparison.Ordinal)
             ? ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.IntroductionKey), variables)
             : null;
@@ -54,13 +53,7 @@ public static class VoiceAgentSettingsFactory
             Tts = ReadModel(GetObject(nodeConfig, VoiceAgentGraphHelpers.PipelineTextToSpeechKey)),
             Realtime = ReadModel(GetObject(nodeConfig, VoiceAgentGraphHelpers.RealtimeVoiceKey)),
             TtsVoice = ReadOutput(GetObject(nodeConfig, VoiceAgentGraphHelpers.PipelineVoiceKey)),
-            Persona = new VoicePersonaSettingsDto
-            {
-                Goal = goal,
-                Role = role,
-                Instructions = instructions,
-                SystemPrompt = ComposeSystemPrompt(goal, role, instructions),
-            },
+            Persona = persona,
             SpokenStyleGuidance = SpokenStyleGuidance,
             Tools = ReadTools(GetArray(nodeConfig, VoiceAgentGraphHelpers.ToolsConfigKey)),
             KnowledgeBase = ReadKnowledgeBase(GetObject(nodeConfig, VoiceAgentGraphHelpers.KnowledgeBaseConfigKey)),
@@ -69,8 +62,52 @@ public static class VoiceAgentSettingsFactory
             Variables = variables,
             Pronunciations = ReadPronunciations(nodeConfig),
             SoundEffects = ReadSoundEffects(nodeConfig),
-            ManagerAgentTarget = GetString(nodeConfig, VoiceAgentGraphHelpers.ManagerAgentKey),
+            ManagerChain = managerChain?.ToList() ?? [],
             Redaction = ReadRedaction(nodeConfig),
+        };
+    }
+
+    /// <summary>
+    /// Creates one manager's delegation settings from its published Voice AI node configuration.
+    /// </summary>
+    public static VoiceManagerAgentSettingsDto CreateManager(
+        Guid flowVersionId,
+        Guid flowId,
+        string? agentName,
+        JsonObject nodeConfig)
+    {
+        var variables = ReadVariables(nodeConfig);
+
+        return new VoiceManagerAgentSettingsDto
+        {
+            FlowVersionId = flowVersionId,
+            FlowId = flowId,
+            AgentName = agentName ?? string.Empty,
+            Persona = ReadPersona(nodeConfig, variables),
+            SpokenStyleGuidance = SpokenStyleGuidance,
+            Tools = ReadTools(GetArray(nodeConfig, VoiceAgentGraphHelpers.ToolsConfigKey)),
+            KnowledgeBase = ReadKnowledgeBase(GetObject(nodeConfig, VoiceAgentGraphHelpers.KnowledgeBaseConfigKey)),
+            Skills = ReadStringArray(GetObject(nodeConfig, VoiceAgentGraphHelpers.SkillsConfigKey), "skills"),
+            Memory = ReadMemory(GetObject(nodeConfig, VoiceAgentGraphHelpers.MemoryConfigKey)),
+            Variables = variables,
+            Pronunciations = ReadPronunciations(nodeConfig),
+        };
+    }
+
+    private static VoicePersonaSettingsDto ReadPersona(
+        JsonObject nodeConfig,
+        IReadOnlyDictionary<string, string> variables)
+    {
+        var goal = ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.GoalKey), variables);
+        var role = ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.RoleKey), variables);
+        var instructions = ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.InstructionsKey), variables);
+
+        return new VoicePersonaSettingsDto
+        {
+            Goal = goal,
+            Role = role,
+            Instructions = instructions,
+            SystemPrompt = ComposeSystemPrompt(goal, role, instructions),
         };
     }
 

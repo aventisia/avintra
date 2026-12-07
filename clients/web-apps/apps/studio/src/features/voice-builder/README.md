@@ -6,9 +6,9 @@ the saved graph is the only source of runtime settings.
 ## Layout and gating
 
 `VoiceBuilderForm` binds the node config form to the voice node and shows its
-settings in tabs: Prompt, Engine, Context, Tools, Pronunciation, and Privacy
-(`VOICE_BUILDER_SECTION_META`). A tab that fails a required readiness check
-carries a dot.
+settings in tabs: Prompt, Engine, Context, Tools, Pronunciation, Handover, and
+Privacy (`VOICE_BUILDER_SECTION_META`). A tab that fails a required readiness
+check carries a dot.
 
 Publish (`PublishFlow`) and the test console (`VoiceTestConsole`) both read
 `useVoicePendingChecks`. While the builder form is mounted it publishes its live
@@ -118,6 +118,12 @@ The redaction mode and the recording replacement are no longer configurable:
 every agent masks detected values and silences the matching recording audio.
 Values saved earlier for either setting are ignored and fall back to those
 defaults.
+
+## Handover
+
+The Handover tab edits `__ManagerAgent__Voice`, which holds the id of a published
+Voice agent flow. The picker lists published, unarchived Voice agents other than
+the current flow. The manager is optional, so it adds no readiness check.
 
 ## Shared settings
 
