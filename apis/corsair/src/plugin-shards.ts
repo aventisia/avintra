@@ -15,6 +15,20 @@ import { PLUGIN_IDS } from "./plugins.js";
 /** Plugins per child process; small enough to keep each child far below the default heap. */
 const SHARD_SIZE = 50;
 
+/**
+ * Shard children per wave. Single-CPU hosts stay sequential; larger hosts run
+ * a bounded wave so one /tools call or generation cannot fork 17 processes.
+ */
+const SHARD_CONCURRENCY = Math.max(
+  1,
+  Math.min(
+    4,
+    typeof os.availableParallelism === "function"
+      ? os.availableParallelism()
+      : os.cpus().length,
+  ),
+);
+
 const workerFile = fileURLToPath(
   new URL(
     import.meta.url.endsWith(".ts")
@@ -34,11 +48,29 @@ export async function runPluginShards<T>(
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "corsair-shards-"));
   const results: T[] = [];
   try {
-    for (let index = 0; index < PLUGIN_IDS.length; index += SHARD_SIZE) {
-      const ids = PLUGIN_IDS.slice(index, index + SHARD_SIZE);
-      const outFile = path.join(tempDir, `${mode}-${index}.json`);
-      await runShard(mode, ids, outFile, options);
-      results.push(JSON.parse(await fs.readFile(outFile, "utf8")) as T);
+    for (
+      let start = 0;
+      start < PLUGIN_IDS.length;
+      start += SHARD_SIZE * SHARD_CONCURRENCY
+    ) {
+      const wave: Promise<{ index: number; value: T }>[] = [];
+      for (
+        let index = start;
+        index < Math.min(start + SHARD_SIZE * SHARD_CONCURRENCY, PLUGIN_IDS.length);
+        index += SHARD_SIZE
+      ) {
+        const ids = PLUGIN_IDS.slice(index, index + SHARD_SIZE);
+        const outFile = path.join(tempDir, `${mode}-${index}.json`);
+        wave.push(
+          runShard(mode, ids, outFile, options).then(async () => ({
+            index,
+            value: JSON.parse(await fs.readFile(outFile, "utf8")) as T,
+          })),
+        );
+      }
+      const settled = await Promise.all(wave);
+      settled.sort((a, b) => a.index - b.index);
+      for (const shard of settled) results.push(shard.value);
     }
     return results;
   } finally {

@@ -145,12 +145,16 @@
   },
   {
     "pluginId": "adyntel",
-    "pluginIds": ["adyntel"],
+    "pluginIds": [
+      "adyntel"
+    ],
     "providerName": "Adyntel",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["email"]
+        "accountFields": [
+          "email"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -387,7 +391,9 @@
   },
   {
     "pluginId": "akta",
-    "pluginIds": ["akta"],
+    "pluginIds": [
+      "akta"
+    ],
     "providerName": "Akta",
     "authModes": [
       {
@@ -438,7 +444,9 @@
   },
   {
     "pluginId": "alibaba",
-    "pluginIds": ["alibaba"],
+    "pluginIds": [
+      "alibaba"
+    ],
     "providerName": "Alibaba Cloud Model Studio",
     "authModes": [
       {
@@ -601,7 +609,9 @@
   },
   {
     "pluginId": "amika",
-    "pluginIds": ["amika"],
+    "pluginIds": [
+      "amika"
+    ],
     "providerName": "Amika",
     "authModes": [
       {
@@ -690,7 +700,9 @@
   },
   {
     "pluginId": "anyapi",
-    "pluginIds": ["anyapi"],
+    "pluginIds": [
+      "anyapi"
+    ],
     "providerName": "AnyAPI",
     "authModes": [
       {
@@ -857,7 +869,9 @@
   },
   {
     "pluginId": "apollo",
-    "pluginIds": ["apollo"],
+    "pluginIds": [
+      "apollo"
+    ],
     "providerName": "Apollo.io",
     "authModes": [
       {
@@ -889,7 +903,9 @@
   },
   {
     "pluginId": "aryn",
-    "pluginIds": ["aryn"],
+    "pluginIds": [
+      "aryn"
+    ],
     "providerName": "Aryn",
     "authModes": [
       {
@@ -1131,12 +1147,16 @@
   },
   {
     "pluginId": "azuredevops",
-    "pluginIds": ["azuredevops"],
+    "pluginIds": [
+      "azuredevops"
+    ],
     "providerName": "Azure DevOps",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["organization"]
+        "accountFields": [
+          "organization"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -1245,12 +1265,18 @@
   },
   {
     "pluginId": "baserow",
-    "pluginIds": ["baserow"],
+    "pluginIds": [
+      "baserow"
+    ],
     "providerName": "Baserow",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["url", "email", "password"]
+        "accountFields": [
+          "url",
+          "email",
+          "password"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -1298,12 +1324,16 @@
   },
   {
     "pluginId": "beamer",
-    "pluginIds": ["beamer"],
+    "pluginIds": [
+      "beamer"
+    ],
     "providerName": "Beamer",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -1355,7 +1385,9 @@
   },
   {
     "pluginId": "benzinga",
-    "pluginIds": ["benzinga"],
+    "pluginIds": [
+      "benzinga"
+    ],
     "providerName": "Benzinga",
     "authModes": [
       {
@@ -1497,7 +1529,9 @@
   },
   {
     "pluginId": "bigpictureio",
-    "pluginIds": ["bigpictureio"],
+    "pluginIds": [
+      "bigpictureio"
+    ],
     "providerName": "BigPicture.io",
     "authModes": [
       {
@@ -1572,12 +1606,16 @@
   },
   {
     "pluginId": "blackbaud",
-    "pluginIds": ["blackbaud"],
+    "pluginIds": [
+      "blackbaud"
+    ],
     "providerName": "Blackbaud",
     "authModes": [
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -1650,7 +1688,9 @@
   },
   {
     "pluginId": "boat",
-    "pluginIds": ["boat"],
+    "pluginIds": [
+      "boat"
+    ],
     "providerName": "Boat",
     "authModes": [
       {
@@ -1758,12 +1798,16 @@
   },
   {
     "pluginId": "booqable",
-    "pluginIds": ["booqable"],
+    "pluginIds": [
+      "booqable"
+    ],
     "providerName": "Booqable",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -1923,12 +1967,16 @@
   },
   {
     "pluginId": "bravesearch",
-    "pluginIds": ["bravesearch"],
+    "pluginIds": [
+      "bravesearch"
+    ],
     "providerName": "Brave Search",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["admin_key"]
+        "accountFields": [
+          "admin_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2056,7 +2104,9 @@
   },
   {
     "pluginId": "browserbase",
-    "pluginIds": ["browserbase"],
+    "pluginIds": [
+      "browserbase"
+    ],
     "providerName": "Browserbase",
     "authModes": [
       {
@@ -2107,7 +2157,9 @@
   },
   {
     "pluginId": "browseruse",
-    "pluginIds": ["browseruse"],
+    "pluginIds": [
+      "browseruse"
+    ],
     "providerName": "Browser Use",
     "authModes": [
       {
@@ -2141,7 +2193,9 @@
   },
   {
     "pluginId": "bugherd",
-    "pluginIds": ["bugherd"],
+    "pluginIds": [
+      "bugherd"
+    ],
     "providerName": "BugHerd",
     "authModes": [
       {
@@ -2192,12 +2246,16 @@
   },
   {
     "pluginId": "builtwith",
-    "pluginIds": ["builtwith"],
+    "pluginIds": [
+      "builtwith"
+    ],
     "providerName": "BuiltWith",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2226,7 +2284,9 @@
   },
   {
     "pluginId": "bytedance",
-    "pluginIds": ["bytedance"],
+    "pluginIds": [
+      "bytedance"
+    ],
     "providerName": "ByteDance",
     "authModes": [
       {
@@ -2241,12 +2301,16 @@
   },
   {
     "pluginId": "byteforms",
-    "pluginIds": ["byteforms"],
+    "pluginIds": [
+      "byteforms"
+    ],
     "providerName": "ByteForms",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["one"]
+        "accountFields": [
+          "one"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2290,7 +2354,9 @@
   },
   {
     "pluginId": "callingly",
-    "pluginIds": ["callingly"],
+    "pluginIds": [
+      "callingly"
+    ],
     "providerName": "Callingly",
     "authModes": [
       {
@@ -2305,12 +2371,16 @@
   },
   {
     "pluginId": "callpage",
-    "pluginIds": ["callpage"],
+    "pluginIds": [
+      "callpage"
+    ],
     "providerName": "CallPage",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2320,12 +2390,16 @@
   },
   {
     "pluginId": "campaigncleaner",
-    "pluginIds": ["campaigncleaner"],
+    "pluginIds": [
+      "campaigncleaner"
+    ],
     "providerName": "Campaign Cleaner",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2352,7 +2426,9 @@
   },
   {
     "pluginId": "canny",
-    "pluginIds": ["canny"],
+    "pluginIds": [
+      "canny"
+    ],
     "providerName": "Canny",
     "authModes": [
       {
@@ -2463,7 +2539,9 @@
   },
   {
     "pluginId": "carbone",
-    "pluginIds": ["carbone"],
+    "pluginIds": [
+      "carbone"
+    ],
     "providerName": "Carbone",
     "authModes": [
       {
@@ -2512,12 +2590,16 @@
   },
   {
     "pluginId": "celigo",
-    "pluginIds": ["celigo"],
+    "pluginIds": [
+      "celigo"
+    ],
     "providerName": "Celigo",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2544,7 +2626,9 @@
   },
   {
     "pluginId": "certspotter",
-    "pluginIds": ["certspotter"],
+    "pluginIds": [
+      "certspotter"
+    ],
     "providerName": "SSLMate Cert Spotter",
     "authModes": [
       {
@@ -2559,12 +2643,16 @@
   },
   {
     "pluginId": "chargebee",
-    "pluginIds": ["chargebee"],
+    "pluginIds": [
+      "chargebee"
+    ],
     "providerName": "Chargebee",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["site"]
+        "accountFields": [
+          "site"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2574,12 +2662,17 @@
   },
   {
     "pluginId": "chaser",
-    "pluginIds": ["chaser"],
+    "pluginIds": [
+      "chaser"
+    ],
     "providerName": "Chaser",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id", "api_secret"]
+        "accountFields": [
+          "tenant_external_id",
+          "api_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2627,16 +2720,22 @@
   },
   {
     "pluginId": "chatwork",
-    "pluginIds": ["chatwork"],
+    "pluginIds": [
+      "chatwork"
+    ],
     "providerName": "Chatwork",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["account_id"]
+        "accountFields": [
+          "account_id"
+        ]
       },
       {
         "mode": "oauth_2",
-        "accountFields": ["account_id"]
+        "accountFields": [
+          "account_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2686,12 +2785,16 @@
   },
   {
     "pluginId": "cincopa",
-    "pluginIds": ["cincopa"],
+    "pluginIds": [
+      "cincopa"
+    ],
     "providerName": "Cincopa",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2718,12 +2821,16 @@
   },
   {
     "pluginId": "claidai",
-    "pluginIds": ["claidai"],
+    "pluginIds": [
+      "claidai"
+    ],
     "providerName": "Claid.ai",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2733,12 +2840,16 @@
   },
   {
     "pluginId": "classmarker",
-    "pluginIds": ["classmarker"],
+    "pluginIds": [
+      "classmarker"
+    ],
     "providerName": "ClassMarker",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_key_secret"]
+        "accountFields": [
+          "api_key_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2748,7 +2859,9 @@
   },
   {
     "pluginId": "clay",
-    "pluginIds": ["clay"],
+    "pluginIds": [
+      "clay"
+    ],
     "providerName": "Clay",
     "authModes": [
       {
@@ -2782,7 +2895,9 @@
   },
   {
     "pluginId": "clickmeeting",
-    "pluginIds": ["clickmeeting"],
+    "pluginIds": [
+      "clickmeeting"
+    ],
     "providerName": "ClickMeeting",
     "authModes": [
       {
@@ -2797,12 +2912,16 @@
   },
   {
     "pluginId": "clicksend",
-    "pluginIds": ["clicksend"],
+    "pluginIds": [
+      "clicksend"
+    ],
     "providerName": "ClickSend",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["username"]
+        "accountFields": [
+          "username"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2812,12 +2931,16 @@
   },
   {
     "pluginId": "clickup",
-    "pluginIds": ["clickup"],
+    "pluginIds": [
+      "clickup"
+    ],
     "providerName": "ClickUp",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2863,7 +2986,9 @@
   },
   {
     "pluginId": "cloro",
-    "pluginIds": ["cloro"],
+    "pluginIds": [
+      "cloro"
+    ],
     "providerName": "cloro",
     "authModes": [
       {
@@ -2878,16 +3003,22 @@
   },
   {
     "pluginId": "close",
-    "pluginIds": ["close"],
+    "pluginIds": [
+      "close"
+    ],
     "providerName": "Close",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["organization_id"]
+        "accountFields": [
+          "organization_id"
+        ]
       },
       {
         "mode": "oauth_2",
-        "accountFields": ["organization_id"]
+        "accountFields": [
+          "organization_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2897,12 +3028,16 @@
   },
   {
     "pluginId": "cloudcart",
-    "pluginIds": ["cloudcart"],
+    "pluginIds": [
+      "cloudcart"
+    ],
     "providerName": "CloudCart",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["store_url"]
+        "accountFields": [
+          "store_url"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2912,7 +3047,9 @@
   },
   {
     "pluginId": "cloudconvert",
-    "pluginIds": ["cloudconvert"],
+    "pluginIds": [
+      "cloudconvert"
+    ],
     "providerName": "CloudConvert",
     "authModes": [
       {
@@ -2951,12 +3088,16 @@
   },
   {
     "pluginId": "cloudflareapikey",
-    "pluginIds": ["cloudflareapikey"],
+    "pluginIds": [
+      "cloudflareapikey"
+    ],
     "providerName": "Cloudflare API Token",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["account_id"]
+        "accountFields": [
+          "account_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -2966,7 +3107,9 @@
   },
   {
     "pluginId": "cloudflarebrowserrendering",
-    "pluginIds": ["cloudflarebrowserrendering"],
+    "pluginIds": [
+      "cloudflarebrowserrendering"
+    ],
     "providerName": "Cloudflare Browser Run",
     "authModes": [
       {
@@ -3001,7 +3144,9 @@
   },
   {
     "pluginId": "cloudlayer",
-    "pluginIds": ["cloudlayer"],
+    "pluginIds": [
+      "cloudlayer"
+    ],
     "providerName": "Cloudlayer",
     "authModes": [
       {
@@ -3016,12 +3161,16 @@
   },
   {
     "pluginId": "coassemble",
-    "pluginIds": ["coassemble"],
+    "pluginIds": [
+      "coassemble"
+    ],
     "providerName": "Coassemble",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["workspace_id"]
+        "accountFields": [
+          "workspace_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3031,12 +3180,16 @@
   },
   {
     "pluginId": "coda",
-    "pluginIds": ["coda"],
+    "pluginIds": [
+      "coda"
+    ],
     "providerName": "Coda",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3046,7 +3199,9 @@
   },
   {
     "pluginId": "codacy",
-    "pluginIds": ["codacy"],
+    "pluginIds": [
+      "codacy"
+    ],
     "providerName": "Codacy",
     "authModes": [
       {
@@ -3061,12 +3216,17 @@
   },
   {
     "pluginId": "codeinterpreter",
-    "pluginIds": ["codeinterpreter"],
+    "pluginIds": [
+      "codeinterpreter"
+    ],
     "providerName": "Code Interpreter",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["session_id", "tenant_external_id"]
+        "accountFields": [
+          "session_id",
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3076,7 +3236,9 @@
   },
   {
     "pluginId": "codereadr",
-    "pluginIds": ["codereadr"],
+    "pluginIds": [
+      "codereadr"
+    ],
     "providerName": "CodeREADr",
     "authModes": [
       {
@@ -3091,12 +3253,16 @@
   },
   {
     "pluginId": "cody",
-    "pluginIds": ["cody"],
+    "pluginIds": [
+      "cody"
+    ],
     "providerName": "Cody",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3106,16 +3272,23 @@
   },
   {
     "pluginId": "coinbase",
-    "pluginIds": ["coinbase"],
+    "pluginIds": [
+      "coinbase"
+    ],
     "providerName": "Coinbase",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["account", "user_id"]
+        "accountFields": [
+          "account",
+          "user_id"
+        ]
       },
       {
         "mode": "oauth_2",
-        "accountFields": ["user_id"]
+        "accountFields": [
+          "user_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3125,7 +3298,9 @@
   },
   {
     "pluginId": "coinmarketcal",
-    "pluginIds": ["coinmarketcal"],
+    "pluginIds": [
+      "coinmarketcal"
+    ],
     "providerName": "CoinMarketCal",
     "authModes": [
       {
@@ -3140,7 +3315,9 @@
   },
   {
     "pluginId": "coinmarketcap",
-    "pluginIds": ["coinmarketcap"],
+    "pluginIds": [
+      "coinmarketcap"
+    ],
     "providerName": "CoinMarketCap",
     "authModes": [
       {
@@ -3172,7 +3349,9 @@
   },
   {
     "pluginId": "commcare",
-    "pluginIds": ["commcare"],
+    "pluginIds": [
+      "commcare"
+    ],
     "providerName": "CommCare",
     "authModes": [
       {
@@ -3187,7 +3366,9 @@
   },
   {
     "pluginId": "companyenrich",
-    "pluginIds": ["companyenrich"],
+    "pluginIds": [
+      "companyenrich"
+    ],
     "providerName": "CompanyEnrich",
     "authModes": [
       {
@@ -3202,12 +3383,16 @@
   },
   {
     "pluginId": "composio",
-    "pluginIds": ["composio"],
+    "pluginIds": [
+      "composio"
+    ],
     "providerName": "Composio",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["one"]
+        "accountFields": [
+          "one"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3278,12 +3463,17 @@
   },
   {
     "pluginId": "contactout",
-    "pluginIds": ["contactout"],
+    "pluginIds": [
+      "contactout"
+    ],
     "providerName": "ContactOut",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id", "personal_api_key"]
+        "accountFields": [
+          "tenant_external_id",
+          "personal_api_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3313,7 +3503,9 @@
   },
   {
     "pluginId": "contextdev",
-    "pluginIds": ["contextdev"],
+    "pluginIds": [
+      "contextdev"
+    ],
     "providerName": "Context.dev",
     "authModes": [
       {
@@ -3345,7 +3537,9 @@
   },
   {
     "pluginId": "conversiontools",
-    "pluginIds": ["conversiontools"],
+    "pluginIds": [
+      "conversiontools"
+    ],
     "providerName": "Conversion Tools",
     "authModes": [
       {
@@ -3360,16 +3554,24 @@
   },
   {
     "pluginId": "convex",
-    "pluginIds": ["convex"],
+    "pluginIds": [
+      "convex"
+    ],
     "providerName": "Convex",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["subdomain", "deploy_key"]
+        "accountFields": [
+          "subdomain",
+          "deploy_key"
+        ]
       },
       {
         "mode": "oauth_2",
-        "accountFields": ["subdomain", "deploy_key"]
+        "accountFields": [
+          "subdomain",
+          "deploy_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3396,12 +3598,16 @@
   },
   {
     "pluginId": "cosmic",
-    "pluginIds": ["cosmic"],
+    "pluginIds": [
+      "cosmic"
+    ],
     "providerName": "Cosmic",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["bucket_slug"]
+        "accountFields": [
+          "bucket_slug"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3430,7 +3636,9 @@
   },
   {
     "pluginId": "craftmypdf",
-    "pluginIds": ["craftmypdf"],
+    "pluginIds": [
+      "craftmypdf"
+    ],
     "providerName": "CraftMyPDF",
     "authModes": [
       {
@@ -3445,12 +3653,16 @@
   },
   {
     "pluginId": "crawl4ai",
-    "pluginIds": ["crawl4ai"],
+    "pluginIds": [
+      "crawl4ai"
+    ],
     "providerName": "Crawl4AI",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["server_url"]
+        "accountFields": [
+          "server_url"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3477,7 +3689,9 @@
   },
   {
     "pluginId": "currencyscoop",
-    "pluginIds": ["currencyscoop"],
+    "pluginIds": [
+      "currencyscoop"
+    ],
     "providerName": "CurrencyScoop",
     "authModes": [
       {
@@ -3492,12 +3706,16 @@
   },
   {
     "pluginId": "currentsapi",
-    "pluginIds": ["currentsapi"],
+    "pluginIds": [
+      "currentsapi"
+    ],
     "providerName": "Currents API",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3524,12 +3742,18 @@
   },
   {
     "pluginId": "customerio",
-    "pluginIds": ["customerio"],
+    "pluginIds": [
+      "customerio"
+    ],
     "providerName": "Customer.io",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id", "track_api_key", "cdp_write_key"]
+        "accountFields": [
+          "tenant_external_id",
+          "track_api_key",
+          "cdp_write_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3556,7 +3780,9 @@
   },
   {
     "pluginId": "customjs",
-    "pluginIds": ["customjs"],
+    "pluginIds": [
+      "customjs"
+    ],
     "providerName": "CustomJS",
     "authModes": [
       {
@@ -3571,7 +3797,9 @@
   },
   {
     "pluginId": "cuttly",
-    "pluginIds": ["cuttly"],
+    "pluginIds": [
+      "cuttly"
+    ],
     "providerName": "Cutt.ly",
     "authModes": [
       {
@@ -3586,7 +3814,9 @@
   },
   {
     "pluginId": "d2lbrightspace",
-    "pluginIds": ["d2lbrightspace"],
+    "pluginIds": [
+      "d2lbrightspace"
+    ],
     "providerName": "D2L Brightspace",
     "authModes": [
       {
@@ -3599,7 +3829,9 @@
       "providerName": "D2L Brightspace",
       "authUrl": "https://auth.brightspace.com/oauth2/auth",
       "tokenUrl": "https://auth.brightspace.com/core/connect/token",
-      "scopes": ["users:own_profile:read"],
+      "scopes": [
+        "users:own_profile:read"
+      ],
       "requiresRegisteredRedirect": true
     },
     "icon": "/brand-img/d2lbrightspace.png",
@@ -3627,7 +3859,9 @@
   },
   {
     "pluginId": "daffy",
-    "pluginIds": ["daffy"],
+    "pluginIds": [
+      "daffy"
+    ],
     "providerName": "Daffy",
     "authModes": [
       {
@@ -3642,7 +3876,9 @@
   },
   {
     "pluginId": "databox",
-    "pluginIds": ["databox"],
+    "pluginIds": [
+      "databox"
+    ],
     "providerName": "Databox",
     "authModes": [
       {
@@ -3702,12 +3938,17 @@
   },
   {
     "pluginId": "dataforseo",
-    "pluginIds": ["dataforseo"],
+    "pluginIds": [
+      "dataforseo"
+    ],
     "providerName": "DataForSEO",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id", "api_secret"]
+        "accountFields": [
+          "tenant_external_id",
+          "api_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3736,7 +3977,9 @@
   },
   {
     "pluginId": "daytona",
-    "pluginIds": ["daytona"],
+    "pluginIds": [
+      "daytona"
+    ],
     "providerName": "Daytona",
     "authModes": [
       {
@@ -3751,7 +3994,9 @@
   },
   {
     "pluginId": "deepline",
-    "pluginIds": ["deepline"],
+    "pluginIds": [
+      "deepline"
+    ],
     "providerName": "Deepline",
     "authModes": [
       {
@@ -3785,7 +4030,9 @@
   },
   {
     "pluginId": "defillama",
-    "pluginIds": ["defillama"],
+    "pluginIds": [
+      "defillama"
+    ],
     "providerName": "DefiLlama",
     "authModes": [
       {
@@ -3800,12 +4047,16 @@
   },
   {
     "pluginId": "demio",
-    "pluginIds": ["demio"],
+    "pluginIds": [
+      "demio"
+    ],
     "providerName": "Demio",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_secret"]
+        "accountFields": [
+          "api_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3815,12 +4066,17 @@
   },
   {
     "pluginId": "deployhq",
-    "pluginIds": ["deployhq"],
+    "pluginIds": [
+      "deployhq"
+    ],
     "providerName": "DeployHQ",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["username", "account_subdomain"]
+        "accountFields": [
+          "username",
+          "account_subdomain"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3830,7 +4086,9 @@
   },
   {
     "pluginId": "desktime",
-    "pluginIds": ["desktime"],
+    "pluginIds": [
+      "desktime"
+    ],
     "providerName": "DeskTime",
     "authModes": [
       {
@@ -3864,7 +4122,9 @@
   },
   {
     "pluginId": "dialpad",
-    "pluginIds": ["dialpad"],
+    "pluginIds": [
+      "dialpad"
+    ],
     "providerName": "Dialpad",
     "authModes": [
       {
@@ -3902,12 +4162,16 @@
   },
   {
     "pluginId": "digicert",
-    "pluginIds": ["digicert"],
+    "pluginIds": [
+      "digicert"
+    ],
     "providerName": "DigiCert",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["digicert_one_api_key"]
+        "accountFields": [
+          "digicert_one_api_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3915,7 +4179,9 @@
       "providerName": "DigiCert Content Trust",
       "authUrl": "https://one.digicert.com/imauth/oauth2/authorize",
       "tokenUrl": "https://one.digicert.com/imauth/oauth2/token",
-      "scopes": ["service"]
+      "scopes": [
+        "service"
+      ]
     },
     "icon": "/brand-img/digicert.png",
     "vaultCredentialType": "Digicert",
@@ -3957,12 +4223,17 @@
   },
   {
     "pluginId": "discourse",
-    "pluginIds": ["discourse"],
+    "pluginIds": [
+      "discourse"
+    ],
     "providerName": "Discourse",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["site_url", "username"]
+        "accountFields": [
+          "site_url",
+          "username"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -3972,7 +4243,9 @@
   },
   {
     "pluginId": "dnsfilter",
-    "pluginIds": ["dnsfilter"],
+    "pluginIds": [
+      "dnsfilter"
+    ],
     "providerName": "DNSFilter",
     "authModes": [
       {
@@ -4006,12 +4279,16 @@
   },
   {
     "pluginId": "docmosis",
-    "pluginIds": ["docmosis"],
+    "pluginIds": [
+      "docmosis"
+    ],
     "providerName": "Docmosis",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_key"]
+        "accountFields": [
+          "api_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -4021,7 +4298,9 @@
   },
   {
     "pluginId": "docparser",
-    "pluginIds": ["docparser"],
+    "pluginIds": [
+      "docparser"
+    ],
     "providerName": "Docparser",
     "authModes": [
       {
@@ -4036,7 +4315,9 @@
   },
   {
     "pluginId": "docraptor",
-    "pluginIds": ["docraptor"],
+    "pluginIds": [
+      "docraptor"
+    ],
     "providerName": "DocRaptor",
     "authModes": [
       {
@@ -4051,7 +4332,9 @@
   },
   {
     "pluginId": "docsbotai",
-    "pluginIds": ["docsbotai"],
+    "pluginIds": [
+      "docsbotai"
+    ],
     "providerName": "DocsBot AI",
     "authModes": [
       {
@@ -4066,12 +4349,16 @@
   },
   {
     "pluginId": "docsumo",
-    "pluginIds": ["docsumo"],
+    "pluginIds": [
+      "docsumo"
+    ],
     "providerName": "Docsumo",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -4081,7 +4368,9 @@
   },
   {
     "pluginId": "documenso",
-    "pluginIds": ["documenso"],
+    "pluginIds": [
+      "documenso"
+    ],
     "providerName": "Documenso",
     "authModes": [
       {
@@ -4096,12 +4385,16 @@
   },
   {
     "pluginId": "docupost",
-    "pluginIds": ["docupost"],
+    "pluginIds": [
+      "docupost"
+    ],
     "providerName": "DocuPost",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -4111,7 +4404,9 @@
   },
   {
     "pluginId": "docuseal",
-    "pluginIds": ["docuseal"],
+    "pluginIds": [
+      "docuseal"
+    ],
     "providerName": "DocuSeal",
     "authModes": [
       {
@@ -4126,12 +4421,17 @@
   },
   {
     "pluginId": "docusign",
-    "pluginIds": ["docusign"],
+    "pluginIds": [
+      "docusign"
+    ],
     "providerName": "DocuSign",
     "authModes": [
       {
         "mode": "oauth_2",
-        "accountFields": ["account_id", "base_uri"]
+        "accountFields": [
+          "account_id",
+          "base_uri"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -4175,7 +4475,9 @@
   },
   {
     "pluginId": "dopplermarketingautomation",
-    "pluginIds": ["dopplermarketingautomation"],
+    "pluginIds": [
+      "dopplermarketingautomation"
+    ],
     "providerName": "Doppler Marketing Automation",
     "authModes": [
       {
@@ -4190,12 +4492,16 @@
   },
   {
     "pluginId": "dovetail",
-    "pluginIds": ["dovetail"],
+    "pluginIds": [
+      "dovetail"
+    ],
     "providerName": "Dovetail",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -4205,7 +4511,9 @@
   },
   {
     "pluginId": "draftable",
-    "pluginIds": ["draftable"],
+    "pluginIds": [
+      "draftable"
+    ],
     "providerName": "Draftable",
     "authModes": [
       {
@@ -4320,7 +4628,9 @@
   },
   {
     "pluginId": "dropcontact",
-    "pluginIds": ["dropcontact"],
+    "pluginIds": [
+      "dropcontact"
+    ],
     "providerName": "Dropcontact",
     "authModes": [
       {
@@ -4335,7 +4645,9 @@
   },
   {
     "pluginId": "dub",
-    "pluginIds": ["dub"],
+    "pluginIds": [
+      "dub"
+    ],
     "providerName": "Dub",
     "authModes": [
       {
@@ -4367,7 +4679,9 @@
   },
   {
     "pluginId": "e2b",
-    "pluginIds": ["e2b"],
+    "pluginIds": [
+      "e2b"
+    ],
     "providerName": "E2B",
     "authModes": [
       {
@@ -4382,7 +4696,9 @@
   },
   {
     "pluginId": "echtpost",
-    "pluginIds": ["echtpost"],
+    "pluginIds": [
+      "echtpost"
+    ],
     "providerName": "Echtpost",
     "authModes": [
       {
@@ -4397,7 +4713,9 @@
   },
   {
     "pluginId": "ecologi",
-    "pluginIds": ["ecologi"],
+    "pluginIds": [
+      "ecologi"
+    ],
     "providerName": "Ecologi",
     "authModes": [
       {
@@ -4412,7 +4730,9 @@
   },
   {
     "pluginId": "elevenlabs",
-    "pluginIds": ["elevenlabs"],
+    "pluginIds": [
+      "elevenlabs"
+    ],
     "providerName": "ElevenLabs",
     "authModes": [
       {
@@ -4427,12 +4747,16 @@
   },
   {
     "pluginId": "elorus",
-    "pluginIds": ["elorus"],
+    "pluginIds": [
+      "elorus"
+    ],
     "providerName": "Elorus",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["organization_id"]
+        "accountFields": [
+          "organization_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -4442,7 +4766,9 @@
   },
   {
     "pluginId": "emailable",
-    "pluginIds": ["emailable"],
+    "pluginIds": [
+      "emailable"
+    ],
     "providerName": "Emailable",
     "authModes": [
       {
@@ -4457,7 +4783,9 @@
   },
   {
     "pluginId": "emailoctopus",
-    "pluginIds": ["emailoctopus"],
+    "pluginIds": [
+      "emailoctopus"
+    ],
     "providerName": "EmailOctopus",
     "authModes": [
       {
@@ -4491,7 +4819,9 @@
   },
   {
     "pluginId": "encodian",
-    "pluginIds": ["encodian"],
+    "pluginIds": [
+      "encodian"
+    ],
     "providerName": "Encodian",
     "authModes": [
       {
@@ -4506,7 +4836,9 @@
   },
   {
     "pluginId": "endorsal",
-    "pluginIds": ["endorsal"],
+    "pluginIds": [
+      "endorsal"
+    ],
     "providerName": "Endorsal",
     "authModes": [
       {
@@ -4521,7 +4853,9 @@
   },
   {
     "pluginId": "enginemailer",
-    "pluginIds": ["enginemailer"],
+    "pluginIds": [
+      "enginemailer"
+    ],
     "providerName": "Enginemailer",
     "authModes": [
       {
@@ -4536,7 +4870,9 @@
   },
   {
     "pluginId": "enigma",
-    "pluginIds": ["enigma"],
+    "pluginIds": [
+      "enigma"
+    ],
     "providerName": "Enigma",
     "authModes": [
       {
@@ -4570,12 +4906,17 @@
   },
   {
     "pluginId": "erpnext",
-    "pluginIds": ["erpnext"],
+    "pluginIds": [
+      "erpnext"
+    ],
     "providerName": "ERPNext",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_secret", "base_url"]
+        "accountFields": [
+          "api_secret",
+          "base_url"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -4585,7 +4926,9 @@
   },
   {
     "pluginId": "esignatures",
-    "pluginIds": ["esignatures"],
+    "pluginIds": [
+      "esignatures"
+    ],
     "providerName": "eSignatures",
     "authModes": [
       {
@@ -4600,7 +4943,9 @@
   },
   {
     "pluginId": "esputnik",
-    "pluginIds": ["esputnik"],
+    "pluginIds": [
+      "esputnik"
+    ],
     "providerName": "eSputnik",
     "authModes": [
       {
@@ -4615,12 +4960,16 @@
   },
   {
     "pluginId": "etermin",
-    "pluginIds": ["etermin"],
+    "pluginIds": [
+      "etermin"
+    ],
     "providerName": "eTermin",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_secret"]
+        "accountFields": [
+          "api_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -4630,12 +4979,16 @@
   },
   {
     "pluginId": "eventbrite",
-    "pluginIds": ["eventbrite"],
+    "pluginIds": [
+      "eventbrite"
+    ],
     "providerName": "Eventbrite",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["organization_id"]
+        "accountFields": [
+          "organization_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -4645,7 +4998,9 @@
   },
   {
     "pluginId": "eventee",
-    "pluginIds": ["eventee"],
+    "pluginIds": [
+      "eventee"
+    ],
     "providerName": "Eventee",
     "authModes": [
       {
@@ -4660,7 +5015,9 @@
   },
   {
     "pluginId": "eventzilla",
-    "pluginIds": ["eventzilla"],
+    "pluginIds": [
+      "eventzilla"
+    ],
     "providerName": "Eventzilla",
     "authModes": [
       {
@@ -4675,16 +5032,22 @@
   },
   {
     "pluginId": "everhour",
-    "pluginIds": ["everhour"],
+    "pluginIds": [
+      "everhour"
+    ],
     "providerName": "Everhour",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       },
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -4711,7 +5074,9 @@
   },
   {
     "pluginId": "excel",
-    "pluginIds": ["excel"],
+    "pluginIds": [
+      "excel"
+    ],
     "providerName": "Excel",
     "authModes": [
       {
@@ -4728,7 +5093,11 @@
       "providerName": "Microsoft",
       "authUrl": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
       "tokenUrl": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-      "scopes": ["offline_access", "User.Read", "Files.ReadWrite"]
+      "scopes": [
+        "offline_access",
+        "User.Read",
+        "Files.ReadWrite"
+      ]
     },
     "icon": "/brand-img/excel.png",
     "vaultCredentialType": "Excel",
@@ -4798,7 +5167,9 @@
   },
   {
     "pluginId": "extractaai",
-    "pluginIds": ["extractaai"],
+    "pluginIds": [
+      "extractaai"
+    ],
     "providerName": "Extracta.ai",
     "authModes": [
       {
@@ -4850,12 +5221,16 @@
   },
   {
     "pluginId": "fal",
-    "pluginIds": ["fal"],
+    "pluginIds": [
+      "fal"
+    ],
     "providerName": "fal",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["user_id"]
+        "accountFields": [
+          "user_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -4884,7 +5259,9 @@
   },
   {
     "pluginId": "fathom",
-    "pluginIds": ["fathom"],
+    "pluginIds": [
+      "fathom"
+    ],
     "providerName": "Fathom",
     "authModes": [
       {
@@ -4899,7 +5276,9 @@
   },
   {
     "pluginId": "fathomai",
-    "pluginIds": ["fathomai"],
+    "pluginIds": [
+      "fathomai"
+    ],
     "providerName": "Fathom AI Notetaker",
     "authModes": [
       {
@@ -4914,7 +5293,9 @@
   },
   {
     "pluginId": "felt",
-    "pluginIds": ["felt"],
+    "pluginIds": [
+      "felt"
+    ],
     "providerName": "Felt",
     "authModes": [
       {
@@ -4929,7 +5310,9 @@
   },
   {
     "pluginId": "fibery",
-    "pluginIds": ["fibery"],
+    "pluginIds": [
+      "fibery"
+    ],
     "providerName": "Fibery",
     "authModes": [
       {
@@ -4946,7 +5329,10 @@
       "providerName": "Fibery",
       "authUrl": "https://auth.fibery.io/oauth2/auth",
       "tokenUrl": "https://auth.fibery.io/oauth2/token",
-      "scopes": ["openid", "offline"],
+      "scopes": [
+        "openid",
+        "offline"
+      ],
       "tokenAuthMethod": "basic"
     },
     "icon": "/brand-img/fibery.png",
@@ -4955,12 +5341,16 @@
   },
   {
     "pluginId": "fidel",
-    "pluginIds": ["fidel"],
+    "pluginIds": [
+      "fidel"
+    ],
     "providerName": "Fidel",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -4987,16 +5377,22 @@
   },
   {
     "pluginId": "filevine",
-    "pluginIds": ["filevine"],
+    "pluginIds": [
+      "filevine"
+    ],
     "providerName": "Filevine",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       },
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5037,7 +5433,9 @@
   },
   {
     "pluginId": "finage",
-    "pluginIds": ["finage"],
+    "pluginIds": [
+      "finage"
+    ],
     "providerName": "Finage",
     "authModes": [
       {
@@ -5052,12 +5450,16 @@
   },
   {
     "pluginId": "findymail",
-    "pluginIds": ["findymail"],
+    "pluginIds": [
+      "findymail"
+    ],
     "providerName": "Findymail",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5067,12 +5469,16 @@
   },
   {
     "pluginId": "finerworks",
-    "pluginIds": ["finerworks"],
+    "pluginIds": [
+      "finerworks"
+    ],
     "providerName": "FinerWorks",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["app_key"]
+        "accountFields": [
+          "app_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5082,7 +5488,9 @@
   },
   {
     "pluginId": "finmei",
-    "pluginIds": ["finmei"],
+    "pluginIds": [
+      "finmei"
+    ],
     "providerName": "Finmei",
     "authModes": [
       {
@@ -5097,7 +5505,9 @@
   },
   {
     "pluginId": "firebase",
-    "pluginIds": ["firebase"],
+    "pluginIds": [
+      "firebase"
+    ],
     "providerName": "Firebase",
     "authModes": [
       {
@@ -5112,7 +5522,9 @@
   },
   {
     "pluginId": "fireberry",
-    "pluginIds": ["fireberry"],
+    "pluginIds": [
+      "fireberry"
+    ],
     "providerName": "Fireberry",
     "authModes": [
       {
@@ -5161,12 +5573,16 @@
   },
   {
     "pluginId": "fixer",
-    "pluginIds": ["fixer"],
+    "pluginIds": [
+      "fixer"
+    ],
     "providerName": "Fixer",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["one"]
+        "accountFields": [
+          "one"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5195,7 +5611,9 @@
   },
   {
     "pluginId": "flutterwave",
-    "pluginIds": ["flutterwave"],
+    "pluginIds": [
+      "flutterwave"
+    ],
     "providerName": "Flutterwave",
     "authModes": [
       {
@@ -5210,12 +5628,16 @@
   },
   {
     "pluginId": "fluxguard",
-    "pluginIds": ["fluxguard"],
+    "pluginIds": [
+      "fluxguard"
+    ],
     "providerName": "Fluxguard",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5225,7 +5647,9 @@
   },
   {
     "pluginId": "fly",
-    "pluginIds": ["fly"],
+    "pluginIds": [
+      "fly"
+    ],
     "providerName": "Fly.io",
     "authModes": [
       {
@@ -5240,12 +5664,16 @@
   },
   {
     "pluginId": "folk",
-    "pluginIds": ["folk"],
+    "pluginIds": [
+      "folk"
+    ],
     "providerName": "Folk",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5255,12 +5683,16 @@
   },
   {
     "pluginId": "followupboss",
-    "pluginIds": ["followupboss"],
+    "pluginIds": [
+      "followupboss"
+    ],
     "providerName": "Follow Up Boss",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5270,7 +5702,9 @@
   },
   {
     "pluginId": "fomo",
-    "pluginIds": ["fomo"],
+    "pluginIds": [
+      "fomo"
+    ],
     "providerName": "Fomo",
     "authModes": [
       {
@@ -5285,12 +5719,16 @@
   },
   {
     "pluginId": "forcemanager",
-    "pluginIds": ["forcemanager"],
+    "pluginIds": [
+      "forcemanager"
+    ],
     "providerName": "ForceManager",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["public_key"]
+        "accountFields": [
+          "public_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5317,7 +5755,9 @@
   },
   {
     "pluginId": "formdesk",
-    "pluginIds": ["formdesk"],
+    "pluginIds": [
+      "formdesk"
+    ],
     "providerName": "Formdesk",
     "authModes": [
       {
@@ -5332,7 +5772,9 @@
   },
   {
     "pluginId": "foursquare",
-    "pluginIds": ["foursquare"],
+    "pluginIds": [
+      "foursquare"
+    ],
     "providerName": "Foursquare",
     "authModes": [
       {
@@ -5347,12 +5789,16 @@
   },
   {
     "pluginId": "freeagent",
-    "pluginIds": ["freeagent"],
+    "pluginIds": [
+      "freeagent"
+    ],
     "providerName": "FreeAgent",
     "authModes": [
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -5369,7 +5815,9 @@
   },
   {
     "pluginId": "freshbooks",
-    "pluginIds": ["freshbooks"],
+    "pluginIds": [
+      "freshbooks"
+    ],
     "providerName": "FreshBooks",
     "authModes": [
       {
@@ -5394,12 +5842,16 @@
   },
   {
     "pluginId": "freshdesk",
-    "pluginIds": ["freshdesk"],
+    "pluginIds": [
+      "freshdesk"
+    ],
     "providerName": "Freshdesk",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["domain"]
+        "accountFields": [
+          "domain"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5409,7 +5861,9 @@
   },
   {
     "pluginId": "fundable",
-    "pluginIds": ["fundable"],
+    "pluginIds": [
+      "fundable"
+    ],
     "providerName": "Fundable",
     "authModes": [
       {
@@ -5424,12 +5878,16 @@
   },
   {
     "pluginId": "gagelist",
-    "pluginIds": ["gagelist"],
+    "pluginIds": [
+      "gagelist"
+    ],
     "providerName": "GageList",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_secret"]
+        "accountFields": [
+          "api_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5439,7 +5897,9 @@
   },
   {
     "pluginId": "gamma",
-    "pluginIds": ["gamma"],
+    "pluginIds": [
+      "gamma"
+    ],
     "providerName": "Gamma",
     "authModes": [
       {
@@ -5454,12 +5914,16 @@
   },
   {
     "pluginId": "gatherup",
-    "pluginIds": ["gatherup"],
+    "pluginIds": [
+      "gatherup"
+    ],
     "providerName": "GatherUp",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_secret"]
+        "accountFields": [
+          "api_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5486,7 +5950,9 @@
   },
   {
     "pluginId": "genderapi",
-    "pluginIds": ["genderapi"],
+    "pluginIds": [
+      "genderapi"
+    ],
     "providerName": "Gender API",
     "authModes": [
       {
@@ -5501,7 +5967,9 @@
   },
   {
     "pluginId": "genderapiio",
-    "pluginIds": ["genderapiio"],
+    "pluginIds": [
+      "genderapiio"
+    ],
     "providerName": "GenderAPI.io",
     "authModes": [
       {
@@ -5516,7 +5984,9 @@
   },
   {
     "pluginId": "genderize",
-    "pluginIds": ["genderize"],
+    "pluginIds": [
+      "genderize"
+    ],
     "providerName": "Genderize",
     "authModes": [
       {
@@ -5531,7 +6001,9 @@
   },
   {
     "pluginId": "geoapify",
-    "pluginIds": ["geoapify"],
+    "pluginIds": [
+      "geoapify"
+    ],
     "providerName": "Geoapify",
     "authModes": [
       {
@@ -5546,7 +6018,9 @@
   },
   {
     "pluginId": "geocodio",
-    "pluginIds": ["geocodio"],
+    "pluginIds": [
+      "geocodio"
+    ],
     "providerName": "Geocodio",
     "authModes": [
       {
@@ -5561,7 +6035,9 @@
   },
   {
     "pluginId": "geokeo",
-    "pluginIds": ["geokeo"],
+    "pluginIds": [
+      "geokeo"
+    ],
     "providerName": "Geokeo",
     "authModes": [
       {
@@ -5576,12 +6052,16 @@
   },
   {
     "pluginId": "getprospect",
-    "pluginIds": ["getprospect"],
+    "pluginIds": [
+      "getprospect"
+    ],
     "providerName": "GetProspect",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5591,12 +6071,17 @@
   },
   {
     "pluginId": "ghost",
-    "pluginIds": ["ghost"],
+    "pluginIds": [
+      "ghost"
+    ],
     "providerName": "Ghost",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["site_url", "content_api_key"]
+        "accountFields": [
+          "site_url",
+          "content_api_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5606,7 +6091,9 @@
   },
   {
     "pluginId": "giftup",
-    "pluginIds": ["giftup"],
+    "pluginIds": [
+      "giftup"
+    ],
     "providerName": "Gift Up!",
     "authModes": [
       {
@@ -5621,7 +6108,9 @@
   },
   {
     "pluginId": "gigasheet",
-    "pluginIds": ["gigasheet"],
+    "pluginIds": [
+      "gigasheet"
+    ],
     "providerName": "Gigasheet",
     "authModes": [
       {
@@ -5636,12 +6125,16 @@
   },
   {
     "pluginId": "giphy",
-    "pluginIds": ["giphy"],
+    "pluginIds": [
+      "giphy"
+    ],
     "providerName": "GIPHY",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5651,12 +6144,16 @@
   },
   {
     "pluginId": "gitea",
-    "pluginIds": ["gitea"],
+    "pluginIds": [
+      "gitea"
+    ],
     "providerName": "Gitea",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["instance_url"]
+        "accountFields": [
+          "instance_url"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5746,7 +6243,9 @@
   },
   {
     "pluginId": "givebutter",
-    "pluginIds": ["givebutter"],
+    "pluginIds": [
+      "givebutter"
+    ],
     "providerName": "Givebutter",
     "authModes": [
       {
@@ -5780,12 +6279,17 @@
   },
   {
     "pluginId": "gleap",
-    "pluginIds": ["gleap"],
+    "pluginIds": [
+      "gleap"
+    ],
     "providerName": "Gleap",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["project_id", "region"]
+        "accountFields": [
+          "project_id",
+          "region"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5795,7 +6299,9 @@
   },
   {
     "pluginId": "globalping",
-    "pluginIds": ["globalping"],
+    "pluginIds": [
+      "globalping"
+    ],
     "providerName": "Globalping",
     "authModes": [
       {
@@ -5845,7 +6351,9 @@
   },
   {
     "pluginId": "gmicloud",
-    "pluginIds": ["gmicloud"],
+    "pluginIds": [
+      "gmicloud"
+    ],
     "providerName": "GMI Cloud",
     "authModes": [
       {
@@ -5860,12 +6368,16 @@
   },
   {
     "pluginId": "godial",
-    "pluginIds": ["godial"],
+    "pluginIds": [
+      "godial"
+    ],
     "providerName": "GoDial",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5875,12 +6387,16 @@
   },
   {
     "pluginId": "gong",
-    "pluginIds": ["gong"],
+    "pluginIds": [
+      "gong"
+    ],
     "providerName": "Gong",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_key_secret"]
+        "accountFields": [
+          "api_key_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -5909,7 +6425,9 @@
   },
   {
     "pluginId": "googleadmin",
-    "pluginIds": ["googleadmin"],
+    "pluginIds": [
+      "googleadmin"
+    ],
     "providerName": "Google Admin",
     "authModes": [
       {
@@ -5941,7 +6459,9 @@
   },
   {
     "pluginId": "googleads",
-    "pluginIds": ["googleads"],
+    "pluginIds": [
+      "googleads"
+    ],
     "providerName": "Google Ads",
     "authModes": [
       {
@@ -5954,7 +6474,9 @@
       "providerName": "Google",
       "authUrl": "https://accounts.google.com/o/oauth2/v2/auth",
       "tokenUrl": "https://oauth2.googleapis.com/token",
-      "scopes": ["https://www.googleapis.com/auth/adwords"],
+      "scopes": [
+        "https://www.googleapis.com/auth/adwords"
+      ],
       "authParams": {
         "access_type": "offline",
         "prompt": "consent"
@@ -6059,12 +6581,16 @@
   },
   {
     "pluginId": "googleclassroom",
-    "pluginIds": ["googleclassroom"],
+    "pluginIds": [
+      "googleclassroom"
+    ],
     "providerName": "Google Classroom",
     "authModes": [
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -6120,7 +6646,9 @@
   },
   {
     "pluginId": "googlecontacts",
-    "pluginIds": ["googlecontacts"],
+    "pluginIds": [
+      "googlecontacts"
+    ],
     "providerName": "Google Contacts",
     "authModes": [
       {
@@ -6268,7 +6796,9 @@
   },
   {
     "pluginId": "googlephotos",
-    "pluginIds": ["googlephotos"],
+    "pluginIds": [
+      "googlephotos"
+    ],
     "providerName": "Google Photos",
     "authModes": [
       {
@@ -6297,7 +6827,9 @@
   },
   {
     "pluginId": "googlesearchconsole",
-    "pluginIds": ["googlesearchconsole"],
+    "pluginIds": [
+      "googlesearchconsole"
+    ],
     "providerName": "Google Search Console",
     "authModes": [
       {
@@ -6310,7 +6842,9 @@
       "providerName": "Google",
       "authUrl": "https://accounts.google.com/o/oauth2/v2/auth",
       "tokenUrl": "https://oauth2.googleapis.com/token",
-      "scopes": ["https://www.googleapis.com/auth/webmasters"],
+      "scopes": [
+        "https://www.googleapis.com/auth/webmasters"
+      ],
       "authParams": {
         "access_type": "offline",
         "prompt": "consent"
@@ -6354,7 +6888,9 @@
   },
   {
     "pluginId": "googleslides",
-    "pluginIds": ["googleslides"],
+    "pluginIds": [
+      "googleslides"
+    ],
     "providerName": "Google Slides",
     "authModes": [
       {
@@ -6382,12 +6918,16 @@
   },
   {
     "pluginId": "googletasks",
-    "pluginIds": ["googletasks"],
+    "pluginIds": [
+      "googletasks"
+    ],
     "providerName": "Google Tasks",
     "authModes": [
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -6395,7 +6935,9 @@
       "providerName": "Google",
       "authUrl": "https://accounts.google.com/o/oauth2/v2/auth",
       "tokenUrl": "https://oauth2.googleapis.com/token",
-      "scopes": ["https://www.googleapis.com/auth/tasks"],
+      "scopes": [
+        "https://www.googleapis.com/auth/tasks"
+      ],
       "authParams": {
         "access_type": "offline",
         "prompt": "consent"
@@ -6407,12 +6949,17 @@
   },
   {
     "pluginId": "gorgias",
-    "pluginIds": ["gorgias"],
+    "pluginIds": [
+      "gorgias"
+    ],
     "providerName": "Gorgias",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["email", "tenant_external_id"]
+        "accountFields": [
+          "email",
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -6422,12 +6969,16 @@
   },
   {
     "pluginId": "gosquared",
-    "pluginIds": ["gosquared"],
+    "pluginIds": [
+      "gosquared"
+    ],
     "providerName": "GoSquared",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["site_token"]
+        "accountFields": [
+          "site_token"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -6475,12 +7026,16 @@
   },
   {
     "pluginId": "grist",
-    "pluginIds": ["grist"],
+    "pluginIds": [
+      "grist"
+    ],
     "providerName": "Grist",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["base_url"]
+        "accountFields": [
+          "base_url"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -6509,7 +7064,9 @@
   },
   {
     "pluginId": "gumroad",
-    "pluginIds": ["gumroad"],
+    "pluginIds": [
+      "gumroad"
+    ],
     "providerName": "Gumroad",
     "authModes": [
       {
@@ -6560,7 +7117,9 @@
   },
   {
     "pluginId": "handwrytten",
-    "pluginIds": ["handwrytten"],
+    "pluginIds": [
+      "handwrytten"
+    ],
     "providerName": "Handwrytten",
     "authModes": [
       {
@@ -6575,12 +7134,16 @@
   },
   {
     "pluginId": "happyscribe",
-    "pluginIds": ["happyscribe"],
+    "pluginIds": [
+      "happyscribe"
+    ],
     "providerName": "Happy Scribe",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -6628,7 +7191,9 @@
   },
   {
     "pluginId": "helpscout",
-    "pluginIds": ["helpscout"],
+    "pluginIds": [
+      "helpscout"
+    ],
     "providerName": "Help Scout",
     "authModes": [
       {
@@ -6637,7 +7202,11 @@
       },
       {
         "mode": "api_key",
-        "accountFields": ["client_id", "client_secret", "expires_at"]
+        "accountFields": [
+          "client_id",
+          "client_secret",
+          "expires_at"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -6654,12 +7223,16 @@
   },
   {
     "pluginId": "helpwise",
-    "pluginIds": ["helpwise"],
+    "pluginIds": [
+      "helpwise"
+    ],
     "providerName": "Helpwise",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_secret"]
+        "accountFields": [
+          "api_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -6688,7 +7261,9 @@
   },
   {
     "pluginId": "hex",
-    "pluginIds": ["hex"],
+    "pluginIds": [
+      "hex"
+    ],
     "providerName": "Hex",
     "authModes": [
       {
@@ -6722,7 +7297,9 @@
   },
   {
     "pluginId": "heyy",
-    "pluginIds": ["heyy"],
+    "pluginIds": [
+      "heyy"
+    ],
     "providerName": "Heyy",
     "authModes": [
       {
@@ -6737,7 +7314,9 @@
   },
   {
     "pluginId": "higgsfield",
-    "pluginIds": ["higgsfield"],
+    "pluginIds": [
+      "higgsfield"
+    ],
     "providerName": "Higgsfield",
     "authModes": [
       {
@@ -6752,12 +7331,16 @@
   },
   {
     "pluginId": "honeybadger",
-    "pluginIds": ["honeybadger"],
+    "pluginIds": [
+      "honeybadger"
+    ],
     "providerName": "Honeybadger",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["region"]
+        "accountFields": [
+          "region"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -6767,12 +7350,18 @@
   },
   {
     "pluginId": "honeyhive",
-    "pluginIds": ["honeyhive"],
+    "pluginIds": [
+      "honeyhive"
+    ],
     "providerName": "HoneyHive",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["base_url", "data_plane_api_key", "control_plane_api_key"]
+        "accountFields": [
+          "base_url",
+          "data_plane_api_key",
+          "control_plane_api_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -6782,12 +7371,16 @@
   },
   {
     "pluginId": "hookdeck",
-    "pluginIds": ["hookdeck"],
+    "pluginIds": [
+      "hookdeck"
+    ],
     "providerName": "Hookdeck",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -6797,7 +7390,9 @@
   },
   {
     "pluginId": "hotspotsystem",
-    "pluginIds": ["hotspotsystem"],
+    "pluginIds": [
+      "hotspotsystem"
+    ],
     "providerName": "HotspotSystem",
     "authModes": [
       {
@@ -6829,7 +7424,9 @@
   },
   {
     "pluginId": "hubplanner",
-    "pluginIds": ["hubplanner"],
+    "pluginIds": [
+      "hubplanner"
+    ],
     "providerName": "Hub Planner",
     "authModes": [
       {
@@ -6913,12 +7510,16 @@
   },
   {
     "pluginId": "humanitix",
-    "pluginIds": ["humanitix"],
+    "pluginIds": [
+      "humanitix"
+    ],
     "providerName": "Humanitix",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -6928,7 +7529,9 @@
   },
   {
     "pluginId": "hunterio",
-    "pluginIds": ["hunterio"],
+    "pluginIds": [
+      "hunterio"
+    ],
     "providerName": "Hunter.io",
     "authModes": [
       {
@@ -6943,12 +7546,16 @@
   },
   {
     "pluginId": "hypeauditor",
-    "pluginIds": ["hypeauditor"],
+    "pluginIds": [
+      "hypeauditor"
+    ],
     "providerName": "HypeAuditor",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["client_id"]
+        "accountFields": [
+          "client_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -6958,7 +7565,9 @@
   },
   {
     "pluginId": "hyperbrowser",
-    "pluginIds": ["hyperbrowser"],
+    "pluginIds": [
+      "hyperbrowser"
+    ],
     "providerName": "Hyperbrowser",
     "authModes": [
       {
@@ -6973,7 +7582,9 @@
   },
   {
     "pluginId": "identitycheck",
-    "pluginIds": ["identitycheck"],
+    "pluginIds": [
+      "identitycheck"
+    ],
     "providerName": "IdentityCheck",
     "authModes": [
       {
@@ -6988,7 +7599,9 @@
   },
   {
     "pluginId": "ignisign",
-    "pluginIds": ["ignisign"],
+    "pluginIds": [
+      "ignisign"
+    ],
     "providerName": "Ignisign",
     "authModes": [
       {
@@ -7003,7 +7616,9 @@
   },
   {
     "pluginId": "imagekit",
-    "pluginIds": ["imagekit"],
+    "pluginIds": [
+      "imagekit"
+    ],
     "providerName": "ImageKit",
     "authModes": [
       {
@@ -7018,7 +7633,9 @@
   },
   {
     "pluginId": "imagior",
-    "pluginIds": ["imagior"],
+    "pluginIds": [
+      "imagior"
+    ],
     "providerName": "Imagior",
     "authModes": [
       {
@@ -7033,7 +7650,9 @@
   },
   {
     "pluginId": "imejisio",
-    "pluginIds": ["imejisio"],
+    "pluginIds": [
+      "imejisio"
+    ],
     "providerName": "Imejis.io",
     "authModes": [
       {
@@ -7065,7 +7684,9 @@
   },
   {
     "pluginId": "imgix",
-    "pluginIds": ["imgix"],
+    "pluginIds": [
+      "imgix"
+    ],
     "providerName": "Imgix",
     "authModes": [
       {
@@ -7080,12 +7701,16 @@
   },
   {
     "pluginId": "inboxkit",
-    "pluginIds": ["inboxkit"],
+    "pluginIds": [
+      "inboxkit"
+    ],
     "providerName": "InboxKit",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7095,7 +7720,9 @@
   },
   {
     "pluginId": "inkbox",
-    "pluginIds": ["inkbox"],
+    "pluginIds": [
+      "inkbox"
+    ],
     "providerName": "Inkbox",
     "authModes": [
       {
@@ -7135,7 +7762,9 @@
   },
   {
     "pluginId": "instabox",
-    "pluginIds": ["instabox"],
+    "pluginIds": [
+      "instabox"
+    ],
     "providerName": "InstaBox",
     "authModes": [
       {
@@ -7183,12 +7812,16 @@
   },
   {
     "pluginId": "instantly",
-    "pluginIds": ["instantly"],
+    "pluginIds": [
+      "instantly"
+    ],
     "providerName": "Instantly",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7215,7 +7848,9 @@
   },
   {
     "pluginId": "interzoid",
-    "pluginIds": ["interzoid"],
+    "pluginIds": [
+      "interzoid"
+    ],
     "providerName": "Interzoid",
     "authModes": [
       {
@@ -7230,7 +7865,9 @@
   },
   {
     "pluginId": "ip2proxy",
-    "pluginIds": ["ip2proxy"],
+    "pluginIds": [
+      "ip2proxy"
+    ],
     "providerName": "IP2Proxy",
     "authModes": [
       {
@@ -7245,7 +7882,9 @@
   },
   {
     "pluginId": "ip2whois",
-    "pluginIds": ["ip2whois"],
+    "pluginIds": [
+      "ip2whois"
+    ],
     "providerName": "IP2WHOIS",
     "authModes": [
       {
@@ -7311,7 +7950,9 @@
   },
   {
     "pluginId": "jobnimbus",
-    "pluginIds": ["jobnimbus"],
+    "pluginIds": [
+      "jobnimbus"
+    ],
     "providerName": "JobNimbus",
     "authModes": [
       {
@@ -7326,7 +7967,9 @@
   },
   {
     "pluginId": "jotform",
-    "pluginIds": ["jotform"],
+    "pluginIds": [
+      "jotform"
+    ],
     "providerName": "Jotform",
     "authModes": [
       {
@@ -7341,12 +7984,17 @@
   },
   {
     "pluginId": "jumpcloud",
-    "pluginIds": ["jumpcloud"],
+    "pluginIds": [
+      "jumpcloud"
+    ],
     "providerName": "JumpCloud",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["region", "org_id"]
+        "accountFields": [
+          "region",
+          "org_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7356,7 +8004,9 @@
   },
   {
     "pluginId": "junglescout",
-    "pluginIds": ["junglescout"],
+    "pluginIds": [
+      "junglescout"
+    ],
     "providerName": "Jungle Scout",
     "authModes": [
       {
@@ -7371,7 +8021,9 @@
   },
   {
     "pluginId": "kadoa",
-    "pluginIds": ["kadoa"],
+    "pluginIds": [
+      "kadoa"
+    ],
     "providerName": "Kadoa",
     "authModes": [
       {
@@ -7405,12 +8057,16 @@
   },
   {
     "pluginId": "kalshi",
-    "pluginIds": ["kalshi"],
+    "pluginIds": [
+      "kalshi"
+    ],
     "providerName": "Kalshi",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["private_key"]
+        "accountFields": [
+          "private_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7420,12 +8076,16 @@
   },
   {
     "pluginId": "kanbanize",
-    "pluginIds": ["kanbanize"],
+    "pluginIds": [
+      "kanbanize"
+    ],
     "providerName": "Kanbanize",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["subdomain"]
+        "accountFields": [
+          "subdomain"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7435,12 +8095,16 @@
   },
   {
     "pluginId": "keen",
-    "pluginIds": ["keen"],
+    "pluginIds": [
+      "keen"
+    ],
     "providerName": "Keen",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["project_id"]
+        "accountFields": [
+          "project_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7450,7 +8114,9 @@
   },
   {
     "pluginId": "keenable",
-    "pluginIds": ["keenable"],
+    "pluginIds": [
+      "keenable"
+    ],
     "providerName": "Keenable",
     "authModes": [
       {
@@ -7465,7 +8131,9 @@
   },
   {
     "pluginId": "kernel",
-    "pluginIds": ["kernel"],
+    "pluginIds": [
+      "kernel"
+    ],
     "providerName": "Kernel",
     "authModes": [
       {
@@ -7480,7 +8148,9 @@
   },
   {
     "pluginId": "keyword",
-    "pluginIds": ["keyword"],
+    "pluginIds": [
+      "keyword"
+    ],
     "providerName": "Keyword",
     "authModes": [
       {
@@ -7515,7 +8185,9 @@
   },
   {
     "pluginId": "kickbox",
-    "pluginIds": ["kickbox"],
+    "pluginIds": [
+      "kickbox"
+    ],
     "providerName": "Kickbox",
     "authModes": [
       {
@@ -7530,7 +8202,9 @@
   },
   {
     "pluginId": "kit",
-    "pluginIds": ["kit"],
+    "pluginIds": [
+      "kit"
+    ],
     "providerName": "Kit",
     "authModes": [
       {
@@ -7545,7 +8219,9 @@
   },
   {
     "pluginId": "klaviyo",
-    "pluginIds": ["klaviyo"],
+    "pluginIds": [
+      "klaviyo"
+    ],
     "providerName": "Klaviyo",
     "authModes": [
       {
@@ -7560,7 +8236,9 @@
   },
   {
     "pluginId": "klazify",
-    "pluginIds": ["klazify"],
+    "pluginIds": [
+      "klazify"
+    ],
     "providerName": "Klazify",
     "authModes": [
       {
@@ -7575,7 +8253,9 @@
   },
   {
     "pluginId": "kling",
-    "pluginIds": ["kling"],
+    "pluginIds": [
+      "kling"
+    ],
     "providerName": "Kling",
     "authModes": [
       {
@@ -7590,12 +8270,16 @@
   },
   {
     "pluginId": "klipfolio",
-    "pluginIds": ["klipfolio"],
+    "pluginIds": [
+      "klipfolio"
+    ],
     "providerName": "Klipfolio",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7605,12 +8289,16 @@
   },
   {
     "pluginId": "knack",
-    "pluginIds": ["knack"],
+    "pluginIds": [
+      "knack"
+    ],
     "providerName": "Knack",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_secret"]
+        "accountFields": [
+          "api_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7620,12 +8308,16 @@
   },
   {
     "pluginId": "kofi",
-    "pluginIds": ["kofi"],
+    "pluginIds": [
+      "kofi"
+    ],
     "providerName": "Ko-fi",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["verification_token"]
+        "accountFields": [
+          "verification_token"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7635,12 +8327,16 @@
   },
   {
     "pluginId": "kommo",
-    "pluginIds": ["kommo"],
+    "pluginIds": [
+      "kommo"
+    ],
     "providerName": "Kommo",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["subdomain"]
+        "accountFields": [
+          "subdomain"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7650,12 +8346,16 @@
   },
   {
     "pluginId": "kontentai",
-    "pluginIds": ["kontentai"],
+    "pluginIds": [
+      "kontentai"
+    ],
     "providerName": "Kontent.ai",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["delivery_api_key"]
+        "accountFields": [
+          "delivery_api_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7665,12 +8365,16 @@
   },
   {
     "pluginId": "krakenio",
-    "pluginIds": ["krakenio"],
+    "pluginIds": [
+      "krakenio"
+    ],
     "providerName": "Kraken.io",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_secret"]
+        "accountFields": [
+          "api_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7680,7 +8384,9 @@
   },
   {
     "pluginId": "labs64netlicensing",
-    "pluginIds": ["labs64netlicensing"],
+    "pluginIds": [
+      "labs64netlicensing"
+    ],
     "providerName": "Labs64 NetLicensing",
     "authModes": [
       {
@@ -7695,7 +8401,9 @@
   },
   {
     "pluginId": "laposta",
-    "pluginIds": ["laposta"],
+    "pluginIds": [
+      "laposta"
+    ],
     "providerName": "Laposta",
     "authModes": [
       {
@@ -7710,7 +8418,9 @@
   },
   {
     "pluginId": "launchdarkly",
-    "pluginIds": ["launchdarkly"],
+    "pluginIds": [
+      "launchdarkly"
+    ],
     "providerName": "LaunchDarkly",
     "authModes": [
       {
@@ -7725,12 +8435,16 @@
   },
   {
     "pluginId": "leexi",
-    "pluginIds": ["leexi"],
+    "pluginIds": [
+      "leexi"
+    ],
     "providerName": "Leexi",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["key_secret"]
+        "accountFields": [
+          "key_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7740,12 +8454,17 @@
   },
   {
     "pluginId": "leiga",
-    "pluginIds": ["leiga"],
+    "pluginIds": [
+      "leiga"
+    ],
     "providerName": "Leiga",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["client_id", "access_token"]
+        "accountFields": [
+          "client_id",
+          "access_token"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7755,7 +8474,9 @@
   },
   {
     "pluginId": "lemlist",
-    "pluginIds": ["lemlist"],
+    "pluginIds": [
+      "lemlist"
+    ],
     "providerName": "Lemlist",
     "authModes": [
       {
@@ -7770,7 +8491,9 @@
   },
   {
     "pluginId": "lemonsqueezy",
-    "pluginIds": ["lemonsqueezy"],
+    "pluginIds": [
+      "lemonsqueezy"
+    ],
     "providerName": "Lemon Squeezy",
     "authModes": [
       {
@@ -7785,7 +8508,9 @@
   },
   {
     "pluginId": "letta",
-    "pluginIds": ["letta"],
+    "pluginIds": [
+      "letta"
+    ],
     "providerName": "Letta",
     "authModes": [
       {
@@ -7800,16 +8525,22 @@
   },
   {
     "pluginId": "lever",
-    "pluginIds": ["lever"],
+    "pluginIds": [
+      "lever"
+    ],
     "providerName": "Lever",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       },
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -7857,7 +8588,9 @@
   },
   {
     "pluginId": "lexoffice",
-    "pluginIds": ["lexoffice"],
+    "pluginIds": [
+      "lexoffice"
+    ],
     "providerName": "Lexoffice",
     "authModes": [
       {
@@ -7915,7 +8648,9 @@
   },
   {
     "pluginId": "linguapop",
-    "pluginIds": ["linguapop"],
+    "pluginIds": [
+      "linguapop"
+    ],
     "providerName": "Linguapop",
     "authModes": [
       {
@@ -7969,7 +8704,9 @@
   },
   {
     "pluginId": "linkhut",
-    "pluginIds": ["linkhut"],
+    "pluginIds": [
+      "linkhut"
+    ],
     "providerName": "Linkhut",
     "authModes": [
       {
@@ -7984,7 +8721,9 @@
   },
   {
     "pluginId": "linkly",
-    "pluginIds": ["linkly"],
+    "pluginIds": [
+      "linkly"
+    ],
     "providerName": "Linkly",
     "authModes": [
       {
@@ -7999,7 +8738,9 @@
   },
   {
     "pluginId": "linkup",
-    "pluginIds": ["linkup"],
+    "pluginIds": [
+      "linkup"
+    ],
     "providerName": "Linkup",
     "authModes": [
       {
@@ -8014,7 +8755,9 @@
   },
   {
     "pluginId": "listclean",
-    "pluginIds": ["listclean"],
+    "pluginIds": [
+      "listclean"
+    ],
     "providerName": "Listclean",
     "authModes": [
       {
@@ -8029,7 +8772,9 @@
   },
   {
     "pluginId": "listennotes",
-    "pluginIds": ["listennotes"],
+    "pluginIds": [
+      "listennotes"
+    ],
     "providerName": "Listen Notes",
     "authModes": [
       {
@@ -8044,7 +8789,9 @@
   },
   {
     "pluginId": "litescrape",
-    "pluginIds": ["litescrape"],
+    "pluginIds": [
+      "litescrape"
+    ],
     "providerName": "LiteScrape",
     "authModes": [
       {
@@ -8059,7 +8806,9 @@
   },
   {
     "pluginId": "livesession",
-    "pluginIds": ["livesession"],
+    "pluginIds": [
+      "livesession"
+    ],
     "providerName": "LiveSession",
     "authModes": [
       {
@@ -8074,7 +8823,9 @@
   },
   {
     "pluginId": "lob",
-    "pluginIds": ["lob"],
+    "pluginIds": [
+      "lob"
+    ],
     "providerName": "Lob",
     "authModes": [
       {
@@ -8089,7 +8840,9 @@
   },
   {
     "pluginId": "logodev",
-    "pluginIds": ["logodev"],
+    "pluginIds": [
+      "logodev"
+    ],
     "providerName": "Logo.dev",
     "authModes": [
       {
@@ -8104,12 +8857,16 @@
   },
   {
     "pluginId": "loomio",
-    "pluginIds": ["loomio"],
+    "pluginIds": [
+      "loomio"
+    ],
     "providerName": "Loomio",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["base_url"]
+        "accountFields": [
+          "base_url"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8119,7 +8876,9 @@
   },
   {
     "pluginId": "loops",
-    "pluginIds": ["loops"],
+    "pluginIds": [
+      "loops"
+    ],
     "providerName": "Loops",
     "authModes": [
       {
@@ -8151,7 +8910,9 @@
   },
   {
     "pluginId": "lusha",
-    "pluginIds": ["lusha"],
+    "pluginIds": [
+      "lusha"
+    ],
     "providerName": "Lusha",
     "authModes": [
       {
@@ -8166,7 +8927,9 @@
   },
   {
     "pluginId": "magichour",
-    "pluginIds": ["magichour"],
+    "pluginIds": [
+      "magichour"
+    ],
     "providerName": "Magic Hour",
     "authModes": [
       {
@@ -8198,7 +8961,9 @@
   },
   {
     "pluginId": "mailcheck",
-    "pluginIds": ["mailcheck"],
+    "pluginIds": [
+      "mailcheck"
+    ],
     "providerName": "Mailcheck",
     "authModes": [
       {
@@ -8238,12 +9003,16 @@
   },
   {
     "pluginId": "mailcoach",
-    "pluginIds": ["mailcoach"],
+    "pluginIds": [
+      "mailcoach"
+    ],
     "providerName": "Mailcoach",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_url"]
+        "accountFields": [
+          "api_url"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8253,7 +9022,9 @@
   },
   {
     "pluginId": "mailsso",
-    "pluginIds": ["mailsso"],
+    "pluginIds": [
+      "mailsso"
+    ],
     "providerName": "Mails.so",
     "authModes": [
       {
@@ -8287,12 +9058,16 @@
   },
   {
     "pluginId": "make",
-    "pluginIds": ["make"],
+    "pluginIds": [
+      "make"
+    ],
     "providerName": "Make",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["zone"]
+        "accountFields": [
+          "zone"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8302,7 +9077,9 @@
   },
   {
     "pluginId": "mapbox",
-    "pluginIds": ["mapbox"],
+    "pluginIds": [
+      "mapbox"
+    ],
     "providerName": "Mapbox",
     "authModes": [
       {
@@ -8317,7 +9094,9 @@
   },
   {
     "pluginId": "maritime",
-    "pluginIds": ["maritime"],
+    "pluginIds": [
+      "maritime"
+    ],
     "providerName": "Maritime",
     "authModes": [
       {
@@ -8349,7 +9128,9 @@
   },
   {
     "pluginId": "melo",
-    "pluginIds": ["melo"],
+    "pluginIds": [
+      "melo"
+    ],
     "providerName": "Melo",
     "authModes": [
       {
@@ -8364,7 +9145,9 @@
   },
   {
     "pluginId": "mem0",
-    "pluginIds": ["mem0"],
+    "pluginIds": [
+      "mem0"
+    ],
     "providerName": "Mem0",
     "authModes": [
       {
@@ -8379,7 +9162,9 @@
   },
   {
     "pluginId": "memberspot",
-    "pluginIds": ["memberspot"],
+    "pluginIds": [
+      "memberspot"
+    ],
     "providerName": "MemberSpot",
     "authModes": [
       {
@@ -8394,7 +9179,9 @@
   },
   {
     "pluginId": "memberstack",
-    "pluginIds": ["memberstack"],
+    "pluginIds": [
+      "memberstack"
+    ],
     "providerName": "Memberstack",
     "authModes": [
       {
@@ -8426,12 +9213,16 @@
   },
   {
     "pluginId": "metaads",
-    "pluginIds": ["metaads"],
+    "pluginIds": [
+      "metaads"
+    ],
     "providerName": "Meta Ads",
     "authModes": [
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -8439,7 +9230,10 @@
       "providerName": "Meta Ads",
       "authUrl": "https://www.facebook.com/v27.0/dialog/oauth",
       "tokenUrl": "https://graph.facebook.com/v27.0/oauth/access_token",
-      "scopes": ["ads_read", "ads_management"]
+      "scopes": [
+        "ads_read",
+        "ads_management"
+      ]
     },
     "icon": "/brand-img/metaads.png",
     "vaultCredentialType": "Metaads",
@@ -8447,12 +9241,16 @@
   },
   {
     "pluginId": "metabase",
-    "pluginIds": ["metabase"],
+    "pluginIds": [
+      "metabase"
+    ],
     "providerName": "Metabase",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["base_url"]
+        "accountFields": [
+          "base_url"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8462,7 +9260,9 @@
   },
   {
     "pluginId": "microsoftclarity",
-    "pluginIds": ["microsoftclarity"],
+    "pluginIds": [
+      "microsoftclarity"
+    ],
     "providerName": "Microsoft Clarity",
     "authModes": [
       {
@@ -8477,12 +9277,16 @@
   },
   {
     "pluginId": "minerstat",
-    "pluginIds": ["minerstat"],
+    "pluginIds": [
+      "minerstat"
+    ],
     "providerName": "Minerstat",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8492,7 +9296,9 @@
   },
   {
     "pluginId": "minimax",
-    "pluginIds": ["minimax"],
+    "pluginIds": [
+      "minimax"
+    ],
     "providerName": "MiniMax",
     "authModes": [
       {
@@ -8507,7 +9313,9 @@
   },
   {
     "pluginId": "miro",
-    "pluginIds": ["miro"],
+    "pluginIds": [
+      "miro"
+    ],
     "providerName": "Miro",
     "authModes": [
       {
@@ -8522,7 +9330,9 @@
   },
   {
     "pluginId": "missive",
-    "pluginIds": ["missive"],
+    "pluginIds": [
+      "missive"
+    ],
     "providerName": "Missive",
     "authModes": [
       {
@@ -8537,7 +9347,9 @@
   },
   {
     "pluginId": "mistralai",
-    "pluginIds": ["mistralai"],
+    "pluginIds": [
+      "mistralai"
+    ],
     "providerName": "Mistral AI",
     "authModes": [
       {
@@ -8552,12 +9364,16 @@
   },
   {
     "pluginId": "mixmax",
-    "pluginIds": ["mixmax"],
+    "pluginIds": [
+      "mixmax"
+    ],
     "providerName": "Mixmax",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8567,7 +9383,9 @@
   },
   {
     "pluginId": "mixpanel",
-    "pluginIds": ["mixpanel"],
+    "pluginIds": [
+      "mixpanel"
+    ],
     "providerName": "Mixpanel",
     "authModes": [
       {
@@ -8588,7 +9406,9 @@
   },
   {
     "pluginId": "mocean",
-    "pluginIds": ["mocean"],
+    "pluginIds": [
+      "mocean"
+    ],
     "providerName": "Mocean",
     "authModes": [
       {
@@ -8603,12 +9423,16 @@
   },
   {
     "pluginId": "moco",
-    "pluginIds": ["moco"],
+    "pluginIds": [
+      "moco"
+    ],
     "providerName": "Moco",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["subdomain"]
+        "accountFields": [
+          "subdomain"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8618,12 +9442,16 @@
   },
   {
     "pluginId": "modal",
-    "pluginIds": ["modal"],
+    "pluginIds": [
+      "modal"
+    ],
     "providerName": "Modal",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["token_id"]
+        "accountFields": [
+          "token_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8633,12 +9461,16 @@
   },
   {
     "pluginId": "modelry",
-    "pluginIds": ["modelry"],
+    "pluginIds": [
+      "modelry"
+    ],
     "providerName": "Modelry",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8665,7 +9497,9 @@
   },
   {
     "pluginId": "mondaymcp",
-    "pluginIds": ["mondaymcp"],
+    "pluginIds": [
+      "mondaymcp"
+    ],
     "providerName": "Monday MCP",
     "authModes": [
       {
@@ -8680,12 +9514,16 @@
   },
   {
     "pluginId": "moneybird",
-    "pluginIds": ["moneybird"],
+    "pluginIds": [
+      "moneybird"
+    ],
     "providerName": "Moneybird",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["administration_id"]
+        "accountFields": [
+          "administration_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8695,7 +9533,9 @@
   },
   {
     "pluginId": "mongodbatlas",
-    "pluginIds": ["mongodbatlas"],
+    "pluginIds": [
+      "mongodbatlas"
+    ],
     "providerName": "MongoDB Atlas",
     "authModes": [
       {
@@ -8710,7 +9550,9 @@
   },
   {
     "pluginId": "moonclerk",
-    "pluginIds": ["moonclerk"],
+    "pluginIds": [
+      "moonclerk"
+    ],
     "providerName": "MoonClerk",
     "authModes": [
       {
@@ -8725,7 +9567,9 @@
   },
   {
     "pluginId": "moosend",
-    "pluginIds": ["moosend"],
+    "pluginIds": [
+      "moosend"
+    ],
     "providerName": "Moosend",
     "authModes": [
       {
@@ -8740,12 +9584,16 @@
   },
   {
     "pluginId": "mopinion",
-    "pluginIds": ["mopinion"],
+    "pluginIds": [
+      "mopinion"
+    ],
     "providerName": "Mopinion",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["public_key"]
+        "accountFields": [
+          "public_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8755,12 +9603,16 @@
   },
   {
     "pluginId": "moretrees",
-    "pluginIds": ["moretrees"],
+    "pluginIds": [
+      "moretrees"
+    ],
     "providerName": "More Trees",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["account_code"]
+        "accountFields": [
+          "account_code"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8770,7 +9622,9 @@
   },
   {
     "pluginId": "motion",
-    "pluginIds": ["motion"],
+    "pluginIds": [
+      "motion"
+    ],
     "providerName": "Motion",
     "authModes": [
       {
@@ -8785,7 +9639,9 @@
   },
   {
     "pluginId": "moz",
-    "pluginIds": ["moz"],
+    "pluginIds": [
+      "moz"
+    ],
     "providerName": "Moz",
     "authModes": [
       {
@@ -8800,7 +9656,9 @@
   },
   {
     "pluginId": "mrscraper",
-    "pluginIds": ["mrscraper"],
+    "pluginIds": [
+      "mrscraper"
+    ],
     "providerName": "MrScraper",
     "authModes": [
       {
@@ -8815,12 +9673,16 @@
   },
   {
     "pluginId": "n8n",
-    "pluginIds": ["n8n"],
+    "pluginIds": [
+      "n8n"
+    ],
     "providerName": "n8n",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["instance_url"]
+        "accountFields": [
+          "instance_url"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8830,7 +9692,9 @@
   },
   {
     "pluginId": "nango",
-    "pluginIds": ["nango"],
+    "pluginIds": [
+      "nango"
+    ],
     "providerName": "Nango",
     "authModes": [
       {
@@ -8845,7 +9709,9 @@
   },
   {
     "pluginId": "nanonets",
-    "pluginIds": ["nanonets"],
+    "pluginIds": [
+      "nanonets"
+    ],
     "providerName": "Nanonets",
     "authModes": [
       {
@@ -8860,7 +9726,9 @@
   },
   {
     "pluginId": "nasa",
-    "pluginIds": ["nasa"],
+    "pluginIds": [
+      "nasa"
+    ],
     "providerName": "NASA",
     "authModes": [
       {
@@ -8875,7 +9743,9 @@
   },
   {
     "pluginId": "nasdaq",
-    "pluginIds": ["nasdaq"],
+    "pluginIds": [
+      "nasdaq"
+    ],
     "providerName": "Nasdaq Data Link",
     "authModes": [
       {
@@ -8890,7 +9760,9 @@
   },
   {
     "pluginId": "needle",
-    "pluginIds": ["needle"],
+    "pluginIds": [
+      "needle"
+    ],
     "providerName": "Needle",
     "authModes": [
       {
@@ -8922,12 +9794,16 @@
   },
   {
     "pluginId": "nethunt",
-    "pluginIds": ["nethunt"],
+    "pluginIds": [
+      "nethunt"
+    ],
     "providerName": "NetHunt CRM",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["email"]
+        "accountFields": [
+          "email"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8937,7 +9813,9 @@
   },
   {
     "pluginId": "netlify",
-    "pluginIds": ["netlify"],
+    "pluginIds": [
+      "netlify"
+    ],
     "providerName": "Netlify",
     "authModes": [
       {
@@ -8952,7 +9830,9 @@
   },
   {
     "pluginId": "neuronwriter",
-    "pluginIds": ["neuronwriter"],
+    "pluginIds": [
+      "neuronwriter"
+    ],
     "providerName": "NEURONwriter",
     "authModes": [
       {
@@ -8967,12 +9847,16 @@
   },
   {
     "pluginId": "neutrino",
-    "pluginIds": ["neutrino"],
+    "pluginIds": [
+      "neutrino"
+    ],
     "providerName": "Neutrino API",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["user_id"]
+        "accountFields": [
+          "user_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -8982,7 +9866,9 @@
   },
   {
     "pluginId": "neverbounce",
-    "pluginIds": ["neverbounce"],
+    "pluginIds": [
+      "neverbounce"
+    ],
     "providerName": "NeverBounce",
     "authModes": [
       {
@@ -8997,7 +9883,9 @@
   },
   {
     "pluginId": "newrelic",
-    "pluginIds": ["newrelic"],
+    "pluginIds": [
+      "newrelic"
+    ],
     "providerName": "New Relic",
     "authModes": [
       {
@@ -9012,7 +9900,9 @@
   },
   {
     "pluginId": "newsapi",
-    "pluginIds": ["newsapi"],
+    "pluginIds": [
+      "newsapi"
+    ],
     "providerName": "NewsAPI",
     "authModes": [
       {
@@ -9044,7 +9934,9 @@
   },
   {
     "pluginId": "ngrok",
-    "pluginIds": ["ngrok"],
+    "pluginIds": [
+      "ngrok"
+    ],
     "providerName": "ngrok",
     "authModes": [
       {
@@ -9059,7 +9951,9 @@
   },
   {
     "pluginId": "niftyimages",
-    "pluginIds": ["niftyimages"],
+    "pluginIds": [
+      "niftyimages"
+    ],
     "providerName": "NiftyImages",
     "authModes": [
       {
@@ -9074,7 +9968,9 @@
   },
   {
     "pluginId": "ninox",
-    "pluginIds": ["ninox"],
+    "pluginIds": [
+      "ninox"
+    ],
     "providerName": "Ninox",
     "authModes": [
       {
@@ -9089,7 +9985,9 @@
   },
   {
     "pluginId": "northflank",
-    "pluginIds": ["northflank"],
+    "pluginIds": [
+      "northflank"
+    ],
     "providerName": "Northflank",
     "authModes": [
       {
@@ -9143,12 +10041,16 @@
   },
   {
     "pluginId": "ntfy",
-    "pluginIds": ["ntfy"],
+    "pluginIds": [
+      "ntfy"
+    ],
     "providerName": "ntfy",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["base_url"]
+        "accountFields": [
+          "base_url"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -9158,12 +10060,16 @@
   },
   {
     "pluginId": "nutshell",
-    "pluginIds": ["nutshell"],
+    "pluginIds": [
+      "nutshell"
+    ],
     "providerName": "Nutshell",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["email"]
+        "accountFields": [
+          "email"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -9211,7 +10117,9 @@
   },
   {
     "pluginId": "octen",
-    "pluginIds": ["octen"],
+    "pluginIds": [
+      "octen"
+    ],
     "providerName": "Octen",
     "authModes": [
       {
@@ -9251,7 +10159,9 @@
   },
   {
     "pluginId": "omnisend",
-    "pluginIds": ["omnisend"],
+    "pluginIds": [
+      "omnisend"
+    ],
     "providerName": "Omnisend",
     "authModes": [
       {
@@ -9266,7 +10176,9 @@
   },
   {
     "pluginId": "onedesk",
-    "pluginIds": ["onedesk"],
+    "pluginIds": [
+      "onedesk"
+    ],
     "providerName": "OneDesk",
     "authModes": [
       {
@@ -9354,7 +10266,9 @@
   },
   {
     "pluginId": "opengraph",
-    "pluginIds": ["opengraph"],
+    "pluginIds": [
+      "opengraph"
+    ],
     "providerName": "OpenGraph.io",
     "authModes": [
       {
@@ -9386,7 +10300,9 @@
   },
   {
     "pluginId": "opensea",
-    "pluginIds": ["opensea"],
+    "pluginIds": [
+      "opensea"
+    ],
     "providerName": "OpenSea",
     "authModes": [
       {
@@ -9401,7 +10317,9 @@
   },
   {
     "pluginId": "openseo",
-    "pluginIds": ["openseo"],
+    "pluginIds": [
+      "openseo"
+    ],
     "providerName": "OpenSEO",
     "authModes": [
       {
@@ -9433,7 +10351,9 @@
   },
   {
     "pluginId": "orbit",
-    "pluginIds": ["orbit"],
+    "pluginIds": [
+      "orbit"
+    ],
     "providerName": "Orbit",
     "authModes": [
       {
@@ -9521,7 +10441,9 @@
   },
   {
     "pluginId": "pandadoc",
-    "pluginIds": ["pandadoc"],
+    "pluginIds": [
+      "pandadoc"
+    ],
     "providerName": "PandaDoc",
     "authModes": [
       {
@@ -9536,7 +10458,9 @@
   },
   {
     "pluginId": "paperform",
-    "pluginIds": ["paperform"],
+    "pluginIds": [
+      "paperform"
+    ],
     "providerName": "Paperform",
     "authModes": [
       {
@@ -9551,12 +10475,16 @@
   },
   {
     "pluginId": "paradym",
-    "pluginIds": ["paradym"],
+    "pluginIds": [
+      "paradym"
+    ],
     "providerName": "Paradym",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["wallet_id"]
+        "accountFields": [
+          "wallet_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -9566,7 +10494,9 @@
   },
   {
     "pluginId": "parallel",
-    "pluginIds": ["parallel"],
+    "pluginIds": [
+      "parallel"
+    ],
     "providerName": "Parallel",
     "authModes": [
       {
@@ -9581,16 +10511,22 @@
   },
   {
     "pluginId": "parma",
-    "pluginIds": ["parma"],
+    "pluginIds": [
+      "parma"
+    ],
     "providerName": "Parma",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       },
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -9598,7 +10534,9 @@
       "providerName": "Parma",
       "authUrl": "https://app.parma.ai/oauth/authorize",
       "tokenUrl": "https://app.parma.ai/oauth/token",
-      "scopes": ["full"],
+      "scopes": [
+        "full"
+      ],
       "requiresRegisteredRedirect": true
     },
     "icon": "/brand-img/parma.png",
@@ -9607,7 +10545,9 @@
   },
   {
     "pluginId": "parsehub",
-    "pluginIds": ["parsehub"],
+    "pluginIds": [
+      "parsehub"
+    ],
     "providerName": "ParseHub",
     "authModes": [
       {
@@ -9622,7 +10562,9 @@
   },
   {
     "pluginId": "parsera",
-    "pluginIds": ["parsera"],
+    "pluginIds": [
+      "parsera"
+    ],
     "providerName": "Parsera",
     "authModes": [
       {
@@ -9656,7 +10598,9 @@
   },
   {
     "pluginId": "parsio",
-    "pluginIds": ["parsio"],
+    "pluginIds": [
+      "parsio"
+    ],
     "providerName": "Parsio",
     "authModes": [
       {
@@ -9671,7 +10615,9 @@
   },
   {
     "pluginId": "passcreator",
-    "pluginIds": ["passcreator"],
+    "pluginIds": [
+      "passcreator"
+    ],
     "providerName": "Passcreator",
     "authModes": [
       {
@@ -9686,7 +10632,9 @@
   },
   {
     "pluginId": "payhere",
-    "pluginIds": ["payhere"],
+    "pluginIds": [
+      "payhere"
+    ],
     "providerName": "Payhere",
     "authModes": [
       {
@@ -9701,12 +10649,16 @@
   },
   {
     "pluginId": "payhip",
-    "pluginIds": ["payhip"],
+    "pluginIds": [
+      "payhip"
+    ],
     "providerName": "Payhip",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["product_secret_key"]
+        "accountFields": [
+          "product_secret_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -9716,12 +10668,17 @@
   },
   {
     "pluginId": "paypal",
-    "pluginIds": ["paypal"],
+    "pluginIds": [
+      "paypal"
+    ],
     "providerName": "PayPal",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["client_id", "environment"]
+        "accountFields": [
+          "client_id",
+          "environment"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -9731,7 +10688,9 @@
   },
   {
     "pluginId": "paystack",
-    "pluginIds": ["paystack"],
+    "pluginIds": [
+      "paystack"
+    ],
     "providerName": "Paystack",
     "authModes": [
       {
@@ -9746,7 +10705,9 @@
   },
   {
     "pluginId": "pdf4me",
-    "pluginIds": ["pdf4me"],
+    "pluginIds": [
+      "pdf4me"
+    ],
     "providerName": "PDF4me",
     "authModes": [
       {
@@ -9761,12 +10722,16 @@
   },
   {
     "pluginId": "pdfapi",
-    "pluginIds": ["pdfapi"],
+    "pluginIds": [
+      "pdfapi"
+    ],
     "providerName": "PDF-API.io",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -9776,12 +10741,16 @@
   },
   {
     "pluginId": "pdfco",
-    "pluginIds": ["pdfco"],
+    "pluginIds": [
+      "pdfco"
+    ],
     "providerName": "PDF.co",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -9791,7 +10760,9 @@
   },
   {
     "pluginId": "pdfless",
-    "pluginIds": ["pdfless"],
+    "pluginIds": [
+      "pdfless"
+    ],
     "providerName": "PDFLess",
     "authModes": [
       {
@@ -9825,7 +10796,9 @@
   },
   {
     "pluginId": "pdl",
-    "pluginIds": ["pdl"],
+    "pluginIds": [
+      "pdl"
+    ],
     "providerName": "People Data Labs",
     "authModes": [
       {
@@ -9840,7 +10813,9 @@
   },
   {
     "pluginId": "penpot",
-    "pluginIds": ["penpot"],
+    "pluginIds": [
+      "penpot"
+    ],
     "providerName": "Penpot",
     "authModes": [
       {
@@ -9855,7 +10830,9 @@
   },
   {
     "pluginId": "perigon",
-    "pluginIds": ["perigon"],
+    "pluginIds": [
+      "perigon"
+    ],
     "providerName": "Perigon",
     "authModes": [
       {
@@ -9889,7 +10866,9 @@
   },
   {
     "pluginId": "persistiq",
-    "pluginIds": ["persistiq"],
+    "pluginIds": [
+      "persistiq"
+    ],
     "providerName": "PersistIQ",
     "authModes": [
       {
@@ -9904,7 +10883,9 @@
   },
   {
     "pluginId": "persona",
-    "pluginIds": ["persona"],
+    "pluginIds": [
+      "persona"
+    ],
     "providerName": "Persona",
     "authModes": [
       {
@@ -9919,7 +10900,9 @@
   },
   {
     "pluginId": "pexels",
-    "pluginIds": ["pexels"],
+    "pluginIds": [
+      "pexels"
+    ],
     "providerName": "Pexels",
     "authModes": [
       {
@@ -9934,7 +10917,9 @@
   },
   {
     "pluginId": "phantombuster",
-    "pluginIds": ["phantombuster"],
+    "pluginIds": [
+      "phantombuster"
+    ],
     "providerName": "PhantomBuster",
     "authModes": [
       {
@@ -9949,7 +10934,9 @@
   },
   {
     "pluginId": "piggy",
-    "pluginIds": ["piggy"],
+    "pluginIds": [
+      "piggy"
+    ],
     "providerName": "Piggy",
     "authModes": [
       {
@@ -9964,7 +10951,9 @@
   },
   {
     "pluginId": "piloterr",
-    "pluginIds": ["piloterr"],
+    "pluginIds": [
+      "piloterr"
+    ],
     "providerName": "Piloterr",
     "authModes": [
       {
@@ -9979,7 +10968,9 @@
   },
   {
     "pluginId": "pilvio",
-    "pluginIds": ["pilvio"],
+    "pluginIds": [
+      "pilvio"
+    ],
     "providerName": "Pilvio",
     "authModes": [
       {
@@ -10013,7 +11004,9 @@
   },
   {
     "pluginId": "pingdom",
-    "pluginIds": ["pingdom"],
+    "pluginIds": [
+      "pingdom"
+    ],
     "providerName": "Pingdom",
     "authModes": [
       {
@@ -10028,7 +11021,9 @@
   },
   {
     "pluginId": "pipedrive",
-    "pluginIds": ["pipedrive"],
+    "pluginIds": [
+      "pipedrive"
+    ],
     "providerName": "Pipedrive",
     "authModes": [
       {
@@ -10083,7 +11078,9 @@
   },
   {
     "pluginId": "pipelinecrm",
-    "pluginIds": ["pipelinecrm"],
+    "pluginIds": [
+      "pipelinecrm"
+    ],
     "providerName": "Pipeline CRM",
     "authModes": [
       {
@@ -10098,7 +11095,9 @@
   },
   {
     "pluginId": "placid",
-    "pluginIds": ["placid"],
+    "pluginIds": [
+      "placid"
+    ],
     "providerName": "Placid",
     "authModes": [
       {
@@ -10113,7 +11112,9 @@
   },
   {
     "pluginId": "plain",
-    "pluginIds": ["plain"],
+    "pluginIds": [
+      "plain"
+    ],
     "providerName": "Plain",
     "authModes": [
       {
@@ -10128,7 +11129,9 @@
   },
   {
     "pluginId": "platerecognizer",
-    "pluginIds": ["platerecognizer"],
+    "pluginIds": [
+      "platerecognizer"
+    ],
     "providerName": "Plate Recognizer",
     "authModes": [
       {
@@ -10143,7 +11146,9 @@
   },
   {
     "pluginId": "ploid",
-    "pluginIds": ["ploid"],
+    "pluginIds": [
+      "ploid"
+    ],
     "providerName": "Ploid",
     "authModes": [
       {
@@ -10158,12 +11163,16 @@
   },
   {
     "pluginId": "pointagram",
-    "pluginIds": ["pointagram"],
+    "pluginIds": [
+      "pointagram"
+    ],
     "providerName": "Pointagram",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_user"]
+        "accountFields": [
+          "api_user"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10173,12 +11182,16 @@
   },
   {
     "pluginId": "polygon",
-    "pluginIds": ["polygon"],
+    "pluginIds": [
+      "polygon"
+    ],
     "providerName": "Polygon OMS",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_secret"]
+        "accountFields": [
+          "api_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10188,7 +11201,9 @@
   },
   {
     "pluginId": "polygonio",
-    "pluginIds": ["polygonio"],
+    "pluginIds": [
+      "polygonio"
+    ],
     "providerName": "Polygon.io",
     "authModes": [
       {
@@ -10203,12 +11218,18 @@
   },
   {
     "pluginId": "polymarket",
-    "pluginIds": ["polymarket"],
+    "pluginIds": [
+      "polymarket"
+    ],
     "providerName": "Polymarket",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["secret", "passphrase", "address"]
+        "accountFields": [
+          "secret",
+          "passphrase",
+          "address"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10218,7 +11239,9 @@
   },
   {
     "pluginId": "postalytics",
-    "pluginIds": ["postalytics"],
+    "pluginIds": [
+      "postalytics"
+    ],
     "providerName": "Postalytics",
     "authModes": [
       {
@@ -10233,7 +11256,9 @@
   },
   {
     "pluginId": "postgrid",
-    "pluginIds": ["postgrid"],
+    "pluginIds": [
+      "postgrid"
+    ],
     "providerName": "PostGrid",
     "authModes": [
       {
@@ -10265,12 +11290,16 @@
   },
   {
     "pluginId": "postiz",
-    "pluginIds": ["postiz"],
+    "pluginIds": [
+      "postiz"
+    ],
     "providerName": "Postiz",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["base_url"]
+        "accountFields": [
+          "base_url"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10280,7 +11309,9 @@
   },
   {
     "pluginId": "postman",
-    "pluginIds": ["postman"],
+    "pluginIds": [
+      "postman"
+    ],
     "providerName": "Postman",
     "authModes": [
       {
@@ -10295,7 +11326,9 @@
   },
   {
     "pluginId": "postmark",
-    "pluginIds": ["postmark"],
+    "pluginIds": [
+      "postmark"
+    ],
     "providerName": "Postmark",
     "authModes": [
       {
@@ -10310,7 +11343,9 @@
   },
   {
     "pluginId": "postonce",
-    "pluginIds": ["postonce"],
+    "pluginIds": [
+      "postonce"
+    ],
     "providerName": "PostOnce",
     "authModes": [
       {
@@ -10325,7 +11360,9 @@
   },
   {
     "pluginId": "prerender",
-    "pluginIds": ["prerender"],
+    "pluginIds": [
+      "prerender"
+    ],
     "providerName": "Prerender",
     "authModes": [
       {
@@ -10340,16 +11377,22 @@
   },
   {
     "pluginId": "prisma",
-    "pluginIds": ["prisma"],
+    "pluginIds": [
+      "prisma"
+    ],
     "providerName": "Prisma",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       },
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10359,12 +11402,17 @@
   },
   {
     "pluginId": "prismic",
-    "pluginIds": ["prismic"],
+    "pluginIds": [
+      "prismic"
+    ],
     "providerName": "Prismic",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["repository", "access_token"]
+        "accountFields": [
+          "repository",
+          "access_token"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10374,12 +11422,17 @@
   },
   {
     "pluginId": "proabono",
-    "pluginIds": ["proabono"],
+    "pluginIds": [
+      "proabono"
+    ],
     "providerName": "ProAbono",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["agent_key", "account"]
+        "accountFields": [
+          "agent_key",
+          "account"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10389,7 +11442,9 @@
   },
   {
     "pluginId": "productboard",
-    "pluginIds": ["productboard"],
+    "pluginIds": [
+      "productboard"
+    ],
     "providerName": "Productboard",
     "authModes": [
       {
@@ -10404,7 +11459,9 @@
   },
   {
     "pluginId": "proofly",
-    "pluginIds": ["proofly"],
+    "pluginIds": [
+      "proofly"
+    ],
     "providerName": "Proofly",
     "authModes": [
       {
@@ -10419,7 +11476,9 @@
   },
   {
     "pluginId": "publora",
-    "pluginIds": ["publora"],
+    "pluginIds": [
+      "publora"
+    ],
     "providerName": "Publora",
     "authModes": [
       {
@@ -10434,7 +11493,9 @@
   },
   {
     "pluginId": "pushbullet",
-    "pluginIds": ["pushbullet"],
+    "pluginIds": [
+      "pushbullet"
+    ],
     "providerName": "Pushbullet",
     "authModes": [
       {
@@ -10460,12 +11521,16 @@
   },
   {
     "pluginId": "pushover",
-    "pluginIds": ["pushover"],
+    "pluginIds": [
+      "pushover"
+    ],
     "providerName": "Pushover",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["user_key"]
+        "accountFields": [
+          "user_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10475,12 +11540,17 @@
   },
   {
     "pluginId": "qdrant",
-    "pluginIds": ["qdrant"],
+    "pluginIds": [
+      "qdrant"
+    ],
     "providerName": "Qdrant",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["base_url", "tenant_external_id"]
+        "accountFields": [
+          "base_url",
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10490,12 +11560,16 @@
   },
   {
     "pluginId": "quaderno",
-    "pluginIds": ["quaderno"],
+    "pluginIds": [
+      "quaderno"
+    ],
     "providerName": "Quaderno",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["account_name"]
+        "accountFields": [
+          "account_name"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10505,7 +11579,9 @@
   },
   {
     "pluginId": "quickbooks",
-    "pluginIds": ["quickbooks"],
+    "pluginIds": [
+      "quickbooks"
+    ],
     "providerName": "QuickBooks",
     "authModes": [
       {
@@ -10518,7 +11594,9 @@
       "providerName": "QuickBooks Online",
       "authUrl": "https://appcenter.intuit.com/connect/oauth2",
       "tokenUrl": "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",
-      "scopes": ["com.intuit.quickbooks.accounting"],
+      "scopes": [
+        "com.intuit.quickbooks.accounting"
+      ],
       "tokenAuthMethod": "basic"
     },
     "icon": "/brand-img/quickbooks.png",
@@ -10527,7 +11605,9 @@
   },
   {
     "pluginId": "radar",
-    "pluginIds": ["radar"],
+    "pluginIds": [
+      "radar"
+    ],
     "providerName": "Radar",
     "authModes": [
       {
@@ -10542,7 +11622,9 @@
   },
   {
     "pluginId": "ragic",
-    "pluginIds": ["ragic"],
+    "pluginIds": [
+      "ragic"
+    ],
     "providerName": "Ragic",
     "authModes": [
       {
@@ -10557,7 +11639,9 @@
   },
   {
     "pluginId": "ragie",
-    "pluginIds": ["ragie"],
+    "pluginIds": [
+      "ragie"
+    ],
     "providerName": "Ragie",
     "authModes": [
       {
@@ -10572,7 +11656,9 @@
   },
   {
     "pluginId": "railway",
-    "pluginIds": ["railway"],
+    "pluginIds": [
+      "railway"
+    ],
     "providerName": "Railway",
     "authModes": [
       {
@@ -10587,7 +11673,9 @@
   },
   {
     "pluginId": "raisely",
-    "pluginIds": ["raisely"],
+    "pluginIds": [
+      "raisely"
+    ],
     "providerName": "Raisely",
     "authModes": [
       {
@@ -10602,7 +11690,9 @@
   },
   {
     "pluginId": "ramp",
-    "pluginIds": ["ramp"],
+    "pluginIds": [
+      "ramp"
+    ],
     "providerName": "Ramp",
     "authModes": [
       {
@@ -10660,7 +11750,9 @@
   },
   {
     "pluginId": "realphonevalidation",
-    "pluginIds": ["realphonevalidation"],
+    "pluginIds": [
+      "realphonevalidation"
+    ],
     "providerName": "RealPhoneValidation",
     "authModes": [
       {
@@ -10675,12 +11767,16 @@
   },
   {
     "pluginId": "reamaze",
-    "pluginIds": ["reamaze"],
+    "pluginIds": [
+      "reamaze"
+    ],
     "providerName": "Re:amaze",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["host"]
+        "accountFields": [
+          "host"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10690,12 +11786,17 @@
   },
   {
     "pluginId": "recallai",
-    "pluginIds": ["recallai"],
+    "pluginIds": [
+      "recallai"
+    ],
     "providerName": "Recall.ai",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id", "region"]
+        "accountFields": [
+          "tenant_external_id",
+          "region"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10705,12 +11806,16 @@
   },
   {
     "pluginId": "recruitee",
-    "pluginIds": ["recruitee"],
+    "pluginIds": [
+      "recruitee"
+    ],
     "providerName": "Recruitee",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["company_id"]
+        "accountFields": [
+          "company_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10720,7 +11825,9 @@
   },
   {
     "pluginId": "redcircle",
-    "pluginIds": ["redcircle"],
+    "pluginIds": [
+      "redcircle"
+    ],
     "providerName": "RedCircle API",
     "authModes": [
       {
@@ -10752,12 +11859,16 @@
   },
   {
     "pluginId": "reducto",
-    "pluginIds": ["reducto"],
+    "pluginIds": [
+      "reducto"
+    ],
     "providerName": "Reducto",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["one"]
+        "accountFields": [
+          "one"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10767,7 +11878,9 @@
   },
   {
     "pluginId": "referralrock",
-    "pluginIds": ["referralrock"],
+    "pluginIds": [
+      "referralrock"
+    ],
     "providerName": "Referral Rock",
     "authModes": [
       {
@@ -10782,7 +11895,9 @@
   },
   {
     "pluginId": "refiner",
-    "pluginIds": ["refiner"],
+    "pluginIds": [
+      "refiner"
+    ],
     "providerName": "Refiner",
     "authModes": [
       {
@@ -10797,7 +11912,9 @@
   },
   {
     "pluginId": "remarkety",
-    "pluginIds": ["remarkety"],
+    "pluginIds": [
+      "remarkety"
+    ],
     "providerName": "Remarkety",
     "authModes": [
       {
@@ -10812,7 +11929,9 @@
   },
   {
     "pluginId": "remoet",
-    "pluginIds": ["remoet"],
+    "pluginIds": [
+      "remoet"
+    ],
     "providerName": "Remoet",
     "authModes": [
       {
@@ -10827,7 +11946,9 @@
   },
   {
     "pluginId": "remoteretrieval",
-    "pluginIds": ["remoteretrieval"],
+    "pluginIds": [
+      "remoteretrieval"
+    ],
     "providerName": "Remote Retrieval",
     "authModes": [
       {
@@ -10861,7 +11982,9 @@
   },
   {
     "pluginId": "render",
-    "pluginIds": ["render"],
+    "pluginIds": [
+      "render"
+    ],
     "providerName": "Render",
     "authModes": [
       {
@@ -10876,7 +11999,9 @@
   },
   {
     "pluginId": "renderform",
-    "pluginIds": ["renderform"],
+    "pluginIds": [
+      "renderform"
+    ],
     "providerName": "Renderform",
     "authModes": [
       {
@@ -10891,7 +12016,9 @@
   },
   {
     "pluginId": "rentman",
-    "pluginIds": ["rentman"],
+    "pluginIds": [
+      "rentman"
+    ],
     "providerName": "Rentman",
     "authModes": [
       {
@@ -10906,12 +12033,16 @@
   },
   {
     "pluginId": "repairshopr",
-    "pluginIds": ["repairshopr"],
+    "pluginIds": [
+      "repairshopr"
+    ],
     "providerName": "RepairShopr",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["subdomain"]
+        "accountFields": [
+          "subdomain"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10921,12 +12052,16 @@
   },
   {
     "pluginId": "replicate",
-    "pluginIds": ["replicate"],
+    "pluginIds": [
+      "replicate"
+    ],
     "providerName": "Replicate",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10936,12 +12071,16 @@
   },
   {
     "pluginId": "replyio",
-    "pluginIds": ["replyio"],
+    "pluginIds": [
+      "replyio"
+    ],
     "providerName": "Reply.io",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -10968,7 +12107,9 @@
   },
   {
     "pluginId": "respondio",
-    "pluginIds": ["respondio"],
+    "pluginIds": [
+      "respondio"
+    ],
     "providerName": "respond.io",
     "authModes": [
       {
@@ -11008,7 +12149,9 @@
   },
   {
     "pluginId": "retellai",
-    "pluginIds": ["retellai"],
+    "pluginIds": [
+      "retellai"
+    ],
     "providerName": "Retell AI",
     "authModes": [
       {
@@ -11023,7 +12166,9 @@
   },
   {
     "pluginId": "retently",
-    "pluginIds": ["retently"],
+    "pluginIds": [
+      "retently"
+    ],
     "providerName": "Retently",
     "authModes": [
       {
@@ -11038,16 +12183,22 @@
   },
   {
     "pluginId": "revai",
-    "pluginIds": ["revai"],
+    "pluginIds": [
+      "revai"
+    ],
     "providerName": "Rev AI",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       },
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11057,7 +12208,9 @@
   },
   {
     "pluginId": "revolt",
-    "pluginIds": ["revolt"],
+    "pluginIds": [
+      "revolt"
+    ],
     "providerName": "Revolt (Stoat)",
     "authModes": [
       {
@@ -11072,7 +12225,9 @@
   },
   {
     "pluginId": "ritekit",
-    "pluginIds": ["ritekit"],
+    "pluginIds": [
+      "ritekit"
+    ],
     "providerName": "RiteKit",
     "authModes": [
       {
@@ -11087,7 +12242,9 @@
   },
   {
     "pluginId": "roam",
-    "pluginIds": ["roam"],
+    "pluginIds": [
+      "roam"
+    ],
     "providerName": "Roam HQ",
     "authModes": [
       {
@@ -11102,7 +12259,9 @@
   },
   {
     "pluginId": "roboflow",
-    "pluginIds": ["roboflow"],
+    "pluginIds": [
+      "roboflow"
+    ],
     "providerName": "Roboflow",
     "authModes": [
       {
@@ -11117,7 +12276,9 @@
   },
   {
     "pluginId": "rocketlane",
-    "pluginIds": ["rocketlane"],
+    "pluginIds": [
+      "rocketlane"
+    ],
     "providerName": "Rocketlane",
     "authModes": [
       {
@@ -11132,7 +12293,9 @@
   },
   {
     "pluginId": "rocketreach",
-    "pluginIds": ["rocketreach"],
+    "pluginIds": [
+      "rocketreach"
+    ],
     "providerName": "RocketReach",
     "authModes": [
       {
@@ -11147,7 +12310,9 @@
   },
   {
     "pluginId": "rollbar",
-    "pluginIds": ["rollbar"],
+    "pluginIds": [
+      "rollbar"
+    ],
     "providerName": "Rollbar",
     "authModes": [
       {
@@ -11162,12 +12327,16 @@
   },
   {
     "pluginId": "rootly",
-    "pluginIds": ["rootly"],
+    "pluginIds": [
+      "rootly"
+    ],
     "providerName": "Rootly",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11177,7 +12346,9 @@
   },
   {
     "pluginId": "rosette",
-    "pluginIds": ["rosette"],
+    "pluginIds": [
+      "rosette"
+    ],
     "providerName": "Rosette",
     "authModes": [
       {
@@ -11192,7 +12363,9 @@
   },
   {
     "pluginId": "route4me",
-    "pluginIds": ["route4me"],
+    "pluginIds": [
+      "route4me"
+    ],
     "providerName": "Route4Me",
     "authModes": [
       {
@@ -11207,7 +12380,9 @@
   },
   {
     "pluginId": "rudderstacktransform",
-    "pluginIds": ["rudderstacktransform"],
+    "pluginIds": [
+      "rudderstacktransform"
+    ],
     "providerName": "RudderStack Transformations",
     "authModes": [
       {
@@ -11241,12 +12416,16 @@
   },
   {
     "pluginId": "salesflare",
-    "pluginIds": ["salesflare"],
+    "pluginIds": [
+      "salesflare"
+    ],
     "providerName": "Salesflare",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11292,12 +12471,17 @@
   },
   {
     "pluginId": "sanity",
-    "pluginIds": ["sanity"],
+    "pluginIds": [
+      "sanity"
+    ],
     "providerName": "Sanity",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["project_id", "dataset"]
+        "accountFields": [
+          "project_id",
+          "dataset"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11307,7 +12491,9 @@
   },
   {
     "pluginId": "saperly",
-    "pluginIds": ["saperly"],
+    "pluginIds": [
+      "saperly"
+    ],
     "providerName": "Saperly",
     "authModes": [
       {
@@ -11357,7 +12543,9 @@
   },
   {
     "pluginId": "satismeter",
-    "pluginIds": ["satismeter"],
+    "pluginIds": [
+      "satismeter"
+    ],
     "providerName": "SatisMeter",
     "authModes": [
       {
@@ -11389,7 +12577,9 @@
   },
   {
     "pluginId": "scrapecreators",
-    "pluginIds": ["scrapecreators"],
+    "pluginIds": [
+      "scrapecreators"
+    ],
     "providerName": "ScrapeCreators",
     "authModes": [
       {
@@ -11404,7 +12594,9 @@
   },
   {
     "pluginId": "scrapedo",
-    "pluginIds": ["scrapedo"],
+    "pluginIds": [
+      "scrapedo"
+    ],
     "providerName": "Scrape.do",
     "authModes": [
       {
@@ -11436,7 +12628,9 @@
   },
   {
     "pluginId": "scrapingant",
-    "pluginIds": ["scrapingant"],
+    "pluginIds": [
+      "scrapingant"
+    ],
     "providerName": "ScrapingAnt",
     "authModes": [
       {
@@ -11451,7 +12645,9 @@
   },
   {
     "pluginId": "screenshotone",
-    "pluginIds": ["screenshotone"],
+    "pluginIds": [
+      "screenshotone"
+    ],
     "providerName": "ScreenshotOne",
     "authModes": [
       {
@@ -11466,7 +12662,9 @@
   },
   {
     "pluginId": "search1api",
-    "pluginIds": ["search1api"],
+    "pluginIds": [
+      "search1api"
+    ],
     "providerName": "Search1API",
     "authModes": [
       {
@@ -11481,7 +12679,9 @@
   },
   {
     "pluginId": "searchapi",
-    "pluginIds": ["searchapi"],
+    "pluginIds": [
+      "searchapi"
+    ],
     "providerName": "SearchAPI",
     "authModes": [
       {
@@ -11515,12 +12715,17 @@
   },
   {
     "pluginId": "segment",
-    "pluginIds": ["segment"],
+    "pluginIds": [
+      "segment"
+    ],
     "providerName": "Segment",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["region", "write_key"]
+        "accountFields": [
+          "region",
+          "write_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11530,7 +12735,9 @@
   },
   {
     "pluginId": "semanticscholar",
-    "pluginIds": ["semanticscholar"],
+    "pluginIds": [
+      "semanticscholar"
+    ],
     "providerName": "Semantic Scholar",
     "authModes": [
       {
@@ -11545,12 +12752,16 @@
   },
   {
     "pluginId": "sendbird",
-    "pluginIds": ["sendbird"],
+    "pluginIds": [
+      "sendbird"
+    ],
     "providerName": "Sendbird",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["applicationId"]
+        "accountFields": [
+          "applicationId"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11579,7 +12790,9 @@
   },
   {
     "pluginId": "sensibo",
-    "pluginIds": ["sensibo"],
+    "pluginIds": [
+      "sensibo"
+    ],
     "providerName": "Sensibo",
     "authModes": [
       {
@@ -11628,7 +12841,9 @@
   },
   {
     "pluginId": "serply",
-    "pluginIds": ["serply"],
+    "pluginIds": [
+      "serply"
+    ],
     "providerName": "Serply",
     "authModes": [
       {
@@ -11643,7 +12858,9 @@
   },
   {
     "pluginId": "servicem8",
-    "pluginIds": ["servicem8"],
+    "pluginIds": [
+      "servicem8"
+    ],
     "providerName": "ServiceM8",
     "authModes": [
       {
@@ -11686,12 +12903,16 @@
   },
   {
     "pluginId": "servicenow",
-    "pluginIds": ["servicenow"],
+    "pluginIds": [
+      "servicenow"
+    ],
     "providerName": "ServiceNow",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["host"]
+        "accountFields": [
+          "host"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11701,7 +12922,9 @@
   },
   {
     "pluginId": "sevdesk",
-    "pluginIds": ["sevdesk"],
+    "pluginIds": [
+      "sevdesk"
+    ],
     "providerName": "sevdesk",
     "authModes": [
       {
@@ -11757,12 +12980,16 @@
   },
   {
     "pluginId": "shipengine",
-    "pluginIds": ["shipengine"],
+    "pluginIds": [
+      "shipengine"
+    ],
     "providerName": "ShipStation API (formerly ShipEngine)",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11772,12 +12999,16 @@
   },
   {
     "pluginId": "shippo",
-    "pluginIds": ["shippo"],
+    "pluginIds": [
+      "shippo"
+    ],
     "providerName": "Shippo",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["shippo_account_id"]
+        "accountFields": [
+          "shippo_account_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11787,12 +13018,19 @@
   },
   {
     "pluginId": "shopify",
-    "pluginIds": ["shopify"],
+    "pluginIds": [
+      "shopify"
+    ],
     "providerName": "Shopify",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["shop_domain", "client_id", "client_secret", "expires_at"]
+        "accountFields": [
+          "shop_domain",
+          "client_id",
+          "client_secret",
+          "expires_at"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11802,7 +13040,9 @@
   },
   {
     "pluginId": "shortcut",
-    "pluginIds": ["shortcut"],
+    "pluginIds": [
+      "shortcut"
+    ],
     "providerName": "Shortcut",
     "authModes": [
       {
@@ -11817,7 +13057,9 @@
   },
   {
     "pluginId": "shortio",
-    "pluginIds": ["shortio"],
+    "pluginIds": [
+      "shortio"
+    ],
     "providerName": "Short.io",
     "authModes": [
       {
@@ -11832,12 +13074,16 @@
   },
   {
     "pluginId": "shotstack",
-    "pluginIds": ["shotstack"],
+    "pluginIds": [
+      "shotstack"
+    ],
     "providerName": "Shotstack",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["environment"]
+        "accountFields": [
+          "environment"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11847,12 +13093,16 @@
   },
   {
     "pluginId": "signpath",
-    "pluginIds": ["signpath"],
+    "pluginIds": [
+      "signpath"
+    ],
     "providerName": "SignPath",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["organization_id"]
+        "accountFields": [
+          "organization_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11862,7 +13112,9 @@
   },
   {
     "pluginId": "signwell",
-    "pluginIds": ["signwell"],
+    "pluginIds": [
+      "signwell"
+    ],
     "providerName": "SignWell",
     "authModes": [
       {
@@ -11877,7 +13129,9 @@
   },
   {
     "pluginId": "similarweb",
-    "pluginIds": ["similarweb"],
+    "pluginIds": [
+      "similarweb"
+    ],
     "providerName": "Similarweb",
     "authModes": [
       {
@@ -11892,12 +13146,16 @@
   },
   {
     "pluginId": "simlacom",
-    "pluginIds": ["simlacom"],
+    "pluginIds": [
+      "simlacom"
+    ],
     "providerName": "Simla.com",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["subdomain"]
+        "accountFields": [
+          "subdomain"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11907,12 +13165,16 @@
   },
   {
     "pluginId": "simpleanalytics",
-    "pluginIds": ["simpleanalytics"],
+    "pluginIds": [
+      "simpleanalytics"
+    ],
     "providerName": "Simple Analytics",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["user_id"]
+        "accountFields": [
+          "user_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -11922,7 +13184,9 @@
   },
   {
     "pluginId": "simplekpi",
-    "pluginIds": ["simplekpi"],
+    "pluginIds": [
+      "simplekpi"
+    ],
     "providerName": "SimpleKPI",
     "authModes": [
       {
@@ -11937,7 +13201,9 @@
   },
   {
     "pluginId": "simplero",
-    "pluginIds": ["simplero"],
+    "pluginIds": [
+      "simplero"
+    ],
     "providerName": "Simplero",
     "authModes": [
       {
@@ -11952,7 +13218,9 @@
   },
   {
     "pluginId": "simplesat",
-    "pluginIds": ["simplesat"],
+    "pluginIds": [
+      "simplesat"
+    ],
     "providerName": "Simplesat",
     "authModes": [
       {
@@ -12026,12 +13294,17 @@
   },
   {
     "pluginId": "slackbot",
-    "pluginIds": ["slackbot"],
+    "pluginIds": [
+      "slackbot"
+    ],
     "providerName": "Slack Bot",
     "authModes": [
       {
         "mode": "oauth_2",
-        "accountFields": ["team_id", "enterprise_id"]
+        "accountFields": [
+          "team_id",
+          "enterprise_id"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -12088,7 +13361,9 @@
   },
   {
     "pluginId": "smsalert",
-    "pluginIds": ["smsalert"],
+    "pluginIds": [
+      "smsalert"
+    ],
     "providerName": "SMS Alert",
     "authModes": [
       {
@@ -12103,7 +13378,9 @@
   },
   {
     "pluginId": "smtp2go",
-    "pluginIds": ["smtp2go"],
+    "pluginIds": [
+      "smtp2go"
+    ],
     "providerName": "SMTP2GO",
     "authModes": [
       {
@@ -12118,7 +13395,9 @@
   },
   {
     "pluginId": "snapchat",
-    "pluginIds": ["snapchat"],
+    "pluginIds": [
+      "snapchat"
+    ],
     "providerName": "Snapchat",
     "authModes": [
       {
@@ -12131,7 +13410,9 @@
       "providerName": "Snapchat",
       "authUrl": "https://accounts.snapchat.com/login/oauth2/authorize",
       "tokenUrl": "https://accounts.snapchat.com/login/oauth2/access_token",
-      "scopes": ["snapchat-marketing-api"]
+      "scopes": [
+        "snapchat-marketing-api"
+      ]
     },
     "icon": "/brand-img/snapchat.png",
     "vaultCredentialType": "Snapchat",
@@ -12139,12 +13420,17 @@
   },
   {
     "pluginId": "snowflake",
-    "pluginIds": ["snowflake"],
+    "pluginIds": [
+      "snowflake"
+    ],
     "providerName": "Snowflake",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["account", "tokenType"]
+        "accountFields": [
+          "account",
+          "tokenType"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -12173,7 +13459,9 @@
   },
   {
     "pluginId": "splitwise",
-    "pluginIds": ["splitwise"],
+    "pluginIds": [
+      "splitwise"
+    ],
     "providerName": "Splitwise",
     "authModes": [
       {
@@ -12188,7 +13476,9 @@
   },
   {
     "pluginId": "spoki",
-    "pluginIds": ["spoki"],
+    "pluginIds": [
+      "spoki"
+    ],
     "providerName": "Spoki",
     "authModes": [
       {
@@ -12203,12 +13493,16 @@
   },
   {
     "pluginId": "spondyr",
-    "pluginIds": ["spondyr"],
+    "pluginIds": [
+      "spondyr"
+    ],
     "providerName": "Spondyr",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["application_token"]
+        "accountFields": [
+          "application_token"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -12261,7 +13555,9 @@
   },
   {
     "pluginId": "spotlightr",
-    "pluginIds": ["spotlightr"],
+    "pluginIds": [
+      "spotlightr"
+    ],
     "providerName": "Spotlightr",
     "authModes": [
       {
@@ -12276,7 +13572,9 @@
   },
   {
     "pluginId": "square",
-    "pluginIds": ["square"],
+    "pluginIds": [
+      "square"
+    ],
     "providerName": "Square",
     "authModes": [
       {
@@ -12320,7 +13618,9 @@
   },
   {
     "pluginId": "stackai",
-    "pluginIds": ["stackai"],
+    "pluginIds": [
+      "stackai"
+    ],
     "providerName": "StackAI",
     "authModes": [
       {
@@ -12335,7 +13635,9 @@
   },
   {
     "pluginId": "stackexchange",
-    "pluginIds": ["stackexchange"],
+    "pluginIds": [
+      "stackexchange"
+    ],
     "providerName": "Stack Exchange",
     "authModes": [
       {
@@ -12352,7 +13654,12 @@
       "providerName": "Stack Exchange",
       "authUrl": "https://stackoverflow.com/oauth",
       "tokenUrl": "https://stackoverflow.com/oauth/access_token/json",
-      "scopes": ["read_inbox", "write_access", "private_info", "no_expiry"],
+      "scopes": [
+        "read_inbox",
+        "write_access",
+        "private_info",
+        "no_expiry"
+      ],
       "requiresRegisteredRedirect": true
     },
     "icon": "/brand-img/stackexchange.png",
@@ -12361,7 +13668,9 @@
   },
   {
     "pluginId": "stannp",
-    "pluginIds": ["stannp"],
+    "pluginIds": [
+      "stannp"
+    ],
     "providerName": "Stannp",
     "authModes": [
       {
@@ -12376,7 +13685,9 @@
   },
   {
     "pluginId": "starton",
-    "pluginIds": ["starton"],
+    "pluginIds": [
+      "starton"
+    ],
     "providerName": "Starton",
     "authModes": [
       {
@@ -12391,7 +13702,9 @@
   },
   {
     "pluginId": "statuscake",
-    "pluginIds": ["statuscake"],
+    "pluginIds": [
+      "statuscake"
+    ],
     "providerName": "StatusCake",
     "authModes": [
       {
@@ -12406,7 +13719,9 @@
   },
   {
     "pluginId": "steel",
-    "pluginIds": ["steel"],
+    "pluginIds": [
+      "steel"
+    ],
     "providerName": "Steel",
     "authModes": [
       {
@@ -12421,12 +13736,16 @@
   },
   {
     "pluginId": "storeganise",
-    "pluginIds": ["storeganise"],
+    "pluginIds": [
+      "storeganise"
+    ],
     "providerName": "Storeganise",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["business_code"]
+        "accountFields": [
+          "business_code"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -12436,7 +13755,9 @@
   },
   {
     "pluginId": "storerocket",
-    "pluginIds": ["storerocket"],
+    "pluginIds": [
+      "storerocket"
+    ],
     "providerName": "Storerocket",
     "authModes": [
       {
@@ -12451,7 +13772,9 @@
   },
   {
     "pluginId": "stormboard",
-    "pluginIds": ["stormboard"],
+    "pluginIds": [
+      "stormboard"
+    ],
     "providerName": "Stormboard",
     "authModes": [
       {
@@ -12466,7 +13789,9 @@
   },
   {
     "pluginId": "stormglass",
-    "pluginIds": ["stormglass"],
+    "pluginIds": [
+      "stormglass"
+    ],
     "providerName": "Stormglass",
     "authModes": [
       {
@@ -12481,12 +13806,17 @@
   },
   {
     "pluginId": "storyblok",
-    "pluginIds": ["storyblok"],
+    "pluginIds": [
+      "storyblok"
+    ],
     "providerName": "Storyblok",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["space_id", "region"]
+        "accountFields": [
+          "space_id",
+          "region"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -12584,12 +13914,16 @@
   },
   {
     "pluginId": "suitedash",
-    "pluginIds": ["suitedash"],
+    "pluginIds": [
+      "suitedash"
+    ],
     "providerName": "SuiteDash",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["secret_key"]
+        "accountFields": [
+          "secret_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -12629,7 +13963,9 @@
   },
   {
     "pluginId": "supadata",
-    "pluginIds": ["supadata"],
+    "pluginIds": [
+      "supadata"
+    ],
     "providerName": "Supadata",
     "authModes": [
       {
@@ -12644,7 +13980,9 @@
   },
   {
     "pluginId": "superchat",
-    "pluginIds": ["superchat"],
+    "pluginIds": [
+      "superchat"
+    ],
     "providerName": "Superchat",
     "authModes": [
       {
@@ -12659,7 +13997,9 @@
   },
   {
     "pluginId": "supermemory",
-    "pluginIds": ["supermemory"],
+    "pluginIds": [
+      "supermemory"
+    ],
     "providerName": "Supermemory",
     "authModes": [
       {
@@ -12674,12 +14014,16 @@
   },
   {
     "pluginId": "supersaas",
-    "pluginIds": ["supersaas"],
+    "pluginIds": [
+      "supersaas"
+    ],
     "providerName": "SuperSaaS",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["account_name"]
+        "accountFields": [
+          "account_name"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -12689,12 +14033,16 @@
   },
   {
     "pluginId": "supportbee",
-    "pluginIds": ["supportbee"],
+    "pluginIds": [
+      "supportbee"
+    ],
     "providerName": "Supportbee",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["company"]
+        "accountFields": [
+          "company"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -12704,7 +14052,9 @@
   },
   {
     "pluginId": "surf",
-    "pluginIds": ["surf"],
+    "pluginIds": [
+      "surf"
+    ],
     "providerName": "Surf",
     "authModes": [
       {
@@ -12719,12 +14069,16 @@
   },
   {
     "pluginId": "surveymonkey",
-    "pluginIds": ["surveymonkey"],
+    "pluginIds": [
+      "surveymonkey"
+    ],
     "providerName": "SurveyMonkey",
     "authModes": [
       {
         "mode": "oauth_2",
-        "accountFields": ["api_host"]
+        "accountFields": [
+          "api_host"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -12755,7 +14109,9 @@
   },
   {
     "pluginId": "suzanne",
-    "pluginIds": ["suzanne"],
+    "pluginIds": [
+      "suzanne"
+    ],
     "providerName": "Suzanne",
     "authModes": [
       {
@@ -12770,7 +14126,9 @@
   },
   {
     "pluginId": "svix",
-    "pluginIds": ["svix"],
+    "pluginIds": [
+      "svix"
+    ],
     "providerName": "Svix",
     "authModes": [
       {
@@ -12785,7 +14143,9 @@
   },
   {
     "pluginId": "swaggerhub",
-    "pluginIds": ["swaggerhub"],
+    "pluginIds": [
+      "swaggerhub"
+    ],
     "providerName": "SwaggerHub",
     "authModes": [
       {
@@ -12800,7 +14160,9 @@
   },
   {
     "pluginId": "sympla",
-    "pluginIds": ["sympla"],
+    "pluginIds": [
+      "sympla"
+    ],
     "providerName": "Sympla",
     "authModes": [
       {
@@ -12834,7 +14196,9 @@
   },
   {
     "pluginId": "taggun",
-    "pluginIds": ["taggun"],
+    "pluginIds": [
+      "taggun"
+    ],
     "providerName": "Taggun",
     "authModes": [
       {
@@ -12849,7 +14213,9 @@
   },
   {
     "pluginId": "tailscale",
-    "pluginIds": ["tailscale"],
+    "pluginIds": [
+      "tailscale"
+    ],
     "providerName": "Tailscale",
     "authModes": [
       {
@@ -12864,7 +14230,9 @@
   },
   {
     "pluginId": "talenthr",
-    "pluginIds": ["talenthr"],
+    "pluginIds": [
+      "talenthr"
+    ],
     "providerName": "TalentHR",
     "authModes": [
       {
@@ -12896,7 +14264,9 @@
   },
   {
     "pluginId": "tapfiliate",
-    "pluginIds": ["tapfiliate"],
+    "pluginIds": [
+      "tapfiliate"
+    ],
     "providerName": "Tapfiliate",
     "authModes": [
       {
@@ -12911,7 +14281,9 @@
   },
   {
     "pluginId": "tave",
-    "pluginIds": ["tave"],
+    "pluginIds": [
+      "tave"
+    ],
     "providerName": "Tave",
     "authModes": [
       {
@@ -12962,7 +14334,9 @@
   },
   {
     "pluginId": "taxjar",
-    "pluginIds": ["taxjar"],
+    "pluginIds": [
+      "taxjar"
+    ],
     "providerName": "TaxJar",
     "authModes": [
       {
@@ -12977,7 +14351,9 @@
   },
   {
     "pluginId": "teamcamp",
-    "pluginIds": ["teamcamp"],
+    "pluginIds": [
+      "teamcamp"
+    ],
     "providerName": "Teamcamp",
     "authModes": [
       {
@@ -13033,12 +14409,16 @@
   },
   {
     "pluginId": "teamwork",
-    "pluginIds": ["teamwork"],
+    "pluginIds": [
+      "teamwork"
+    ],
     "providerName": "Teamwork",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["site_name"]
+        "accountFields": [
+          "site_name"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -13067,7 +14447,9 @@
   },
   {
     "pluginId": "telnyx",
-    "pluginIds": ["telnyx"],
+    "pluginIds": [
+      "telnyx"
+    ],
     "providerName": "Telnyx",
     "authModes": [
       {
@@ -13082,7 +14464,9 @@
   },
   {
     "pluginId": "teltel",
-    "pluginIds": ["teltel"],
+    "pluginIds": [
+      "teltel"
+    ],
     "providerName": "TelTEL",
     "authModes": [
       {
@@ -13097,7 +14481,9 @@
   },
   {
     "pluginId": "templated",
-    "pluginIds": ["templated"],
+    "pluginIds": [
+      "templated"
+    ],
     "providerName": "Templated",
     "authModes": [
       {
@@ -13112,7 +14498,9 @@
   },
   {
     "pluginId": "textcortex",
-    "pluginIds": ["textcortex"],
+    "pluginIds": [
+      "textcortex"
+    ],
     "providerName": "TextCortex",
     "authModes": [
       {
@@ -13127,7 +14515,9 @@
   },
   {
     "pluginId": "textit",
-    "pluginIds": ["textit"],
+    "pluginIds": [
+      "textit"
+    ],
     "providerName": "TextIt",
     "authModes": [
       {
@@ -13161,7 +14551,9 @@
   },
   {
     "pluginId": "thanksio",
-    "pluginIds": ["thanksio"],
+    "pluginIds": [
+      "thanksio"
+    ],
     "providerName": "Thanks.io",
     "authModes": [
       {
@@ -13176,12 +14568,16 @@
   },
   {
     "pluginId": "thinkific",
-    "pluginIds": ["thinkific"],
+    "pluginIds": [
+      "thinkific"
+    ],
     "providerName": "Thinkific",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["subdomain"]
+        "accountFields": [
+          "subdomain"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -13191,7 +14587,9 @@
   },
   {
     "pluginId": "ticketmaster",
-    "pluginIds": ["ticketmaster"],
+    "pluginIds": [
+      "ticketmaster"
+    ],
     "providerName": "Ticketmaster",
     "authModes": [
       {
@@ -13234,7 +14632,9 @@
   },
   {
     "pluginId": "tikhub",
-    "pluginIds": ["tikhub"],
+    "pluginIds": [
+      "tikhub"
+    ],
     "providerName": "TikHub",
     "authModes": [
       {
@@ -13285,12 +14685,16 @@
   },
   {
     "pluginId": "timely",
-    "pluginIds": ["timely"],
+    "pluginIds": [
+      "timely"
+    ],
     "providerName": "Timely",
     "authModes": [
       {
         "mode": "oauth_2",
-        "accountFields": ["account_id"]
+        "accountFields": [
+          "account_id"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -13298,7 +14702,9 @@
       "providerName": "Timely",
       "authUrl": "https://api.timelyapp.com/1.1/oauth/authorize",
       "tokenUrl": "https://api.timelyapp.com/1.1/oauth/token",
-      "scopes": ["manage"]
+      "scopes": [
+        "manage"
+      ]
     },
     "icon": "/brand-img/timely.png",
     "vaultCredentialType": "Timely",
@@ -13306,7 +14712,9 @@
   },
   {
     "pluginId": "tinyfish",
-    "pluginIds": ["tinyfish"],
+    "pluginIds": [
+      "tinyfish"
+    ],
     "providerName": "TinyFish",
     "authModes": [
       {
@@ -13321,7 +14729,9 @@
   },
   {
     "pluginId": "tinypng",
-    "pluginIds": ["tinypng"],
+    "pluginIds": [
+      "tinypng"
+    ],
     "providerName": "TinyPNG",
     "authModes": [
       {
@@ -13370,12 +14780,16 @@
   },
   {
     "pluginId": "tldv",
-    "pluginIds": ["tldv"],
+    "pluginIds": [
+      "tldv"
+    ],
     "providerName": "tl;dv",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -13421,7 +14835,9 @@
   },
   {
     "pluginId": "tokenmetrics",
-    "pluginIds": ["tokenmetrics"],
+    "pluginIds": [
+      "tokenmetrics"
+    ],
     "providerName": "Token Metrics",
     "authModes": [
       {
@@ -13436,12 +14852,16 @@
   },
   {
     "pluginId": "tomba",
-    "pluginIds": ["tomba"],
+    "pluginIds": [
+      "tomba"
+    ],
     "providerName": "Tomba",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_secret"]
+        "accountFields": [
+          "api_secret"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -13451,7 +14871,9 @@
   },
   {
     "pluginId": "tomtom",
-    "pluginIds": ["tomtom"],
+    "pluginIds": [
+      "tomtom"
+    ],
     "providerName": "TomTom",
     "authModes": [
       {
@@ -13466,16 +14888,22 @@
   },
   {
     "pluginId": "toneden",
-    "pluginIds": ["toneden"],
+    "pluginIds": [
+      "toneden"
+    ],
     "providerName": "ToneDen",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       },
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -13493,7 +14921,9 @@
   },
   {
     "pluginId": "tpscheck",
-    "pluginIds": ["tpscheck"],
+    "pluginIds": [
+      "tpscheck"
+    ],
     "providerName": "TPSCheck",
     "authModes": [
       {
@@ -13525,7 +14955,9 @@
   },
   {
     "pluginId": "triggercmd",
-    "pluginIds": ["triggercmd"],
+    "pluginIds": [
+      "triggercmd"
+    ],
     "providerName": "TRIGGERcmd",
     "authModes": [
       {
@@ -13540,7 +14972,9 @@
   },
   {
     "pluginId": "tripadvisor",
-    "pluginIds": ["tripadvisor"],
+    "pluginIds": [
+      "tripadvisor"
+    ],
     "providerName": "Tripadvisor",
     "authModes": [
       {
@@ -13555,16 +14989,22 @@
   },
   {
     "pluginId": "trustpilot",
-    "pluginIds": ["trustpilot"],
+    "pluginIds": [
+      "trustpilot"
+    ],
     "providerName": "Trustpilot",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       },
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -13581,7 +15021,9 @@
   },
   {
     "pluginId": "truvera",
-    "pluginIds": ["truvera"],
+    "pluginIds": [
+      "truvera"
+    ],
     "providerName": "Truvera",
     "authModes": [
       {
@@ -13596,7 +15038,9 @@
   },
   {
     "pluginId": "turbotpipes",
-    "pluginIds": ["turbotpipes"],
+    "pluginIds": [
+      "turbotpipes"
+    ],
     "providerName": "Turbot Pipes",
     "authModes": [
       {
@@ -13611,12 +15055,16 @@
   },
   {
     "pluginId": "turso",
-    "pluginIds": ["turso"],
+    "pluginIds": [
+      "turso"
+    ],
     "providerName": "Turso",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["database_token"]
+        "accountFields": [
+          "database_token"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -13626,7 +15074,9 @@
   },
   {
     "pluginId": "twelvedata",
-    "pluginIds": ["twelvedata"],
+    "pluginIds": [
+      "twelvedata"
+    ],
     "providerName": "Twelve Data",
     "authModes": [
       {
@@ -13711,12 +15161,16 @@
   },
   {
     "pluginId": "twittrapi",
-    "pluginIds": ["twittrapi"],
+    "pluginIds": [
+      "twittrapi"
+    ],
     "providerName": "TwittrAPI",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["webhook_id"]
+        "accountFields": [
+          "webhook_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -13726,7 +15180,9 @@
   },
   {
     "pluginId": "twocaptcha",
-    "pluginIds": ["twocaptcha"],
+    "pluginIds": [
+      "twocaptcha"
+    ],
     "providerName": "2Captcha",
     "authModes": [
       {
@@ -13775,7 +15231,9 @@
   },
   {
     "pluginId": "typesafe",
-    "pluginIds": ["typesafe"],
+    "pluginIds": [
+      "typesafe"
+    ],
     "providerName": "TypeSafe",
     "authModes": [
       {
@@ -13790,7 +15248,9 @@
   },
   {
     "pluginId": "u301",
-    "pluginIds": ["u301"],
+    "pluginIds": [
+      "u301"
+    ],
     "providerName": "U301",
     "authModes": [
       {
@@ -13824,12 +15284,16 @@
   },
   {
     "pluginId": "unipile",
-    "pluginIds": ["unipile"],
+    "pluginIds": [
+      "unipile"
+    ],
     "providerName": "Unipile",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["application_id"]
+        "accountFields": [
+          "application_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -13839,7 +15303,9 @@
   },
   {
     "pluginId": "unisender",
-    "pluginIds": ["unisender"],
+    "pluginIds": [
+      "unisender"
+    ],
     "providerName": "Unisender",
     "authModes": [
       {
@@ -13873,7 +15339,9 @@
   },
   {
     "pluginId": "updownio",
-    "pluginIds": ["updownio"],
+    "pluginIds": [
+      "updownio"
+    ],
     "providerName": "Updown.io",
     "authModes": [
       {
@@ -13905,7 +15373,9 @@
   },
   {
     "pluginId": "uptimerobot",
-    "pluginIds": ["uptimerobot"],
+    "pluginIds": [
+      "uptimerobot"
+    ],
     "providerName": "UptimeRobot",
     "authModes": [
       {
@@ -13920,7 +15390,9 @@
   },
   {
     "pluginId": "userflow",
-    "pluginIds": ["userflow"],
+    "pluginIds": [
+      "userflow"
+    ],
     "providerName": "Userflow",
     "authModes": [
       {
@@ -13935,7 +15407,9 @@
   },
   {
     "pluginId": "userlist",
-    "pluginIds": ["userlist"],
+    "pluginIds": [
+      "userlist"
+    ],
     "providerName": "Userlist",
     "authModes": [
       {
@@ -13967,7 +15441,9 @@
   },
   {
     "pluginId": "vaquill",
-    "pluginIds": ["vaquill"],
+    "pluginIds": [
+      "vaquill"
+    ],
     "providerName": "Vaquill",
     "authModes": [
       {
@@ -13982,7 +15458,9 @@
   },
   {
     "pluginId": "vectorshift",
-    "pluginIds": ["vectorshift"],
+    "pluginIds": [
+      "vectorshift"
+    ],
     "providerName": "VectorShift",
     "authModes": [
       {
@@ -14050,7 +15528,9 @@
   },
   {
     "pluginId": "virustotal",
-    "pluginIds": ["virustotal"],
+    "pluginIds": [
+      "virustotal"
+    ],
     "providerName": "VirusTotal",
     "authModes": [
       {
@@ -14065,7 +15545,9 @@
   },
   {
     "pluginId": "vpndetection",
-    "pluginIds": ["vpndetection"],
+    "pluginIds": [
+      "vpndetection"
+    ],
     "providerName": "VPNDetection",
     "authModes": [
       {
@@ -14080,12 +15562,16 @@
   },
   {
     "pluginId": "waboxapp",
-    "pluginIds": ["waboxapp"],
+    "pluginIds": [
+      "waboxapp"
+    ],
     "providerName": "waboxapp",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["uid"]
+        "accountFields": [
+          "uid"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -14095,7 +15581,9 @@
   },
   {
     "pluginId": "wachete",
-    "pluginIds": ["wachete"],
+    "pluginIds": [
+      "wachete"
+    ],
     "providerName": "Wachete",
     "authModes": [
       {
@@ -14110,7 +15598,9 @@
   },
   {
     "pluginId": "waiverfile",
-    "pluginIds": ["waiverfile"],
+    "pluginIds": [
+      "waiverfile"
+    ],
     "providerName": "WaiverFile",
     "authModes": [
       {
@@ -14142,7 +15632,9 @@
   },
   {
     "pluginId": "wati",
-    "pluginIds": ["wati"],
+    "pluginIds": [
+      "wati"
+    ],
     "providerName": "WATI",
     "authModes": [
       {
@@ -14157,7 +15649,9 @@
   },
   {
     "pluginId": "webex",
-    "pluginIds": ["webex"],
+    "pluginIds": [
+      "webex"
+    ],
     "providerName": "Webex",
     "authModes": [
       {
@@ -14215,7 +15709,9 @@
   },
   {
     "pluginId": "webscraperio",
-    "pluginIds": ["webscraperio"],
+    "pluginIds": [
+      "webscraperio"
+    ],
     "providerName": "Web Scraper Cloud",
     "authModes": [
       {
@@ -14230,7 +15726,9 @@
   },
   {
     "pluginId": "webscrapingai",
-    "pluginIds": ["webscrapingai"],
+    "pluginIds": [
+      "webscrapingai"
+    ],
     "providerName": "WebScraping.AI",
     "authModes": [
       {
@@ -14285,12 +15783,17 @@
   },
   {
     "pluginId": "whautomate",
-    "pluginIds": ["whautomate"],
+    "pluginIds": [
+      "whautomate"
+    ],
     "providerName": "Whautomate",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["api_host", "api_key"]
+        "accountFields": [
+          "api_host",
+          "api_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -14300,12 +15803,16 @@
   },
   {
     "pluginId": "whoisfreaks",
-    "pluginIds": ["whoisfreaks"],
+    "pluginIds": [
+      "whoisfreaks"
+    ],
     "providerName": "WhoisFreaks",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -14315,7 +15822,9 @@
   },
   {
     "pluginId": "winstonai",
-    "pluginIds": ["winstonai"],
+    "pluginIds": [
+      "winstonai"
+    ],
     "providerName": "Winston AI",
     "authModes": [
       {
@@ -14330,7 +15839,9 @@
   },
   {
     "pluginId": "wisprflow",
-    "pluginIds": ["wisprflow"],
+    "pluginIds": [
+      "wisprflow"
+    ],
     "providerName": "Wispr Flow",
     "authModes": [
       {
@@ -14408,12 +15919,17 @@
   },
   {
     "pluginId": "woocommerce",
-    "pluginIds": ["woocommerce"],
+    "pluginIds": [
+      "woocommerce"
+    ],
     "providerName": "WooCommerce",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["site_url", "consumer_key"]
+        "accountFields": [
+          "site_url",
+          "consumer_key"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -14423,7 +15939,9 @@
   },
   {
     "pluginId": "woodpeckerco",
-    "pluginIds": ["woodpeckerco"],
+    "pluginIds": [
+      "woodpeckerco"
+    ],
     "providerName": "Woodpecker Co",
     "authModes": [
       {
@@ -14438,12 +15956,17 @@
   },
   {
     "pluginId": "wordpress",
-    "pluginIds": ["wordpress"],
+    "pluginIds": [
+      "wordpress"
+    ],
     "providerName": "WordPress",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["site_url", "username"]
+        "accountFields": [
+          "site_url",
+          "username"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -14453,12 +15976,16 @@
   },
   {
     "pluginId": "workable",
-    "pluginIds": ["workable"],
+    "pluginIds": [
+      "workable"
+    ],
     "providerName": "Workable",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["account"]
+        "accountFields": [
+          "account"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -14523,7 +16050,9 @@
   },
   {
     "pluginId": "worksnaps",
-    "pluginIds": ["worksnaps"],
+    "pluginIds": [
+      "worksnaps"
+    ],
     "providerName": "Worksnaps",
     "authModes": [
       {
@@ -14555,7 +16084,9 @@
   },
   {
     "pluginId": "wrike",
-    "pluginIds": ["wrike"],
+    "pluginIds": [
+      "wrike"
+    ],
     "providerName": "Wrike",
     "authModes": [
       {
@@ -14570,12 +16101,16 @@
   },
   {
     "pluginId": "writer",
-    "pluginIds": ["writer"],
+    "pluginIds": [
+      "writer"
+    ],
     "providerName": "Writer",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "api_key",
@@ -14585,16 +16120,22 @@
   },
   {
     "pluginId": "xero",
-    "pluginIds": ["xero"],
+    "pluginIds": [
+      "xero"
+    ],
     "providerName": "Xero",
     "authModes": [
       {
         "mode": "api_key",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       },
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -14646,7 +16187,9 @@
   },
   {
     "pluginId": "yandex",
-    "pluginIds": ["yandex"],
+    "pluginIds": [
+      "yandex"
+    ],
     "providerName": "Yandex Translate",
     "authModes": [
       {
@@ -14661,7 +16204,9 @@
   },
   {
     "pluginId": "ynab",
-    "pluginIds": ["ynab"],
+    "pluginIds": [
+      "ynab"
+    ],
     "providerName": "YNAB",
     "authModes": [
       {
@@ -14731,7 +16276,9 @@
   },
   {
     "pluginId": "zenrows",
-    "pluginIds": ["zenrows"],
+    "pluginIds": [
+      "zenrows"
+    ],
     "providerName": "ZenRows",
     "authModes": [
       {
@@ -14746,7 +16293,9 @@
   },
   {
     "pluginId": "zenserp",
-    "pluginIds": ["zenserp"],
+    "pluginIds": [
+      "zenserp"
+    ],
     "providerName": "Zenserp",
     "authModes": [
       {
@@ -14761,7 +16310,9 @@
   },
   {
     "pluginId": "zep",
-    "pluginIds": ["zep"],
+    "pluginIds": [
+      "zep"
+    ],
     "providerName": "Zep",
     "authModes": [
       {
@@ -14776,12 +16327,16 @@
   },
   {
     "pluginId": "zohobigin",
-    "pluginIds": ["zohobigin"],
+    "pluginIds": [
+      "zohobigin"
+    ],
     "providerName": "Zoho Bigin",
     "authModes": [
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -14791,7 +16346,9 @@
   },
   {
     "pluginId": "zohobooks",
-    "pluginIds": ["zohobooks"],
+    "pluginIds": [
+      "zohobooks"
+    ],
     "providerName": "Zoho Books",
     "authModes": [
       {
@@ -14819,7 +16376,9 @@
   },
   {
     "pluginId": "zohocrm",
-    "pluginIds": ["zohocrm"],
+    "pluginIds": [
+      "zohocrm"
+    ],
     "providerName": "Zoho CRM",
     "authModes": [
       {
@@ -14847,12 +16406,16 @@
   },
   {
     "pluginId": "zohodesk",
-    "pluginIds": ["zohodesk"],
+    "pluginIds": [
+      "zohodesk"
+    ],
     "providerName": "Zoho Desk",
     "authModes": [
       {
         "mode": "oauth_2",
-        "accountFields": ["tenant_external_id"]
+        "accountFields": [
+          "tenant_external_id"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",
@@ -14913,12 +16476,16 @@
   },
   {
     "pluginId": "zohoinvoice",
-    "pluginIds": ["zohoinvoice"],
+    "pluginIds": [
+      "zohoinvoice"
+    ],
     "providerName": "Zoho Invoice",
     "authModes": [
       {
         "mode": "oauth_2",
-        "accountFields": ["organization_id"]
+        "accountFields": [
+          "organization_id"
+        ]
       }
     ],
     "defaultAuthMode": "oauth_2",

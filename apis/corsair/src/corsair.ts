@@ -1,4 +1,5 @@
 import dotenv from "dotenv";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import pg from "pg";
 import { createCorsair, setupCorsair } from "corsair";
 import type { CorsairPlugin } from "corsair/core";
@@ -95,6 +96,30 @@ export const corsair = createCorsair({
 
 let loadChain: Promise<void> = Promise.resolve();
 
+let registryVersion = 0;
+let setupDoneVersion = -1;
+let setupFlight: Promise<void> | null = null;
+
+/**
+ * Runs one setup pass for everything registered so far. Concurrent callers
+ * share the in-flight pass, which covers every plugin pushed before it ends.
+ */
+async function ensureRegistrySetup(): Promise<void> {
+  for (;;) {
+    if (!setupFlight && setupDoneVersion === registryVersion) return;
+    setupFlight ??= (async () => {
+      try {
+        await rehydrateAliasPlugins();
+        await setupCorsair(corsair, { silent: true });
+        setupDoneVersion = registryVersion;
+      } finally {
+        setupFlight = null;
+      }
+    })();
+    await setupFlight;
+  }
+}
+
 /** Adds newly loaded plugins to the live registry and provisions their rows. */
 async function registerPlugins(
   newPlugins: readonly RegisteredPlugin[],
@@ -103,11 +128,12 @@ async function registerPlugins(
   for (const plugin of newPlugins) {
     if (loadedPluginIds.has(plugin.id)) continue;
     plugins.push(plugin);
+    registryVersion += 1;
     added.push(plugin);
   }
+  if (added.length === 0) return;
   try {
-    await rehydrateAliasPlugins();
-    await setupCorsair(corsair, { silent: true });
+    await ensureRegistrySetup();
   } catch (err) {
     // Leave nothing half-registered, so the next request retries the load.
     for (const plugin of added) {
@@ -168,18 +194,36 @@ export function resolveBasePluginId(pluginId: string): string {
 
 /**
  * Plugin and tenant named by a createLink OAuth state, or undefined when it is
- * unreadable. Lets a route load the plugin before the SDK verifies the state.
+ * unreadable or forged. Verifies the SDK's HMAC signature with the sidecar KEK
+ * before trusting the payload, so forged states cannot force a plugin import.
+ * Lets a route load the plugin before the SDK verifies the state.
  */
 export function parseOAuthState(
   state: string,
 ): { plugin: string; tenantId: string } | undefined {
   try {
-    const payload = JSON.parse(
-      Buffer.from(state.split(".")[0], "base64url").toString("utf8"),
+    const kek = process.env.CORSAIR_KEK;
+    if (!kek) return undefined;
+    const dot = state.lastIndexOf(".");
+    if (dot === -1) return undefined;
+    const payload = state.slice(0, dot);
+    const expected = Buffer.from(
+      createHmac("sha256", kek).update(payload).digest("base64url"),
+      "base64url",
+    );
+    const actual = Buffer.from(state.slice(dot + 1), "base64url");
+    if (
+      actual.length !== expected.length ||
+      !timingSafeEqual(actual, expected)
+    ) {
+      return undefined;
+    }
+    const decoded = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8"),
     ) as { plugin?: unknown; tenantId?: unknown };
-    return typeof payload.plugin === "string" &&
-      typeof payload.tenantId === "string"
-      ? { plugin: payload.plugin, tenantId: payload.tenantId }
+    return typeof decoded.plugin === "string" &&
+      typeof decoded.tenantId === "string"
+      ? { plugin: decoded.plugin, tenantId: decoded.tenantId }
       : undefined;
   } catch {
     return undefined;

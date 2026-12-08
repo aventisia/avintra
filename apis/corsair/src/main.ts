@@ -111,11 +111,14 @@ app.use((req, res, next) => {
 // --- List all available tools across registered plugins ---
 // Mount BEFORE the catch-all Corsair handler, which uses app.use and would otherwise 404 this path.
 // Sharded: each child imports a slice of the registry and exits, so this never
-// needs the whole registry resident in one heap.
+// needs the whole registry resident in one heap. The registry is fixed per
+// deploy, so the merged list is memoized for the life of the process instead
+// of forking shard children on every call.
+let cachedTools: CorsairTool[] | null = null;
 app.get("/api/corsair/tools", async (_req, res) => {
   try {
-    const tools = (await runPluginShards<CorsairTool[]>("tools")).flat();
-    res.json({ tools, count: tools.length });
+    cachedTools ??= (await runPluginShards<CorsairTool[]>("tools")).flat();
+    res.json({ tools: cachedTools, count: cachedTools.length });
   } catch (err: any) {
     res.status(500).json({ error: err?.message ?? String(err) });
   }
