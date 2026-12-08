@@ -34,7 +34,9 @@ class CredentialResolution:
     credential_name: str | None = None
 
 
-def resolve_credentials(provider: str, credential_name: str | None, user: User) -> CredentialResolution:
+def resolve_credentials(
+    provider: str, credential_name: str | None, user: User, *, for_listing: bool = False
+) -> CredentialResolution:
     """
     Decide which credentials to use for a provider call.
 
@@ -42,6 +44,8 @@ def resolve_credentials(provider: str, credential_name: str | None, user: User) 
       and use them exclusively — never the env. The request is a BYOK request,
       so no platform credits apply. An attached credential that cannot be
       resolved fails loudly instead of falling back to the platform key.
+      `for_listing` marks an admin listing a provider's models, which may use a
+      tenant credential that no enabled provider uses yet.
     - No credential name (null / empty / whitespace): return the platform
       credentials, so platform credit tracking applies. A platform-level vault
       credential for the provider wins; otherwise the credentials from settings.
@@ -63,6 +67,7 @@ def resolve_credentials(provider: str, credential_name: str | None, user: User) 
         tenant_id=str(user.tenant_id) if user.tenant_id else None,
         space_id=user.space_id,
         model_call=True,
+        list_models=for_listing,
     )
     if not credential:
         logger.error(f"[LLM-V2] Invalid BYOK credentials for provider {provider}")

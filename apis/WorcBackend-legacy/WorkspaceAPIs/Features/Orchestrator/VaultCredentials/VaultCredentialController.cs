@@ -102,14 +102,12 @@ public class VaultCredentialController : BaseApiController
     public async Task<ActionResult<ServiceResponse<VaultCredentialDto>>> GetVaultCredentialDetailByName(string vaultCredentialName)
     {
         // IMPORTANT NOTE: without a valid model-call token a tenant-level credential must look exactly like a missing name, so a caller cannot learn it exists.
-        var isModelCall = await ModelCallTokenHelper.IsValidAsync(
+        var tenantAccess = await ModelCallTokenHelper.ResolveTenantAccessAsync(
             HttpContext,
             _environmentConfig,
             vaultCredentialName);
 
-        return ResultHelper(await _vaultCredentialService.GetVaultCredentialDetailByNameAsync(
-            vaultCredentialName,
-            isModelCall ? TenantCredentialAccessEnum.ProviderCredentials : TenantCredentialAccessEnum.None));
+        return ResultHelper(await _vaultCredentialService.GetVaultCredentialDetailByNameAsync(vaultCredentialName, tenantAccess));
     }
 
     /// <summary>Creates a Corsair OAuth connect link for a vault credential.</summary>

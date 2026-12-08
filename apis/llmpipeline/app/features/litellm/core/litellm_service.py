@@ -20,8 +20,10 @@ from app.features.auth.authenticated_user import User
 from app.utils.errors import friendly_error
 
 from .credentials import resolve_credentials
-from .ollama_discovery import OLLAMA_PROVIDERS, discover_ollama_models
+from .ollama_discovery import discover_ollama_models
+from .openrouter_discovery import OPENROUTER_PROVIDER, discover_openrouter_models
 from .provider_registry import (
+    OLLAMA_PROVIDERS,
     build_litellm_model,
     capability_for_model,
     model_metadata,
@@ -336,10 +338,11 @@ class LiteLLMService:
         When `capability` is provided, only models whose capability matches are
         returned. Provider aliases (e.g. 'google' -> 'gemini') are normalized.
 
-        For on-prem Ollama (`ollama` / `ollama_chat`), when a `credential_name` is
-        supplied the model list is discovered live from the Ollama server via
-        `GET {base_url}/api/tags` instead of LiteLLM's static catalog. `user` is
-        required in that case to resolve the credential from the vault.
+        Live-source providers do not use LiteLLM's catalog. For Ollama (on-prem and
+        cloud), when a `credential_name` is supplied the list is discovered from the
+        Ollama server via `GET {base_url}/api/tags`. For OpenRouter the list comes
+        from OpenRouter's model API, with the credential's key when one is supplied.
+        `user` is required in both cases to resolve the credential from the vault.
         """
         try:
             provider = normalize_provider(provider)
@@ -351,6 +354,14 @@ class LiteLLMService:
                         detail="An authenticated user is required to resolve the Ollama credential.",
                     )
                 return await discover_ollama_models(provider, credential_name, user)
+
+            if provider == OPENROUTER_PROVIDER:
+                if user is None:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="An authenticated user is required to resolve the OpenRouter credential.",
+                    )
+                return await discover_openrouter_models(credential_name, user, capability)
 
             models = litellm.models_by_provider.get(provider, set())
             models = {m for m in models if isinstance(m, str)}

@@ -18,6 +18,7 @@ const MODEL_SEARCH_COLUMNS = ["id", "type", "modalities"];
 type ProviderModelsSectionProps = {
   providerModels: LlmModelInfoDto[];
   isLoading: boolean;
+  loadError: string | null;
   enabledModelIds: string[];
   pinnedModelIds: string[];
   onSetModelsEnabled: (models: LlmModelInfoDto[], enable: boolean) => void;
@@ -26,11 +27,13 @@ type ProviderModelsSectionProps = {
 /**
  * The models table of a provider page: search, filters for status, type, and modalities, sorting,
  * paging, and a checkbox per model that enables it. Models enabled when the page opened are listed
- * first, and a row's click toggles it.
+ * first, and a row's click toggles it. A failed model load shows its message instead of the table,
+ * or above it when enabled models are still listed.
  */
 export const ProviderModelsSection = ({
   providerModels,
   isLoading,
+  loadError,
   enabledModelIds,
   pinnedModelIds,
   onSetModelsEnabled,
@@ -70,7 +73,17 @@ export const ProviderModelsSection = ({
     );
   }
 
-  return (
+  const errorAlert = loadError && (
+    <p
+      role="alert"
+      className="rounded-md border border-line bg-surface px-4 py-6 text-center text-body-sm font-medium text-bad"
+    >
+      {loadError}
+    </p>
+  );
+  if (errorAlert && rows.length === 0) return errorAlert;
+
+  const tableView = (
     <TableCN
       table={table}
       label="Models"
@@ -95,5 +108,14 @@ export const ProviderModelsSection = ({
         <TableCNSortMenu table={table} />
       </TableCNToolbar>
     </TableCN>
+  );
+
+  if (!errorAlert) return tableView;
+
+  return (
+    <div className="space-y-3">
+      {errorAlert}
+      {tableView}
+    </div>
   );
 };
