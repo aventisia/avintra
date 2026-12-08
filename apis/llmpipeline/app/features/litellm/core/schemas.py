@@ -340,12 +340,27 @@ IMAGE_REFERENCE_LIMIT_MESSAGE = (
 # Empty prompts are rejected in the Test tab and the runner with this message.
 IMAGE_EMPTY_PROMPT_MESSAGE = "Enter a prompt first."
 
-# Pure image models only draw or edit; a caption/compare/question needs a
-# conversational image model. Rejected before any provider call so the Test
-# tab and the runner show one shared message instead of echoing the image.
+# Analyse on a pure image model is rejected before any provider call so the
+# Test tab and the runner show one shared message instead of echoing an image.
 IMAGE_TEXT_TASK_MESSAGE = (
     "This image model only creates or edits images and cannot describe or compare them. "
     "Use a conversational image model such as Gemini Flash Image, or ask Text AI."
+)
+
+# Generate and Analyse are explicit operations: Studio and the runner send the
+# selected option, so these guards never depend on the prompt wording.
+IMAGE_GENERATE_TEXT_MODEL_MESSAGE = (
+    "This model answers text and cannot create or edit images. "
+    "Switch Operation to Analyse."
+)
+IMAGE_TEXT_NO_VISION_MESSAGE = (
+    "This model cannot read images. Choose a vision-capable model for Analyse."
+)
+IMAGE_GENERATE_EMPTY_MESSAGE = (
+    "The model returned no image. Switch Operation to Analyse for a text answer."
+)
+IMAGE_ANALYSE_EMPTY_MESSAGE = (
+    "The model returned no text. Switch Operation to Generate to create or edit an image."
 )
 
 # Generic size and quality sets with model-default fallbacks. Each model uses
@@ -359,19 +374,20 @@ IMAGE_REFERENCE_CONTENT_MESSAGE = (
 
 
 class ImageRequest(LegacyByokWarningModel):
-    """Self-contained image generation/edit request for the LiteLLM feature.
+    """Self-contained image generate/edit/analyse request for the LiteLLM feature.
 
-    The prompt decides the job: generation, editing, captioning, analysis or
-    anything else. ``reference_images`` are optional base64 data URLs or
-    ``https://`` image URLs fetched server-side (PNG, JPEG or WebP). Image
-    models run on the caller's own workspace credentials only, so platform
-    credits never apply.
+    ``operation`` decides the job: ``generate`` creates or edits an image and
+    ``analyse`` answers about images in words. ``reference_images`` are optional
+    base64 data URLs or ``https://`` image URLs fetched server-side (PNG, JPEG
+    or WebP). Image models run on the caller's own workspace credentials only,
+    so platform credits never apply.
     """
     model_config = ConfigDict(extra="ignore")
 
     provider: str
     model: str
     prompt: str
+    operation: Literal["generate", "analyse"] = "generate"
     reference_images: list[str] = Field(default_factory=list)
     size: Optional[str] = None
     quality: Optional[str] = None
@@ -387,7 +403,7 @@ class ImageResponse(BaseModel):
     model: str
     output: Optional[str] = None  # data URL of the single result image
     mime_type: Optional[str] = None
-    text: Optional[str] = None  # the model's text answer, when the prompt asks a question
+    text: Optional[str] = None  # the model's text answer for an analyse operation
     status: Literal["completed", "failed"] = "completed"
     error: Optional[str] = None
     credential_name: Optional[str] = Field(default=None, validation_alias='credential_name', serialization_alias='credential_name')

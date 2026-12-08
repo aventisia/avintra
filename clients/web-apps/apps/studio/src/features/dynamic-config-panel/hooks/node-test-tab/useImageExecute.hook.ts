@@ -35,6 +35,7 @@ export function useImageExecute(formData: Record<string, unknown>) {
       provider: modelConfigData.config.provider,
       model: modelConfigData.config.model,
       prompt: prompt.trim(),
+      operation: isAnalyse ? "analyse" : "generate",
       reference_images: referenceImages,
       size: isAnalyse ? null : (formData["ImageSize"] as string) || null,
       quality: isAnalyse ? null : (formData["ImageQuality"] as string) || null,

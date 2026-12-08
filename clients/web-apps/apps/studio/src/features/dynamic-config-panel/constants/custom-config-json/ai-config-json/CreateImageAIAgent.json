@@ -26,7 +26,7 @@
       "type": "card-select",
       "name": "Operation",
       "label": "Operation",
-      "description": "Generate makes or edits a picture. Analyse answers about pictures in words.",
+      "description": "Generate makes or edits a picture. Analyse answers about pictures in words. The runner sends this choice to the model.",
       "defaultValue": "generate",
       "selectOptions": [
         {

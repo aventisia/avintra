@@ -175,7 +175,7 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
     case "tag-input":
       return <TagInputField {...field} size="sm" />;
     case "card-select":
-      return <CardSelectField {...field} size="sm" />;
+      return <CardSelectField {...field} selectOptions={field.selectOptions ?? []} size="sm" />;
     case "suggestions":
       return <SuggestionsField {...field} size="sm" />;
     case "code-editor":

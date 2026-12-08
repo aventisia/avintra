@@ -19,6 +19,9 @@ public class ProcessImageRequestNode : BaseNode
     [DisplayName("Prompt")]
     public InArgument<string> Prompt { get; set; } = new InArgument<string>();
 
+    [DisplayName("Operation")]
+    public InArgument<string> Operation { get; set; } = new InArgument<string>();
+
     [DisplayName("Reference Images")]
     public InArgument<List<string>> ReferenceImages { get; set; } = new InArgument<List<string>>();
 
@@ -40,6 +43,11 @@ public class ProcessImageRequestNode : BaseNode
             var prompt = Prompt.Get(context);
             if (string.IsNullOrWhiteSpace(prompt))
                 throw new ArgumentException(EmptyPromptMessage);
+            // The selected operation drives the API; a missing value keeps the
+            // node's default (generate) so a flow saved without it still runs.
+            var operation = (Operation.Get(context) ?? "").Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(operation))
+                operation = "generate";
             var referenceImages = FormatReferenceImages(ReferenceImages.Get(context));
 
             var flowMetadata = FlowMetadata.Get(context) ?? throw new InvalidOperationException("Agent metadata is required");
@@ -62,6 +70,7 @@ public class ProcessImageRequestNode : BaseNode
                 provider = GetStringProperty(modelConfig, "provider"),
                 model = GetStringProperty(modelConfig, "model"),
                 prompt = prompt ?? "",
+                operation = operation,
                 reference_images = referenceImages,
                 size = NullIfBlank(ImageSize.Get(context)),
                 quality = NullIfBlank(ImageQuality.Get(context)),

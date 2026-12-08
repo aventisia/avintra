@@ -70,7 +70,7 @@ const readableImageDetail = (
   if (typeof body === "string") {
     const trimmed = body.trim();
     if (trimmed && !trimmed.startsWith("<"))
-      return readImageDetailValue(trimmed) ?? trimmed.slice(0, 500) ?? fallback;
+      return readImageDetailValue(trimmed) ?? trimmed.slice(0, 500);
     return fallback;
   }
   const detail = (body as { detail?: unknown })?.detail;

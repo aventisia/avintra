@@ -10,7 +10,7 @@
 # shared by every capability folder.
 from __future__ import annotations
 
-<import asyncio
+import asyncio
 import base64
 from typing import NamedTuple
 from urllib.parse import urljoin, urlparse
@@ -37,6 +37,10 @@ from .provider_registry import (
     normalize_provider,
 )
 from .schemas import (
+    IMAGE_ANALYSE_EMPTY_MESSAGE,
+    IMAGE_GENERATE_EMPTY_MESSAGE,
+    IMAGE_GENERATE_TEXT_MODEL_MESSAGE,
+    IMAGE_TEXT_NO_VISION_MESSAGE,
     IMAGE_TEXT_TASK_MESSAGE,
     EmbeddingRequest,
     LLMGenerationRequest,
@@ -95,67 +99,29 @@ class ImageResult(NamedTuple):
     output_tokens: int = 0
 
 
-def _looks_like_text_request(prompt: str) -> bool:
-    """Detect a caption/compare/question asking for words, not a new image."""
-    lowered = (prompt or "").strip().lower()
-    if not lowered:
-        return False
-    prefixes = (
-        "what is",
-        "what are",
-        "what does",
-        "what do",
-        "what can",
-        "what should",
-        "what's",
-        "whats ",
-        "describe",
-        "caption",
-        "compare",
-        "explain",
-        "tell me",
-        "summarize",
-        "summarise",
-        "analyse",
-        "analyze",
-        "is this",
-        "are these",
-        "how many",
-        "where ",
-        "who ",
-        "why ",
-        "which ",
-        "identify",
-    )
-    if lowered.startswith(prefixes):
-        return True
-    markers = (
-        "what is in",
-        "what's in",
-        "whats in",
-        "describe this",
-        "describe the image",
-        "caption this",
-        "about this image",
-        "in this image?",
-        "in these images",
-        "tell me about",
-    )
-    return any(marker in lowered for marker in markers)
-
-
-def _is_text_vision_model(provider: str, model: str) -> bool:
-    """Chat text models with vision input answer text questions but never draw images."""
+def _model_cost_entry(provider: str, model: str) -> dict | None:
+    """Read LiteLLM's catalog entry for a provider/model pair."""
     for candidate in (model, f"{provider}/{model}" if provider and "/" not in model else None):
         if not candidate:
             continue
         entry = litellm.model_cost.get(candidate)
-        if not entry:
-            continue
-        if entry.get("mode") == "chat" and entry.get("supports_vision"):
-            return True
+        if entry:
+            return entry
+    return None
+
+
+def _is_text_vision_model(provider: str, model: str) -> bool:
+    """Chat text models with vision input answer text questions but never draw images."""
+    entry = _model_cost_entry(provider, model)
+    if not entry:
         return False
-    return False
+    return entry.get("mode") == "chat" and bool(entry.get("supports_vision"))
+
+
+def _is_text_model(provider: str, model: str) -> bool:
+    """Chat text models (vision or not) never draw images."""
+    entry = _model_cost_entry(provider, model)
+    return bool(entry) and entry.get("mode") == "chat"
 
 
 def _is_conversational_image_model(provider: str, model: str) -> bool:
@@ -565,22 +531,32 @@ class LiteLLMService:
         reference_images: list[bytes] | None = None,
         size: str | None = None,
         quality: str | None = None,
+        operation: str = "generate",
         credential_name: str | None = None,
         user: User,
     ) -> ImageResult:
-        """Run one image prompt through LiteLLM and return its image, text and tokens.
+        """Run one image operation through LiteLLM and return its image, text and tokens.
 
-        The user prompt alone decides the outcome: a generate or edit prompt
-        returns an image, a caption, comparison or question returns text, and a
-        prompt asking for both returns both. Answer-style image models go
-        through chat completions with both modalities requested so the model
-        may return text-only, image-only, or both. Other image models call
-        `litellm.aimage_generation` (no references) or `litellm.aimage_edit`
-        (references); the first returned image wins and is normalized to a
-        `data:<mime>;base64,` URL, as TTS audio is. Size and quality pass
-        through where the model supports them and are dropped otherwise, so the
-        model default applies.
+        ``operation`` decides the job: ``generate`` creates or edits an image
+        (using references when present) and ``analyse`` asks a vision model for
+        text. The prompt never flips the operation. Generate on a text-only
+        model, Analyse on a pure image model, and Analyse on a text model
+        without vision fail with a readable 400 before the provider call.
+        Answer-style image models go through chat completions with both
+        modalities requested; Analyse returns their text and Generate requires
+        an image. Other image models call `litellm.aimage_generation` (no
+        references) or `litellm.aimage_edit` (references); the first returned
+        image wins and is normalized to a `data:<mime>;base64,` URL, as TTS
+        audio is. Size and quality pass through where the model supports them
+        and are dropped otherwise, so the model default applies; Analyse
+        ignores both.
         """
+        operation = (operation or "generate").strip().lower()
+        if operation not in ("generate", "analyse"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported image operation '{operation}'. Use generate or analyse.",
+            )
         conversational = _is_conversational_image_model(provider, model)
         text_vision = _is_text_vision_model(provider, model)
         litellm_model = build_litellm_model(provider, model)
@@ -613,14 +589,46 @@ class LiteLLMService:
             )
 
         logger.debug(
-            f"[LLM-V2] generate_image provider={provider} model={model} "
-            f"references={len(reference_images or [])}"
+            f"[LLM-V2] generate_image operation={operation} provider={provider} "
+            f"model={model} references={len(reference_images or [])}"
         )
-        if not conversational and not text_vision and _looks_like_text_request(prompt):
-            raise HTTPException(status_code=400, detail=IMAGE_TEXT_TASK_MESSAGE)
         try:
+            if operation == "analyse":
+                if text_vision:
+                    return await self._text_answer(
+                        litellm_model=litellm_model,
+                        prompt=prompt,
+                        reference_images=reference_images,
+                        credential_kwargs=dict(credential_resolution.kwargs),
+                    )
+                if conversational:
+                    result = await self._conversational_image(
+                        litellm_model=litellm_model,
+                        prompt=prompt,
+                        reference_images=reference_images,
+                        size=None,
+                        quality=None,
+                        credential_kwargs=dict(credential_resolution.kwargs),
+                    )
+                    if not result.text:
+                        raise HTTPException(
+                            status_code=400, detail=IMAGE_ANALYSE_EMPTY_MESSAGE
+                        )
+                    return ImageResult(
+                        None, None, result.text, result.input_tokens, result.output_tokens
+                    )
+                if _is_text_model(provider, model):
+                    raise HTTPException(
+                        status_code=400, detail=IMAGE_TEXT_NO_VISION_MESSAGE
+                    )
+                raise HTTPException(status_code=400, detail=IMAGE_TEXT_TASK_MESSAGE)
+
+            if text_vision:
+                raise HTTPException(
+                    status_code=400, detail=IMAGE_GENERATE_TEXT_MODEL_MESSAGE
+                )
             if conversational:
-                return await self._conversational_image(
+                result = await self._conversational_image(
                     litellm_model=litellm_model,
                     prompt=prompt,
                     reference_images=reference_images,
@@ -628,13 +636,11 @@ class LiteLLMService:
                     quality=effective_quality,
                     credential_kwargs=dict(credential_resolution.kwargs),
                 )
-            if text_vision:
-                return await self._text_answer(
-                    litellm_model=litellm_model,
-                    prompt=prompt,
-                    reference_images=reference_images,
-                    credential_kwargs=dict(credential_resolution.kwargs),
-                )
+                if not result.output:
+                    raise HTTPException(
+                        status_code=400, detail=IMAGE_GENERATE_EMPTY_MESSAGE
+                    )
+                return result
             if reference_images:
                 # IMPORTANT NOTE: LiteLLM's image edit call forwards `drop_params`
                 # to the provider as a form field, which OpenAI rejects. Retry
@@ -663,10 +669,11 @@ class LiteLLMService:
                 logger, e,
                 f"[LLM-V2] generate_image error for {provider}/{model}: ",
             )
+            task = "analyse images" if operation == "analyse" else "generate an image"
             raise HTTPException(
                 status_code=502,
                 detail=(
-                    f"Provider '{provider}' failed to generate an image "
+                    f"Provider '{provider}' failed to {task} "
                     f"for model '{model}'. {friendly_error(e)}"
                 ),
             )
@@ -683,9 +690,9 @@ class LiteLLMService:
     ) -> ImageResult:
         """Ask an answer-style image model for text and/or an image in one chat turn.
 
-        Both modalities are always requested so the user prompt alone decides
-        whether the model returns text-only, image-only, or both (generate,
-        caption, compare, or anything else); size and quality travel in
+        Both modalities are always requested so the model may return text-only,
+        image-only, or both; the caller then checks the result against the
+        selected operation. Size and quality travel in
         every provider schema at once (OpenAI `size`/`quality` plus Gemini
         `aspectRatio`/`imageSize`/`imageConfig`) so each provider uses what it
         supports and `drop_params` drops the rest.

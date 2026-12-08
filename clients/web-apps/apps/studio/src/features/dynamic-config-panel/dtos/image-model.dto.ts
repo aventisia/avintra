@@ -7,6 +7,8 @@ export interface ImageRequestDto {
   provider: string;
   model: string;
   prompt: string;
+  /** Generate draws or edits, analyse answers about the reference images in words. */
+  operation: "generate" | "analyse";
   /** Data URLs for picked files, or https:// URLs fetched server-side. */
   reference_images: string[];
   size?: string | null;
@@ -30,7 +32,7 @@ export interface ImageResponseDto {
   /** The first result image as a data URL, when the response carries one. */
   output?: string | null;
   mime_type?: string | null;
-  /** The model's text answer, when the prompt asks a question instead of drawing. */
+  /** The model's text answer for an Analyse run. */
   text?: string | null;
 
   status: "completed" | "failed";

@@ -1,10 +1,11 @@
 # LiteLLM-backed image provider.
 #
-# One capability covers every image prompt: reference images are optional
-# context and the prompt decides the job. Image models run on the caller's own
-# (BYOK) workspace credentials only, because the platform has no image models
-# of its own and no credit mapping for them; usable usage is recorded against
-# the caller's key and platform credits never apply.
+# One capability covers generate, edit and analyse: reference images are
+# optional context and the selected operation decides whether the model draws
+# or answers in words. Image models run on the caller's own (BYOK) workspace
+# credentials only, because the platform has no image models of its own and no
+# credit mapping for them; usable usage is recorded against the caller's key and
+# platform credits never apply.
 from __future__ import annotations
 
 import base64
@@ -188,6 +189,7 @@ class LiteLLMImageProvider:
                 image_request.provider,
                 image_request.model,
                 prompt=image_request.prompt.strip(),
+                operation=image_request.operation,
                 reference_images=reference_images,
                 size=effective_size,
                 quality=effective_quality,

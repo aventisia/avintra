@@ -2,14 +2,14 @@ import { Callout, Steps } from "nextra/components";
 
 # Image AI Model
 
-The **Image AI Model** node runs any image prompt on an AI image model: create a picture, edit or restyle references, caption and analyse images, moderate content, compare pictures, or anything else you can describe. It takes a text prompt plus optional images and passes the complete response — image and/or text — to the next node.
+The **Image AI Model** node runs an image model from the selected operation: **Generate** creates or edits a picture, and **Analyse** answers about pictures in words. It takes a text prompt, an Operation, and optional images, then passes the complete response — image and/or text — to the next node.
 
 ## Configuration Options
 
 | Field Name              | Description                                                                                                                                  | Input Type          | Required? | Default Value |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------- | ------------- |
-| **Operation**              | Generate makes or edits a picture; Analyse answers about pictures in words. The model picker filters accordingly. | Card select         | No        | Generate        |
-| **Model Configuration** | Pick the workspace's image model and its provider credential. Generate lists image generation/editing models; Analyse lists text plus image-generation models. | Model Config Select | No | _(empty)_ |
+| **Operation**              | Generate creates or edits a picture; Analyse answers about pictures in words. The runner sends this choice to the model. | Card select         | No        | Generate        |
+| **Model Configuration** | Pick the workspace's image model and its provider credential. Generate lists image generation/editing models; Analyse lists text and image-generation models. | Model Config Select | No | _(empty)_ |
 | **Prompt**              | What to create, ask or change. Uses the same prompt component as Chat AI: line numbers, `{{variables}}`, token count and Generate/Improve-with-AI. | Prompt              | No        | _(empty)_     |
 | **Aspect Ratio**        | Shape of the generated image: Model default, Square (1:1 · 1024 × 1024), Landscape (3:2 · 1536 × 1024) or Portrait (2:3 · 1024 × 1536). Models use what they support. | Select              | No        | Model default |
 | **Quality**             | Detail tier of the generated image: Model default, SD, HD or 4K. Models use what they support.             | Select              | No        | Model default |
@@ -28,18 +28,19 @@ The node outputs **Result**, which carries the complete model response:
 - `output` — the first result image inline as a `data:<type>;base64,…` URL,
   the same inline style Text To Speech uses for audio. One image is produced per
   run; if a model returns several, the first one is kept.
-- `text` — the model's text answer when the prompt asks for one, such as a
-  caption, description or pass/flag verdict.
+- `text` — the model's text answer for Analyse, such as a caption, description or
+  pass/flag verdict.
 - `input_tokens` and `output_tokens` — the provider's token usage for the run,
   when it reports them.
 - Metadata such as `provider`, `model`, `mime_type`, `size`, `quality` and
   `time_taken`.
 
-The prompt decides the output: a generate or edit prompt returns an image, a
-caption, comparison, analysis or question prompt returns text, and a prompt that
-asks for both returns both. A model that only draws images cannot answer text
-tasks; pick a conversational image model such as Gemini Flash Image for captions
-and comparisons.
+The **Operation** decides the output. **Generate** creates or edits an image:
+with no reference image the model works from the prompt, and with references it
+works on them. **Analyse** answers in words and returns `text`; if the model also
+returns an image, the node keeps the text. A model that only draws images cannot
+Analyse — pick a text vision model or a conversational image model such as
+Gemini Flash Image. A text model cannot Generate.
 
 Reference images must be PNG, JPEG or WebP. Remote references must use `https://`;
 `http://`, `file:` URLs and SVG are rejected with a readable message. At most four
@@ -55,9 +56,10 @@ Add the **Image AI Model** node into your flow.
 
 ### Step 2
 
-In **Model Configuration**, pick the provider, choose an image model enabled
-for the workspace, and attach its credential. Image models always use your
-workspace's own API key, so the BYOK switch is on by default and hidden.
+In **Operation**, choose Generate or Analyse. In **Model Configuration**, pick
+the provider, choose a model enabled for the workspace, and attach its
+credential. Image runs always use your workspace's own API key, so the BYOK
+switch is on by default and hidden.
 
 ### Step 3
 
@@ -66,7 +68,7 @@ prompt actions to generate or improve it with AI.
 
 ### Step 4
 
-Optionally choose an **Aspect Ratio** and **Quality**.
+For Generate, optionally choose an **Aspect Ratio** and **Quality**.
 
 ### Step 5
 
@@ -75,34 +77,38 @@ or `https://` URLs. Leave the list empty when the prompt needs no image input.
 
 ### Step 6
 
-Run the node from its **Test** tab to preview and download an image result and
-inspect the JSON response, or run the flow. The next node receives the complete
-response in **Result**.
+Run the node from its **Test** tab to preview an image or text result, inspect the
+JSON response, or run the flow. The next node receives the complete response in
+**Result**.
 
 </Steps>
 
 ## Input/Output Examples
 
-| Prompt                                  | Reference Images          | Output                     | Output Type              |
-| --------------------------------------- | ------------------------- | -------------------------- | ------------------------ |
-| "A lighthouse on a cliff at dusk"        | None                      | Generated image            | Image (data URL)         |
-| "Make the sky a sunset orange"           | One PNG photo             | Edited image               | Image (data URL)         |
-| "Make the sky a sunset orange"           | One `https://` JPEG URL   | Edited image               | Image (data URL)         |
-| "Caption this image"                     | One WebP image            | Text caption               | Text                     |
-| "Is this image safe for work? Reply PASS or FLAG and list categories." | One image | Text verdict | Text |
+| Operation | Prompt                                  | Reference Images          | Output                     | Output Type              |
+| --------- | --------------------------------------- | ------------------------- | -------------------------- | ------------------------ |
+| Generate  | "A lighthouse on a cliff at dusk"        | None                      | Generated image            | Image (data URL)         |
+| Generate  | "Make the sky a sunset orange"           | One PNG photo             | Edited image               | Image (data URL)         |
+| Generate  | "Make the sky a sunset orange"           | One `https://` JPEG URL   | Edited image               | Image (data URL)         |
+| Analyse   | "Caption this image"                     | One WebP image            | Text caption               | Text                     |
+| Analyse   | "Is this image safe for work? Reply PASS or FLAG and list categories." | One image | Text verdict | Text |
 
 ## Common Mistakes & Troubleshooting
 
 | Problem                                | Solution                                                                                                             |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| **No models in the picker**            | Enable an image generation or image editing model for the workspace under Tenant Admin → Model Providers.            |
+| **No models in the picker**            | Enable an image generation/editing model for Generate, or a text vision model for Analyse, under Tenant Admin → Model Providers. |
 | **"Image generation needs workspace credentials"** | Attach the provider credential that owns the image model.                                                |
 | **"Only PNG, JPEG and WebP images can be used as reference images."** | Pick a supported image; other formats are rejected before they reach the model.                       |
 | **"Only https:// image URLs are accepted as references."** | Use an `https://` image URL, a local PNG/JPEG/WebP path, or a picked file.                             |
 | **"The reference image URL did not return a PNG, JPEG or WebP image."** | Link directly to a PNG, JPEG or WebP file rather than a page or SVG.                                |
 | **"The reference image URL could not be used."** | The host is private or unreachable; use a publicly reachable `https://` image URL.                          |
 | **"The provider returned no image or text"** | The model refused the prompt or returned nothing; reword the prompt or check the credential and model.                |
-| **"This image model only creates or edits images and cannot describe or compare them."** | The selected model only draws images. Choose a conversational image model such as Gemini Flash Image, or ask Text AI. |
+| **"The model returned no image."** | The model answered in words. Switch Operation to Analyse for a text answer, or reword the prompt for the image model. |
+| **"The model returned no text."** | The model drew an image. Switch Operation to Generate, or choose a model that can answer in words. |
+| **"This image model only creates or edits images and cannot describe or compare them."** | The selected model only draws images. Switch Operation to Analyse and choose a text vision or conversational image model such as Gemini Flash Image. |
+| **"This model cannot read images."** | Choose a vision-capable text model for Analyse. |
+| **"This model answers text and cannot create or edit images."** | Switch Operation to Analyse, or pick an image model for Generate. |
 | **"You can attach up to 4 reference images with a combined size of 10 MB."** | Remove extra images or shrink them below 10 MB total, then try again. |
 | **"Enter a prompt first."** | Type a prompt in the Test tab or the **Prompt** field before running. |
 | **"Unsupported image size" or "Unsupported image quality"** | Pick a listed aspect ratio (Model default, Square, Landscape, Portrait) or quality (Model default, SD, HD, 4K). |
