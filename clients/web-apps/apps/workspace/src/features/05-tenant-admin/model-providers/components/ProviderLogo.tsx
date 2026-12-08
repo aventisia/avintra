@@ -1,8 +1,10 @@
 import { cn } from "@avplatform/ui/lib";
 
+import { BrandIcon } from "@/components/brand-icon/BrandIcon";
+
 import {
   type ModelProviderDefinition,
-  getProviderIcon,
+  getProviderIconPath,
 } from "../constants/model-provider-definitions";
 
 const SIZES = {
@@ -26,9 +28,8 @@ export const ProviderLogo = ({ provider, size = "md", isMuted = false }: Provide
       SIZES[size].tile,
     )}
   >
-    <img
-      src={getProviderIcon(provider)}
-      alt=""
+    <BrandIcon
+      iconPath={getProviderIconPath(provider)}
       className={cn(SIZES[size].image, isMuted && "opacity-50 grayscale")}
     />
   </span>
