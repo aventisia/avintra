@@ -190,7 +190,7 @@ static async Task<int> RunConsoleAsync(RunnerAppOptions options)
 
         // Use the machine JWT (if any) for subsequent backend + hub calls, and wire the same
         // refresh plumbing as worker mode so long console runs keep presenting a fresh token.
-        var runnerClients = RunnerClientFactory.Create(httpClient, accessToken);
+        var runnerClients = RunnerClientFactory.Create(httpClient, accessToken, registration: registration);
         backendClient = runnerClients.BackendClient;
         engine = new DesktopExecutionEngine(accessToken, options.AppBaseUrl, backendClient, runnerClients.TokenManager);
 
