@@ -26,8 +26,11 @@ export const ProviderStatusLabel = ({ config }: ProviderStatusLabelProps) => {
   const status = getStatus(config);
 
   return (
-    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap", status.className)}>
-      <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", status.dot)} />
+    <span className={cn("whitespace-nowrap", status.className)}>
+      <span
+        aria-hidden="true"
+        className={cn("mr-1.5 inline-block size-1.5 rounded-full align-middle", status.dot)}
+      />
       {status.label}
     </span>
   );

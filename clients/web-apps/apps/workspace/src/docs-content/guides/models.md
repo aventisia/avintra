@@ -6,7 +6,7 @@ Use this page to manage the AI models your agents can use. Connect each provider
 
 ## The cards
 
-Model providers are displayed as **cards** in a grid (not a table), in two groups: **Your providers** (set up for your tenant) and **Available providers** (not set up yet). Use **Search providers...** to find one. Each card shows:
+Model providers are displayed as **cards** in a grid (not a table), in up to three groups: **Configured providers** (set up for your tenant, shown once you set one up), **Popular providers** (the model makers and hosts most teams start with), and **Other providers** (everything else). Use **Search providers...** to find one. Each card shows:
 
 - **Provider** — the provider's name and brand, its status (**Enabled**, **Disabled**, or **Not set up**), and how many models are enabled.
 - **Description** — what the provider offers.

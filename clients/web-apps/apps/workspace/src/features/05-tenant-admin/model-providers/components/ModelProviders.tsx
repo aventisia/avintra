@@ -1,8 +1,7 @@
 import { EmptyState, Skeleton } from "@avplatform/ui";
-import { IconTile } from "@avplatform/ui/icon-tile";
-import { RecordEmpty, RecordSection } from "@avplatform/ui/record-sheet";
+import { RecordSection } from "@avplatform/ui/record-sheet";
 import { TableCNHeading } from "@avplatform/ui/table-cn";
-import { CpuIcon, MagnifyingGlassIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { MagnifyingGlassIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { type ReactNode, useMemo, useState } from "react";
 
 import { modelProviderDefinitions } from "../constants/model-provider-definitions";
@@ -30,14 +29,14 @@ const ProviderGridSkeleton = () => (
 );
 
 /**
- * Tenant Admin > Models: the providers the tenant has set up, each with an on/off switch, and the
- * providers still available to set up. Cards keep their place when a provider is turned on or off.
+ * Tenant Admin > Models: the providers the tenant has configured, then the popular providers and
+ * all the others still to set up. Cards keep their place when a provider is turned on or off.
  */
 export const ModelProviders = () => {
   const { data, isLoading, isError } = useFetchModelProviders();
   const [search, setSearch] = useState("");
 
-  const { configured, available } = useMemo(
+  const { configured, popular, other } = useMemo(
     () =>
       groupProviderCards({
         definitions: modelProviderDefinitions,
@@ -46,7 +45,6 @@ export const ModelProviders = () => {
       }),
     [data, search],
   );
-  const isSearching = Boolean(search.trim());
 
   const renderContent = (): ReactNode => {
     if (isLoading) return <ProviderGridSkeleton />;
@@ -60,7 +58,7 @@ export const ModelProviders = () => {
         />
       );
     }
-    if (configured.length === 0 && available.length === 0) {
+    if (configured.length + popular.length + other.length === 0) {
       return (
         <EmptyState
           Icon={MagnifyingGlassIcon}
@@ -73,20 +71,19 @@ export const ModelProviders = () => {
 
     return (
       <>
-        {(configured.length > 0 || !isSearching) && (
-          <RecordSection title="Your providers" count={configured.length}>
-            {configured.length > 0 ? (
-              <ProviderGrid entries={configured} />
-            ) : (
-              <RecordEmpty mark={<IconTile Icon={CpuIcon} size="sm" />}>
-                No providers set up yet. Set one up below to choose the models your tenant can use.
-              </RecordEmpty>
-            )}
+        {configured.length > 0 && (
+          <RecordSection title="Configured providers" count={configured.length}>
+            <ProviderGrid entries={configured} />
           </RecordSection>
         )}
-        {available.length > 0 && (
-          <RecordSection title="Available providers" count={available.length}>
-            <ProviderGrid entries={available} />
+        {popular.length > 0 && (
+          <RecordSection title="Popular providers" count={popular.length}>
+            <ProviderGrid entries={popular} />
+          </RecordSection>
+        )}
+        {other.length > 0 && (
+          <RecordSection title="Other providers" count={other.length}>
+            <ProviderGrid entries={other} />
           </RecordSection>
         )}
       </>

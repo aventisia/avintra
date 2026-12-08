@@ -15,8 +15,10 @@ const definition = (value: ModelProviderEnum, label: string): ModelProviderDefin
 });
 
 const definitions = [
-  definition(ModelProviderEnum.OpenAI, "OpenAI"),
+  definition(ModelProviderEnum.Aiml, "Aiml"),
   definition(ModelProviderEnum.Anthropic, "Anthropic"),
+  definition(ModelProviderEnum.OpenAI, "OpenAI"),
+  definition(ModelProviderEnum.Baseten, "Baseten"),
   definition(ModelProviderEnum.Google, "Gemini"),
 ];
 
@@ -30,14 +32,26 @@ const labels = (entries: { provider: ModelProviderDefinition }[]) =>
   entries.map((entry) => entry.provider.label);
 
 describe("groupProviderCards", () => {
-  it("splits set-up providers from available ones and keeps the definitions' order", () => {
-    const { configured, available } = groupProviderCards({
+  it("lists popular providers most popular first and the rest in the definitions' order", () => {
+    const { configured, popular, other } = groupProviderCards({
       definitions,
-      configs: [config(ModelProviderEnum.Google, false), config(ModelProviderEnum.OpenAI, true)],
+      configs: [],
       search: "",
     });
-    expect(labels(configured)).toEqual(["OpenAI", "Gemini"]);
-    expect(labels(available)).toEqual(["Anthropic"]);
+    expect(configured).toEqual([]);
+    expect(labels(popular)).toEqual(["OpenAI", "Anthropic", "Gemini"]);
+    expect(labels(other)).toEqual(["Aiml", "Baseten"]);
+  });
+
+  it("moves set-up providers, popular or not, into the configured group", () => {
+    const { configured, popular, other } = groupProviderCards({
+      definitions,
+      configs: [config(ModelProviderEnum.Google, false), config(ModelProviderEnum.Baseten, true)],
+      search: "",
+    });
+    expect(labels(configured)).toEqual(["Baseten", "Gemini"]);
+    expect(labels(popular)).toEqual(["OpenAI", "Anthropic"]);
+    expect(labels(other)).toEqual(["Aiml"]);
   });
 
   it("does not move a card when its provider is turned off", () => {
@@ -54,13 +68,14 @@ describe("groupProviderCards", () => {
     expect(labels(disabled.configured)).toEqual(labels(enabled.configured));
   });
 
-  it("filters both groups by provider name, ignoring case", () => {
-    const { configured, available } = groupProviderCards({
+  it("filters every group by provider name, ignoring case", () => {
+    const { configured, popular, other } = groupProviderCards({
       definitions,
       configs: [config(ModelProviderEnum.OpenAI, false)],
-      search: "  anth ",
+      search: "  T ",
     });
     expect(configured).toEqual([]);
-    expect(labels(available)).toEqual(["Anthropic"]);
+    expect(labels(popular)).toEqual(["Anthropic"]);
+    expect(labels(other)).toEqual(["Baseten"]);
   });
 });

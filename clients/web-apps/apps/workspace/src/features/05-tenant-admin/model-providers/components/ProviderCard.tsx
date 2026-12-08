@@ -94,13 +94,7 @@ export const ProviderCard = ({ provider, config }: ProviderCardEntry) => {
 
       <div className="flex h-10 items-center gap-3 border-t border-line px-4">
         <div className={cn("min-w-0 flex-1", isOff && "opacity-60")}>
-          {config ? (
-            <EnabledModelChips modelIds={enabledModelIds} label={provider.label} />
-          ) : (
-            <span className="truncate text-[12px] text-muted-foreground">
-              Add a credential to choose models
-            </span>
-          )}
+          {config && <EnabledModelChips modelIds={enabledModelIds} label={provider.label} />}
         </div>
         <span
           aria-hidden="true"
