@@ -264,6 +264,25 @@ def test_non_finite_or_negative_pricing_is_dropped(prompt, completion):
     assert model.output_cost_per_token is None
 
 
+def test_cache_prices_are_carried_when_the_catalog_lists_them():
+    pricing = {
+        "prompt": "0.000003",
+        "completion": "0.000015",
+        "input_cache_read": "0.0000003",
+        "input_cache_write": "0.00000375",
+    }
+    item = _model("anthropic/claude", ["text"], ["text"], pricing=pricing)
+    model = _discover(_respond(payload={"data": [item]}))[0]
+    assert model.cache_read_input_token_cost == 0.0000003
+    assert model.metadata["cache_creation_input_token_cost"] == 0.00000375
+
+
+def test_models_without_cache_prices_have_none():
+    model = _discover(_respond(payload={"data": [_model("x/y", ["text"], ["text"])]}))[0]
+    assert model.cache_read_input_token_cost is None
+    assert "cache_creation_input_token_cost" not in model.metadata
+
+
 def test_malformed_credential_address_is_a_400():
     with pytest.raises(HTTPException) as error:
         _discover(_respond(), kwargs={"api_key": "k", "api_base": "https://example.com:abc/v1"})

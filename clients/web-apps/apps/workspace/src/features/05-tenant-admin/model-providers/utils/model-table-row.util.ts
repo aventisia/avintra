@@ -19,6 +19,8 @@ export type ModelTableRow = {
   maxOutputTokens: number | undefined;
   inputPricePerMillion: number | undefined;
   outputPricePerMillion: number | undefined;
+  cacheReadPricePerMillion: number | undefined;
+  cacheWritePricePerMillion: number | undefined;
 };
 
 type BuildModelTableRowsInput = {
@@ -29,6 +31,11 @@ type BuildModelTableRowsInput = {
 
 const toPricePerMillion = (costPerToken?: number | null) =>
   typeof costPerToken === "number" ? costPerToken * TOKENS_PER_MILLION : undefined;
+
+const getCacheWriteCost = (model: LlmModelInfoDto) => {
+  const cost = model.metadata?.cache_creation_input_token_cost;
+  return typeof cost === "number" ? cost : undefined;
+};
 
 const toRow = (model: LlmModelInfoDto, enabledIds: Set<string>, listedIds: Set<string>) => ({
   model,
@@ -41,6 +48,8 @@ const toRow = (model: LlmModelInfoDto, enabledIds: Set<string>, listedIds: Set<s
   maxOutputTokens: model.max_output_tokens ?? undefined,
   inputPricePerMillion: toPricePerMillion(model.input_cost_per_token),
   outputPricePerMillion: toPricePerMillion(model.output_cost_per_token),
+  cacheReadPricePerMillion: toPricePerMillion(model.cache_read_input_token_cost),
+  cacheWritePricePerMillion: toPricePerMillion(getCacheWriteCost(model)),
 });
 
 /**

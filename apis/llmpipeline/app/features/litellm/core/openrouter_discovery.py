@@ -147,6 +147,7 @@ def _to_model_info(item: dict, today: date) -> ModelInfo | None:
         max_output_tokens=_int(top_provider.get("max_completion_tokens")),
         input_cost_per_token=_float(pricing.get("prompt")),
         output_cost_per_token=_float(pricing.get("completion")),
+        cache_read_input_token_cost=_float(pricing.get("input_cache_read")),
         supports_function_calling="tools" in parameters,
         supports_vision="image" in inputs,
         supports_response_schema="response_format" in parameters or "structured_outputs" in parameters,
@@ -154,8 +155,14 @@ def _to_model_info(item: dict, today: date) -> ModelInfo | None:
             "name": item.get("name"),
             "supported_modalities": list(dict.fromkeys([*inputs, *outputs])),
             "supported_parameters": parameters,
+            **_cache_write_cost(pricing),
         },
     )
+
+
+def _cache_write_cost(pricing: dict) -> dict:
+    cost = _float(pricing.get("input_cache_write"))
+    return {} if cost is None else {"cache_creation_input_token_cost": cost}
 
 
 def _capability(outputs: list[str]) -> str | None:

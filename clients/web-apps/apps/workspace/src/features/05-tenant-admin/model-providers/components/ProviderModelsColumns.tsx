@@ -13,6 +13,7 @@ import {
   formatPricePerMillion,
   formatTokenCount,
 } from "../utils/model-table-row.util";
+import { ModelModalityIcons } from "./ModelModalityIcons";
 
 const EMPTY_VALUE = <span className="text-muted-foreground">—</span>;
 
@@ -114,6 +115,52 @@ export const providerModelsColumns = ({
     ),
   },
   {
+    id: "price",
+    accessorFn: (row) => row.inputPricePerMillion,
+    sortUndefined: "last",
+    meta: { label: "Price per 1M tokens" },
+    header: renderHeader("Price per 1M tokens"),
+    cell: ({ row }) => {
+      const { inputPricePerMillion, outputPricePerMillion } = row.original;
+      if (inputPricePerMillion === undefined && outputPricePerMillion === undefined) {
+        return EMPTY_VALUE;
+      }
+      return (
+        <span className={NUMBER_CELL_CLASS}>
+          {inputPricePerMillion === undefined ? "—" : formatPricePerMillion(inputPricePerMillion)}
+          <span className="text-muted-foreground"> in · </span>
+          {outputPricePerMillion === undefined ? "—" : formatPricePerMillion(outputPricePerMillion)}
+          <span className="text-muted-foreground"> out</span>
+        </span>
+      );
+    },
+  },
+  {
+    id: "cachePrice",
+    accessorFn: (row) => row.cacheReadPricePerMillion,
+    sortUndefined: "last",
+    meta: { label: "Cached price per 1M tokens" },
+    header: renderHeader("Cached price per 1M tokens"),
+    cell: ({ row }) => {
+      const { cacheReadPricePerMillion, cacheWritePricePerMillion } = row.original;
+      if (cacheReadPricePerMillion === undefined && cacheWritePricePerMillion === undefined) {
+        return EMPTY_VALUE;
+      }
+      return (
+        <span className={NUMBER_CELL_CLASS}>
+          {cacheReadPricePerMillion === undefined
+            ? "—"
+            : formatPricePerMillion(cacheReadPricePerMillion)}
+          <span className="text-muted-foreground"> read · </span>
+          {cacheWritePricePerMillion === undefined
+            ? "—"
+            : formatPricePerMillion(cacheWritePricePerMillion)}
+          <span className="text-muted-foreground"> write</span>
+        </span>
+      );
+    },
+  },
+  {
     id: "type",
     accessorFn: (row) => row.capabilityLabel ?? "",
     meta: { label: "Type", variant: "multiSelect", options: typeOptions },
@@ -134,13 +181,7 @@ export const providerModelsColumns = ({
     header: renderHeader("Modalities"),
     cell: ({ row }) =>
       row.original.modalities.length > 0 ? (
-        <span className="flex flex-wrap gap-1">
-          {row.original.modalities.map((modality) => (
-            <Badge key={modality} variant="secondary">
-              {modality}
-            </Badge>
-          ))}
-        </span>
+        <ModelModalityIcons modalities={row.original.modalities} />
       ) : (
         EMPTY_VALUE
       ),
@@ -172,26 +213,5 @@ export const providerModelsColumns = ({
           {formatTokenCount(row.original.maxOutputTokens)}
         </span>
       ),
-  },
-  {
-    id: "price",
-    accessorFn: (row) => row.inputPricePerMillion,
-    sortUndefined: "last",
-    meta: { label: "Price per 1M tokens" },
-    header: renderHeader("Price per 1M tokens"),
-    cell: ({ row }) => {
-      const { inputPricePerMillion, outputPricePerMillion } = row.original;
-      if (inputPricePerMillion === undefined && outputPricePerMillion === undefined) {
-        return EMPTY_VALUE;
-      }
-      return (
-        <span className={NUMBER_CELL_CLASS}>
-          {inputPricePerMillion === undefined ? "—" : formatPricePerMillion(inputPricePerMillion)}
-          <span className="text-muted-foreground"> in · </span>
-          {outputPricePerMillion === undefined ? "—" : formatPricePerMillion(outputPricePerMillion)}
-          <span className="text-muted-foreground"> out</span>
-        </span>
-      );
-    },
   },
 ];

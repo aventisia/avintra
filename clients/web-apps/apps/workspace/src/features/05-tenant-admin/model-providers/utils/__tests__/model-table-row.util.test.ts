@@ -13,6 +13,33 @@ const model = (id: string, extra: Partial<LlmModelInfoDto> = {}): LlmModelInfoDt
   ...extra,
 });
 
+describe("cache prices", () => {
+  it("converts the cached read price and the cache write price in the metadata", () => {
+    const [row] = buildModelTableRows({
+      models: [
+        model("a", {
+          cache_read_input_token_cost: 0.0000003,
+          metadata: { cache_creation_input_token_cost: 0.00000375 },
+        }),
+      ],
+      enabledModelIds: [],
+      pinnedModelIds: [],
+    });
+    expect(row.cacheReadPricePerMillion).toBeCloseTo(0.3);
+    expect(row.cacheWritePricePerMillion).toBeCloseTo(3.75);
+  });
+
+  it("leaves them unset when the catalog lists none", () => {
+    const [row] = buildModelTableRows({
+      models: [model("a", { metadata: { cache_creation_input_token_cost: "x" } })],
+      enabledModelIds: [],
+      pinnedModelIds: [],
+    });
+    expect(row.cacheReadPricePerMillion).toBeUndefined();
+    expect(row.cacheWritePricePerMillion).toBeUndefined();
+  });
+});
+
 describe("buildModelTableRows", () => {
   const models = [model("a", { capability: "text" }), model("b"), model("c")];
 

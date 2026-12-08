@@ -11,7 +11,12 @@ import { LlmModelInfoDto } from "../dtos/llm-provider-v2-dto";
 import { buildModelTableRows, getModelFilterOptions } from "../utils/model-table-row.util";
 import { providerModelsColumns } from "./ProviderModelsColumns";
 
-const MODELS_PAGE_SIZE = 20;
+const MODELS_PAGE_SIZE = 100;
+
+const MODELS_PAGINATION_PROPS = {
+  pageSizeOptions: [10, 20, 30, 50, 100, 200, 500, 1000],
+  rowLabels: { singular: "model", plural: "models" },
+};
 
 const MODEL_SEARCH_COLUMNS = ["id", "type", "modalities"];
 
@@ -64,7 +69,7 @@ export const ProviderModelsSection = ({
   if (isLoading) {
     return (
       <TableCNSkeleton
-        columnCount={6}
+        columnCount={8}
         filterCount={3}
         withSearch
         withViewOptions={false}
@@ -87,6 +92,7 @@ export const ProviderModelsSection = ({
     <TableCN
       table={table}
       label="Models"
+      paginationProps={MODELS_PAGINATION_PROPS}
       emptyMessage={
         providerModels.length === 0 && enabledModelIds.length === 0
           ? "This credential returned no models."
