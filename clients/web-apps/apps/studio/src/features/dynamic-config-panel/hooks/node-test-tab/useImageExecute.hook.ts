@@ -69,7 +69,7 @@ export function useImageExecute(formData: Record<string, unknown>) {
     }
     const payload = buildPayload(prompt, referenceImages);
     if (!payload) {
-      toast.error("Model configuration is missing");
+      toast.error("Select a provider, model and credential before running");
       return;
     }
     mutation.mutate(payload);

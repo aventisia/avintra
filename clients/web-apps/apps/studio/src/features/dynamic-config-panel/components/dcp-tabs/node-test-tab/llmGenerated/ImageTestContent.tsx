@@ -126,7 +126,7 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
             rows={4}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Describe what to create, ask or change…"
+            placeholder="Describe the image to create, or the question to answer…"
             className="resize-none"
           />
         </div>
@@ -186,7 +186,7 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
               <p className="p-3 text-sm whitespace-pre-wrap">{imageData.text}</p>
             ) : (
               <div className="text-muted-foreground flex items-center justify-center p-8 text-xs">
-                The result will appear here after execution
+                The result will appear here after you run the node
               </div>
             )}
           </div>

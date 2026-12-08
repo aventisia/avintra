@@ -72,7 +72,9 @@ const ImageReferencePicker = ({
         <div className="flex flex-col items-center gap-1">
           <ImageSquareIcon className="text-muted-foreground size-6 opacity-50" />
           <span className="text-ink-2 text-sm">
-            {isDragActive ? "Drop images here..." : "Drag & Drop images, or click to choose"}
+            {isDragActive
+              ? "Drop images here to add them"
+              : "Drag and drop images, or click to browse"}
           </span>
           <span className="text-muted-foreground text-2xs">Supported formats: PNG, JPEG, WebP</span>
         </div>
@@ -88,7 +90,7 @@ const ImageReferencePicker = ({
               handleAddUrl();
             }
           }}
-          placeholder="Paste an https:// image URL, press Enter"
+          placeholder="Paste an https:// image URL, then press Enter"
           aria-label="Reference image URL"
           fieldSize="sm"
         />

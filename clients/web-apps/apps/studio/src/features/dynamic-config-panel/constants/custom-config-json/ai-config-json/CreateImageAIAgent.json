@@ -1,7 +1,7 @@
 {
   "name": "CreateImageAIAgent",
   "label": "Image AI",
-  "description": "Run any image prompt — generate, edit, caption, analyse or compare images — using AI.",
+  "description": "Generate or edit images, or analyse images in words, using AI.",
   "version": "1.0.0",
   "auther": "@aventisia",
   "supportedPlatforms": ["cloud", "desktop"],
@@ -26,18 +26,18 @@
       "type": "card-select",
       "name": "Operation",
       "label": "Operation",
-      "description": "Generate makes or edits a picture. Analyse answers about pictures in words. The runner sends this choice to the model.",
+      "description": "Generate creates or edits an image. Analyse answers about images in words.",
       "defaultValue": "generate",
       "selectOptions": [
         {
           "label": "Generate",
           "value": "generate",
-          "description": "Create or edit an image."
+          "description": "Create a new image, or edit the reference images."
         },
         {
           "label": "Analyse",
           "value": "analyse",
-          "description": "Caption, compare or answer about images in words."
+          "description": "Caption, compare, or ask about images in words."
         }
       ],
       "required": false,
@@ -48,7 +48,7 @@
       "type": "prompt-input-v2",
       "name": "Prompt",
       "label": "Prompt",
-      "description": "What to create, ask or change. Use {{variables}} for values from earlier nodes.",
+      "description": "Describe the image to create or edit, or the question to answer. Use {{variables}} for values from earlier nodes.",
       "defaultValue": "",
       "showTokenCount": true,
       "required": false,
@@ -59,7 +59,7 @@
       "type": "select",
       "name": "ImageSize",
       "label": "Aspect Ratio",
-      "description": "Shape of the generated image. Models use what they support; otherwise the model default applies.",
+      "description": "Shape of the generated image. Each model uses the sizes it supports, otherwise its own default.",
       "defaultValue": "auto",
       "renderIf": {
         "conditions": [
@@ -73,7 +73,7 @@
         {
           "label": "Model default",
           "value": "auto",
-          "description": "Let the model choose."
+          "description": "Use the model's default size."
         },
         {
           "label": "Square (1:1)",
@@ -99,7 +99,7 @@
       "type": "select",
       "name": "ImageQuality",
       "label": "Quality",
-      "description": "Detail tier of the generated image. Models use what they support; otherwise the model default applies.",
+      "description": "Detail level of the generated image. Each model uses the levels it supports, otherwise its own default.",
       "defaultValue": "",
       "renderIf": {
         "conditions": [
@@ -110,21 +110,25 @@
         ]
       },
       "selectOptions": [
-        { "label": "Model default", "value": "", "description": "Let the model choose." },
+        {
+          "label": "Model default",
+          "value": "",
+          "description": "Use the model's default quality."
+        },
         {
           "label": "SD",
           "value": "low",
-          "description": "Fastest and lowest cost"
+          "description": "Fastest with the lowest cost"
         },
         {
           "label": "HD",
           "value": "medium",
-          "description": "Balanced everyday detail"
+          "description": "Balanced detail for everyday use"
         },
         {
           "label": "4K",
           "value": "high",
-          "description": "Maximum detail, slowest"
+          "description": "Highest detail, slowest to generate"
         }
       ],
       "required": false,
@@ -135,8 +139,8 @@
       "type": "tag-input",
       "name": "ReferenceImages",
       "label": "Reference Images",
-      "description": "Optional images the prompt works on: local PNG, JPEG or WebP paths, https:// image URLs fetched server-side, or {{variables}} from earlier nodes.",
-      "placeholder": "Add a URL or path, press Enter or Space — {{variables}} supported",
+      "description": "Optional input images for editing or analysis. Use local PNG, JPEG or WebP paths, https:// image URLs, or {{variables}} from earlier nodes.",
+      "placeholder": "Add an image URL or file path, then press Enter — {{variables}} supported",
       "required": false,
       "category": "Inputs"
     },
@@ -145,7 +149,7 @@
       "type": "config-panel-output",
       "name": "Result",
       "label": "Result",
-      "description": "The complete model response: the result image (when any) as a data URL, any text answer, and metadata.",
+      "description": "The model's response for the next node: generated image, text answer, and run details.",
       "defaultValue": {
         "value": "Result",
         "enabled": true
