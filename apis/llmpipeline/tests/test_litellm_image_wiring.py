@@ -29,7 +29,7 @@ from app.core.config import settings
 from app.features.auth.authenticated_user import User
 from app.features.custom_tools.url_guard import UnsafeUrlError
 from app.features.litellm.core import litellm_service as litellm_service_module
-from app.features.litellm.core.litellm_service import litellm_service
+from app.features.litellm.core.litellm_service import ImageResult, litellm_service
 from app.features.litellm.core.provider_registry import CAPABILITY_BY_MODE
 from app.features.litellm.core.schemas import ImageRequest, ImageResponse
 from app.features.litellm.images import litellm_image_provider as image_provider_module
@@ -94,7 +94,7 @@ def test_generate_without_reference_images_uses_generation(monkeypatch):
 
     async def _generate_image(provider, model, **kwargs):
         captured.update({"provider": provider, "model": model, **kwargs})
-        return FIXED_PNG_DATA_URL, "image/png", None
+        return ImageResult(FIXED_PNG_DATA_URL, "image/png", None)
 
     monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
 
@@ -112,7 +112,7 @@ def test_generate_without_reference_images_uses_generation(monkeypatch):
 
 def test_text_answer_passes_through_the_response(monkeypatch):
     async def _generate_image(provider, model, **kwargs):
-        return None, None, "The image shows a cat."
+        return ImageResult(None, None, "The image shows a cat.")
 
     monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
 
@@ -127,12 +127,24 @@ def test_text_answer_passes_through_the_response(monkeypatch):
     assert response.mime_type is None
 
 
+def test_token_usage_passes_through_the_response(monkeypatch):
+    async def _generate_image(provider, model, **kwargs):
+        return ImageResult(FIXED_PNG_DATA_URL, "image/png", None, 12, 34)
+
+    monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
+
+    response = asyncio.run(LiteLLMImageProvider().generate(_byok_request(), _user()))
+
+    assert response.input_tokens == 12
+    assert response.output_tokens == 34
+
+
 def test_reference_images_switch_the_request_to_editing(monkeypatch):
     captured: dict = {}
 
     async def _generate_image(provider, model, **kwargs):
         captured.update(kwargs)
-        return FIXED_PNG_DATA_URL, "image/png", None
+        return ImageResult(FIXED_PNG_DATA_URL, "image/png", None)
 
     monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
 
@@ -172,7 +184,7 @@ def test_https_reference_url_is_fetched_and_forwarded(monkeypatch):
     monkeypatch.setattr(image_provider_module, "_fetch_image_bytes", _fetch)
 
     async def _generate_image(provider, model, **kwargs):
-        return FIXED_PNG_DATA_URL, "image/png", None
+        return ImageResult(FIXED_PNG_DATA_URL, "image/png", None)
 
     monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
     request = _byok_request(reference_images=["https://cdn.example/photo.png"])
@@ -241,7 +253,7 @@ def test_no_platform_credit_path_exists(monkeypatch):
     )
 
     async def _generate_image(*args, **kwargs):
-        return FIXED_PNG_DATA_URL, "image/png", None
+        return ImageResult(FIXED_PNG_DATA_URL, "image/png", None)
 
     monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
 
@@ -258,7 +270,7 @@ def test_service_normalizes_inline_b64_output_to_a_data_url(monkeypatch):
 
     monkeypatch.setattr(litellm_service_module.litellm, "aimage_generation", _aimage_generation)
 
-    output, mime_type, text = asyncio.run(
+    output, mime_type, text, _, _ = asyncio.run(
         litellm_service.generate_image(
             "openai",
             "gpt-image-1",
@@ -356,7 +368,7 @@ def test_conversational_gemini_returns_text_and_image(monkeypatch):
 
     monkeypatch.setattr(litellm_service_module.litellm, "acompletion", _acompletion)
 
-    output, mime_type, text = asyncio.run(
+    output, mime_type, text, _, _ = asyncio.run(
         litellm_service.generate_image(
             "gemini",
             "gemini-2.5-flash-image",
@@ -376,18 +388,22 @@ def test_conversational_gemini_returns_text_and_image(monkeypatch):
 
 
 def test_conversational_gemini_allows_a_text_only_answer(monkeypatch):
+    captured: dict = {}
+
     async def _acompletion(**kwargs):
+        captured.update(kwargs)
         return SimpleNamespace(
+            usage=SimpleNamespace(prompt_tokens=7, completion_tokens=3),
             choices=[
                 SimpleNamespace(
                     message=SimpleNamespace(content="It is a dog.", images=[])
                 )
-            ]
+            ],
         )
 
     monkeypatch.setattr(litellm_service_module.litellm, "acompletion", _acompletion)
 
-    output, mime_type, text = asyncio.run(
+    output, mime_type, text, input_tokens, output_tokens = asyncio.run(
         litellm_service.generate_image(
             "gemini",
             "gemini-2.5-flash-image",
@@ -399,6 +415,147 @@ def test_conversational_gemini_allows_a_text_only_answer(monkeypatch):
     assert output is None
     assert mime_type is None
     assert text == "It is a dog."
+    assert captured["modalities"] == ["image", "text"]
+    assert input_tokens == 7
+    assert output_tokens == 3
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "A lighthouse at dusk",
+        "Caption this image",
+        "Compare these two images",
+        "What is in this image?",
+    ],
+)
+def test_conversational_model_always_requests_both_modalities(monkeypatch, prompt):
+    """The user prompt decides text-only, image-only, or both; no keyword rewrites it."""
+    captured: dict = {}
+
+    async def _acompletion(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="Some answer.", images=[])
+                )
+            ],
+        )
+
+    monkeypatch.setattr(litellm_service_module.litellm, "acompletion", _acompletion)
+
+    asyncio.run(
+        litellm_service.generate_image(
+            "gemini",
+            "gemini-2.5-flash-image",
+            prompt=prompt,
+            user=_user(),
+        )
+    )
+
+    assert captured["modalities"] == ["image", "text"]
+
+
+def test_image_only_model_forwards_generate_prompt_to_generation(monkeypatch):
+    """Pure image models run a generate prompt as image generation."""
+    captured: dict = {}
+
+    async def _aimage_generation(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(
+            data=[SimpleNamespace(b64_json=base64.b64encode(FIXED_IMAGE).decode("utf-8"))]
+        )
+
+    async def _acompletion(**kwargs):
+        raise AssertionError("pure image models must not use chat completions")
+
+    monkeypatch.setattr(litellm_service_module.litellm, "aimage_generation", _aimage_generation)
+    monkeypatch.setattr(litellm_service_module.litellm, "acompletion", _acompletion)
+
+    result = asyncio.run(
+        litellm_service.generate_image(
+            "openai",
+            "gpt-image-1",
+            prompt="A lighthouse at dusk",
+            user=_user(),
+        )
+    )
+
+    assert result.output == FIXED_PNG_DATA_URL
+    assert captured["prompt"] == "A lighthouse at dusk"
+
+
+def test_image_only_model_rejects_text_question_with_shared_message(monkeypatch):
+    """A caption/compare/question on a pure image model fails fast instead of echoing the image."""
+
+    async def _aimage_generation(**kwargs):
+        raise AssertionError("text question must not reach the provider")
+
+    async def _aimage_edit(**kwargs):
+        raise AssertionError("text question must not reach the provider")
+
+    async def _acompletion(**kwargs):
+        raise AssertionError("pure image models must not use chat completions")
+
+    monkeypatch.setattr(litellm_service_module.litellm, "aimage_generation", _aimage_generation)
+    monkeypatch.setattr(litellm_service_module.litellm, "aimage_edit", _aimage_edit)
+    monkeypatch.setattr(litellm_service_module.litellm, "acompletion", _acompletion)
+
+    for prompt in ("What is in this image?", "Caption this image", "what is image about"):
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(
+                litellm_service.generate_image(
+                    "openai",
+                    "gpt-image-2-2026-04-21",
+                    prompt=prompt,
+                    reference_images=[FIXED_IMAGE],
+                    user=_user(),
+                )
+            )
+        assert error.value.status_code == 400
+        assert "only creates or edits images" in error.value.detail
+
+
+def test_text_vision_model_answers_without_image_modality(monkeypatch):
+    """Text-capability vision models answer via chat text only and bypass the pure-model guard."""
+    captured: dict = {}
+
+    async def _acompletion(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(
+            usage=SimpleNamespace(prompt_tokens=5, completion_tokens=6),
+            choices=[SimpleNamespace(message=SimpleNamespace(content="A cat on a mat."))],
+        )
+
+    async def _aimage_generation(**kwargs):
+        raise AssertionError("text vision models must not use image generation")
+
+    async def _aimage_edit(**kwargs):
+        raise AssertionError("text vision models must not use image edit")
+
+    monkeypatch.setattr(litellm_service_module.litellm, "acompletion", _acompletion)
+    monkeypatch.setattr(litellm_service_module.litellm, "aimage_generation", _aimage_generation)
+    monkeypatch.setattr(litellm_service_module.litellm, "aimage_edit", _aimage_edit)
+
+    result = asyncio.run(
+        litellm_service.generate_image(
+            "openai",
+            "gpt-4o",
+            prompt="What is in this image?",
+            reference_images=[FIXED_IMAGE],
+            user=_user(),
+        )
+    )
+
+    assert result.output is None
+    assert result.text == "A cat on a mat."
+    assert result.input_tokens == 5
+    assert result.output_tokens == 6
+    assert "modalities" not in captured
+    content = captured["messages"][0]["content"]
+    assert content[0] == {"type": "text", "text": "What is in this image?"}
+    assert content[1]["image_url"]["url"].startswith("data:image/png;base64,")
 
 
 def test_conversational_gemini_forwards_size_in_every_provider_schema(monkeypatch):
@@ -453,7 +610,7 @@ def test_conversational_text_parts_list_is_kept(monkeypatch):
 
     monkeypatch.setattr(litellm_service_module.litellm, "acompletion", _acompletion)
 
-    output, mime_type, text = asyncio.run(
+    output, mime_type, text, _, _ = asyncio.run(
         litellm_service.generate_image(
             "gemini",
             "gemini-2.5-flash-image",
@@ -704,7 +861,7 @@ def test_auto_size_maps_to_the_model_default(monkeypatch):
 
     async def _generate_image(provider, model, **kwargs):
         captured.update(kwargs)
-        return FIXED_PNG_DATA_URL, "image/png", None
+        return ImageResult(FIXED_PNG_DATA_URL, "image/png", None)
 
     monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
 
@@ -723,7 +880,7 @@ def test_size_and_quality_echo_the_request_for_any_provider(monkeypatch):
 
     async def _generate_image(provider, model, **kwargs):
         captured.update(kwargs)
-        return FIXED_PNG_DATA_URL, "image/png", None
+        return ImageResult(FIXED_PNG_DATA_URL, "image/png", None)
 
     monkeypatch.setattr(litellm_service, "generate_image", _generate_image)
 
@@ -753,6 +910,28 @@ def test_strict_base64_is_rejected():
 
     assert error.value.status_code == 400
     assert "not valid base64" in error.value.detail
+
+
+def test_service_returns_image_token_usage(monkeypatch):
+    async def _aimage_generation(**kwargs):
+        return SimpleNamespace(
+            data=[SimpleNamespace(b64_json=base64.b64encode(FIXED_IMAGE).decode("utf-8"))],
+            usage=SimpleNamespace(input_tokens=11, output_tokens=22),
+        )
+
+    monkeypatch.setattr(litellm_service_module.litellm, "aimage_generation", _aimage_generation)
+
+    result = asyncio.run(
+        litellm_service.generate_image(
+            "openai",
+            "gpt-image-1",
+            prompt="A lighthouse",
+            user=_user(),
+        )
+    )
+
+    assert result.input_tokens == 11
+    assert result.output_tokens == 22
 
 
 def test_service_passes_size_and_quality_with_drop_params(monkeypatch):

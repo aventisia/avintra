@@ -23,6 +23,28 @@
     },
     {
       "direction": "Input",
+      "type": "card-select",
+      "name": "Operation",
+      "label": "Operation",
+      "description": "Generate makes or edits a picture. Analyse answers about pictures in words.",
+      "defaultValue": "generate",
+      "selectOptions": [
+        {
+          "label": "Generate",
+          "value": "generate",
+          "description": "Create or edit an image."
+        },
+        {
+          "label": "Analyse",
+          "value": "analyse",
+          "description": "Caption, compare or answer about images in words."
+        }
+      ],
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Input",
       "type": "prompt-input-v2",
       "name": "Prompt",
       "label": "Prompt",
@@ -39,6 +61,14 @@
       "label": "Aspect Ratio",
       "description": "Shape of the generated image. Models use what they support; otherwise the model default applies.",
       "defaultValue": "auto",
+      "renderIf": {
+        "conditions": [
+          {
+            "field": "Operation",
+            "equals": "generate"
+          }
+        ]
+      },
       "selectOptions": [
         {
           "label": "Model default",
@@ -71,6 +101,14 @@
       "label": "Quality",
       "description": "Detail tier of the generated image. Models use what they support; otherwise the model default applies.",
       "defaultValue": "",
+      "renderIf": {
+        "conditions": [
+          {
+            "field": "Operation",
+            "equals": "generate"
+          }
+        ]
+      },
       "selectOptions": [
         { "label": "Model default", "value": "", "description": "Let the model choose." },
         {

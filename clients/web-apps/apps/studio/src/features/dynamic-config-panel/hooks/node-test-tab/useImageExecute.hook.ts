@@ -28,13 +28,16 @@ export function useImageExecute(formData: Record<string, unknown>) {
     const modelConfigData = getModelConfig(formData);
     if (!modelConfigData) return null;
 
+    // IMPORTANT NOTE: Aspect Ratio and Quality are hidden for the Analyse
+    // operation, so never send stale values from a previous Generate setup.
+    const isAnalyse = String(formData["Operation"] ?? "generate").toLowerCase() === "analyse";
     return {
       provider: modelConfigData.config.provider,
       model: modelConfigData.config.model,
       prompt: prompt.trim(),
       reference_images: referenceImages,
-      size: (formData["ImageSize"] as string) || null,
-      quality: (formData["ImageQuality"] as string) || null,
+      size: isAnalyse ? null : (formData["ImageSize"] as string) || null,
+      quality: isAnalyse ? null : (formData["ImageQuality"] as string) || null,
       credential_name: modelConfigData.config.credential_name?.trim() || null,
       ref_id: currentFlow.id,
       ref_name: currentFlow.name,

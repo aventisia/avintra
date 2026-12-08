@@ -41,6 +41,10 @@ script:post-response {
   test("response carries the text answer", function() {
     expect(res.getBody().text).to.be.a("string").and.not.equal("");
   });
+  test("response carries input and output tokens", function() {
+    expect(res.getBody()).to.have.property("input_tokens");
+    expect(res.getBody()).to.have.property("output_tokens");
+  });
 }
 
 settings {

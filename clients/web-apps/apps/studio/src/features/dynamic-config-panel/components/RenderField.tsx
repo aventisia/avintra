@@ -12,6 +12,7 @@ import {
   DCPFieldSchemaType,
 } from "..";
 import { useDynamicConfigPanelStore } from "../stores/dcp-store";
+import { CardSelectField } from "./fields-for-form/CardSelectField";
 import { CloudExecutionSwitchField } from "./fields-for-form/CloudExecutionSwitchField";
 import { ConfigPanelModelOutputField } from "./fields-for-form/ConfigPanelModelOutputField";
 import { FlowSelectorField } from "./fields-for-form/FlowSelectorField";
@@ -173,6 +174,8 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
       return <StringArrayField {...field} size="sm" />;
     case "tag-input":
       return <TagInputField {...field} size="sm" />;
+    case "card-select":
+      return <CardSelectField {...field} size="sm" />;
     case "suggestions":
       return <SuggestionsField {...field} size="sm" />;
     case "code-editor":

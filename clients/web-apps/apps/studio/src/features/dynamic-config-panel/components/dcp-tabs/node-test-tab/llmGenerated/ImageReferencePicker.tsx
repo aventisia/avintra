@@ -92,9 +92,6 @@ const ImageReferencePicker = ({
           aria-label="Reference image URL"
           fieldSize="sm"
         />
-        <p className="text-muted-foreground text-2xs mt-1">
-          Paste a URL and press Enter; picked files become tags too.
-        </p>
       </div>
 
       {references.length > 0 && (

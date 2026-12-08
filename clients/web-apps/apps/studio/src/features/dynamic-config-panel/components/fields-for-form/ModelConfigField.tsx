@@ -139,27 +139,51 @@ const ModelConfigField = ({
   }, [name, isImage]);
 
   const enabledModelsQuery = useFetchTenantEnabledModels(configCapability, showByok);
-  // IMPORTANT NOTE: a tenant can enable an image model for generation or for editing only,
-  // so the Image node merges both capability lists into one picker.
+  // IMPORTANT NOTE: the Image node has an Operation selector (Generate vs
+  // Analyse). Generate lists image generation + editing models that draw;
+  // Analyse lists text + image generation models that answer in words
+  // (conversational image models live under generation). A model enabled for
+  // several capabilities appears in several lists, so dedupe on merge.
   const imageEditModelsQuery = useFetchTenantEnabledModels(
     ModelCapabilityEnum.ImageEdit,
     isImage && showByok,
   );
+  const imageTextModelsQuery = useFetchTenantEnabledModels(
+    ModelCapabilityEnum.Text,
+    isImage && showByok,
+  );
+  const imageOperation = watch("Operation");
+  const isAnalyse = isImage && String(imageOperation ?? "generate").toLowerCase() === "analyse";
   const enabledModels = useMemo(() => {
     const generationModels = enabledModelsQuery.data?.data ?? [];
     if (!isImage) return generationModels;
-    // IMPORTANT NOTE: a model enabled for both generation and editing appears in
-    // both lists, so dedupe here instead of relying on downstream helpers.
+    // IMPORTANT NOTE: a model enabled for several capabilities appears in
+    // several lists, so dedupe here instead of relying on downstream helpers.
     const seen = new Set<string>();
-    return [...generationModels, ...(imageEditModelsQuery.data?.data ?? [])].filter((model) => {
+    const lists = isAnalyse
+      ? [imageTextModelsQuery.data?.data ?? [], generationModels]
+      : [generationModels, imageEditModelsQuery.data?.data ?? []];
+    return lists.flat().filter((model) => {
       const key = `${model.providerType}/${model.modelId}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
-  }, [isImage, enabledModelsQuery.data, imageEditModelsQuery.data]);
-  const isLoading = enabledModelsQuery.isLoading || (isImage && imageEditModelsQuery.isLoading);
-  const isError = enabledModelsQuery.isError || (isImage && imageEditModelsQuery.isError);
+  }, [
+    isImage,
+    isAnalyse,
+    enabledModelsQuery.data,
+    imageEditModelsQuery.data,
+    imageTextModelsQuery.data,
+  ]);
+  const isLoading =
+    enabledModelsQuery.isLoading ||
+    (isImage && imageEditModelsQuery.isLoading) ||
+    (isImage && imageTextModelsQuery.isLoading);
+  const isError =
+    enabledModelsQuery.isError ||
+    (isImage && imageEditModelsQuery.isError) ||
+    (isImage && imageTextModelsQuery.isError);
 
   const enabledModelIdsByProvider = useMemo(() => {
     const idsByBackendType: Record<string, string[]> = {};
@@ -523,7 +547,9 @@ const ModelConfigField = ({
         !isError &&
         !hasEnabledModelsForSpecialty && (
           <p className="text-xs text-muted-foreground">
-            No image generation or editing models are enabled for this tenant. Enable one under{" "}
+            {isAnalyse
+              ? "No text or image models are enabled for this tenant. Enable one under"
+              : "No image generation or editing models are enabled for this tenant. Enable one under"}{" "}
             <a
               href={modelProvidersHref}
               target="_blank"

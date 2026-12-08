@@ -340,6 +340,14 @@ IMAGE_REFERENCE_LIMIT_MESSAGE = (
 # Empty prompts are rejected in the Test tab and the runner with this message.
 IMAGE_EMPTY_PROMPT_MESSAGE = "Enter a prompt first."
 
+# Pure image models only draw or edit; a caption/compare/question needs a
+# conversational image model. Rejected before any provider call so the Test
+# tab and the runner show one shared message instead of echoing the image.
+IMAGE_TEXT_TASK_MESSAGE = (
+    "This image model only creates or edits images and cannot describe or compare them. "
+    "Use a conversational image model such as Gemini Flash Image, or ask Text AI."
+)
+
 # Generic size and quality sets with model-default fallbacks. Each model uses
 # what it supports and falls back to its own default otherwise.
 IMAGE_ALLOWED_SIZES = ("1024x1024", "1536x1024", "1024x1536", "auto")
@@ -385,6 +393,8 @@ class ImageResponse(BaseModel):
     credential_name: Optional[str] = Field(default=None, validation_alias='credential_name', serialization_alias='credential_name')
     size: Optional[str] = None
     quality: Optional[str] = None
+    input_tokens: Optional[int] = 0
+    output_tokens: Optional[int] = 0
     time_taken: Optional[float] = None
     created_on: datetime = Field(default_factory=_utc_now)
     ref_id: Optional[str] = None

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 <import asyncio
 import base64
+from typing import NamedTuple
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -35,7 +36,13 @@ from .provider_registry import (
     model_metadata,
     normalize_provider,
 )
-from .schemas import EmbeddingRequest, LLMGenerationRequest, ModelInfo, ProviderInfo
+from .schemas import (
+    IMAGE_TEXT_TASK_MESSAGE,
+    EmbeddingRequest,
+    LLMGenerationRequest,
+    ModelInfo,
+    ProviderInfo,
+)
 
 def _should_send_top_p(request: LLMGenerationRequest) -> bool:
     if request.top_p is None or request.top_p >= 1.0:
@@ -78,14 +85,115 @@ def _gemini_image_config(size: str | None, quality: str | None) -> dict | None:
     return config or None
 
 
-def _is_conversational_image_model(model: str) -> bool:
+class ImageResult(NamedTuple):
+    """One model response: image and/or text, plus token usage."""
+
+    output: str | None
+    mime_type: str | None
+    text: str | None
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+def _looks_like_text_request(prompt: str) -> bool:
+    """Detect a caption/compare/question asking for words, not a new image."""
+    lowered = (prompt or "").strip().lower()
+    if not lowered:
+        return False
+    prefixes = (
+        "what is",
+        "what are",
+        "what does",
+        "what do",
+        "what can",
+        "what should",
+        "what's",
+        "whats ",
+        "describe",
+        "caption",
+        "compare",
+        "explain",
+        "tell me",
+        "summarize",
+        "summarise",
+        "analyse",
+        "analyze",
+        "is this",
+        "are these",
+        "how many",
+        "where ",
+        "who ",
+        "why ",
+        "which ",
+        "identify",
+    )
+    if lowered.startswith(prefixes):
+        return True
+    markers = (
+        "what is in",
+        "what's in",
+        "whats in",
+        "describe this",
+        "describe the image",
+        "caption this",
+        "about this image",
+        "in this image?",
+        "in these images",
+        "tell me about",
+    )
+    return any(marker in lowered for marker in markers)
+
+
+def _is_text_vision_model(provider: str, model: str) -> bool:
+    """Chat text models with vision input answer text questions but never draw images."""
+    for candidate in (model, f"{provider}/{model}" if provider and "/" not in model else None):
+        if not candidate:
+            continue
+        entry = litellm.model_cost.get(candidate)
+        if not entry:
+            continue
+        if entry.get("mode") == "chat" and entry.get("supports_vision"):
+            return True
+        return False
+    return False
+
+
+def _is_conversational_image_model(provider: str, model: str) -> bool:
     """Answer-style image models return text and/or an image; pure predictors only return images."""
+    for candidate in (model, f"{provider}/{model}" if provider and "/" not in model else None):
+        if not candidate:
+            continue
+        entry = litellm.model_cost.get(candidate)
+        if not entry:
+            continue
+        endpoints = entry.get("supported_endpoints") or []
+        output_modalities = (
+            entry.get("supported_output_modalities") or entry.get("supported_modalities") or []
+        )
+        if endpoints or output_modalities:
+            return "/v1/chat/completions" in endpoints and "image" in output_modalities
+        return False
     lowered = model.lower()
     return (
         "nano-banana" in lowered
         or "flash-image" in lowered
         or ("gemini" in lowered and "image" in lowered)
     )
+
+
+def _usage_tokens(usage: object) -> tuple[int, int]:
+    """Read input/output token counts from an image or chat usage object."""
+    if usage is None:
+        return 0, 0
+
+    def read(key: str) -> object:
+        if isinstance(usage, dict):
+            return usage.get(key)
+        return getattr(usage, key, None)
+
+    input_tokens = read("input_tokens") or read("prompt_tokens") or 0
+    output_tokens = read("output_tokens") or read("completion_tokens") or 0
+    return int(input_tokens or 0), int(output_tokens or 0)
 
 
 def _require_https_host(url: str) -> str:
@@ -459,17 +567,22 @@ class LiteLLMService:
         quality: str | None = None,
         credential_name: str | None = None,
         user: User,
-    ) -> tuple[str | None, str | None, str | None]:
-        """Run one image prompt through LiteLLM and return `(data_url, mime, text)`.
+    ) -> ImageResult:
+        """Run one image prompt through LiteLLM and return its image, text and tokens.
 
-        Answer-style image models go through chat completions so a question
-        prompt returns its text answer alongside any image. Other image models
-        call `litellm.aimage_generation` (no references) or `litellm.aimage_edit`
+        The user prompt alone decides the outcome: a generate or edit prompt
+        returns an image, a caption, comparison or question returns text, and a
+        prompt asking for both returns both. Answer-style image models go
+        through chat completions with both modalities requested so the model
+        may return text-only, image-only, or both. Other image models call
+        `litellm.aimage_generation` (no references) or `litellm.aimage_edit`
         (references); the first returned image wins and is normalized to a
         `data:<mime>;base64,` URL, as TTS audio is. Size and quality pass
         through where the model supports them and are dropped otherwise, so the
         model default applies.
         """
+        conversational = _is_conversational_image_model(provider, model)
+        text_vision = _is_text_vision_model(provider, model)
         litellm_model = build_litellm_model(provider, model)
         credential_resolution = resolve_credentials(
             provider,
@@ -503,14 +616,23 @@ class LiteLLMService:
             f"[LLM-V2] generate_image provider={provider} model={model} "
             f"references={len(reference_images or [])}"
         )
+        if not conversational and not text_vision and _looks_like_text_request(prompt):
+            raise HTTPException(status_code=400, detail=IMAGE_TEXT_TASK_MESSAGE)
         try:
-            if _is_conversational_image_model(model):
+            if conversational:
                 return await self._conversational_image(
                     litellm_model=litellm_model,
                     prompt=prompt,
                     reference_images=reference_images,
                     size=effective_size,
                     quality=effective_quality,
+                    credential_kwargs=dict(credential_resolution.kwargs),
+                )
+            if text_vision:
+                return await self._text_answer(
+                    litellm_model=litellm_model,
+                    prompt=prompt,
+                    reference_images=reference_images,
                     credential_kwargs=dict(credential_resolution.kwargs),
                 )
             if reference_images:
@@ -530,7 +652,10 @@ class LiteLLMService:
                 response = await litellm.aimage_generation(**kwargs)
             raw = await _first_image_bytes(response)
             mime_type = _image_mime_type(raw)
-            return _as_data_url(raw, mime_type), mime_type, None
+            input_tokens, output_tokens = _usage_tokens(getattr(response, "usage", None))
+            return ImageResult(
+                _as_data_url(raw, mime_type), mime_type, None, input_tokens, output_tokens
+            )
         except HTTPException:
             raise
         except Exception as e:
@@ -555,12 +680,15 @@ class LiteLLMService:
         size: str | None = None,
         quality: str | None = None,
         credential_kwargs: dict,
-    ) -> tuple[str | None, str | None, str | None]:
+    ) -> ImageResult:
         """Ask an answer-style image model for text and/or an image in one chat turn.
 
-        Size and quality travel in every provider schema at once (OpenAI
-        `size`/`quality` plus Gemini `aspectRatio`/`imageSize`/`imageConfig`)
-        so each provider uses what it supports and `drop_params` drops the rest.
+        Both modalities are always requested so the user prompt alone decides
+        whether the model returns text-only, image-only, or both (generate,
+        caption, compare, or anything else); size and quality travel in
+        every provider schema at once (OpenAI `size`/`quality` plus Gemini
+        `aspectRatio`/`imageSize`/`imageConfig`) so each provider uses what it
+        supports and `drop_params` drops the rest.
         """
         content: list[dict] = [{"type": "text", "text": prompt}]
         for raw in reference_images or []:
@@ -594,6 +722,7 @@ class LiteLLMService:
             if "imageSize" in image_config:
                 kwargs["imageSize"] = image_config["imageSize"]
         response = await litellm.acompletion(**kwargs)
+        input_tokens, output_tokens = _usage_tokens(getattr(response, "usage", None))
         message = response.choices[0].message
         text = _message_text(message.content)
 
@@ -601,7 +730,7 @@ class LiteLLMService:
         image_url = _message_image_url(images[0]) if images else None
         if not image_url:
             if text:
-                return None, None, text
+                return ImageResult(None, None, text, input_tokens, output_tokens)
             raise ValueError("The provider returned no image or text.")
 
         if image_url.startswith("data:"):
@@ -609,14 +738,57 @@ class LiteLLMService:
             payload = payload.strip()
             if not payload:
                 if text:
-                    return None, None, text
+                    return ImageResult(None, None, text, input_tokens, output_tokens)
                 raise ValueError("The provider returned no image or text.")
             mime_type = _image_mime_type(base64.b64decode(payload))
-            return f"data:{mime_type};base64,{payload}", mime_type, text
+            return ImageResult(
+                f"data:{mime_type};base64,{payload}",
+                mime_type,
+                text,
+                input_tokens,
+                output_tokens,
+            )
 
         raw = await _fetch_image_bytes(image_url)
         mime_type = _image_mime_type(raw)
-        return _as_data_url(raw, mime_type), mime_type, text
+        return ImageResult(
+            _as_data_url(raw, mime_type), mime_type, text, input_tokens, output_tokens
+        )
+
+    async def _text_answer(
+        self,
+        *,
+        litellm_model: str,
+        prompt: str,
+        reference_images: list[bytes] | None,
+        credential_kwargs: dict,
+    ) -> ImageResult:
+        """Ask a vision chat model for text only; it never draws images."""
+        content: list[dict] = [{"type": "text", "text": prompt}]
+        for raw in reference_images or []:
+            mime_type = _image_mime_type(raw)
+            content.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": _as_data_url(raw, mime_type)},
+                }
+            )
+
+        kwargs: dict = dict(credential_kwargs)
+        kwargs.update(
+            {
+                "model": litellm_model,
+                "messages": [{"role": "user", "content": content}],
+                "drop_params": True,
+                "timeout": _IMAGE_REQUEST_TIMEOUT_SECONDS,
+            }
+        )
+        response = await litellm.acompletion(**kwargs)
+        input_tokens, output_tokens = _usage_tokens(getattr(response, "usage", None))
+        text = _message_text(response.choices[0].message.content)
+        if not text:
+            raise ValueError("The provider returned no text.")
+        return ImageResult(None, None, text, input_tokens, output_tokens)
 
     async def list_providers(
         self,

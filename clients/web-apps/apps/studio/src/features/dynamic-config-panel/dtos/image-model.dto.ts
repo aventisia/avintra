@@ -39,6 +39,10 @@ export interface ImageResponseDto {
   credential_name?: string | null;
   size?: string | null;
   quality?: string | null;
+  /** Tokens in the prompt and reference images, when the provider reports them. */
+  input_tokens?: number | null;
+  /** Tokens in the returned text and image, when the provider reports them. */
+  output_tokens?: number | null;
   time_taken?: number | null;
 
   created_on: string;

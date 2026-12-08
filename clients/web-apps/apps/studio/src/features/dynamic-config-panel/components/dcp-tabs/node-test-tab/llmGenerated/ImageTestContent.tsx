@@ -4,7 +4,7 @@ import { JsonViewer } from "@avplatform/ui/json-viewer";
 import { cn } from "@avplatform/ui/lib";
 import { toast } from "@avplatform/ui/sonner";
 import { CircleNotchIcon, DownloadSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { DCPTabsContent } from "@/features/dynamic-config-panel/components/dcp-tabs/DCPTabsContent";
 import { ImageResponseDto } from "@/features/dynamic-config-panel/dtos/image-model.dto";
@@ -32,6 +32,7 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
   const [prompt, setPrompt] = useState<string>(configuredPrompt);
   const [references, setReferences] = useState<ReferenceWithBytes[]>([]);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const resultRef = useRef<HTMLDivElement>(null);
 
   // Keep the prompt in sync if the node config panel edits it while this screen stays mounted.
   useEffect(() => {
@@ -106,15 +107,17 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
     setReferences((current) => current.filter((_, itemIndex) => itemIndex !== index));
   }
 
+  function handleExecute() {
+    execute(prompt, referenceSources);
+    requestAnimationFrame(() => {
+      resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
   return (
     <DCPTabsContent
       tabValue="Test"
-      footer={
-        <TestTabExecuteButton
-          isPending={isPending}
-          onExecute={() => execute(prompt, referenceSources)}
-        />
-      }
+      footer={<TestTabExecuteButton isPending={isPending} onExecute={handleExecute} />}
     >
       <div className="flex flex-col gap-4 p-3">
         <div>
@@ -136,11 +139,6 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
             onUrlAdd={addReferenceUrl}
             onRemove={removeReference}
           />
-          <p className="text-muted-foreground text-2xs mt-1.5">
-            {references.length === 0
-              ? "No reference images — the prompt runs on its own."
-              : "The model works on the reference images following the prompt."}
-          </p>
         </div>
 
         <details className="border-border/50 rounded-lg border">
@@ -154,7 +152,7 @@ const ImageTestContent = ({ formData }: { formData: Record<string, unknown> }) =
           </div>
         </details>
 
-        <div>
+        <div ref={resultRef} className="scroll-mt-2">
           <SectionLabel>Result</SectionLabel>
           <div className="border-border/50 overflow-hidden rounded-lg border">
             {isPending ? (

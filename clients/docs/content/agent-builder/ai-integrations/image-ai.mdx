@@ -8,7 +8,8 @@ The **Image AI Model** node runs any image prompt on an AI image model: create a
 
 | Field Name              | Description                                                                                                                                  | Input Type          | Required? | Default Value |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------- | ------------- |
-| **Model Configuration** | Pick the workspace's image model and its provider credential. The picker lists models enabled for image generation or image editing.         | Model Config Select | No        | _(empty)_     |
+| **Operation**              | Generate makes or edits a picture; Analyse answers about pictures in words. The model picker filters accordingly. | Card select         | No        | Generate        |
+| **Model Configuration** | Pick the workspace's image model and its provider credential. Generate lists image generation/editing models; Analyse lists text plus image-generation models. | Model Config Select | No | _(empty)_ |
 | **Prompt**              | What to create, ask or change. Uses the same prompt component as Chat AI: line numbers, `{{variables}}`, token count and Generate/Improve-with-AI. | Prompt              | No        | _(empty)_     |
 | **Aspect Ratio**        | Shape of the generated image: Model default, Square (1:1 · 1024 × 1024), Landscape (3:2 · 1536 × 1024) or Portrait (2:3 · 1024 × 1536). Models use what they support. | Select              | No        | Model default |
 | **Quality**             | Detail tier of the generated image: Model default, SD, HD or 4K. Models use what they support.             | Select              | No        | Model default |
@@ -29,12 +30,21 @@ The node outputs **Result**, which carries the complete model response:
   run; if a model returns several, the first one is kept.
 - `text` — the model's text answer when the prompt asks for one, such as a
   caption, description or pass/flag verdict.
+- `input_tokens` and `output_tokens` — the provider's token usage for the run,
+  when it reports them.
 - Metadata such as `provider`, `model`, `mime_type`, `size`, `quality` and
   `time_taken`.
 
+The prompt decides the output: a generate or edit prompt returns an image, a
+caption, comparison, analysis or question prompt returns text, and a prompt that
+asks for both returns both. A model that only draws images cannot answer text
+tasks; pick a conversational image model such as Gemini Flash Image for captions
+and comparisons.
+
 Reference images must be PNG, JPEG or WebP. Remote references must use `https://`;
 `http://`, `file:` URLs and SVG are rejected with a readable message. At most four
-reference images and 10 MB total are accepted per run.
+reference images and 10 MB total are accepted per run. Aspect Ratio and Quality
+are only shown for Generate and hidden for Analyse.
 
 ## Step-by-Step Guide
 
@@ -92,6 +102,7 @@ response in **Result**.
 | **"The reference image URL did not return a PNG, JPEG or WebP image."** | Link directly to a PNG, JPEG or WebP file rather than a page or SVG.                                |
 | **"The reference image URL could not be used."** | The host is private or unreachable; use a publicly reachable `https://` image URL.                          |
 | **"The provider returned no image or text"** | The model refused the prompt or returned nothing; reword the prompt or check the credential and model.                |
+| **"This image model only creates or edits images and cannot describe or compare them."** | The selected model only draws images. Choose a conversational image model such as Gemini Flash Image, or ask Text AI. |
 | **"You can attach up to 4 reference images with a combined size of 10 MB."** | Remove extra images or shrink them below 10 MB total, then try again. |
 | **"Enter a prompt first."** | Type a prompt in the Test tab or the **Prompt** field before running. |
 | **"Unsupported image size" or "Unsupported image quality"** | Pick a listed aspect ratio (Model default, Square, Landscape, Portrait) or quality (Model default, SD, HD, 4K). |

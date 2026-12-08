@@ -184,7 +184,7 @@ class LiteLLMImageProvider:
             reference_images.append(raw)
 
         try:
-            output, mime_type, text = await litellm_service.generate_image(
+            result = await litellm_service.generate_image(
                 image_request.provider,
                 image_request.model,
                 prompt=image_request.prompt.strip(),
@@ -212,13 +212,15 @@ class LiteLLMImageProvider:
         response = ImageResponse(
             provider=image_request.provider,
             model=image_request.model,
-            output=output,
-            mime_type=mime_type,
-            text=text,
+            output=result.output,
+            mime_type=result.mime_type,
+            text=result.text,
             status="completed",
             credential_name=image_request.credential_name,
             size=effective_size,
             quality=effective_quality,
+            input_tokens=result.input_tokens,
+            output_tokens=result.output_tokens,
             time_taken=round(time.perf_counter() - start_time, 2),
             ref_id=image_request.ref_id,
             ref_type=image_request.ref_type,

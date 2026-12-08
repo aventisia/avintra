@@ -43,6 +43,10 @@ script:post-response {
   test("response carries the result image inline", function() {
     expect(res.getBody().output).to.match(/^data:image\//);
   });
+  test("response carries input and output tokens", function() {
+    expect(res.getBody()).to.have.property("input_tokens");
+    expect(res.getBody()).to.have.property("output_tokens");
+  });
 }
 
 settings {
