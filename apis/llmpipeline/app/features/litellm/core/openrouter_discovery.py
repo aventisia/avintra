@@ -73,7 +73,7 @@ async def discover_openrouter_models(
 def _credential_key_and_base_url(credential_name: str | None, user: User) -> tuple[str | None, str]:
     if not is_byok(credential_name):
         return None, OPENROUTER_DEFAULT_BASE_URL
-    kwargs = resolve_credentials(OPENROUTER_PROVIDER, credential_name, user).kwargs
+    kwargs = resolve_credentials(OPENROUTER_PROVIDER, credential_name, user, for_listing=True).kwargs
     return kwargs.get("api_key"), kwargs.get("api_base") or OPENROUTER_DEFAULT_BASE_URL
 
 
