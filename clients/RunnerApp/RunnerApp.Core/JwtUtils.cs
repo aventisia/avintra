@@ -31,7 +31,12 @@ internal static class JwtUtils
     }
 
     // Reads the "exp" claim as a UTC timestamp; null when missing or unparsable.
-    public static DateTimeOffset? TryReadExpiry(string jwt)
+    public static DateTimeOffset? TryReadExpiry(string jwt) => TryReadUnixTimeClaim(jwt, "exp");
+
+    // Reads the "iat" claim (server clock at issue) as a UTC timestamp; null when missing or unparsable.
+    public static DateTimeOffset? TryReadIssuedAt(string jwt) => TryReadUnixTimeClaim(jwt, "iat");
+
+    private static DateTimeOffset? TryReadUnixTimeClaim(string jwt, string claimName)
     {
         try
         {
@@ -40,12 +45,12 @@ internal static class JwtUtils
                 return null;
 
             using var payload = JsonDocument.Parse(Base64UrlDecode(parts[1]));
-            if (payload.RootElement.TryGetProperty("exp", out var exp) && exp.TryGetInt64(out var unixSeconds))
+            if (payload.RootElement.TryGetProperty(claimName, out var claim) && claim.TryGetInt64(out var unixSeconds))
                 return DateTimeOffset.FromUnixTimeSeconds(unixSeconds);
         }
         catch
         {
-            // Fall through: unknown expiry forces a refresh on the first backend call.
+            // Fall through: an unknown expiry forces a refresh on the first backend call.
         }
 
         return null;

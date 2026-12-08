@@ -28,6 +28,15 @@ public sealed class MachineTokenManager
     private string _jwt;
     private DateTimeOffset _expiresOn;
 
+    // IMPORTANT NOTE: machine clocks can be hours off (e.g. local wall time under the wrong time
+    // zone), so expiry is judged against the server's clock: the offset between the token's
+    // server-stamped "iat" and this machine's UTC at receipt.
+    private TimeSpan _serverClockOffset;
+
+    // Set when the token's age is unknown (worker handed a token minted earlier), so the first
+    // call refreshes and measures the clock offset from a freshly issued token.
+    private bool _refreshRequired;
+
     public MachineTokenManager(
         MachineRegistrationResult initial,
         Func<string, CancellationToken, Task<MachineRegistrationResult?>> refresh,
@@ -35,6 +44,7 @@ public sealed class MachineTokenManager
     {
         _jwt = initial.Jwt;
         _expiresOn = initial.ExpiresOn;
+        _serverClockOffset = MeasureServerClockOffset(initial.Jwt);
         MachineId = initial.MachineId;
         _refresh = refresh;
         _logger = logger;
@@ -42,18 +52,18 @@ public sealed class MachineTokenManager
 
     public Guid MachineId { get; private set; }
 
-    public DateTimeOffset ExpiresOn => _expiresOn;
-
     // Bumped on every successful refresh so consumers can detect that the token changed
     // (e.g. the service rebuilds its hub connection with the new handshake token).
     public int Version { get; private set; }
 
+    private DateTimeOffset ServerUtcNow => DateTimeOffset.UtcNow + _serverClockOffset;
+
     // True when the token is expired or inside the refresh-threshold window.
-    public bool IsRefreshDue => _expiresOn - DateTimeOffset.UtcNow <= RefreshThreshold;
+    public bool IsRefreshDue => _refreshRequired || _expiresOn - ServerUtcNow <= RefreshThreshold;
 
     // True when the token has already expired. Used to decide whether we can return a stale
     // token while retrying, or whether the refresh must succeed before any caller proceeds.
-    public bool IsTokenExpired => _expiresOn <= DateTimeOffset.UtcNow;
+    public bool IsTokenExpired => _expiresOn <= ServerUtcNow;
 
     /// <summary>
     /// Returns the current JWT, refreshing it first when it is expired or expires within the
@@ -88,15 +98,18 @@ public sealed class MachineTokenManager
                 if (IsTokenExpired)
                     throw new InvalidOperationException("Machine JWT expired and the refresh call returned no token.");
 
+                _refreshRequired = false;
                 DebugLog.Warn("Machine JWT refresh returned no token; keeping the current token and retrying on the next backend call.");
                 return _jwt;
             }
 
             _jwt = registration.Jwt;
             _expiresOn = registration.ExpiresOn;
+            _serverClockOffset = MeasureServerClockOffset(registration.Jwt);
+            _refreshRequired = false;
             MachineId = registration.MachineId;
             Version++;
-            DebugLog.Info($"Machine JWT refreshed. New expiry: {registration.ExpiresOn:O}.");
+            DebugLog.Info($"Machine JWT refreshed. New expiry: {registration.ExpiresOn:O}; server clock offset: {_serverClockOffset}.");
             return _jwt;
         }
         catch (OperationCanceledException)
@@ -110,6 +123,7 @@ public sealed class MachineTokenManager
             if (IsTokenExpired)
                 throw new InvalidOperationException("Machine JWT expired and the refresh call failed.", ex);
 
+            _refreshRequired = false;
             DebugLog.Error("Machine JWT refresh failed; keeping the current token and retrying on the next backend call.", ex);
             _logger?.LogWarning(ex, "Machine JWT refresh failed; returning the existing token.");
             return _jwt;
@@ -179,11 +193,14 @@ public sealed class MachineTokenManager
         return delay + TimeSpan.FromMilliseconds(jitterMs);
     }
 
+    // A token's "iat" is the server's clock at issue; only call this for a token received just now.
+    private static TimeSpan MeasureServerClockOffset(string jwt)
+        => JwtUtils.TryReadIssuedAt(jwt) is { } issuedAt ? issuedAt - DateTimeOffset.UtcNow : TimeSpan.Zero;
+
     /// <summary>
     /// Creates a manager from a raw JWT (worker mode), reading its <c>exp</c> claim for the
     /// expiry since the launcher passes only the token string. Returns null when no token is
-    /// provided. If the expiry cannot be parsed it defaults to now, forcing a refresh on the
-    /// first call.
+    /// provided. The token's age is unknown, so the first call refreshes it.
     /// </summary>
     public static MachineTokenManager? TryCreateFromJwt(
         string? jwt,
@@ -194,6 +211,9 @@ public sealed class MachineTokenManager
             return null;
 
         var expiresOn = JwtUtils.TryReadExpiry(jwt) ?? DateTimeOffset.UtcNow;
-        return new MachineTokenManager(new MachineRegistrationResult(Guid.Empty, jwt, expiresOn), refresh, logger);
+        var manager = new MachineTokenManager(new MachineRegistrationResult(Guid.Empty, jwt, expiresOn), refresh, logger);
+        manager._serverClockOffset = TimeSpan.Zero;
+        manager._refreshRequired = true;
+        return manager;
     }
 }
