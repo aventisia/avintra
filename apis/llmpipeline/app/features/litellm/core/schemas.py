@@ -45,6 +45,7 @@ class ProviderCapability(str, Enum):
     OCR = "ocr"
     REALTIME = "realtime"
     RERANK = "rerank"
+    DECISIONS = "decisions"
     RESPONSES = "responses"
     SEARCH = "search"
     VECTOR_STORE = "vector_store"

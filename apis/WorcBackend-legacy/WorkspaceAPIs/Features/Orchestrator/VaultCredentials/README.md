@@ -148,8 +148,10 @@ A credential has a `Scope` (`VaultCredentialScopeEnum`): `Space` (the default, e
   (`ModelCallTokenHelper`: HS512, signed with `JWT_SECRET_KEY`, `iss` `https://{APP_BASE_URL}`, `aud`
   `https://{APP_BASE_URL}/model-credential`, claim `cred` = the name, 60 s). The LLM pipeline mints it only for model calls
   (`model_call=True` in `vault_credential_manager.py`), and the token reaches only a credential that an enabled
-  `TenantModelProvider` uses (`TenantCredentialAccessEnum.ProviderCredentials`); the tenant admin's model list in the
-  provider dialog reads any tenant credential (`All`). Otherwise the response is identical to a missing name.
+  `TenantModelProvider` uses (`TenantCredentialAccessEnum.ProviderCredentials`). A listing token (claim `lst`, minted by the
+  pipeline only when it lists a provider's models) sent by a tenant admin (`TA`) reaches any tenant credential (`All`), so an
+  admin can list the models of a credential before an enabled provider uses it; the `lst` claim without the `TA` role stays
+  `ProviderCredentials`. Otherwise the response is identical to a missing name.
 - Provider credential id-to-name resolution (StreamingChat, `TenantModelProviderService`) goes through
   `IVaultCredentialRepo.GetProviderCredentialNamesAsync`.
 - Older provider rows keep their space credential (shown as "legacy"). Roll back by reverting the migration

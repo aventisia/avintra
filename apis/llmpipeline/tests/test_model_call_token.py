@@ -9,14 +9,18 @@ from app.core.vault_credential_manager import VaultCredentialManager, clear_plat
 @pytest.fixture(autouse=True)
 def _fresh_platform_credential_cache():
     clear_platform_credential_cache()
+    VaultCredentialManager.clear_cache()
     yield
     clear_platform_credential_cache()
+    VaultCredentialManager.clear_cache()
 
 
 def _fetch(model_call):
     response = MagicMock(ok=True)
     response.json.return_value = {"data": {"apiKey": "x"}}
-    with patch("app.core.vault_credential_manager.requests.get", return_value=response) as get:
+    with patch("app.core.vault_credential_manager.requests_session") as session:
+        get = session.return_value.get
+        get.return_value = response
         VaultCredentialManager(api_url="http://x/vault-credential").get_vault_credential_secret_by_name(
             "my-cred", jwt="t", model_call=model_call
         )
@@ -38,6 +42,43 @@ def test_token_for_model_call():
     claims = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=["HS512"], audience=f"{base}/model-credential", issuer=base)
     assert claims["cred"] == "my-cred"
     assert 0 < claims["exp"] - claims["iat"] <= 60
+
+
+def _fetch_listing():
+    response = MagicMock(ok=True)
+    response.json.return_value = {"data": {"apiKey": "x"}}
+    with patch("app.core.vault_credential_manager.requests_session") as session:
+        get = session.return_value.get
+        get.return_value = response
+        VaultCredentialManager(api_url="http://x/vault-credential").get_vault_credential_secret_by_name(
+            "my-cred", jwt="t", tenant_id="tenant-1", list_models=True
+        )
+    return get
+
+
+def test_listing_token_carries_listing_claim():
+    claims = _decode(_fetch_listing().call_args.kwargs["headers"]["X-Model-Call-Token"])
+    assert claims["lst"] is True
+    assert claims["cred"] == "my-cred"
+
+
+def test_model_call_token_has_no_listing_claim():
+    assert "lst" not in _decode(_fetch(True)["X-Model-Call-Token"])
+
+
+def test_listing_lookup_is_not_served_to_a_model_call_from_the_cache():
+    VaultCredentialManager.clear_cache()
+    _fetch_listing()
+    response = MagicMock(ok=True)
+    response.json.return_value = {"data": {"apiKey": "x"}}
+    with patch("app.core.vault_credential_manager.requests_session") as session:
+        get = session.return_value.get
+        get.return_value = response
+        VaultCredentialManager(api_url="http://x/vault-credential").get_vault_credential_secret_by_name(
+            "my-cred", jwt="t", tenant_id="tenant-1", model_call=True
+        )
+    assert get.called
+    VaultCredentialManager.clear_cache()
 
 
 def _platform_fetch(status=200, body=None):
@@ -80,7 +121,9 @@ def test_platform_credential_backend_error_returns_none():
 def test_model_call_token_carries_tenant_claim():
     response = MagicMock(ok=True)
     response.json.return_value = {"data": {"apiKey": "x"}}
-    with patch("app.core.vault_credential_manager.requests.get", return_value=response) as get:
+    with patch("app.core.vault_credential_manager.requests_session") as session:
+        get = session.return_value.get
+        get.return_value = response
         VaultCredentialManager(api_url="http://x/vault-credential").get_vault_credential_secret_by_name(
             "my-cred", jwt="t", tenant_id="tenant-1", model_call=True
         )

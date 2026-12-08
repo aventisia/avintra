@@ -19,4 +19,5 @@ export enum ModelCapabilityEnum {
   Responses = "Responses",
   Search = "Search",
   VectorStore = "VectorStore",
+  Decisions = "Decisions",
 }
