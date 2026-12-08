@@ -10,7 +10,6 @@ const AGENT_DETAILS_PANEL_ID = "agent-details";
 const FLOW_TYPE_LABELS: Record<FlowTypesEnum, string> = {
   [FlowTypesEnum.Agent]: "Automation agent",
   [FlowTypesEnum.ChatAgent]: "Chat agent",
-  [FlowTypesEnum.Block]: "Block",
   [FlowTypesEnum.VoiceAgent]: "Voice agent",
 };
 

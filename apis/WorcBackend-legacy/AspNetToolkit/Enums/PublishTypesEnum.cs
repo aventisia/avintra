@@ -13,19 +13,9 @@ public enum PublishTypesEnum
     ChatAgent,
 
     /// <summary>
-    /// A single functional block within a flow.
-    /// </summary>
-    Block,
-
-    /// <summary>
     /// A reusable template based on an agent.
     /// </summary>
     AgentTemplate,
-
-    /// <summary>
-    /// A reusable template based on a block.
-    /// </summary>
-    BlockTemplate,
 
     /// <summary>
     /// A voice agent that can be published.

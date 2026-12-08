@@ -32,7 +32,7 @@ public class NodeExecutionLog
     [JsonPropertyName("uniqueNodeId")]
     public string UniqueNodeId { get; set; } = Guid.NewGuid().ToString();
     /// <summary>
-    /// Gets or sets the id of the parent-flow node (callAgentNode/blockNode) that invoked the
+    /// Gets or sets the id of the parent-flow node (callAgentNode) that invoked the
     /// sub-flow this node belongs to. Empty for nodes in the top-level flow that are not called
     /// by another node. Enables tracing which caller spawned each log across nested sub-flows.
     /// </summary>

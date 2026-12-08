@@ -30,7 +30,7 @@ public class PublishFlowVersionDto
     public string? Thumbnail { get; set; }
 
     /// <summary>
-    /// Gets or sets the type of the entity being published (e.g., Agent, Block).
+    /// Gets or sets the type of the entity being published (e.g., Agent).
     /// </summary>
     public PublishTypesEnum Type { get; set; }
 }

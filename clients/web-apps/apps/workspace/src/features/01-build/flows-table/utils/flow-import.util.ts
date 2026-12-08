@@ -196,11 +196,16 @@ const readCanvasGraph = (canvas: Record<string, unknown>): { nodes: Node[]; edge
 };
 
 const readAgentMetadata = (agent: Record<string, unknown>) => {
-  const { name, type, description } = agent;
+  const { name, description } = agent;
+  let { type } = agent;
 
   if (typeof name !== "string") throw new Error(reqError("Agent name"));
   const nameCheck = flowNameSchema.safeParse(name);
   if (!nameCheck.success) throw new Error(nameCheck.error.errors[0].message);
+
+  // Files exported before the Block concept was removed still carry type Block;
+  // they import as regular agents, matching the data migration.
+  if (type === "Block") type = FlowTypesEnum.Agent;
 
   if (typeof type !== "string" || !KNOWN_AGENT_TYPES.has(type)) {
     throw new Error("Unknown agent type");

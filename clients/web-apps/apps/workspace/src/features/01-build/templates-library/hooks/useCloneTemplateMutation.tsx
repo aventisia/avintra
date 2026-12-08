@@ -35,7 +35,6 @@ export const useCloneTemplateMutation = () => {
       if (
         data?.data?.type == FlowTypesEnum.Agent ||
         data?.data?.type == FlowTypesEnum.ChatAgent ||
-        data?.data?.type == FlowTypesEnum.Block ||
         data?.data?.type == FlowTypesEnum.VoiceAgent
       ) {
         window.open(

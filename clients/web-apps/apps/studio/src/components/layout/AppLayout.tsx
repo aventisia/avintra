@@ -32,9 +32,6 @@ export const AppLayout = () => {
   // Validate user session
   const { isPending } = useValidateUserSession();
 
-  //Get block category actions
-  // useGetBlockActions();
-
   if (isAppLoading) return <AppLoader />;
 
   return (

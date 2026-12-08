@@ -7,7 +7,7 @@ Instead of building every agent from an empty canvas, browse the Library for a s
 ## How to use the Library
 
 1. Browse the templates as cards or as a table, or search templates and tags.
-2. Use the **Type** filter (**Automation agent**, **Chat agent**, **Voice agent**, **Block**, **Prompt**) and the **Access** filter (**Public**, **Tenant**) to narrow down the list.
+2. Use the **Type** filter (**Automation agent**, **Chat agent**, **Voice agent**, **Prompt**) and the **Access** filter (**Public**, **Tenant**) to narrow down the list.
 3. Click a template to open its page and see what it does, its details, and its files.
 4. Click **Clone template** to create a new agent based on it. The new agent opens in Agent Builder.
 5. Customize the resulting agent, then publish it.
