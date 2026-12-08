@@ -1,0 +1,20 @@
+[
+  {
+    "direction": "Input",
+    "type": "password",
+    "name": "ApiKey",
+    "label": "Api Key",
+    "description": "Api Key for Pushover.",
+    "defaultValue": "",
+    "required": true
+  },
+  {
+    "direction": "Input",
+    "type": "password",
+    "name": "user_key",
+    "label": "User_key",
+    "description": "User_key for Pushover.",
+    "defaultValue": "",
+    "required": true
+  }
+]

@@ -1,0 +1,20 @@
+[
+  {
+    "direction": "Input",
+    "type": "password",
+    "name": "ApiKey",
+    "label": "Api Key",
+    "description": "Api Key for CloudCart.",
+    "defaultValue": "",
+    "required": true
+  },
+  {
+    "direction": "Input",
+    "type": "text",
+    "name": "store_url",
+    "label": "Store_url",
+    "description": "Store_url for CloudCart.",
+    "defaultValue": "",
+    "required": true
+  }
+]

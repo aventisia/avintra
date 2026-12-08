@@ -55,6 +55,8 @@ This preserves a clean split:
 - **Workspace API**: owns core platform defaults and bootstrap; does not seed Corsair tools
 - **Corsair sidecar**: owns plugin runtime, metadata generation, and tool registry seeding
 
+Plugin modules are imported lazily on first use, so the sidecar boots with a small heap. Work that needs every plugin (`GET /api/corsair/tools`, `generate:configs`, `test:dcp`, `seed:tools`) runs in bounded child-process shards: each shard imports a slice of the registry, writes its result, and exits, so no process ever holds the whole ~5 GB registry. These scripts run under Node's default heap.
+
 If Corsair deployment is skipped, the Workspace API continues to function using its own platform defaults.
 
 ## Runtime API surface
@@ -109,7 +111,7 @@ npm ci --force
 npm run generate:configs
 ```
 
-This script reads the in-process Corsair plugin registry and writes generated files, including:
+This script introspects the Corsair plugin registry in bounded child-process shards and writes generated files, including:
 
 - Corsair action configuration files
 - Corsair action selector mapping
@@ -280,7 +282,7 @@ npm run plugins:onboard -- --all
 The onboard command provisions a plugin:
 
 1. **package.json** — adds the `@corsair-dev/<id>` dependency (alphabetical).
-2. **src/plugins.ts** — registers the import + factory instantiation.
+2. **src/plugins.ts** — registers a lazy importer that instantiates the plugin on first use.
 
 No base URL is added. Corsair tools are platform tools (the test/playground is
 hidden for them) and execution goes through the Corsair sidecar, so a base URL
