@@ -10,7 +10,6 @@ import {
 import { buttonVariants } from "@avplatform/ui/buttons";
 import { useDocumentTitle } from "@avplatform/ui/hooks";
 import { IconTile } from "@avplatform/ui/icon-tile";
-import { MetaLine } from "@avplatform/ui/meta-line";
 import { RecordEmpty, RecordSection } from "@avplatform/ui/record-sheet";
 import {
   Select,
@@ -23,8 +22,6 @@ import { CpuIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { type ReactNode, useId } from "react";
 import { Link, NavLink, Navigate, useNavigate, useParams } from "react-router-dom";
 
-import { pluralize } from "@/utils/pluralize.util";
-
 import {
   type ModelProviderDefinition,
   findModelProviderDefinition,
@@ -32,10 +29,9 @@ import {
 import { MODEL_PROVIDERS_ROUTE } from "../constants/model-providers-route.constant";
 import { useModelProviderEditor } from "../hooks/useModelProviderEditor.hook";
 import { useModelProviderLeaveGuard } from "../hooks/useModelProviderLeaveGuard.hook";
-import { ProviderLogo } from "./ProviderLogo";
+import { ProviderHero } from "./ProviderHero";
 import { ProviderModelsSection } from "./ProviderModelsSection";
 import { ProviderSaveBar } from "./ProviderSaveBar";
-import { ProviderStatusLabel } from "./ProviderStatusLabel";
 
 const CREDENTIALS_ROUTE = "/tenant/credentials";
 
@@ -216,7 +212,7 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
 
   return (
     <div className="space-y-4 pb-4 pt-[17px]">
-      <div className="ml-1 flex w-full items-center truncate text-lg font-medium text-ink">
+      <h2 className="ml-1 flex w-full items-center truncate text-lg font-medium text-ink">
         <Breadcrumb>
           <BreadcrumbList>
             <BreadcrumbItem>
@@ -230,26 +226,18 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
-      </div>
+      </h2>
 
-      <section className="rounded-lg bg-surface px-5 py-4 ring-1 ring-line">
-        <div className="flex items-start gap-4">
-          <ProviderLogo provider={provider} size="lg" isMuted={Boolean(draft?.isDisabled)} />
-          <div className="min-w-0 flex-1 pt-0.5">
-            <p className="font-mono text-label uppercase text-muted-foreground">Model provider</p>
-            <h1 className="truncate text-title text-ink">{provider.label}</h1>
-            {draft && (
-              <MetaLine
-                className="mt-2 text-[12px] text-muted-foreground"
-                items={[
-                  `${draft.enabledModelIds.length} ${pluralize(draft.enabledModelIds.length, "model")} enabled`,
-                ]}
-              />
-            )}
-          </div>
-          {draft && <ProviderStatusLabel config={editor.config} asPill />}
-        </div>
-      </section>
+      <ProviderHero
+        provider={provider}
+        config={editor.config}
+        enabledCount={draft?.enabledModelIds.length}
+        availableCount={
+          hasCredential && !editor.isModelsLoading ? editor.providerModels.length : undefined
+        }
+        isLoading={!draft}
+        isMuted={Boolean(draft?.isDisabled)}
+      />
 
       {renderBody()}
     </div>
@@ -258,7 +246,7 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
 
 /**
  * One model provider's page under Tenant Admin > Models: whether the provider is on, its credential,
- * and the checklist of its models, all saved together. An unknown provider address returns to the
+ * and a table of its models, all saved together. An unknown provider address returns to the
  * cards.
  */
 export const ModelProviderPage = () => {

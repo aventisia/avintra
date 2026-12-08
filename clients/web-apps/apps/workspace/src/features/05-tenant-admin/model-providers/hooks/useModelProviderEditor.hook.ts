@@ -98,10 +98,13 @@ export const useModelProviderEditor = (provider: ModelProviderDefinition, onSave
   const updateDraft = (changes: Partial<ProviderDraft>) =>
     setDraft((current) => (current ? { ...current, ...changes } : current));
 
-  const setModelsEnabled = (models: LlmModelInfoDto[], enable: boolean) =>
-    setDraft((current) =>
-      current ? { ...current, ...applyModelsEnabled(current, models, enable) } : current,
-    );
+  const setModelsEnabled = useCallback(
+    (models: LlmModelInfoDto[], enable: boolean) =>
+      setDraft((current) =>
+        current ? { ...current, ...applyModelsEnabled(current, models, enable) } : current,
+      ),
+    [],
+  );
 
   const save = () => {
     if (!draft) return;

@@ -1,18 +1,25 @@
-import { formatCapabilityLabel } from "@avplatform/ui/utils";
+import { formatCapabilityLabel } from "@avplatform/ui/utils/model-capability.util";
 
 import { LlmModelInfoDto } from "../dtos/llm-provider-v2-dto";
 
+const toLabels = (values: unknown): string[] =>
+  Array.isArray(values)
+    ? values
+        .filter((value): value is string => typeof value === "string")
+        .map((value) => formatCapabilityLabel(value) ?? value)
+    : [];
+
 /**
- * Reads `supported_modalities` from a model's metadata and returns them as readable labels,
- * or null when the field is absent or empty.
+ * The input modalities a model accepts as readable labels. Reads `supported_modalities` from the
+ * model's metadata and, when it is absent, falls back to what the model's flags imply.
  */
-export const getSupportedModalities = (model: LlmModelInfoDto): string[] | null => {
-  const modalities = model.metadata?.supported_modalities;
-  if (!Array.isArray(modalities)) return null;
+export const getModelModalities = (model: LlmModelInfoDto): string[] => {
+  const fromMetadata = toLabels(model.metadata?.supported_modalities);
+  if (fromMetadata.length > 0) return fromMetadata;
 
-  const labels = modalities
-    .filter((modality): modality is string => typeof modality === "string")
-    .map((modality) => formatCapabilityLabel(modality) ?? modality);
-
-  return labels.length > 0 ? labels : null;
+  return [
+    model.capability === "text" && "Text",
+    model.supports_vision && "Image",
+    model.supports_pdf_input && "PDF",
+  ].filter((label): label is string => Boolean(label));
 };

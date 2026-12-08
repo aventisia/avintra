@@ -1,12 +1,7 @@
-import {
-  formatCapabilityLabel,
-  toModelCapability,
-} from "@avplatform/ui/utils/model-capability.util";
+import { toModelCapability } from "@avplatform/ui/utils/model-capability.util";
 
 import { EnabledModelDto } from "../dtos/enabled-model.dto";
 import { LlmModelInfoDto } from "../dtos/llm-provider-v2-dto";
-
-export type ModelView = "all" | "enabled";
 
 /** Lists the models whose ids are in `pinnedIds` first and keeps the catalog order within each group. */
 export const orderPinnedFirst = (models: LlmModelInfoDto[], pinnedIds: string[]) => {
@@ -14,59 +9,13 @@ export const orderPinnedFirst = (models: LlmModelInfoDto[], pinnedIds: string[])
   return [...models.filter((m) => pinned.has(m.id)), ...models.filter((m) => !pinned.has(m.id))];
 };
 
-/** True when the model id or capability contains the search text. */
-export const matchesModelSearch = (model: LlmModelInfoDto, search: string) => {
-  const query = search.trim().toLowerCase();
-  if (!query) return true;
-  const capability = model.capability?.toLowerCase() ?? "";
-  const capabilityLabel = formatCapabilityLabel(model.capability)?.toLowerCase() ?? "";
-  return (
-    model.id.toLowerCase().includes(query) ||
-    capability.includes(query) ||
-    capabilityLabel.includes(query)
-  );
-};
-
-type ListVisibleModelsInput = {
-  models: LlmModelInfoDto[];
-  enabledModelIds: string[];
-  view: ModelView;
-  search: string;
-};
-
-/**
- * Returns the rows to show. The Enabled view also lists enabled models the provider's
- * catalog no longer returns, so they can still be switched off.
- */
-export const listVisibleModels = ({
-  models,
-  enabledModelIds,
-  view,
-  search,
-}: ListVisibleModelsInput): LlmModelInfoDto[] => {
-  if (view === "all") return models.filter((m) => matchesModelSearch(m, search));
-
-  const enabled = new Set(enabledModelIds);
-  const listedIds = new Set(models.map((m) => m.id));
-  const unlisted = enabledModelIds
-    .filter((id) => !listedIds.has(id))
-    .map((id): LlmModelInfoDto => ({ id }));
-  return [...models.filter((m) => enabled.has(m.id)), ...unlisted].filter((m) =>
-    matchesModelSearch(m, search),
-  );
-};
-
 export type ShownSelection = "all" | "some" | "none";
 
-/** Tells whether all, some, or none of the shown models are enabled; an empty list counts as none. */
-export const getShownSelection = (
-  shownModels: LlmModelInfoDto[],
-  enabledModelIds: string[],
-): ShownSelection => {
-  const enabled = new Set(enabledModelIds);
-  const enabledCount = shownModels.filter((m) => enabled.has(m.id)).length;
+/** Tells whether all, some, or none of the shown rows are enabled; an empty list counts as none. */
+export const getShownSelection = (shownRows: { isEnabled: boolean }[]): ShownSelection => {
+  const enabledCount = shownRows.filter((row) => row.isEnabled).length;
   if (enabledCount === 0) return "none";
-  return enabledCount === shownModels.length ? "all" : "some";
+  return enabledCount === shownRows.length ? "all" : "some";
 };
 
 /** Adds the models to the enabled set, or removes them, keeping both saved lists in step. */

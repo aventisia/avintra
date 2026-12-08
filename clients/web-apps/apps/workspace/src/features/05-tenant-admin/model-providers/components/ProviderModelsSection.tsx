@@ -1,40 +1,19 @@
-import { Checkbox, Skeleton } from "@avplatform/ui";
-import { cn } from "@avplatform/ui/lib";
 import {
-  SEGMENTED_TABS_LIST_CLASS,
-  SEGMENTED_TABS_TRIGGER_CLASS,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-} from "@avplatform/ui/tabs";
-import { Tooltip } from "@avplatform/ui/tooltip";
-import { useMemo, useState } from "react";
+  TableCN,
+  TableCNSkeleton,
+  TableCNSortMenu,
+  TableCNToolbar,
+  useTableCN,
+} from "@avplatform/ui/table-cn";
+import { useMemo } from "react";
 
 import { LlmModelInfoDto } from "../dtos/llm-provider-v2-dto";
-import {
-  type ModelView,
-  getShownSelection,
-  listVisibleModels,
-  orderPinnedFirst,
-} from "../utils/model-list.util";
-import { ProviderModelRow } from "./ProviderModelRow";
-import { ProviderSearchInput } from "./ProviderSearchInput";
+import { buildModelTableRows, getModelFilterOptions } from "../utils/model-table-row.util";
+import { providerModelsColumns } from "./ProviderModelsColumns";
 
-const SKELETON_ROWS = 6;
+const MODELS_PAGE_SIZE = 20;
 
-const ViewCount = ({ count }: { count: number }) => (
-  <span className="rounded-sm bg-sunken px-1.5 py-px font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
-    {count}
-  </span>
-);
-
-type EmptyMessageInput = { view: ModelView; search: string; catalogSize: number };
-
-const getEmptyMessage = ({ view, search, catalogSize }: EmptyMessageInput) => {
-  if (search.trim()) return "No models match your search.";
-  if (view === "enabled") return "No models enabled yet. Pick them from All.";
-  return catalogSize === 0 ? "This credential returned no models." : "No models to show.";
-};
+const MODEL_SEARCH_COLUMNS = ["id", "type", "modalities"];
 
 type ProviderModelsSectionProps = {
   providerModels: LlmModelInfoDto[];
@@ -45,9 +24,9 @@ type ProviderModelsSectionProps = {
 };
 
 /**
- * The model checklist of a provider page: All and Enabled views, search, a header checkbox that
- * enables or clears every shown model, and one checkbox per model. Enabled models are listed first
- * when the page opens and rows never move while checking.
+ * The models table of a provider page: search, filters for status, type, and modalities, sorting,
+ * paging, and a checkbox per model that enables it. Models enabled when the page opened are listed
+ * first, and a row's click toggles it.
  */
 export const ProviderModelsSection = ({
   providerModels,
@@ -56,97 +35,65 @@ export const ProviderModelsSection = ({
   pinnedModelIds,
   onSetModelsEnabled,
 }: ProviderModelsSectionProps) => {
-  const [search, setSearch] = useState("");
-  const [view, setView] = useState<ModelView>("all");
-
-  const orderedModels = useMemo(
-    () => orderPinnedFirst(providerModels, pinnedModelIds),
-    [providerModels, pinnedModelIds],
+  const rows = useMemo(
+    () => buildModelTableRows({ models: providerModels, enabledModelIds, pinnedModelIds }),
+    [providerModels, enabledModelIds, pinnedModelIds],
   );
-  const visibleModels = useMemo(
-    () => listVisibleModels({ models: orderedModels, enabledModelIds, view, search }),
-    [orderedModels, enabledModelIds, view, search],
+  const filterOptions = useMemo(() => getModelFilterOptions(providerModels), [providerModels]);
+  const columns = useMemo(
+    () =>
+      providerModelsColumns({
+        typeOptions: filterOptions.types,
+        modalityOptions: filterOptions.modalities,
+        onSetModelsEnabled,
+      }),
+    [filterOptions, onSetModelsEnabled],
   );
-  const listedIds = useMemo(() => new Set(providerModels.map((m) => m.id)), [providerModels]);
-  const enabledIds = useMemo(() => new Set(enabledModelIds), [enabledModelIds]);
 
-  const selection = getShownSelection(visibleModels, enabledModelIds);
-  const enabledShownCount = visibleModels.filter((m) => enabledIds.has(m.id)).length;
-  const selectAllLabel =
-    selection === "all" ? "Disable all shown models" : "Enable all shown models";
+  const { table } = useTableCN({
+    data: rows,
+    columns,
+    getRowId: (row) => row.id,
+    initialState: { pagination: { pageSize: MODELS_PAGE_SIZE, pageIndex: 0 } },
+    searchColumns: MODEL_SEARCH_COLUMNS,
+  });
+
+  if (isLoading) {
+    return (
+      <TableCNSkeleton
+        columnCount={6}
+        filterCount={3}
+        withSearch
+        withViewOptions={false}
+        rowCount={6}
+      />
+    );
+  }
 
   return (
-    <div>
-      <div className="sticky top-0 z-10 bg-bg pt-1">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-          <Tabs value={view} onValueChange={(value) => setView(value as ModelView)}>
-            <TabsList className={SEGMENTED_TABS_LIST_CLASS}>
-              <TabsTrigger value="all" className={SEGMENTED_TABS_TRIGGER_CLASS}>
-                All
-                {!isLoading && <ViewCount count={providerModels.length} />}
-              </TabsTrigger>
-              <TabsTrigger value="enabled" className={SEGMENTED_TABS_TRIGGER_CLASS}>
-                Enabled
-                <ViewCount count={enabledModelIds.length} />
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-          <ProviderSearchInput
-            value={search}
-            onChange={setSearch}
-            label="Search models"
-            placeholder="Search models or capabilities..."
-          />
-        </div>
-
-        <div className="flex h-9 items-center gap-3 rounded-t-md border border-line bg-sunken px-3.5">
-          <Tooltip content={selectAllLabel}>
-            <Checkbox
-              aria-label={selectAllLabel}
-              disabled={isLoading || visibleModels.length === 0}
-              checked={selection === "all" ? true : selection === "some" ? "indeterminate" : false}
-              onCheckedChange={() => onSetModelsEnabled(visibleModels, selection !== "all")}
-            />
-          </Tooltip>
-          <span className="font-mono text-label uppercase text-muted-foreground">Model</span>
-          {!isLoading && visibleModels.length > 0 && (
-            <span className="ml-auto text-[12px] tabular-nums text-muted-foreground">
-              {enabledShownCount} of {visibleModels.length} enabled
-            </span>
-          )}
-        </div>
-      </div>
-
-      <div className="overflow-hidden rounded-b-md border-x border-b border-line bg-surface">
-        {isLoading ? (
-          <ul aria-label="Loading models" className="divide-y divide-line">
-            {Array.from({ length: SKELETON_ROWS }, (_, index) => (
-              <li key={index} className="flex h-row items-center gap-3 px-3.5">
-                <Skeleton className="size-4 rounded-sm" />
-                <Skeleton className={cn("h-3.5", index % 2 ? "w-40" : "w-56")} />
-                <Skeleton className="ml-auto h-5 w-14 rounded-full" />
-              </li>
-            ))}
-          </ul>
-        ) : visibleModels.length === 0 ? (
-          <p className="px-4 py-10 text-center text-body-sm text-muted-foreground">
-            {getEmptyMessage({ view, search, catalogSize: providerModels.length })}
-          </p>
-        ) : (
-          <ul className="divide-y divide-line">
-            {visibleModels.map((model) => (
-              <ProviderModelRow
-                key={model.id}
-                model={model}
-                search={search}
-                isEnabled={enabledIds.has(model.id)}
-                isListed={listedIds.has(model.id)}
-                onEnabledChange={(enable) => onSetModelsEnabled([model], enable)}
-              />
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
+    <TableCN
+      table={table}
+      label="Models"
+      emptyMessage={
+        providerModels.length === 0 && enabledModelIds.length === 0
+          ? "This credential returned no models."
+          : "No models match your search or filters."
+      }
+      getRowProps={(row) => ({
+        className: "cursor-pointer",
+        onClick: () => onSetModelsEnabled([row.original.model], !row.original.isEnabled),
+      })}
+    >
+      <TableCNToolbar
+        table={table}
+        searchPlaceholder="Search models, types or modalities..."
+        withViewOptions={false}
+      >
+        <span className="text-[12px] tabular-nums text-muted-foreground">
+          {enabledModelIds.length} of {rows.length} enabled
+        </span>
+        <TableCNSortMenu table={table} />
+      </TableCNToolbar>
+    </TableCN>
   );
 };
