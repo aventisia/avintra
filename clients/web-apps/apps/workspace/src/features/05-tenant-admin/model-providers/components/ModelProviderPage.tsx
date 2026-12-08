@@ -1,7 +1,16 @@
 import { EmptyState, Skeleton, Switch } from "@avplatform/ui";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@avplatform/ui/breadcrumb";
 import { buttonVariants } from "@avplatform/ui/buttons";
 import { useDocumentTitle } from "@avplatform/ui/hooks";
 import { IconTile } from "@avplatform/ui/icon-tile";
+import { MetaLine } from "@avplatform/ui/meta-line";
 import { RecordEmpty, RecordSection } from "@avplatform/ui/record-sheet";
 import {
   Select,
@@ -10,9 +19,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@avplatform/ui/select";
-import { CaretRightIcon, CpuIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { CpuIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { type ReactNode, useId } from "react";
 import { Link, NavLink, Navigate, useNavigate, useParams } from "react-router-dom";
+
+import { pluralize } from "@/utils/pluralize.util";
 
 import {
   type ModelProviderDefinition,
@@ -204,19 +215,22 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
   };
 
   return (
-    <div className="space-y-6 pt-[17px]">
-      <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1">
-        <NavLink
-          to={MODEL_PROVIDERS_ROUTE}
-          className="rounded-md px-1.5 py-0.5 text-lg font-medium text-muted-foreground outline-none transition hover:text-ink focus-visible:ring-2 focus-visible:ring-focus"
-        >
-          Models
-        </NavLink>
-        <CaretRightIcon className="size-4 shrink-0 text-muted-foreground" />
-        <span aria-current="page" className="truncate px-1.5 text-lg font-medium text-ink">
-          {provider.label}
-        </span>
-      </nav>
+    <div className="space-y-4 pb-4 pt-[17px]">
+      <div className="ml-1 flex w-full items-center truncate text-lg font-medium text-ink">
+        <Breadcrumb>
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink asChild>
+                <NavLink to={MODEL_PROVIDERS_ROUTE}>Models</NavLink>
+              </BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage className="max-w-64 truncate">{provider.label}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+      </div>
 
       <section className="rounded-lg bg-surface px-5 py-4 ring-1 ring-line">
         <div className="flex items-start gap-4">
@@ -224,6 +238,14 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
           <div className="min-w-0 flex-1 pt-0.5">
             <p className="font-mono text-label uppercase text-muted-foreground">Model provider</p>
             <h1 className="truncate text-title text-ink">{provider.label}</h1>
+            {draft && (
+              <MetaLine
+                className="mt-2 text-[12px] text-muted-foreground"
+                items={[
+                  `${draft.enabledModelIds.length} ${pluralize(draft.enabledModelIds.length, "model")} enabled`,
+                ]}
+              />
+            )}
           </div>
           {draft && <ProviderStatusLabel config={editor.config} asPill />}
         </div>

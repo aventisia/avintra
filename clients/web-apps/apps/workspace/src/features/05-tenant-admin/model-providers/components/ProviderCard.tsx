@@ -9,7 +9,6 @@ import { pluralize } from "@/utils/pluralize.util";
 import { getModelProviderRoute } from "../constants/model-providers-route.constant";
 import { canonicalizeModelIds } from "../utils/model-id.util";
 import { type ProviderCardEntry } from "../utils/provider-cards.util";
-import { ProviderEnabledSwitch } from "./ProviderEnabledSwitch";
 import { ProviderLogo } from "./ProviderLogo";
 import { ProviderStatusLabel } from "./ProviderStatusLabel";
 
@@ -59,10 +58,7 @@ const EnabledModelChips = ({ modelIds, label }: { modelIds: string[]; label: str
   );
 };
 
-/**
- * One provider on the Models page. The whole card opens the provider's page; a set-up provider
- * also gets a switch that turns it on or off in place.
- */
+/** One provider on the Models page. The whole card opens the provider's page. */
 export const ProviderCard = ({ provider, config }: ProviderCardEntry) => {
   const enabledModelIds = config
     ? canonicalizeModelIds(provider.value, config.enabledModelIds)
@@ -93,11 +89,7 @@ export const ProviderCard = ({ provider, config }: ProviderCardEntry) => {
               ]}
             />
           </div>
-          {config && <ProviderEnabledSwitch config={config} label={provider.label} />}
         </div>
-        <p className="line-clamp-2 text-[12.5px] leading-[18px] text-ink-2">
-          {provider.description}
-        </p>
       </div>
 
       <div className="flex h-10 items-center gap-3 border-t border-line px-4">

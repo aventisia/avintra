@@ -8,8 +8,8 @@ import {
 } from "../constants/model-provider-definitions";
 
 const SIZES = {
-  md: { tile: "size-9 rounded-md", image: "size-5" },
-  lg: { tile: "size-12 rounded-lg", image: "size-6" },
+  md: { tile: "size-9 rounded-md bg-surface", image: "size-5" },
+  lg: { tile: "size-14 rounded-xl bg-popover", image: "size-8" },
 } as const;
 
 type ProviderLogoProps = {
@@ -23,10 +23,7 @@ type ProviderLogoProps = {
 export const ProviderLogo = ({ provider, size = "md", isMuted = false }: ProviderLogoProps) => (
   <span
     aria-hidden="true"
-    className={cn(
-      "grid shrink-0 place-items-center bg-surface shadow-sm ring-1 ring-line",
-      SIZES[size].tile,
-    )}
+    className={cn("grid shrink-0 place-items-center shadow-sm ring-1 ring-line", SIZES[size].tile)}
   >
     <BrandIcon
       iconPath={getProviderIconPath(provider)}
