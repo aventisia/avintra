@@ -14,15 +14,16 @@ import NewAgentIcon from "@/components/NewAgentIcon";
 import NewChatIcon from "@/components/NewChatIcon";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
+import { EXTERNAL_CHATS_BASE } from "../../constants/external-chats-route.constant";
 import { AssistChatDto } from "../../dtos/assist-chat.dto";
 import { ChatAgentListItem } from "./ChatAgentListItem";
 
-interface ChatAgentsListProps {
+type ChatAgentsListProps = {
   data: AssistChatDto[];
   tab: string;
   setTab: (tab: string) => void;
   mode: string;
-}
+};
 
 export default function ChatAgentsList({ data: agents, setTab, tab, mode }: ChatAgentsListProps) {
   const { flowVersionId, conversationId } = useParams<{
@@ -59,7 +60,7 @@ export default function ChatAgentsList({ data: agents, setTab, tab, mode }: Chat
 
   useEffect(() => {
     if (!agents.length) {
-      navigate("/external/chats", {
+      navigate(EXTERNAL_CHATS_BASE, {
         replace: true,
       });
       return;
@@ -75,11 +76,14 @@ export default function ChatAgentsList({ data: agents, setTab, tab, mode }: Chat
     const agentWithChats = agents.find((a) => a.conversations && a.conversations.length > 0);
 
     if (agentWithChats) {
-      navigate(`/external/chats/${agentWithChats.id}/${agentWithChats.conversations[0].id}`, {
-        replace: true,
-      });
+      navigate(
+        `${EXTERNAL_CHATS_BASE}/${agentWithChats.id}/${agentWithChats.conversations[0].id}`,
+        {
+          replace: true,
+        },
+      );
     } else if (agents.length > 0) {
-      navigate(`/external/chats/${agents[0].id}`, {
+      navigate(`${EXTERNAL_CHATS_BASE}/${agents[0].id}`, {
         replace: true,
       });
     }

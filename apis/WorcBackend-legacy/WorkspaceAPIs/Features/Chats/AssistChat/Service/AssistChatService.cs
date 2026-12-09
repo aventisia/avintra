@@ -6,6 +6,7 @@ public class AssistChatService : IAssistChatService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IResourceFlowAccessService _resourceFlowAccessService;
     private readonly IResourceUserAccessService _resourceUserAccessService;
+    private readonly ICurrentTenantService _currentTenantService;
     private readonly Guid _userId;
 
     public AssistChatService(
@@ -13,7 +14,8 @@ public class AssistChatService : IAssistChatService
         IUnitOfWork unitOfWork,
         IHttpContextAccessor httpContextAccessor,
         IResourceFlowAccessService resourceFlowAccessService,
-        IResourceUserAccessService resourceUserAccessService)
+        IResourceUserAccessService resourceUserAccessService,
+        ICurrentTenantService currentTenantService)
     {
         // Extract and initialize current userId from JWT claims
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -22,6 +24,7 @@ public class AssistChatService : IAssistChatService
         _unitOfWork = unitOfWork;
         _resourceFlowAccessService = resourceFlowAccessService;
         _resourceUserAccessService = resourceUserAccessService;
+        _currentTenantService = currentTenantService;
     }
 
     // Retrieves all assigned (published) flow versions.
@@ -277,13 +280,20 @@ public class AssistChatService : IAssistChatService
                 ResourceAccessTypeEnum.Edit,
                 ResourceAccessTypeEnum.View);
 
+            // IMPORTANT NOTE: the lookup bypasses the global Tenant/Space filter because a flow version ID
+            // is globally unique within a tenant and the conversation stamps the caller's space, so an agent
+            // from another space must still resolve. Tenant scope is re-applied manually; only space is bypassed.
+            var tenantId = _currentTenantService.CurrentTenantId;
+
             var flowVersion = await _unitOfWork.FlowVersionRepo
                 .GetByConditionAsync(w =>
                     w.Id == flowVersionId &&
+                    w.TenantId == tenantId &&
                     w.Flow.Type == FlowTypesEnum.ChatAgent &&
                     w.IsPublished &&
                     !w.IsArchived &&
                     (w.IsTenantWideAccess || w.CreatedByUserId == _userId || accessibleFlowVersionIds.Contains(w.Id)))
+                .IgnoreQueryFilters()
                 .Select(s => new
                 {
                     s.Id,

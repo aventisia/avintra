@@ -26,23 +26,22 @@ import { useChatArtifactText } from "@/features/04-assist/workspace-chat/hooks/u
 import { getConversation, updateLandingConversationSettings } from "../apis/conversation.apis";
 import { transcribeSpeech } from "../apis/speech.apis";
 import {
+  HOME_CHAT_AGENT_PARAM,
   HOME_CHAT_CONVERSATION_QUERY_KEY,
   HOME_CHAT_FILES_QUERY_KEY,
   HOME_CHAT_FILE_QUERY_KEY,
   HOME_CHAT_NEW_DRAFT_KEY,
 } from "../constants/home-chat.constant";
+import { type AssistChatAgentDto } from "../dtos/assist-chat-agent.dto";
 import { useHomeChatAgent } from "../hooks/useHomeChatAgent.hook";
 import { useHomeChatCommands } from "../hooks/useHomeChatCommands.hook";
 import { useHomeChatDestinations } from "../hooks/useHomeChatDestinations.hook";
 import { useHomeChatFiles } from "../hooks/useHomeChatFiles.hook";
 import { useHomeChatMentions } from "../hooks/useHomeChatMentions.hook";
-import {
-  type HomeChatModelGroup,
-  createHomeChatAgentModel,
-  useHomeChatModels,
-} from "../hooks/useHomeChatModels.hook";
+import { createHomeChatAgentModel, useHomeChatModels } from "../hooks/useHomeChatModels.hook";
 import { useHomeChatRuntime } from "../hooks/useHomeChatRuntime.hook";
 import { useHomeChatStarters } from "../hooks/useHomeChatStarters.hook";
+import { resolveHomeChatFlowVersionId } from "../utils/home-chat-link.util";
 import {
   type HomeChatComposerPreferences,
   getHomeChatComposerPreferences,
@@ -63,8 +62,12 @@ type HomeChatThreadProps = {
   conversationId?: string;
   /** The published agent this thread runs on, when the URL names one. */
   flowVersionId?: string;
+  /** Agent already fetched for the same id; when given, the thread skips its own fetch. */
+  agent?: AssistChatAgentDto | null;
+  /** Whether that hoisted agent fetch is still running; its presence enables the hoist. */
+  isAgentLoading?: boolean;
   isTemporary?: boolean;
-  onConversationCreated: (conversationId: string) => void;
+  onConversationCreated: (conversationId: string, flowVersionId?: string | null) => void;
   onConversationMissing: () => void;
 };
 
@@ -103,11 +106,19 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
   });
   const [hasAppliedSettings, setHasAppliedSettings] = useState(false);
   const conversationFlowVersionId = conversationQuery.data?.data.flowVersionId;
-  const effectiveFlowVersionId = conversationQuery.data
-    ? (conversationFlowVersionId ?? undefined)
-    : props.flowVersionId;
-  const isAgentChat = !!effectiveFlowVersionId;
-  const { agent, isLoading: isAgentLoading } = useHomeChatAgent(effectiveFlowVersionId);
+  // IMPORTANT NOTE: the stored conversation owns its agent — once its load resolves, its flowVersionId wins over ?agent=, so a stale or forged param can never rebind an opened chat.
+  const effectiveFlowVersionId = resolveHomeChatFlowVersionId(
+    conversationFlowVersionId,
+    !!conversationQuery.data,
+    props.flowVersionId,
+  );
+  const isConversationUnresolved = isRestorable && !conversationQuery.data;
+  const runtimeFlowVersionId = isConversationUnresolved ? undefined : effectiveFlowVersionId;
+  const isAgentChat = !!runtimeFlowVersionId;
+  const isAgentHoisted = props.isAgentLoading !== undefined;
+  const hookAgent = useHomeChatAgent(isAgentHoisted ? undefined : runtimeFlowVersionId);
+  const agent = isAgentHoisted ? (props.agent ?? undefined) : hookAgent.agent;
+  const isAgentLoading = isAgentHoisted ? (props.isAgentLoading ?? false) : hookAgent.isLoading;
   const agentModel = useMemo(
     () =>
       agent?.modelProvider && agent.modelId
@@ -115,7 +126,7 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
         : null,
     [agent?.modelProvider, agent?.modelId],
   );
-  const agentGroups = useMemo<HomeChatModelGroup[]>(
+  const agentGroups = useMemo(
     () =>
       agentModel
         ? [
@@ -161,9 +172,17 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     conversationQuery.isFetchedAfterMount,
     conversationQuery.isError,
   ]);
-  const isRestoringSettings = isAgentChat
-    ? isAgentLoading
-    : isRestorable && !hasAppliedSettings && !conversationQuery.isError && !haveModelsFailed;
+  const isRestoringSettings =
+    isConversationUnresolved ||
+    (isAgentChat
+      ? isAgentLoading
+      : isRestorable && !hasAppliedSettings && !conversationQuery.isError && !haveModelsFailed);
+  const isAgentUnavailable = isAgentChat && !isAgentLoading && !agentModel;
+  const sendBlockedNotice = isConversationUnresolved
+    ? "Still opening this chat — send again in a moment."
+    : isAgentUnavailable
+      ? "This agent is unavailable, so this chat can't send right now."
+      : undefined;
 
   const modelSelectionRef = useRef<ChatModelSelection | null>(null);
   modelSelectionRef.current =
@@ -223,6 +242,20 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const previewId = searchParams.get(PREVIEW_PARAM);
+  const urlAgentParam = searchParams.get(HOME_CHAT_AGENT_PARAM) ?? undefined;
+  useEffect(() => {
+    if (!conversationQuery.data) return;
+    const stored = conversationQuery.data.data.flowVersionId ?? undefined;
+    if (stored === urlAgentParam) return;
+    setSearchParams(
+      (params) => {
+        if (stored) params.set(HOME_CHAT_AGENT_PARAM, stored);
+        else params.delete(HOME_CHAT_AGENT_PARAM);
+        return params;
+      },
+      { replace: true },
+    );
+  }, [conversationQuery.data, urlAgentParam, setSearchParams]);
   const setPreviewId = (id: string | null) =>
     setSearchParams(
       (params) => {
@@ -260,8 +293,12 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
 
   const [suggestions, setSuggestions] = useState<readonly string[]>([]);
   const runtime = useHomeChatRuntime({
-    ...props,
-    flowVersionId: effectiveFlowVersionId,
+    conversationId: props.conversationId,
+    isTemporary: props.isTemporary,
+    onConversationCreated: props.onConversationCreated,
+    onConversationMissing: props.onConversationMissing,
+    flowVersionId: runtimeFlowVersionId,
+    sendBlockedNotice,
     getModelSelection: () => modelSelectionRef.current,
     getDestinations: () =>
       destinationsRef.current.map(({ route, label, section }) => ({
@@ -361,9 +398,14 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
                       )}
                     />
                   </div>
-                ) : null
-              ) : haveModelsFailed ? (
-                <HomeChatModelsErrorNotice onRetry={() => void refetchModels()} />
+                ) : (
+                  <span
+                    role="alert"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm text-ink-2"
+                  >
+                    This agent is unavailable.
+                  </span>
+                )
               ) : groups.length > 0 ? (
                 <div className="flex min-w-0 items-center gap-0.5">
                   <ChatModelPicker
