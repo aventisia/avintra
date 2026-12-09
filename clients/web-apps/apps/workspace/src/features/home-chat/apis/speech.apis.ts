@@ -32,7 +32,7 @@ export const transcribeSpeech = async (
       ref_name: "Landing Chat",
       action: "LandingChat",
     },
-    { headers: getSpaceHeaders() },
+    { headers: getSpaceHeaders(), ownsErrors: true },
   );
   if (response.data.error) throw new Error(response.data.error);
   return response.data.output ?? "";

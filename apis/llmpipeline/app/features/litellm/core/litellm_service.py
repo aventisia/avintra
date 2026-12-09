@@ -24,9 +24,9 @@ from app.core.logger import log_exception, logger
 from app.features.auth.authenticated_user import User
 from app.features.custom_tools.custom_tool_executor import PublicHostTransport
 from app.features.custom_tools.url_guard import UnsafeUrlError, resolve_public_addresses_async
-from app.utils.errors import friendly_error
+from app.utils.errors import friendly_error, short_provider_reason
 
-from .credentials import resolve_credentials
+from .credentials import is_byok, resolve_credentials
 from .ollama_discovery import discover_ollama_models
 from .openrouter_discovery import OPENROUTER_PROVIDER, discover_openrouter_models
 from .provider_registry import (
@@ -56,6 +56,7 @@ def _should_send_top_p(request: LLMGenerationRequest) -> bool:
     return not (is_claude and request.temperature is not None)
 
 
+_PLATFORM_KEY_REJECTED_STATUSES = (401, 402, 403, 429)
 _IMAGE_FETCH_TIMEOUT_SECONDS = 60.0
 _IMAGE_FETCH_MAX_REDIRECTS = 3
 _MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -416,14 +417,15 @@ class LiteLLMService:
         *,
         file: bytes,
         filename: str,
+        content_type: str,
         language: str | None = None,
         credential_name: str | None = None,
         user: User,
     ):
         """Audio-to-text via `litellm.atranscription` (non-streaming).
 
-        The audio file is passed as raw bytes with a filename so LiteLLM can
-        classify the upload; `language` is forwarded when provided.
+        The audio is passed as a (filename, bytes, content type) tuple because
+        LiteLLM labels raw bytes as WAV; `language` is forwarded when provided.
         """
         litellm_model = build_litellm_model(provider, model)
         # IMPORTANT NOTE: a BYOK resolve can reach the vault over HTTP; keep it
@@ -438,8 +440,7 @@ class LiteLLMService:
         kwargs.update(
             {
                 "model": litellm_model,
-                "file": file,
-                "filename": filename,
+                "file": (filename, file, content_type),
             }
         )
         if language:
@@ -457,12 +458,11 @@ class LiteLLMService:
                 logger, e,
                 f"[LLM-V2] transcribe error for {provider}/{model}: ",
             )
+            if not is_byok(credential_name) and getattr(e, "status_code", None) in _PLATFORM_KEY_REJECTED_STATUSES:
+                raise HTTPException(status_code=503, detail="The platform speech model is unavailable.")
             raise HTTPException(
                 status_code=502,
-                detail=(
-                    f"Provider '{provider}' failed to transcribe audio "
-                    f"for model '{model}'. {friendly_error(e)}"
-                ),
+                detail=f"The speech provider rejected the recording: {short_provider_reason(e)}",
             )
 
     async def synthesize(
