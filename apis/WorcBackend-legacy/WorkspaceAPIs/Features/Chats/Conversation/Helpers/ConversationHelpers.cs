@@ -41,6 +41,48 @@ public static partial class ConversationHelpers
     }
 
     /// <summary>
+    /// Builds the user excerpt a title model summarizes into a chat title, stripping attachments and capping each side.
+    /// </summary>
+    public static string BuildChatTitlePrompt(string? userInput, string? assistantReply)
+    {
+        var user = WhitespaceRegex().Replace(AttachmentBlockRegex().Replace(userInput ?? "", " "), " ").Trim();
+        var assistant = WhitespaceRegex().Replace(assistantReply ?? "", " ").Trim();
+        if (user.Length > 500)
+            user = user[..500].TrimEnd();
+        if (assistant.Length > 500)
+            assistant = assistant[..500].TrimEnd();
+        return string.IsNullOrWhiteSpace(assistant)
+            ? $"User message:\n{user}"
+            : $"User message:\n{user}\n\nAssistant reply:\n{assistant}";
+    }
+
+    /// <summary>
+    /// Cleans an LLM-generated chat title, falling back to the heuristic title when the model output is unusable.
+    /// </summary>
+    public static string SanitizeGeneratedTitle(string? generated, string fallback)
+    {
+        string line = (generated ?? "")
+            .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(s => s.Trim())
+            .FirstOrDefault(s => s.Length > 0) ?? string.Empty;
+        if (line.StartsWith("Title:", StringComparison.OrdinalIgnoreCase))
+            line = line.Substring("Title:".Length).Trim();
+        line = line.Trim().Trim('"', '\'', '“', '”', '‘', '’').Trim();
+        line = WhitespaceRegex().Replace(line, " ").Trim().TrimEnd('.', '?', '!', ':', ';', ',', '…');
+        if (line.Length == 0)
+            return fallback;
+        var lowered = line.ToLowerInvariant();
+        if (lowered.StartsWith("sorry") || lowered.StartsWith("as an ai") || lowered.StartsWith("i can't") || lowered.StartsWith("i cannot"))
+            return fallback;
+        if (line.Length <= LandingTitleMaxLength)
+            return line;
+
+        var cut = line[..LandingTitleMaxLength];
+        var lastSpace = cut.LastIndexOf(' ');
+        return (lastSpace > LandingTitleMaxLength / 2 ? cut[..lastSpace] : cut).TrimEnd() + "…";
+    }
+
+    /// <summary>
     /// Builds an agent chat title as `Agent name · chat title`, replacing any
     /// existing leading prefix when the agent is renamed. Returns the agent name when there is no chat title.
     /// </summary>
