@@ -20,4 +20,9 @@ public class TestToolDto
     /// Gets or sets the unique name of the credential used to authenticate the tool request.
     /// </summary>
     public string? CredentialName { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the test follows redirects, overriding the stored tool's setting.
+    /// </summary>
+    public bool? FollowRedirects { get; set; }
 }

@@ -15,6 +15,20 @@ public addresses. The two blocklists are identical and must be changed together:
 IPv4-mapped IPv6 addresses are unwrapped to IPv4 before the check, and a host is rejected when any of its
 resolved addresses falls in a blocked range.
 
+## Following redirects
+
+Redirects are off unless the Tool's `FollowRedirects` setting is on, and the setting applies to the Playground test,
+Flow runs (.NET `CustomToolTransportHelpers`) and Agent tool calls (`custom_tool_executor.py`) alike. Both loops follow the
+same rules, which must be changed together:
+
+- At most 5 redirects (301, 302, 303, 307, 308 with a `Location`); a longer chain fails.
+- Every hop must be `http`/`https` and pass the public-address rule above; `https` to `http` is refused. A refused hop is
+  never requested.
+- A hop to a different origin (scheme, host or port) sends no headers at all, and the credential's query value is never added to a redirect address.
+- 301, 302 and 303 turn POST, PUT, PATCH and DELETE into a body-less GET; 307 and 308 keep the method and body.
+- The 30-second limit covers the whole chain, and only the final response is read under the 5 MB cap.
+- Logs and error messages name a redirect target by host at most, never by its address: it can carry a one-time secret.
+
 ## Credential placement
 
 `ApiKeyQuery` credentials put the secret in the request query string, where it can reach upstream access logs

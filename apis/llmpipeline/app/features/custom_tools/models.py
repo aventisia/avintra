@@ -105,6 +105,12 @@ class Tool(TenantScopedMixin, CustomToolsBase):
         nullable=False,
         default=False,
     )
+    follow_redirects: Mapped[bool] = mapped_column(
+        "FollowRedirects",
+        Boolean,
+        nullable=False,
+        default=False,
+    )
     is_disabled: Mapped[bool] = mapped_column(
         "IsDisabled",
         Boolean,

@@ -52,6 +52,14 @@ when it is renamed. A colliding library name is reported as "already exists as a
 library tool"; a colliding custom name keeps the existing message. Rejected requests
 create or change nothing, and tools created before this rule keep their names.
 
+## Following redirects
+
+A custom tool has a `FollowRedirects` setting, off by default, that lets its requests follow up to 5
+redirects (Google Apps Script web apps answer every call with one). It is per tool, covers all of its
+methods, and applies to the Playground test, Flow runs and Agent tool calls. Changing it does not reset
+the verified state of the methods. Library tools have no such setting. The rules every hop follows live in
+`apis/llmpipeline/app/features/custom_tools/README.md`.
+
 ## Usable catalog
 
 The usable catalog lists the tenant's own custom tools plus the library tools that

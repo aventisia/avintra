@@ -1529,6 +1529,7 @@ public class FlowBuilderService : IFlowBuilderService
                     ParsedSchema = devTool.ParsedSchema,
                     AuthenticationType = devTool.AuthenticationType,
                     CredentialName = devTool.CredentialName,
+                    FollowRedirects = devTool.FollowRedirects,
                     IsTenantWideAccess = devTool.IsTenantWideAccess,
                     IsActive = devTool.IsActive,
                     IsVerified = devTool.IsVerified,

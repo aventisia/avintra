@@ -45,6 +45,11 @@ export interface ToolDto {
 
   credentialName?: string;
 
+  /**
+   * Whether requests follow up to 5 redirects from the API, as Google Apps Script web apps need.
+   */
+  followRedirects: boolean;
+
   isTenantWideAccess: boolean;
 
   isResourceAccessRestricted: boolean;

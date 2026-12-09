@@ -62,6 +62,20 @@ def validate_public_http_url(url: str) -> str:
     return url
 
 
+async def validate_public_http_url_async(url: str) -> str:
+    """Validate on the event loop that a URL is http/https and resolves only to public addresses."""
+    parsed = urlparse(url)
+    if parsed.scheme not in _ALLOWED_SCHEMES:
+        raise UnsafeUrlError("Only http/https URLs are supported.")
+
+    host = parsed.hostname
+    if not host:
+        raise UnsafeUrlError("URL host is required.")
+
+    await resolve_public_addresses_async(host)
+    return url
+
+
 def resolve_public_addresses(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
     """Resolve a host to its addresses, rejecting any that are not publicly routable."""
     return _require_public_addresses(_resolve_host(host))
