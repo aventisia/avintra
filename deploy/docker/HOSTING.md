@@ -410,6 +410,8 @@ echo 'restrict,command="/opt/avintra/deploy.sh" <contents of avintra-<server>-de
 sudo chmod 600 /home/deploy/.ssh/authorized_keys
 ```
 
+If `sshd_config` sets `AllowUsers` (or `AllowGroups`), add `deploy` to it, then `sudo sshd -t && sudo systemctl reload ssh`. Otherwise sshd refuses `deploy` before checking the key, and the workflow fails with "Permission denied (publickey,password)". Do not restrict `deploy` by source address: GitHub runner IPs change.
+
 On your machine:
 
 ```sh
@@ -523,6 +525,7 @@ Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsa
 | "images for … not found"                                                | CI run for that commit failed or unfinished; on production `AVINTRA_TAG_PREFIX` is empty |
 | "pull access denied" for `avintra-global-admin`                         | `deploy` not logged in to Docker Hub (step 2)                                            |
 | GitHub Actions can't connect                                            | `DEPLOY_HOST`, `DEPLOY_KNOWN_HOSTS` (rerun `ssh-keyscan`), `authorized_keys` (step 7)    |
+| "Permission denied (publickey,password)"                                | `journalctl -u ssh`: "not listed in AllowUsers" means add `deploy` (step 7)              |
 | **Deploy production** skipped or waiting                                | Runs only from `main`, after reviewer approval                                           |
 | "is not answering"                                                      | `docker compose ps`, then the failing service's log; usually a wrong setting             |
 | "release versions are main builds"                                      | UAT takes a full SHA                                                                     |
