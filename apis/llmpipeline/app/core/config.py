@@ -138,6 +138,10 @@ class Settings(BaseSettings):
     ON_PREM_TENANT_ID: str = ""
     ON_PREM_INSTANCE_KEY: str = ""
 
+    SANDBOX_ENABLED: bool = False
+    SANDBOX_API_URL: str = "http://sandbox-api:4007"
+    SANDBOX_API_TOKEN: str = ""
+
     model_config = SettingsConfigDict(
         env_file=env_files, # System env vars take precedence over these files
         env_file_encoding='utf-8',

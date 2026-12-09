@@ -193,6 +193,7 @@ $EnvFiles = @(
     'apis/WorcBackend-legacy/WorkspaceAPIs/.env.local',
     'apis/corsair/.env.local',
     'apis/llmpipeline/.env.local',
+    'apis/sandbox/.env.local',
     'clients/web-apps/apps/accounts/.env',
     'clients/web-apps/apps/workspace/.env',
     'clients/web-apps/apps/studio/.env',
@@ -202,7 +203,7 @@ $EnvFiles = @(
 )
 
 $GeneratedMarker = '__GENERATED_BY_INITIAL_SETUP__'
-$GeneratedKeys = @('JWT_SECRET_KEY', 'AES_ENCRYPTION_KEY', 'AES_INITIALIZATION_VECTOR', 'CORSAIR_KEK')
+$GeneratedKeys = @('JWT_SECRET_KEY', 'AES_ENCRYPTION_KEY', 'AES_INITIALIZATION_VECTOR', 'CORSAIR_KEK', 'SANDBOX_API_TOKEN')
 
 function New-RandomBytes([int]$Count) {
     $bytes = New-Object byte[] $Count
@@ -217,6 +218,7 @@ function New-Secret([string]$Key) {
         'AES_ENCRYPTION_KEY' { return [Convert]::ToBase64String((New-RandomBytes 32)) }
         'AES_INITIALIZATION_VECTOR' { return [Convert]::ToBase64String((New-RandomBytes 16)) }
         'CORSAIR_KEK' { return -join ((New-RandomBytes 32) | ForEach-Object { $_.ToString('x2') }) }
+        'SANDBOX_API_TOKEN' { return -join ((New-RandomBytes 32) | ForEach-Object { $_.ToString('x2') }) }
     }
 }
 
@@ -389,6 +391,25 @@ if ($SkipInstall.IsPresent) {
                 }
                 Invoke-Install 'llmpipeline pip install' $llmDir $venvPip @('-r', 'requirements.txt', '-r', 'requirements-dev.txt')
             }
+        }
+    }
+
+    $sandboxDir = Join-Path $Root 'apis/sandbox'
+    if (-not (Test-Path -LiteralPath (Join-Path $sandboxDir 'requirements-dev.txt'))) {
+        OmitMark 'sandbox (venv + pip)' 'apis/sandbox not found'
+    } elseif ($null -eq $py) {
+        OmitMark 'sandbox (venv + pip)' 'Python 3.12 not found'
+    } else {
+        $sandboxVenvArgs = @()
+        if ($py.Count -gt 1) { $sandboxVenvArgs = $py[1..($py.Count - 1)] }
+        $sandboxVenvArgs += @('-m', 'venv', 'venv')
+        Invoke-Install 'sandbox venv' $sandboxDir $py[0] $sandboxVenvArgs
+        if ($script:LastInstallOk) {
+            $sandboxPip = Join-Path (Join-Path (Join-Path $sandboxDir 'venv') 'bin') 'pip'
+            if (-not (Test-Path -LiteralPath $sandboxPip)) {
+                $sandboxPip = Join-Path (Join-Path (Join-Path $sandboxDir 'venv') 'Scripts') 'pip.exe'
+            }
+            Invoke-Install 'sandbox pip install' $sandboxDir $sandboxPip @('-r', 'requirements-dev.txt')
         }
     }
 }

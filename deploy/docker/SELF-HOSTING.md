@@ -163,6 +163,10 @@ When an agent or model is set to use a Vault credential, Avintra uses that key i
 
 Avintra refuses to start if only one of the two values is set.
 
+#### Code sandbox (optional, Commercial or Enterprise)
+
+The chat assistant can run Python in isolated containers. It needs gVisor on the server and gives one service access to the Docker socket, so it is off by default and written up for Aventisia's own servers in [HOSTING.md, "Code sandbox"](HOSTING.md#code-sandbox-optional); follow that section, using `/opt/avintra` here as there.
+
 ### Step 5: Set up HTTPS with nginx
 
 Install and start nginx.

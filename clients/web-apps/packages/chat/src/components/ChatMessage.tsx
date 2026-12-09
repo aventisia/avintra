@@ -47,6 +47,7 @@ import { ChatDestination } from "./ChatDestination";
 import { ChatFileCard } from "./ChatFileCard";
 import { ChatIconButton } from "./ChatIconButton";
 import { ChatMarkdown } from "./ChatMarkdown";
+import { ChatSandboxFiles } from "./ChatSandboxFiles";
 import { ChatSources } from "./ChatSources";
 
 const useMessageEntranceClass = () => {
@@ -357,6 +358,7 @@ const AssistantMessage = ({ readOnly }: { readOnly?: boolean }) => {
             }
           }}
         </MessagePrimitive.GroupedParts>
+        <ChatSandboxFiles />
         <ChatApprovalBulkBar />
       </div>
       <MessageError canRetry={!readOnly && isLast} />
