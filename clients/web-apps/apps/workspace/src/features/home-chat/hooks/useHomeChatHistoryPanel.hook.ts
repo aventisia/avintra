@@ -5,11 +5,10 @@ import { useHref, useMatch, useNavigate } from "react-router-dom";
 
 import { HOME_CHAT_CONVERSATION_ROUTE } from "../constants/home-chat.constant";
 import type { HomeChatActiveChat } from "../types/home-chat-active-chat.type";
+import { homeChatConversationHref } from "../utils/home-chat-link.util";
 import { useChatProjects } from "./useChatProjects.hook";
 import { useHomeChatHistory } from "./useHomeChatHistory.hook";
 import { useHomeChatHistoryActions } from "./useHomeChatHistoryActions.hook";
-
-export const homeChatConversationHref = (id: string) => `${HOME_CHAT_CONVERSATION_ROUTE}/${id}`;
 
 /**
  * Everything a chat history list needs: the open chat, search, project and archive filters,
@@ -25,6 +24,7 @@ export const useHomeChatHistoryPanel = (onNavigate?: () => void) => {
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [sharingChat, setSharingChat] = useState<HomeChatActiveChat | null>(null);
   const history = useHomeChatHistory(showArchived, showArchived ? null : projectId);
+  const agentByChatId = new Map(history.items.map((item) => [item.id, item.flowVersionId]));
   const {
     renameChat,
     togglePin,
@@ -87,10 +87,10 @@ export const useHomeChatHistoryPanel = (onNavigate?: () => void) => {
   const props: ChatSidebarHistoryProps = {
     items: history.items,
     activeId,
-    getHref: (id) => appRoot + homeChatConversationHref(id),
+    getHref: (id) => appRoot + homeChatConversationHref(id, agentByChatId.get(id)),
     onOpen: (id) => {
       onNavigate?.();
-      navigate(homeChatConversationHref(id));
+      navigate(homeChatConversationHref(id, agentByChatId.get(id)));
     },
     onRename: renameChat,
     onTogglePin: togglePin,

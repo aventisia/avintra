@@ -167,4 +167,50 @@ public static class ChatAgentGraphHelpers
             return null;
         }
     }
+
+    /// <summary>
+    /// Reads the provider and model configured on the Chat AI node's conversation
+    /// model input. Returns nulls when the graph or its model config is unreadable.
+    /// </summary>
+    public static (string? Provider, string? Model) GetChatAgentModel(string? reactFlowObject)
+    {
+        var flow = TryParseFlow(reactFlowObject);
+        var chatNode = flow?.Nodes?.FirstOrDefault(node =>
+            string.Equals(node.Type, "aiNode", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(node.Data?.Name, ChatAgentNodeName, StringComparison.OrdinalIgnoreCase));
+
+        var input = chatNode?.Data?.Inputs?.FirstOrDefault(item =>
+            string.Equals(item.Key, "__ModelConfig__Conversation", StringComparison.OrdinalIgnoreCase))
+            ?? chatNode?.Data?.Inputs?.FirstOrDefault(item =>
+                string.Equals(item.Key, "__ModelConfig__", StringComparison.OrdinalIgnoreCase));
+
+        if (input?.Value is null)
+            return (null, null);
+
+        System.Text.Json.JsonElement config;
+        try
+        {
+            config = input.Value is System.Text.Json.JsonElement element
+                ? element
+                : System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
+                    System.Text.Json.JsonSerializer.Serialize(input.Value));
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return (null, null);
+        }
+
+        if (config.ValueKind != System.Text.Json.JsonValueKind.Object)
+            return (null, null);
+
+        return (
+            ReadStringProperty(config, "provider"),
+            ReadStringProperty(config, "model"));
+    }
+
+    private static string? ReadStringProperty(System.Text.Json.JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) &&
+        value.ValueKind == System.Text.Json.JsonValueKind.String
+            ? value.GetString()
+            : null;
 }

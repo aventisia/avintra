@@ -25,7 +25,6 @@ const SECTION_LABELS: Record<HelpSection, string> = {
   build: "Build",
   configure: "Configure",
   orchestrator: "Orchestrator",
-  assist: "Assist",
   "tenant-admin": "Admin console",
   "super-admin": "Multi-tenant console",
 };

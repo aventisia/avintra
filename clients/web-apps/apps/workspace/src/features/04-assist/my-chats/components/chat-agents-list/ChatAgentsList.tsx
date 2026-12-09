@@ -59,7 +59,7 @@ export default function ChatAgentsList({ data: agents, setTab, tab, mode }: Chat
 
   useEffect(() => {
     if (!agents.length) {
-      navigate(`${mode === "popover" ? "/external" : "/assist"}/chats`, {
+      navigate("/external/chats", {
         replace: true,
       });
       return;
@@ -75,12 +75,11 @@ export default function ChatAgentsList({ data: agents, setTab, tab, mode }: Chat
     const agentWithChats = agents.find((a) => a.conversations && a.conversations.length > 0);
 
     if (agentWithChats) {
-      navigate(
-        `${mode === "popover" ? "/external" : "/assist"}/chats/${agentWithChats.id}/${agentWithChats.conversations[0].id}`,
-        { replace: true },
-      );
+      navigate(`/external/chats/${agentWithChats.id}/${agentWithChats.conversations[0].id}`, {
+        replace: true,
+      });
     } else if (agents.length > 0) {
-      navigate(`${mode === "popover" ? "/external" : "/assist"}/chats/${agents[0].id}`, {
+      navigate(`/external/chats/${agents[0].id}`, {
         replace: true,
       });
     }
@@ -116,7 +115,6 @@ export default function ChatAgentsList({ data: agents, setTab, tab, mode }: Chat
               onToggle={(isOpen) => handleToggle(agent.id, isOpen)}
               activeConversationId={conversationId}
               onKeyDown={(e) => handleKeyDown(e, index)}
-              mode={mode}
             />
           ))}
         </div>
