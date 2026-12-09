@@ -122,7 +122,7 @@ def test_worker_endpoints_read_the_worker_identity():
     assert resolved.tenant_id == user.tenant_id
 
 
-def test_tts_stream_accepts_the_worker_token(monkeypatch):
+def test_tts_stream_rejects_the_worker_token(monkeypatch):
     with TestClient(_tts_app(monkeypatch)) as client:
         response = client.post(
             "/v2/llm/tts/stream",
@@ -130,7 +130,7 @@ def test_tts_stream_accepts_the_worker_token(monkeypatch):
             headers={"Authorization": f"Bearer {_worker_token()}"},
         )
 
-    assert response.status_code == 200
+    assert response.status_code == 401
 
 
 def test_tts_stream_still_accepts_user_tokens(monkeypatch):

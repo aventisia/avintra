@@ -192,7 +192,7 @@ def test_a_hung_bridge_close_does_not_block_the_recording_work(monkeypatch, tmp_
 
 
 def test_teardown_waits_for_background_stt_usage_posts(monkeypatch, tmp_path):
-    from app.features.litellm.stt import litellm_stt_provider
+    from app.features.litellm.core import background_usage
 
     calls: list[str] = []
     session = _teardown_session(monkeypatch, tmp_path, calls)
@@ -203,8 +203,8 @@ def test_teardown_waits_for_background_stt_usage_posts(monkeypatch, tmp_path):
             calls.append("stt_post")
 
         task = asyncio.create_task(post())
-        litellm_stt_provider._USAGE_POSTS.add(task)
-        task.add_done_callback(litellm_stt_provider._USAGE_POSTS.discard)
+        background_usage._USAGE_POSTS.add(task)
+        task.add_done_callback(background_usage._USAGE_POSTS.discard)
         await _finish(session)
 
     asyncio.run(run())

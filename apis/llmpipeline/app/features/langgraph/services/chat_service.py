@@ -1,5 +1,6 @@
 """High-level service that runs LangGraph chat workflows."""
 
+import asyncio
 import json
 from collections.abc import AsyncIterator, Iterator
 from datetime import datetime, timezone
@@ -104,17 +105,8 @@ class ChatService:
         start_time = time.perf_counter()
         langgraph_response = self._create_initial_response(request)
 
-        # IMPORTANT NOTE: platform resolution rewrites request.tool_config and must run
-        # before the graph is built for this turn.
         if db_session is not None:
-            claimed_roots = await self._load_custom_tools(request, user, db_session)
-            await self._load_custom_skills(user, db_session)
-            await self._load_platform_tools(
-                request,
-                user,
-                db_session,
-                claimed_roots,
-            )
+            await self._load_turn_tools(request, user, db_session)
 
         graph = self._graph(
             request=request,
@@ -187,17 +179,8 @@ class ChatService:
         start_time = time.perf_counter()
         langgraph_response = self._create_initial_response(request)
 
-        # IMPORTANT NOTE: platform resolution rewrites request.tool_config and must run
-        # before the graph is built for this turn.
         if db_session is not None:
-            claimed_roots = await self._load_custom_tools(request, user, db_session)
-            await self._load_custom_skills(user, db_session)
-            await self._load_platform_tools(
-                request,
-                user,
-                db_session,
-                claimed_roots,
-            )
+            await self._load_turn_tools(request, user, db_session)
 
         graph = self._graph(
             request=request,
@@ -460,14 +443,7 @@ class ChatService:
             )
         else:
             if db_session is not None:
-                claimed_roots = await self._load_custom_tools(request, user, db_session)
-                await self._load_custom_skills(user, db_session)
-                await self._load_platform_tools(
-                    request,
-                    user,
-                    db_session,
-                    claimed_roots,
-                )
+                await self._load_turn_tools(request, user, db_session)
 
             graph = self._graph(
                 request=request,
@@ -1060,6 +1036,39 @@ class ChatService:
             return ""
         except Exception:
             return ""
+
+    async def _load_turn_tools(
+        self,
+        request: LLMRequest,
+        user: User,
+        db_session: AsyncSession,
+    ) -> None:
+        # IMPORTANT NOTE: platform resolution rewrites request.tool_config and must run
+        # before the graph is built for this turn.
+        claimed_roots = await self._load_custom_tools(request, user, db_session)
+        await self._load_custom_skills(user, db_session)
+        await self._load_platform_tools(
+            request,
+            user,
+            db_session,
+            claimed_roots,
+        )
+
+    async def warm_graph(
+        self,
+        request: LLMRequest,
+        user: User,
+        db_session: AsyncSession,
+    ) -> None:
+        """Load the tools and build the compiled graph before the first turn.
+
+        The first real turn then finds the graph cached. The build runs in a
+        thread because it resolves vault credentials with blocking calls;
+        callers must not run a turn for the same conversation until it returns.
+        """
+
+        await self._load_turn_tools(request, user, db_session)
+        await asyncio.to_thread(self._graph, request, user)
 
     async def _load_custom_tools(
         self,

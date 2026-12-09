@@ -25,7 +25,8 @@ import pytest
 from livekit.agents import AutoSubscribe, llm, stt
 
 from voice_agent import session_runtime, stt_adapter
-from voice_agent.chat_bridge import VoiceTurnFrame, build_voice_llm_request
+from app.features.litellm.tts.litellm_tts_provider import LiteLLMTTSProvider
+from voice_agent.chat_bridge import VoiceChatBridge, VoiceTurnFrame, build_voice_llm_request
 from voice_agent.consent.gate import RECORDING_REQUEST
 from voice_agent.contracts import (
     ERROR_CODE_CREDENTIALS_UNAVAILABLE,
@@ -135,7 +136,17 @@ def voice_persistence(monkeypatch):
     monkeypatch.setattr(
         session_runtime, "VoiceConversationLifecycle", FakeConversationLifecycle
     )
+    warm_ups: list[str] = []
+
+    async def fake_tts_warm(self, _request, _user) -> None:
+        warm_ups.append("tts")
+
+    monkeypatch.setattr(LiteLLMTTSProvider, "warm", fake_tts_warm)
+    monkeypatch.setattr(
+        VoiceChatBridge, "start_warm_up", lambda self: warm_ups.append("chat graph")
+    )
     return SimpleNamespace(
+        warm_ups=warm_ups,
         recorders=_FakeTurnTimingRecorder.instances,
         lifecycles=FakeConversationLifecycle.instances,
         introductions=introductions,
@@ -889,7 +900,18 @@ def test_ai_first_speaks_the_resolved_introduction_and_wires_the_pipeline(
     assert events[-1] is closed
 
 
-def test_elevenlabs_pipeline_tts_uses_the_streaming_endpoint(
+def test_a_pipeline_call_warms_the_speech_provider_and_chat_graph_at_start(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+    _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
+
+    asyncio.run(run_session(ctx, _claims(), _settings()))
+
+    assert sorted(voice_persistence.warm_ups) == ["chat graph", "tts"]
+
+
+def test_elevenlabs_pipeline_tts_streams_from_the_in_process_provider(
     monkeypatch, voice_persistence
 ):
     ctx = _FakeJobContext()
@@ -908,7 +930,9 @@ def test_elevenlabs_pipeline_tts_uses_the_streaming_endpoint(
     [session] = fake_session.instances
     tts_engine = session.options["tts"]
     assert isinstance(tts_engine, LiteLLMTTS)
-    assert tts_engine._stream_synthesize is session_runtime.stream_tts_sentence
+    provider = tts_engine._stream_synthesize.__self__
+    assert tts_engine._stream_synthesize == provider.stream_synthesize
+    assert tts_engine._synthesize_speech == provider.synthesize
 
 
 def test_configured_skills_are_published_when_the_call_starts(

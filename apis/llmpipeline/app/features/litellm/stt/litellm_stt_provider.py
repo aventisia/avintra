@@ -21,6 +21,7 @@ from app.features.auth.authenticated_user import User
 from app.utils.errors import friendly_error
 from app.utils.file_converter_utils import file_to_base64
 
+from ..core.background_usage import post_in_background
 from ..core.credit_utils import (
     build_byok_entry,
     check_sufficient_credits,
@@ -65,18 +66,6 @@ def _audio_duration_seconds(data_uri: str) -> float:
             return len(audio) / 1000.0
     except Exception as e:
         raise ValueError(f"Failed to process audio: {e}")
-
-
-# IMPORTANT NOTE: usage posts run in the background so a transcript returns
-# without waiting on billing; a voice call's teardown drains them before its
-# job process can exit.
-_USAGE_POSTS: set[asyncio.Task] = set()
-
-
-async def drain_usage_posts(timeout: float) -> None:
-    """Wait up to ``timeout`` seconds for background STT usage posts."""
-    if _USAGE_POSTS:
-        await asyncio.wait(set(_USAGE_POSTS), timeout=timeout)
 
 
 class LiteLLMSTTProvider(BaseSpeechToTextProvider):
@@ -139,11 +128,7 @@ class LiteLLMSTTProvider(BaseSpeechToTextProvider):
         # Extract the transcript text and build the response.
         transcript_text = getattr(transcription_result, "text", None) or ""
         response = self._final_response(stt_request, start_time, transcript_text, data_uri)
-        post = asyncio.create_task(
-            asyncio.to_thread(self._post_usage, stt_request, response.duration_seconds, user)
-        )
-        _USAGE_POSTS.add(post)
-        post.add_done_callback(_USAGE_POSTS.discard)
+        post_in_background(self._post_usage, stt_request, response.duration_seconds, user)
         return response
 
     def _check_platform_credits(self, stt_request: STTRequest, user: User) -> None:

@@ -243,7 +243,7 @@ in production.
 | `LIVEKIT_JOB_MEMORY_WARN_MB` / `LIVEKIT_JOB_MEMORY_LIMIT_MB` | worker | Per-job memory warning and hard kill threshold; the limit defaults to `0` (off). |
 | `VOICE_REALTIME_TURN_DETECTION` | worker | Realtime provider turn detection: `server_300` (default), `semantic_high`, or `default`. Roll back to `default` if the benchmark shows false end-of-turn regressions. |
 | `VOICE_REALTIME_THINKING_BUDGET` | worker | Gemini Live thinking budget; unset keeps the provider default, `0` disables thinking for the low-latency A/B. |
-| `APP_BASE_URL` | llmpipeline, worker | Default WorkspaceAPIs host and worker-token issuer/audience; also derives the worker's streaming TTS endpoint (`/llmpipeline/api/v2/llm/tts/stream`). |
+| `APP_BASE_URL` | llmpipeline, worker | Default WorkspaceAPIs host and worker-token issuer/audience. |
 | `WORKSPACE_API_URL` | worker | WorkspaceAPIs base including its `/api` path; defaults to `WORKSPACE_API_BASE_URL` + `/api`, then `https://<APP_BASE_URL>/workspace/api`. |
 | `JWT_SECRET_KEY` | llmpipeline, worker | Signs the short-lived worker credential. |
 | `SSL_VERIFY` | worker | Set `false` only for a local self-signed WorkspaceAPIs certificate. |

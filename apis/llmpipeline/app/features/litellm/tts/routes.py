@@ -56,7 +56,7 @@ async def synthesize_tts(
 @router.post("/v2/llm/tts/stream")
 async def stream_tts(
     req: TTSRequest,
-    _user: User = Depends(authorize(allow_voice_worker=True)),
+    _user: User = Depends(authorize()),
 ):
     """Stream raw PCM for one voice sentence.
 

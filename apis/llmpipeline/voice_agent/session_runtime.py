@@ -26,10 +26,10 @@ from livekit.agents.voice.room_io import RoomOptions
 from livekit.plugins import silero
 from livekit.rtc import RemoteParticipant
 
-from app.core.config import settings, voice_tts_stream_url
+from app.core.config import settings
 from app.core.logger import logger
-from app.features.litellm.stt.litellm_stt_provider import drain_usage_posts
-from app.features.litellm.tts.litellm_tts_provider import supports_streaming
+from app.features.litellm.core.background_usage import drain_usage_posts
+from app.features.litellm.tts.litellm_tts_provider import LiteLLMTTSProvider, supports_streaming
 from app.features.redaction import RedactionPolicy
 from app.features.voice_sessions.worker_token import MAX_CALL_DURATION_SECONDS
 
@@ -97,7 +97,6 @@ from .stt_adapter import (
 )
 from .tool_bridge import KNOWLEDGE_SYSTEM_INSTRUCTION, RealtimeToolBridge
 from .tts_adapter import LiteLLMTTS, build_tts_request
-from .tts_stream_client import stream_tts_sentence
 from .usage import RealtimeUsageRecorder, StreamingSTTUsageRecorder
 
 USAGE_FLUSH_INTERVAL_SECONDS = 60.0
@@ -265,6 +264,7 @@ class VoiceSession:
     knowledge_prefetcher: KnowledgePrefetcher | None = None
     realtime_usage: RealtimeUsageRecorder | None = None
     stt_usage: StreamingSTTUsageRecorder | None = None
+    tts_warm_up_task: asyncio.Task[None] | None = None
     realtime_transcript: VoiceRealtimeTranscriptWriter | None = None
     consent: VoiceConsentService | None = None
     consent_gate: ConsentGate | None = None
@@ -1265,9 +1265,12 @@ async def run_pipeline_session(session: VoiceSession) -> None:
         bool(agent_settings.get("preemptiveGeneration"))
         and not session.consent_pending()
     )
+    tts_provider = LiteLLMTTSProvider()
+    session.tts_warm_up_task = asyncio.create_task(tts_provider.warm(tts_request, user))
+    bridge.start_warm_up()
     stream_tts = (
-        stream_tts_sentence
-        if voice_tts_stream_url() and supports_streaming(tts_request.provider)
+        tts_provider.stream_synthesize
+        if supports_streaming(tts_request.provider)
         else None
     )
     session.agent_session = AgentSession(
@@ -1277,6 +1280,7 @@ async def run_pipeline_session(session: VoiceSession) -> None:
         tts=LiteLLMTTS(
             request=tts_request,
             user=user,
+            synthesize_speech=tts_provider.synthesize,
             stream_synthesize=stream_tts,
             events=session.events,
         ),
@@ -1554,6 +1558,10 @@ async def _finish(session: VoiceSession) -> None:
         # the task above.
         consent_interim.cancel()
         await asyncio.gather(consent_interim, return_exceptions=True)
+    tts_warm_up = getattr(session, "tts_warm_up_task", None)
+    if tts_warm_up is not None and not tts_warm_up.done():
+        tts_warm_up.cancel()
+        await asyncio.gather(tts_warm_up, return_exceptions=True)
     consent_timeout = getattr(session, "consent_timeout", None)
     if consent_timeout is not None and not consent_timeout.done():
         consent_timeout.cancel()

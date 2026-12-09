@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from app.features.auth.authenticated_user import User
 from app.features.litellm.core.litellm_service import litellm_service
 from app.features.litellm.core.schemas import STTRequest
+from app.features.litellm.core import background_usage
 from app.features.litellm.stt import litellm_stt_provider
 from app.features.litellm.stt.litellm_stt_provider import LiteLLMSTTProvider
 from livekit.agents import metrics
@@ -66,7 +67,7 @@ def test_stt_checks_credits_once_per_call_off_the_event_loop(monkeypatch):
     async def run():
         for _ in range(3):
             await provider.transcribe(request.model_copy(), _user())
-        await asyncio.gather(*litellm_stt_provider._USAGE_POSTS)
+        await asyncio.gather(*background_usage._USAGE_POSTS)
 
     asyncio.run(run())
 
@@ -90,7 +91,7 @@ def test_stt_returns_the_transcript_before_usage_is_posted(monkeypatch):
         assert response.output == "hello"
         assert posted == []
         release.set()
-        await asyncio.gather(*litellm_stt_provider._USAGE_POSTS)
+        await asyncio.gather(*background_usage._USAGE_POSTS)
 
     asyncio.run(run())
 
