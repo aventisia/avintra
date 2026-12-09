@@ -15,7 +15,7 @@ public interface IAssistChatService
     Task<ServiceResponse<IEnumerable<AssistChatDto>>> GetArchiveFlowVersionsAsync();
 
     /// <summary>
-    /// Retrieves a published chat agent's name and configured model.
+    /// Retrieves a published chat agent's name, description, configured model and default actions.
     /// </summary>
     /// <param name="flowVersionId">The flow version of the chat agent.</param>
     /// <returns>A service response containing the chat agent.</returns>
