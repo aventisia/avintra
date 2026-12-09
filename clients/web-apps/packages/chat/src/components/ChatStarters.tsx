@@ -13,11 +13,36 @@ type ChatStartersProps = {
   onPick: (prompt: string) => void;
 };
 
-/** Verb chips under the empty composer; a chip toggles its example prompts. */
+/** Verb chips under the empty composer; a chip toggles its example prompts. Single-prompt groups whose label is the prompt list directly. */
 export const ChatStarters = ({ groups, onPick }: ChatStartersProps) => {
   const [activeLabel, setActiveLabel] = useState<string>();
   const listId = useId();
   const active = groups.find((group) => group.label === activeLabel);
+
+  if (groups.length === 0) return null;
+
+  const isDirect =
+    groups.length > 0 &&
+    groups.every((group) => group.prompts.length === 1 && group.prompts[0] === group.label);
+  if (isDirect)
+    return (
+      <ul
+        aria-label="Suggested prompts"
+        className="divide-y divide-line duration-200 animate-in fade-in slide-in-from-top-1 motion-reduce:animate-none"
+      >
+        {groups.map(({ label }) => (
+          <li key={label}>
+            <button
+              type="button"
+              onClick={() => onPick(label)}
+              className="my-0.5 w-full rounded-lg px-3 py-2.5 text-left text-[0.9375rem] leading-6 text-ink-2 transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              {label}
+            </button>
+          </li>
+        ))}
+      </ul>
+    );
 
   return (
     <div className="flex flex-col gap-3">
@@ -41,7 +66,7 @@ export const ChatStarters = ({ groups, onPick }: ChatStartersProps) => {
           </button>
         ))}
       </div>
-      {!active && (
+      {!active && groups.length > 1 && (
         <p className="text-center text-xs text-muted-foreground">
           Pick an action to see example prompts you can send.
         </p>

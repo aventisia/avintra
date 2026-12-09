@@ -27,7 +27,7 @@ public class AssistChatController : BaseApiController
     }
 
     /// <summary>
-    /// Retrieves a published chat agent's name and configured model for a Home chat.
+    /// Retrieves a published chat agent's name, description, configured model and default actions for a Home chat.
     /// </summary>
     [HttpGet("{flowVersionId:guid}")]
     public async Task<ActionResult<ServiceResponse<AssistChatAgentDto>>> GetChatAgentAsync(Guid flowVersionId)

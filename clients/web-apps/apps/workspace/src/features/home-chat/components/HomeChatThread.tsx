@@ -8,8 +8,10 @@ import {
   ChatWebSearchToggle,
   toDataUrl,
 } from "@avplatform/chat";
+import { Skeleton } from "@avplatform/ui";
 import { useBranding, useShowAlertHandler } from "@avplatform/ui/hooks";
 import { useBaseLayoutStore, useUserSessionStore } from "@avplatform/ui/stores";
+import { SparkleIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -115,10 +117,12 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
   const isConversationUnresolved = isRestorable && !conversationQuery.data;
   const runtimeFlowVersionId = isConversationUnresolved ? undefined : effectiveFlowVersionId;
   const isAgentChat = !!runtimeFlowVersionId;
+  const isAgentRoute = !!props.flowVersionId;
   const isAgentHoisted = props.isAgentLoading !== undefined;
   const hookAgent = useHomeChatAgent(isAgentHoisted ? undefined : runtimeFlowVersionId);
   const agent = isAgentHoisted ? (props.agent ?? undefined) : hookAgent.agent;
   const isAgentLoading = isAgentHoisted ? (props.isAgentLoading ?? false) : hookAgent.isLoading;
+  const isAgentPending = isAgentRoute && (isConversationUnresolved || isAgentLoading);
   const agentModel = useMemo(
     () =>
       agent?.modelProvider && agent.modelId
@@ -234,7 +238,26 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
   const destinations = useHomeChatDestinations();
   const destinationsRef = useRef(destinations);
   destinationsRef.current = destinations;
-  const starters = useHomeChatStarters(destinations);
+  const genericStarters = useHomeChatStarters(destinations);
+  const agentStarters = useMemo(() => {
+    if (!isAgentChat) return [];
+    const seen = new Set<string>();
+    const actions = (agent?.defaultActions ?? []).filter((action): action is string => {
+      const trimmed = action?.trim();
+      if (!trimmed || seen.has(trimmed)) return false;
+      seen.add(trimmed);
+      return true;
+    });
+    if (actions.length === 0) return [];
+    return [
+      {
+        label: "Suggested actions",
+        icon: SparkleIcon,
+        prompts: actions.map((action) => action.trim()),
+      },
+    ];
+  }, [isAgentChat, agent]);
+  const starters = isAgentRoute ? agentStarters : genericStarters;
   const mentions = useHomeChatMentions();
   const mentionsRef = useRef(mentions);
   mentionsRef.current = mentions;
@@ -355,16 +378,47 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     }
   };
 
+  const isNewAgentPending = isAgentRoute && !props.conversationId && isAgentPending;
+  if (isNewAgentPending)
+    return (
+      <div
+        className="flex h-full min-h-0 flex-col bg-surface text-ink dark:bg-bg"
+        role="status"
+        aria-label="Loading agent chat"
+      >
+        <div className="mx-auto flex w-full max-w-[46rem] flex-1 flex-col items-center justify-end px-4 pb-10 pt-10 sm:px-6">
+          <Skeleton className="h-9 w-56 rounded-lg" />
+          <Skeleton className="mt-2 h-5 w-80 max-w-full rounded" />
+        </div>
+        <div className="mx-auto w-full max-w-[46rem] px-4 pb-6 sm:px-6">
+          <Skeleton className="h-[104px] w-full rounded-xl" />
+          <div className="mt-3 flex flex-wrap justify-center gap-2">
+            <Skeleton className="h-9 w-36 rounded-lg" />
+          </div>
+        </div>
+      </div>
+    );
+
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <div className="flex h-full min-h-0">
         <div className="min-w-0 flex-1">
           <ChatThread
-            placeholder={`Ask ${companyName ?? "anything"}…`}
+            placeholder={
+              isAgentRoute
+                ? agent?.name
+                  ? `Ask ${agent.name}…`
+                  : "Ask…"
+                : `Ask ${companyName ?? "anything"}…`
+            }
             welcome={
               <HomeChatWelcome
                 isSavedChat={!!props.conversationId}
                 isTemporary={props.isTemporary}
+                agentName={isAgentRoute ? agent?.name : undefined}
+                agentDescription={isAgentRoute ? agent?.description : undefined}
+                isAgentPending={isAgentPending}
+                isAgentUnavailable={isAgentRoute && !isAgentPending && !agent}
               />
             }
             starters={starters}

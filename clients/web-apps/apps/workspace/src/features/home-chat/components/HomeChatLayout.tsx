@@ -5,6 +5,7 @@ import {
   printChat,
   toChatMarkdown,
 } from "@avplatform/chat";
+import { Skeleton } from "@avplatform/ui";
 import { useDocumentTitle } from "@avplatform/ui/hooks";
 import { cn } from "@avplatform/ui/lib";
 import { downloadBlob } from "@avplatform/ui/utils";
@@ -89,6 +90,14 @@ export const HomeChatLayout = () => {
           ) : agent ? (
             <span className="flex min-w-0 items-center gap-1.5 px-1 text-sm font-medium text-ink">
               <span className="truncate">{agent.name}</span>
+            </span>
+          ) : chatAgentId && isAgentLoading ? (
+            <span
+              className="flex min-w-0 items-center px-1"
+              role="status"
+              aria-label="Loading agent"
+            >
+              <Skeleton className="h-4 w-32 rounded" />
             </span>
           ) : null
         }
