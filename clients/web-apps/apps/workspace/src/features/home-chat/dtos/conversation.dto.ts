@@ -9,7 +9,7 @@ export interface ConversationDto {
   /** Related flow version; null for agent-less landing conversations. */
   flowVersionId: string | null;
 
-  /** Stored title for landing chats (empty until the first turn), else the latest message. */
+  /** Stored title for landing chats, the prefixed agent title for chat agents, else the latest message. */
   title: string;
 
   /** Conversation lifecycle status. */

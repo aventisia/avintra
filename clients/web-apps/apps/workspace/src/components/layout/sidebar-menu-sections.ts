@@ -14,7 +14,6 @@ import {
   IdentificationCardIcon,
   LightningIcon,
   ListIcon,
-  MicrophoneIcon,
   MoneyIcon,
   MonitorPlayIcon,
   PasswordIcon,
@@ -152,28 +151,6 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
       },
     ],
     sectionHeaderAction: EnvironmentToggle,
-  },
-  {
-    // sectionInternalName: assist
-    sectionName: "Assist",
-    menuItems: [
-      {
-        permissions: ["TU"],
-        Icon: NewChatIcon,
-        name: "Chats",
-        route: "/assist/chats",
-        hub: "assist",
-        type: ["Commercial", "Enterprise", "Community"],
-      },
-      {
-        permissions: ["TU"],
-        Icon: MicrophoneIcon,
-        name: "Voice",
-        route: "/assist/voice",
-        hub: "assist",
-        type: ["Commercial", "Enterprise"],
-      },
-    ],
   },
   {
     // sectionInternalName: orchestrator

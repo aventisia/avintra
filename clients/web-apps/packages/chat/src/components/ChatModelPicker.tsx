@@ -26,6 +26,8 @@ export type ChatModelPickerProps = {
   onChange: (key: string | null) => void;
   /** Offers the Auto option; defaults to true. */
   allowAuto?: boolean;
+  /** Shows the chip without opening the picker, for a model the composer cannot change. */
+  disabled?: boolean;
   /** Draws a group's `icon`, so the host can theme it; defaults to a plain image. */
   renderIcon?: (icon: string, className: string) => ReactNode;
 };
@@ -47,6 +49,7 @@ export const ChatModelPicker = ({
   value,
   onChange,
   allowAuto = true,
+  disabled = false,
   renderIcon = (icon, className) => <img src={icon} alt="" className={className} />,
 }: ChatModelPickerProps) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -123,6 +126,21 @@ export const ChatModelPicker = ({
   };
 
   const chipLabel = selected?.label ?? (allowAuto ? "Auto" : "Select model");
+
+  if (disabled) {
+    return (
+      <span
+        aria-label={`Model: ${chipLabel}`}
+        className="inline-flex h-8 min-w-0 max-w-56 items-center gap-1.5 rounded-lg px-2.5 text-sm text-ink-2"
+      >
+        {value === null && allowAuto && (
+          <SparkleIcon weight="fill" className="size-3.5 shrink-0 text-primary" />
+        )}
+        {value !== null && selected?.groupIcon && renderGroupIcon(selected.groupIcon)}
+        <span className="truncate">{chipLabel}</span>
+      </span>
+    );
+  }
 
   return (
     <Popover open={isOpen} onOpenChange={openChange}>

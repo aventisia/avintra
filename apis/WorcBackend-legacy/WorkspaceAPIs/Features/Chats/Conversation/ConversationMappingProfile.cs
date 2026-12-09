@@ -5,8 +5,6 @@ namespace WorkspaceAPIs.MappingProfiles
      /// </summary>
      public class ConversationMappingProfile : IRegister
      {
-          private const int TitleMaxLength = 120;
-
           public void Register(TypeAdapterConfig config)
           {
                config.NewConfig<Conversation, ConversationDto>()
@@ -25,30 +23,23 @@ namespace WorkspaceAPIs.MappingProfiles
                    .Ignore(dest => dest.TenantId)
                    .Ignore(dest => dest.Channel)
                    .Ignore(dest => dest.Title)
+                   .Ignore(dest => dest.Status)
                    .IgnoreNullValues(true);
           }
 
           private static string ConversationTitle(Conversation conversation)
           {
-               if (conversation.FlowVersionId == null)
-               {
-                    return conversation.Title ?? string.Empty;
-               }
-
                var content = conversation.Messages?
                     .OrderByDescending(message => message.CreatedOn)
                     .Select(message => message.Content)
                     .FirstOrDefault();
 
-               if (string.IsNullOrWhiteSpace(content))
-               {
-                    return "Untitled Conversation";
-               }
-
-               var title = content.Trim();
-               return title.Length <= TitleMaxLength
-                    ? title
-                    : string.Concat(title.AsSpan(0, TitleMaxLength).TrimEnd(), "...");
+               return ConversationHelpers.BuildConversationTitle(
+                    conversation.FlowVersionId,
+                    conversation.FlowVersion?.Flow?.Type,
+                    conversation.FlowVersion?.Flow?.Name,
+                    conversation.Title,
+                    content);
           }
      }
 }

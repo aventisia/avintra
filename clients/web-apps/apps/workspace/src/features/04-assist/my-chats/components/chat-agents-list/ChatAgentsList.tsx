@@ -14,15 +14,16 @@ import NewAgentIcon from "@/components/NewAgentIcon";
 import NewChatIcon from "@/components/NewChatIcon";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
+import { EXTERNAL_CHATS_BASE } from "../../constants/external-chats-route.constant";
 import { AssistChatDto } from "../../dtos/assist-chat.dto";
 import { ChatAgentListItem } from "./ChatAgentListItem";
 
-interface ChatAgentsListProps {
+type ChatAgentsListProps = {
   data: AssistChatDto[];
   tab: string;
   setTab: (tab: string) => void;
   mode: string;
-}
+};
 
 export default function ChatAgentsList({ data: agents, setTab, tab, mode }: ChatAgentsListProps) {
   const { flowVersionId, conversationId } = useParams<{
@@ -59,7 +60,7 @@ export default function ChatAgentsList({ data: agents, setTab, tab, mode }: Chat
 
   useEffect(() => {
     if (!agents.length) {
-      navigate(`${mode === "popover" ? "/external" : "/assist"}/chats`, {
+      navigate(EXTERNAL_CHATS_BASE, {
         replace: true,
       });
       return;
@@ -76,11 +77,13 @@ export default function ChatAgentsList({ data: agents, setTab, tab, mode }: Chat
 
     if (agentWithChats) {
       navigate(
-        `${mode === "popover" ? "/external" : "/assist"}/chats/${agentWithChats.id}/${agentWithChats.conversations[0].id}`,
-        { replace: true },
+        `${EXTERNAL_CHATS_BASE}/${agentWithChats.id}/${agentWithChats.conversations[0].id}`,
+        {
+          replace: true,
+        },
       );
     } else if (agents.length > 0) {
-      navigate(`${mode === "popover" ? "/external" : "/assist"}/chats/${agents[0].id}`, {
+      navigate(`${EXTERNAL_CHATS_BASE}/${agents[0].id}`, {
         replace: true,
       });
     }
@@ -116,7 +119,6 @@ export default function ChatAgentsList({ data: agents, setTab, tab, mode }: Chat
               onToggle={(isOpen) => handleToggle(agent.id, isOpen)}
               activeConversationId={conversationId}
               onKeyDown={(e) => handleKeyDown(e, index)}
-              mode={mode}
             />
           ))}
         </div>

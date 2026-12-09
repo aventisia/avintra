@@ -5,6 +5,7 @@ import { Outlet, useNavigate, useParams } from "react-router-dom";
 
 import { useIsMobile } from "@/hooks/useIsMobile";
 
+import { EXTERNAL_CHATS_BASE } from "../constants/external-chats-route.constant";
 import { useFetchChatAgents } from "../hooks/useFetchChatAgents";
 import { NoAgentsAvailable } from "./NoAgentsAvailable";
 import ChatAgentsList from "./chat-agents-list/ChatAgentsList";
@@ -100,11 +101,11 @@ export function MyChatsLayout({ mode = "page" }: { mode?: LayoutMode }) {
     if (agentWithChats) {
       const firstConvo = agentWithChats.conversations[0];
 
-      navigate(`/assist/chats/${agentWithChats.id}/${firstConvo.id}`, {
+      navigate(`${EXTERNAL_CHATS_BASE}/${agentWithChats.id}/${firstConvo.id}`, {
         replace: true,
       });
     } else {
-      navigate(`/assist/chats/${visibleAgents[0].id}`, {
+      navigate(`${EXTERNAL_CHATS_BASE}/${visibleAgents[0].id}`, {
         replace: true,
       });
     }

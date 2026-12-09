@@ -11,6 +11,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { AvPlatformAssistantUI } from "@/react-toolkit/features/av-platform-assistant-ui/components/AvPlatformAssistantUI";
 
+import { EXTERNAL_CHATS_BASE } from "../constants/external-chats-route.constant";
 import { useArchiveConversationMutation } from "../hooks/useArchiveConversationMutation";
 import { useFetchChatAgents } from "../hooks/useFetchChatAgents";
 import { AgentIcon } from "./chat-agents-list/AgentIcon";
@@ -101,7 +102,7 @@ export default function ChatSection({ mode = "page" }: { mode?: LayoutMode }) {
   const handleNewConversation = () => {
     if (!flowVersionId) return;
 
-    navigate(`${mode === "popover" ? "/external" : "/assist"}/chats/${flowVersionId}`, {
+    navigate(`${EXTERNAL_CHATS_BASE}/${flowVersionId}`, {
       replace: true,
     });
   };
@@ -110,7 +111,7 @@ export default function ChatSection({ mode = "page" }: { mode?: LayoutMode }) {
    * Handle a newly allocated conversation.
    */
   const handleAllocation = (newId: string) => {
-    navigate(`/assist/chats/${flowVersionId}/${newId}`, {
+    navigate(`${EXTERNAL_CHATS_BASE}/${flowVersionId}/${newId}`, {
       replace: true,
     });
   };
@@ -126,7 +127,7 @@ export default function ChatSection({ mode = "page" }: { mode?: LayoutMode }) {
               variant="ghost"
               size="icon7"
               className="mr-1"
-              onClick={() => navigate(mode === "popover" ? "/external/chats" : "/")}
+              onClick={() => navigate(mode === "popover" ? EXTERNAL_CHATS_BASE : "/")}
             >
               <ArrowLeftIcon className="h-4 w-4" />
             </Button>

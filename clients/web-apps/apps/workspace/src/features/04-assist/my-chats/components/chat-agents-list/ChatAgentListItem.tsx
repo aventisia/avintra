@@ -10,21 +10,21 @@ import { CaretDownIcon } from "@phosphor-icons/react";
 import { useRef } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { EXTERNAL_CHATS_BASE } from "../../constants/external-chats-route.constant";
 import { AssistChatDto } from "../../dtos/assist-chat.dto";
 import { AgentIcon } from "./AgentIcon";
 import { ConversationListItem } from "./ConversationListItem";
 
 // import { useInsertConversationMutation } from "../../hooks/useInsertConversationMutation";
 
-interface ChatAgentListItemProps {
+type ChatAgentListItemProps = {
   agent: AssistChatDto;
   isExpanded: boolean;
   isSelected: boolean;
   onToggle: (open: boolean) => void;
   activeConversationId?: string;
   onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => void;
-  mode: string;
-}
+};
 
 export function ChatAgentListItem({
   agent,
@@ -33,7 +33,6 @@ export function ChatAgentListItem({
   onToggle,
   activeConversationId,
   onKeyDown,
-  mode,
 }: ChatAgentListItemProps) {
   const navigate = useNavigate();
   const rowRef = useRef<HTMLDivElement>(null);
@@ -42,12 +41,10 @@ export function ChatAgentListItem({
 
   const handleBodyClick = () => {
     if (agent.conversations.length > 0) {
-      navigate(
-        `${mode === "popover" ? "/external" : "/assist"}/chats/${agent.id}/${agent.conversations[0].id}`,
-      );
+      navigate(`${EXTERNAL_CHATS_BASE}/${agent.id}/${agent.conversations[0].id}`);
     } else {
       // insertNewConversation(agent.id)
-      navigate(`${mode === "popover" ? "/external" : "/assist"}/chats/${agent.id}`);
+      navigate(`${EXTERNAL_CHATS_BASE}/${agent.id}`);
     }
   };
 
@@ -129,7 +126,6 @@ export function ChatAgentListItem({
             conversation={conv}
             flowVersionId={agent.id}
             isActive={conv.id === activeConversationId}
-            mode={mode}
           />
         ))}
       </CollapsibleContent>

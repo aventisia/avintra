@@ -93,7 +93,7 @@ const createModel = (
   return {
     key: `${provider}::${modelId}`,
     provider,
-    providerLabel: PROVIDER_LABELS[provider],
+    providerLabel: PROVIDER_LABELS[provider] ?? provider,
     modelId,
     label: modelDisplayName(modelId),
     supportsEffort: modelSupportsEffort(provider, modelId),
@@ -102,6 +102,16 @@ const createModel = (
     providerIcon,
     credentialName,
   };
+};
+
+/** Builds the single model an agent chat shows and locks, from the agent's configured provider and model. */
+export const createHomeChatAgentModel = (
+  provider: string,
+  rawModelId: string,
+): HomeChatModel | null => {
+  const pipelineProvider = toPipelineProvider(provider) ?? provider.trim().toLowerCase();
+  if (!pipelineProvider) return null;
+  return createModel(pipelineProvider, rawModelId, null);
 };
 
 /** One model per provider and name, so an alias hides its dated snapshot and a prefixed copy; the shortest ID stays. */

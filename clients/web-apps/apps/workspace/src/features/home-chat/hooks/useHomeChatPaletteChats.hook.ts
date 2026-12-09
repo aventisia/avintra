@@ -8,10 +8,8 @@ import { useCurrentSpaceStore } from "@/stores/current-space-store";
 import { omitHidden } from "@/utils/deferred-delete-queue.util";
 
 import { getLandingConversations } from "../apis/conversation.apis";
-import {
-  HOME_CHAT_CONVERSATION_ROUTE,
-  HOME_CHAT_HISTORY_QUERY_KEY,
-} from "../constants/home-chat.constant";
+import { HOME_CHAT_HISTORY_QUERY_KEY } from "../constants/home-chat.constant";
+import { homeChatConversationHref } from "../utils/home-chat-link.util";
 import { useIsHomeChatAvailable } from "./useIsHomeChatAvailable.hook";
 
 const PALETTE_CHAT_COUNT = 6;
@@ -50,7 +48,7 @@ export const useHomeChatPaletteChats = (isOpen: boolean, search: string) => {
         label: chat.title,
         hint: "Chat",
         Icon: ChatCircleIcon,
-        onSelect: () => navigate(`${HOME_CHAT_CONVERSATION_ROUTE}/${chat.id}`),
+        onSelect: () => navigate(homeChatConversationHref(chat.id, chat.flowVersionId)),
       })),
     },
   ];
