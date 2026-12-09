@@ -376,7 +376,7 @@ public class FlowProcessor
                 catch (Exception ex)
                 {
                     // A sub-flow that throws never reaches the completion path, so flip its
-                    // caller log here; otherwise the Block/Call Agent step still reads successful.
+                    // caller log here; otherwise the Call Agent step still reads successful.
                     var failureStatus = logs.LastOrDefault(log => !log.IsSuccess)?.Outputs.GetValueOrDefault("Status");
                     subFlowStartLog.IsSuccess = false;
                     subFlowStartLog.Outputs["Status"] = ex is OperationCanceledException
@@ -491,7 +491,7 @@ public class FlowProcessor
     }
 
     // Marks every sub-flow caller whose frame is still open when the run fails or aborts, so a
-    // Block/Call Agent step never keeps reading successful after its sub-flow stopped short.
+    // Call Agent step never keeps reading successful after its sub-flow stopped short.
     private static void MarkOpenSubFlowCallers(
         Stack<FlowExecutionFrame> executionStack,
         string status,
@@ -529,8 +529,8 @@ public class FlowProcessor
 
         var selectedSubFlow = node.Type switch
         {
-            "callAgentNode" => node.Data?.SelectedAgent,
-            "blockNode" => node.Data?.SelectedBlock,
+            "callAgentNode" => node.Data?.SelectedAgent ?? node.Data?.SelectedBlock,
+            "blockNode" => node.Data?.SelectedBlock ?? node.Data?.SelectedAgent,
             _ => null
         };
 

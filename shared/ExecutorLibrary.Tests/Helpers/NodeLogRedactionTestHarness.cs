@@ -31,8 +31,57 @@ public static class NodeLogRedactionTestHarness
         failures += RunCase("PlainStringAccountKeyIsScrubbed", PlainStringAccountKeyIsScrubbed);
         failures += RunCase("JsonValuePasswordPairIsScrubbed", JsonValuePasswordPairIsScrubbed);
         failures += RunCase("AccountKeyJsonKeyIsMasked", AccountKeyJsonKeyIsMasked);
+        failures += RunCase("LlmTokenUsageCountsStayVisible", LlmTokenUsageCountsStayVisible);
+        failures += RunCase("PluralTokensWithSecretValueIsMasked", PluralTokensWithSecretValueIsMasked);
+        failures += RunCase("TokenKeyVariantsAreMasked", TokenKeyVariantsAreMasked);
         failures += RunCase("TruncationLimitsUnchanged", TruncationLimitsUnchanged);
         return failures;
+    }
+
+    private static void LlmTokenUsageCountsStayVisible()
+    {
+        var value = new Dictionary<string, object?>
+        {
+            ["max_output_tokens"] = 4096,
+            ["input_tokens"] = 1200,
+            ["input_cached_tokens"] = 0,
+            ["output_tokens"] = 350,
+            ["output_reasoning_tokens"] = 12
+        };
+
+        AssertEqual(
+            """{"max_output_tokens":4096,"input_tokens":1200,"input_cached_tokens":0,"output_tokens":350,"output_reasoning_tokens":12}""",
+            Log(value));
+    }
+
+    private static void PluralTokensWithSecretValueIsMasked()
+    {
+        var value = new Dictionary<string, object?>
+        {
+            ["tokens"] = new List<object?> { "ghp_secret" },
+            ["input_tokens"] = "ghp_secret2"
+        };
+
+        var logged = Log(value);
+
+        AssertTrue(!logged.Contains("ghp_secret"), logged);
+    }
+
+    private static void TokenKeyVariantsAreMasked()
+    {
+        var value = new Dictionary<string, object?>
+        {
+            ["token"] = "t1",
+            ["access_token"] = "t2",
+            ["tokenValue"] = "t3",
+            ["ID_TOKEN"] = "t4",
+            ["tokenType"] = "Bearer",
+            ["tokenSession"] = 123456
+        };
+
+        AssertEqual(
+            """{"token":"[REDACTED]","access_token":"[REDACTED]","tokenValue":"[REDACTED]","ID_TOKEN":"[REDACTED]","tokenType":"Bearer","tokenSession":"[REDACTED]"}""",
+            Log(value));
     }
 
     private static void PasswordKeyIsMasked()

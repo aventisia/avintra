@@ -37,9 +37,9 @@ script:post-response {
 
 docs {
   > Requires SUBFLOW_PARENT_FLOW_VERSION_ID to be an unpublished version of
-  > SUBFLOW_PARENT_FLOW_ID with a callAgentNode or blockNode that references a child
+  > SUBFLOW_PARENT_FLOW_ID with a callAgentNode that references a child
   > version of SUBFLOW_CHILD_FLOW_ID. The child graph references a queue by name,
   > SUBFLOW_RESTRICTED_QUEUE_NAME, which is a Dev queue assigned to the parent flow but
   > NOT to the child flow. The parent run returns HTTP 403 naming the child's queue,
-  > because every called agent/block is checked against its own grants.
+  > because every called agent is checked against its own grants.
 }

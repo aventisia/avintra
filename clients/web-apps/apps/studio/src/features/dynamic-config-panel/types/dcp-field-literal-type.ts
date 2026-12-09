@@ -17,6 +17,7 @@
  * - `"checkbox"`: A checkbox input.
  * - `"switch"`: A toggle switch input.
  * - `"radio-group"`: A group of radio buttons.
+ * - `"card-select"`: A minimal card-style single selector (title + description per card, no icons).
  * - `"date"`: A date picker input.
  * - `"slider"`: A slider input for selecting a value or range.
  * - `"textarea"`: A multi-line text input.
@@ -68,4 +69,5 @@ export type DCPControlType =
   | "queue-priority-group"
   | "string-array"
   | "suggestions"
-  | "code-editor";
+  | "code-editor"
+  | "card-select";

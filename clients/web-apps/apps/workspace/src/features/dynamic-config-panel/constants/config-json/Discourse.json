@@ -1,0 +1,29 @@
+[
+  {
+    "direction": "Input",
+    "type": "password",
+    "name": "ApiKey",
+    "label": "Api Key",
+    "description": "Api Key for Discourse.",
+    "defaultValue": "",
+    "required": true
+  },
+  {
+    "direction": "Input",
+    "type": "text",
+    "name": "site_url",
+    "label": "Site_url",
+    "description": "Site_url for Discourse.",
+    "defaultValue": "",
+    "required": true
+  },
+  {
+    "direction": "Input",
+    "type": "text",
+    "name": "username",
+    "label": "Username",
+    "description": "Username for Discourse.",
+    "defaultValue": "",
+    "required": true
+  }
+]

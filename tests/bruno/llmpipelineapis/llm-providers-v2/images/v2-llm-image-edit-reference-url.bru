@@ -1,0 +1,56 @@
+meta {
+  name: v2 llm images - reference from https URL (BYOK)
+  type: http
+  seq: 21
+}
+
+docs {
+  Set {{IMAGE_URL}} to a public `https://` PNG, JPEG or WebP URL. The server
+  downloads it through the hardened fetch, sniffs the bytes and carries it to
+  the model as a `data:` URL. `http://`, file URLs, SVG and private hosts fail
+  with a readable 400.
+}
+
+post {
+  url: {{LLMPIPELINE_API_BASE_URL}}/v2/llm/images/generate
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "provider": "openai",
+    "model": "gpt-image-1",
+    "prompt": "Make the sky a sunset orange",
+    "operation": "generate",
+    "reference_images": ["{{IMAGE_URL}}"],
+    "size": "1024x1024",
+    "credential_name": "{{BYOK_CREDENTIAL_ID}}",
+    "ref_type": "Workflow",
+    "ref_id": "wf_11225",
+    "ref_name": "LiteLLM Image Pipeline",
+    "action": "WorkflowExecution"
+  }
+}
+
+script:post-response {
+  test("status is 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("response carries the result image inline", function() {
+    expect(res.getBody().output).to.match(/^data:image\//);
+  });
+  test("response carries input and output tokens", function() {
+    expect(res.getBody()).to.have.property("input_tokens");
+    expect(res.getBody()).to.have.property("output_tokens");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

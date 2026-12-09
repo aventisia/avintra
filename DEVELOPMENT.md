@@ -120,6 +120,8 @@ pip install -r requirements.txt
 ENV=local python dev.py
 ```
 
+**Code sandbox (Commercial chat).** `dekit start sandbox_api` runs the sandbox service on port 4007 with `SANDBOX_RUNTIME=runc` (plain Docker, not gVisor, so development only: it warns on start). It needs a running Docker; `scripts/initial-setup.sh` generates `SANDBOX_API_TOKEN` for it and for `apis/llmpipeline`. Set `SANDBOX_ENABLED=true` in `apis/llmpipeline/.env.local` and use a Commercial tenant to offer `run_python` in Home chat. Tests need no Docker: `cd apis/sandbox && python -m pytest` and `cd apis/llmpipeline && python -m pytest tests/test_sandbox_tool.py`. Containment checks need a real server: `tests/sandbox/run-security-checks.sh`.
+
 > See the individual `README.md` files inside each service directory for detailed setup, build, and run instructions.
 
 ### Voice agent (LiveKit)
@@ -204,9 +206,11 @@ sudo docker build --platform linux/amd64 -f deploy/docker/web.Dockerfile --targe
 sudo docker build -f apis/WorcBackend-legacy/AccountsAPIs/Dockerfile -t aventisia/avintra-accounts-api:<tag> .
 sudo docker build -f apis/WorcBackend-legacy/WorkspaceAPIs/Dockerfile -t aventisia/avintra-workspace-api:<tag> .
 
-# LLM Pipeline and Corsair
+# LLM Pipeline, Corsair and the code sandbox
 sudo docker build -f apis/llmpipeline/Dockerfile -t aventisia/avintra-llmpipeline-api:<tag> apis/llmpipeline
 sudo docker build -f apis/corsair/Dockerfile -t aventisia/avintra-corsair-api:<tag> apis/corsair
+sudo docker build -f apis/sandbox/Dockerfile -t aventisia/avintra-sandbox-api:<tag> apis/sandbox
+sudo docker build -f deploy/docker/sandbox/Dockerfile -t aventisia/avintra-sandbox:<tag> deploy/docker/sandbox
 ```
 
 ### 2. Push images
@@ -218,6 +222,8 @@ sudo docker push aventisia/avintra-accounts-api:<tag>
 sudo docker push aventisia/avintra-workspace-api:<tag>
 sudo docker push aventisia/avintra-llmpipeline-api:<tag>
 sudo docker push aventisia/avintra-corsair-api:<tag>
+sudo docker push aventisia/avintra-sandbox-api:<tag>
+sudo docker push aventisia/avintra-sandbox:<tag>
 ```
 
 ## Deployment notes (upgrade behaviour)

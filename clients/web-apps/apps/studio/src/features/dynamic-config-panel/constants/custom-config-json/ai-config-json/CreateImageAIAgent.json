@@ -1,0 +1,161 @@
+{
+  "name": "CreateImageAIAgent",
+  "label": "Image AI",
+  "description": "Generate or edit images, or analyse images in words, using AI.",
+  "version": "1.0.0",
+  "auther": "@aventisia",
+  "supportedPlatforms": ["cloud", "desktop"],
+  "errorHandling": "standard",
+  "testScreenType": "llmGenerateRequest",
+  "fields": [
+    {
+      "direction": "Input",
+      "type": "model-config-select",
+      "name": "__ModelConfig__Image",
+      "defaultValue": {
+        "provider": "",
+        "credential_name": "",
+        "model": ""
+      },
+      "hideByok": true,
+      "required": false,
+      "category": "Models"
+    },
+    {
+      "direction": "Input",
+      "type": "card-select",
+      "name": "Operation",
+      "label": "Operation",
+      "description": "Generate creates or edits an image. Analyse answers about images in words.",
+      "defaultValue": "generate",
+      "selectOptions": [
+        {
+          "label": "Generate",
+          "value": "generate",
+          "description": "Create a new image, or edit the reference images."
+        },
+        {
+          "label": "Analyse",
+          "value": "analyse",
+          "description": "Caption, compare, or ask about images in words."
+        }
+      ],
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Input",
+      "type": "prompt-input-v2",
+      "name": "Prompt",
+      "label": "Prompt",
+      "description": "Describe the image to create or edit, or the question to answer. Use {{variables}} for values from earlier nodes.",
+      "defaultValue": "",
+      "showTokenCount": true,
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Input",
+      "type": "select",
+      "name": "ImageSize",
+      "label": "Aspect Ratio",
+      "description": "Shape of the generated image. Each model uses the sizes it supports, otherwise its own default.",
+      "defaultValue": "auto",
+      "renderIf": {
+        "conditions": [
+          {
+            "field": "Operation",
+            "equals": "generate"
+          }
+        ]
+      },
+      "selectOptions": [
+        {
+          "label": "Model default",
+          "value": "auto",
+          "description": "Use the model's default size."
+        },
+        {
+          "label": "Square (1:1)",
+          "value": "1024x1024",
+          "description": "1024 × 1024 · avatars and posts"
+        },
+        {
+          "label": "Landscape (3:2)",
+          "value": "1536x1024",
+          "description": "1536 × 1024 · banners and scenes"
+        },
+        {
+          "label": "Portrait (2:3)",
+          "value": "1024x1536",
+          "description": "1024 × 1536 · stories and posters"
+        }
+      ],
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Input",
+      "type": "select",
+      "name": "ImageQuality",
+      "label": "Quality",
+      "description": "Detail level of the generated image. Each model uses the levels it supports, otherwise its own default.",
+      "defaultValue": "",
+      "renderIf": {
+        "conditions": [
+          {
+            "field": "Operation",
+            "equals": "generate"
+          }
+        ]
+      },
+      "selectOptions": [
+        {
+          "label": "Model default",
+          "value": "",
+          "description": "Use the model's default quality."
+        },
+        {
+          "label": "SD",
+          "value": "low",
+          "description": "Fastest with the lowest cost"
+        },
+        {
+          "label": "HD",
+          "value": "medium",
+          "description": "Balanced detail for everyday use"
+        },
+        {
+          "label": "4K",
+          "value": "high",
+          "description": "Highest detail, slowest to generate"
+        }
+      ],
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Input",
+      "type": "tag-input",
+      "name": "ReferenceImages",
+      "label": "Reference Images",
+      "description": "Optional input images for editing or analysis. Use local PNG, JPEG or WebP paths, https:// image URLs, or {{variables}} from earlier nodes.",
+      "placeholder": "Add an image URL or file path, then press Enter — {{variables}} supported",
+      "required": false,
+      "category": "Inputs"
+    },
+    {
+      "direction": "Output",
+      "type": "config-panel-output",
+      "name": "Result",
+      "label": "Result",
+      "description": "The model's response for the next node: generated image, text answer, and run details.",
+      "defaultValue": {
+        "value": "Result",
+        "enabled": true
+      },
+      "required": false,
+      "category": "Models"
+    }
+  ]
+}

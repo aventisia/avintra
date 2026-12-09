@@ -1,8 +1,10 @@
+export type PromptGenerationTarget = "ChatAgentSystemPrompt" | "ImageAgentPrompt";
+
 export type ChatAgentPromptRequestDto = {
-  /** Credit source type; ChatAgent prompt generation is billed under Agent. */
+  /** Credit source type; prompt generation is billed under Agent. */
   refType: "Agent";
-  /** Selects the ChatAgent system-prompt template on the backend. */
-  promptTarget: "ChatAgentSystemPrompt";
+  /** Selects the prompt-generation template on the backend. */
+  promptTarget: PromptGenerationTarget;
   /** Flow version id used as the generation reference. */
   refId: string;
   /** Flow name used as the generation reference. */

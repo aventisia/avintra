@@ -12,6 +12,7 @@ import {
   DCPFieldSchemaType,
 } from "..";
 import { useDynamicConfigPanelStore } from "../stores/dcp-store";
+import { CardSelectField } from "./fields-for-form/CardSelectField";
 import { CloudExecutionSwitchField } from "./fields-for-form/CloudExecutionSwitchField";
 import { ConfigPanelModelOutputField } from "./fields-for-form/ConfigPanelModelOutputField";
 import { FlowSelectorField } from "./fields-for-form/FlowSelectorField";
@@ -24,6 +25,7 @@ import { SkillsConfigField } from "./fields-for-form/SkillsConfigField";
 import { StatusSelectorField } from "./fields-for-form/StatusSelectorField";
 import { StringArrayField } from "./fields-for-form/StringArrayField";
 import { SuggestionsField } from "./fields-for-form/SuggestionsField";
+import { TagInputField } from "./fields-for-form/TagInputField";
 import { ToolsConfigField } from "./fields-for-form/ToolsConfigField";
 import { VaultCredentialSelectField } from "./fields-for-form/VaultCredentialSelectField";
 import { VoiceFeaturesTab } from "./fields-for-form/VoiceFeaturesTab";
@@ -170,6 +172,10 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
       return <QueuePriorityGroupsField {...field} />;
     case "string-array":
       return <StringArrayField {...field} size="sm" />;
+    case "tag-input":
+      return <TagInputField {...field} size="sm" />;
+    case "card-select":
+      return <CardSelectField {...field} selectOptions={field.selectOptions ?? []} size="sm" />;
     case "suggestions":
       return <SuggestionsField {...field} size="sm" />;
     case "code-editor":

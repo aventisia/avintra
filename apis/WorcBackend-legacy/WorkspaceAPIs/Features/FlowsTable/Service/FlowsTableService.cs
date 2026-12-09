@@ -194,7 +194,6 @@ public class FlowsTableService : IFlowsTableService
                 flowIds.Contains(w.FlowId) &&
                 w.IsPublished &&
                 !w.IsArchived &&
-                w.Flow.Type != FlowTypesEnum.Block &&
                 w.FlowVersionMachines.Any(machine => machine.Machine.UserId == _userId))
             .Select(w => w.FlowId)
             .ToListAsync();

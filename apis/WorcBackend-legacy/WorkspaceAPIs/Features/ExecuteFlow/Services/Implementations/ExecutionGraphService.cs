@@ -140,9 +140,9 @@ public class ExecutionGraphService : IExecutionGraphService
         foreach (var node in flow.Nodes)
         {
             var reference = string.Equals(node.Type, "callAgentNode", StringComparison.OrdinalIgnoreCase)
-                ? node.Data?.SelectedAgent
+                ? node.Data?.SelectedAgent ?? node.Data?.SelectedBlock
                 : string.Equals(node.Type, "blockNode", StringComparison.OrdinalIgnoreCase)
-                    ? node.Data?.SelectedBlock
+                    ? node.Data?.SelectedBlock ?? node.Data?.SelectedAgent
                     : null;
 
             if (ResourceFlowAccessHelpers.TryExtractFlowVersionId(reference, out var flowVersionId))

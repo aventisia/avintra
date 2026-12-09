@@ -17,11 +17,6 @@ public enum FlowTypesEnum
     ChatAgent,
 
     /// <summary>
-    /// Represents a block flow type.
-    /// </summary>
-    Block,
-
-    /// <summary>
     /// Represents a voice agent flow type.
     /// </summary>
     VoiceAgent

@@ -76,6 +76,7 @@ const ModelConfigField = ({
   const isTts = specialty === "tts" || nodeKey === "TextToSpeech";
   const isEmbedding = nodeKey === "Embedding";
   const isRealtime = name === "__ModelConfig__RealtimeVoice";
+  const isImage = nodeKey === "Image";
   const isSpeechSpecialty = specialty === "stt" || specialty === "tts";
 
   const configCapability = isRealtime
@@ -86,7 +87,9 @@ const ModelConfigField = ({
         ? ModelCapabilityEnum.Tts
         : isEmbedding
           ? ModelCapabilityEnum.Embedding
-          : ModelCapabilityEnum.Text;
+          : isImage
+            ? ModelCapabilityEnum.ImageGeneration
+            : ModelCapabilityEnum.Text;
 
   const fieldNames = useMemo(
     () =>
@@ -127,23 +130,71 @@ const ModelConfigField = ({
   // keeps the picker visible so a saved setup reopens in BYOK view, and nodes that hide the switch
   // (voice sub-configs) stay in BYOK view; requests are driven by the credential alone.
   const credentialName = watch(fieldNames.credential_name);
-  const [byokView, setByokView] = useState(false);
+  // IMPORTANT NOTE: image models are workspace-credential (BYOK) only — the platform hosts
+  // no image models and has no image credit mapping — so the Image node opens in BYOK view.
+  const [byokView, setByokView] = useState(isImage);
   const showByok = hideByok || byokView || Boolean(String(credentialName ?? "").trim());
 
   useEffect(() => {
-    setByokView(false);
-  }, [name]);
+    setByokView(isImage);
+  }, [name, isImage]);
 
-  const {
-    data: enabledModelsData,
-    isLoading,
-    isError,
-    refetch: refetchEnabledModels,
-  } = useFetchTenantEnabledModels(configCapability, showByok);
+  const enabledModelsQuery = useFetchTenantEnabledModels(configCapability, showByok);
+  // IMPORTANT NOTE: the Image node has an Operation selector (Generate vs
+  // Analyse). Generate lists image generation + editing models that draw;
+  // Analyse lists text + image generation models that answer in words
+  // (conversational image models live under generation). A model enabled for
+  // several capabilities appears in several lists, so dedupe on merge.
+  const imageEditModelsQuery = useFetchTenantEnabledModels(
+    ModelCapabilityEnum.ImageEdit,
+    isImage && showByok,
+  );
+  const imageTextModelsQuery = useFetchTenantEnabledModels(
+    ModelCapabilityEnum.Text,
+    isImage && showByok,
+  );
+  const imageOperation = watch("Operation");
+  const isAnalyse = isImage && String(imageOperation ?? "generate").toLowerCase() === "analyse";
+  const enabledModels = useMemo(() => {
+    const generationModels = enabledModelsQuery.data?.data ?? [];
+    if (!isImage) return generationModels;
+    // IMPORTANT NOTE: a model enabled for several capabilities appears in
+    // several lists, so dedupe here instead of relying on downstream helpers.
+    const seen = new Set<string>();
+    const lists = isAnalyse
+      ? [imageTextModelsQuery.data?.data ?? [], generationModels]
+      : [generationModels, imageEditModelsQuery.data?.data ?? []];
+    return lists.flat().filter((model) => {
+      const key = `${model.providerType}/${model.modelId}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [
+    isImage,
+    isAnalyse,
+    enabledModelsQuery.data,
+    imageEditModelsQuery.data,
+    imageTextModelsQuery.data,
+  ]);
+  const isLoading =
+    enabledModelsQuery.isLoading ||
+    (isImage && imageEditModelsQuery.isLoading) ||
+    (isImage && imageTextModelsQuery.isLoading);
+  const isError =
+    enabledModelsQuery.isError ||
+    (isImage && imageEditModelsQuery.isError) ||
+    (isImage && imageTextModelsQuery.isError);
+  const refetchEnabledModels = () => {
+    void enabledModelsQuery.refetch();
+    if (!isImage) return;
+    void imageEditModelsQuery.refetch();
+    void imageTextModelsQuery.refetch();
+  };
 
   const enabledModelIdsByProvider = useMemo(() => {
     const idsByBackendType: Record<string, string[]> = {};
-    for (const model of enabledModelsData?.data ?? []) {
+    for (const model of enabledModels) {
       (idsByBackendType[model.providerType] ??= []).push(model.modelId);
     }
 
@@ -153,7 +204,7 @@ const ModelConfigField = ({
       if (ids?.length) idsByStudioProvider[studioValue] = ids;
     }
     return idsByStudioProvider;
-  }, [enabledModelsData]);
+  }, [enabledModels]);
 
   const isProviderEnabled = useMemo(
     () => createHasEnabledModels(enabledModelIdsByProvider),
@@ -492,6 +543,28 @@ const ModelConfigField = ({
           <p className="text-xs text-muted-foreground">
             No {isStt ? "speech-to-text" : "text-to-speech"} models are enabled for this tenant.
             Enable one under{" "}
+            <a
+              href={modelProvidersHref}
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2"
+            >
+              Tenant Admin → Model Providers
+            </a>
+            .
+          </p>
+        )}
+
+      {isImage &&
+        showByok &&
+        isInitialized &&
+        !isLoading &&
+        !isError &&
+        !hasEnabledModelsForSpecialty && (
+          <p className="text-xs text-muted-foreground">
+            {isAnalyse
+              ? "No text or image models are enabled for this tenant. Enable one under"
+              : "No image generation or editing models are enabled for this tenant. Enable one under"}{" "}
             <a
               href={modelProvidersHref}
               target="_blank"

@@ -18,21 +18,23 @@ import {
   toExpressHandler,
   PermissionRequiredError,
   AuthMissingError,
-  listOperations,
   getStructuredSchema,
 } from "corsair";
 import { getConnectStatusForTenant } from "corsair/hub";
 import { fetch as undiciFetch, ProxyAgent } from "undici";
 import {
   corsair,
-  provision,
   plugins,
+  ensurePluginLoaded,
   isOAuthPlugin,
   isOAuthTwoPlugin,
   getPluginMeta,
+  parseOAuthState,
   resolveBasePluginId,
   resolveRegisteredPluginId,
 } from "./corsair.js";
+import { runPluginShards } from "./plugin-shards.js";
+import type { CorsairTool } from "./dcp-generator/tools.js";
 import { isAliasId, parseAliasId } from "./alias.js";
 import {
   backfillIntegrationAlias,
@@ -108,21 +110,15 @@ app.use((req, res, next) => {
 
 // --- List all available tools across registered plugins ---
 // Mount BEFORE the catch-all Corsair handler, which uses app.use and would otherwise 404 this path.
+// Sharded: each child imports a slice of the registry and exits, so this never
+// needs the whole registry resident in one heap. The registry is fixed per
+// deploy, so the merged list is memoized for the life of the process instead
+// of forking shard children on every call.
+let cachedTools: CorsairTool[] | null = null;
 app.get("/api/corsair/tools", async (_req, res) => {
   try {
-    const operations = listOperations(corsair);
-    const paths = operations.split("\n").filter(Boolean);
-    const tools = paths.map((path) => {
-      const schema = getStructuredSchema(corsair, path);
-      return {
-        path,
-        plugin: path.split(".")[0],
-        description: schema?.description,
-        input: schema?.input,
-        output: schema?.output,
-      };
-    });
-    res.json({ tools, count: tools.length });
+    cachedTools ??= (await runPluginShards<CorsairTool[]>("tools")).flat();
+    res.json({ tools: cachedTools, count: cachedTools.length });
   } catch (err: any) {
     res.status(500).json({ error: err?.message ?? String(err) });
   }
@@ -135,6 +131,8 @@ app.get("/connect", async (req, res) => {
   const state = req.query.state as string | undefined;
   if (!state) return res.status(400).send("Missing state.");
   try {
+    const statePlugin = parseOAuthState(state)?.plugin;
+    if (statePlugin) await ensurePluginLoaded(statePlugin);
     const resolved = await corsair.manage.connect.resolve(state);
     const pluginId = (resolved as any).plugin as string | undefined;
     const oauthUrl = (resolved as any).oauthUrl as string | undefined;
@@ -166,6 +164,8 @@ app.get("/api/oauth/callback", async (req, res) => {
   const state = req.query.state as string | undefined;
   if (!code || !state) return res.status(400).send("Missing code or state.");
   try {
+    const statePlugin = parseOAuthState(state)?.plugin;
+    if (statePlugin) await ensurePluginLoaded(statePlugin);
     const result = await corsair.manage.connect.oauthCallback({ code, state });
     const pluginId = result.plugin;
     const tenantId = result.tenantId;
@@ -175,15 +175,9 @@ app.get("/api/oauth/callback", async (req, res) => {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[corsair:oauth] callback failed:", message);
     // Best-effort decode of plugin/tenant from the signed state for a useful redirect.
-    let pluginId = "unknown";
-    let tenantId = "unknown";
-    try {
-      const resolved = await corsair.manage.connect.resolve(state);
-      pluginId = (resolved as any).plugin ?? pluginId;
-      tenantId = (resolved as any).tenantId ?? tenantId;
-    } catch {
-      // ignore state decode errors; we already have the failure message
-    }
+    const decoded = parseOAuthState(state);
+    const pluginId = decoded?.plugin ?? "unknown";
+    const tenantId = decoded?.tenantId ?? "unknown";
     const redirectUrl = `${publicWorkspaceBaseUrl}/configure/vault/oauth-callback?oauth_error=${encodeURIComponent(message)}&plugin=${encodeURIComponent(pluginId)}&credentialId=${encodeURIComponent(tenantId)}`;
     res.redirect(redirectUrl);
   }
@@ -214,6 +208,7 @@ app.post("/connect/link", async (req, res) => {
   if (!tenantId) return res.status(400).json({ error: "tenantId required" });
   if (!plugin) return res.status(400).json({ error: "plugin required" });
   const pluginId = String(plugin).toLowerCase();
+  await ensurePluginLoaded(pluginId);
   if (!isOAuthPlugin(pluginId)) {
     return res
       .status(400)
@@ -245,6 +240,7 @@ app.post("/connect/status", async (req, res) => {
   if (!tenantId) return res.status(400).json({ error: "tenantId required" });
   if (!plugin) return res.status(400).json({ error: "plugin required" });
   try {
+    await ensurePluginLoaded(String(plugin));
     const status = await corsair.manage.connectionStatus.get({ tenantId });
     const state = status[plugin] ?? "not_connected";
     res.json({
@@ -304,6 +300,7 @@ app.post("/connect/status/scoped", async (req, res) => {
   if (pluginId.length > 64 || !SCOPED_PLUGIN_ID_PATTERN.test(pluginId)) {
     return res.status(400).json({ error: "Invalid plugin" });
   }
+  await ensurePluginLoaded(pluginId);
   if (!isOAuthPlugin(pluginId) && !isOAuthTwoPlugin(pluginId)) {
     return res
       .status(400)
@@ -341,6 +338,7 @@ app.post("/integration-keys", async (req, res) => {
   }
 
   const pluginId = String(plugin).toLowerCase();
+  await ensurePluginLoaded(pluginId);
   if (!isOAuthPlugin(pluginId)) {
     return res
       .status(400)
@@ -384,6 +382,7 @@ app.post("/integration-keys/backfill", async (req, res) => {
   }
 
   const pluginId = String(plugin).toLowerCase();
+  await ensurePluginLoaded(pluginId);
   if (parseAliasId(pluginId) || !isOAuthPlugin(pluginId)) {
     return res
       .status(400)
@@ -416,6 +415,7 @@ app.post("/credentials", async (req, res) => {
       .json({ error: "connectionId, plugin, and credentials required" });
   }
   const pluginId = String(plugin).toLowerCase();
+  await ensurePluginLoaded(pluginId);
   const pluginNames = plugins.map((p) => (p as any).id as string);
   if (!pluginNames.includes(pluginId)) {
     return res.status(400).json({ error: `Unsupported plugin: ${plugin}` });
@@ -464,6 +464,7 @@ app.post("/credentials/test", async (req, res) => {
   }
 
   const pluginId = String(plugin).toLowerCase();
+  await ensurePluginLoaded(pluginId);
   if (!plugins.some((registered) => (registered as any).id === pluginId)) {
     return res
       .status(400)
@@ -501,6 +502,7 @@ app.delete("/credentials", async (req, res) => {
   }
 
   const pluginId = String(plugin).toLowerCase();
+  await ensurePluginLoaded(pluginId);
   if (isAliasId(pluginId)) {
     if (!getPluginMeta(pluginId)) {
       return res.status(400).json({ error: `Unsupported plugin: ${plugin}` });
@@ -535,6 +537,7 @@ app.post("/api/corsair/invoke", async (req, res) => {
       error: "connectionId, plugin, and action required",
     });
   }
+  await ensurePluginLoaded(pluginId);
   const pluginNames = plugins.map((p) => (p as any).id as string);
   if (!pluginNames.includes(pluginId)) {
     return res
@@ -609,16 +612,35 @@ app.get("/dashboard", (_req, res) =>
   res.send("Connected. See /api/corsair/ok for health."),
 );
 
+/** Plugin addressed by an SDK management route, when the request names one. */
+function pluginIdFromSdkRequest(req: { path: string; body?: any }): string | undefined {
+  const parts = req.path.split("/").filter(Boolean);
+  if (parts[0] === "plugins" && parts[1]) return decodeURIComponent(parts[1]);
+  if (parts.length >= 3 && (parts[2] === "call" || parts[2] === "db")) {
+    return decodeURIComponent(parts[1]);
+  }
+  const bodyPlugin = req.body?.plugin;
+  return typeof bodyPlugin === "string" ? bodyPlugin : undefined;
+}
+
 // Corsair management handler: serves /connect/links, /connect/resolve,
 // /connect/oauth-callback, /ok, etc. Keep this catch-all after the explicit
-// routes above so it cannot intercept the custom invoke endpoint.
-app.use(
-  "/api/corsair",
-  toExpressHandler(corsair, { basePath: "/api/corsair" }),
-);
+// routes above so it cannot intercept the custom invoke endpoint. Load the
+// plugin named by the route first, because only the explicit routes and this
+// middleware know which plugin a lazily loaded registry still owes.
+const sdkHandler = toExpressHandler(corsair, { basePath: "/api/corsair" });
 
-app.listen(port, async () => {
-  await provision();
+app.use("/api/corsair", async (req, res, next) => {
+  try {
+    const pluginId = pluginIdFromSdkRequest(req);
+    if (pluginId) await ensurePluginLoaded(pluginId);
+    sdkHandler(req, res, next);
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.listen(port, () => {
   // Log the sidecar's OWN listen address (the internal CORSAIR_API_BASE_URL),
   // not WORKSPACE_API_BASE_URL. internalSidecarUrl is only a fallback for
   // self-referenced URLs when APP_BASE_URL is unset.

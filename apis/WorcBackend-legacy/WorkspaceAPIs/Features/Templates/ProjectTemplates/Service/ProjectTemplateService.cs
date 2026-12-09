@@ -710,7 +710,7 @@ namespace WorkspaceAPIs.Services
             return serviceResponse;
         }
 
-        // Publishes a project template based on the specified type (Agent, ChatAgent, Block, Prompt).
+        // Publishes a project template based on the specified type (Agent, ChatAgent, Prompt).
         public async Task<ServiceResponse<ProjectTemplateDto>> PublishProjectTemplateAsync(PublishProjectTemplateDto publishProjectTemplateDto)
         {
             // Initialize default response with failure message
@@ -772,7 +772,6 @@ namespace WorkspaceAPIs.Services
                 // Use switch statement instead of if-else
                 switch (publishProjectTemplateDto.Type)
                 {
-                    case ProjectTemplateTypesEnum.Block:
                     case ProjectTemplateTypesEnum.Agent:
                     case ProjectTemplateTypesEnum.ChatAgent:
                     case ProjectTemplateTypesEnum.VoiceAgent:
@@ -1032,8 +1031,8 @@ namespace WorkspaceAPIs.Services
                 // Trim string properties in DTO to clean up any extra whitespace
                 trendingTemplateDto = TrimDtoStringPropsUtil.TrimDtoStringProps(trendingTemplateDto);
 
-                // Handle only Agent, Block, ChatAgent, or VoiceAgent template types (for flow creation)
-                if (projectTemplate.Type == ProjectTemplateTypesEnum.Agent || projectTemplate.Type == ProjectTemplateTypesEnum.Block || projectTemplate.Type == ProjectTemplateTypesEnum.ChatAgent || projectTemplate.Type == ProjectTemplateTypesEnum.VoiceAgent)
+                // Handle only Agent, ChatAgent, or VoiceAgent template types (for flow creation)
+                if (projectTemplate.Type == ProjectTemplateTypesEnum.Agent || projectTemplate.Type == ProjectTemplateTypesEnum.ChatAgent || projectTemplate.Type == ProjectTemplateTypesEnum.VoiceAgent)
                 {
                     // Map project template to new Flow entity
                     var flowEntity = new Flow
@@ -1091,6 +1090,10 @@ namespace WorkspaceAPIs.Services
                     // Update refId as flowId
                     projectTemplateDto.RefId = flowEntity.Id;
                     projectTemplateDto.AccessPath = $"/agent?f={flowEntity.Id}&v={newFlowVersion.Id}"; ;
+                }
+                else
+                {
+                    return serviceResponse.Update("Template type is not supported for flow creation.", 400);
                 }
 
                 // Increment usage count and update the template

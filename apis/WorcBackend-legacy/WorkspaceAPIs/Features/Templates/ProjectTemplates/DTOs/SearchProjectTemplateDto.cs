@@ -27,7 +27,7 @@ public class SearchProjectTemplateDto
     public string? Description { get; set; }
 
     /// <summary>
-    /// Gets or sets the structural category of the template (e.g., Block, Agent).
+    /// Gets or sets the structural category of the template (e.g., Agent).
     /// </summary>
     public ProjectTemplateTypesEnum Type { get; set; }
 }

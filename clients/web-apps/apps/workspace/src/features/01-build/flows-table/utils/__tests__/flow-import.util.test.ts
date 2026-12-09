@@ -32,7 +32,7 @@ describe("parseFlowImportContent", () => {
   it("accepts a new-format file and keeps its metadata", () => {
     const payload = parseFlowImportContent(
       envelopeFile({
-        agent: { name: "Invoice bot", type: "Block", description: "Reusable block" },
+        agent: { name: "Invoice bot", type: "Agent", description: "Handles invoices" },
         reactFlowObject: canvas({ supportedPlatform: "windows" }),
       }),
       "anything.json",
@@ -40,9 +40,25 @@ describe("parseFlowImportContent", () => {
 
     expect(payload).toMatchObject({
       name: "Invoice bot",
-      type: FlowTypesEnum.Block,
-      description: "Reusable block",
+      type: FlowTypesEnum.Agent,
+      description: "Handles invoices",
       supportedPlatform: "windows",
+    });
+  });
+
+  it("reclassifies a pre-removal Block file as a regular agent", () => {
+    const payload = parseFlowImportContent(
+      envelopeFile({
+        agent: { name: "Reusable block", type: "Block", description: "Reusable block" },
+        reactFlowObject: canvas(),
+      }),
+      "block.json",
+    );
+
+    expect(payload).toMatchObject({
+      name: "Reusable block",
+      type: FlowTypesEnum.Agent,
+      description: "Reusable block",
     });
   });
 

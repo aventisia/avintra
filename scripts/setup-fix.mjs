@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const NPM_DIRS = ["clients/web-apps", "apis/corsair", "clients/docs", "tests/bruno", "tests/ui-builder-eval"];
+const NPM_DIRS = ["clients/web-apps", "apis/corsair", "clients/docs", "tests/bruno"];
 const REINSTALL_DIR = "clients/web-apps";
 const OS_TOKENS = { darwin: ["darwin"], linux: ["linux"], win32: ["win32", "windows"] };
 const ARCH_TOKENS = { x64: ["x64", "64", "amd64"], arm64: ["arm64", "aarch64"], ia32: ["ia32"], arm: ["arm"] };

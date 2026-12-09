@@ -21,7 +21,7 @@ public class ProjectAccessStatusDto
     public ProjectTemplateStatusesEnum? Status { get; set; }
 
     /// <summary>
-    /// Gets or sets the type or structure of the template (e.g., Block, Agent).
+    /// Gets or sets the type or structure of the template (e.g., Agent).
     /// </summary>
     public ProjectTemplateTypesEnum? Type { get; set; }
 

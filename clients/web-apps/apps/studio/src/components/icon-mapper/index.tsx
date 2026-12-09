@@ -21,7 +21,6 @@ import {
 } from "@phosphor-icons/react";
 
 import {
-  BlockNodeIcon,
   BreakLoopNodeIcon,
   CallAgentIcon,
   ConditionalNodeIcon,
@@ -61,7 +60,6 @@ export const iconMapper: { [key: string]: JSX.Element } = {
   ExitFlowNodeIcon: <ExitFlowNodeIcon />,
 
   CallAgentIcon: <CallAgentIcon />,
-  BlockNodeIcon: <BlockNodeIcon />,
 
   // Trigger Nodes
   ManualTriggerIcon: <TriggerNodeIcon Icon={CursorClickIcon} />,

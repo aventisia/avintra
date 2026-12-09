@@ -26,14 +26,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import crypto from "node:crypto";
-import { createCorsair } from "corsair";
-// Import plugins directly from plugins.js (NOT corsair.js). corsair.js eagerly
-// calls createCorsair({ kek: process.env.CORSAIR_KEK! }) at module load, which
-// throws CorsairKekMissingError when CORSAIR_KEK is not set (e.g. the seed step
-// on the server). The seed only needs the plugin list and builds its own
-// self-contained corsair instance below.
-import { plugins } from "./plugins.js";
-import { generateToolMetadata, type GeneratedToolMetadata } from "./generate-tool-metadata.js";
+// Import the lazy registry indirectly through the shard runner (NOT corsair.js).
+// corsair.js eagerly calls createCorsair({ kek: process.env.CORSAIR_KEK! }) at
+// module load, which throws CorsairKekMissingError when CORSAIR_KEK is not set
+// (e.g. the seed step on the server). The seed only needs plugin metadata, which
+// the shard worker builds from a self-contained corsair instance.
+import { runPluginShards } from "./plugin-shards.js";
+import type { GeneratedToolMetadata } from "./generate-tool-metadata.js";
 
 // --- Variable selection precedence ---
 // Config is resolved in this order (highest wins):
@@ -187,15 +186,8 @@ async function seedCorsairTools(): Promise<void> {
   // A failing connection must fail the command, not be reported per tool.
   await workspacePool.query("SELECT 1");
 
-  const corsair = createCorsair({
-    multiTenancy: true,
-    plugins,
-    database: undefined,
-    kek: "0000000000000000000000000000000000000000000000000000000000000000",
-  });
-
   console.log("[corsair:seed] Generating tool metadata from plugin registry...");
-  const generatedTools = await generateToolMetadata(plugins, corsair);
+  const generatedTools = (await runPluginShards<GeneratedToolMetadata[]>("seed")).flat();
 
   if (generatedTools.length === 0) {
     throw new Error("No Corsair tools were generated from the plugin registry.");

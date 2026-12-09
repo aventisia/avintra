@@ -19,3 +19,11 @@
 # matching sub-router aggregated in `router.py`. Do NOT add a placeholder folder
 # or extend the `ProviderCapability` enum until the capability is actually
 # implemented.
+
+import os
+
+# IMPORTANT NOTE: LiteLLM reads LITELLM_LOCAL_MODEL_COST_MAP when it is first imported, so it is
+# set here, before any module of this feature imports litellm. It pins the model catalog to the copy
+# bundled with the installed LiteLLM version; the online copy changes without notice and has already
+# dropped providers' models (OpenRouter) between pipeline starts.
+os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")

@@ -152,6 +152,7 @@ ENV_FILES=(
   apis/WorcBackend-legacy/WorkspaceAPIs/.env.local
   apis/corsair/.env.local
   apis/llmpipeline/.env.local
+  apis/sandbox/.env.local
   clients/web-apps/apps/accounts/.env
   clients/web-apps/apps/workspace/.env
   clients/web-apps/apps/studio/.env
@@ -161,7 +162,7 @@ ENV_FILES=(
 )
 
 GENERATED_MARKER="__GENERATED_BY_INITIAL_SETUP__"
-GENERATED_KEYS=(JWT_SECRET_KEY AES_ENCRYPTION_KEY AES_INITIALIZATION_VECTOR CORSAIR_KEK)
+GENERATED_KEYS=(JWT_SECRET_KEY AES_ENCRYPTION_KEY AES_INITIALIZATION_VECTOR CORSAIR_KEK SANDBOX_API_TOKEN)
 
 random_base64() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
 random_hex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
@@ -172,6 +173,7 @@ generate_secret() {
     AES_ENCRYPTION_KEY) random_base64 32 ;;
     AES_INITIALIZATION_VECTOR) random_base64 16 ;;
     CORSAIR_KEK) random_hex 32 ;;
+    SANDBOX_API_TOKEN) random_hex 32 ;;
   esac
 }
 
@@ -319,6 +321,18 @@ else
     fi
   else
     omitmark "llmpipeline (venv + pip)" "Python 3.12 not found"
+  fi
+
+  SANDBOX_DIR="$ROOT/apis/sandbox"
+  if [ ! -f "$SANDBOX_DIR/requirements-dev.txt" ]; then
+    omitmark "sandbox (venv + pip)" "apis/sandbox not found"
+  elif PY="$(resolve_python312)"; then
+    run_install "sandbox venv ($PY -m venv)" "$SANDBOX_DIR" "$PY" -m venv venv
+    if [ "$RUN_OK" -eq 1 ]; then
+      run_install "sandbox pip install" "$SANDBOX_DIR" ./venv/bin/pip install -r requirements-dev.txt
+    fi
+  else
+    omitmark "sandbox (venv + pip)" "Python 3.12 not found"
   fi
 fi
 

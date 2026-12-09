@@ -48,7 +48,7 @@ public class NodeExecutionLogDto
     public DateTimeOffset? ExecutedAt { get; set; }
 
     /// <summary>
-    /// Gets or sets the id of the parent-flow node (callAgentNode/blockNode) that invoked the
+    /// Gets or sets the id of the parent-flow node (callAgentNode) that invoked the
     /// sub-flow this node belongs to. Empty for top-level flow nodes not called by another node.
     /// </summary>
     public string CallerReferenceId { get; set; } = string.Empty;

@@ -24,6 +24,7 @@ TEMPLATE_DIR = Path(__file__).parent
 
 CHAT_AGENT_TARGET = "ChatAgentSystemPrompt"
 VOICE_AGENT_TARGET = "VoiceAgentSystemPrompt"
+IMAGE_AGENT_TARGET = "ImageAgentPrompt"
 TEMPLATE_TARGET = "Template"
 
 AGENT_TARGET_TEMPERATURE = 0.4
@@ -62,6 +63,12 @@ def _template_file_name(prompt_target: str, ref_type: str, payload: str) -> str:
             "ImproveVoiceAgentPromptInstructions.txt"
             if is_improve
             else "GenerateVoiceAgentPromptInstructions.txt"
+        )
+    if target == IMAGE_AGENT_TARGET.lower():
+        return (
+            "ImproveImageAgentPromptInstructions.txt"
+            if is_improve
+            else "GenerateImageAgentPromptInstructions.txt"
         )
     if target != TEMPLATE_TARGET.lower():
         raise HTTPException(status_code=400, detail=UNKNOWN_TARGET_MESSAGE)

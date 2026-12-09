@@ -14,7 +14,7 @@ export interface SaveAsTemplateDto {
 
   instruction: string;
 
-  /** Type of entity to save as (e.g., 'Agent', 'Block') */
+  /** Type of entity to save as (e.g., 'Agent') */
   type: string;
 
   /** Access level (e.g., 'Public', 'Tenant', 'Spaces') */

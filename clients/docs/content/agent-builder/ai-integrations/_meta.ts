@@ -10,6 +10,9 @@ const meta: MetaRecord = {
   "text-to-speech": {
     title: "Text to Speech",
   },
+  "image-ai": {
+    title: "Image AI",
+  },
 };
 
 export default meta;

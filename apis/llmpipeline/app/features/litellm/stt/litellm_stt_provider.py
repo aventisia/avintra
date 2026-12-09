@@ -18,7 +18,7 @@ from pydub import AudioSegment
 
 from app.core.logger import log_exception, logger
 from app.features.auth.authenticated_user import User
-from app.utils.errors import friendly_error
+from app.utils.errors import short_provider_reason
 from app.utils.file_converter_utils import file_to_base64
 
 from ..core.background_usage import post_in_background
@@ -51,6 +51,25 @@ def _audio_bytes_from_data_uri(data_uri: str) -> bytes:
     if ";base64" not in header:
         raise HTTPException(status_code=400, detail="Audio input is not base64-encoded.")
     return base64.b64decode(b64)
+
+
+_AUDIO_UPLOAD_TYPES = {
+    "audio/webm": ("webm", "audio/webm"),
+    "video/webm": ("webm", "audio/webm"),
+    "audio/ogg": ("ogg", "audio/ogg"),
+    "audio/mp4": ("mp4", "audio/mp4"),
+    "video/mp4": ("mp4", "audio/mp4"),
+    "audio/wav": ("wav", "audio/wav"),
+    "audio/mpeg": ("mp3", "audio/mpeg"),
+    "audio/flac": ("flac", "audio/flac"),
+    "audio/aac": ("aac", "audio/aac"),
+}
+
+
+def _upload_name_and_type(data_uri: str) -> tuple[str, str]:
+    mime = data_uri.split(",", 1)[0].removeprefix("data:").split(";", 1)[0].strip().lower()
+    extension, content_type = _AUDIO_UPLOAD_TYPES.get(mime, ("wav", "audio/wav"))
+    return f"audio.{extension}", content_type
 
 
 def _audio_duration_seconds(data_uri: str) -> float:
@@ -100,13 +119,15 @@ class LiteLLMSTTProvider(BaseSpeechToTextProvider):
             # decode to raw bytes for the LiteLLM multipart audio upload.
             data_uri = file_to_base64(stt_request.input)
             audio_bytes = _audio_bytes_from_data_uri(data_uri)
+            filename, content_type = _upload_name_and_type(data_uri)
 
             # Delegate the actual transcription to the LiteLLM transport.
             transcription_result = await litellm_service.transcribe(
                 stt_request.provider,
                 stt_request.model,
                 file=audio_bytes,
-                filename="audio",
+                filename=filename,
+                content_type=content_type,
                 language=stt_request.language,
                 credential_name=stt_request.credential_name,
                 user=user,
@@ -119,16 +140,14 @@ class LiteLLMSTTProvider(BaseSpeechToTextProvider):
             log_exception(logger, exc, "[LLM-STT] transcription error")
             raise HTTPException(
                 status_code=502,
-                detail=(
-                    f"The request could not be processed by provider "
-                    f"'{stt_request.provider}' for model '{stt_request.model}'. {friendly_error(exc)}"
-                ),
+                detail=f"The speech provider rejected the recording: {short_provider_reason(exc)}",
             )
 
         # Extract the transcript text and build the response.
         transcript_text = getattr(transcription_result, "text", None) or ""
         response = self._final_response(stt_request, start_time, transcript_text, data_uri)
-        post_in_background(self._post_usage, stt_request, response.duration_seconds, user)
+        if response.duration_seconds is not None:
+            post_in_background(self._post_usage, stt_request, response.duration_seconds, user)
         return response
 
     def _check_platform_credits(self, stt_request: STTRequest, user: User) -> None:
@@ -168,8 +187,14 @@ class LiteLLMSTTProvider(BaseSpeechToTextProvider):
             ref_name=stt_request.ref_name,
             action=stt_request.action,
         )
-        # Compute audio duration (seconds) for response metadata and billing.
-        audio_duration_seconds = _audio_duration_seconds(data_uri)
+        # IMPORTANT NOTE: the transcript is already paid for at the provider, so a recording whose
+        # length cannot be measured (no ffmpeg) is returned without usage instead of failing. The
+        # length comes from the audio already uploaded, never from fetching the input again.
+        try:
+            audio_duration_seconds = _audio_duration_seconds(data_uri)
+        except ValueError as exc:
+            logger.warning(f"STT audio duration unavailable, usage not recorded | error={exc}")
+            return response
         response.duration_seconds = audio_duration_seconds
         response.token_count = audio_duration_seconds
         return response

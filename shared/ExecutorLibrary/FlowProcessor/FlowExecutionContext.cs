@@ -11,7 +11,7 @@ public class FlowExecutionContext
     private readonly Dictionary<string, object?> _variables = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Id of the parent-flow node (callAgentNode/blockNode) that invoked the sub-flow currently
+    /// Id of the parent-flow node (callAgentNode) that invoked the sub-flow currently
     /// executing. Empty for the top-level flow. This is an internal runtime marker, deliberately
     /// NOT stored in <see cref="_variables"/> so it stays invisible to node template resolution.
     /// </summary>
@@ -153,6 +153,17 @@ public class FlowExecutionContext
 
             // Otherwise, resolve all placeholders to produce a final string
             return ResolvePlaceholdersToString(stringValue);
+        }
+
+        // List inputs (such as tag fields) reach nodes without item-level resolution;
+        // resolve each item so a {{variable}} in a list behaves like a scalar input.
+        if (value is IEnumerable enumerable
+            && value is not string
+            && value is not byte[]
+            && value is not IDictionary
+            && value is not IDictionary<string, object?>)
+        {
+            return enumerable.Cast<object?>().Select(ResolveTemplateObject).ToList();
         }
 
         return value;

@@ -84,7 +84,7 @@ public class JobNodeExecutionLog
     public DateTimeOffset ExecutedAt { get; set; } = DateTimeOffset.UtcNow;
 
     /// <summary>
-    /// Gets or sets the id of the parent-flow node (callAgentNode/blockNode) that invoked the
+    /// Gets or sets the id of the parent-flow node (callAgentNode) that invoked the
     /// sub-flow this node belongs to. Empty for top-level flow nodes not called by another node.
     /// Enables tracing which caller spawned each log across nested sub-flows.
     /// </summary>

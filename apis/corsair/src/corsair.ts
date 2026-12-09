@@ -1,7 +1,12 @@
 import dotenv from "dotenv";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import pg from "pg";
 import { createCorsair, setupCorsair } from "corsair";
-import { plugins as registeredPlugins } from "./plugins.js";
+import type { CorsairPlugin } from "corsair/core";
+import {
+  isKnownPlugin,
+  loadPlugin,
+} from "./plugins.js";
 import { deriveDefaultAuthType } from "./dcp-generator/auth-type.js";
 import { isAliasId, parseAliasId, toAliasId } from "./alias.js";
 
@@ -34,10 +39,12 @@ export const pool = new Pool({
 // For now the sidecar is backend-only and private to the deployment network;
 // the Workspace API is the authorization boundary.
 
-export type RegisteredPlugin = (typeof registeredPlugins)[number];
+export type RegisteredPlugin = CorsairPlugin;
 
-/** Mutable registry: per-credential alias instances are pushed into it at runtime. */
-export const plugins: RegisteredPlugin[] = [...registeredPlugins];
+/** Mutable registry: lazily loaded plugins and per-credential aliases join it at runtime. */
+export const plugins: RegisteredPlugin[] = [];
+
+const loadedPluginIds = new Set<string>();
 
 // --- URL domains (two distinct ones) ---
 //
@@ -68,6 +75,11 @@ const corsairRedirectUri =
   process.env.CORSAIR_REDIRECT_URI ??
   `${publicWorkspaceBaseUrl}/api/integration/oauth-callback`;
 
+/**
+ * Built once with the live `plugins` array. The SDK reads that array per
+ * request (and keys its per-tenant cache on the plugin ids), so pushing a
+ * lazily loaded plugin is visible without rebuilding the root.
+ */
 export const corsair = createCorsair({
   multiTenancy: true,
   plugins,
@@ -81,6 +93,78 @@ export const corsair = createCorsair({
     redirectUri: corsairRedirectUri,
   },
 });
+
+let loadChain: Promise<void> = Promise.resolve();
+
+let registryVersion = 0;
+let setupDoneVersion = -1;
+let setupFlight: Promise<void> | null = null;
+
+/**
+ * Runs one setup pass for everything registered so far. Concurrent callers
+ * share the in-flight pass, which covers every plugin pushed before it ends.
+ */
+async function ensureRegistrySetup(): Promise<void> {
+  for (;;) {
+    if (!setupFlight && setupDoneVersion === registryVersion) return;
+    setupFlight ??= (async () => {
+      try {
+        await rehydrateAliasPlugins();
+        await setupCorsair(corsair, { silent: true });
+        setupDoneVersion = registryVersion;
+      } finally {
+        setupFlight = null;
+      }
+    })();
+    await setupFlight;
+  }
+}
+
+/** Adds newly loaded plugins to the live registry and provisions their rows. */
+async function registerPlugins(
+  newPlugins: readonly RegisteredPlugin[],
+): Promise<void> {
+  const added: RegisteredPlugin[] = [];
+  for (const plugin of newPlugins) {
+    if (loadedPluginIds.has(plugin.id)) continue;
+    plugins.push(plugin);
+    registryVersion += 1;
+    added.push(plugin);
+  }
+  if (added.length === 0) return;
+  try {
+    await ensureRegistrySetup();
+  } catch (err) {
+    // Leave nothing half-registered, so the next request retries the load.
+    for (const plugin of added) {
+      const index = plugins.indexOf(plugin);
+      if (index >= 0) plugins.splice(index, 1);
+    }
+    throw err;
+  }
+  for (const plugin of added) loadedPluginIds.add(plugin.id);
+}
+
+/**
+ * Imports and registers a plugin's module on first use. Serialized so two
+ * concurrent first uses cannot register or provision it twice. Returns false
+ * when `pluginId` is not an onboarded plugin.
+ */
+export async function ensurePluginLoaded(pluginId: string): Promise<boolean> {
+  const basePluginId = resolveBasePluginId(pluginId);
+  if (!isKnownPlugin(basePluginId)) return false;
+
+  await (loadChain = loadChain
+    .catch(() => {})
+    .then(async () => {
+      if (!loadedPluginIds.has(basePluginId)) {
+        const plugin = (await loadPlugin(basePluginId)) as RegisteredPlugin;
+        await registerPlugins([plugin]);
+      }
+      if (isAliasId(pluginId)) ensureAliasPlugin(pluginId);
+    }));
+  return true;
+}
 
 /** Plugin metadata exposed by the Corsair SDK. */
 type PluginMeta = {
@@ -106,6 +190,44 @@ export function getOAuthPlugins(): PluginMeta[] {
 /** Resolves a plugin instance id to the base plugin it overrides. */
 export function resolveBasePluginId(pluginId: string): string {
   return parseAliasId(pluginId)?.basePluginId ?? pluginId.trim().toLowerCase();
+}
+
+/**
+ * Plugin and tenant named by a createLink OAuth state, or undefined when it is
+ * unreadable or forged. Verifies the SDK's HMAC signature with the sidecar KEK
+ * before trusting the payload, so forged states cannot force a plugin import.
+ * Lets a route load the plugin before the SDK verifies the state.
+ */
+export function parseOAuthState(
+  state: string,
+): { plugin: string; tenantId: string } | undefined {
+  try {
+    const kek = process.env.CORSAIR_KEK;
+    if (!kek) return undefined;
+    const dot = state.lastIndexOf(".");
+    if (dot === -1) return undefined;
+    const payload = state.slice(0, dot);
+    const expected = Buffer.from(
+      createHmac("sha256", kek).update(payload).digest("base64url"),
+      "base64url",
+    );
+    const actual = Buffer.from(state.slice(dot + 1), "base64url");
+    if (
+      actual.length !== expected.length ||
+      !timingSafeEqual(actual, expected)
+    ) {
+      return undefined;
+    }
+    const decoded = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8"),
+    ) as { plugin?: unknown; tenantId?: unknown };
+    return typeof decoded.plugin === "string" &&
+      typeof decoded.tenantId === "string"
+      ? { plugin: decoded.plugin, tenantId: decoded.tenantId }
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** True if a registered plugin (or one of its per-credential instances) supports OAuth. */
@@ -180,18 +302,4 @@ async function rehydrateAliasPlugins(): Promise<void> {
   if (registered > 0) {
     console.log(`Registered ${registered} per-credential plugin instance(s).`);
   }
-}
-
-/**
- * Idempotent: creates integration rows in the Corsair DB for all registered
- * plugins, including per-credential aliases persisted by earlier runs. Must be
- * called once at startup after running migration.sql.
- */
-export async function provision() {
-  await rehydrateAliasPlugins();
-  await setupCorsair(corsair);
-  console.log(
-    "Provisioned Corsair integration rows for:",
-    plugins.map((p) => (p as any).id).join(", "),
-  );
 }

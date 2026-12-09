@@ -1,0 +1,12 @@
+[Unit]
+Description=Avintra sandbox firewall rules
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/avintra/sandbox/iptables-sandbox.sh
+
+[Install]
+WantedBy=multi-user.target

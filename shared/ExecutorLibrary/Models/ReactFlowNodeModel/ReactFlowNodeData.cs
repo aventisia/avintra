@@ -27,7 +27,8 @@ public class ReactFlowNodeData
     // Modern frontend stores this as a JSON object { id, flowId, ... }.
     public JsonElement? SelectedAgent { get; set; }
 
-    // Required on blockNode to specify the selected block.
-    // Modern frontend stores this as a JSON object { id, flowId, ... }.
+    // Legacy Block flows stored their selection here before the Block concept was removed.
+    // Kept so graphs saved with blockNode/selectedBlock still resolve; new Call Agent
+    // nodes always write SelectedAgent.
     public JsonElement? SelectedBlock { get; set; }
 }

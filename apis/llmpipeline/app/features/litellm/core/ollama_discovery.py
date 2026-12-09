@@ -1,7 +1,7 @@
-# Live model discovery for on-prem Ollama.
+# Live model discovery for Ollama (on-prem and Ollama Cloud).
 #
 # When a caller supplies an Ollama credential (BYOK), `GET /v2/llm/models`
-# must report the models actually installed on the on-prem Ollama server rather
+# must report the models actually installed on the Ollama server rather
 # than LiteLLM's static catalog. This module resolves the server's base URL and
 # optional API key from the credential, then calls Ollama's native
 # `GET {base_url}/api/tags` endpoint and maps the result onto the same
@@ -15,13 +15,8 @@ from app.core.logger import log_exception, logger
 from app.core.vault_credential_manager import VaultCredentialManager
 from app.features.auth.authenticated_user import User
 
-from .provider_registry import capability_for_model, model_metadata, normalize_provider
+from .provider_registry import OLLAMA_PROVIDERS, capability_for_model, model_metadata, normalize_provider
 from .schemas import ModelInfo
-
-# Ollama providers that discover models from a live `/api/tags` endpoint.
-# These are the on-prem LiteLLM prefixes. Cloud Ollama (ollama.com) uses the
-# OpenAI-compatible API and is handled by the backend's `OllamaCloud` flow.
-OLLAMA_PROVIDERS = {"ollama", "ollamachat", "ollamacloud"}
 
 # Reasonable timeout for a tag listing on a remote on-prem server.
 _OLLAMA_TAGS_TIMEOUT = httpx.Timeout(30.0)
@@ -30,9 +25,8 @@ _OLLAMA_TAGS_TIMEOUT = httpx.Timeout(30.0)
 def is_onprem_ollama(provider: str) -> bool:
     """Return True when `provider` targets an on-prem Ollama server.
 
-    `ollama` and `ollama_chat` are the on-prem LiteLLM prefixes (they call
-    `GET {base}/api/tags`). Any other provider, including a cloud-style Ollama
-    host, is treated as cloud and discovered via the OpenAI-compatible API.
+    The Ollama providers (on-prem `ollama` / `ollamachat` and `ollamacloud`) all
+    discover their models from `GET {base}/api/tags`.
     """
     return normalize_provider(provider) in OLLAMA_PROVIDERS
 
@@ -97,6 +91,7 @@ def _credential_base_url_and_key(
         tenant_id=str(user.tenant_id) if user.tenant_id else None,
         space_id=user.space_id,
         model_call=True,
+        list_models=True,
     )
     if not credential:
         logger.error(f"[LLM-V2] Invalid Ollama credentials for provider {provider}")

@@ -11,7 +11,6 @@ import { AGENT_HISTORY_PATH } from "./features/version-history";
 import { AgentHistoryPage } from "./pages/AgentHistoryPage";
 import { ExecutionLogsPage } from "./pages/ExecutionLogsPage";
 import { FlowPage } from "./pages/FlowPage";
-import { UiBuilderPage } from "./pages/UiBuilderPage";
 import { VoiceConversationsPage } from "./pages/VoiceConversationsPage";
 
 const queryClient = new QueryClient({
@@ -44,10 +43,6 @@ const router = createBrowserRouter(
         {
           path: EXECUTION_LOG_PATH,
           element: <ExecutionLogsPage />,
-        },
-        {
-          path: "/ui-builder",
-          element: <UiBuilderPage />,
         },
         {
           path: "/agent-conversations",

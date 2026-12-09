@@ -16,7 +16,7 @@ export type NodeExecutionLogType = {
   executedAt?: string;
   inputs: Record<string, unknown>;
   outputs: Record<string, unknown>;
-  /** Id of the parent-flow node (callAgentNode/blockNode) that invoked the sub-flow; empty at top level. */
+  /** Id of the parent-flow node (callAgentNode) that invoked the sub-flow; empty at top level. */
   callerReferenceId?: string;
   /** Id of the innermost active loop (forLoopNode); empty when not inside a loop. */
   loopReferenceId?: string;
