@@ -213,6 +213,7 @@ public class StreamingChatService : IStreamingChatService
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var llmPayload = await BuildLlmPayloadAsync(request, flowVersion, nodeConfig);
+        var replyText = new StringBuilder();
         await foreach (var chunk in RelayPipelineStreamAsync(
             "/api/chat/completions/normalized",
             llmPayload,
@@ -220,7 +221,15 @@ public class StreamingChatService : IStreamingChatService
             flowVersion.IsPublished ? "prod" : "dev",
             cancellationToken))
         {
+            AppendReplyDelta(replyText, chunk);
             yield return chunk;
+        }
+
+        if (request.ConversationId is Guid conversationId && !request.IsTempChat && !cancellationToken.IsCancellationRequested)
+        {
+            var titleModel = await ResolveAgentTitleModelAsync(request, flowVersion, nodeConfig);
+            if (titleModel is not null)
+                await RefineAgentConversationTitleAsync(conversationId, flowVersion.Id, request.UserInput, replyText.ToString(), titleModel, cancellationToken);
         }
     }
 
@@ -280,9 +289,12 @@ public class StreamingChatService : IStreamingChatService
             yield break;
         }
 
+        string? heuristicTitle = null;
+        Guid? titledConversationId = null;
         if (request.ConversationId is Guid conversationId)
         {
-            await TitleLandingConversationAsync(conversationId, request.UserInput, cancellationToken);
+            heuristicTitle = await TitleLandingConversationAsync(conversationId, request.UserInput, cancellationToken);
+            titledConversationId = conversationId;
             if (!request.IsTempChat)
                 await SaveLandingConversationSettingsAsync(conversationId, modelSelection, request, cancellationToken);
         }
@@ -303,8 +315,12 @@ public class StreamingChatService : IStreamingChatService
             yield return chunk;
         }
 
-        if (request.ConversationId is Guid replyConversationId && !cancellationToken.IsCancellationRequested)
+        if (titledConversationId is Guid replyConversationId && !cancellationToken.IsCancellationRequested)
+        {
             await _chatArtifactsService.SaveGeneratedFileAsync(replyConversationId, replyText.ToString(), cancellationToken);
+            if (!request.IsTempChat && heuristicTitle is not null)
+                await RefineLandingTitleAsync(replyConversationId, heuristicTitle, request.UserInput, replyText.ToString(), modelSelection, cancellationToken);
+        }
     }
 
     private static void AppendReplyDelta(StringBuilder replyText, string frame)
@@ -329,18 +345,196 @@ public class StreamingChatService : IStreamingChatService
             .AnyAsync(cancellationToken);
 
     /// <summary>
-    /// Titles a landing conversation from its first message; later turns leave the title alone.
+    /// Titles a landing conversation from its first message and returns the heuristic title, or null when the title already exists.
     /// </summary>
-    private Task TitleLandingConversationAsync(Guid conversationId, string? userInput, CancellationToken cancellationToken)
+    private async Task<string?> TitleLandingConversationAsync(Guid conversationId, string? userInput, CancellationToken cancellationToken)
     {
         var title = ConversationHelpers.BuildLandingTitle(userInput);
-        return _unitOfWork.ConversationRepo
+        var updated = await _unitOfWork.ConversationRepo
             .GetByConditionAsync(w =>
                 w.Id == conversationId &&
                 w.UserId == _userId &&
                 w.FlowVersionId == null &&
                 w.Title == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Title, title), cancellationToken);
+        return updated == 0 ? null : title;
+    }
+
+    /// <summary>
+    /// Replaces the heuristic landing title with an LLM-generated one when the model returns a usable title.
+    /// </summary>
+    private async Task RefineLandingTitleAsync(
+        Guid conversationId,
+        string heuristicTitle,
+        string? userInput,
+        string assistantReply,
+        LlmModelSelection modelSelection,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(userInput) || string.IsNullOrWhiteSpace(assistantReply))
+            return;
+
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(20));
+
+            var generated = await GenerateTitleViaPipelineAsync(conversationId, userInput, assistantReply, modelSelection, "LandingChat", conversationId.ToString(), "Landing Chat Title", "LandingChatTitle", timeout.Token);
+            var title = ConversationHelpers.SanitizeGeneratedTitle(generated, heuristicTitle);
+            if (string.Equals(title, heuristicTitle, StringComparison.Ordinal))
+                return;
+
+            await _unitOfWork.ConversationRepo
+                .GetByConditionAsync(w =>
+                    w.Id == conversationId &&
+                    w.UserId == _userId &&
+                    w.FlowVersionId == null &&
+                    w.Title == heuristicTitle)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Title, title), timeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning("[StreamingChat] Landing title refinement timed out. ConversationId: {ConversationId}", conversationId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[StreamingChat] Landing title refinement failed. ConversationId: {ConversationId}", conversationId);
+        }
+    }
+
+    /// <summary>
+    /// Stores an LLM-generated title on an agent conversation that has none yet; renames and later turns are left alone.
+    /// </summary>
+    private async Task RefineAgentConversationTitleAsync(
+        Guid conversationId,
+        Guid flowVersionId,
+        string? userInput,
+        string assistantReply,
+        LlmModelSelection modelSelection,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(userInput) || string.IsNullOrWhiteSpace(assistantReply))
+            return;
+
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(20));
+
+            var hasTitle = await _unitOfWork.ConversationRepo
+                .GetByConditionAsync(w =>
+                    w.Id == conversationId &&
+                    w.UserId == _userId &&
+                    w.FlowVersionId == flowVersionId &&
+                    w.Title != null)
+                .AnyAsync(timeout.Token);
+            if (hasTitle)
+                return;
+
+            var generated = await GenerateTitleViaPipelineAsync(conversationId, userInput, assistantReply, modelSelection, "Agent", flowVersionId.ToString(), "Agent Chat Title", "AgentChatTitle", timeout.Token);
+            var title = ConversationHelpers.SanitizeGeneratedTitle(generated, string.Empty);
+            if (string.IsNullOrWhiteSpace(title))
+                return;
+
+            await _unitOfWork.ConversationRepo
+                .GetByConditionAsync(w =>
+                    w.Id == conversationId &&
+                    w.UserId == _userId &&
+                    w.FlowVersionId == flowVersionId &&
+                    w.Title == null)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Title, title), timeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning("[StreamingChat] Agent title refinement timed out. ConversationId: {ConversationId}", conversationId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[StreamingChat] Agent title refinement failed. ConversationId: {ConversationId}", conversationId);
+        }
+    }
+
+    /// <summary>
+    /// Resolves the model a title call runs on: the turn's override, then the agent node's model, then the tenant default.
+    /// </summary>
+    private async Task<LlmModelSelection?> ResolveAgentTitleModelAsync(
+        StreamingChatRequestDto request,
+        WorkspaceAPIs.Entities.FlowVersion flowVersion,
+        JsonNode nodeConfig)
+    {
+        var modelSelection = await ResolveModelSelectionAsync(request);
+        if (modelSelection is not null)
+            return modelSelection;
+
+        if (flowVersion.Flow?.Type != FlowTypesEnum.VoiceAgent)
+        {
+            var modelConfig = GetObjectProperty(nodeConfig, "__ModelConfig__Conversation") ?? GetObjectProperty(nodeConfig, "__ModelConfig__");
+            var provider = GetStringProperty(modelConfig, "provider");
+            var model = GetStringProperty(modelConfig, "model");
+            if (!string.IsNullOrWhiteSpace(provider) && !string.IsNullOrWhiteSpace(model))
+                return new LlmModelSelection(provider, model, CredentialReferenceUtil.Resolve(modelConfig));
+        }
+
+        return await ResolveDefaultModelSelectionAsync();
+    }
+
+    /// <summary>
+    /// Asks llmpipeline for a short chat title from the first exchange, or null when the pipeline is unreachable.
+    /// </summary>
+    private async Task<string?> GenerateTitleViaPipelineAsync(
+        Guid conversationId,
+        string userInput,
+        string assistantReply,
+        LlmModelSelection modelSelection,
+        string refType,
+        string refId,
+        string refName,
+        string action,
+        CancellationToken cancellationToken)
+    {
+        var endpoint = $"{_environmentConfig.LlmPipelineApiBaseUrl}/api/v2/llm/generate";
+        var payload = new
+        {
+            provider = modelSelection.Provider,
+            model = modelSelection.Model,
+            input = new object[]
+            {
+                new { role = "system", content = "Generate a short, clear chat title from the conversation below. Respond with only the title: 3 to 6 words, at most 60 characters, no quotes, no trailing punctuation." },
+                new { role = "user", content = ConversationHelpers.BuildChatTitlePrompt(userInput, assistantReply) },
+            },
+            max_output_tokens = 32,
+            stream = false,
+            credential_name = modelSelection.CredentialName,
+            ref_type = refType,
+            ref_id = refId,
+            ref_name = refName,
+            action = action,
+        };
+
+        using var httpClient = _httpClientFactory.CreateClient(LlmPipelineStreamClientName);
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint)
+        {
+            Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json"),
+        };
+        httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+        var currentSpaceId = _currentTenantService.CurrentSpaceId;
+        if (currentSpaceId != Guid.Empty)
+            httpRequest.Headers.Add("X-Space-Id", currentSpaceId.ToString());
+        httpRequest.Headers.Add("X-Env-Type", _currentTenantService.CurrentEnvType == ConfigureEnvironmentType.Prod ? "prod" : "dev");
+
+        using var response = await httpClient.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            _logger.LogWarning(
+                "[StreamingChat] Title generation rejected. ConversationId: {ConversationId}, Status: {StatusCode}, Body: {Body}",
+                conversationId,
+                response.StatusCode,
+                body.Length > 500 ? body[..500] : body);
+            return null;
+        }
+
+        return GetStringProperty(JsonNode.Parse(body), "output");
     }
 
     /// <summary>
