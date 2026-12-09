@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "mainBinaryName": "AvintraDesktopApp",
   "productName": "AvintraDesktopApp",
-  "version": "1.3.3",
+  "version": "1.3.4",
   "identifier": "com.aventisia.avintra",
   "build": {
     "frontendDist": "../dist",
@@ -22,7 +22,7 @@
         "center": true,
         "resizable": true,
         "fullscreen": false,
-        "userAgent": "AvintraDesktopApp/1.3.3"
+        "userAgent": "AvintraDesktopApp/1.3.4"
       }
     ],
     "security": {
