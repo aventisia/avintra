@@ -1,0 +1,290 @@
+import asyncio
+import json
+import posixpath
+import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+
+import aiodocker
+import aiohttp
+
+from app.config import Settings
+from app.errors_ee import FileTooLarge, PathNotAllowed, SandboxUnavailable
+
+SANDBOX_LABEL = "avintra.sandbox"
+SESSION_LABEL = "avintra.session"
+IMAGE_LABEL = "avintra.image"
+WORKSPACE = "/workspace"
+OUTPUTS = f"{WORKSPACE}/outputs"
+RUN_DIR = f"{WORKSPACE}/.run"
+RUN_MARKER = f"{RUN_DIR}/marker"
+PACKAGE_DIR = f"{WORKSPACE}/.pylib"
+CODE_USER = "10001:10001"
+KEEPER_USER = "10002:10002"
+MAX_PATH_LENGTH = 512
+
+# IMPORTANT NOTE: python -I ignores PYTHONPATH and the user site, and does not put the script directory on sys.path,
+# so a file planted next to the script cannot shadow a module; PACKAGE_DIR is added back for packages the code installed.
+PYTHON_BOOTSTRAP = (
+    f"import runpy, sys; sys.path.append('{PACKAGE_DIR}'); runpy.run_path(sys.argv[1], run_name='__main__')"
+)
+
+TMPFS_MOUNTS = {
+    "/tmp": "size=64m,noexec,nosuid",
+    WORKSPACE: f"size=256m,nosuid,uid={CODE_USER.split(':')[0]},gid={CODE_USER.split(':')[1]},mode=0700",
+}
+
+
+# IMPORTANT NOTE: the only place a sandbox container is described; no caller input may reach it.
+def build_container_args(settings: Settings) -> dict:
+    environment = {
+        "HOME": "/tmp",
+        "LANG": "C.UTF-8",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "MPLCONFIGDIR": "/tmp/mpl",
+        "MPLBACKEND": "Agg",
+    }
+    if settings.uses_proxy:
+        environment.update(
+            {
+                "HTTP_PROXY": settings.proxy_url,
+                "HTTPS_PROXY": settings.proxy_url,
+                "http_proxy": settings.proxy_url,
+                "https_proxy": settings.proxy_url,
+                "NO_PROXY": "",
+                "PIP_TARGET": PACKAGE_DIR,
+                "PIP_NO_CACHE_DIR": "1",
+                "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+            }
+        )
+
+    host_config = {
+        "Runtime": settings.runtime,
+        "NetworkMode": settings.network,
+        "ReadonlyRootfs": True,
+        "Memory": 1024 * 1024 * 1024,
+        "MemorySwap": 1024 * 1024 * 1024,
+        "NanoCpus": 1_000_000_000,
+        "PidsLimit": 256,
+        "CapDrop": ["ALL"],
+        "SecurityOpt": ["no-new-privileges"],
+        "Init": True,
+        "Privileged": False,
+        "PublishAllPorts": False,
+        "AutoRemove": False,
+        "RestartPolicy": {"Name": "no"},
+        "Tmpfs": dict(TMPFS_MOUNTS),
+        "Ulimits": [
+            {"Name": "nofile", "Soft": 1024, "Hard": 1024},
+            {"Name": "core", "Soft": 0, "Hard": 0},
+        ],
+    }
+    if settings.cgroup_parent:
+        host_config["CgroupParent"] = settings.cgroup_parent
+    if not settings.uses_proxy:
+        host_config["Dns"] = []
+
+    return {
+        "Image": settings.image,
+        "Cmd": ["sleep", "infinity"],
+        # IMPORTANT NOTE: the keeper process runs as another uid than the code, so the cleanup `kill -9 -1` after a
+        # timeout, which kills every process of the code's uid, never stops the container.
+        "User": KEEPER_USER,
+        "WorkingDir": "/",
+        "Env": [f"{key}={value}" for key, value in environment.items()],
+        "NetworkDisabled": settings.network == "none",
+        "Labels": {SANDBOX_LABEL: "1", IMAGE_LABEL: settings.image},
+        "HostConfig": host_config,
+    }
+
+
+def normalize_workspace_path(path: str) -> str:
+    if not isinstance(path, str) or not path or "\x00" in path or "\\" in path or len(path) > MAX_PATH_LENGTH:
+        raise PathNotAllowed("path is empty, too long or has forbidden characters")
+    if ".." in path.split("/"):
+        raise PathNotAllowed("path must not contain ..")
+    absolute = path if path.startswith("/") else f"{WORKSPACE}/{path}"
+    normalized = posixpath.normpath(absolute)
+    if not normalized.startswith(f"{WORKSPACE}/"):
+        raise PathNotAllowed("path must be inside /workspace")
+    if normalized == RUN_DIR or normalized.startswith(f"{RUN_DIR}/"):
+        raise PathNotAllowed("path is reserved")
+    return normalized
+
+
+@dataclass
+class CappedBuffer:
+    limit: int
+    data: bytearray = field(default_factory=bytearray)
+    truncated: bool = False
+
+    def add(self, chunk: bytes) -> None:
+        room = self.limit - len(self.data)
+        if room > 0:
+            self.data.extend(chunk[:room])
+        if len(chunk) > max(room, 0):
+            self.truncated = True
+
+
+@dataclass(frozen=True)
+class ExecOutput:
+    stdout: bytes
+    stderr: bytes
+    stdout_truncated: bool
+    stderr_truncated: bool
+    exit_code: int | None
+
+
+@dataclass(frozen=True)
+class SandboxInfo:
+    container_id: str
+    session_key: str
+    created_at: float
+    running: bool
+
+
+@dataclass(frozen=True)
+class ContainerState:
+    running: bool
+    oom_killed: bool
+
+
+@contextmanager
+def docker_errors():
+    try:
+        yield
+    except (aiodocker.exceptions.DockerError, aiohttp.ClientError, OSError) as error:
+        raise SandboxUnavailable(f"docker: {error}") from error
+
+
+class DockerRuntime:
+    def __init__(self, settings: Settings, docker: aiodocker.Docker | None = None) -> None:
+        self._settings = settings
+        self._docker = docker or aiodocker.Docker(url=settings.docker_host)
+
+    async def close(self) -> None:
+        await self._docker.close()
+
+    async def available_runtimes(self) -> list[str]:
+        with docker_errors():
+            info = await self._docker.system.info()
+        return list((info.get("Runtimes") or {}).keys())
+
+    async def create(self, session_key: str) -> str:
+        config = build_container_args(self._settings)
+        config["Labels"][SESSION_LABEL] = session_key
+        with docker_errors():
+            container = await self._docker.containers.create(config, name=f"avintra-sbx-{uuid.uuid4().hex[:12]}")
+            try:
+                await container.start()
+            except BaseException:
+                await container.delete(force=True)
+                raise
+        return container.id
+
+    async def list_sandboxes(self) -> list[SandboxInfo]:
+        with docker_errors():
+            containers = await self._docker.containers.list(
+                all=True, filters=json.dumps({"label": [f"{SANDBOX_LABEL}=1"]})
+            )
+        return [
+            SandboxInfo(
+                container_id=container.id,
+                session_key=(container["Labels"] or {}).get(SESSION_LABEL, ""),
+                created_at=float(container["Created"]),
+                running=container["State"] == "running",
+            )
+            for container in containers
+        ]
+
+    async def state(self, container_id: str) -> ContainerState:
+        try:
+            with docker_errors():
+                shown = await self._docker.containers.container(container_id).show()
+        except SandboxUnavailable:
+            return ContainerState(running=False, oom_killed=False)
+        state = shown.get("State") or {}
+        return ContainerState(running=bool(state.get("Running")), oom_killed=bool(state.get("OOMKilled")))
+
+    async def remove(self, container_id: str) -> None:
+        try:
+            with docker_errors():
+                await self._docker.containers.container(container_id).delete(force=True)
+        except SandboxUnavailable as error:
+            if "No such container" not in str(error):
+                raise
+
+    async def run_python(self, container_id: str, code: str, timeout_s: int, run_number: int) -> ExecOutput:
+        script_path = f"{RUN_DIR}/{run_number}.py"
+        code_bytes = code.encode("utf-8")
+        prepare = (
+            f'mkdir -p {RUN_DIR} {OUTPUTS} {WORKSPACE}/inputs && rm -f {RUN_DIR}/*.py && touch {RUN_MARKER} '
+            f'&& head -c "$1" > "$2"'
+        )
+        written = await self._exec(container_id, ["sh", "-c", prepare, "sh", str(len(code_bytes)), script_path], stdin=code_bytes)
+        if written.exit_code != 0:
+            raise SandboxUnavailable("could not place the code in the sandbox")
+        command = ["timeout", "-s", "KILL", str(timeout_s), "python", "-I", "-u", "-c", PYTHON_BOOTSTRAP, script_path]
+        return await self._exec(container_id, command, max_output=self._settings.max_output_bytes)
+
+    async def list_new_outputs(self, container_id: str) -> list[tuple[str, int]]:
+        command = ["find", OUTPUTS, "-type", "f", "-newer", RUN_MARKER, "-printf", "%P\\0%s\\0"]
+        found = await self._exec(container_id, command, max_output=64 * 1024)
+        fields = found.stdout.split(b"\x00")
+        pairs = zip(fields[0::2], fields[1::2])
+        files = [(name.decode("utf-8", "replace"), int(size)) for name, size in pairs if name and size.isdigit()]
+        return files[: self._settings.max_output_files]
+
+    async def kill_code_processes(self, container_id: str) -> None:
+        await self._exec(container_id, ["sh", "-c", "kill -9 -1"])
+
+    async def write_file(self, container_id: str, path: str, data: bytes) -> None:
+        target = normalize_workspace_path(path)
+        if len(data) > self._settings.max_file_bytes:
+            raise FileTooLarge(f"file is larger than {self._settings.max_file_bytes} bytes")
+        script = 'mkdir -p "$(dirname "$2")" && head -c "$1" > "$2"'
+        written = await self._exec(container_id, ["sh", "-c", script, "sh", str(len(data)), target], stdin=data)
+        if written.exit_code != 0:
+            raise SandboxUnavailable("could not write the file in the sandbox")
+
+    async def read_file(self, container_id: str, path: str, max_bytes: int) -> bytes:
+        source = normalize_workspace_path(path)
+        limit = min(max_bytes, self._settings.max_file_bytes)
+        script = 'test -f "$1" && test ! -L "$1" && head -c "$2" -- "$1"'
+        read = await self._exec(container_id, ["sh", "-c", script, "sh", source, str(limit + 1)], max_output=limit + 1)
+        if read.exit_code != 0:
+            raise PathNotAllowed("not a regular file")
+        if len(read.stdout) > limit:
+            raise FileTooLarge(f"file is larger than {limit} bytes")
+        return read.stdout
+
+    async def _exec(
+        self,
+        container_id: str,
+        command: list[str],
+        *,
+        stdin: bytes | None = None,
+        max_output: int = 64 * 1024,
+    ) -> ExecOutput:
+        stdout, stderr = CappedBuffer(max_output), CappedBuffer(max_output)
+        with docker_errors():
+            container = self._docker.containers.container(container_id)
+            execution = await container.exec(
+                cmd=command, stdin=stdin is not None, user=CODE_USER, workdir=WORKSPACE
+            )
+            async with execution.start(detach=False) as stream:
+                if stdin is not None:
+                    await stream.write_in(stdin)
+                while (message := await stream.read_out()) is not None:
+                    (stdout if message.stream == 1 else stderr).add(message.data)
+            exit_code = await self._exit_code(execution)
+        return ExecOutput(bytes(stdout.data), bytes(stderr.data), stdout.truncated, stderr.truncated, exit_code)
+
+    @staticmethod
+    async def _exit_code(execution) -> int | None:
+        for _ in range(20):
+            info = await execution.inspect()
+            if not info.get("Running"):
+                return info.get("ExitCode")
+            await asyncio.sleep(0.05)
+        return None

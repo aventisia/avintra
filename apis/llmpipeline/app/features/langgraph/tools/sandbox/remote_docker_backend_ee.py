@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import base64
+
+import httpx
+
+from app.features.langgraph.tools.sandbox.backend_ee import (
+    CodeTooLarge,
+    ExecResult,
+    FileTooLarge,
+    PathNotAllowed,
+    ProducedFile,
+    SandboxLimitReached,
+    SandboxGone,
+    SandboxRef,
+    SandboxSpec,
+    SandboxUnavailable,
+)
+from app.features.langgraph.tools.sandbox.session_key_ee import derive_session_key
+
+CONNECT_TIMEOUT_S = 5.0
+WALL_GRACE_S = 30.0
+
+
+class RemoteDockerBackend:
+    def __init__(self, base_url: str, token: str, client: httpx.AsyncClient | None = None) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._headers = {"Authorization": f"Bearer {token}"}
+        self._client = client or httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=CONNECT_TIMEOUT_S))
+
+    async def create(self, spec: SandboxSpec) -> SandboxRef:
+        key = derive_session_key(spec.tenant_id, spec.user_id, spec.conversation_id)
+        body = {
+            "context": {
+                "tenant_id": spec.tenant_id,
+                "user_id": spec.user_id,
+                "conversation_id": spec.conversation_id,
+            }
+        }
+        data = (await self._send("PUT", f"/v1/sessions/{key}", json=body)).json()
+        return SandboxRef(session_key=key, sandbox_id=data["sandbox_id"], created=bool(data.get("created")))
+
+    async def exec(self, ref: SandboxRef, code: str, timeout_s: int) -> ExecResult:
+        response = await self._send(
+            "POST",
+            f"/v1/sessions/{ref.session_key}/exec",
+            json={"code": code, "timeout_s": timeout_s},
+            timeout=timeout_s + WALL_GRACE_S,
+        )
+        data = response.json()
+        return ExecResult(
+            stdout=data["stdout"],
+            stderr=data["stderr"],
+            exit_code=data["exit_code"],
+            timed_out=data["timed_out"],
+            oom_killed=data["oom_killed"],
+            stdout_truncated=data["stdout_truncated"],
+            stderr_truncated=data["stderr_truncated"],
+            duration_ms=data["duration_ms"],
+            workspace_reset=data["workspace_reset"],
+            files=[ProducedFile(name=item["path"], size_bytes=item["size_bytes"]) for item in data["files"]],
+        )
+
+    async def write_file(self, ref: SandboxRef, path: str, data: bytes) -> None:
+        await self._send(
+            "PUT",
+            f"/v1/sessions/{ref.session_key}/files",
+            json={"path": path, "data_b64": base64.b64encode(data).decode("ascii")},
+        )
+
+    async def read_file(self, ref: SandboxRef, path: str, max_bytes: int) -> bytes:
+        response = await self._send(
+            "GET",
+            f"/v1/sessions/{ref.session_key}/files",
+            params={"path": path, "max_bytes": max_bytes},
+        )
+        return response.content
+
+    async def destroy(self, ref: SandboxRef) -> None:
+        await self._send("DELETE", f"/v1/sessions/{ref.session_key}")
+
+    async def _send(self, method: str, path: str, **kwargs) -> httpx.Response:
+        try:
+            response = await self._client.request(method, self._base_url + path, headers=self._headers, **kwargs)
+        except httpx.HTTPError as error:
+            raise SandboxUnavailable("the sandbox service is not reachable") from error
+        if response.status_code < 400:
+            return response
+        raise _error_for(response)
+
+
+def _error_for(response: httpx.Response) -> Exception:
+    try:
+        code = response.json().get("code", "")
+    except ValueError:
+        code = ""
+    if response.status_code == 429 or code == "limit_reached":
+        return SandboxLimitReached("the sandbox limit is reached")
+    if code == "path_not_allowed":
+        return PathNotAllowed("the path is not allowed")
+    if code == "file_too_large":
+        return FileTooLarge("the file is too large")
+    if code == "code_too_large":
+        return CodeTooLarge("the code is too large")
+    if code == "no_such_sandbox":
+        return SandboxGone("the sandbox was removed")
+    return SandboxUnavailable(f"the sandbox service answered {response.status_code}")

@@ -15,6 +15,10 @@ from app.features.langgraph.tools.tool_config_utils import (
     field,
     platform_candidate_entries,
 )
+from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
+    RUN_PYTHON_TOOL_NAME,
+    sandbox_offered,
+)
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 from app.features.llm_providers.services.corsair_sidecar_service import is_corsair_tool
@@ -228,6 +232,8 @@ async def resolve_tools(
     tools: list[BaseTool] = []
     corsair_names: list[str] = []
     for name in selected_tool_names:
+        if name.casefold() == RUN_PYTHON_TOOL_NAME and not sandbox_offered(llm_request):
+            continue
         registered = tool_registry.get(name)
         if registered is not None:
             tools.append(registered)

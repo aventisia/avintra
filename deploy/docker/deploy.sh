@@ -38,11 +38,12 @@ new_secret() {
 }
 
 # IMPORTANT NOTE: data is encrypted or signed with these values, so new ones are created only on a server that has never
-# deployed, and only in place of the placeholder; real values are never replaced.
+# deployed, and only in place of the placeholder; real values are never replaced. SANDBOX_API_TOKEN protects no stored data, so it is also filled later.
 fill_generated_secrets() {
   local key generated=0
   for key in $(sed -n "s/^\([A-Z0-9_]*\)=$PLACEHOLDER\$/\1/p" .env); do
-    [ ! -s deploy.log ] || { echo "$key is $PLACEHOLDER on a server that has deployed before; put back its existing value" >&2; exit 2; }
+    [ ! -s deploy.log ] || [ "$key" = SANDBOX_API_TOKEN ] \
+      || { echo "$key is $PLACEHOLDER on a server that has deployed before; put back its existing value" >&2; exit 2; }
     sed -i "s|^$key=$PLACEHOLDER\$|$key=$(new_secret "$key")|" .env
     echo "==> generated $key in .env"
     generated=1
@@ -151,6 +152,11 @@ wait_until() {
   return 1
 }
 
+sandbox_healthy() {
+  dc exec -T sandbox-api python -c \
+    "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4007/healthz', timeout=3)" 2>/dev/null
+}
+
 wait_for_services() {
   local url urls=(http://127.0.0.1:4000/ http://127.0.0.1:4001/ http://127.0.0.1:4003/health-check
                   http://127.0.0.1:7880/ http://127.0.0.1:8080/)
@@ -161,7 +167,8 @@ wait_for_services() {
   for url in "${urls[@]}"; do
     wait_until "$url" http_answers "$url" || return 1
   done
-  wait_until corsair-api corsair_healthy
+  wait_until corsair-api corsair_healthy || return 1
+  if has_service sandbox-api; then wait_until sandbox-api sandbox_healthy; fi
 }
 
 # IMPORTANT NOTE: Corsair migrations are not reverted, so the restored release runs against the newer schema; safe while migrations only add.
@@ -203,6 +210,33 @@ for i in $(seq 1 40); do
   [ "$i" -eq 40 ] && { echo "images for $AVINTRA_TAG not found" >&2; exit 4; }
   sleep 30
 done
+
+prepare_sandbox() {
+  local ns docker_gid
+  ns="$(env_value DOCKERHUB_NS)"
+  grep -q '^SANDBOX_API_TOKEN=.' .env || {
+    sed -i '/^SANDBOX_API_TOKEN=$/d' .env
+    printf '\nSANDBOX_API_TOKEN=%s\n' "$(new_secret SANDBOX_API_TOKEN)" >> .env
+    echo "==> generated SANDBOX_API_TOKEN in .env"
+  }
+  grep -q '^DOCKER_GID=' .env || {
+    docker_gid="$(getent group docker | cut -d: -f3)"
+    [ -n "$docker_gid" ] || { echo "the code sandbox needs the docker group on this host" >&2; exit 2; }
+    printf '\nDOCKER_GID=%s\n' "$docker_gid" >> .env
+  }
+  echo "==> pulling the sandbox image"
+  docker pull --quiet "${ns:-aventisia}/avintra-sandbox:$AVINTRA_TAG" >/dev/null
+  if has_service sandbox-egress; then
+    mkdir -p sandbox
+    for file in squid.conf allowlist.txt iptables-sandbox.sh avintra-sandbox-firewall.service; do
+      curl -fsSL -o "sandbox/$file" "$SOURCE_URL/sandbox/$file"
+    done
+    chmod +x sandbox/iptables-sandbox.sh
+    systemctl is-active --quiet avintra-sandbox-firewall \
+      || { echo "sandbox-egress needs the avintra-sandbox-firewall unit running first (HOSTING.md, Allow package installs)" >&2; exit 2; }
+  fi
+}
+if has_service sandbox-api; then prepare_sandbox; fi
 
 changes_started=1
 echo "==> syncing skills, Corsair configs and the Runner install script into $FILES"

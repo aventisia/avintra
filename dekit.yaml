@@ -64,3 +64,10 @@ tasks:
     cmd: node --run dev
     cwd: apis/corsair
     tags: [backend]
+  sandbox_api:
+    # IMPORTANT NOTE: runs sandboxes with runc and needs Docker; build the image first (apis/sandbox/README.md). Not started by `dekit up`.
+    cmd: !js '[std.path.join(ctx.dir, "apis/sandbox/venv", /^[A-Za-z]:/.test(ctx.dir) ? "Scripts/python.exe" : "bin/python"), "-m", "uvicorn", "app.main_ee:create_app", "--factory", "--port", "4007"]'
+    cwd: apis/sandbox
+    env: {ENV: local}
+    autostart: false
+    tags: [backend]
