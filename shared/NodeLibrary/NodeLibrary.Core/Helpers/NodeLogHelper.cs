@@ -18,9 +18,10 @@ public static class NodeLogHelper
     // IMPORTANT NOTE: keys are matched on fragments, so a future key that merely contains one of them
     // is masked too; credential, provider and action names must never be listed here. "authentication"
     // is matched exactly because its value can carry a connection string under a non-secret key.
+    // "token" is handled apart in IsSecretKey because LLM usage keys ending in "tokens", such as input_tokens, are numeric counts.
     private static readonly string[] SecretKeyFragments =
     [
-        "password", "passwd", "pwd", "secret", "token", "apikey", "authkey", "authorization", "connectionstring", "accountkey"
+        "password", "passwd", "pwd", "secret", "apikey", "authkey", "authorization", "connectionstring", "accountkey"
     ];
 
     private static readonly Regex AuthorizationPattern = new(
@@ -129,12 +130,20 @@ public static class NodeLogHelper
         return stringValue.Length > MaxJsonStringLength ? stringValue[..MaxJsonStringLength] + TruncationSuffix : stringValue;
     }
 
-    private static bool IsSecretKey(string key)
+    private static bool IsSecretKey(string key, JsonNode? value)
     {
         var normalized = key.Replace("_", string.Empty).Replace("-", string.Empty).ToLowerInvariant();
-        return normalized == "authentication"
-            || (!NonSecretKeyNames.Contains(normalized)
-                && SecretKeyFragments.Any(fragment => normalized.Contains(fragment)));
+        if (normalized == "authentication")
+            return true;
+        if (NonSecretKeyNames.Contains(normalized))
+            return false;
+        if (SecretKeyFragments.Any(fragment => normalized.Contains(fragment)))
+            return true;
+
+        var isTokenCount = normalized.EndsWith("tokens")
+            && value is JsonValue jsonValue
+            && jsonValue.GetValueKind() == JsonValueKind.Number;
+        return normalized.Contains("token") && !isTokenCount;
     }
 
     /// <summary>
@@ -223,7 +232,7 @@ public static class NodeLogHelper
             case JsonObject obj:
                 foreach (var property in obj.ToList())
                 {
-                    if (IsSecretKey(property.Key))
+                    if (IsSecretKey(property.Key, property.Value))
                     {
                         obj[property.Key] = RedactedValue;
                     }
