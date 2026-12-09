@@ -318,7 +318,12 @@ public class AssistChatService : IAssistChatService
                 {
                     s.Id,
                     Name = s.Flow != null ? s.Flow.Name : string.Empty,
+                    Description = s.Flow != null ? s.Flow.Description : null,
                     s.ReactFlowObject,
+                    HistoryReactFlowObject = s.FlowVersionHistories
+                        .OrderByDescending(h => h.CreatedOn)
+                        .Select(h => h.ReactFlowObject)
+                        .FirstOrDefault(),
                 })
                 .FirstOrDefaultAsync();
 
@@ -333,13 +338,18 @@ public class AssistChatService : IAssistChatService
             }
 
             var (provider, model) = ChatAgentGraphHelpers.GetChatAgentModel(flowVersion.ReactFlowObject);
+            var defaultActions = AssistChatHelpers.GetChatDefaultActions(
+                flowVersion.HistoryReactFlowObject,
+                flowVersion.ReactFlowObject);
 
             var chatAgent = new AssistChatAgentDto
             {
                 FlowVersionId = flowVersion.Id,
                 Name = flowVersion.Name,
+                Description = flowVersion.Description,
                 ModelProvider = provider,
                 ModelId = model,
+                DefaultActions = defaultActions,
             };
 
             serviceResponse.Data = chatAgent;

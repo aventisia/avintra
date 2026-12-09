@@ -1,7 +1,7 @@
 namespace WorkspaceAPIs.DTOs;
 
 /// <summary>
-/// A published chat agent as a Home chat runs it: its name and configured model.
+/// A published chat agent as a Home chat runs it: its name, description, configured model and default actions.
 /// </summary>
 public class AssistChatAgentDto
 {
@@ -11,9 +11,14 @@ public class AssistChatAgentDto
     public Guid FlowVersionId { get; set; }
 
     /// <summary>
-    /// Gets or sets the agent's name.
+    /// Gets or sets the agent's name. Max-255 characters.
     /// </summary>
     public required string Name { get; set; }
+
+    /// <summary>
+    /// Gets or sets the agent's description. Max-500 characters.
+    /// </summary>
+    public string? Description { get; set; }
 
     /// <summary>
     /// Gets or sets the LiteLLM provider of the agent's configured model, or null when unreadable.
@@ -24,4 +29,9 @@ public class AssistChatAgentDto
     /// Gets or sets the agent's configured model, or null when unreadable.
     /// </summary>
     public string? ModelId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the default actions configured for the chat agent.
+    /// </summary>
+    public List<string> DefaultActions { get; set; } = [];
 }
