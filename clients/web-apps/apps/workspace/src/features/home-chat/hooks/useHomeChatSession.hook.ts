@@ -6,6 +6,7 @@ import {
   HOME_CHAT_CONVERSATION_ROUTE,
   HOME_CHAT_TEMPORARY_PARAM,
 } from "../constants/home-chat.constant";
+import { parseHomeChatAgentParam } from "../utils/home-chat-link.util";
 
 type HomeChatSession = {
   key: number;
@@ -24,7 +25,7 @@ export const useHomeChatSession = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const agentFlowVersionId = searchParams.get(HOME_CHAT_AGENT_PARAM) ?? undefined;
+  const agentFlowVersionId = parseHomeChatAgentParam(searchParams.get(HOME_CHAT_AGENT_PARAM));
   const isTemporary =
     !agentFlowVersionId &&
     !routeConversationId &&
@@ -45,16 +46,16 @@ export const useHomeChatSession = () => {
   }
 
   const onConversationCreated = useCallback(
-    (conversationId: string) => {
+    (conversationId: string, createdFlowVersionId?: string | null) => {
       setSession((current) => ({ ...current, conversationId }));
-      const agentParam = agentFlowVersionId
-        ? `?${HOME_CHAT_AGENT_PARAM}=${encodeURIComponent(agentFlowVersionId)}`
+      const agentParam = createdFlowVersionId
+        ? `?${HOME_CHAT_AGENT_PARAM}=${encodeURIComponent(createdFlowVersionId)}`
         : "";
       navigate(`${HOME_CHAT_CONVERSATION_ROUTE}/${conversationId}${agentParam}`, {
         replace: true,
       });
     },
-    [agentFlowVersionId, navigate],
+    [navigate],
   );
 
   const onConversationMissing = useCallback(() => navigate("/", { replace: true }), [navigate]);

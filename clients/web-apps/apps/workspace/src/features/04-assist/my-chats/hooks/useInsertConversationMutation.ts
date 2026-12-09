@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
 import { insertConversation } from "../apis/assist-conversations-apis";
+import { EXTERNAL_CHATS_BASE } from "../constants/external-chats-route.constant";
 
 export const useInsertConversationMutation = () => {
   const queryClient = useQueryClient();
@@ -13,7 +14,7 @@ export const useInsertConversationMutation = () => {
     mutationFn: insertConversation,
 
     onSuccess: (response) => {
-      navigate(`/external/chats/${response.data.flowVersionId}/${response.data.id}`);
+      navigate(`${EXTERNAL_CHATS_BASE}/${response.data.flowVersionId}/${response.data.id}`);
 
       queryClient.invalidateQueries({ queryKey: ["chat-agents", "active"] });
     },

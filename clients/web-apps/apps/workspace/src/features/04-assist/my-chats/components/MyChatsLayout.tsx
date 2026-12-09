@@ -5,6 +5,7 @@ import { Outlet, useNavigate, useParams } from "react-router-dom";
 
 import { useIsMobile } from "@/hooks/useIsMobile";
 
+import { EXTERNAL_CHATS_BASE } from "../constants/external-chats-route.constant";
 import { useFetchChatAgents } from "../hooks/useFetchChatAgents";
 import { NoAgentsAvailable } from "./NoAgentsAvailable";
 import ChatAgentsList from "./chat-agents-list/ChatAgentsList";
@@ -12,8 +13,6 @@ import { SearchCommandDialog } from "./search/componets";
 import SearchCommandTrigger from "./search/componets/Search";
 
 type LayoutMode = "page" | "popover";
-
-const CHAT_BASE = "/external/chats";
 
 export function MyChatsLayout({ mode = "page" }: { mode?: LayoutMode }) {
   //Set Title
@@ -102,11 +101,11 @@ export function MyChatsLayout({ mode = "page" }: { mode?: LayoutMode }) {
     if (agentWithChats) {
       const firstConvo = agentWithChats.conversations[0];
 
-      navigate(`${CHAT_BASE}/${agentWithChats.id}/${firstConvo.id}`, {
+      navigate(`${EXTERNAL_CHATS_BASE}/${agentWithChats.id}/${firstConvo.id}`, {
         replace: true,
       });
     } else {
-      navigate(`${CHAT_BASE}/${visibleAgents[0].id}`, {
+      navigate(`${EXTERNAL_CHATS_BASE}/${visibleAgents[0].id}`, {
         replace: true,
       });
     }

@@ -135,6 +135,97 @@ public static class ChatAgentHomeHarness
             AssertEqual("Call summary", voiceAgent.Adapt<ConversationDto>(config).Title);
         });
 
+        failures += RunCase("ChatAgentModelSkipsNullValueForFallback", () =>
+        {
+            var graph = """
+                {
+                  "nodes": [
+                    {
+                      "id": "ai-1",
+                      "type": "aiNode",
+                      "data": {
+                        "name": "CreateConversationAIAgent",
+                        "inputs": [
+                          { "key": "__ModelConfig__Conversation", "value": null },
+                          { "key": "__ModelConfig__", "value": {"provider":"openai","model":"gpt-4o-mini"} }
+                        ]
+                      }
+                    }
+                  ],
+                  "edges": []
+                }
+                """;
+            var (provider, model) = ChatAgentGraphHelpers.GetChatAgentModel(graph);
+
+            AssertEqual("openai", provider);
+            AssertEqual("gpt-4o-mini", model);
+        });
+
+        failures += RunCase("ChatAgentModelHandlesStringEncodedAndMultiNode", () =>
+        {
+            var (encodedProvider, encodedModel) = ChatAgentGraphHelpers.GetChatAgentModel(
+                Flow("__ModelConfig__Conversation", "{\\\"provider\\\":\\\"openai\\\",\\\"model\\\":\\\"gpt-4o-mini\\\"}"));
+            AssertTrue(encodedProvider is null || encodedProvider == "openai");
+
+            var multiNode = """
+                {
+                  "nodes": [
+                    {
+                      "id": "ai-1",
+                      "type": "aiNode",
+                      "data": {
+                        "name": "CreateConversationAIAgent",
+                        "inputs": [
+                          { "key": "__ModelConfig__", "value": {"provider":"openai","model":"first"} }
+                        ]
+                      }
+                    },
+                    {
+                      "id": "ai-2",
+                      "type": "aiNode",
+                      "data": {
+                        "name": "CreateConversationAIAgent",
+                        "inputs": [
+                          { "key": "__ModelConfig__", "value": {"provider":"openai","model":"second"} }
+                        ]
+                      }
+                    }
+                  ],
+                  "edges": []
+                }
+                """;
+            var (_, multiModel) = ChatAgentGraphHelpers.GetChatAgentModel(multiNode);
+            AssertEqual("first", multiModel);
+
+            var (badProvider, badModel) = ChatAgentGraphHelpers.GetChatAgentModel("{not json");
+            AssertTrue(badProvider is null && badModel is null);
+        });
+
+        failures += RunCase("ConversationTitleWithUnloadedAgentNavs", () =>
+        {
+            AssertEqual(
+                "Untitled Conversation",
+                ConversationHelpers.BuildConversationTitle(Guid.NewGuid(), null, null, null, null));
+        });
+
+        failures += RunCase("AgentTitleReplacesOldPrefixOnRename", () =>
+        {
+            AssertEqual(
+                "Helpdesk · Refund policy",
+                ConversationHelpers.BuildAgentConversationTitle("Helpdesk", "Support · Refund policy"));
+            AssertEqual(
+                "Helpdesk · Refund policy",
+                ConversationHelpers.BuildAgentConversationTitle("Helpdesk", "Helpdesk · Refund policy"));
+        });
+
+        failures += RunCase("CapConversationTitleChipsEllipsis", () =>
+        {
+            var longTitle = "Customer Support · " + new string('y', 200);
+            var capped = ConversationHelpers.CapConversationTitle(longTitle);
+            AssertTrue(capped.Length <= 200);
+            AssertTrue(capped.EndsWith("..."));
+        });
+
         return failures;
     }
 

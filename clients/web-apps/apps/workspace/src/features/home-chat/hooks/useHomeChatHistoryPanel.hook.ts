@@ -1,6 +1,6 @@
 import { type ChatHistoryProject, type ChatSidebarHistoryProps } from "@avplatform/chat";
 import { useShowAlertHandler } from "@avplatform/ui/hooks";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useHref, useMatch, useNavigate } from "react-router-dom";
 
 import { HOME_CHAT_CONVERSATION_ROUTE } from "../constants/home-chat.constant";
@@ -24,7 +24,10 @@ export const useHomeChatHistoryPanel = (onNavigate?: () => void) => {
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [sharingChat, setSharingChat] = useState<HomeChatActiveChat | null>(null);
   const history = useHomeChatHistory(showArchived, showArchived ? null : projectId);
-  const agentByChatId = new Map(history.items.map((item) => [item.id, item.flowVersionId]));
+  const agentByChatId = useMemo(
+    () => new Map(history.items.map((item) => [item.id, item.flowVersionId])),
+    [history.items],
+  );
   const {
     renameChat,
     togglePin,
@@ -95,7 +98,12 @@ export const useHomeChatHistoryPanel = (onNavigate?: () => void) => {
     onRename: renameChat,
     onTogglePin: togglePin,
     onShare: ({ id, title, isShared }) =>
-      setSharingChat({ id, title, isShared: isShared ?? false }),
+      setSharingChat({
+        id,
+        title,
+        isShared: isShared ?? false,
+        flowVersionId: agentByChatId.get(id) ?? null,
+      }),
     showArchived,
     onShowArchivedChange: setShowArchived,
     onToggleArchive: ({ id }) => {

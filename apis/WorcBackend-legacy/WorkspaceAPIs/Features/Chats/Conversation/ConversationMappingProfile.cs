@@ -23,6 +23,7 @@ namespace WorkspaceAPIs.MappingProfiles
                    .Ignore(dest => dest.TenantId)
                    .Ignore(dest => dest.Channel)
                    .Ignore(dest => dest.Title)
+                   .Ignore(dest => dest.Status)
                    .IgnoreNullValues(true);
           }
 
