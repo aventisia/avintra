@@ -34,6 +34,9 @@ const PLATFORM_SPEECH_MODEL: HomeChatSpeechModel = {
   credentialName: null,
 };
 
+export { createHomeChatAgentModel } from "../utils/home-chat-models.util";
+export type { HomeChatModelGroup } from "../utils/home-chat-models.util";
+
 /**
  * Derives the Home composer's model options from the member-readable model list,
  * keeping the admin provider list only for the dictation speech model.

@@ -12,13 +12,13 @@ import {
 
 import { AgentRun } from "../../types/agent-row.type";
 
-const getRunPath = (kind: AgentRun["kind"]) =>
-  kind === "voice" ? "/assist/voice" : "/assist/chats";
-
 const CHAT_VOICE_ACTIONS = {
   chat: { label: "Open chat", Icon: ChatCircleIcon },
   voice: { label: "Open voice", Icon: PhoneCallIcon },
 } as const;
+
+const getRunPath = (run: AgentRun) =>
+  run.kind === "voice" ? `/assist/voice/${run.versionId}` : `/?agent=${run.versionId}`;
 
 type AgentRunControlProps = {
   run: AgentRun;
@@ -54,7 +54,7 @@ export const AgentRunControl = ({ run, flowName }: AgentRunControlProps) => {
         size="icon8"
         className="hover:bg-hover"
         aria-label={label}
-        onClick={() => navigate(`${getRunPath(run.kind)}/${run.versionId}`)}
+        onClick={() => navigate(getRunPath(run))}
       >
         <Icon className="h-[1.125rem] w-[1.125rem] text-ink-2" />
       </Button>

@@ -13,7 +13,7 @@ export const useInsertConversationMutation = () => {
     mutationFn: insertConversation,
 
     onSuccess: (response) => {
-      navigate(`/assist/chats/${response.data.flowVersionId}/${response.data.id}`);
+      navigate(`/external/chats/${response.data.flowVersionId}/${response.data.id}`);
 
       queryClient.invalidateQueries({ queryKey: ["chat-agents", "active"] });
     },

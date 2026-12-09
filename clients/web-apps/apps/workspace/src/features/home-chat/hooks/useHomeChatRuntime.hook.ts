@@ -26,6 +26,8 @@ import { withMentionedFiles } from "../utils/mentioned-files.util";
 
 type HomeChatRuntimeInput = {
   conversationId?: string;
+  /** The published agent this thread runs on, if any. */
+  flowVersionId?: string;
   /** A temporary chat sends its earlier turns with each message and is never saved. */
   isTemporary?: boolean;
   onConversationCreated: (conversationId: string) => void;
@@ -49,6 +51,7 @@ type HomeChatRuntimeInput = {
  */
 export const useHomeChatRuntime = ({
   conversationId,
+  flowVersionId,
   isTemporary = false,
   onConversationCreated,
   onConversationMissing,
@@ -65,6 +68,10 @@ export const useHomeChatRuntime = ({
       isMountedRef.current = false;
     };
   }, []);
+
+  // IMPORTANT NOTE: an existing agent conversation learns its agent after the history loads, so read it per send.
+  const flowVersionIdRef = useRef(flowVersionId);
+  flowVersionIdRef.current = flowVersionId;
 
   const queryClient = useQueryClient();
   const isHistoryFreshRef = useRef(false);
@@ -86,7 +93,7 @@ export const useHomeChatRuntime = ({
   const [getConversationId] = useState(() =>
     createConversationIdAllocator({
       conversationId,
-      createConversation: async () => (await createConversation()).data.id,
+      createConversation: async () => (await createConversation(flowVersionIdRef.current)).data.id,
       onConversationCreated: (createdId) => {
         if (isMountedRef.current) onConversationCreated(createdId);
       },
@@ -97,6 +104,7 @@ export const useHomeChatRuntime = ({
     withMentionedFiles(
       withAttachmentText(
         createAssistantUIModelAdapter({
+          getFlowVersionId: () => flowVersionIdRef.current,
           getConversationId,
           isTempChat: isTemporary,
           getExtraHeaders: getSpaceHeaders,
