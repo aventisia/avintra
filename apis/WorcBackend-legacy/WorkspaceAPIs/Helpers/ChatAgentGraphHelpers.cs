@@ -103,6 +103,10 @@ public static class ChatAgentGraphHelpers
         {
             return fallbackSchema;
         }
+        catch (NotSupportedException)
+        {
+            return fallbackSchema;
+        }
 
         // Fall back when no Chat AI node exists to preserve
         var nodes = root["nodes"]?.AsArray() ?? root["Nodes"]?.AsArray();
@@ -166,6 +170,10 @@ public static class ChatAgentGraphHelpers
         {
             return null;
         }
+        catch (NotSupportedException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -180,9 +188,11 @@ public static class ChatAgentGraphHelpers
             string.Equals(node.Data?.Name, ChatAgentNodeName, StringComparison.OrdinalIgnoreCase));
 
         var input = chatNode?.Data?.Inputs?.FirstOrDefault(item =>
-            string.Equals(item.Key, "__ModelConfig__Conversation", StringComparison.OrdinalIgnoreCase))
+            string.Equals(item.Key, "__ModelConfig__Conversation", StringComparison.OrdinalIgnoreCase) &&
+            item.Value is not null)
             ?? chatNode?.Data?.Inputs?.FirstOrDefault(item =>
-                string.Equals(item.Key, "__ModelConfig__", StringComparison.OrdinalIgnoreCase));
+                string.Equals(item.Key, "__ModelConfig__", StringComparison.OrdinalIgnoreCase) &&
+                item.Value is not null);
 
         if (input?.Value is null)
             return (null, null);
@@ -198,6 +208,29 @@ public static class ChatAgentGraphHelpers
         catch (System.Text.Json.JsonException)
         {
             return (null, null);
+        }
+        catch (NotSupportedException)
+        {
+            return (null, null);
+        }
+
+        if (config.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            try
+            {
+                var inner = config.GetString();
+                if (string.IsNullOrWhiteSpace(inner))
+                    return (null, null);
+                config = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(inner);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return (null, null);
+            }
+            catch (NotSupportedException)
+            {
+                return (null, null);
+            }
         }
 
         if (config.ValueKind != System.Text.Json.JsonValueKind.Object)

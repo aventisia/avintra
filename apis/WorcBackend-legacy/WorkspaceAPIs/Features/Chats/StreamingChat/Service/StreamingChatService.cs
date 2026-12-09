@@ -238,12 +238,18 @@ public class StreamingChatService : IStreamingChatService
         {
             var existing = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w => w.Id == landingConversationId)
-                .Select(w => new { w.UserId, w.FlowVersionId })
+                .Select(w => new { w.UserId, w.FlowVersionId, w.Status })
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (existing is null || existing.UserId != _userId)
             {
                 yield return SerializeError("Conversation not found.");
+                yield break;
+            }
+
+            if (existing.Status == ConversationStatusEnum.Archived)
+            {
+                yield return SerializeError("This chat is archived.");
                 yield break;
             }
 
@@ -573,14 +579,14 @@ public class StreamingChatService : IStreamingChatService
             return (null, null);
         }
 
-        // Verify the caller has access to the parent flow. Persisted chats are
+        // Verify the caller has access to this flow version. Persisted chats are
         // additionally gated on the version being published and non-archived above.
         var (hasAccess, _) = await _resourceUserAccessService.GetResourceAccessAsync(
             _userId,
-            flowVersion.FlowId,
-            ResourceTypeEnum.Flow,
-            flowVersion.Flow?.CreatedByUserId ?? Guid.Empty,
-            flowVersion.Flow?.IsTenantWideAccess ?? false,
+            flowVersion.Id,
+            ResourceTypeEnum.FlowVersion,
+            flowVersion.CreatedByUserId,
+            flowVersion.IsTenantWideAccess,
             ResourceAccessTypeEnum.Owner,
             ResourceAccessTypeEnum.Edit,
             ResourceAccessTypeEnum.View);
@@ -595,14 +601,15 @@ public class StreamingChatService : IStreamingChatService
             return (null, null);
         }
 
-        // A persisted agent chat may only stream into its owner's conversation for this same agent.
+        // A persisted agent chat may only stream into its owner's active conversation for this same agent.
         if (!request.IsTempChat && request.ConversationId is Guid conversationId)
         {
             var ownsConversation = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w =>
                     w.Id == conversationId &&
                     w.UserId == _userId &&
-                    w.FlowVersionId == flowVersionId)
+                    w.FlowVersionId == flowVersionId &&
+                    w.Status != ConversationStatusEnum.Archived)
                 .AnyAsync(cancellationToken);
 
             if (!ownsConversation)

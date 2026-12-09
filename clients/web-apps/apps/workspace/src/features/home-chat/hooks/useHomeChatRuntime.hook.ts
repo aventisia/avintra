@@ -1,4 +1,9 @@
-import { type FeedbackAdapter, useLocalRuntime } from "@assistant-ui/react";
+import {
+  type ChatModelAdapter,
+  type ChatModelRunResult,
+  type FeedbackAdapter,
+  useLocalRuntime,
+} from "@assistant-ui/react";
 import {
   type ChatDestination,
   type ChatModelSelection,
@@ -30,7 +35,7 @@ type HomeChatRuntimeInput = {
   flowVersionId?: string;
   /** A temporary chat sends its earlier turns with each message and is never saved. */
   isTemporary?: boolean;
-  onConversationCreated: (conversationId: string) => void;
+  onConversationCreated: (conversationId: string, flowVersionId?: string | null) => void;
   onConversationMissing: () => void;
   /** Read on every send; null lets the server pick the tenant's default model. */
   getModelSelection: () => ChatModelSelection | null;
@@ -42,6 +47,8 @@ type HomeChatRuntimeInput = {
   onReplyComplete: (text: string) => void;
   /** Receives the suggested next messages for the latest reply; an empty list clears them. */
   onSuggestions: (suggestions: readonly string[]) => void;
+  /** Blocks sends while set: the run ends with this notice instead of reaching the server. */
+  sendBlockedNotice?: string;
 };
 
 /**
@@ -60,6 +67,7 @@ export const useHomeChatRuntime = ({
   getMentions,
   onReplyComplete,
   onSuggestions,
+  sendBlockedNotice,
 }: HomeChatRuntimeInput) => {
   const isMountedRef = useRef(false);
   useEffect(() => {
@@ -72,6 +80,9 @@ export const useHomeChatRuntime = ({
   // IMPORTANT NOTE: an existing agent conversation learns its agent after the history loads, so read it per send.
   const flowVersionIdRef = useRef(flowVersionId);
   flowVersionIdRef.current = flowVersionId;
+
+  const sendBlockedNoticeRef = useRef(sendBlockedNotice);
+  sendBlockedNoticeRef.current = sendBlockedNotice;
 
   const queryClient = useQueryClient();
   const isHistoryFreshRef = useRef(false);
@@ -90,18 +101,24 @@ export const useHomeChatRuntime = ({
     return keep;
   };
 
+  const createdFlowVersionIdRef = useRef<string | null | undefined>(undefined);
+
   const [getConversationId] = useState(() =>
     createConversationIdAllocator({
       conversationId,
-      createConversation: async () => (await createConversation(flowVersionIdRef.current)).data.id,
+      createConversation: async () => {
+        const created = (await createConversation(flowVersionIdRef.current)).data;
+        createdFlowVersionIdRef.current = created.flowVersionId;
+        return created.id;
+      },
       onConversationCreated: (createdId) => {
-        if (isMountedRef.current) onConversationCreated(createdId);
+        if (isMountedRef.current) onConversationCreated(createdId, createdFlowVersionIdRef.current);
       },
     }),
   );
 
-  const [adapter] = useState(() =>
-    withMentionedFiles(
+  const [adapter] = useState<ChatModelAdapter>(() => {
+    const base = withMentionedFiles(
       withAttachmentText(
         createAssistantUIModelAdapter({
           getFlowVersionId: () => flowVersionIdRef.current,
@@ -127,8 +144,22 @@ export const useHomeChatRuntime = ({
         },
         onLoadFailed: (name) => toast.error(`Couldn't read ${name}; sent without it`),
       },
-    ),
-  );
+    );
+    // IMPORTANT NOTE: the composer stays live while the thread resolves its agent, so a blocked send ends here with a notice instead of firing on the wrong agent.
+    return {
+      ...base,
+      run: async function* (options) {
+        const notice = sendBlockedNoticeRef.current;
+        if (notice) {
+          yield { content: [{ type: "text" as const, text: notice }] } as ChatModelRunResult;
+          return;
+        }
+        const result = base.run(options);
+        if (Symbol.asyncIterator in result) yield* result as AsyncGenerator<ChatModelRunResult>;
+        else yield result;
+      },
+    };
+  });
 
   const [attachments] = useState(() => createChatAttachmentAdapter());
 

@@ -93,7 +93,7 @@ const createModel = (
   return {
     key: `${provider}::${modelId}`,
     provider,
-    providerLabel: PROVIDER_LABELS[provider],
+    providerLabel: PROVIDER_LABELS[provider] ?? provider,
     modelId,
     label: modelDisplayName(modelId),
     supportsEffort: modelSupportsEffort(provider, modelId),
@@ -110,6 +110,7 @@ export const createHomeChatAgentModel = (
   rawModelId: string,
 ): HomeChatModel | null => {
   const pipelineProvider = toPipelineProvider(provider) ?? provider.trim().toLowerCase();
+  if (!pipelineProvider) return null;
   return createModel(pipelineProvider, rawModelId, null);
 };
 
