@@ -66,14 +66,16 @@ export const VoiceOutputFields = ({
   // is validated only against the selected model's loaded catalog. The catalog is credential-scoped
   // when a credential is attached (a BYOK account lists its own voices) and platform-scoped otherwise.
   const isCatalogReady = isReady && !isError && Boolean(model);
-  const clearedNote = useVoiceOutputReset(
+  const clearedNote = useVoiceOutputReset({
     mode,
     provider,
+    model,
     language,
-    selectedVoice,
+    credential: activeCredential,
+    voice: selectedVoice,
     providerData,
     isCatalogReady,
-  );
+  });
 
   const hasNoEnabledModels = isEnabledModelsLoaded && (enabledModels?.data?.length ?? 0) === 0;
   const retryButton = (

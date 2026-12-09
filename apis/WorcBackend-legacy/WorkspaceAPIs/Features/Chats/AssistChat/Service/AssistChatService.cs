@@ -83,7 +83,8 @@ public class AssistChatService : IAssistChatService
 
                     Timestamp = s.Conversations.Any() ? s.Conversations
                         .Where(w1 => w1.Status != ConversationStatusEnum.Archived && w1.UserId == _userId && w1.Messages.Any())
-                        .Select(s1 => s1.Messages
+                        .Select(s1 => s1.Messages.AsQueryable()
+                            .Where(ConversationRedactionHelpers.VisiblePredicate)
                             .OrderByDescending(o => o.CreatedOn)
                             .Select(s2 => (DateTimeOffset?)s2.CreatedOn)
                             .FirstOrDefault() ?? s1.CreatedOn)
@@ -101,7 +102,8 @@ public class AssistChatService : IAssistChatService
 
                             // Use latest message content as conversation title
                             // Falls back to default if no messages exist
-                            Title = s1.Messages
+                            Title = s1.Messages.AsQueryable()
+                                .Where(ConversationRedactionHelpers.VisiblePredicate)
                                 .OrderByDescending(o => o.CreatedOn)
                                 .Select(s2 => s2.Content)
                                 .FirstOrDefault() ?? "Untitled Conversation",
@@ -204,7 +206,8 @@ public class AssistChatService : IAssistChatService
 
                     Timestamp = s.Conversations.Any() ? s.Conversations
                     .Where(w1 => w1.Status != ConversationStatusEnum.Archived && w1.UserId == _userId)
-                    .Select(s1 => s1.Messages
+                    .Select(s1 => s1.Messages.AsQueryable()
+                        .Where(ConversationRedactionHelpers.VisiblePredicate)
                         .OrderByDescending(o => o.CreatedOn)
                         .Select(s2 => (DateTimeOffset?)s2.CreatedOn)
                         .FirstOrDefault() ?? s1.CreatedOn)
@@ -220,7 +223,8 @@ public class AssistChatService : IAssistChatService
                             Id = s1.Id,
 
                             // Latest message content used as conversation title
-                            Title = s1.Messages
+                            Title = s1.Messages.AsQueryable()
+                                .Where(ConversationRedactionHelpers.VisiblePredicate)
                                 .OrderByDescending(o => o.CreatedOn)
                                 .Select(s2 => s2.Content)
                                 .FirstOrDefault() ?? "Untitled Conversation",

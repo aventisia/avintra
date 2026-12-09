@@ -48,9 +48,9 @@ Mute works from `connecting` on: the client reconciles the microphone with the
 wanted state after every publish, so the mic never stays live behind a muted
 button, however quickly the caller clicks. A microphone that LiveKit mutes on its
 own (device unplugged and no fallback) shows as muted with a `microphone_lost`
-error. While the worker reports `speaking`, the client mutes the microphone so
-the agent cannot transcribe its own playback, then resumes shortly after the
-state changes so buffered audio drains first; a manual mute always wins.
+error. The microphone stays on while the worker reports `speaking`, so the caller
+can interrupt the agent; echo cancellation keeps the agent from hearing its own
+playback, and a manual mute always wins.
 
 `measureLatency` (or `onTurnLatency`) runs the browser meter described in the
 llmpipeline voice-sessions README; each sample also lands in the snapshot as
@@ -92,5 +92,5 @@ npx turbo run typecheck --filter=@avplatform/voice-client
 npx turbo run lint --filter=@avplatform/voice-client
 ```
 
-Tests cover the pure reducer and the wrapper's speech gate and lifecycle races
+Tests cover the pure reducer and the wrapper's microphone, barge-in and lifecycle races
 against a fake room; the real LiveKit wrapper is browser-only.

@@ -22,6 +22,7 @@ from .schemas import VoiceSessionError
 WORKER_TOKEN_SCOPE = "voice-worker"
 MAX_CALL_DURATION_SECONDS = 3600.0
 WORKER_TOKEN_TTL_SECONDS = int(MAX_CALL_DURATION_SECONDS) + 600
+RECOVERY_TOKEN_TTL_SECONDS = 300
 
 
 def issue_worker_token(
@@ -54,6 +55,39 @@ def issue_worker_token(
             # IMPORTANT NOTE: the pre-rename claim, kept for one release so a
             # worker on the previous release still accepts an in-flight dispatch.
             "recording_consent": recording_enabled,
+            "space_id": user.space_id or "",
+            "env_type": user.env_type,
+            "iss": _issuer(),
+            "aud": voice_worker_audience(),
+            "iat": now,
+            "exp": now + timedelta(seconds=ttl_seconds),
+        },
+        settings.JWT_SECRET_KEY,
+        algorithm="HS512",
+    )
+
+
+def issue_recovery_token(
+    user: User,
+    *,
+    conversation_id: UUID | str,
+    ttl_seconds: int = RECOVERY_TOKEN_TTL_SECONDS,
+) -> str:
+    """Mints a short-lived worker credential that may finish an active call's redaction.
+
+    It carries only the identity and conversation binding the vault check and the
+    call guard read, so it cannot open another call or reach a user endpoint.
+    """
+
+    now = datetime.now(timezone.utc)
+    return jwt.encode(
+        {
+            "uid": str(user.user_id),
+            "tntid": str(user.tenant_id),
+            "uname": user.username,
+            "email": user.email,
+            "scope": WORKER_TOKEN_SCOPE,
+            "conversation_id": str(conversation_id),
             "space_id": user.space_id or "",
             "env_type": user.env_type,
             "iss": _issuer(),

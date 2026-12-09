@@ -104,7 +104,6 @@ const SESSION = {
   noiseCancellation: "auto",
 } as const;
 
-const RESUME_DELAY_MS = 300;
 const START_TIMEOUT_MS = 45_000;
 const ROOM_LEAVE_TIMEOUT_MS = 5_000;
 
@@ -555,19 +554,15 @@ describe("VoiceSessionClient lifecycle races", () => {
   });
 });
 
-describe("VoiceSessionClient speech gate", () => {
-  it("mutes the microphone while the worker speaks and resumes after the playback tail", async () => {
+describe("VoiceSessionClient barge-in", () => {
+  it("keeps the microphone on while the agent speaks", async () => {
     const { client, room } = await startCall();
     expect(room.localParticipant.isMicrophoneEnabled).toBe(true);
 
     emitState(room, "speaking");
-    expect(room.localParticipant.isMicrophoneEnabled).toBe(false);
+    expect(room.localParticipant.isMicrophoneEnabled).toBe(true);
 
     emitState(room, "listening");
-    await vi.advanceTimersByTimeAsync(RESUME_DELAY_MS - 1);
-    expect(room.localParticipant.isMicrophoneEnabled).toBe(false);
-
-    await vi.advanceTimersByTimeAsync(1);
     expect(room.localParticipant.isMicrophoneEnabled).toBe(true);
 
     await client.end();
@@ -580,26 +575,10 @@ describe("VoiceSessionClient speech gate", () => {
 
     emitState(room, "speaking");
     emitState(room, "listening");
-    await vi.advanceTimersByTimeAsync(RESUME_DELAY_MS);
+    emitState(room, "speaking");
     expect(room.localParticipant.isMicrophoneEnabled).toBe(false);
 
     await client.toggleMute();
-    expect(room.localParticipant.isMicrophoneEnabled).toBe(true);
-
-    await client.end();
-  });
-
-  it("stays muted when a new turn starts during the resume delay", async () => {
-    const { client, room } = await startCall();
-
-    emitState(room, "speaking");
-    emitState(room, "listening");
-    emitState(room, "speaking");
-    await vi.advanceTimersByTimeAsync(RESUME_DELAY_MS);
-    expect(room.localParticipant.isMicrophoneEnabled).toBe(false);
-
-    emitState(room, "listening");
-    await vi.advanceTimersByTimeAsync(RESUME_DELAY_MS);
     expect(room.localParticipant.isMicrophoneEnabled).toBe(true);
 
     await client.end();
@@ -709,10 +688,6 @@ describe("VoiceSessionClient feedback", () => {
     });
     await client.start({ flowVersionId: "version-1", mode: "test" });
     const room = fakeRooms[0];
-
-    emitState(room, "speaking");
-    emitState(room, "listening");
-    await vi.advanceTimersByTimeAsync(RESUME_DELAY_MS);
     expect(snapshots.at(-1)?.error).toBeNull();
 
     room.localParticipant.isMicrophoneEnabled = false;

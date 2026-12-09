@@ -35,7 +35,7 @@ namespace WorkspaceAPIs.MappingProfiles
                     return conversation.Title ?? string.Empty;
                }
 
-               var content = conversation.Messages?
+               var content = ConversationRedactionHelpers.Visible(conversation.Messages)
                     .OrderByDescending(message => message.CreatedOn)
                     .Select(message => message.Content)
                     .FirstOrDefault();

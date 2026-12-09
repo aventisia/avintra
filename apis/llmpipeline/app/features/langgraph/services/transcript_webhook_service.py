@@ -30,7 +30,13 @@ from app.features.langgraph.checkpoint.models import (
 from app.features.redaction import (
     RedactionPolicy,
     add_counts,
+    apply_updates,
+    needs_redaction,
+    redacted_update,
     redaction_summary,
+    search_text,
+    snapshot_env_type,
+    snapshot_policy,
 )
 from app.features.redaction.ai_detector import AiPiiDetector
 
@@ -210,7 +216,13 @@ async def send_transcript_webhook(
     ]
 
     policy = RedactionPolicy.from_settings(redaction)
-    entries = await _redact_for_delivery(messages, policy, user, conversation_id)
+    entries = await _redact_for_delivery(
+        db_session,
+        messages,
+        policy,
+        user,
+        conversation_id,
+    )
     if entries is None:
         return False
     payload = compose_transcript_payload(conversation, entries, policy)
@@ -218,71 +230,131 @@ async def send_transcript_webhook(
 
 
 async def _redact_for_delivery(
+    db_session: AsyncSession,
     messages: Sequence[ConversationMessage],
     policy: RedactionPolicy,
     user: User,
     conversation_id: str,
 ) -> list[_TranscriptEntry] | None:
-    """Return redacted entries, or None when delivery must be skipped.
+    """Redact, persist, and return entries; None when delivery must be skipped.
 
-    Rows the background batcher has not reached yet are still on disk raw; the
-    webhook never ships them without a detection pass.
+    A row stays hidden until the model pass stores its redacted text. Rows the
+    background batcher already finished are read as stored; rows it missed (a
+    crash, or an older call) are redacted here and saved before delivery.
     """
 
-    entries = [
-        _TranscriptEntry(
-            record.role,
-            record.content or "",
-            dict(record.message_metadata)
-            if isinstance(record.message_metadata, dict)
-            else {},
-        )
+    targets = [
+        record
         for record in messages
+        if needs_redaction(record.message_metadata, policy)
     ]
-    if not policy.transcript_enabled or not policy.categories:
-        return entries
-    if policy.ai is None:
-        logger.warning(
-            "Transcript webhook skipped; redaction needs a model | conversation_id=%s",
-            conversation_id,
+    if not targets:
+        return [
+            _TranscriptEntry(
+                record.role,
+                record.content or "",
+                _metadata_of(record),
+            )
+            for record in messages
+        ]
+
+    updates = {}
+    for group in _policy_groups(targets):
+        effective = snapshot_policy(group[0].message_metadata) or policy
+        if not effective.ai_active:
+            logger.warning(
+                "Transcript webhook skipped; redaction needs a model | conversation_id=%s",
+                conversation_id,
+            )
+            return None
+
+        group_user = user.model_copy(
+            update={"env_type": snapshot_env_type(group[0].message_metadata)}
         )
-        return None
-
-    detector = AiPiiDetector(
-        policy.ai,
-        user,
-        categories=policy.ai_categories,
-        mode=policy.mode,
-        ref_id=conversation_id,
-    )
-    try:
-        results = await detector.redact([entry.content for entry in entries])
-    except Exception as exc:
-        logger.warning(
-            "Transcript webhook skipped; delivery redaction failed | conversation_id=%s error=%s",
-            conversation_id,
-            type(exc).__name__,
+        detector = AiPiiDetector(
+            effective.ai,
+            group_user,
+            categories=effective.ai_categories,
+            mode=effective.mode,
+            ref_id=conversation_id,
         )
-        return None
+        detectable: list[tuple[Any, str]] = []
+        blank: list[Any] = []
+        for record in group:
+            text = search_text(record.content or "", record.message_metadata)
+            if text:
+                detectable.append((record, text))
+            else:
+                blank.append(record)
+        try:
+            results = (
+                await detector.redact([text for _record, text in detectable])
+                if detectable
+                else []
+            )
+        except Exception as exc:
+            logger.warning(
+                "Transcript webhook skipped; delivery redaction failed | conversation_id=%s error=%s",
+                conversation_id,
+                type(exc).__name__,
+            )
+            return None
 
-    return [
-        _TranscriptEntry(
-            entry.role,
-            result.content,
-            _with_redaction_counts(entry.message_metadata, result.counts),
+        for record in blank:
+            updates[record.id] = redacted_update(
+                record.id,
+                record.conversation_id,
+                record.content or "",
+                record.message_metadata,
+                (),
+                effective,
+            )
+        for (record, _text), result in zip(detectable, results):
+            updates[record.id] = redacted_update(
+                record.id,
+                record.conversation_id,
+                record.content or "",
+                record.message_metadata,
+                result.values,
+                effective,
+            )
+
+    # IMPORTANT NOTE: a stale update loses its content guard, so that row stays
+    # hidden and the next delivery attempt retries it instead of showing it raw.
+    await apply_updates(db_session, updates.values())
+    await db_session.commit()
+
+    entries: list[_TranscriptEntry] = []
+    for record in messages:
+        update = updates.get(record.id)
+        if update is None:
+            entries.append(
+                _TranscriptEntry(
+                    record.role,
+                    record.content or "",
+                    _metadata_of(record),
+                )
+            )
+            continue
+        metadata = _metadata_of(record)
+        metadata.update(update.patch)
+        entries.append(_TranscriptEntry(record.role, update.content, metadata))
+    return entries
+
+
+def _policy_groups(
+    messages: Sequence[ConversationMessage],
+) -> list[list[ConversationMessage]]:
+    groups: dict[tuple[str, str], list[ConversationMessage]] = {}
+    for record in messages:
+        key = (
+            repr(snapshot_policy(record.message_metadata)),
+            snapshot_env_type(record.message_metadata),
         )
-        for entry, result in zip(entries, results)
-    ]
+        groups.setdefault(key, []).append(record)
+    return list(groups.values())
 
 
-def _with_redaction_counts(
-    metadata: dict[str, Any], counts: dict[str, int]
-) -> dict[str, Any]:
-    if not counts:
-        return metadata
-    existing = metadata.get("redaction")
-    existing = existing if isinstance(existing, dict) else {}
-    categories = dict(existing.get("categories") or {})
-    for category, count in counts.items():
-        categories[category] = categories.get(category, 0) + count
-    return {**metadata, "redaction": {**existing, "categories": categories}}
+def _metadata_of(record: ConversationMessage) -> dict[str, Any]:
+    metadata = record.message_metadata
+    return dict(metadata) if isinstance(metadata, dict) else {}

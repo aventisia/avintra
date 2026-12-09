@@ -33,4 +33,42 @@ describe("getVoiceClearedNote", () => {
       getVoiceClearedNote({ providerChanged: false, languageChanged: true, voice: "alloy" }),
     ).toBe("The voice was cleared because the language changed.");
   });
+
+  it("names the voice a model or credential change cleared", () => {
+    expect(
+      getVoiceClearedNote({
+        providerChanged: false,
+        languageChanged: false,
+        modelChanged: true,
+        voice: "alloy",
+      }),
+    ).toBe("The voice was cleared because the model changed.");
+    expect(
+      getVoiceClearedNote({
+        providerChanged: false,
+        languageChanged: false,
+        credentialChanged: true,
+        voice: "alloy",
+      }),
+    ).toBe("The voice was cleared because the credential changed.");
+    expect(
+      getVoiceClearedNote({
+        providerChanged: false,
+        languageChanged: false,
+        modelChanged: true,
+        credentialChanged: true,
+        voice: "alloy",
+      }),
+    ).toBe("The voice was cleared because the model and credential changed.");
+  });
+
+  it("stays silent when a model or credential change cleared no voice", () => {
+    expect(
+      getVoiceClearedNote({
+        providerChanged: false,
+        languageChanged: false,
+        modelChanged: true,
+      }),
+    ).toBeNull();
+  });
 });

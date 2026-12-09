@@ -31,9 +31,6 @@ const SESSION_START_TIMEOUT_MS = 45_000;
 // the next call must not be blocked by a teardown that will never finish.
 const ROOM_LEAVE_TIMEOUT_MS = 5_000;
 
-// IMPORTANT NOTE: the browser can still play buffered agent audio after the worker reports `listening`.
-const MIC_RESUME_DELAY_MS = 300;
-
 const ignoreRejections = (promise: Promise<unknown>): Promise<void> =>
   promise.then(
     () => undefined,
@@ -99,8 +96,6 @@ export class VoiceSessionClient {
   private _room: Room | null = null;
   private _audioTracks = new Set<RemoteTrack>();
   private _timer: ReturnType<typeof setInterval> | null = null;
-  private _micResumeTimer: ReturnType<typeof setTimeout> | null = null;
-  private _micGated = false;
   private _micSyncRoom: Room | null = null;
   private _micSyncDone: Promise<void> = Promise.resolve();
   private _generation = 0;
@@ -245,8 +240,6 @@ export class VoiceSessionClient {
       await this._disconnectRoom(room);
       return;
     }
-
-    this._syncSpeechGate();
   }
 
   async end(): Promise<void> {
@@ -267,8 +260,6 @@ export class VoiceSessionClient {
     if (!this._snapshot.isActive) return;
 
     const isMuted = !this._snapshot.isMuted;
-    this._clearMicResumeTimer();
-    this._micGated = !isMuted && this._snapshot.state === "speaking";
     this._update({ isMuted });
 
     try {
@@ -421,8 +412,6 @@ export class VoiceSessionClient {
     const room = this._room;
     this._room = null;
     this._stopTimer();
-    this._clearMicResumeTimer();
-    this._micGated = false;
     this._micSyncRoom = null;
     this._micSyncDone = Promise.resolve();
     this._detachAudioTracks();
@@ -509,38 +498,15 @@ export class VoiceSessionClient {
   }
 
   private _setSnapshot(snapshot: VoiceCallSnapshot): void {
-    const previousState = this._snapshot.state;
     this._snapshot = snapshot;
     if (!this._disposed) this._onSnapshot(this._snapshot);
-    if (previousState !== this._snapshot.state) this._syncSpeechGate();
   }
 
-  private _syncSpeechGate(): void {
-    this._clearMicResumeTimer();
-
-    if (this._snapshot.state === "speaking") {
-      if (this._micGated || !this._wantsMicrophone()) return;
-      this._micGated = true;
-      void ignoreRejections(this._syncMicrophone());
-      return;
-    }
-
-    if (!this._micGated) return;
-
-    if (!this._snapshot.isActive || this._snapshot.isMuted) {
-      this._micGated = false;
-      return;
-    }
-
-    this._micResumeTimer = setTimeout(() => {
-      this._micResumeTimer = null;
-      this._micGated = false;
-      void ignoreRejections(this._syncMicrophone());
-    }, MIC_RESUME_DELAY_MS);
-  }
-
+  // IMPORTANT NOTE: the microphone stays on while the agent speaks so the caller
+  // can interrupt it; echo cancellation keeps the agent from hearing its own
+  // playback, so capture is never gated on the call state.
   private _wantsMicrophone(): boolean {
-    return this._snapshot.isActive && !this._snapshot.isMuted && !this._micGated;
+    return this._snapshot.isActive && !this._snapshot.isMuted;
   }
 
   // IMPORTANT NOTE: LiveKit reports the microphone off until a publish settles,
@@ -573,11 +539,5 @@ export class VoiceSessionClient {
   private _micTrack(): MediaStreamTrack | undefined {
     return this._room?.localParticipant.getTrackPublication(Track.Source.Microphone)?.track
       ?.mediaStreamTrack;
-  }
-
-  private _clearMicResumeTimer(): void {
-    if (this._micResumeTimer === null) return;
-    clearTimeout(this._micResumeTimer);
-    this._micResumeTimer = null;
   }
 }

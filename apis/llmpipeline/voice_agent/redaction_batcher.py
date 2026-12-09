@@ -8,14 +8,12 @@ successful call. It never sits on the conversation path.
 from __future__ import annotations
 
 import asyncio
-import copy
-import json
 import time
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.database import get_db_session_context
@@ -23,11 +21,14 @@ from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.checkpoint.models import ConversationMessage
 from app.features.redaction import (
+    STATUS_REDACTED,
     RedactionPolicy,
-    add_counts,
-    redact_frames_with_values,
-    redact_structure_with_values,
-    redact_values,
+    apply_updates,
+    mark_rows_failed,
+    redaction_status,
+    redacted_update,
+    role_enabled,
+    search_text,
 )
 from app.features.redaction.ai_detector import (
     AiPiiDetector,
@@ -35,26 +36,6 @@ from app.features.redaction.ai_detector import (
 )
 
 from .metadata import VoiceJobClaims
-
-_UPDATE_MESSAGE = text(
-    """
-    UPDATE "run_ConversationMessages"
-    SET "Content" = :content,
-        "Metadata" = COALESCE("Metadata", '{}'::jsonb) || CAST(:patch AS jsonb)
-    WHERE "Id" = :id
-      AND "ConversationId" = :conversation_id
-      AND "Content" = :original
-    """
-)
-
-_MARK_FAILED = text(
-    """
-    UPDATE "run_ConversationMessages"
-    SET "Metadata" = COALESCE("Metadata", '{}'::jsonb) || CAST(:patch AS jsonb)
-    WHERE "Id" = :id
-      AND ("Metadata" IS NULL OR "Metadata"->'redaction' IS NULL)
-    """
-)
 
 _MAX_FLUSH_PASSES = 5
 
@@ -65,13 +46,6 @@ class _PendingMessage:
     content: str
     metadata: dict[str, Any]
     search_text: str
-
-
-@dataclass(frozen=True)
-class _RedactedMessage:
-    row: _PendingMessage
-    content: str
-    metadata_patch: dict[str, Any]
 
 
 class VoiceRedactionBatcher:
@@ -208,17 +182,23 @@ class VoiceRedactionBatcher:
             if not self._role_enabled(record.role):
                 self._seen_ids.add(record.id)
                 continue
-            content = record.content or ""
             metadata = (
                 record.message_metadata
                 if isinstance(record.message_metadata, dict)
                 else {}
             )
-            search_text = _search_text(content, metadata)
-            if not search_text:
+            if redaction_status(metadata) == STATUS_REDACTED:
                 self._seen_ids.add(record.id)
                 continue
-            rows.append(_PendingMessage(record.id, content, metadata, search_text))
+            content = record.content or ""
+            rows.append(
+                _PendingMessage(
+                    record.id,
+                    content,
+                    metadata,
+                    search_text(content, metadata),
+                )
+            )
             self._pending_since.setdefault(record.id, time.monotonic())
 
         pending_ids = {row.id for row in rows}
@@ -230,11 +210,7 @@ class VoiceRedactionBatcher:
         return rows
 
     def _role_enabled(self, role: str) -> bool:
-        if role == "user":
-            return self._policy.user_messages_enabled
-        if role == "assistant":
-            return self._policy.assistant_messages_enabled
-        return self._policy.transcript_enabled
+        return role_enabled(self._policy, role)
 
     def _batch_ready(self, rows: list[_PendingMessage], now: float) -> bool:
         if len(rows) >= self._max_messages():
@@ -275,38 +251,41 @@ class VoiceRedactionBatcher:
     async def _process_batch(
         self, batch: list[_PendingMessage], *, flush: bool = False
     ) -> int:
-        outcomes = await self._redact_with_retries(batch, flush=flush)
+        detectable = [row for row in batch if row.search_text]
+        undetectable = [row for row in batch if not row.search_text]
+
+        outcomes = (
+            await self._redact_with_retries(detectable, flush=flush)
+            if detectable
+            else []
+        )
         if outcomes is None:
             # IMPORTANT NOTE: a failed batch stays pending so a later poll or the
             # session-end flush can retry it; marking it seen would leave raw rows.
             return 0
 
-        updates: list[_RedactedMessage] = []
-        for row, outcome in zip(batch, outcomes):
-            if not outcome.values:
-                continue
-            content, counts = redact_values(
+        updates = [
+            redacted_update(
+                row.id,
+                self._conversation_id,
                 row.content,
-                outcome.values,
-                mode=self._policy.mode,
+                row.metadata,
+                (),
+                self._policy,
             )
-            metadata = copy.deepcopy(row.metadata)
-            tool_calls = metadata.get("tool_calls")
-            metadata_counts: dict[str, int] = {}
-            if isinstance(tool_calls, list):
-                metadata_counts = redact_structure_with_values(
-                    tool_calls,
+            for row in undetectable
+        ]
+        for row, outcome in zip(detectable, outcomes):
+            updates.append(
+                redacted_update(
+                    row.id,
+                    self._conversation_id,
+                    row.content,
+                    row.metadata,
                     outcome.values,
-                    self._policy.mode,
+                    self._policy,
                 )
-            frames = self._redacted_frames(row, outcome.values)
-            patch = _metadata_patch(
-                row,
-                add_counts(counts, metadata_counts),
-                frames,
-                tool_calls if metadata_counts else None,
             )
-            updates.append(_RedactedMessage(row, content, patch))
 
         stale = await self._apply_updates(updates)
         for row in batch:
@@ -327,14 +306,7 @@ class VoiceRedactionBatcher:
             async with get_db_session_context(
                 settings.POSTGRESQL_WORKSPACE_DB_NAME
             ) as session:
-                for message_id in pending:
-                    await session.execute(
-                        _MARK_FAILED,
-                        {
-                            "id": message_id,
-                            "patch": json.dumps({"redaction": {"failed": True}}),
-                        },
-                    )
+                await mark_rows_failed(session, pending)
                 await session.commit()
         except Exception as error:
             logger.warning(
@@ -354,85 +326,15 @@ class VoiceRedactionBatcher:
             rows=len(batch),
         )
 
-    def _redacted_frames(
-        self,
-        row: _PendingMessage,
-        values: tuple[tuple[str, str], ...],
-    ) -> list[dict[str, Any]] | None:
-        if not self._policy.transcript_frames_enabled:
-            return None
-        if row.metadata.get("ui_transcript") is not True:
-            return None
-        frames = row.metadata.get("frames")
-        if not isinstance(frames, list):
-            return None
-        redacted = redact_frames_with_values(frames, values, mode=self._policy.mode)
-        return redacted if redacted != frames else None
-
-    async def _apply_updates(self, updates: list[_RedactedMessage]) -> set[UUID]:
+    async def _apply_updates(self, updates) -> set[UUID]:
         """Apply updates and return ids whose text changed since it was read."""
 
         if not updates:
             return set()
 
-        stale: set[UUID] = set()
         async with get_db_session_context(
             settings.POSTGRESQL_WORKSPACE_DB_NAME
         ) as session:
-            for update in updates:
-                result = await session.execute(
-                    _UPDATE_MESSAGE,
-                    {
-                        "content": update.content,
-                        "patch": json.dumps(update.metadata_patch, ensure_ascii=False),
-                        "id": update.row.id,
-                        "conversation_id": self._conversation_id,
-                        "original": update.row.content,
-                    },
-                )
-                if result.rowcount == 0:
-                    stale.add(update.row.id)
+            stale = await apply_updates(session, updates)
             await session.commit()
         return stale
-
-
-def _search_text(content: str, metadata: dict[str, Any]) -> str:
-    parts = [content.strip()] if content.strip() else []
-    # shortcut: frames echo the message content, so they are skipped here; revisit
-    # if frames start carrying text that never appears in content or tool calls.
-    searchable = {
-        key: value
-        for key, value in metadata.items()
-        if key not in ("redaction", "frames")
-    }
-    if searchable:
-        parts.append(json.dumps(searchable, ensure_ascii=False, default=str))
-    return "\n".join(parts).strip()
-
-
-def _metadata_patch(
-    row: _PendingMessage,
-    counts: dict[str, int],
-    frames: list[dict[str, Any]] | None,
-    tool_calls: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    existing = row.metadata.get("redaction")
-    existing = existing if isinstance(existing, dict) else {}
-    existing_categories = existing.get("categories")
-    categories = (
-        dict(existing_categories) if isinstance(existing_categories, dict) else {}
-    )
-    for category, count in counts.items():
-        categories[category] = categories.get(category, 0) + count
-
-    patch: dict[str, Any] = {
-        "redaction": {
-            "categories": categories,
-            "total": sum(categories.values()),
-        }
-    }
-    if frames is not None:
-        patch["frames"] = frames
-    if tool_calls is not None:
-        patch["tool_calls"] = tool_calls
-    return patch

@@ -64,9 +64,11 @@ The test console reads the saved engine mode and model label through
 - A `{{placeholder}}` with no variable or an empty value blocks the Prompt check,
   so the test call and Publish stay disabled and name the placeholder to fill.
 - Changing the provider or language clears the voice (and sometimes the
-  language) that belonged to it. A note under the voice pickers says what was
-  cleared until the next change. Picking a voice for the first time in a saved
-  agent stays silent — those values are corrected, not discarded.
+  language) that belonged to it. Changing the model or credential clears the
+  voice only when the new catalog doesn't offer it, so an invalid voice can't be
+  saved. A note under the voice pickers says what was cleared until a new voice
+  is picked. Picking a voice for the first time in a saved agent stays silent —
+  those values are corrected, not discarded.
 - Starting a test call saves the draft only when something changed. The call view
   shows "Saving draft…" while that save runs, and a failed save shows its error
   without starting a call.
