@@ -25,10 +25,9 @@ realtime assistant transcripts come from LiveKit's `conversation_item_added`,
 which includes the spoken introduction, and caller transcripts from
 `user_input_transcribed`. The spoken introduction is published and written to
 conversation history once it is spoken, and only after consent resolves when a
-disclosure is required. The pipeline engine runs the same per-message planner
-as chat, so it binds only the tools and skills selected for that turn; the
-realtime engine has no planner and binds every configured capability for the
-whole call. Both engines publish each configured skill once as `skill.call` when
+disclosure is required. Neither engine runs chat's per-message planner: both
+bind every configured tool and skill for the whole call, so a voice turn pays
+no extra model call. Both engines publish each configured skill once as `skill.call` when
 the call starts.
 
 ## Pipeline latency
@@ -40,6 +39,11 @@ keeps `StreamAdapter(LiteLLMSTT)`. Streaming STT seconds are metered from
 `STTMetrics`; the batch path meters itself inside the LiteLLM STT provider, so
 the two never double-count. `preemptiveGeneration` in the resolved settings enables
 LiveKit's preemptive LLM and TTS generation for pipeline agents only; realtime ignores it.
+While a consent answer is pending it stays off, and it turns back on once consent
+resolves. End-of-turn waits depend on the STT mode (0.3 s VAD silence and
+endpointing delay for streaming, 0.4 s for batch) and are overridable with the
+`VOICE_VAD_MIN_SILENCE_SECONDS_*` and `VOICE_ENDPOINTING_MIN_DELAY_SECONDS_*`
+variables.
 
 For ElevenLabs, `tts_adapter.py` posts each finished sentence to the API's
 internal `POST /v2/llm/tts/stream` at `https://<APP_BASE_URL>/llmpipeline/api`

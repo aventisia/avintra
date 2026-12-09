@@ -99,7 +99,6 @@ const VoiceConfigField = ({
     model: modelValue,
     voice: voiceValue,
     sample,
-    language: languageValue,
     speed: speedValue,
     credentialName: activeCredential,
     pronunciations:
@@ -152,7 +151,11 @@ const VoiceConfigField = ({
   }
 
   if (isLoading) {
-    return <p className="text-hint text-muted-foreground">Loading voices…</p>;
+    return (
+      <p role="status" className="text-hint text-muted-foreground">
+        Loading voices…
+      </p>
+    );
   }
 
   if (isError && providerData.languages.length === 0 && providerData.voices.length === 0) {

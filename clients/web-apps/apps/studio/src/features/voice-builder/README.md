@@ -35,9 +35,13 @@ at a time. The builder mirrors the active engine's voice into
 saved before this split seed both engines from that shared value on load. The
 builder is the only writer of the per-engine copies: the generic node panel
 still reads and writes the shared setting alone.
-Both engines show the credential picker. Languages and voices load from the
-selected model's platform catalog, and from the attached credential's account
-catalog once a credential is picked.
+Both engines show the credential picker; only realtime asks for one, since
+pipeline TTS runs on platform credentials when none is set. Languages and voices
+load from the selected model's platform catalog, and from the attached
+credential's account catalog once a credential is picked. The "Voice language"
+field only helps pick a voice: the preview and the call never send it. Speed is
+hidden for Gemini realtime, which ignores it. When no model is enabled for the
+tenant, only the model field's "No … models are enabled" hint shows.
 Realtime preview is hidden because the preview route synthesizes through a TTS
 model, not a realtime model.
 
@@ -53,9 +57,12 @@ The test console reads the saved engine mode and model label through
 ## Feedback in the builder
 
 - A template applied on the Prompt tab is announced with an Undo action that
-  puts back the goal, role, instructions, first speaker, and introduction. The
-  toast no longer tells you to save, because a template is a draft edit like any
-  other.
+  puts back the goal, role, instructions, first speaker, introduction, and
+  variables. The template adds an empty variable for each placeholder it uses,
+  keeping any value already set. The toast no longer tells you to save, because
+  a template is a draft edit like any other.
+- A `{{placeholder}}` with no variable or an empty value blocks the Prompt check,
+  so the test call and Publish stay disabled and name the placeholder to fill.
 - Changing the provider or language clears the voice (and sometimes the
   language) that belonged to it. A note under the voice pickers says what was
   cleared until the next change. Picking a voice for the first time in a saved
@@ -63,12 +70,16 @@ The test console reads the saved engine mode and model label through
 - Starting a test call saves the draft only when something changed. The call view
   shows "Saving draft…" while that save runs, and a failed save shows its error
   without starting a call.
-- Loading failures are shown, not hidden: a configuration that cannot be loaded
-  says "Configuration not found for this node." instead of spinning, a voice list
-  that cannot be fetched shows an error line, the Pronunciation tab says its
-  settings could not be loaded, and a preview button that cannot play says why.
-  Spinners expose an accessible name, and a failed preview is announced to
-  screen readers.
+- Loading failures are shown, not hidden: settings that cannot be loaded, a
+  voice list that cannot be fetched, and enabled models that cannot be loaded
+  each say what failed and offer Retry. A voice list served from the built-in
+  fallback is labelled as possibly out of date. The Pronunciation tab says its
+  settings could not be loaded, and a preview button that cannot play says why;
+  that message clears once another voice is picked. Spinners expose an
+  accessible name, "Loading voices…" is a status region, and a failed preview is
+  announced to screen readers.
+- Conversations opens even with no calls or a failed count; the view shows its
+  own empty and error states.
 
 ## Personal data
 
@@ -79,10 +90,12 @@ The Privacy tab edits `__CallRecording__Voice`,
 switch controls whether the test console asks for consent before starting: with
 consent required, the agent announces recording and a caller who leaves consent
 unchecked gets an unrecorded call; without it, the agent records and announces
-recording for quality purposes. Personal Data Redaction is a master switch over
+recording for quality purposes. Personal data redaction is a master switch over
 two independent paths: saving transcripts, chat history, and webhooks, and
-muting the stored recording. Turning the master off disables both paths; each
-path can still be turned off on its own. The configured AI model detects every
+muting the stored recording. Turning the master on or off sets both paths, and
+turning call recording on while redaction is on turns recording redaction on, so
+the order of the two switches never leaves a recording unredacted. Each path can
+still be turned off on its own. The configured AI model detects every
 configured category; publishing is blocked when redaction is on with categories
 but no model, so raw transcripts and recordings are never shipped. Transcript
 and voice redaction are on by default, seeded with email,
@@ -99,10 +112,15 @@ from text windows during the call and muted by timestamp after the call ends;
 audio is never sent to the model. Voice redaction can only be changed while call
 recording is on.
 
+The redaction mode and the recording replacement are no longer configurable:
+every agent masks detected values and silences the matching recording audio.
+Values saved earlier for either setting are ignored and fall back to those
+defaults.
+
 ## Shared settings
 
 `__PreemptiveGeneration__Voice` is the Engine tab's "Preemptive generation"
-switch, shown for both engine modes and disabled in realtime. It is the same
+switch, shown only in pipeline mode. It is the same
 setting the generic node panel lists under Voice Sessions. Only pipeline
 sessions apply it; realtime sessions use the provider's turn detection and
 ignore the saved value. A node saved before the switch existed shows it on but
@@ -115,6 +133,11 @@ is limited to `none` and `auto`:
 - `standard` and `telephony` are rejected at publish until the self-hosted
   server-side noise-cancellation decision lands. They are not offered in the
   builder.
+
+A live call starts only from the latest published version of an agent. Once a
+newer version is published, the settings request for an older published version
+is refused with "A newer version of this voice agent is published", so a stale
+link or an open session cannot start a call on superseded settings.
 
 The builder's readiness checks live in `utils/voice-builder.util.ts`; publish
 validation in WorkspaceAPIs is authoritative and runs again on the server.

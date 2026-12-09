@@ -51,7 +51,28 @@ public class TenantResolver
         // defaulting to Dev when absent or unrecognized.
         currentTenantService.CurrentEnvType = ResolveEnvType(context);
 
+        if (!await IsVoiceWorkerCallLiveAsync(context))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+
         await _next(context);
+    }
+
+    // IMPORTANT NOTE: a voice worker credential outlives its call by design, so an API that knows conversations must confirm the call is still live; an API without a guard accepts it for its lifetime.
+    private static async Task<bool> IsVoiceWorkerCallLiveAsync(HttpContext context)
+    {
+        if (context.User.Identity?.AuthenticationType != AllowVoiceWorkerAttribute.Scheme)
+            return true;
+
+        var guard = context.RequestServices.GetService<IVoiceWorkerCallGuard>();
+        if (guard is null)
+            return true;
+
+        return Guid.TryParse(context.User.FindFirstValue("conversation_id"), out var conversationId)
+            && Guid.TryParse(context.User.FindFirstValue("uid"), out var userId)
+            && await guard.IsCallLiveAsync(conversationId, userId);
     }
 
     // Resolves the current environment from the "X-Env-Type" request header.
@@ -68,6 +89,12 @@ public class TenantResolver
     // Resolves the current space ID from the "X-Space-Id" header, falling back to the "spid" JWT claim.
     private static Guid ResolveSpaceId(HttpContext context)
     {
+        // IMPORTANT NOTE: a voice worker token is bound to the caller's space at issue, so its signed claim wins over any header.
+        if (context.User.Identity?.AuthenticationType == AllowVoiceWorkerAttribute.Scheme)
+        {
+            return Guid.TryParse(context.User.FindFirstValue("space_id"), out var workerSpaceId) ? workerSpaceId : Guid.Empty;
+        }
+
         // Prefer the "X-Space-Id" request header.
         if (context.Request.Headers.TryGetValue("X-Space-Id", out var spaceIdHeader) &&
             Guid.TryParse(spaceIdHeader.ToString(), out var headerSpaceId))
@@ -114,6 +141,13 @@ public class TenantResolver
                 }))
             {
                 tenantId = "TenantlessEndpoint";
+                return;
+            }
+
+            if (context.User.Identity?.AuthenticationType == AllowVoiceWorkerAttribute.Scheme)
+            {
+                tenantId = context.User.FindFirstValue("tntid") ?? "Unknown";
+                userId = context.User.FindFirstValue("uid") ?? "Unknown";
                 return;
             }
 

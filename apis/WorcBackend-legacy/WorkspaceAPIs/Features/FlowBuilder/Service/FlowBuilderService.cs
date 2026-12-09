@@ -516,25 +516,19 @@ public class FlowBuilderService : IFlowBuilderService
                 return serviceResponse;
             }
 
-            // Validate user's access permissions for update the flow
-            var (canEidt, accessLevel) = await _resourceUserAccessService.GetResourceAccessAsync(
+            // IMPORTANT NOTE: tenant-wide access grants View only, and GetResourceAccessAsync returns
+            // success for it whatever levels are asked, so it is not passed here.
+            var (canEdit, _) = await _resourceUserAccessService.GetResourceAccessAsync(
                 _userId,
                 flow.Id,
                 ResourceTypeEnum.Flow,
                 flow.CreatedByUserId,
-                flow.IsTenantWideAccess,
-                new[]
-                {
-                    ResourceAccessTypeEnum.Owner,
-                    ResourceAccessTypeEnum.View,
-                    ResourceAccessTypeEnum.Edit,
-                });
+                false,
+                ResourceAccessTypeEnum.Owner,
+                ResourceAccessTypeEnum.Edit);
 
-            if (!canEidt)
-            {
-                serviceResponse.Message = "You do not have access to view this key store.";
-                return serviceResponse;
-            }
+            if (!canEdit)
+                return serviceResponse.Update("You do not have permission to edit this flow.", 403);
 
             // Validate that the flow version exists and is owned by the current user
             var flowVersion = await _unitOfWork.FlowVersionRepo
@@ -552,6 +546,9 @@ public class FlowBuilderService : IFlowBuilderService
                 serviceResponse.Message = "Flow version does not exist.";
                 return serviceResponse;
             }
+
+            if (flowVersion.IsPublished)
+                return serviceResponse.Update("A published version cannot be changed. Create a new version to edit it.", 409);
 
             // Collaboration guard: reject the save if another user holds a lock on any
             // node/edge that is being modified, or if a flow-level action lock is held.

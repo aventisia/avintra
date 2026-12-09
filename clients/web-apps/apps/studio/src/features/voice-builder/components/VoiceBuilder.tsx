@@ -1,6 +1,6 @@
 import { EmptyState, LoadingSpinner } from "@avplatform/ui";
 import { WaveformIcon } from "@phosphor-icons/react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { useDynamicConfigPanelStore } from "@/features/dynamic-config-panel";
 import { VOICE_AGENT_NODE_NAME } from "@/features/react-flow/utils/voice-agent-graph.util";
@@ -14,6 +14,7 @@ export const VoiceBuilder = () => {
   const voiceNodeId = useReactFlowExtStore(
     (state) => state.nodes.find((node) => node.data?.name === VOICE_AGENT_NODE_NAME)?.id,
   );
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const boundNodeId = useDynamicConfigPanelStore((state) =>
     state.nodeData?.name === VOICE_AGENT_NODE_NAME ? state.nodeId : undefined,
   );
@@ -44,5 +45,7 @@ export const VoiceBuilder = () => {
     );
   }
 
-  return <VoiceBuilderForm />;
+  return (
+    <VoiceBuilderForm key={loadAttempt} onRetry={() => setLoadAttempt((count) => count + 1)} />
+  );
 };

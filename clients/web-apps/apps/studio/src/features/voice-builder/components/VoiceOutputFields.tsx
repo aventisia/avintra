@@ -1,3 +1,4 @@
+import { Button } from "@avplatform/ui/buttons";
 import { ModelCapabilityEnum } from "@avplatform/ui/enums";
 import { SelectField } from "@avplatform/ui/form";
 import { useFormContext } from "react-hook-form";
@@ -40,24 +41,19 @@ export const VoiceOutputFields = ({
   const pronunciations = watch("__Pronunciation__Voice") as unknown;
   // IMPORTANT NOTE: the attached credential alone decides BYOK, so a blank or whitespace name is the platform path.
   const activeCredential = String(credentialName ?? "").trim() || undefined;
-  const { providerData, isLoading, isReady, isError } = useVoiceCatalog({
+  const { providerData, isLoading, isReady, isError, isFallback, retry } = useVoiceCatalog({
     provider,
     model,
     capability,
     credentialName: activeCredential,
   });
-  const {
-    data: enabledModels,
-    isLoading: isEnabledModelsLoading,
-    isError: isEnabledModelsError,
-  } = useFetchTenantEnabledModels(
+  const { data: enabledModels, isSuccess: isEnabledModelsLoaded } = useFetchTenantEnabledModels(
     capability === "realtime" ? ModelCapabilityEnum.Realtime : ModelCapabilityEnum.Tts,
-    Boolean(activeCredential),
+    true,
   );
   const preview: VoicePreviewRequest = {
     provider,
     model,
-    language,
     speed: watch(fields.speed) as number | undefined,
     credentialName: activeCredential,
     pronunciations:
@@ -79,43 +75,33 @@ export const VoiceOutputFields = ({
     isCatalogReady,
   );
 
-  const hasNoEnabledModels =
-    Boolean(activeCredential) &&
-    !isEnabledModelsLoading &&
-    !isEnabledModelsError &&
-    (enabledModels?.data?.length ?? 0) === 0;
+  const hasNoEnabledModels = isEnabledModelsLoaded && (enabledModels?.data?.length ?? 0) === 0;
+  const retryButton = (
+    <Button type="button" variant="outline" size="xs" onClick={retry}>
+      Retry
+    </Button>
+  );
 
-  const modelProvidersHref = `${(import.meta.env.VITE_WORKSPACE_PATH ?? "").replace(/\/$/, "")}/tenant/model-providers`;
+  // IMPORTANT NOTE: the model field above already explains that no models are enabled, so this
+  // stays empty rather than adding a second empty message.
+  if (hasNoEnabledModels) return null;
 
   if (isError && providerData.voices.length === 0 && providerData.languages.length === 0) {
     return (
-      <p role="alert" className="rounded-lg bg-sunken px-3 py-2 text-hint text-bad">
-        Voices could not be loaded. Try again later.
-      </p>
+      <div
+        role="alert"
+        className="flex flex-wrap items-center gap-2 rounded-lg bg-sunken px-3 py-2 text-hint text-bad"
+      >
+        Voices for this model could not be loaded.
+        {retryButton}
+      </div>
     );
   }
 
   if (isLoading) {
     return (
-      <p className="rounded-lg bg-sunken px-3 py-2 text-hint text-muted-foreground">
+      <p role="status" className="rounded-lg bg-sunken px-3 py-2 text-hint text-muted-foreground">
         Loading voices…
-      </p>
-    );
-  }
-
-  if (hasNoEnabledModels) {
-    return (
-      <p className="rounded-lg bg-sunken px-3 py-2 text-hint text-muted-foreground">
-        No voices are enabled for this tenant. Enable one under{" "}
-        <a
-          href={modelProvidersHref}
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-2"
-        >
-          Tenant Admin → Model Providers
-        </a>
-        .
       </p>
     );
   }
@@ -133,10 +119,18 @@ export const VoiceOutputFields = ({
 
   return (
     <div className="space-y-2">
-      {provider && model && !activeCredential ? (
+      {mode === "realtime" && provider && model && !activeCredential ? (
         <p className="rounded-lg bg-sunken px-3 py-2 text-hint text-muted-foreground">
           Pick the credential this model uses to load its account voices.
         </p>
+      ) : null}
+      {isFallback ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-sunken px-3 py-2 text-hint text-muted-foreground">
+          {isError
+            ? "Live voices could not be loaded, so this is a saved list that may be out of date."
+            : "This is a saved voice list that may be out of date."}
+          {isError ? retryButton : null}
+        </div>
       ) : null}
       <div className="grid items-start gap-3 lg:grid-cols-2 2xl:grid-cols-3">
         <SelectField
@@ -144,22 +138,25 @@ export const VoiceOutputFields = ({
           className="h-8"
           name={fields.language}
           selectOptions={providerData.languages}
-          label="Language"
+          label="Voice language"
+          description="Only helps you choose a voice. It does not set the language of the call."
         />
         <VoicePickerField
           name={fields.voice}
           voices={providerData.voices}
           preview={showPreview ? preview : undefined}
         />
-        <SliderField
-          size="sm"
-          name={fields.speed}
-          label="Speed"
-          min={0.7}
-          max={1.2}
-          step={0.1}
-          formatValue={(value) => `${value.toFixed(1)}×`}
-        />
+        {mode === "realtime" && provider === "googlegemini" ? null : (
+          <SliderField
+            size="sm"
+            name={fields.speed}
+            label="Speed"
+            min={0.7}
+            max={1.2}
+            step={0.1}
+            formatValue={(value) => `${value.toFixed(1)}×`}
+          />
+        )}
       </div>
       {clearedNote ? <p className="text-hint text-muted-foreground">{clearedNote}</p> : null}
     </div>

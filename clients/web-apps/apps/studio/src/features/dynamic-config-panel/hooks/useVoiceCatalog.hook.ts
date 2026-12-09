@@ -1,6 +1,6 @@
 import { useUserSessionStore } from "@avplatform/ui/stores";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { listLanguages, listVoices } from "../apis/voice-catalog.apis";
@@ -79,9 +79,17 @@ export const useVoiceCatalog = ({
   const isLoading = isEnabled && (voicesQuery.isLoading || languagesQuery.isLoading);
   const isError = isEnabled && (voicesQuery.isError || languagesQuery.isError);
   const isReady = !isEnabled || !isLoading;
+  const isFallback =
+    isEnabled && !isLoading && !voicesQuery.data?.voices?.length && voices.length > 0;
+  const { refetch: refetchVoices } = voicesQuery;
+  const { refetch: refetchLanguages } = languagesQuery;
+  const retry = useCallback(() => {
+    void refetchVoices();
+    void refetchLanguages();
+  }, [refetchVoices, refetchLanguages]);
 
   return useMemo(
-    () => ({ providerData: { voices, languages }, isLoading, isError, isReady }),
-    [voices, languages, isLoading, isError, isReady],
+    () => ({ providerData: { voices, languages }, isLoading, isError, isReady, isFallback, retry }),
+    [voices, languages, isLoading, isError, isReady, isFallback, retry],
   );
 };

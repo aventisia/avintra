@@ -1,4 +1,5 @@
 using ExecutorLibrary.Helpers;
+using ExecutorLibrary.Models;
 using WorkspaceAPIs.Features.VoiceSessions.DTOs;
 using WorkspaceAPIs.Features.VoiceSessions.Helpers;
 
@@ -88,6 +89,7 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly IResourceUserAccessService _resourceUserAccessService;
+    private readonly ITenantModelProviderService _tenantModelProviderService;
     private readonly ICurrentTenantService _currentTenantService;
     private readonly TenantDbContext _tenantDbContext;
     private readonly Guid _userId;
@@ -96,12 +98,14 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
     public VoiceAgentSettingsResolver(
         IUnitOfWork unitOfWork,
         IResourceUserAccessService resourceUserAccessService,
+        ITenantModelProviderService tenantModelProviderService,
         ICurrentTenantService currentTenantService,
         TenantDbContext tenantDbContext,
         IHttpContextAccessor httpContextAccessor)
     {
         _unitOfWork = unitOfWork;
         _resourceUserAccessService = resourceUserAccessService;
+        _tenantModelProviderService = tenantModelProviderService;
         _currentTenantService = currentTenantService;
         _tenantDbContext = tenantDbContext;
         _userId = Guid.TryParse(
@@ -137,6 +141,13 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
             return VoiceAgentSettingsResolution.Failed(
                 VoiceAgentSettingsResolutionStatus.Unavailable,
                 "Voice agent is not published or is archived.");
+        }
+
+        if (mode == VoiceAgentSettingsMode.Live && await HasNewerPublishedVersionAsync(flowVersion, cancellationToken))
+        {
+            return VoiceAgentSettingsResolution.Failed(
+                VoiceAgentSettingsResolutionStatus.Unavailable,
+                "A newer version of this voice agent is published. Use the latest version.");
         }
 
         if (mode == VoiceAgentSettingsMode.Test && (flowVersion.IsPublished || flowVersion.IsArchived))
@@ -202,6 +213,13 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
                 engineError);
         }
 
+        if (mode == VoiceAgentSettingsMode.Live && await GetDisabledModelErrorAsync(parsedFlow) is string modelError)
+        {
+            return VoiceAgentSettingsResolution.Failed(
+                VoiceAgentSettingsResolutionStatus.Unavailable,
+                modelError);
+        }
+
         var callRecordingEnabled = nodeConfig[VoiceAgentGraphHelpers.CallRecordingKey] is JsonValue callRecordingValue
             && callRecordingValue.TryGetValue<bool>(out var callRecordingFlag)
             && callRecordingFlag;
@@ -217,5 +235,29 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
             flowVersion.Flow.Name,
             nodeConfig,
             tenantContainer ?? string.Empty));
+    }
+
+    private Task<bool> HasNewerPublishedVersionAsync(Entities.FlowVersion flowVersion, CancellationToken cancellationToken) =>
+        _unitOfWork.FlowVersionRepo
+            .GetByConditionAsync(newer =>
+                newer.FlowId == flowVersion.FlowId &&
+                newer.TenantId == flowVersion.TenantId &&
+                newer.IsPublished &&
+                !newer.IsArchived &&
+                newer.VersionNumber > flowVersion.VersionNumber)
+            .AnyAsync(cancellationToken);
+
+    private async Task<string?> GetDisabledModelErrorAsync(ReactFlowDataModel parsedFlow)
+    {
+        var enabledModels = await _tenantModelProviderService.GetEnabledModelsAsync(null, null);
+        if (enabledModels.Data is null)
+            return "Voice agent model configuration could not be verified. Please try again.";
+
+        return VoiceAgentGraphHelpers.ValidateVoiceAgentModelsEnabled(
+            parsedFlow,
+            enabledModels.Data.Select(model => (
+                Provider: model.ProviderType.ToString(),
+                Model: model.ModelId,
+                Capability: model.Capability?.ToString())));
     }
 }

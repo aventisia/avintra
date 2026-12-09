@@ -29,15 +29,24 @@ def get_jwt(request: Request) -> str:
     else:
         return "Error: Authorization header missing"
 
+def voice_worker_audience() -> str:
+    """The audience of the voice worker credential, accepted only by the worker's endpoints."""
+
+    return f"https://{settings.APP_BASE_URL.strip()}/voice-worker"
+
+
 # Get user info from JWT token
-def get_user_from_jwt(token: str) -> User:
+def get_user_from_jwt(token: str, *, allow_voice_worker: bool = False) -> User:
+    audiences = [f"https://{settings.APP_BASE_URL}"]
+    if allow_voice_worker:
+        audiences.append(voice_worker_audience())
     try:
         # Get the decoded JWT payload
         payload = jwt.decode(
                 token,
                 settings.JWT_SECRET_KEY,
                 algorithms=["HS512"],
-                audience=f"https://{settings.APP_BASE_URL}",
+                audience=audiences,
                 issuer=f"https://{settings.APP_BASE_URL}"
             )
         

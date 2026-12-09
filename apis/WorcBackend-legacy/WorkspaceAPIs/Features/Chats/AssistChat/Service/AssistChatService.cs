@@ -64,23 +64,11 @@ public class AssistChatService : IAssistChatService
                     VersionNumber = s.VersionNumber,
                     FlowType = s.Flow != null ? s.Flow.Type : FlowTypesEnum.ChatAgent,
                     IsArchived = s.IsArchived,
-                    DefaultActions = FlowDefinitionUtil.GetDefaultActions(
-                        s.FlowVersionHistories
-                            .OrderByDescending(h => h.CreatedOn)
-                            .Select(h => h.ReactFlowObject)
-                            .FirstOrDefault() ?? string.Empty),
-                    FirstSpeaker = VoiceAgentGraphHelpers.GetFirstSpeaker(
-                        s.FlowVersionHistories
-                            .OrderByDescending(h => h.CreatedOn)
-                            .Select(h => h.ReactFlowObject)
-                            .FirstOrDefault() ?? string.Empty),
-                    VoiceIntroduction = VoiceAgentGraphHelpers.GetIntroduction(
-                        s.FlowVersionHistories
-                            .OrderByDescending(h => h.CreatedOn)
-                            .Select(h => h.ReactFlowObject)
-                            .FirstOrDefault() ?? string.Empty),
-                    CallRecording = GetCallRecording(s.FlowVersionHistories),
-                    CallRecordingConsentRequired = GetCallRecordingConsentRequired(s.FlowVersionHistories),
+                    DefaultActions = FlowDefinitionUtil.GetDefaultActions(s.ReactFlowObject ?? string.Empty),
+                    FirstSpeaker = VoiceAgentGraphHelpers.GetFirstSpeaker(s.ReactFlowObject ?? string.Empty),
+                    VoiceIntroduction = VoiceAgentGraphHelpers.GetIntroduction(s.ReactFlowObject ?? string.Empty),
+                    CallRecording = VoiceAgentGraphHelpers.GetCallRecording(s.ReactFlowObject),
+                    CallRecordingConsentRequired = VoiceAgentGraphHelpers.GetCallRecordingConsentRequired(s.ReactFlowObject),
 
                     // Last modification details
                     LastModifiedByUsername = s.LastModifiedByUser != null
@@ -199,23 +187,11 @@ public class AssistChatService : IAssistChatService
                     VersionNumber = s.VersionNumber,
                     FlowType = s.Flow != null ? s.Flow.Type : FlowTypesEnum.ChatAgent,
                     IsArchived = s.IsArchived,
-                    DefaultActions = FlowDefinitionUtil.GetDefaultActions(
-                        s.FlowVersionHistories
-                            .OrderByDescending(h => h.CreatedOn)
-                            .Select(h => h.ReactFlowObject)
-                            .FirstOrDefault() ?? string.Empty),
-                    FirstSpeaker = VoiceAgentGraphHelpers.GetFirstSpeaker(
-                        s.FlowVersionHistories
-                            .OrderByDescending(h => h.CreatedOn)
-                            .Select(h => h.ReactFlowObject)
-                            .FirstOrDefault() ?? string.Empty),
-                    VoiceIntroduction = VoiceAgentGraphHelpers.GetIntroduction(
-                        s.FlowVersionHistories
-                            .OrderByDescending(h => h.CreatedOn)
-                            .Select(h => h.ReactFlowObject)
-                            .FirstOrDefault() ?? string.Empty),
-                    CallRecording = GetCallRecording(s.FlowVersionHistories),
-                    CallRecordingConsentRequired = GetCallRecordingConsentRequired(s.FlowVersionHistories),
+                    DefaultActions = FlowDefinitionUtil.GetDefaultActions(s.ReactFlowObject ?? string.Empty),
+                    FirstSpeaker = VoiceAgentGraphHelpers.GetFirstSpeaker(s.ReactFlowObject ?? string.Empty),
+                    VoiceIntroduction = VoiceAgentGraphHelpers.GetIntroduction(s.ReactFlowObject ?? string.Empty),
+                    CallRecording = VoiceAgentGraphHelpers.GetCallRecording(s.ReactFlowObject),
+                    CallRecordingConsentRequired = VoiceAgentGraphHelpers.GetCallRecordingConsentRequired(s.ReactFlowObject),
                     LastModifiedByUsername = s.LastModifiedByUser != null
                         ? s.LastModifiedByUser.UserName
                         : null,
@@ -359,18 +335,4 @@ public class AssistChatService : IAssistChatService
 
         return serviceResponse;
     }
-
-    private static bool GetCallRecording(IEnumerable<FlowVersionHistory> histories) =>
-        VoiceAgentGraphHelpers.GetCallRecording(
-            histories
-                .OrderByDescending(history => history.CreatedOn)
-                .Select(history => history.ReactFlowObject)
-                .FirstOrDefault() ?? string.Empty);
-
-    private static bool GetCallRecordingConsentRequired(IEnumerable<FlowVersionHistory> histories) =>
-        VoiceAgentGraphHelpers.GetCallRecordingConsentRequired(
-            histories
-                .OrderByDescending(history => history.CreatedOn)
-                .Select(history => history.ReactFlowObject)
-                .FirstOrDefault() ?? string.Empty);
 }

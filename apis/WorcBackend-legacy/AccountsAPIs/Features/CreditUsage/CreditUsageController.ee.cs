@@ -43,6 +43,7 @@ public class CreditUsageController : BaseApiController
 
     // Records multiple credit usage entries and returns the calculated credits used per service type.
     [HttpPost("bulk")]
+    [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<List<RecordedCreditUsageDto>>>> RecordCreditUsagesAsync(IEnumerable<CreditsUsageDto> creditUsageDtos)
     {
         return ResultHelper(await _creditUsageService.RecordCreditUsagesAsync(creditUsageDtos));
@@ -62,6 +63,7 @@ public class CreditUsageController : BaseApiController
 
     // Gets available credits for a tenant
     [HttpGet("available-credits")]
+    [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<AvailableCreditDto>>> GetAvailableCredits()
     {
         return ResultHelper(await _creditUsageService.GetAvailableCreditsAsync());

@@ -1,10 +1,11 @@
 """Meter one voice call's provider usage and its response latency.
 
-Realtime providers report ``RealtimeModelMetrics`` per response: audio tokens
-are accumulated for BYOK consumption and the last response's time-to-first-token
+Realtime providers report ``RealtimeModelMetrics`` per response: text and audio
+tokens are accumulated for BYOK consumption and the last response's time-to-first-token
 and duration are kept for the assistant message they belong to. A streaming
 speech-to-text provider reports ``STTMetrics`` with the audio seconds it billed;
-the batch STT posts its own usage inside the LiteLLM provider.
+the batch STT posts its own usage inside the LiteLLM provider. Usage whose post
+fails stays pending and is retried with the next flush.
 """
 
 from __future__ import annotations
@@ -36,9 +37,12 @@ from .realtime_adapters import normalize_realtime_provider
 
 @dataclass
 class _PendingUsage:
-    input_audio_tokens: int = 0
-    output_audio_tokens: int = 0
+    tokens: int = 0
     session_seconds: float = 0.0
+
+    def add(self, other: _PendingUsage) -> None:
+        self.tokens += other.tokens
+        self.session_seconds += other.session_seconds
 
 
 class RealtimeUsageRecorder:
@@ -59,12 +63,15 @@ class RealtimeUsageRecorder:
         if not isinstance(collected, metrics.RealtimeModelMetrics):
             return
 
-        self._pending.input_audio_tokens += max(
-            collected.input_token_details.audio_tokens, 0
-        )
-        self._pending.output_audio_tokens += max(
-            collected.output_token_details.audio_tokens, 0
-        )
+        input_details = collected.input_token_details
+        output_details = collected.output_token_details
+        for count in (
+            input_details.text_tokens,
+            input_details.audio_tokens,
+            output_details.text_tokens,
+            output_details.audio_tokens,
+        ):
+            self._pending.tokens += max(count, 0)
         # IMPORTANT NOTE: session_duration is reported per response for
         # session-billed providers, so it accumulates like the usage collector.
         self._pending.session_seconds += max(collected.session_duration, 0.0)
@@ -90,34 +97,35 @@ class RealtimeUsageRecorder:
     async def flush(self) -> None:
         """Post everything consumed since the last flush; never raise."""
 
-        entries = self._take_entries()
+        usage = self._pending
+        self._pending = _PendingUsage()
+        entries = self._entries(usage)
         if not entries:
             return
 
         try:
-            await asyncio.to_thread(
+            posted = await asyncio.to_thread(
                 ByokUsageManager().post_byok_usage,
                 task=self._provider,
                 request=entries,
                 jwt=self._claims.worker_token,
             )
         except Exception:
+            posted = False
             logger.exception(
                 "[voice-agent] BYOK usage post failed conversation=%s",
                 self._claims.conversation_id,
             )
+        if posted is False:
+            self._pending.add(usage)
 
-    def _take_entries(self) -> list[dict]:
+    def _entries(self, usage: _PendingUsage) -> list[dict]:
         if not should_record_byok(self._credential_name):
             return []
 
-        usage = self._pending
-        self._pending = _PendingUsage()
-
         entries: list[dict] = []
-        audio_tokens = usage.input_audio_tokens + usage.output_audio_tokens
-        if audio_tokens:
-            entries.append(self._entry(audio_tokens, "Tokens"))
+        if usage.tokens:
+            entries.append(self._entry(usage.tokens, "Tokens"))
         if usage.session_seconds:
             entries.append(self._entry(round(usage.session_seconds, 2), "Seconds"))
         return entries
@@ -163,25 +171,29 @@ class StreamingSTTUsageRecorder:
     async def flush(self) -> None:
         """Post everything billed since the last flush; never raise."""
 
-        seconds = round(self._audio_seconds, 2)
+        pending = self._audio_seconds
         self._audio_seconds = 0.0
+        seconds = round(pending, 2)
         if seconds <= 0:
             return
 
         try:
-            await asyncio.to_thread(self._post, seconds)
+            posted = await asyncio.to_thread(self._post, seconds)
         except Exception:
+            posted = False
             logger.exception(
                 "[voice-agent] streaming speech-to-text usage post failed conversation=%s",
                 self._claims.conversation_id,
             )
+        if posted is False:
+            self._audio_seconds += pending
 
-    def _post(self, seconds: float) -> None:
+    def _post(self, seconds: float) -> bool | None:
         request = self._request
         space_id = self._claims.space_id or None
 
         if should_post_usage(request.credential_name):
-            post_credit_usage(
+            return post_credit_usage(
                 request,
                 request.provider,
                 "service",
@@ -189,7 +201,6 @@ class StreamingSTTUsageRecorder:
                 self._claims.worker_token,
                 space_id,
             )
-            return
 
         if not should_record_byok(request.credential_name):
             return
@@ -212,4 +223,4 @@ class StreamingSTTUsageRecorder:
             request.ref_name,
             space_id,
         )
-        post_byok_usage(request.provider, [entry], self._claims.worker_token)
+        return post_byok_usage(request.provider, [entry], self._claims.worker_token)

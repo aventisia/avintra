@@ -7,6 +7,7 @@
 # provider account.
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import time
@@ -66,8 +67,25 @@ def _audio_duration_seconds(data_uri: str) -> float:
         raise ValueError(f"Failed to process audio: {e}")
 
 
+# IMPORTANT NOTE: usage posts run in the background so a transcript returns
+# without waiting on billing; a voice call's teardown drains them before its
+# job process can exit.
+_USAGE_POSTS: set[asyncio.Task] = set()
+
+
+async def drain_usage_posts(timeout: float) -> None:
+    """Wait up to ``timeout`` seconds for background STT usage posts."""
+    if _USAGE_POSTS:
+        await asyncio.wait(set(_USAGE_POSTS), timeout=timeout)
+
+
 class LiteLLMSTTProvider(BaseSpeechToTextProvider):
     """STT provider that delegates to LiteLLM's `atranscription`."""
+
+    def __init__(self) -> None:
+        # IMPORTANT NOTE: a voice call reuses one provider instance, so the credit
+        # preflight runs once per call; usage still posts for every utterance.
+        self._credit_checked: set[str] = set()
 
     async def transcribe(self, stt_request: STTRequest, user: User) -> STTResponse:
         """Transcribe audio using BYOK or the platform's environment credentials.
@@ -86,7 +104,7 @@ class LiteLLMSTTProvider(BaseSpeechToTextProvider):
         validate_model(stt_request.provider, stt_request.model, stt_request.credential_name)
 
         if not is_byok(stt_request.credential_name):
-            self._check_platform_credits(stt_request, user)
+            await asyncio.to_thread(self._check_platform_credits, stt_request, user)
 
         try:
             # Normalize URL / local path / data URI into a base64 data URI, then
@@ -120,12 +138,13 @@ class LiteLLMSTTProvider(BaseSpeechToTextProvider):
 
         # Extract the transcript text and build the response.
         transcript_text = getattr(transcription_result, "text", None) or ""
-        return self._final_response(
-            stt_request,
-            start_time,
-            transcript_text,
-            user,
+        response = self._final_response(stt_request, start_time, transcript_text, data_uri)
+        post = asyncio.create_task(
+            asyncio.to_thread(self._post_usage, stt_request, response.duration_seconds, user)
         )
+        _USAGE_POSTS.add(post)
+        post.add_done_callback(_USAGE_POSTS.discard)
+        return response
 
     def _check_platform_credits(self, stt_request: STTRequest, user: User) -> None:
         """Verify the request is eligible for platform-credit billing.
@@ -133,22 +152,24 @@ class LiteLLMSTTProvider(BaseSpeechToTextProvider):
         Only platform-keyed requests are billed against the platform, so the
         platform account must have sufficient credits to proceed.
         """
+        key = f"{stt_request.provider}|{stt_request.credential_name or ''}"
+        if key in self._credit_checked:
+            return
         check_sufficient_credits(stt_request.credential_name, stt_request.provider, user.access_token)
+        self._credit_checked.add(key)
 
     def _final_response(
         self,
         stt_request: STTRequest,
         start_time: float,
         transcript_text: str,
-        user: User,
+        data_uri: str,
     ) -> STTResponse:
-        """Build the completed STT response and post credit usage.
+        """Build the completed STT response.
 
         The audio duration is used both for the response metadata and as the
         billable unit count sent to the credit service.
         """
-        access_token = user.access_token
-        space_id = user.space_id
         response = STTResponse(
             provider=stt_request.provider,
             model=stt_request.model,
@@ -163,10 +184,14 @@ class LiteLLMSTTProvider(BaseSpeechToTextProvider):
             action=stt_request.action,
         )
         # Compute audio duration (seconds) for response metadata and billing.
-        audio_duration_seconds = _audio_duration_seconds(file_to_base64(stt_request.input))
+        audio_duration_seconds = _audio_duration_seconds(data_uri)
         response.duration_seconds = audio_duration_seconds
         response.token_count = audio_duration_seconds
+        return response
 
+    def _post_usage(self, stt_request: STTRequest, audio_duration_seconds: float, user: User) -> None:
+        access_token = user.access_token
+        space_id = user.space_id
         # Post credit usage only for platform-keyed requests.
         if should_post_usage(stt_request.credential_name):
             try:
@@ -200,4 +225,3 @@ class LiteLLMSTTProvider(BaseSpeechToTextProvider):
                     post_byok_usage(stt_request.provider, [entry], access_token)
             except Exception as exc:
                 logger.error(f"Failed to post STT BYOK usage | error={exc}")
-        return response

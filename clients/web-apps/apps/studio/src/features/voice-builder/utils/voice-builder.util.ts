@@ -5,6 +5,7 @@ import {
 
 import { VOICE_ENGINE_MODEL_FIELDS, VOICE_FIELDS } from "../constants/voice-builder.constant";
 import type {
+  VoiceAgentTemplate,
   VoiceEngineMode,
   VoiceEngineStepId,
   VoicePromptStageId,
@@ -28,13 +29,17 @@ export const getDefinedVariables = (values: FormValues): string[] => {
   return Object.keys(variables);
 };
 
-const getPlaceholders = (values: FormValues, fields: string[]): string[] => {
-  const text = fields
-    .map((name) => values[name])
-    .filter(hasText)
-    .join("\n");
+const findPlaceholders = (texts: unknown[]): string[] => {
+  const text = texts.filter(hasText).join("\n");
   return [...new Set([...text.matchAll(VARIABLE_PATTERN)].map((match) => match[1]))];
 };
+
+const getPlaceholders = (values: FormValues, fields: string[]): string[] =>
+  findPlaceholders(fields.map((name) => values[name]));
+
+/** Distinct `{{name}}` placeholders a template's prompt and introduction use. */
+export const getTemplateVariables = (template: VoiceAgentTemplate): string[] =>
+  findPlaceholders([template.goal, template.role, template.instructions, template.introduction]);
 
 /** Distinct `{{name}}` placeholders used in the persona, instructions, and introduction. */
 export const getUsedVariables = (values: FormValues): string[] =>
@@ -58,6 +63,17 @@ export const getUndefinedVariables = (values: FormValues): string[] => {
   const defined = new Set(getDefinedVariables(values));
   return getUsedVariables(values).filter((name) => !defined.has(name));
 };
+
+/** `{{name}}` placeholders used in the prompt that are undefined or have a blank value. */
+export const getUnfilledVariables = (values: FormValues): string[] => {
+  const variables = values[VOICE_FIELDS.variables];
+  return getUsedVariables(values).filter((name) => !hasText(readKey(variables, name)));
+};
+
+const formatList = (items: string[]) =>
+  items.length > 1
+    ? `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`
+    : (items[0] ?? "");
 
 /** Turns typed text into a placeholder name the runtime resolves: letters, digits, `_`, and `.`. */
 export const toVariableName = (text: string) =>
@@ -129,7 +145,7 @@ export const getPromptStageMarks = (
     values[VOICE_FIELDS.firstSpeaker] === "ai" && !hasText(values[VOICE_FIELDS.introduction]);
 
   const getVariablesMark = (): VoiceStageMark => {
-    if (getUndefinedVariables(values).length > 0) return "todo";
+    if (getUnfilledVariables(values).length > 0) return "todo";
     return getDefinedVariables(values).length > 0 ? "ready" : "idle";
   };
 
@@ -169,6 +185,12 @@ const getPromptReadiness = (values: FormValues) => {
     return { hint: "Add a goal or instructions.", isReady: false };
   if (values[VOICE_FIELDS.firstSpeaker] === "ai" && !hasText(values[VOICE_FIELDS.introduction]))
     return { hint: "Write what the agent says first.", isReady: false };
+  const unfilled = getUnfilledVariables(values);
+  if (unfilled.length > 0)
+    return {
+      hint: `Give ${formatList(unfilled.map((name) => `{{${name}}}`))} a value under Dynamic variables.`,
+      isReady: false,
+    };
   return { hint: "", isReady: true };
 };
 
@@ -197,9 +219,5 @@ export const getPendingVoiceChecks = (values: FormValues): VoiceReadinessCheck[]
   getVoiceReadiness(values).filter((check) => !check.isReady);
 
 /** Readable list of sections, e.g. "Prompt and Engine". */
-export const formatPendingSections = (checks: VoiceReadinessCheck[]) => {
-  const labels = checks.map((check) => check.label);
-  return labels.length > 1
-    ? `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`
-    : (labels[0] ?? "");
-};
+export const formatPendingSections = (checks: VoiceReadinessCheck[]) =>
+  formatList(checks.map((check) => check.label));

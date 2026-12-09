@@ -1,0 +1,21 @@
+meta {
+  name: Voice settings reject the token of an ended call
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/settings/00000000-0000-0000-0000-000000000829?mode=test
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_WORKER_TOKEN_ENDED}}
+}
+
+script:post-response {
+  test("a valid token whose call ended long ago is refused", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

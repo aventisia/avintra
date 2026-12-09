@@ -216,6 +216,8 @@ def classify_deterministic(text: str) -> ConsentVerdict | None:
     normalized = normalize(text)
     if not normalized:
         return None
+    if withdrawal_requested(text):
+        return _short_verdict(DECLINED)
     tokens = normalized.split()
     if any(word in _PURPOSE_WORDS for word in tokens):
         return None

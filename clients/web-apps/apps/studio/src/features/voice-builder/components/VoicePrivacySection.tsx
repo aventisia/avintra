@@ -2,7 +2,7 @@ import { Switch } from "@avplatform/ui";
 import { cn } from "@avplatform/ui/lib";
 import { RecordIcon, ShieldCheckIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { useController, useFormContext, useWatch } from "react-hook-form";
+import { useFormContext, useWatch } from "react-hook-form";
 
 import { ConfigFieldCard, GroupedFieldsWrapper } from "@/features/dynamic-config-panel";
 import {
@@ -42,15 +42,17 @@ export const VoicePrivacySection = ({
   const redactionEnabled = transcriptRedaction === true || recordingRedaction === true;
   const modelReady = hasRedactionModel(redactionModel);
 
+  const setOptions = { shouldDirty: true, shouldValidate: true };
+
   const setRedactionEnabled = (enabled: boolean) => {
-    setValue(VOICE_FIELDS.redactionTranscriptEnabled, enabled, {
-      shouldDirty: true,
-      shouldValidate: true,
-    });
-    setValue(VOICE_FIELDS.redactionRecordingEnabled, enabled && callRecording === true, {
-      shouldDirty: true,
-      shouldValidate: true,
-    });
+    setValue(VOICE_FIELDS.redactionTranscriptEnabled, enabled, setOptions);
+    setValue(VOICE_FIELDS.redactionRecordingEnabled, enabled, setOptions);
+  };
+
+  const setCallRecording = (enabled: boolean) => {
+    setValue(VOICE_FIELDS.callRecording, enabled, setOptions);
+    if (enabled && redactionEnabled)
+      setValue(VOICE_FIELDS.redactionRecordingEnabled, true, setOptions);
   };
 
   const redactionStatus = !redactionEnabled
@@ -75,7 +77,7 @@ export const VoicePrivacySection = ({
         Icon={RecordIcon}
         tone="magenta"
         label="Records"
-        title="Call Recording"
+        title="Call recording"
         description="Store call audio with the conversation. Follows history retention; only the owner can download."
         aside={
           <span className="flex shrink-0 items-center gap-2.5">
@@ -83,7 +85,12 @@ export const VoicePrivacySection = ({
               label={callRecording ? "On" : "Off"}
               tone={callRecording ? "on" : "off"}
             />
-            <FieldSwitch name={VOICE_FIELDS.callRecording} label="Enable call recording" />
+            <Switch
+              size="sm"
+              checked={callRecording === true}
+              onCheckedChange={setCallRecording}
+              aria-label="Enable call recording"
+            />
           </span>
         }
       >
@@ -96,8 +103,8 @@ export const VoicePrivacySection = ({
         Icon={ShieldCheckIcon}
         tone="teal"
         label="Removes"
-        title="Personal Data Redaction"
-        description="Replace personal data in saved transcripts, chat history, tool calls, webhooks, and recordings. Live conversations keep the real values."
+        title="Personal data redaction"
+        description="Replace personal data in saved transcripts, chat history, tool calls, and webhooks, and mute it in saved recordings. Live conversations keep the real values."
         aside={
           <span className="flex shrink-0 items-center gap-2.5">
             <PrivacyStatus
@@ -114,15 +121,15 @@ export const VoicePrivacySection = ({
         }
       >
         <div className={cn("space-y-4", !redactionEnabled && "hidden")}>
-          <GroupedFieldsWrapper groupName="Transcript Redaction">
+          <GroupedFieldsWrapper groupName="Saved transcripts">
             {renderField(VOICE_FIELDS.redactionTranscriptEnabled)}
           </GroupedFieldsWrapper>
 
-          <GroupedFieldsWrapper groupName="Voice Redaction">
+          <GroupedFieldsWrapper groupName="Saved recordings">
             {renderField(VOICE_FIELDS.redactionRecordingEnabled, !callRecording)}
             {!callRecording && (
               <p className="text-hint text-muted-foreground">
-                Turn on Call Recording to mute matching audio in saved calls.
+                Turn on call recording to mute personal data in saved recordings.
               </p>
             )}
           </GroupedFieldsWrapper>
@@ -151,18 +158,6 @@ export const VoicePrivacySection = ({
         </div>
       </ConfigFieldCard>
     </VoiceBuilderSection>
-  );
-};
-
-const FieldSwitch = ({ name, label }: { name: string; label: string }) => {
-  const { field } = useController({ name });
-  return (
-    <Switch
-      size="sm"
-      checked={field.value === true}
-      onCheckedChange={field.onChange}
-      aria-label={label}
-    />
   );
 };
 

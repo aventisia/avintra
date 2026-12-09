@@ -8,7 +8,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@avplatform/ui/tabs";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
@@ -36,7 +36,14 @@ import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
 const HOVER_PRELOAD_DELAY_MS = 150;
 
-const LOADABLE_VIEWS = {
+type LoadableView = {
+  load: () => Promise<unknown>;
+  countEntries: (queryClient: QueryClient, searchParams: URLSearchParams) => Promise<number | null>;
+  emptyMessage: string;
+  opensWhenEmpty?: boolean;
+};
+
+const LOADABLE_VIEWS: Record<string, LoadableView> = {
   [EXECUTION_LOG_PATH]: {
     load: loadExecutionLogsView,
     countEntries: countExecutionLogs,
@@ -51,13 +58,11 @@ const LOADABLE_VIEWS = {
     load: loadVoiceConversationsView,
     countEntries: countVoiceConversations,
     emptyMessage: "No calls for this version yet",
+    opensWhenEmpty: true,
   },
-} as const;
+};
 
-type LoadableViewPath = keyof typeof LOADABLE_VIEWS;
-
-const isLoadableView = (path: string): path is LoadableViewPath =>
-  Object.hasOwn(LOADABLE_VIEWS, path);
+const isLoadableView = (path: string) => Object.hasOwn(LOADABLE_VIEWS, path);
 
 /** Studio view tabs; a view with entries waits for its code and data before navigating, with progress shown on the tab. */
 export const StudioViewSwitch = () => {
@@ -92,13 +97,14 @@ export const StudioViewSwitch = () => {
         { label: "History", path: AGENT_HISTORY_PATH, isActive: isAgentHistory },
       ];
 
-  const prepareView = async (path: LoadableViewPath): Promise<boolean> => {
+  const prepareView = async (path: string): Promise<boolean> => {
     const view = LOADABLE_VIEWS[path];
+    const counting = view.countEntries(queryClient, searchParams);
     const [entryCount] = await Promise.all([
-      view.countEntries(queryClient, searchParams),
+      view.opensWhenEmpty ? counting.catch(() => null) : counting,
       view.load(),
     ]);
-    return entryCount === null || entryCount > 0;
+    return view.opensWhenEmpty === true || entryCount === null || entryCount > 0;
   };
 
   const preloadView = (path: string) => {
@@ -133,8 +139,9 @@ export const StudioViewSwitch = () => {
         return;
       }
       navigate(withQueryParams(path));
-    } catch (error) {
-      toast.error(String(error));
+    } catch {
+      const label = views.find((view) => view.path === path)?.label ?? "this view";
+      toast.error(`Could not open ${label}. Check your connection and try again.`);
     } finally {
       pendingRef.current = null;
       setPendingPath(null);
@@ -145,7 +152,7 @@ export const StudioViewSwitch = () => {
     <Tabs
       value={views.find((view) => view.isActive)?.path}
       onValueChange={openView}
-      className="hidden md:flex"
+      className="flex"
     >
       <TabsList
         aria-label="Studio view"
@@ -158,7 +165,7 @@ export const StudioViewSwitch = () => {
             <TabsTrigger
               key={view.path}
               value={view.path}
-              className={cn(SEGMENTED_TABS_TRIGGER_CLASS, isPending && "text-ink")}
+              className={cn(SEGMENTED_TABS_TRIGGER_CLASS, "px-2 md:px-3", isPending && "text-ink")}
               aria-disabled={pendingPath !== null}
               onPointerEnter={() => {
                 if (!view.isActive) scheduleHoverPreload(view.path);

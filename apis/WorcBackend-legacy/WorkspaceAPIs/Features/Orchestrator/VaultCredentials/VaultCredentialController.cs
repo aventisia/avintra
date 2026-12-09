@@ -99,6 +99,7 @@ public class VaultCredentialController : BaseApiController
 
     /// <summary>Retrieves a vault credential with decrypted values by its name.</summary>
     [HttpGet("decrypted-data/by-name/{vaultCredentialName}")]
+    [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<VaultCredentialDto>>> GetVaultCredentialDetailByName(string vaultCredentialName)
     {
         // IMPORTANT NOTE: without a valid model-call token a tenant-level credential must look exactly like a missing name, so a caller cannot learn it exists.

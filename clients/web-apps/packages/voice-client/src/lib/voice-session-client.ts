@@ -2,12 +2,23 @@ import { type AudioCaptureOptions, type RemoteTrack, Room, RoomEvent, Track } fr
 
 import type {
   VoiceCallSnapshot,
+  VoiceSessionError,
   VoiceSessionRequest,
   VoiceSessionResponse,
   VoiceTurnLatencySample,
 } from "../types/voice-session.type";
-import { captureOptionsFor } from "./voice-capture.util";
-import { applyVoiceEvent, parseVoiceEvent } from "./voice-events";
+import {
+  MICROPHONE_LOST_ERROR,
+  captureOptionsFor,
+  checkMicrophoneAccess,
+  toMicrophoneError,
+} from "./voice-capture.util";
+import {
+  applyVoiceEvent,
+  attachHeardMs,
+  parseVoiceEvent,
+  toEndedVoiceCallSnapshot,
+} from "./voice-events";
 import { VoiceTurnLatencyMeter } from "./voice-turn-latency.util";
 
 const TIMER_INTERVAL_MS = 500;
@@ -60,7 +71,9 @@ export const createVoiceCallSnapshot = (): VoiceCallSnapshot => ({
   error: null,
   conversationId: null,
   needsAudioResume: false,
+  isReconnecting: false,
   consents: {},
+  toolCallCueUrl: null,
 });
 
 export type VoiceSessionClientOptions = {
@@ -71,6 +84,8 @@ export type VoiceSessionClientOptions = {
   ) => Promise<VoiceSessionResponse>;
   endSession?: (conversationId: string) => Promise<unknown>;
   onSnapshot: (snapshot: VoiceCallSnapshot) => void;
+  /** Runs the browser latency meter; defaults to on when `onTurnLatency` is given. */
+  measureLatency?: boolean;
   onTurnLatency?: (sample: VoiceTurnLatencySample) => void;
 };
 
@@ -86,6 +101,8 @@ export class VoiceSessionClient {
   private _timer: ReturnType<typeof setInterval> | null = null;
   private _micResumeTimer: ReturnType<typeof setTimeout> | null = null;
   private _micGated = false;
+  private _micSyncRoom: Room | null = null;
+  private _micSyncDone: Promise<void> = Promise.resolve();
   private _generation = 0;
   private _sessionAbort: AbortController | null = null;
   private _closedSessionId: string | null = null;
@@ -93,12 +110,14 @@ export class VoiceSessionClient {
   private _workerStarted = false;
   private _captureOptions: AudioCaptureOptions = captureOptionsFor("none");
   private _latency: VoiceTurnLatencyMeter | null = null;
+  private _pendingHeardMs: number | null = null;
   private _disposed = false;
   private readonly _prepare: VoiceSessionClientOptions["prepare"];
   private readonly _createSession: VoiceSessionClientOptions["createSession"];
   private readonly _endSession: VoiceSessionClientOptions["endSession"];
   private readonly _onSnapshot: VoiceSessionClientOptions["onSnapshot"];
   private readonly _onTurnLatency: VoiceSessionClientOptions["onTurnLatency"];
+  private readonly _measureLatency: boolean;
 
   constructor(options: VoiceSessionClientOptions) {
     this._prepare = options.prepare;
@@ -106,6 +125,8 @@ export class VoiceSessionClient {
     this._endSession = options.endSession;
     this._onSnapshot = options.onSnapshot;
     this._onTurnLatency = options.onTurnLatency;
+    this._measureLatency = options.measureLatency ?? options.onTurnLatency !== undefined;
+    if (typeof window !== "undefined") window.addEventListener("pagehide", this._handlePageHide);
   }
 
   async start(request: VoiceSessionRequest): Promise<void> {
@@ -118,7 +139,8 @@ export class VoiceSessionClient {
     if (generation !== this._generation) return;
 
     this._workerStarted = false;
-    this._setSnapshot(createVoiceCallSnapshot());
+    this._pendingHeardMs = null;
+    this._setSnapshot({ ...createVoiceCallSnapshot(), state: "connecting", isActive: true });
 
     try {
       await this._prepare?.();
@@ -129,11 +151,17 @@ export class VoiceSessionClient {
 
     if (generation !== this._generation) return;
 
-    // IMPORTANT NOTE: the call clock starts with the connecting phase, so the
-    // timer the caller sees always matches the wait, and never covers the save.
+    const microphoneProblem = await checkMicrophoneAccess();
+    if (generation !== this._generation) return;
+    if (microphoneProblem) {
+      this._failWith(microphoneProblem);
+      return;
+    }
+
+    // IMPORTANT NOTE: the call clock starts once the draft is saved and the
+    // microphone is usable, so it never covers the save or the permission prompt.
     this._startedAt = Date.now();
     this._startTimer();
-    this._setSnapshot({ ...createVoiceCallSnapshot(), state: "connecting", isActive: true });
 
     const abort = new AbortController();
     this._sessionAbort = abort;
@@ -158,12 +186,19 @@ export class VoiceSessionClient {
       return;
     }
 
-    this._update({ conversationId: session.conversationId });
+    this._update({
+      conversationId: session.conversationId,
+      toolCallCueUrl: session.toolCallCueUrl || null,
+    });
     this._captureOptions = captureOptionsFor(session.noiseCancellation ?? "none");
-    this._latency = this._onTurnLatency
+    this._latency = this._measureLatency
       ? new VoiceTurnLatencyMeter({
           conversationId: session.conversationId,
-          onSample: this._onTurnLatency,
+          onSample: (sample) => {
+            this._pendingHeardMs = sample.t0ToT9Ms;
+            this._attachPendingHeardMs();
+            this._onTurnLatency?.(sample);
+          },
         })
       : null;
 
@@ -192,14 +227,10 @@ export class VoiceSessionClient {
     this._update({ needsAudioResume: !room.canPlaybackAudio });
 
     try {
-      await room.localParticipant.setMicrophoneEnabled(true, this._captureOptions);
-    } catch {
+      await this._syncMicrophone();
+    } catch (error) {
       if (generation === this._generation) {
-        this._fail(
-          new Error(
-            "Microphone access is required for a call. Allow the microphone and try again.",
-          ),
-        );
+        this._failWith(toMicrophoneError(error));
         await this._releaseRoom();
       } else {
         this._closeSession(session.conversationId);
@@ -215,9 +246,6 @@ export class VoiceSessionClient {
       return;
     }
 
-    const micTrack = this._micTrack();
-    if (micTrack) this._latency?.attachMicrophone(micTrack);
-
     this._syncSpeechGate();
   }
 
@@ -227,37 +255,27 @@ export class VoiceSessionClient {
     this._abortSession();
     // IMPORTANT NOTE: publish the terminal state before teardown so a slow leave
     // round-trip cannot leave the caller on a live-looking call screen.
-    this._setSnapshot({
-      ...this._snapshot,
-      state: "ended",
-      isActive: false,
-      isMuted: false,
-      needsAudioResume: false,
-    });
+    const ended = toEndedVoiceCallSnapshot(this._snapshot);
+    this._setSnapshot(
+      this._snapshot.state === "error" ? { ...ended, state: "error" } : { ...ended, error: null },
+    );
     this._closeSession(this._snapshot.conversationId);
     await this._releaseRoom();
   }
 
   async toggleMute(): Promise<void> {
-    if (!this._room) return;
+    if (!this._snapshot.isActive) return;
 
     const isMuted = !this._snapshot.isMuted;
-    this._update({ isMuted });
     this._clearMicResumeTimer();
+    this._micGated = !isMuted && this._snapshot.state === "speaking";
+    this._update({ isMuted });
 
-    if (isMuted) {
-      this._micGated = false;
-      await this._setMicEnabled(false);
-      return;
+    try {
+      await this._syncMicrophone();
+    } catch (error) {
+      if (this._snapshot.isActive) this._update({ isMuted: true, error: toMicrophoneError(error) });
     }
-
-    if (this._snapshot.state === "speaking") {
-      this._micGated = true;
-      return;
-    }
-
-    this._micGated = false;
-    await this._setMicEnabled(true);
   }
 
   async resumeAudio(): Promise<void> {
@@ -271,6 +289,9 @@ export class VoiceSessionClient {
   async dispose(): Promise<void> {
     if (this._disposed) return;
     this._disposed = true;
+    if (typeof window !== "undefined") {
+      window.removeEventListener("pagehide", this._handlePageHide);
+    }
     ++this._generation;
     this._abortSession();
     this._closeSession(this._snapshot.conversationId);
@@ -294,6 +315,35 @@ export class VoiceSessionClient {
       if (this._room !== room) return;
       this._update({ needsAudioResume: this._snapshot.isActive && !room.canPlaybackAudio });
     });
+    room.on(RoomEvent.Reconnecting, () => {
+      if (this._room === room && this._snapshot.isActive) this._update({ isReconnecting: true });
+    });
+    room.on(RoomEvent.Reconnected, () => {
+      if (this._room === room) this._update({ isReconnecting: false });
+    });
+    room.on(RoomEvent.TrackMuted, (publication, participant) => {
+      if (this._room !== room || participant !== room.localParticipant) return;
+      if (publication.source === Track.Source.Microphone) this._handleMicrophoneMuted(room);
+    });
+  }
+
+  private readonly _handlePageHide = (): void => {
+    if (this._snapshot.isActive) void this.end();
+  };
+
+  private _handleMicrophoneMuted(room: Room): void {
+    // IMPORTANT NOTE: the client's own mute also raises this event, so only a
+    // mute nobody asked for, outside a microphone change, means the mic was lost.
+    if (this._micSyncRoom === room || !this._wantsMicrophone()) return;
+    this._update({ isMuted: true, error: MICROPHONE_LOST_ERROR });
+  }
+
+  private _attachPendingHeardMs(): void {
+    if (this._pendingHeardMs === null) return;
+    const next = attachHeardMs(this._snapshot, this._pendingHeardMs);
+    if (!next) return;
+    this._pendingHeardMs = null;
+    this._setSnapshot(next);
   }
 
   private _handleData(payload: Uint8Array, topic?: string): void {
@@ -302,6 +352,7 @@ export class VoiceSessionClient {
 
     this._workerStarted = true;
     this._setSnapshot(applyVoiceEvent(this._snapshot, event));
+    this._attachPendingHeardMs();
     if (event.type !== "session.closed") return;
 
     // IMPORTANT NOTE: a worker close can race the microphone publish, so cancel
@@ -320,13 +371,12 @@ export class VoiceSessionClient {
     if (!wasActive) return;
 
     this._setSnapshot({
-      ...this._snapshot,
+      ...toEndedVoiceCallSnapshot(this._snapshot),
       state: "error",
-      isActive: false,
-      needsAudioResume: false,
       error: {
         code: "disconnected",
-        message: "The call disconnected unexpectedly.",
+        message:
+          "The call lost its connection and could not reconnect. Check your network, then start the call again.",
         retryable: true,
       },
     });
@@ -373,6 +423,8 @@ export class VoiceSessionClient {
     this._stopTimer();
     this._clearMicResumeTimer();
     this._micGated = false;
+    this._micSyncRoom = null;
+    this._micSyncDone = Promise.resolve();
     this._detachAudioTracks();
     this._latency?.dispose();
     this._latency = null;
@@ -431,19 +483,17 @@ export class VoiceSessionClient {
   }
 
   private _fail(error: unknown): void {
+    this._failWith({
+      code: "session_failed",
+      message: toErrorMessage(error, "The voice call could not be started."),
+      retryable: true,
+    });
+  }
+
+  private _failWith(error: VoiceSessionError): void {
     this._closeSession(this._snapshot.conversationId);
     this._stopTimer();
-    this._setSnapshot({
-      ...this._snapshot,
-      state: "error",
-      isActive: false,
-      needsAudioResume: false,
-      error: {
-        code: "session_failed",
-        message: toErrorMessage(error, "The voice call could not be started."),
-        retryable: true,
-      },
-    });
+    this._setSnapshot({ ...toEndedVoiceCallSnapshot(this._snapshot), state: "error", error });
   }
 
   private _closeSession(conversationId: string | null): void {
@@ -469,11 +519,9 @@ export class VoiceSessionClient {
     this._clearMicResumeTimer();
 
     if (this._snapshot.state === "speaking") {
-      if (this._micGated || !this._snapshot.isActive || this._snapshot.isMuted) return;
-      const room = this._room;
-      if (!room || !room.localParticipant.isMicrophoneEnabled) return;
+      if (this._micGated || !this._wantsMicrophone()) return;
       this._micGated = true;
-      void ignoreRejections(this._setMicEnabled(false));
+      void ignoreRejections(this._syncMicrophone());
       return;
     }
 
@@ -487,18 +535,39 @@ export class VoiceSessionClient {
     this._micResumeTimer = setTimeout(() => {
       this._micResumeTimer = null;
       this._micGated = false;
-      void ignoreRejections(this._setMicEnabled(true));
+      void ignoreRejections(this._syncMicrophone());
     }, MIC_RESUME_DELAY_MS);
   }
 
-  private async _setMicEnabled(enabled: boolean): Promise<void> {
-    const room = this._room;
-    if (!room || room.localParticipant.isMicrophoneEnabled === enabled) return;
-    await room.localParticipant.setMicrophoneEnabled(enabled, this._captureOptions);
-    if (!enabled) return;
+  private _wantsMicrophone(): boolean {
+    return this._snapshot.isActive && !this._snapshot.isMuted && !this._micGated;
+  }
 
-    const track = this._micTrack();
-    if (track) this._latency?.attachMicrophone(track);
+  // IMPORTANT NOTE: LiveKit reports the microphone off until a publish settles,
+  // so changes are serialised per room and re-checked against the wanted state
+  // after each step; otherwise a quick mute during a publish leaves the mic live.
+  private _syncMicrophone(): Promise<void> {
+    const room = this._room;
+    if (!room) return Promise.resolve();
+    if (this._micSyncRoom !== room) this._micSyncDone = this._reconcileMicrophone(room);
+    return this._micSyncDone;
+  }
+
+  private async _reconcileMicrophone(room: Room): Promise<void> {
+    this._micSyncRoom = room;
+    let applied: boolean | null = null;
+    try {
+      while (this._room === room) {
+        const wanted = this._wantsMicrophone();
+        if (wanted === room.localParticipant.isMicrophoneEnabled || wanted === applied) return;
+        applied = wanted;
+        await room.localParticipant.setMicrophoneEnabled(wanted, this._captureOptions);
+        const track = wanted ? this._micTrack() : undefined;
+        if (track) this._latency?.attachMicrophone(track);
+      }
+    } finally {
+      if (this._micSyncRoom === room) this._micSyncRoom = null;
+    }
   }
 
   private _micTrack(): MediaStreamTrack | undefined {

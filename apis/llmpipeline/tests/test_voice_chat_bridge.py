@@ -883,8 +883,8 @@ class TestRealEngineTurn:
         # The engine executed the configured tool exactly once.
         assert calls == ["first question"]
         assert conversation.bound_tools[0] == ["demo_lookup"]
-        # The pipeline turn runs the same planner as chat and binds its selection.
-        assert planner.calls == 1
+        # A voice turn skips the planner and binds every configured capability.
+        assert planner.calls == 0
 
         # Persona, KB context, and the selected skill reached the model prompt.
         first_prompt = conversation.calls[0]

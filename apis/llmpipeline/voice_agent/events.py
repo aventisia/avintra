@@ -132,6 +132,7 @@ class _Turn:
     first_audio_at: float | None = None
     text_completed_at: float | None = None
     persisted: bool = False
+    spoken: bool = False
     parts: list[str] = field(default_factory=list)
 
 
@@ -159,6 +160,7 @@ class VoiceSessionEvents:
         self._speech_end_at: float | None = None
         self._stt_ms: int | None = None
         self._caller_speaking = False
+        self._caller_speaking_since: float | None = None
         self._caller_stopped_at: float | None = None
         self._caller_final_at: float | None = None
         self._turn_tasks: set[asyncio.Task[None]] = set()
@@ -169,10 +171,10 @@ class VoiceSessionEvents:
         self.assistant_speech: AssistantSpeechRecorder | None = None
 
     def state(self, state: str, previous: str | None = None) -> None:
-        self._set_state(
-            _AGENT_STATES.get(state, state),
-            _AGENT_STATES.get(previous or "", previous),
-        )
+        stable = _AGENT_STATES.get(state, state)
+        if stable == "speaking" and self._turn is not None:
+            self._turn.spoken = True
+        self._set_state(stable, _AGENT_STATES.get(previous or "", previous))
 
     def consent_state(self, purpose: str, decision: str, method: str) -> None:
         """Publish the server's consent state so the caller UI never guesses."""
@@ -194,14 +196,17 @@ class VoiceSessionEvents:
             voice_connection_timing=timing,
         )
 
-    def user_state(self, state: str) -> None:
+    def user_state(self, state: str, *, at: float | None = None) -> None:
         """Reflect microphone activity before LiveKit commits the caller's turn.
 
         LiveKit reports ``thinking`` only once the final transcript arrives, which
-        can be many seconds after the caller stopped speaking.
+        can be many seconds after the caller stopped speaking. ``at`` is the
+        caller's real stop on the ``perf_counter`` clock, before VAD's silence wait.
         """
 
         if state == "speaking":
+            if not self._caller_speaking:
+                self._caller_speaking_since = time.perf_counter()
             self._caller_speaking = True
             if self._state == "processing":
                 self._set_state("listening", "processing")
@@ -209,9 +214,26 @@ class VoiceSessionEvents:
         if state == "listening":
             if self._caller_speaking:
                 self._caller_speaking = False
-                self._caller_stopped_at = time.perf_counter()
+                self._record_caller_stop(at if at is not None else time.perf_counter())
             if self._state in ("idle", "listening"):
                 self._set_state("processing", self._state)
+
+    def _record_caller_stop(self, stopped_at: float) -> None:
+        # IMPORTANT NOTE: a streaming final transcript (and the preemptive reply on
+        # it) can arrive before VAD's end of speech; the stop then belongs to the
+        # turn already open for this utterance, not to the next one.
+        turn = self._turn
+        since = self._caller_speaking_since
+        if (
+            turn is not None
+            and turn.caller_stopped_at is None
+            and since is not None
+            and turn.llm_started_at is not None
+            and turn.llm_started_at >= since
+        ):
+            turn.caller_stopped_at = stopped_at
+            return
+        self._caller_stopped_at = stopped_at
 
     def empty_transcript(self) -> None:
         """Return to listening when the caller's utterance produced no transcript."""
@@ -439,16 +461,32 @@ class VoiceSessionEvents:
         self._audio_owner = turn if persist and turn.first_audio_at is None else None
 
     def cancel_turn(self, turn_id: int) -> None:
+        """Close a turn cut off by the caller, or drop one that was never spoken."""
+
         turn = self._matching_turn(turn_id)
         if turn is None:
             return
         self._turn = None
         if self._audio_owner is turn:
             self._audio_owner = None
+        if not turn.spoken:
+            self._discard_turn(turn)
+            return
         text = self._transcript_text("".join(turn.parts))
         if text and self.assistant_speech is not None:
             self.assistant_speech(text, True)
         self._emit_turn_timing(turn, interrupted=True)
+
+    def _discard_turn(self, turn: _Turn) -> None:
+        if turn.index == self._next_caller_turn_index:
+            self._next_caller_turn_index -= 1
+        if self._caller_stopped_at is None:
+            self._caller_stopped_at = turn.caller_stopped_at
+        if self._caller_final_at is None:
+            self._caller_final_at = turn.caller_final_at
+        if self._speech_end_at is None:
+            self._speech_end_at = turn.stt_final_at
+            self._stt_ms = turn.stt_ms
 
     def tool_call(self, payload: Any, *, turn_id: int | None = None) -> None:
         self._emit("tool.call", tool=sanitize_log_value(payload), turnId=turn_id)

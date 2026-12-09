@@ -27,6 +27,7 @@ from app.features.voice_sessions.schemas import (
 )
 from app.features.voice_sessions.service import build_dispatch_metadata
 from app.features.voice_sessions.worker_token import (
+    MAX_CALL_DURATION_SECONDS,
     WORKER_TOKEN_SCOPE,
     WORKER_TOKEN_TTL_SECONDS,
     issue_worker_token,
@@ -161,11 +162,11 @@ def test_worker_token_round_trips_only_the_session_binding(user, request_):
     assert payload["env_type"] == user.env_type
 
 
-def test_worker_token_is_short_lived(user, request_):
+def test_worker_token_expires_ten_minutes_after_the_longest_call(user, request_):
     payload = verify_worker_token(_token(user, request_))
 
     assert payload["exp"] - payload["iat"] == WORKER_TOKEN_TTL_SECONDS
-    assert WORKER_TOKEN_TTL_SECONDS <= 300
+    assert WORKER_TOKEN_TTL_SECONDS == MAX_CALL_DURATION_SECONDS + 600
 
 
 def test_worker_token_for_another_scope_is_rejected(user, request_):
