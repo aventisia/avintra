@@ -1,6 +1,6 @@
 # Text generation
 
-`POST /v2/llm/prompts/generate` (through the gateway: `POST /api/v2/llm/prompts/generate`) writes or refines a Studio prompt for you. Studio calls it for the Chat Agent and Voice Agent "Generate" / "Improve with AI" buttons and for the save-as-template dialog's "Generate". The service picks the prompt template, asks the model, cleans the answer, and bills the call; nothing else is needed from the caller.
+`POST /v2/llm/prompts/generate` (through the gateway: `POST /api/v2/llm/prompts/generate`) writes or refines a Studio prompt for you. Studio calls it for the Chat Agent, Voice Agent and Image AI "Generate" / "Improve with AI" buttons and for the save-as-template dialog's "Generate". The service picks the prompt template, asks the model, cleans the answer, and bills the call; nothing else is needed from the caller.
 
 ## Request
 
@@ -22,6 +22,7 @@
 | --- | --- | --- | --- |
 | `ChatAgentSystemPrompt` | `GenerateChatAgentPromptInstructions.txt` | `ImproveChatAgentPromptInstructions.txt` | 0.4 |
 | `VoiceAgentSystemPrompt` | `GenerateVoiceAgentPromptInstructions.txt` | `ImproveVoiceAgentPromptInstructions.txt` | 0.4 |
+| `ImageAgentPrompt` | `GenerateImageAgentPromptInstructions.txt` | `ImproveImageAgentPromptInstructions.txt` | 1 |
 | `Template`, or absent | `refType` picks the template | same | 1 |
 
 `promptTarget` matching is case-insensitive. With `Template` (or no target), `refType` decides: `Agent` uses `GenerateAgentTemplateDescriptionPrompt.txt`, `Platform` uses `ImprovedPromptInstructions.txt`. An unknown `promptTarget` or `refType` is rejected with 400. Every call uses `openai` / `gpt-4o-mini`, and `{{PAYLOAD_CONTENT}}` in the template is replaced with `payload`.

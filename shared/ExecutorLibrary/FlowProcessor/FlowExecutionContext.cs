@@ -155,6 +155,17 @@ public class FlowExecutionContext
             return ResolvePlaceholdersToString(stringValue);
         }
 
+        // List inputs (such as tag fields) reach nodes without item-level resolution;
+        // resolve each item so a {{variable}} in a list behaves like a scalar input.
+        if (value is IEnumerable enumerable
+            && value is not string
+            && value is not byte[]
+            && value is not IDictionary
+            && value is not IDictionary<string, object?>)
+        {
+            return enumerable.Cast<object?>().Select(ResolveTemplateObject).ToList();
+        }
+
         return value;
     }
 
