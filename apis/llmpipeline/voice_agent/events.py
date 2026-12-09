@@ -166,6 +166,9 @@ class VoiceSessionEvents:
         self._turn_tasks: set[asyncio.Task[None]] = set()
         # A reply whose text completed before its first audio frame is pushed.
         self._audio_owner: _Turn | None = None
+        # Text of the last spoken turn cut off by the caller, kept so the
+        # adapter can persist it even if a newer turn already began.
+        self._last_cancelled_turn: tuple[int, str] | None = None
         # IMPORTANT NOTE: pipeline turns publish their final assistant text here;
         # recording redaction listens instead of the realtime-only item event.
         self.assistant_speech: AssistantSpeechRecorder | None = None
@@ -460,22 +463,33 @@ class VoiceSessionEvents:
                 self._persist_timing(orphaned, orphaned_timing)
         self._audio_owner = turn if persist and turn.first_audio_at is None else None
 
-    def cancel_turn(self, turn_id: int) -> None:
-        """Close a turn cut off by the caller, or drop one that was never spoken."""
+    def cancel_turn(self, turn_id: int) -> str | None:
+        """Close a turn cut off by the caller, or drop one that was never spoken.
+
+        Returns the text the caller heard, ``""`` when the turn was discarded
+        before any audio, and ``None`` when the turn is no longer active.
+        """
 
         turn = self._matching_turn(turn_id)
         if turn is None:
-            return
+            if (
+                self._last_cancelled_turn is not None
+                and self._last_cancelled_turn[0] == turn_id
+            ):
+                return self._last_cancelled_turn[1]
+            return None
         self._turn = None
         if self._audio_owner is turn:
             self._audio_owner = None
         if not turn.spoken:
             self._discard_turn(turn)
-            return
+            return ""
         text = self._transcript_text("".join(turn.parts))
+        self._last_cancelled_turn = (turn.id, text)
         if text and self.assistant_speech is not None:
             self.assistant_speech(text, True)
         self._emit_turn_timing(turn, interrupted=True)
+        return text
 
     def _discard_turn(self, turn: _Turn) -> None:
         if turn.index == self._next_caller_turn_index:

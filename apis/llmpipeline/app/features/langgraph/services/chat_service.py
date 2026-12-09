@@ -84,6 +84,9 @@ class ChatService:
         # Conversations with an outstanding approval pause; their graphs are
         # never evicted (a missing graph turns a pending approval into a 409).
         self._pending_approval_conversations: set[str] = set()
+        # Voice conversations whose last attempt was cut off; their checkpoint
+        # may hold the discarded caller turn and is dropped on the next attempt.
+        self._cancelled_voice_turns: set[str] = set()
 
         self.tool_registry = tool_registry
         self.skill_registry = skill_registry
@@ -307,6 +310,11 @@ class ChatService:
             space_id=user.space_id,
         )
 
+    def discard_voice_checkpoint(self, conversation_id: str) -> None:
+        """Mark a cut-off voice attempt's checkpoint for removal on the next turn."""
+
+        self._cancelled_voice_turns.add(conversation_id)
+
     async def stream_normalized(
         self,
         request: LLMRequest,
@@ -480,6 +488,19 @@ class ChatService:
             if not cleared:
                 return
 
+            # IMPORTANT NOTE: a cancelled or discarded voice attempt can leave
+            # its caller turn in the in-memory checkpoint, and LiveKit may run
+            # a preemptive attempt before the final one for the same utterance.
+            # Reloading the persisted rows drops that stray turn while keeping
+            # a completed turn's checkpoint.
+            if (
+                request.is_voice_agent
+                and not request.is_temp_chat
+                and conversation_id in self._cancelled_voice_turns
+            ):
+                self._cancelled_voice_turns.discard(conversation_id)
+                await graph_memory.adelete_thread(conversation_id)
+
             messages, request_messages, persisted_ids = await self._prepare_input(
                 request=request,
                 graph=graph,
@@ -498,8 +519,11 @@ class ChatService:
                 )
                 # IMPORTANT NOTE: the routes commit only after a chunk is
                 # consumed, so a client that disconnects before the first
-                # chunk would roll the user's message back.
-                await db_session.commit()
+                # chunk would roll the user's message back. A voice turn keeps
+                # its caller row in the same transaction as the reply, because
+                # a discarded attempt or barge-in must leave nothing behind.
+                if not request.is_voice_agent:
+                    await db_session.commit()
 
             graph_input = {
                 "messages": messages,

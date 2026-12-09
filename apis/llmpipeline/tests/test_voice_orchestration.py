@@ -1747,6 +1747,7 @@ def test_barge_in_cancels_the_turn_and_the_next_turn_starts_clean():
     class _BargeInBridge:
         def __init__(self) -> None:
             self.calls = 0
+            self.persisted: list[tuple[str, str]] = []
 
         async def stream_turn(self, transcript: str):
             self.calls += 1
@@ -1761,6 +1762,9 @@ def test_barge_in_cancels_the_turn_and_the_next_turn_starts_clean():
             else:
                 yield VoiceTurnFrame(kind="delta", text="Full answer.")
             yield VoiceTurnFrame(kind="done")
+
+        async def interrupt_turn(self, transcript: str, reply: str) -> None:
+            self.persisted.append((transcript, reply))
 
     bridge = _BargeInBridge()
     adapter = VoiceEngineLLM(bridge=bridge, model="m", provider="p", events=events)
@@ -1782,6 +1786,7 @@ def test_barge_in_cancels_the_turn_and_the_next_turn_starts_clean():
     assert first_chunk.delta.content == "Half an ans"
     assert second[0].delta.content == "Full answer."
     assert cancelled.is_set()
+    assert bridge.persisted == [("first question", "Half an ans")]
     finals = [
         event
         for event in _of_type(published, "transcript.final")
@@ -1792,6 +1797,42 @@ def test_barge_in_cancels_the_turn_and_the_next_turn_starts_clean():
         event for event in _of_type(published, "timing") if event["stage"] == "turn"
     ]
     assert [event["interrupted"] for event in turn_timings] == [True, False]
+
+
+def test_cancelled_turn_before_audio_leaves_no_history():
+    published: list[dict] = []
+    events = VoiceSessionEvents("conversation-1", publish=published.append)
+    blocked = asyncio.Event()
+
+    class _SilentBridge:
+        def __init__(self) -> None:
+            self.persisted: list[tuple[str, str]] = []
+
+        async def stream_turn(self, transcript: str):
+            yield VoiceTurnFrame(kind="delta", text="Half an ans")
+            blocked.set()
+            await asyncio.sleep(30)
+
+        async def interrupt_turn(self, transcript: str, reply: str) -> None:
+            self.persisted.append((transcript, reply))
+
+    bridge = _SilentBridge()
+    adapter = VoiceEngineLLM(bridge=bridge, model="m", provider="p", events=events)
+    chat_ctx = _chat_context(("user", "first question"))
+
+    async def run():
+        stream = adapter.chat(chat_ctx=chat_ctx)
+        await stream.__anext__()
+        await asyncio.wait_for(blocked.wait(), timeout=2)
+        await stream.aclose()
+        await events.aclose()
+
+    asyncio.run(run())
+
+    assert bridge.persisted == [("first question", "")]
+    assert not [
+        event for event in _of_type(published, "timing") if event["stage"] == "turn"
+    ]
 
 
 def test_engine_tool_and_error_frames_are_reported_once_per_turn():

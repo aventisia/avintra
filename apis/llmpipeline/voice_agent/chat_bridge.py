@@ -620,6 +620,7 @@ class VoiceChatBridge:
                 "[voice-agent] chat engine turn failed conversation=%s",
                 self._claims.conversation_id,
             )
+            self._service.discard_voice_checkpoint(self._claims.conversation_id)
             if not spoken:
                 spoken = True
                 yield VoiceTurnFrame(
@@ -631,3 +632,42 @@ class VoiceChatBridge:
         if not spoken:
             yield VoiceTurnFrame(kind="delta", text=VOICE_FALLBACK_APOLOGY)
         yield VoiceTurnFrame(kind="done", payload=persisted)
+
+    async def interrupt_turn(self, transcript: str, reply: str) -> None:
+        """Record a cut-off voice turn and make the next attempt reload history.
+
+        The engine keeps a voice turn in one transaction, so a cancelled turn
+        rolls back; this writes the part of the reply that reached the caller
+        instead of leaving a caller message with no reply. The checkpoint is
+        always dropped because it may still hold the discarded caller turn.
+        """
+
+        self._service.discard_voice_checkpoint(self._claims.conversation_id)
+        transcript = transcript.strip()
+        reply = reply.strip()
+        if not transcript or not reply:
+            return
+
+        request = build_voice_llm_request(
+            self._claims,
+            self._agent_settings,
+            transcript,
+        )
+        async with get_db_session_context(
+            settings.POSTGRESQL_WORKSPACE_DB_NAME,
+        ) as session:
+            await self._service.conversation_service.save_message(
+                db_session=session,
+                request=request,
+                user=self._user,
+                conversation_id=self._claims.conversation_id,
+                message=HumanMessage(content=transcript),
+            )
+            await self._service.conversation_service.save_message(
+                db_session=session,
+                request=request,
+                user=self._user,
+                conversation_id=self._claims.conversation_id,
+                message=AIMessage(content=reply),
+            )
+            await session.commit()

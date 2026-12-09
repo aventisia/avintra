@@ -261,6 +261,7 @@ class _FakeEngine:
         self.chunks = chunks or []
         self.error = error
         self.requests = []
+        self.discarded: list[str] = []
 
     async def stream_normalized(self, request, user, db_session=None):
         self.requests.append(request)
@@ -268,6 +269,9 @@ class _FakeEngine:
             yield chunk
         if self.error:
             raise self.error
+
+    def discard_voice_checkpoint(self, conversation_id: str) -> None:
+        self.discarded.append(conversation_id)
 
 
 class _FakeSession:
@@ -399,8 +403,9 @@ class TestFrameMapping:
     def test_engine_exception_ends_with_error_apology_and_done(self, monkeypatch):
         _patch_session(monkeypatch, _FakeSession())
         engine = _FakeEngine(error=RuntimeError("engine down"))
+        claims = _claims()
         bridge = VoiceChatBridge(
-            _claims(),
+            claims,
             _agent_settings(),
             service=engine,
             retrieve_kb=_noop_kb,
@@ -411,6 +416,7 @@ class TestFrameMapping:
         assert [frame.kind for frame in frames] == ["error", "delta", "done"]
         assert frames[1].text == VOICE_FALLBACK_APOLOGY
         assert frames[-1].payload is False
+        assert engine.discarded == [claims.conversation_id]
 
     def test_failed_turn_leaves_the_session_uncommitted(self, monkeypatch):
         session = _FakeSession()
@@ -454,6 +460,45 @@ class TestFrameMapping:
         ]
         assert frames[2].text == VOICE_APPROVAL_APOLOGY
         assert sum(frame.kind == "done" for frame in frames) == 1
+
+    def test_interrupted_turn_persists_the_caller_prompt_and_the_heard_reply(
+        self,
+        monkeypatch,
+    ):
+        session = _FakeSession()
+        _patch_session(monkeypatch, session)
+        engine = _FakeEngine()
+        saved: list[dict] = []
+
+        class _ConversationService:
+            async def save_message(self, **kwargs):
+                saved.append(kwargs)
+
+        engine.conversation_service = _ConversationService()
+        claims = _claims()
+        bridge = VoiceChatBridge(
+            claims,
+            _agent_settings(),
+            service=engine,
+            retrieve_kb=_noop_kb,
+        )
+
+        asyncio.run(
+            bridge.interrupt_turn("  first question ", "  Half an ans ")
+        )
+
+        assert engine.discarded == [claims.conversation_id]
+        assert [type(item["message"]).__name__ for item in saved] == [
+            "HumanMessage",
+            "AIMessage",
+        ]
+        assert [item["message"].content for item in saved] == [
+            "first question",
+            "Half an ans",
+        ]
+        assert all(item["conversation_id"] == claims.conversation_id for item in saved)
+        assert all(item["request"].is_voice_agent for item in saved)
+        assert session.commits == 1
 
 
 # ---------------------------------------------------------------------------
