@@ -19,6 +19,7 @@ import { pluralize } from "@/utils/pluralize.util";
 
 import { HOME_CHAT_CONVERSATION_ROUTE } from "../constants/home-chat.constant";
 import { SHARED_CHATS_LIMIT, useHomeChatSharedLinks } from "../hooks/useHomeChatSharedLinks.hook";
+import { homeChatConversationHref } from "../utils/home-chat-link.util";
 
 type SharedLinkRow = {
   id: string;
@@ -129,7 +130,7 @@ export const HomeChatSharedLinksDialog = ({
     id: chat.id,
     name: chat.title,
     detail: `Updated ${formatRelativeTime(chat.lastModifiedOn)}`,
-    href: `${HOME_CHAT_CONVERSATION_ROUTE}/${chat.id}`,
+    href: homeChatConversationHref(chat.id, chat.flowVersionId),
   }));
   const fileRows = links.files.map<SharedLinkRow>((file) => ({
     id: file.id,

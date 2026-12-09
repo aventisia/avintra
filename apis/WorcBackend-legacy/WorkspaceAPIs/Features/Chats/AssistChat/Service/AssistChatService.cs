@@ -264,6 +264,66 @@ public class AssistChatService : IAssistChatService
         return serviceResponse;
     }
 
+    public async Task<ServiceResponse<AssistChatAgentDto>> GetChatAgentAsync(Guid flowVersionId)
+    {
+        var serviceResponse = ServiceResponse<AssistChatAgentDto>.Create("Failed to retrieve chat agent", 500);
+
+        try
+        {
+            var accessibleFlowVersionIds = await _resourceUserAccessService.GetAccessibleResourceIdsAsync(
+                _userId,
+                ResourceTypeEnum.FlowVersion,
+                ResourceAccessTypeEnum.Owner,
+                ResourceAccessTypeEnum.Edit,
+                ResourceAccessTypeEnum.View);
+
+            var flowVersion = await _unitOfWork.FlowVersionRepo
+                .GetByConditionAsync(w =>
+                    w.Id == flowVersionId &&
+                    w.Flow.Type == FlowTypesEnum.ChatAgent &&
+                    w.IsPublished &&
+                    !w.IsArchived &&
+                    (w.IsTenantWideAccess || w.CreatedByUserId == _userId || accessibleFlowVersionIds.Contains(w.Id)))
+                .Select(s => new
+                {
+                    s.Id,
+                    Name = s.Flow != null ? s.Flow.Name : string.Empty,
+                    s.ReactFlowObject,
+                })
+                .FirstOrDefaultAsync();
+
+            if (flowVersion == null)
+            {
+                _logger.LogWarning(
+                    "Chat agent not found or not accessible. FlowVersionId: {Id}, UserId: {UserId}",
+                    flowVersionId,
+                    _userId);
+
+                return serviceResponse.Update("Chat agent not found", 404);
+            }
+
+            var (provider, model) = ChatAgentGraphHelpers.GetChatAgentModel(flowVersion.ReactFlowObject);
+
+            var chatAgent = new AssistChatAgentDto
+            {
+                FlowVersionId = flowVersion.Id,
+                Name = flowVersion.Name,
+                ModelProvider = provider,
+                ModelId = model,
+            };
+
+            serviceResponse.Data = chatAgent;
+            serviceResponse.StatusCode = 200;
+            serviceResponse.Message = "Chat agent retrieved successfully.";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving chat agent. FlowVersionId: {Id}", flowVersionId);
+        }
+
+        return serviceResponse;
+    }
+
     // Updates a flow version.
     public async Task<ServiceResponse<AssistChatDto>> UpdateFlowVersionAsync(AssistChatDto assistChatDto)
     {

@@ -46,6 +46,8 @@ export const SELECTED_ROLES_STORAGE_KEY = "workspace_selected_roles";
 
 /** Removed Assist Agents address; the router redirects it to Build > Agents. */
 const LEGACY_ASSIST_AGENTS_ROUTE = "/assist/agents";
+/** Voice keeps a direct address for its old links even though the Assist sidebar entry is gone. */
+const LEGACY_ASSIST_VOICE_ROUTE = "/assist/voice";
 
 export const AppLayout = () => {
   const [connectWebsocket, setConnectWebsocket] = useState<boolean>(false);
@@ -176,6 +178,9 @@ export const AppLayout = () => {
       HOME_CHAT_SHARED_ROUTE,
       ...allowedRoutes,
       LEGACY_ASSIST_AGENTS_ROUTE,
+      ...(selectedRoles.includes("TU") && userSession.deploymentType !== "Community"
+        ? [LEGACY_ASSIST_VOICE_ROUTE]
+        : []),
       DESKTOP_DOWNLOAD_ROUTE,
       NOTIFICATIONS_ROUTE,
     ]);

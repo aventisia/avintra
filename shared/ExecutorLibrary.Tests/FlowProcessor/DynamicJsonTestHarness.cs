@@ -34,6 +34,8 @@ public static class DynamicJsonTestHarness
 
         failures += CloudConnectorAuthErrorsTestHarness.Run();
 
+        failures += ChatAgent.ChatAgentHomeHarness.Run();
+
         failures += RunCase("DotNotationOnJsonObject", () =>
         {
             var ctx = new FlowExecutionContext();

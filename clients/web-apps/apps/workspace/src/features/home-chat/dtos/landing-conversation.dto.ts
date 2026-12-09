@@ -3,7 +3,10 @@ export interface LandingConversationDto {
   /** Unique identifier of the conversation. */
   id: string;
 
-  /** Title taken from the first message, or the name the user gave it. */
+  /** The agent's flow version for an agent chat, or null for an agent-less chat. */
+  flowVersionId: string | null;
+
+  /** Title taken from the first message, or the name the user gave it; agent chats carry the agent-name prefix. */
   title: string;
 
   /** ISO timestamp of the conversation's last change; orders the history. */

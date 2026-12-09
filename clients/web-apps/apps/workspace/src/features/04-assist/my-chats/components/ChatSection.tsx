@@ -101,7 +101,7 @@ export default function ChatSection({ mode = "page" }: { mode?: LayoutMode }) {
   const handleNewConversation = () => {
     if (!flowVersionId) return;
 
-    navigate(`${mode === "popover" ? "/external" : "/assist"}/chats/${flowVersionId}`, {
+    navigate(`/external/chats/${flowVersionId}`, {
       replace: true,
     });
   };
@@ -110,7 +110,7 @@ export default function ChatSection({ mode = "page" }: { mode?: LayoutMode }) {
    * Handle a newly allocated conversation.
    */
   const handleAllocation = (newId: string) => {
-    navigate(`/assist/chats/${flowVersionId}/${newId}`, {
+    navigate(`/external/chats/${flowVersionId}/${newId}`, {
       replace: true,
     });
   };
