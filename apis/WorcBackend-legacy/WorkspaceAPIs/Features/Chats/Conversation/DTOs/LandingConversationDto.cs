@@ -11,6 +11,11 @@ public class LandingConversationDto
     public Guid Id { get; set; }
 
     /// <summary>
+    /// Gets or sets the flow version of an agent chat, or null for an agent-less chat.
+    /// </summary>
+    public Guid? FlowVersionId { get; set; }
+
+    /// <summary>
     /// Gets or sets the conversation title. Max-200.
     /// </summary>
     public required string Title { get; set; }

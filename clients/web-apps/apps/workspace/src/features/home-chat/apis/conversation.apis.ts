@@ -37,10 +37,14 @@ export const getConversation = (conversationId: string) =>
     })
     .then((res) => res.data);
 
-/** Creates a new agent-less landing conversation. */
-export const createConversation = () =>
+/** Creates a new landing conversation, bound to a published agent when `flowVersionId` is given. */
+export const createConversation = (flowVersionId?: string) =>
   axiosInstance
-    .post<IHttpResponse<ConversationDto>>(baseAPIURL, {}, { headers: getSpaceHeaders() })
+    .post<IHttpResponse<ConversationDto>>(
+      baseAPIURL,
+      { flowVersionId: flowVersionId ?? null },
+      { headers: getSpaceHeaders() },
+    )
     .then((res) => res.data);
 
 /** Renames one of the user's Home conversations. */

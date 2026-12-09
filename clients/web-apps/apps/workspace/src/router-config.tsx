@@ -267,21 +267,6 @@ const routerConfig: RouteObject[] = [
             element: <Navigate to="/agents" replace />,
           },
           {
-            path: "chats",
-            element: <MyChatsPage />,
-            children: [
-              { index: true, element: <Navigate to="/" replace /> },
-              {
-                path: ":flowVersionId",
-                element: <Chat />,
-              },
-              {
-                path: ":flowVersionId/:conversationId",
-                element: <Chat />,
-              },
-            ],
-          },
-          {
             path: "artifacts",
             element: <WorkspaceChatArtifactsPage />,
           },

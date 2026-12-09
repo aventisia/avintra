@@ -13,6 +13,8 @@ import SearchCommandTrigger from "./search/componets/Search";
 
 type LayoutMode = "page" | "popover";
 
+const CHAT_BASE = "/external/chats";
+
 export function MyChatsLayout({ mode = "page" }: { mode?: LayoutMode }) {
   //Set Title
   useDocumentTitle("Chats - Assist");
@@ -100,11 +102,11 @@ export function MyChatsLayout({ mode = "page" }: { mode?: LayoutMode }) {
     if (agentWithChats) {
       const firstConvo = agentWithChats.conversations[0];
 
-      navigate(`/assist/chats/${agentWithChats.id}/${firstConvo.id}`, {
+      navigate(`${CHAT_BASE}/${agentWithChats.id}/${firstConvo.id}`, {
         replace: true,
       });
     } else {
-      navigate(`/assist/chats/${visibleAgents[0].id}`, {
+      navigate(`${CHAT_BASE}/${visibleAgents[0].id}`, {
         replace: true,
       });
     }

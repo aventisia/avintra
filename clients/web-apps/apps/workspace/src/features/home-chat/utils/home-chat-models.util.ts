@@ -159,3 +159,25 @@ export const groupHomeChatModels = (models: readonly HomeChatModel[]): HomeChatM
 
   return groups;
 };
+
+/** Builds the single model an agent chat shows and locks, from the agent's configured provider and model. */
+export const createHomeChatAgentModel = (
+  provider: string,
+  rawModelId: string,
+): HomeChatModel | null => {
+  const pipelineProvider =
+    PIPELINE_PROVIDERS[provider.trim().toLowerCase()] ?? provider.trim().toLowerCase();
+  const modelId = toModelId(pipelineProvider, rawModelId);
+  if (!modelId) return null;
+  return {
+    key: `${pipelineProvider}::${modelId}`,
+    provider: pipelineProvider,
+    providerLabel: PROVIDER_LABELS[pipelineProvider] ?? pipelineProvider,
+    modelId,
+    label: modelDisplayName(modelId),
+    supportsEffort: modelSupportsEffort(pipelineProvider, modelId),
+    // IMPORTANT NOTE: platform credits never charge a provider's per-search fee, and the locked agent picker carries no workspace key, so search stays off.
+    supportsWebSearch: false,
+    usesPlatformCredits: false,
+  };
+};

@@ -167,6 +167,7 @@ public class StreamingChatService : IStreamingChatService
             new StreamingChatRequestDto
             {
                 FlowVersionId = request.FlowVersionId,
+                ConversationId = request.ConversationId,
                 IsTempChat = request.IsTempChat,
             },
             cancellationToken);
@@ -245,6 +246,27 @@ public class StreamingChatService : IStreamingChatService
         StreamingChatRequestDto request,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        // A landing turn may only continue the caller's agent-less conversation in the current space.
+        if (request.ConversationId is Guid landingConversationId)
+        {
+            var existing = await _unitOfWork.ConversationRepo
+                .GetByConditionAsync(w => w.Id == landingConversationId)
+                .Select(w => new { w.UserId, w.FlowVersionId })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (existing is null || existing.UserId != _userId)
+            {
+                yield return SerializeError("Conversation not found.");
+                yield break;
+            }
+
+            if (existing.FlowVersionId is not null)
+            {
+                yield return SerializeError("This chat runs on an agent.");
+                yield break;
+            }
+        }
+
         var hasRequestedModel = !string.IsNullOrWhiteSpace(request.ModelProvider)
             || !string.IsNullOrWhiteSpace(request.ModelId);
         var modelSelection = await ResolveModelSelectionAsync(request);
@@ -546,6 +568,7 @@ public class StreamingChatService : IStreamingChatService
         var flowVersion = await _unitOfWork.FlowVersionRepo
             .GetByConditionAsync(w =>
                 w.Id == flowVersionId &&
+                w.TenantId == _currentTenantService.CurrentTenantId &&
                 (w.Flow.Type == FlowTypesEnum.ChatAgent || w.Flow.Type == FlowTypesEnum.VoiceAgent))
             .Include(w => w.Flow)
                 .ThenInclude(f => f!.FlowUsers)
@@ -592,6 +615,27 @@ public class StreamingChatService : IStreamingChatService
                 flowVersion.FlowId,
                 _userId);
             return (null, null);
+        }
+
+        // A persisted agent chat may only stream into its owner's conversation for this same agent.
+        if (!request.IsTempChat && request.ConversationId is Guid conversationId)
+        {
+            var ownsConversation = await _unitOfWork.ConversationRepo
+                .GetByConditionAsync(w =>
+                    w.Id == conversationId &&
+                    w.UserId == _userId &&
+                    w.FlowVersionId == flowVersionId)
+                .AnyAsync(cancellationToken);
+
+            if (!ownsConversation)
+            {
+                _logger.LogWarning(
+                    "[StreamingChat] Conversation does not belong to the user or agent. ConversationId={ConversationId}, FlowVersionId={Id}, UserId={UserId}",
+                    conversationId,
+                    flowVersionId,
+                    _userId);
+                return (null, null);
+            }
         }
 
         // Parse the flow graph and locate the single AI node. ChatAgent graphs use

@@ -23,7 +23,6 @@ interface ChatAgentListItemProps {
   onToggle: (open: boolean) => void;
   activeConversationId?: string;
   onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => void;
-  mode: string;
 }
 
 export function ChatAgentListItem({
@@ -33,7 +32,6 @@ export function ChatAgentListItem({
   onToggle,
   activeConversationId,
   onKeyDown,
-  mode,
 }: ChatAgentListItemProps) {
   const navigate = useNavigate();
   const rowRef = useRef<HTMLDivElement>(null);
@@ -42,12 +40,10 @@ export function ChatAgentListItem({
 
   const handleBodyClick = () => {
     if (agent.conversations.length > 0) {
-      navigate(
-        `${mode === "popover" ? "/external" : "/assist"}/chats/${agent.id}/${agent.conversations[0].id}`,
-      );
+      navigate(`/external/chats/${agent.id}/${agent.conversations[0].id}`);
     } else {
       // insertNewConversation(agent.id)
-      navigate(`${mode === "popover" ? "/external" : "/assist"}/chats/${agent.id}`);
+      navigate(`/external/chats/${agent.id}`);
     }
   };
 
@@ -129,7 +125,6 @@ export function ChatAgentListItem({
             conversation={conv}
             flowVersionId={agent.id}
             isActive={conv.id === activeConversationId}
-            mode={mode}
           />
         ))}
       </CollapsibleContent>

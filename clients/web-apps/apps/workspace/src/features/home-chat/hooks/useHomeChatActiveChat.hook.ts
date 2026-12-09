@@ -24,5 +24,10 @@ export const useHomeChatActiveChat = (
   if (loadedChat) return loadedChat;
   const conversation = data?.data;
   if (!conversation?.title.trim()) return undefined;
-  return { id: conversation.id, title: conversation.title, isShared: conversation.isShared };
+  return {
+    id: conversation.id,
+    title: conversation.title,
+    isShared: conversation.isShared,
+    flowVersionId: conversation.flowVersionId,
+  };
 };

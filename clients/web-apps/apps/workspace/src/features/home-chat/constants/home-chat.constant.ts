@@ -7,12 +7,17 @@ export const HOME_CHAT_NEW_DRAFT_KEY = "home:new";
 /** Search parameter that opens a new Home chat as temporary, `/?temporary=1`. */
 export const HOME_CHAT_TEMPORARY_PARAM = "temporary";
 
+/** Search parameter that binds a Home chat to a published agent, `/?agent=<flowVersionId>`. */
+export const HOME_CHAT_AGENT_PARAM = "agent";
+
 /** Route prefix of a shared Home conversation, `/s/:shareToken`. */
 export const HOME_CHAT_SHARED_ROUTE = "/s";
 
 export const HOME_CHAT_HISTORY_QUERY_KEY = ["home-chat-history"] as const;
 
 export const HOME_CHAT_CONVERSATION_QUERY_KEY = ["home-chat-conversation"] as const;
+
+export const HOME_CHAT_AGENT_QUERY_KEY = ["home-chat-agent"] as const;
 
 export const HOME_CHAT_HISTORY_PAGE_SIZE = 30;
 

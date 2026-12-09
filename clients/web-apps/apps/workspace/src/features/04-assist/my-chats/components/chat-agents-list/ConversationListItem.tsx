@@ -8,12 +8,10 @@ export function ConversationListItem({
   conversation,
   flowVersionId,
   isActive,
-  mode,
 }: {
   conversation: ConversationSummaryDto;
   flowVersionId: string;
   isActive: boolean;
-  mode: string;
 }) {
   const navigate = useNavigate();
   return (
@@ -22,11 +20,7 @@ export function ConversationListItem({
         <div className="pointer-events-none absolute -left-[1px] top-1 h-[calc(100%-0.5rem)] w-1 rounded-full bg-indicator" />
       )}
       <button
-        onClick={() =>
-          navigate(
-            `${mode === "popover" ? "/external" : "/assist"}/chats/${flowVersionId}/${conversation.id}`,
-          )
-        }
+        onClick={() => navigate(`/external/chats/${flowVersionId}/${conversation.id}`)}
         className={cn(
           "w-[calc(100%-1rem)] text-left ml-2 px-4 rounded-lg py-2.5 transition-colors focus-visible:bg-hover focus-visible:ring-0",
           isActive ? "bg-selected" : "hover:bg-hover",
