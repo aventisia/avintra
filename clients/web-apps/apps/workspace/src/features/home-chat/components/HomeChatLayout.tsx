@@ -59,7 +59,7 @@ export const HomeChatLayout = () => {
   } = useHomeChatHistoryPanel();
   const activeChat = useHomeChatActiveChat(session.conversationId, titles.items, titles.isLoading);
   const chatAgentId = activeChat ? (activeChat.flowVersionId ?? undefined) : agentFlowVersionId;
-  const { agent } = useHomeChatAgent(chatAgentId);
+  const { agent, isLoading: isAgentLoading } = useHomeChatAgent(chatAgentId);
 
   return (
     <>
@@ -115,7 +115,13 @@ export const HomeChatLayout = () => {
           <ChatHistory {...historyProps} onNewChat={() => navigate("/")} onCollapse={close} />
         )}
       >
-        <HomeChatThread key={sessionKey} {...session} flowVersionId={chatAgentId} />
+        <HomeChatThread
+          key={sessionKey}
+          {...session}
+          flowVersionId={chatAgentId}
+          agent={agent}
+          isAgentLoading={isAgentLoading}
+        />
       </HomeChatFrame>
       <HomeChatPreferencesDialog open={isPreferencesOpen} onOpenChange={setIsPreferencesOpen} />
       <HomeChatProjectDialog projectId={editingProjectId} onClose={closeProjectDialog} />
