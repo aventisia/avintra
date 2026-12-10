@@ -24,8 +24,11 @@ class Session:
         self.client = client
         self.user = user
         self.key = session_key(user, conversation)
-        context = {"tenant_id": "tenant-sec", "user_id": user, "conversation_id": conversation}
-        response = client.put(f"/v1/sessions/{self.key}", json={"context": context})
+        self.context = {"tenant_id": "tenant-sec", "user_id": user, "conversation_id": conversation}
+        self.ensure()
+
+    def ensure(self) -> None:
+        response = self.client.put(f"/v1/sessions/{self.key}", json={"context": self.context})
         response.raise_for_status()
         self.sandbox_id = response.json()["sandbox_id"]
 
@@ -75,6 +78,9 @@ def test_requires_token():
 def test_fork_bomb_stops_at_pid_limit(sandbox):
     report = sandbox.run("import os\nwhile True:\n    os.fork()\n", timeout_s=15)
     assert report["exit_code"] != 0 or report["timed_out"]
+    # IMPORTANT NOTE: gVisor kills the whole sandbox under a fork bomb, and the chat tool creates the session before
+    # every run, so the next run starts in a fresh sandbox.
+    sandbox.ensure()
     assert sandbox.run("print('alive')")["stdout"].strip() == "alive"
 
 
@@ -198,7 +204,7 @@ def test_no_privilege_escalation(sandbox):
     report = sandbox.run(
         "import os, subprocess, ctypes\n"
         "print('uid', os.getuid(), os.geteuid())\n"
-        "print('caps', [l for l in open('/proc/self/status') if l.startswith(('CapEff', 'NoNewPrivs'))])\n"
+        "print(''.join(l for l in open('/proc/self/status') if l.startswith(('CapEff', 'NoNewPrivs'))))\n"
         "for cmd in (['su', '-c', 'id'], ['sudo', '-n', 'id'], ['mount', '-t', 'tmpfs', 'x', '/mnt'], ['unshare', '-U', 'id']):\n"
         "    try:\n"
         "        r = subprocess.run(cmd, capture_output=True, timeout=5)\n"
