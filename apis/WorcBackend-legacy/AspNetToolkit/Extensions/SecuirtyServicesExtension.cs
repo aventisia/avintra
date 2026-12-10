@@ -102,6 +102,32 @@ public static class SecurityServicesExtension
                     return context.Response.WriteAsync("Forbidden");
                 }
             };
+        })
+        .AddJwtBearer(AllowVoiceWorkerAttribute.Scheme, options =>
+        {
+            options.TokenValidationParameters = new TokenValidationParameters
+            {
+                ClockSkew = TimeSpan.Zero,
+                ValidateIssuer = true,
+                ValidateAudience = true,
+                ValidateLifetime = true,
+                ValidateIssuerSigningKey = true,
+                ValidIssuer = $"https://{environmentConfig.AppBaseUrl}",
+                ValidAudience = $"https://{environmentConfig.AppBaseUrl}/voice-worker",
+                ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha512 },
+                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(environmentConfig.JwtSecretKey)),
+                AuthenticationType = AllowVoiceWorkerAttribute.Scheme
+            };
+            options.SaveToken = false;
+            options.Events = new JwtBearerEvents
+            {
+                // IMPORTANT NOTE: the user scheme already writes the 401 body; a second challenge would set headers on a started response and throw.
+                OnChallenge = context =>
+                {
+                    context.HandleResponse();
+                    return Task.CompletedTask;
+                }
+            };
         });
 
     }

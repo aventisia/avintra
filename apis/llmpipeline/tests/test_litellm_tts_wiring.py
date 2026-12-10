@@ -25,6 +25,7 @@ from starlette.testclient import TestClient
 
 from app.core.config import settings
 from app.features.auth.authenticated_user import User
+from app.features.litellm.core.background_usage import drain_usage_posts
 from app.features.litellm.core.credentials import CredentialResolution
 from app.features.litellm.core.litellm_service import litellm_service
 from app.features.litellm.core.schemas import PronunciationEntry, TTSRequest, TTSResponse
@@ -391,13 +392,15 @@ def _collect_stream(monkeypatch, handler):
     async def scenario():
         try:
             provider = LiteLLMTTSProvider()
-            return [
+            chunks = [
                 chunk
                 async for chunk in provider.stream_synthesize(
                     _elevenlabs_stream_request(),
                     _user(),
                 )
             ]
+            await drain_usage_posts(5)
+            return chunks
         finally:
             await client.aclose()
 

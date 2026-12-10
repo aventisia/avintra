@@ -5,7 +5,13 @@ import type {
   VoiceServerEvent,
   VoiceTurnTiming,
 } from "../types/voice-session.type";
-import { VOICE_EVENT_TOPIC, applyVoiceEvent, parseVoiceEvent } from "./voice-events";
+import {
+  VOICE_EVENT_TOPIC,
+  applyVoiceEvent,
+  attachHeardMs,
+  parseVoiceEvent,
+  toEndedVoiceCallSnapshot,
+} from "./voice-events";
 
 const CONVERSATION_ID = "conversation-1";
 
@@ -25,7 +31,9 @@ const createSnapshot = (patch: Partial<VoiceCallSnapshot> = {}): VoiceCallSnapsh
   error: null,
   conversationId: null,
   needsAudioResume: false,
+  isReconnecting: false,
   consents: {},
+  toolCallCueUrl: null,
   ...patch,
 });
 
@@ -920,5 +928,146 @@ describe("applyVoiceEvent", () => {
     });
 
     expect(afterAgent.turns.map((turn) => turn.speaker)).toEqual(["caller", "agent"]);
+  });
+});
+
+describe("applyVoiceEvent error lifetime", () => {
+  const workerError = (snapshot: VoiceCallSnapshot) =>
+    applyVoiceEvent(snapshot, {
+      type: "error",
+      conversationId: CONVERSATION_ID,
+      code: "tool_failed",
+      message: "The booking tool failed.",
+      retryable: true,
+    });
+
+  it("keeps an error visible while the agent keeps talking", () => {
+    let next = workerError(activeSnapshot());
+    next = applyVoiceEvent(next, {
+      type: "session.state",
+      conversationId: CONVERSATION_ID,
+      state: "speaking",
+    });
+    next = applyVoiceEvent(next, {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "assistant",
+      text: "Sorry about that.",
+      turnId: 1,
+    });
+    next = applyVoiceEvent(next, {
+      type: "transcript.interim",
+      conversationId: CONVERSATION_ID,
+      role: "user",
+      text: "ok",
+    });
+
+    expect(next.error?.message).toBe("The booking tool failed.");
+  });
+
+  it("explains a failed close code in plain language", () => {
+    const messages = [1011, 4400, 4403, undefined].map(
+      (code) =>
+        applyVoiceEvent(activeSnapshot(), {
+          type: "session.closed",
+          conversationId: CONVERSATION_ID,
+          code,
+        }).error?.message ?? "",
+    );
+
+    for (const message of messages) expect(message).not.toMatch(/code|\d{4}/i);
+    expect(new Set(messages).size).toBe(messages.length);
+  });
+
+  it("keeps the worker's reason when a close follows its error", () => {
+    const next = applyVoiceEvent(workerError(activeSnapshot()), {
+      type: "session.closed",
+      conversationId: CONVERSATION_ID,
+      code: 1011,
+    });
+
+    expect(next.state).toBe("error");
+    expect(next.error?.message).toBe("The booking tool failed.");
+  });
+});
+
+describe("applyVoiceEvent partial captions", () => {
+  const interim = (text: string): VoiceServerEvent => ({
+    type: "transcript.interim",
+    conversationId: CONVERSATION_ID,
+    role: "user",
+    text,
+  });
+  const reply = (text: string, turnId: number): VoiceServerEvent => ({
+    type: "transcript.final",
+    conversationId: CONVERSATION_ID,
+    role: "assistant",
+    text,
+    turnId,
+  });
+
+  it("drops an abandoned partial once the agent has replied", () => {
+    let next = applyVoiceEvent(activeSnapshot(), interim("um"));
+    next = applyVoiceEvent(next, reply("How can I help?", 1));
+    next = applyVoiceEvent(next, interim("book a table"));
+
+    expect(next.turns).toEqual([
+      { id: "turn-1", speaker: "agent", text: "How can I help?" },
+      { id: "caller-interim-2", speaker: "caller", text: "book a table", isInterim: true },
+    ]);
+  });
+
+  it("places a final caller turn below the previous reply", () => {
+    let next = applyVoiceEvent(activeSnapshot(), interim("um"));
+    next = applyVoiceEvent(next, reply("How can I help?", 1));
+    next = applyVoiceEvent(next, {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "user",
+      text: "book a table",
+    });
+
+    expect(next.turns.map((turn) => turn.text)).toEqual(["How can I help?", "book a table"]);
+  });
+
+  it("drops partial captions when the worker closes the call", () => {
+    const next = applyVoiceEvent(applyVoiceEvent(activeSnapshot(), interim("hel")), {
+      type: "session.closed",
+      conversationId: CONVERSATION_ID,
+      code: 1000,
+    });
+
+    expect(next.turns).toEqual([]);
+  });
+
+  it("drops partial captions when the caller hangs up", () => {
+    const ended = toEndedVoiceCallSnapshot(applyVoiceEvent(activeSnapshot(), interim("hel")));
+
+    expect(ended).toMatchObject({ state: "ended", isActive: false, turns: [] });
+  });
+});
+
+describe("attachHeardMs", () => {
+  const caller = { id: "caller-1", speaker: "caller" as const, text: "hi" };
+  const reply = { id: "turn-1", speaker: "agent" as const, text: "Hello" };
+
+  it("puts the wait on the reply that follows the caller", () => {
+    const next = attachHeardMs(activeSnapshot({ turns: [caller, reply] }), 640);
+
+    expect(next?.turns.at(-1)).toEqual({ ...reply, heardMs: 640 });
+  });
+
+  it("waits while the reply has not arrived", () => {
+    expect(attachHeardMs(activeSnapshot({ turns: [reply, caller] }), 640)).toBeNull();
+  });
+
+  it("never puts the wait on a greeting", () => {
+    expect(attachHeardMs(activeSnapshot({ turns: [reply] }), 640)).toBeNull();
+  });
+
+  it("keeps a wait already recorded for the reply", () => {
+    const turns = [caller, { ...reply, heardMs: 500 }];
+
+    expect(attachHeardMs(activeSnapshot({ turns }), 640)).toBeNull();
   });
 });

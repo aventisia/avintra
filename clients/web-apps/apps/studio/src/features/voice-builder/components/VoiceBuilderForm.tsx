@@ -1,7 +1,8 @@
-import { LoadingSpinner } from "@avplatform/ui";
+import { EmptyState, LoadingSpinner } from "@avplatform/ui";
+import { Button } from "@avplatform/ui/buttons";
 import { Form } from "@avplatform/ui/form";
 import { Tabs } from "@avplatform/ui/tabs";
-import { MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { WarningIcon } from "@phosphor-icons/react";
 import { useEffect, useMemo } from "react";
 import { useWatch } from "react-hook-form";
 
@@ -32,7 +33,7 @@ import { VoiceSectionTabs } from "./VoiceSectionTabs";
 import { VoiceTabHeading } from "./VoiceTabHeading";
 
 /** Voice agent settings in tabs like the node config panel, bound to the saved voice node through the node config form. */
-export const VoiceBuilderForm = () => {
+export const VoiceBuilderForm = ({ onRetry }: { onRetry: () => void }) => {
   // IMPORTANT NOTE: both engines share one saved node, so a save empties the engine that is not
   // selected to keep one set of provider, model, and credential; its voice stays for later.
   const { form, watch, flushNow, nodeConfig, isFormReady, isLoading, hasLoadError } =
@@ -139,10 +140,16 @@ export const VoiceBuilderForm = () => {
 
   if (hasLoadError) {
     return (
-      <div className="flex h-full items-center justify-center gap-2 text-sm">
-        <MagnifyingGlassIcon aria-hidden="true" className="text-icon h-5 w-5" />
-        Configuration not found for this node.
-      </div>
+      <EmptyState
+        Icon={WarningIcon}
+        primaryMessage="Voice settings could not be loaded"
+        secondaryMessage="Check your connection and try again."
+        action={
+          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            Retry
+          </Button>
+        }
+      />
     );
   }
 

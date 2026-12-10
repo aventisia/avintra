@@ -10,6 +10,7 @@ from uuid import UUID
 
 import jwt
 import pytest
+from livekit.api import AgentDispatch, AgentDispatchState, Job, JobState, JobStatus
 from sqlalchemy.dialects import postgresql
 
 from app.core.config import livekit_http_url, livekit_ws_url, settings
@@ -292,15 +293,23 @@ class _FakeRoomService:
 
 
 class _FakeDispatchService:
-    def __init__(self) -> None:
+    def __init__(self, existing=None) -> None:
         self.dispatched = []
+        self.existing = list(existing or [])
+
+    async def list_dispatch(self, room_name):
+        await asyncio.sleep(0)
+        return [dispatch for dispatch in self.existing if dispatch.room == room_name]
 
     async def create_dispatch(self, request):
         self.dispatched.append(request)
+        self.existing.append(
+            AgentDispatch(agent_name=request.agent_name, room=request.room)
+        )
         return SimpleNamespace(id="dispatch-1")
 
 
-class _FailingDispatchService:
+class _FailingDispatchService(_FakeDispatchService):
     async def create_dispatch(self, request):
         raise RuntimeError("dispatch failed")
 
@@ -455,7 +464,7 @@ def test_create_session_dispatches_the_bound_worker(monkeypatch):
     assert fake is not None
     assert fake.kwargs["url"] == "http://livekit.test"
     room_name = fake.room.created[0].name
-    assert room_name.startswith(f"voice-{CONVERSATION_ID}-")
+    assert room_name == ROOM_NAME
     assert fake.room.deleted == []
 
     dispatch = fake.agent_dispatch.dispatched[0]
@@ -513,3 +522,77 @@ def test_create_session_deletes_the_room_when_dispatch_fails(monkeypatch):
     fake = _FailingLiveKitAPI.last_instance
     assert fake is not None
     assert fake.room.deleted == [fake.room.created[0].name]
+
+
+def _shared_livekit(existing=None):
+    dispatch_service = _FakeDispatchService(existing)
+
+    class _SharedLiveKitAPI(_FakeLiveKitAPI):
+        def __init__(self, **kwargs) -> None:
+            super().__init__(**kwargs)
+            self.agent_dispatch = dispatch_service
+
+    return dispatch_service, _SharedLiveKitAPI
+
+
+def _configure_livekit(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "LIVEKIT_HTTP_URL", "http://livekit.test")
+    monkeypatch.setattr(settings, "LIVEKIT_WS_URL", "ws://livekit.test")
+    monkeypatch.setattr(settings, "LIVEKIT_API_KEY", "test-key")
+    monkeypatch.setattr(settings, "LIVEKIT_API_SECRET", "test-secret")
+    monkeypatch.setattr(settings, "LIVEKIT_AGENT_NAME", AGENT_NAME)
+    monkeypatch.setattr(session_service, "verify_voice_conversation", _allow_conversation)
+
+
+def test_concurrent_start_requests_for_one_conversation_dispatch_one_worker(monkeypatch):
+    _configure_livekit(monkeypatch)
+    dispatch_service, livekit_api = _shared_livekit()
+
+    async def run():
+        with patch.object(session_service, "LiveKitAPI", livekit_api):
+            return await asyncio.gather(
+                session_service.create_session(_request(), _user()),
+                session_service.create_session(_request(), _user()),
+            )
+
+    first, second = asyncio.run(run())
+
+    assert len(dispatch_service.dispatched) == 1
+    assert first.room_name == second.room_name == ROOM_NAME
+
+
+def test_repeated_start_request_reuses_the_running_worker(monkeypatch):
+    _configure_livekit(monkeypatch)
+    running = AgentDispatch(
+        agent_name=AGENT_NAME,
+        room=ROOM_NAME,
+        state=AgentDispatchState(jobs=[Job(state=JobState(status=JobStatus.JS_RUNNING))]),
+    )
+    dispatch_service, livekit_api = _shared_livekit([running])
+
+    async def run():
+        with patch.object(session_service, "LiveKitAPI", livekit_api):
+            return await session_service.create_session(_request(), _user())
+
+    response = asyncio.run(run())
+
+    assert dispatch_service.dispatched == []
+    assert response.room_name == ROOM_NAME
+
+
+def test_start_request_redispatches_when_the_previous_worker_ended(monkeypatch):
+    _configure_livekit(monkeypatch)
+    failed = AgentDispatch(
+        agent_name=AGENT_NAME,
+        room=ROOM_NAME,
+        state=AgentDispatchState(jobs=[Job(state=JobState(status=JobStatus.JS_FAILED))]),
+    )
+    dispatch_service, livekit_api = _shared_livekit([failed])
+
+    async def run():
+        with patch.object(session_service, "LiveKitAPI", livekit_api):
+            return await session_service.create_session(_request(), _user())
+
+    asyncio.run(run())
+
+    assert len(dispatch_service.dispatched) == 1

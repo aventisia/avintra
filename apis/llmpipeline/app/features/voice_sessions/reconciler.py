@@ -12,33 +12,60 @@ import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 
 from app.core.config import settings
 from app.core.database import get_db_session_context
 from app.core.logger import logger
 from app.features.langgraph.checkpoint.models import Conversation
 
+from .transcript_recovery import redact_pending_transcript_rows
+
 VOICE_HEARTBEAT_STALE_SECONDS = 600
 VOICE_RECONCILE_INTERVAL_SECONDS = 300
+PROCESS_STARTED_AT = datetime.now(timezone.utc)
 
 
 async def close_stale_voice_conversations() -> int:
-    """Mark active voice conversations with an expired heartbeat as failed."""
+    """Redact a stale call's pending rows, then mark its conversation failed."""
 
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(seconds=VOICE_HEARTBEAT_STALE_SECONDS)
+    stale_conditions = (
+        func.lower(Conversation.channel) == "voice",
+        func.lower(Conversation.status) == "active",
+        Conversation.last_modified_on < cutoff,
+    )
+
+    try:
+        async with get_db_session_context(
+            settings.POSTGRESQL_WORKSPACE_DB_NAME
+        ) as session:
+            result = await session.execute(
+                select(Conversation.id).where(*stale_conditions)
+            )
+            stale_ids = list(result.scalars().all())
+    except Exception:
+        logger.exception("[voice-reconciler] stale conversation sweep failed")
+        return 0
+
+    if not stale_ids:
+        return 0
+
+    # IMPORTANT NOTE: a recovery credential only works while the call is active,
+    # so the rows are finished before the status change closes that window.
+    try:
+        await redact_pending_transcript_rows(conversation_ids=stale_ids)
+    except Exception:
+        logger.exception("[voice-reconciler] stale transcript recovery failed")
+
     try:
         async with get_db_session_context(
             settings.POSTGRESQL_WORKSPACE_DB_NAME
         ) as session:
             result = await session.execute(
                 update(Conversation)
-                .where(
-                    func.lower(Conversation.channel) == "voice",
-                    func.lower(Conversation.status) == "active",
-                    Conversation.last_modified_on < cutoff,
-                )
+                .where(*stale_conditions, Conversation.id.in_(stale_ids))
                 .values(status="Failed", last_modified_on=now)
             )
             await session.commit()
@@ -54,6 +81,16 @@ async def close_stale_voice_conversations() -> int:
     return result.rowcount
 
 
+async def redact_leftover_voice_transcripts() -> int:
+    """Finish pending rows the previous process left in a finished or stale call.
+
+    Any call still active at process start belongs to a worker that is gone, so
+    its rows are redacted now instead of waiting for the heartbeat timeout.
+    """
+
+    return await redact_pending_transcript_rows(stale_before=PROCESS_STARTED_AT)
+
+
 @dataclass
 class VoiceReconciler:
     """A reconciler loop running in the API event loop."""
@@ -63,6 +100,11 @@ class VoiceReconciler:
 
 
 async def _reconcile(reconciler: VoiceReconciler) -> None:
+    try:
+        await redact_leftover_voice_transcripts()
+    except Exception:
+        logger.exception("[voice-reconciler] startup transcript recovery failed")
+
     while not reconciler.stop.is_set():
         try:
             await asyncio.wait_for(

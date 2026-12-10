@@ -115,6 +115,8 @@ class ConversationService:
                 conversation_id=conversation_id,
                 message=message,
                 metadata=metadata,
+                redaction=request.redaction if request.is_voice_agent else None,
+                redaction_env_type=user.env_type,
             )
 
             if message_id is not None and persisted_ids is not None:
@@ -165,6 +167,8 @@ class ConversationService:
                 content=content,
                 frames=frames,
                 decisions=decisions,
+                redaction=request.redaction if request.is_voice_agent else None,
+                redaction_env_type=user.env_type,
             )
 
             await db_session.flush()

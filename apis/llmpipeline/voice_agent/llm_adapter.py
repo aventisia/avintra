@@ -144,8 +144,10 @@ class VoiceEngineLLMStream(llm.LLMStream):
                     persisted = frame.payload is True
         except asyncio.CancelledError:
             cancelled = True
+            heard = ""
             if self._session_events is not None and turn_id is not None:
-                self._session_events.cancel_turn(turn_id)
+                heard = self._session_events.cancel_turn(turn_id) or ""
+            await self._interrupt_turn(transcript, heard)
             raise
         except Exception:
             logger.exception("[voice-agent] engine stream failed")
@@ -160,6 +162,34 @@ class VoiceEngineLLMStream(llm.LLMStream):
         finally:
             if self._session_events is not None and turn_id is not None and not cancelled:
                 self._session_events.finish_turn(turn_id, persist=persisted)
+
+    async def _interrupt_turn(self, transcript: str, heard: str) -> None:
+        """Tell the bridge a voice turn was cut off, with the part the caller heard."""
+
+        interrupt = getattr(self._bridge, "interrupt_turn", None)
+        if interrupt is None:
+            return
+
+        task = asyncio.create_task(interrupt(transcript, heard))
+
+        def _log_failure(done: asyncio.Task[None]) -> None:
+            if done.cancelled():
+                return
+            if (error := done.exception()) is not None:
+                logger.error(
+                    "[voice-agent] interrupted turn persistence failed error=%s",
+                    type(error).__name__,
+                )
+
+        task.add_done_callback(_log_failure)
+        try:
+            # IMPORTANT NOTE: a second interruption must not roll the write
+            # back, so the shielded task finishes in the background.
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass  # logged by the done callback
 
     def _send(self, text: str) -> None:
         self._event_ch.send_nowait(

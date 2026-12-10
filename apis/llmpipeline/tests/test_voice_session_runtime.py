@@ -1,0 +1,267 @@
+"""Session runtime: terminal status ordering and finishing behavior."""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from app.features.redaction import RedactionPolicy
+from voice_agent import session_runtime
+from voice_agent.consent.service import ConsentOutcome
+from voice_agent.events import VoiceSessionEvents
+from voice_agent.metadata import VoiceJobClaims
+from voice_agent.session_runtime import VoiceSession, _consent_gate_for, _finish
+
+
+def _claims() -> VoiceJobClaims:
+    return VoiceJobClaims(
+        room_name="voice-room",
+        flow_version_id=str(uuid4()),
+        flow_id=str(uuid4()),
+        tenant_id=str(uuid4()),
+        user_id=str(uuid4()),
+        conversation_id=str(uuid4()),
+        mode="live",
+        space_id="space-1",
+        env_type="dev",
+        worker_token="worker-token",
+        username="voice-tester",
+        email="voice-tester@example.com",
+    )
+
+
+class _FakeConsent:
+    awaiting = True
+    purposes: list[str] = []
+
+    async def decide(self, _transcript: str) -> ConsentOutcome:
+        self.awaiting = False
+        return ConsentOutcome(granted=["audio"])
+
+    async def expire_pending(self) -> list[str]:
+        self.awaiting = False
+        return ["audio"]
+
+
+def _pipeline_session(**agent_settings) -> VoiceSession:
+    session = VoiceSession(
+        ctx=SimpleNamespace(),
+        claims=_claims(),
+        agent_settings={"preemptiveGeneration": True, **agent_settings},
+        started_at=0.0,
+        events=VoiceSessionEvents("c", publish=lambda _payload: None),
+        lifecycle=SimpleNamespace(),
+        caller_identity="caller",
+    )
+    session.agent_session = SimpleNamespace(
+        options=SimpleNamespace(
+            preemptive_generation={"enabled": False, "preemptive_tts": False}
+        ),
+        say=lambda *_args, **_kwargs: None,
+    )
+    return session
+
+
+def _preemptive(session: VoiceSession) -> dict:
+    return session.agent_session.options.preemptive_generation
+
+
+def test_a_consent_answer_turns_preemptive_generation_back_on():
+    session = _pipeline_session()
+    session.consent_resolution_task = SimpleNamespace()
+    gate = _consent_gate_for(session, _FakeConsent())
+
+    asyncio.run(gate.handle_turn("yes"))
+
+    assert _preemptive(session) == {"enabled": True, "preemptive_tts": True}
+
+
+def test_an_expired_consent_turns_preemptive_generation_back_on(monkeypatch):
+    monkeypatch.setattr(session_runtime.settings, "VOICE_CONSENT_TIMEOUT_SECONDS", 0)
+    monkeypatch.setattr(session_runtime, "CONSENT_REASK_GRACE_SECONDS", 0)
+    session = _pipeline_session()
+    session.consent = _FakeConsent()
+    session.consent_gate = _consent_gate_for(session, session.consent)
+
+    asyncio.run(session._consent_timeout())
+
+    assert _preemptive(session) == {"enabled": True, "preemptive_tts": True}
+
+
+@pytest.mark.parametrize("preemptive", [False, None])
+def test_consent_never_turns_on_preemptive_generation_the_agent_left_off(preemptive):
+    session = _pipeline_session(preemptiveGeneration=preemptive)
+    session.consent_resolution_task = SimpleNamespace()
+    gate = _consent_gate_for(session, _FakeConsent())
+
+    asyncio.run(gate.handle_turn("yes"))
+
+    assert _preemptive(session) == {"enabled": False, "preemptive_tts": False}
+
+
+def _teardown_session(monkeypatch, tmp_path, calls: list[str], **overrides):
+    def record(name: str):
+        async def call(*_args, **_kwargs):
+            calls.append(name)
+            return True
+
+        return call
+
+    path = tmp_path / "call.ogg"
+    path.write_bytes(b"ogg")
+    monkeypatch.setattr(session_runtime, "upload_raw_recording", record("upload"))
+    monkeypatch.setattr(session_runtime, "finalize_recording", record("finalize"))
+    monkeypatch.setattr(session_runtime, "delete_room", record("delete_room"))
+    monkeypatch.setattr(
+        session_runtime, "write_recording_status", lambda *_a, **_k: None
+    )
+    fields = dict(
+        ctx=SimpleNamespace(),
+        claims=_claims(),
+        agent_settings={},
+        recording=SimpleNamespace(path=path, started_at=None, stop=record("stop")),
+        recording_uncertain=False,
+        recording_withdrawn=False,
+        recording_status_task=None,
+        introduction_task=None,
+        consent_turn=None,
+        consent_timeout=None,
+        consent=None,
+        consent_resolution_task=None,
+        redaction_policy=RedactionPolicy(),
+        lifecycle=SimpleNamespace(finish=record("lifecycle")),
+        events=SimpleNamespace(close=lambda *_a, **_k: None, aclose=record("events")),
+        agent_session=SimpleNamespace(aclose=record("agent_session")),
+        pipeline_bridge=SimpleNamespace(aclose=record("bridge")),
+        knowledge_prefetcher=None,
+        realtime_transcript=None,
+        realtime_usage=None,
+        stt_usage=SimpleNamespace(flush=record("stt_usage")),
+        failed=False,
+        close_reason="participant_disconnected",
+        close_failed=False,
+        close_code=None,
+    )
+    fields.update(overrides)
+    return SimpleNamespace(**fields)
+
+
+async def _raise(*_args, **_kwargs):
+    raise RuntimeError("provider socket closed")
+
+
+def test_a_failing_provider_close_still_saves_the_recording_and_removes_the_room(
+    monkeypatch, tmp_path
+):
+    calls: list[str] = []
+    session = _teardown_session(
+        monkeypatch,
+        tmp_path,
+        calls,
+        agent_session=SimpleNamespace(aclose=_raise),
+        pipeline_bridge=SimpleNamespace(aclose=_raise),
+    )
+
+    asyncio.run(_finish(session))
+
+    assert "stt_usage" in calls
+    assert calls.index("stop") < calls.index("upload") < calls.index("finalize")
+    assert "delete_room" in calls
+
+
+def test_a_hung_bridge_close_does_not_block_the_recording_work(monkeypatch, tmp_path):
+    calls: list[str] = []
+    monkeypatch.setattr(session_runtime, "AGENT_SESSION_CLOSE_TIMEOUT_SECONDS", 0.05)
+
+    async def hang(*_args, **_kwargs):
+        await asyncio.sleep(30)
+
+    session = _teardown_session(
+        monkeypatch,
+        tmp_path,
+        calls,
+        pipeline_bridge=SimpleNamespace(aclose=hang),
+    )
+
+    asyncio.run(_finish(session))
+
+    assert calls.index("stop") < calls.index("upload") < calls.index("finalize")
+
+
+def test_teardown_waits_for_background_stt_usage_posts(monkeypatch, tmp_path):
+    from app.features.litellm.core import background_usage
+
+    calls: list[str] = []
+    session = _teardown_session(monkeypatch, tmp_path, calls)
+
+    async def run():
+        async def post():
+            await asyncio.sleep(0.05)
+            calls.append("stt_post")
+
+        task = asyncio.create_task(post())
+        background_usage._USAGE_POSTS.add(task)
+        task.add_done_callback(background_usage._USAGE_POSTS.discard)
+        await _finish(session)
+
+    asyncio.run(run())
+
+    assert calls.index("stt_post") < calls.index("stop")
+
+
+def test_the_provider_session_closes_and_bills_before_the_recording_work(
+    monkeypatch, tmp_path
+):
+    calls: list[str] = []
+
+    def record(name: str):
+        async def call(*_args, **_kwargs):
+            calls.append(name)
+            return True
+
+        return call
+
+    path = tmp_path / "call.ogg"
+    path.write_bytes(b"ogg")
+    monkeypatch.setattr(session_runtime, "upload_raw_recording", record("upload"))
+    monkeypatch.setattr(session_runtime, "finalize_recording", record("finalize"))
+    monkeypatch.setattr(session_runtime, "delete_room", record("delete_room"))
+    monkeypatch.setattr(
+        session_runtime, "write_recording_status", lambda *_a, **_k: None
+    )
+    session = SimpleNamespace(
+        ctx=SimpleNamespace(),
+        claims=_claims(),
+        agent_settings={},
+        recording=SimpleNamespace(path=path, started_at=None, stop=record("stop")),
+        recording_uncertain=False,
+        recording_withdrawn=False,
+        recording_status_task=None,
+        introduction_task=None,
+        consent_turn=None,
+        consent_timeout=None,
+        consent=None,
+        consent_resolution_task=None,
+        redaction_policy=RedactionPolicy(),
+        lifecycle=SimpleNamespace(finish=record("lifecycle")),
+        events=SimpleNamespace(close=lambda *_a, **_k: None, aclose=record("events")),
+        agent_session=SimpleNamespace(aclose=record("agent_session")),
+        pipeline_bridge=SimpleNamespace(aclose=record("bridge")),
+        knowledge_prefetcher=None,
+        realtime_transcript=None,
+        realtime_usage=None,
+        stt_usage=SimpleNamespace(flush=record("stt_usage")),
+        failed=False,
+        close_reason="participant_disconnected",
+        close_failed=False,
+        close_code=None,
+    )
+
+    asyncio.run(_finish(session))
+
+    assert calls.index("agent_session") < calls.index("stop")
+    assert calls.index("stt_usage") < calls.index("stop")
+    assert calls.index("stop") < calls.index("upload") < calls.index("finalize")

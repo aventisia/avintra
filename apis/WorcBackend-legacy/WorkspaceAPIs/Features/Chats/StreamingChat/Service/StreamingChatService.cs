@@ -844,10 +844,8 @@ public class StreamingChatService : IStreamingChatService
             redaction = isVoiceAgent && voiceSettings is not null
                 ? new
                 {
-                    mode = voiceSettings.Redaction.Mode,
                     transcriptEnabled = voiceSettings.Redaction.TranscriptEnabled,
                     recordingEnabled = voiceSettings.Redaction.RecordingEnabled,
-                    recordingReplacement = voiceSettings.Redaction.RecordingReplacement,
                     categories = voiceSettings.Redaction.Categories,
                     ai = voiceSettings.Redaction.Ai,
                 }

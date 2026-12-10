@@ -16,6 +16,8 @@ export type VoiceSessionResponse = {
   agentName: string;
   mode: VoiceSessionMode;
   noiseCancellation: VoiceNoiseCancellation;
+  /** Tool-call cue to play while the agent runs a tool; absent or null when sound effects are off. */
+  toolCallCueUrl?: string | null;
 };
 
 export type VoiceCallState =
@@ -42,6 +44,8 @@ export type VoiceCaptionTurn = {
   toolCalls?: VoiceToolCall[];
   skillCalls?: string[];
   latency?: VoiceTurnLatency;
+  /** Browser-measured caller speech end to first audible frame of this reply. */
+  heardMs?: number;
 };
 
 export type VoiceSessionError = { code: string; message: string; retryable: boolean };
@@ -63,7 +67,10 @@ export type VoiceCallSnapshot = {
   error: VoiceSessionError | null;
   conversationId: string | null;
   needsAudioResume: boolean;
+  /** The room lost its connection and LiveKit is rejoining. */
+  isReconnecting: boolean;
   consents: Partial<Record<VoiceConsentPurpose, VoiceConsentState>>;
+  toolCallCueUrl: string | null;
 };
 
 /** One turn's latency as published by the worker's `voice_turn_timing` payload. */

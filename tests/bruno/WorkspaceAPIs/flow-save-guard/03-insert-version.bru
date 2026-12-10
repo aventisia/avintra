@@ -1,0 +1,30 @@
+meta {
+  name: Insert draft version for save guard checks
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow-version/create
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "flowId": "{{SAVE_GUARD_FLOW_ID}}"
+  }
+}
+
+script:post-response {
+  test("draft version is created", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("SAVE_GUARD_FLOW_VERSION_ID", res.getBody().data.id);
+  }
+}

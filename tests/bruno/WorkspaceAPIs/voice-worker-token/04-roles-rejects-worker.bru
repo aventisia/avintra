@@ -1,0 +1,21 @@
+meta {
+  name: Account roles reject the worker token
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/role
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_WORKER_TOKEN}}
+}
+
+script:post-response {
+  test("an accounts endpoint outside the worker's set refuses the token", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

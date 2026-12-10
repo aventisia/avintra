@@ -1,0 +1,33 @@
+meta {
+  name: Insert flow for save guard checks
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "type": "Agent",
+    "name": "Save guard agent {{$randomProductName}} {{$randomInt}}",
+    "description": "Created to verify the flow save guard."
+  }
+}
+
+script:post-response {
+  test("flow is created", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("SAVE_GUARD_FLOW_ID", res.getBody().data.id);
+    bru.setGlobalEnvVar("SAVE_GUARD_FLOW_NAME", res.getBody().data.name);
+  }
+}

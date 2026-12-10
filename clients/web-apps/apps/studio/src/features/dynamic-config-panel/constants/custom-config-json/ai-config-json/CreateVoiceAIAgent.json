@@ -273,7 +273,7 @@
       "direction": "Input",
       "type": "switch",
       "name": "__CallRecordingConsentRequired__Voice",
-      "label": "Require Caller Consent",
+      "label": "Require caller consent",
       "description": "Ask before recording. Off: the agent announces recording and starts.",
       "defaultValue": true,
       "required": false,

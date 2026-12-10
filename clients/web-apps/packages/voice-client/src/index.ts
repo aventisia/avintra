@@ -1,4 +1,10 @@
-export { applyVoiceEvent, parseVoiceEvent, VOICE_EVENT_TOPIC } from "./lib/voice-events";
+export {
+  applyVoiceEvent,
+  attachHeardMs,
+  parseVoiceEvent,
+  toEndedVoiceCallSnapshot,
+  VOICE_EVENT_TOPIC,
+} from "./lib/voice-events";
 export {
   createVoiceCallSnapshot,
   toErrorMessage,

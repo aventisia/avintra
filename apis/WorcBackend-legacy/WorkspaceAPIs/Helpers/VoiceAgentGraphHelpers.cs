@@ -286,15 +286,14 @@ public static class VoiceAgentGraphHelpers
             return "Voice agent must contain a Voice AI node.";
 
         // The Voice AI node is the only executable node allowed
-        var voiceNodes = parsedFlow.Nodes.Where(node =>
-            string.Equals(node.Type, "aiNode", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(node.Data?.Name, VoiceAgentNodeName, StringComparison.OrdinalIgnoreCase)).ToList();
+        var aiNodes = parsedFlow.Nodes.Where(node =>
+            string.Equals(node.Type, "aiNode", StringComparison.OrdinalIgnoreCase)).ToList();
 
-        if (voiceNodes.Count == 0)
+        if (!aiNodes.Any(node => string.Equals(node.Data?.Name, VoiceAgentNodeName, StringComparison.OrdinalIgnoreCase)))
             return "Voice agent must contain a Voice AI node.";
 
-        if (voiceNodes.Count > 1)
-            return "Voice agent must contain exactly one Voice AI node.";
+        if (aiNodes.Count > 1)
+            return "Voice agent must contain exactly one AI node.";
 
         // Structural nodes from the generic agent shape must never be published
         var forbidden = parsedFlow.Nodes.FirstOrDefault(node => ForbiddenNodeTypes.Contains(node.Type ?? string.Empty));
@@ -736,10 +735,8 @@ public static class VoiceAgentGraphHelpers
 
         return VoiceRedactionSettings.Effective(new VoiceRedactionSettings
         {
-            Mode = GetConfigString(nodeConfig, "redactionMode") ?? "mask",
             TranscriptEnabled = transcriptEnabled,
             RecordingEnabled = recordingEnabled,
-            RecordingReplacement = GetConfigString(nodeConfig, "redactionRecordingReplacement") ?? "silence",
             Categories = categories,
             Ai = ai,
         });

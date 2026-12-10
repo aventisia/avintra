@@ -1,0 +1,19 @@
+meta {
+  name: Voice worker token scope
+  seq: 12
+}
+
+docs {
+  # Voice worker token scope (#829 AC47)
+
+  The voice worker's token is accepted only on the endpoints the worker calls
+  (settings, usage, credentials) and refused everywhere else. Pass a worker
+  token minted by llmpipeline's `issue_worker_token` for a real user with
+  `--env-var VOICE_WORKER_TOKEN=<token>`; never commit one. WorkspaceAPIs also
+  requires the token's conversation to belong to a live call (Active, or ended
+  within the last 5 minutes), so mint it for a conversation created just before the
+  run. Pass a token for a conversation that ended longer ago as
+  `--env-var VOICE_WORKER_TOKEN_ENDED=<token>` for the refusal check. An accepted
+  request may still fail validation (for example an unknown flow version), so
+  the allowed checks assert only that the token got past authentication.
+}

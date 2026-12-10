@@ -12,6 +12,7 @@ public class M365OutlookConnectorsController : BaseApiController
     }
 
     [HttpPost("invoke")]
+    [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<CloudConnectorResDto>>> InvokeCloudConnector([FromBody] CloudConnectorReqDto cloudConnectorReqDto)
     {
         return ResultHelper(await _m365ExcelConnectorsService.InvokeCloudConnectorAsync(cloudConnectorReqDto));

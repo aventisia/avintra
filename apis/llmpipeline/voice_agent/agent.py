@@ -36,6 +36,7 @@ from app.core.logger import logger
 
 from .events import milliseconds
 from .metadata import VoiceSessionRejected, parse_job_metadata, validate_job
+from .persistence import VoiceConversationLifecycle
 from .session_runtime import delete_room, run_session
 from .settings_client import fetch_settings
 
@@ -155,8 +156,13 @@ async def entrypoint(ctx: JobContext) -> None:
     except asyncio.CancelledError:
         await _cancel_tasks(connect_task, settings_task)
         raise
+    except Exception:
+        await VoiceConversationLifecycle(claims).finish(failed=True)
+        await delete_room(ctx)
+        raise
 
     if agent_settings is None:
+        await VoiceConversationLifecycle(claims).finish(failed=True)
         return
 
     logger.info(

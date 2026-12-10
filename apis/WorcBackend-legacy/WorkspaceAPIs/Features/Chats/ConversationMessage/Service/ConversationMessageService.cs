@@ -224,6 +224,7 @@ public class ConversationMessageService : IConversationMessageService
                 .GetByConditionAsync(w =>
                     w.ConversationId == conversationId &&
                     w.Conversation.UserId == _userId)
+                .Where(ConversationRedactionHelpers.VisiblePredicate)
                 .OrderBy(o => o.CreatedOn)
                 .ProjectToType<ConversationMessageDto>()
                 .ToListAsync();
@@ -277,6 +278,7 @@ public class ConversationMessageService : IConversationMessageService
             // Fetch messages belonging to the shared conversation
             var messages = await _unitOfWork.ConversationMessageRepo
                 .GetByConditionAsync(w => w.ConversationId == conversationId)
+                .Where(ConversationRedactionHelpers.VisiblePredicate)
                 .OrderBy(o => o.CreatedOn)
                 .ProjectToType<ConversationMessageDto>()
                 .ToListAsync();
@@ -310,6 +312,7 @@ public class ConversationMessageService : IConversationMessageService
                 .GetByConditionAsync(w =>
                     w.ConversationId == conversationId &&
                     w.Conversation.UserId == _userId)
+                .Where(ConversationRedactionHelpers.VisiblePredicate)
                 .OrderByDescending(o => o.CreatedOn)
                 .Take(count)
                 .ProjectToType<ConversationMessageDto>()
@@ -358,6 +361,7 @@ public class ConversationMessageService : IConversationMessageService
                 .GetByConditionAsync(w =>
                     w.Conversation.UserId == _userId &&
                     w.Content.Contains(query))
+                .Where(ConversationRedactionHelpers.VisiblePredicate)
                 .OrderByDescending(o => o.CreatedOn)
                 .Include(i => i.Conversation)
                     .ThenInclude(i2 => i2.FlowVersion)

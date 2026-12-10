@@ -19,10 +19,6 @@ public sealed class VoiceRedactionSettings
     [JsonPropertyName("enabled")]
     public bool Enabled { get; set; } = true;
 
-    /// <summary>Gets or sets the redaction mode: mask, partial_mask, or remove.</summary>
-    [JsonPropertyName("mode")]
-    public string Mode { get; set; } = "mask";
-
     /// <summary>Gets or sets whether AI-detected data is replaced in saved transcripts, chat history, and webhook payloads.</summary>
     [JsonPropertyName("transcriptEnabled")]
     public bool TranscriptEnabled { get; set; } = true;
@@ -30,10 +26,6 @@ public sealed class VoiceRedactionSettings
     /// <summary>Gets or sets whether AI-detected speech is muted in the stored recording after the call ends.</summary>
     [JsonPropertyName("recordingEnabled")]
     public bool RecordingEnabled { get; set; } = true;
-
-    /// <summary>Gets or sets recording replacement: silence or beep.</summary>
-    [JsonPropertyName("recordingReplacement")]
-    public string RecordingReplacement { get; set; } = "silence";
 
     /// <summary>Gets or sets the user-defined categories. An empty list protects nothing.</summary>
     [JsonPropertyName("categories")]
@@ -67,20 +59,11 @@ public sealed class VoiceRedactionSettings
             categories.Add(new VoiceRedactionCategory { Name = name });
         }
 
-        var mode = (settings.Mode ?? "mask").Trim().ToLowerInvariant();
-        if (mode is not ("mask" or "partial_mask" or "remove"))
-            mode = "mask";
-        var replacement = (settings.RecordingReplacement ?? "silence").Trim().ToLowerInvariant();
-        if (replacement is not ("silence" or "beep"))
-            replacement = "silence";
-
         return new VoiceRedactionSettings
         {
             Enabled = settings.TranscriptEnabled || settings.RecordingEnabled,
-            Mode = mode,
             TranscriptEnabled = settings.TranscriptEnabled,
             RecordingEnabled = settings.RecordingEnabled,
-            RecordingReplacement = replacement,
             Categories = categories,
             Ai = new VoiceRedactionAiSettings
             {

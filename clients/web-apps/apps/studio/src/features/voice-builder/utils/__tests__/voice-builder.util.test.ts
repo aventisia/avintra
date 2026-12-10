@@ -9,7 +9,9 @@ import {
   getPendingVoiceChecks,
   getPersonaVariables,
   getPromptStageMarks,
+  getTemplateVariables,
   getUndefinedVariables,
+  getUnfilledVariables,
   getUsedVariables,
   getVoiceReadiness,
   isRealtimeReady,
@@ -75,12 +77,18 @@ describe("getPromptStageMarks", () => {
     ).toBe("ready");
   });
 
-  it("marks variables to do for undefined placeholders and ready once each is defined", () => {
+  it("marks variables to do until each placeholder has a value, and ready after", () => {
     expect(getPromptStageMarks({ [VOICE_FIELDS.goal]: "Help {{name}}" }).variables).toBe("todo");
     expect(
       getPromptStageMarks({
         [VOICE_FIELDS.goal]: "Help {{name}}",
-        [VOICE_FIELDS.variables]: { name: "" },
+        [VOICE_FIELDS.variables]: { name: " " },
+      }).variables,
+    ).toBe("todo");
+    expect(
+      getPromptStageMarks({
+        [VOICE_FIELDS.goal]: "Help {{name}}",
+        [VOICE_FIELDS.variables]: { name: "Ada" },
       }).variables,
     ).toBe("ready");
     expect(getPromptStageMarks({ [VOICE_FIELDS.variables]: {} }).variables).toBe("idle");
@@ -100,6 +108,28 @@ describe("getUsedVariables and getUndefinedVariables", () => {
 
   it("lists only the placeholders no variable defines", () => {
     expect(getUndefinedVariables(values)).toEqual(["name"]);
+  });
+
+  it("lists the placeholders that are undefined or have a blank value", () => {
+    expect(
+      getUnfilledVariables({ ...values, [VOICE_FIELDS.variables]: { company: " ", unused: "x" } }),
+    ).toEqual(["name", "company"]);
+  });
+});
+
+describe("getTemplateVariables", () => {
+  it("lists every placeholder a template uses once", () => {
+    expect(
+      getTemplateVariables({
+        id: "t",
+        name: "T",
+        description: "",
+        role: "Agent for {{business_name}}",
+        goal: "Help",
+        instructions: "Mention {{ city }}",
+        introduction: "Hi, {{business_name}} here",
+      }),
+    ).toEqual(["business_name", "city"]);
   });
 });
 
@@ -290,6 +320,25 @@ describe("getVoiceReadiness", () => {
     ).toBe(true);
     expect(
       getVoiceReadiness({ ...READY_REALTIME, [VOICE_FIELDS.pipelineVoiceConfig]: {} })[1].isReady,
+    ).toBe(true);
+  });
+
+  it("blocks the prompt until every placeholder has a value", () => {
+    const values = {
+      ...READY_PIPELINE,
+      [VOICE_FIELDS.role]: "Front desk for {{business_name}}",
+      [VOICE_FIELDS.introduction]: "Welcome to {{city}}",
+      [VOICE_FIELDS.variables]: { business_name: "" },
+    };
+    expect(getVoiceReadiness(values)[0]).toMatchObject({
+      isReady: false,
+      hint: "Give {{business_name}} and {{city}} a value under Dynamic variables.",
+    });
+    expect(
+      getVoiceReadiness({
+        ...values,
+        [VOICE_FIELDS.variables]: { business_name: "Acme", city: "Pune" },
+      })[0].isReady,
     ).toBe(true);
   });
 

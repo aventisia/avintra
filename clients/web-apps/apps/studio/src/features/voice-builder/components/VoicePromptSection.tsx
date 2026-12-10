@@ -19,6 +19,7 @@ import {
   getInstructionVariables,
   getPersonaVariables,
   getPromptStageMarks,
+  getTemplateVariables,
   getUndefinedVariables,
   getUsedVariables,
   isPersonaEmpty,
@@ -64,6 +65,7 @@ const TEMPLATE_FIELDS = [
   VOICE_FIELDS.instructions,
   VOICE_FIELDS.firstSpeaker,
   VOICE_FIELDS.introduction,
+  VOICE_FIELDS.variables,
 ] as const;
 
 /** Prompt tab: persona, instructions, opening, and variables as stages on a rail. */
@@ -75,19 +77,21 @@ export const VoicePromptSection = ({ renderField, renderPromptField }: VoiceProm
   const applyTemplate = (template: VoiceAgentTemplate) => {
     const wasDirty = formState.isDirty;
     const previous = getValues();
-    const snapshot = {
-      goal: previous[VOICE_FIELDS.goal],
-      role: previous[VOICE_FIELDS.role],
-      instructions: previous[VOICE_FIELDS.instructions],
-      firstSpeaker: previous[VOICE_FIELDS.firstSpeaker],
-      introduction: previous[VOICE_FIELDS.introduction],
-    };
     const options = { shouldDirty: true };
+    const currentVariables = (previous[VOICE_FIELDS.variables] ?? {}) as Record<string, string>;
     setValue(VOICE_FIELDS.goal, template.goal, options);
     setValue(VOICE_FIELDS.role, template.role, options);
     setValue(VOICE_FIELDS.instructions, template.instructions, options);
     setValue(VOICE_FIELDS.firstSpeaker, "ai", options);
     setValue(VOICE_FIELDS.introduction, template.introduction, options);
+    setValue(
+      VOICE_FIELDS.variables,
+      {
+        ...Object.fromEntries(getTemplateVariables(template).map((name) => [name, ""])),
+        ...currentVariables,
+      },
+      options,
+    );
     toast.success(`Applied the ${template.name} template.`, {
       action: {
         label: "Undo",
@@ -97,11 +101,7 @@ export const VoicePromptSection = ({ renderField, renderPromptField }: VoiceProm
             TEMPLATE_FIELDS.forEach((name) => resetField(name));
             return;
           }
-          setValue(VOICE_FIELDS.goal, snapshot.goal, options);
-          setValue(VOICE_FIELDS.role, snapshot.role, options);
-          setValue(VOICE_FIELDS.instructions, snapshot.instructions, options);
-          setValue(VOICE_FIELDS.firstSpeaker, snapshot.firstSpeaker, options);
-          setValue(VOICE_FIELDS.introduction, snapshot.introduction, options);
+          TEMPLATE_FIELDS.forEach((name) => setValue(name, previous[name], options));
         },
       },
     });

@@ -29,6 +29,7 @@ public class FlowVersionMappingProfile : IRegister
             .Ignore(dest => dest.IsDisabled)
             .Ignore(dest => dest.IsLocked)
             .Ignore(dest => dest.IsDraft)
+            .Ignore(dest => dest.IsPublished)
             .Ignore(dest => dest.CreatedByUserId)
             .Ignore(dest => dest.LastModifiedByUserId)
             .Ignore(dest => dest.CreatedOn)
