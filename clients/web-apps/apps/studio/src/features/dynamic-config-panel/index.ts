@@ -21,6 +21,7 @@ export { SkillsConfigField } from "./components/fields-for-form/SkillsConfigFiel
 export { ToolsConfigField } from "./components/fields-for-form/ToolsConfigField";
 export { VoiceAgentPromptAction } from "./components/fields-for-form/prompt-field/VoiceAgentPromptAction";
 export { VoicePronunciationTab } from "./components/fields-for-form/VoicePronunciationTab";
+export { VaultCredentialSelectField } from "./components/fields-for-form/VaultCredentialSelectField";
 export {
   buildVariablesOnAdd,
   buildVariablesOnDelete,

@@ -128,6 +128,16 @@ public class EnvironmentConfig
     public int MaxActiveVoiceSessionsPerUser { get; set; } = 5;
     public int MaxActiveVoiceSessionsPerTenant { get; set; } = 25;
 
+    /// <summary>
+    /// Public base URL that Twilio webhooks and the phone media gateway are reached at.
+    /// </summary>
+    public string VoiceTelephonyPublicBaseUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Full public WebSocket URL of the Twilio media gateway; unset derives it from the app base URL.
+    /// </summary>
+    public string VoiceTelephonyStreamUrl { get; set; } = string.Empty;
+
     // Identity Configurations
     public int MaxActiveSessionAllowed { get; set; }
     public int ObsoletePwdRetainLimit { get; set; }

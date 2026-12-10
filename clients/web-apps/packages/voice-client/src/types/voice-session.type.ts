@@ -58,6 +58,21 @@ export type VoiceConsentDecision =
 /** Latest server-authored consent state for one purpose. */
 export type VoiceConsentState = { decision: VoiceConsentDecision; method: string };
 
+export type VoiceEscalationDestinationType = "phone" | "sip";
+
+export type VoiceEscalationPhase = "dialing" | "simulated" | "connected" | "failed";
+
+/** Latest escalation attempt the worker reported for the current call. */
+export type VoiceEscalationState = {
+  phase: VoiceEscalationPhase;
+  ruleId: string;
+  destinationType: VoiceEscalationDestinationType;
+  label: string;
+  fallback: boolean;
+  fallbackChain: string[];
+  reason?: string;
+};
+
 export type VoiceCallSnapshot = {
   state: VoiceCallState;
   isActive: boolean;
@@ -71,6 +86,7 @@ export type VoiceCallSnapshot = {
   isReconnecting: boolean;
   consents: Partial<Record<VoiceConsentPurpose, VoiceConsentState>>;
   toolCallCueUrl: string | null;
+  escalation: VoiceEscalationState | null;
 };
 
 /** One turn's latency as published by the worker's `voice_turn_timing` payload. */
@@ -115,6 +131,45 @@ export type VoiceServerEvent =
       purpose: VoiceConsentPurpose;
       decision: VoiceConsentDecision;
       method: string;
+      timestamp?: number;
+    }
+  | {
+      type: "escalation.dialing";
+      conversationId: string;
+      ruleId: string;
+      destinationType: VoiceEscalationDestinationType;
+      label: string;
+      fallback: boolean;
+      reason?: string;
+      timestamp?: number;
+    }
+  | {
+      type: "escalation.simulated";
+      conversationId: string;
+      ruleId: string;
+      destinationType: VoiceEscalationDestinationType;
+      label: string;
+      fallbackChain: string[];
+      reason?: string;
+      timestamp?: number;
+    }
+  | {
+      type: "escalation.connected";
+      conversationId: string;
+      ruleId: string;
+      destinationType: VoiceEscalationDestinationType;
+      label: string;
+      fallback: boolean;
+      timestamp?: number;
+    }
+  | {
+      type: "escalation.failed";
+      conversationId: string;
+      ruleId: string;
+      destinationType: VoiceEscalationDestinationType;
+      label: string;
+      fallback: boolean;
+      reason: string;
       timestamp?: number;
     }
   | {

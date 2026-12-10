@@ -406,7 +406,7 @@
       "type": "switch",
       "name": "__EscalationEnabled__Voice",
       "label": "Enable Escalation",
-      "description": "Allow this agent to escalate a caller using the settings below. Transfer is not executed today; turn this off to keep the settings without running escalation checks.",
+      "description": "Allow this agent to escalate a caller to a person. Destinations are edited in the Handover tab. Turn this off to keep the settings without running escalation.",
       "defaultValue": false,
       "required": false,
       "category": "Features"
@@ -416,7 +416,7 @@
       "type": "text",
       "name": "__EscalationDestination__Voice",
       "label": "Escalation Destination",
-      "description": "Human destination for call escalation, for example a phone number or queue. Leave empty to disable escalation. Transfer is not executed today; this value is stored and documented for a later runtime change.",
+      "description": "Legacy single escalation phone destination in E.164 format. Mirrored from the first escalation rule on save.",
       "defaultValue": "",
       "required": false,
       "category": "Features"
@@ -426,7 +426,7 @@
       "type": "textarea",
       "name": "__EscalationCondition__Voice",
       "label": "Escalation Condition",
-      "description": "When a caller should be escalated to the destination above. Transfer is not executed today; this value is stored and documented for a later runtime change.",
+      "description": "Legacy escalation condition, mirrored from the first escalation rule on save.",
       "defaultValue": "",
       "required": false,
       "category": "Features"
@@ -436,7 +436,7 @@
       "type": "select",
       "name": "__EscalationFallback__Voice",
       "label": "Escalation Fallback",
-      "description": "What should happen if an escalation cannot complete. Reprompt asks the caller to continue with the agent, Message plays a closing message and continues gracefully, and End closes the call gracefully. The fallback is not executed today; this value is stored and documented for a later runtime change.",
+      "description": "What happens when no destination can take the call. Reprompt asks the caller to continue with the agent, Message plays the fallback message, and End closes the call gracefully.",
       "defaultValue": "reprompt",
       "required": false,
       "selectOptions": [
@@ -456,6 +456,66 @@
           "description": "Close the call gracefully."
         }
       ],
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "json-editor",
+      "name": "__EscalationRules__Voice",
+      "label": "Escalation Rules",
+      "description": "Escalation destinations in priority order, edited in the Handover tab.",
+      "defaultValue": [],
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "textarea",
+      "name": "__EscalationFallbackMessage__Voice",
+      "label": "Escalation Fallback Message",
+      "description": "What the agent says when the caller cannot be transferred, up to 500 characters.",
+      "defaultValue": "",
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "credentials-select",
+      "name": "__CredentialName__Twilio",
+      "label": "Twilio Credential",
+      "description": "The vault credential that holds the Twilio Account SID and Auth Token used to dial escalation destinations.",
+      "defaultValue": "",
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "__TelephonyCallerId__Voice",
+      "label": "Caller ID",
+      "description": "The E.164 number shown to people who receive phone escalations.",
+      "defaultValue": "",
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "__TelephonySipDomain__Voice",
+      "label": "SIP Domain",
+      "description": "The default Twilio SIP domain for SIP escalation, for example acme.sip.twilio.com.",
+      "defaultValue": "",
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "__TelephonySipFromNumber__Voice",
+      "label": "SIP From Number",
+      "description": "The E.164 number presented as From on SIP escalation calls.",
+      "defaultValue": "",
+      "required": false,
       "category": "Features"
     },
     {

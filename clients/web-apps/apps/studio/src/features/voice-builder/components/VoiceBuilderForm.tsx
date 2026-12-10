@@ -23,6 +23,7 @@ import {
   getPendingVoiceChecks,
   getVoiceReadiness,
   resetInactiveEngineModels,
+  syncEscalationRules,
 } from "../utils/voice-builder.util";
 import { VoiceBuilderSection } from "./VoiceBuilderSection";
 import { VoiceContextSection } from "./VoiceContextSection";
@@ -39,7 +40,13 @@ export const VoiceBuilderForm = ({ onRetry }: { onRetry: () => void }) => {
   // selected to keep one set of provider, model, and credential; its voice stays for later.
   const { form, watch, flushNow, nodeConfig, isFormReady, isLoading, hasLoadError } =
     useDefineDCPForm({
-      beforeFlush: (next) => resetInactiveEngineModels(next),
+      // IMPORTANT NOTE: the legacy single-destination escalation keys must stay in step with
+      // the rules array on every commit so a rollback to the previous release still reads a
+      // valid config.
+      beforeFlush: (next) => {
+        syncEscalationRules(next);
+        return resetInactiveEngineModels(next);
+      },
     });
 
   const activeSection = useVoiceBuilderStore((state) => state.activeSection);

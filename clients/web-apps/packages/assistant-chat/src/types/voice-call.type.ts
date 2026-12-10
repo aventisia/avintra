@@ -5,6 +5,7 @@ export type {
   VoiceCallState,
   VoiceCaptionTurn,
   VoiceConsentDecision,
+  VoiceEscalationState,
   VoiceSessionError,
   VoiceToolCall,
   VoiceTurnLatency,

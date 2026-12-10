@@ -8,6 +8,7 @@ browser token or provider key.
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -21,8 +22,20 @@ from .schemas import VoiceSessionError
 
 WORKER_TOKEN_SCOPE = "voice-worker"
 MAX_CALL_DURATION_SECONDS = 3600.0
-WORKER_TOKEN_TTL_SECONDS = int(MAX_CALL_DURATION_SECONDS) + 600
+DEFAULT_WORKER_TOKEN_TTL_SECONDS = 7200
 RECOVERY_TOKEN_TTL_SECONDS = 300
+
+
+def _worker_token_ttl_seconds() -> int:
+    raw = os.getenv("VOICE_WORKER_TOKEN_TTL_SECONDS")
+    try:
+        value = int(raw) if raw else DEFAULT_WORKER_TOKEN_TTL_SECONDS
+    except ValueError:
+        return DEFAULT_WORKER_TOKEN_TTL_SECONDS
+    return value if value > 0 else DEFAULT_WORKER_TOKEN_TTL_SECONDS
+
+
+WORKER_TOKEN_TTL_SECONDS = _worker_token_ttl_seconds()
 
 
 def issue_worker_token(
