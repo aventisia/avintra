@@ -22,6 +22,7 @@ PACKAGE_DIR = f"{WORKSPACE}/.pylib"
 CODE_USER = "10001:10001"
 KEEPER_USER = "10002:10002"
 MAX_PATH_LENGTH = 512
+SIGNAL_EXIT_CODE_FLOOR = 128
 
 # IMPORTANT NOTE: python -I ignores PYTHONPATH and the user site, and does not put the script directory on sys.path,
 # so a file planted next to the script cannot shadow a module; PACKAGE_DIR is added back for packages the code installed.
@@ -230,6 +231,11 @@ class DockerRuntime:
     async def list_new_outputs(self, container_id: str) -> list[tuple[str, int]]:
         command = ["find", OUTPUTS, "-type", "f", "-newer", RUN_MARKER, "-printf", "%P\\0%s\\0"]
         found = await self._exec(container_id, command, max_output=64 * 1024)
+        # IMPORTANT NOTE: when the sandbox dies under a run (memory or process limit), gVisor answers every exec with exit
+        # code 128 for about 100 ms while Docker still lists the container as running, so a listing that cannot run is
+        # the only sign of the death at that moment.
+        if found.exit_code is None or found.exit_code >= SIGNAL_EXIT_CODE_FLOOR:
+            raise SandboxUnavailable("the sandbox stopped answering")
         fields = found.stdout.split(b"\x00")
         pairs = zip(fields[0::2], fields[1::2])
         files = [(name.decode("utf-8", "replace"), int(size)) for name, size in pairs if name and size.isdigit()]

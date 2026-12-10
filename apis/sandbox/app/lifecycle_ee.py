@@ -17,9 +17,6 @@ SUMMARY_INTERVAL_S = 60
 WALL_GRACE_S = 10
 FILE_TIMEOUT_S = 60
 TIMEOUT_EXIT_CODE = 137
-# IMPORTANT NOTE: gVisor reports exit code 128 (not 137) when the whole sandbox is killed under a run, for example by
-# the memory limit, so any signal-range exit code needs a look at the container.
-SIGNAL_EXIT_CODE_FLOOR = 128
 
 
 @dataclass
@@ -208,20 +205,19 @@ class SandboxManager:
 
     async def _finish(self, session: Session, output: ExecOutput, timeout_s: int, duration_ms: int) -> ExecReport:
         killed = output.exit_code in (TIMEOUT_EXIT_CODE, None)
-        ended_by_signal = killed or output.exit_code >= SIGNAL_EXIT_CODE_FLOOR
         timed_out = killed and duration_ms >= (timeout_s - 1) * 1000
         oom_killed = output.exit_code == TIMEOUT_EXIT_CODE and not timed_out
         reset = False
 
         files: list[dict] = []
         try:
-            if ended_by_signal:
+            if killed:
                 state = await self._runtime.state(session.container_id)
                 if not state.running:
                     oom_killed = oom_killed or state.oom_killed
                     reset = True
                     await self._drop(session, "died")
-                elif killed:
+                else:
                     await self._runtime.kill_code_processes(session.container_id)
             if not reset:
                 listed = await self._runtime.list_new_outputs(session.container_id)
@@ -230,6 +226,7 @@ class SandboxManager:
             self.counters["errors"] += 1
             reset = True
             files = []
+            oom_killed = oom_killed or (await self._runtime.state(session.container_id)).oom_killed
             await self._drop(session, "wedged")
 
         self.counters["execs"] += 1
