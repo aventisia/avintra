@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.checkpoint.models import Conversation
@@ -15,6 +15,8 @@ from app.features.langgraph.checkpoint.persistence import (
     _message_content,
     attach_voice_turn_timing,
     ensure_conversation,
+    load_messages,
+    save_message,
     update_conversation_status,
 )
 from app.features.langgraph.services.conversation_service import ConversationService
@@ -87,6 +89,84 @@ def test_persisted_assistant_message_keeps_a_kb_marker_it_mentions():
     content = "The [Knowledge Base Context] block is model-only."
 
     assert _message_content(AIMessage(content=content)) == content
+
+
+def test_conversation_service_does_not_save_system_messages():
+    async def run() -> None:
+        db_session = AsyncMock()
+        service = ConversationService()
+
+        with (
+            patch(
+                "app.features.langgraph.services.conversation_service.ensure_conversation",
+                new=AsyncMock(),
+            ) as ensure,
+            patch(
+                "app.features.langgraph.services.conversation_service._save_message",
+                new=AsyncMock(),
+            ) as save,
+        ):
+            await service.save_message(
+                db_session=db_session,
+                request=_request(),
+                user=_user(),
+                conversation_id=CONVERSATION_ID,
+                message=SystemMessage(content="agent instructions"),
+            )
+
+        ensure.assert_not_awaited()
+        save.assert_not_awaited()
+
+    asyncio.run(run())
+
+
+def test_db_writer_rejects_system_messages():
+    async def run() -> None:
+        session = AsyncMock()
+
+        await save_message(
+            session,
+            uuid4(),
+            CONVERSATION_ID,
+            SystemMessage(content="agent instructions"),
+        )
+
+        session.add.assert_not_called()
+
+    asyncio.run(run())
+
+
+def test_load_messages_skips_stored_system_prompts():
+    async def run() -> None:
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = [
+            SimpleNamespace(
+                id=uuid4(),
+                role="user",
+                content="hi",
+                message_metadata={"message_id": "user-1"},
+            ),
+            SimpleNamespace(
+                id=uuid4(),
+                role="system",
+                content="agent instructions",
+                message_metadata={"message_id": "system-1"},
+            ),
+            SimpleNamespace(
+                id=uuid4(),
+                role="assistant",
+                content="hello",
+                message_metadata={"message_id": "assistant-1"},
+            ),
+        ]
+        session = AsyncMock()
+        session.execute.return_value = result
+
+        messages = await load_messages(session, CONVERSATION_ID)
+
+        assert [message.type for message in messages] == ["human", "ai"]
+
+    asyncio.run(run())
 
 
 def test_conversation_service_prefers_flow_version_and_channel():

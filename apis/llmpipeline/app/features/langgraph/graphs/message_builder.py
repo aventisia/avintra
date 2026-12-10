@@ -3,11 +3,26 @@ from typing import Any
 from langchain_core.messages import (
     AIMessage,
     HumanMessage,
-    SystemMessage,
 )
 
 from app.core.logger import logger
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
+
+
+def build_system_prompt(llm_request: LLMRequest) -> str | None:
+    """Join the request's system inputs into this turn's instructions."""
+
+    if not isinstance(llm_request.input, list):
+        return None
+
+    sections: list[str] = []
+    for message in llm_request.input:
+        if getattr(message, "role", None) != "system":
+            continue
+        content = getattr(message, "content", "")
+        if isinstance(content, str) and content.strip():
+            sections.append(content.strip())
+    return "\n\n".join(sections) or None
 
 
 def build_messages(llm_request: LLMRequest) -> list[Any]:
@@ -30,15 +45,7 @@ def build_messages(llm_request: LLMRequest) -> list[Any]:
             role = getattr(message, "role", None)
             content = getattr(message, "content", "")
 
-            if role == "system":
-                # IMPORTANT NOTE: callers re-send the system prompt every turn; a stable id makes
-                # add_messages replace the checkpointed copy instead of appending another (#634).
-                system_index = sum(isinstance(m, SystemMessage) for m in messages)
-                messages.append(
-                    SystemMessage(content=content, id=f"request-system-{system_index}")
-                )
-
-            elif role == "user":
+            if role == "user":
                 messages.append(
                     HumanMessage(content=content)
                 )

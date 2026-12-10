@@ -132,7 +132,7 @@ def _stream_frames(chunks: list[AIMessageChunk]) -> list[tuple[str, object]]:
     with (
         patch.object(service, "_graph", return_value=FakeGraph()),
         patch.object(service, "_clear_stale_approvals", AsyncMock(return_value=([], True))),
-        patch.object(service, "_prepare_input", AsyncMock(return_value=([], [], set()))),
+        patch.object(service, "_prepare_input", AsyncMock(return_value=([], [], set(), None))),
         patch.object(
             service,
             "_create_final_response",

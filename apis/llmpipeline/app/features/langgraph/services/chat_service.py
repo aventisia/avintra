@@ -18,6 +18,7 @@ from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.checkpoint.memory import graph_memory
 from app.features.langgraph.graphs.graph_factory import build_chat_graph
+from app.features.langgraph.graphs.message_builder import build_system_prompt
 from app.features.langgraph.services.chat_agent_text_stream import ChatAgentTextStream
 from app.features.langgraph.services.follow_up_suggestions import (
     generate_follow_up_suggestions,
@@ -118,7 +119,7 @@ class ChatService:
         conversation_id = request.conversation_id or str(uuid4())
         config = self._thread_config(conversation_id)
 
-        messages, request_messages, persisted_ids = await self._prepare_input(
+        messages, request_messages, persisted_ids, system_prompt = await self._prepare_input(
             request=request,
             graph=graph,
             config=config,
@@ -140,6 +141,7 @@ class ChatService:
         response = await graph.ainvoke(
             {
                 "messages": messages,
+                "system_prompt": system_prompt,
                 # The compiled graph is cached per conversation, so the request
                 # captured at build time goes stale. Seed each invocation with
                 # the current request/user for per-message planner gating.
@@ -192,7 +194,7 @@ class ChatService:
         conversation_id = request.conversation_id or str(uuid4())
         config = self._thread_config(conversation_id)
 
-        messages, request_messages, persisted_ids = await self._prepare_input(
+        messages, request_messages, persisted_ids, system_prompt = await self._prepare_input(
             request=request,
             graph=graph,
             config=config,
@@ -216,6 +218,7 @@ class ChatService:
         async for event in graph.astream_events(
             {
                 "messages": messages,
+                "system_prompt": system_prompt,
                 # Seed the current request so per-message planner gating sees
                 # this turn's input rather than the graph-build-time request.
                 "metadata": {"request": request, "user": user},
@@ -501,7 +504,7 @@ class ChatService:
                 self._cancelled_voice_turns.discard(conversation_id)
                 await graph_memory.adelete_thread(conversation_id)
 
-            messages, request_messages, persisted_ids = await self._prepare_input(
+            messages, request_messages, persisted_ids, system_prompt = await self._prepare_input(
                 request=request,
                 graph=graph,
                 config=config,
@@ -527,6 +530,7 @@ class ChatService:
 
             graph_input = {
                 "messages": messages,
+                "system_prompt": system_prompt,
                 # Seed the current request so per-message planner gating sees
                 # this turn's input rather than the graph-build-time request.
                 "metadata": {
@@ -1182,25 +1186,28 @@ class ChatService:
         graph: Any,
         config: dict[str, Any],
         db_session: AsyncSession | None,
-    ) -> tuple[list[BaseMessage], list[BaseMessage], set[str | None]]:
+    ) -> tuple[list[BaseMessage], list[BaseMessage], set[str | None], str | None]:
         """Build graph input and return request/persisted id bookkeeping.
 
-        Returns ``(messages_to_send, request_messages, persisted_ids)``.
-        When the in-memory checkpointer already holds state, only the new
-        request messages are submitted to avoid duplicate history. When the
-        checkpoint is empty (e.g., after a server restart) the persisted history
-        is loaded from the workspace DB and prepended.
+        Returns ``(messages_to_send, request_messages, persisted_ids,
+        system_prompt)``. When the in-memory checkpointer already holds state,
+        only the new request messages are submitted to avoid duplicate history.
+        When the checkpoint is empty (e.g., after a server restart) the persisted
+        history is loaded from the workspace DB and prepended. System prompts
+        from the request and stored history never enter the message list.
         """
 
         request_messages = self.conversation_service.build_request_messages(request)
+        system_prompt = self._system_prompt(request)
 
         if request.is_temp_chat or db_session is None:
-            return self._with_voice_context(request, request_messages), request_messages, set()
+            return request_messages, request_messages, set(), system_prompt
 
         persisted = await self.conversation_service.load_history(
             db_session=db_session,
             conversation_id=config["configurable"]["thread_id"],
         )
+        persisted = [message for message in persisted if not isinstance(message, SystemMessage)]
         # Restart-expired approval pauses can leave assistant tool calls without
         # responses in persisted history; close them before replaying the turn.
         persisted = self._sanitize_tool_history(persisted)
@@ -1209,27 +1216,31 @@ class ChatService:
         try:
             state = await graph.aget_state(config)
             if state.values.get("messages"):
-                return self._with_voice_context(request, request_messages), request_messages, persisted_ids
+                return request_messages, request_messages, persisted_ids, system_prompt
         except Exception:
             logger.exception(
                 "Failed to read graph state for conversation_id=%s. "
                 "Falling back to request messages only.",
                 config["configurable"]["thread_id"],
             )
-            return self._with_voice_context(request, request_messages), request_messages, persisted_ids
+            return request_messages, request_messages, persisted_ids, system_prompt
 
         return (
-            self._with_voice_context(request, persisted + request_messages),
+            persisted + request_messages,
             request_messages,
             persisted_ids,
+            system_prompt,
         )
 
-    def _with_voice_context(
-        self,
-        request: LLMRequest,
-        messages: list[BaseMessage],
-    ) -> list[BaseMessage]:
-        """Prepend the VoiceAgent persona and introduction context to the model input.
+    def _system_prompt(self, request: LLMRequest) -> str | None:
+        """Build the turn's single system prompt from the request and voice context."""
+
+        sections = [self._voice_system_prompt(request), build_system_prompt(request)]
+        prompt = "\n\n".join(section for section in sections if section)
+        return prompt or None
+
+    def _voice_system_prompt(self, request: LLMRequest) -> str | None:
+        """Return the VoiceAgent persona and introduction context.
 
         IMPORTANT NOTE: ``introduction_text`` is context for the model only. The
         caller's client owns playing the configured introduction exactly once, so
@@ -1237,7 +1248,7 @@ class ChatService:
         """
 
         if not request.is_voice_agent:
-            return messages
+            return None
 
         sections: list[str] = []
         voice_system_prompt = (request.voice_system_prompt or "").strip()
@@ -1251,10 +1262,7 @@ class ChatService:
                 f"{introduction_text}"
             )
 
-        if not sections:
-            return messages
-
-        return [SystemMessage(content="\n\n".join(sections), id="voice-context"), *messages]
+        return "\n\n".join(sections) or None
 
     def _latest_ai_message(
         self,
