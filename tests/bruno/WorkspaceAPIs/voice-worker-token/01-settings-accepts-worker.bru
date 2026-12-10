@@ -1,0 +1,22 @@
+meta {
+  name: Voice settings accept the worker token
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/settings/00000000-0000-0000-0000-000000000829?mode=test
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_WORKER_TOKEN}}
+}
+
+script:post-response {
+  test("the settings endpoint authenticates the worker token", function() {
+    expect(res.getStatus()).to.not.equal(401);
+    expect(res.getStatus()).to.not.equal(403);
+  });
+}

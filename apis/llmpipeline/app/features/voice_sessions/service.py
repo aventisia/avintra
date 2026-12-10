@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
+import weakref
 from datetime import timedelta
-from uuid import uuid4
 
 from livekit.api import (
     AccessToken,
+    AgentDispatch,
     CreateAgentDispatchRequest,
     CreateRoomRequest,
     DeleteRoomRequest,
+    JobStatus,
     LiveKitAPI,
     VideoGrants,
 )
@@ -35,6 +38,11 @@ from .worker_token import issue_worker_token
 CLIENT_TOKEN_TTL_SECONDS = 3600
 ROOM_EMPTY_TIMEOUT_SECONDS = 120
 ROOM_DEPARTURE_TIMEOUT_SECONDS = 20
+LIVE_JOB_STATUSES = (JobStatus.JS_PENDING, JobStatus.JS_RUNNING)
+
+# IMPORTANT NOTE: this lock serializes start requests only within one process;
+# the API runs as a single uvicorn worker and replica (see Dockerfile).
+_conversation_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
 
 
 def livekit_config() -> tuple[str, str, str, str]:
@@ -111,15 +119,32 @@ async def verify_voice_conversation(request: VoiceSessionRequest, user: User) ->
         raise VoiceSessionError("Voice session conversation was not found.", 404)
 
 
-async def create_session(request: VoiceSessionRequest, user: User) -> VoiceSessionResponse:
-    """Creates one room, dispatches the bound worker, and returns the caller's join token."""
+def _has_live_worker(dispatches: list[AgentDispatch]) -> bool:
+    return any(
+        dispatch.agent_name == settings.LIVEKIT_AGENT_NAME
+        and (
+            not dispatch.state.jobs
+            or any(job.state.status in LIVE_JOB_STATUSES for job in dispatch.state.jobs)
+        )
+        for dispatch in dispatches
+    )
 
+
+async def create_session(request: VoiceSessionRequest, user: User) -> VoiceSessionResponse:
+    """Creates the conversation's room, dispatches its worker once, and returns the join token."""
+
+    lock = _conversation_locks.setdefault(str(request.conversation_id), asyncio.Lock())
+    async with lock:
+        return await _create_session(request, user)
+
+
+async def _create_session(request: VoiceSessionRequest, user: User) -> VoiceSessionResponse:
     started_at = time.perf_counter()
     http_url, ws_url, api_key, api_secret = livekit_config()
     verify_started_at = time.perf_counter()
     await verify_voice_conversation(request, user)
     verify_ms = round((time.perf_counter() - verify_started_at) * 1000)
-    room_name = f"voice-{request.conversation_id}-{uuid4().hex[:8]}"
+    room_name = f"voice-{request.conversation_id}"
     worker_token_started_at = time.perf_counter()
     worker_token = issue_worker_token(
         user,
@@ -142,32 +167,13 @@ async def create_session(request: VoiceSessionRequest, user: User) -> VoiceSessi
             )
         )
         room_ms = round((time.perf_counter() - room_started_at) * 1000)
-        metadata = build_dispatch_metadata(
-            request,
-            user,
-            room_name,
-            worker_token,
-            dispatched_at_ms=round(time.time() * 1000),
-        )
         dispatch_started_at = time.perf_counter()
-        try:
-            await livekit.agent_dispatch.create_dispatch(
-                CreateAgentDispatchRequest(
-                    agent_name=settings.LIVEKIT_AGENT_NAME,
-                    room=room_name,
-                    metadata=metadata,
-                )
-            )
-        except Exception:
-            try:
-                await livekit.room.delete_room(DeleteRoomRequest(room=room_name))
-            except Exception:
-                logger.warning(
-                    "[voice-session] room cleanup failed room=%s",
-                    room_name,
-                    exc_info=True,
-                )
-            raise
+        # IMPORTANT NOTE: LiveKit returns the existing room for a repeated name, so a
+        # repeated start joins the worker already dispatched for this conversation.
+        if _has_live_worker(await livekit.agent_dispatch.list_dispatch(room_name)):
+            logger.info("[voice-session] reusing the live worker room=%s", room_name)
+        else:
+            await _dispatch_worker(livekit, request, user, room_name, worker_token)
         dispatch_ms = round((time.perf_counter() - dispatch_started_at) * 1000)
 
     token_started_at = time.perf_counter()
@@ -208,3 +214,37 @@ async def create_session(request: VoiceSessionRequest, user: User) -> VoiceSessi
         agent_name=settings.LIVEKIT_AGENT_NAME,
         mode=request.mode,
     )
+
+
+async def _dispatch_worker(
+    livekit: LiveKitAPI,
+    request: VoiceSessionRequest,
+    user: User,
+    room_name: str,
+    worker_token: str,
+) -> None:
+    metadata = build_dispatch_metadata(
+        request,
+        user,
+        room_name,
+        worker_token,
+        dispatched_at_ms=round(time.time() * 1000),
+    )
+    try:
+        await livekit.agent_dispatch.create_dispatch(
+            CreateAgentDispatchRequest(
+                agent_name=settings.LIVEKIT_AGENT_NAME,
+                room=room_name,
+                metadata=metadata,
+            )
+        )
+    except Exception:
+        try:
+            await livekit.room.delete_room(DeleteRoomRequest(room=room_name))
+        except Exception:
+            logger.warning(
+                "[voice-session] room cleanup failed room=%s",
+                room_name,
+                exc_info=True,
+            )
+        raise

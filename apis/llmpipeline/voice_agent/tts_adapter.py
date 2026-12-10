@@ -38,6 +38,10 @@ FIRST_SEGMENT_MIN_CLAUSE_CHARS = 8
 
 _SENTENCE_BOUNDARY = re.compile(r"[.!?…]+[\"'”’)\]]*\s+|[。！？｡]+")
 _CLAUSE_BOUNDARY = re.compile(r"[,;:—–]\s+")
+_SENTENCE_END = re.compile(r"(?<!\d)[.!?…]+[\"'”’)\]]*$")
+_ABBREVIATIONS = frozenset(
+    {"mr", "mrs", "ms", "dr", "prof", "st", "jr", "sr", "vs", "e.g", "i.e"}
+)
 
 SynthesizeSpeech = Callable[[TTSRequest, User], Awaitable[TTSResponse]]
 StreamSynthesize = Callable[[TTSRequest, User], AsyncIterator[bytes]]
@@ -61,7 +65,7 @@ class SentenceBuffer:
                 if not self._spoke_first
                 else self._max_chars
             )
-            boundary = _SENTENCE_BOUNDARY.search(self._buffer)
+            boundary = _sentence_boundary(self._buffer, at_end=not self._spoke_first)
             if not self._spoke_first:
                 clause = _CLAUSE_BOUNDARY.search(self._buffer)
                 if (
@@ -100,6 +104,24 @@ class SentenceBuffer:
         self._buffer = ""
         self._spoke_first = False
         return [sentence] if sentence else []
+
+
+def _sentence_boundary(text: str, *, at_end: bool) -> re.Match[str] | None:
+    for match in _SENTENCE_BOUNDARY.finditer(text):
+        if not _ends_abbreviation(text, match.start()):
+            return match
+    if at_end:
+        match = _SENTENCE_END.search(text)
+        if match is not None and not _ends_abbreviation(text, match.start()):
+            return match
+    return None
+
+
+def _ends_abbreviation(text: str, start: int) -> bool:
+    if text[start] != ".":
+        return False
+    words = text[:start].split()
+    return bool(words) and words[-1].lstrip("(\"'“‘").lower() in _ABBREVIATIONS
 
 
 def build_tts_request(claims: VoiceJobClaims, agent_settings: dict) -> TTSRequest:

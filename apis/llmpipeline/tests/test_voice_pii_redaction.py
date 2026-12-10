@@ -18,7 +18,10 @@ from app.features.auth.authenticated_user import User
 from app.features.redaction import (
     RedactionAiConfig,
     RedactionPolicy,
+    is_hidden,
+    pending_redaction,
     redact_values,
+    search_text,
 )
 from app.features.redaction import ai_detector
 from app.features.redaction.ai_detector import AiPiiDetector, AiRedaction
@@ -120,9 +123,13 @@ class _FakeDatabase:
 
         patch = json.loads(params["patch"])
         metadata = dict(row.message_metadata or {})
-        metadata.update(patch)
         if "content" in params:
+            metadata.update(patch)
             row.content = params["content"]
+        else:
+            block = dict(metadata.get("redaction") or {})
+            block.update(patch)
+            metadata["redaction"] = block
         row.message_metadata = metadata
         return SimpleNamespace(rowcount=1)
 
@@ -785,7 +792,83 @@ def test_mark_failed_marks_only_rows_still_pending(monkeypatch):
     asyncio.run(batcher.mark_failed())
 
     assert [params["id"] for params in database.updates] == [row.id]
-    assert row.message_metadata["redaction"] == {"failed": True}
+    assert json.loads(database.updates[-1]["patch"]) == {
+        "status": "failed",
+        "failed": True,
+    }
+    assert row.message_metadata["redaction"] == {
+        "status": "failed",
+        "failed": True,
+    }
+
+
+def test_search_text_excludes_timing_redaction_and_frames():
+    text = search_text(
+        "hello",
+        {
+            "voice_turn_timing": {"stt_ms": 123},
+            "redaction": {"status": "pending"},
+            "frames": [{"type": "delta", "output": "hello"}],
+            "tool_calls": [{"name": "lookup"}],
+        },
+    )
+
+    assert "123" not in text
+    assert "pending" not in text
+    assert "frames" not in text
+    assert "lookup" in text
+
+
+def test_a_row_with_only_timing_is_redacted_without_a_model_call(monkeypatch):
+    row = _row("", {"voice_turn_timing": {"turn_total_ms": 700}})
+    database = _FakeDatabase([row])
+    detector = _FakeDetector()
+    batcher = _batcher(monkeypatch, database, detector)
+    rows = asyncio.run(batcher._fetch_pending())
+
+    processed = asyncio.run(batcher._process_batch(rows))
+
+    assert processed == 1
+    assert detector.calls == []
+    assert row.message_metadata["redaction"]["status"] == "redacted"
+    assert row.message_metadata["redaction"]["categories"] == {}
+
+
+def test_pending_and_failed_rows_stay_hidden():
+    assert is_hidden({"redaction": {"status": "pending"}}) is True
+    assert is_hidden({"redaction": {"status": "failed", "failed": True}}) is True
+    assert is_hidden({"redaction": {"failed": True}}) is True
+    assert is_hidden({"redaction": {"status": "redacted"}}) is False
+    assert is_hidden({"redaction": {"categories": {"Email": 1}}}) is False
+    assert is_hidden(None) is False
+
+
+def test_pending_marker_covers_only_roles_the_policy_redacts():
+    settings = {
+        "categories": [{"name": "Email"}],
+        "ai": {"provider": "openai", "model": "gpt-4o-mini"},
+    }
+    policy = RedactionPolicy.from_settings(settings)
+
+    assert pending_redaction(settings, role="user", env_type="prod") == {
+        "status": "pending",
+        "policy": settings,
+        "envType": "prod",
+    }
+    assert pending_redaction(settings, role="assistant", env_type="dev") is not None
+    assert pending_redaction(settings, role="tool", env_type="dev") is not None
+    assert pending_redaction(settings, role="system", env_type="dev") is None
+    assert policy.ai_active is True
+
+    off = {
+        "categories": [{"name": "Email"}],
+        "ai": {"provider": "openai", "model": "gpt-4o-mini"},
+        "conversation": {"user_messages": False},
+    }
+    assert pending_redaction(off, role="user", env_type="dev") is None
+
+    no_model = {"categories": [{"name": "Email"}]}
+    assert pending_redaction(no_model, role="user", env_type="dev") is None
 
 
 def test_metadata_audit_merge_preserves_other_keys(monkeypatch):
@@ -807,6 +890,7 @@ def test_metadata_audit_merge_preserves_other_keys(monkeypatch):
 
     patch = json.loads(database.updates[-1]["patch"])
     assert patch["redaction"] == {
+        "status": "redacted",
         "categories": {"Email": 1, "person": 2},
         "total": 3,
     }

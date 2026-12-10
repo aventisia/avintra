@@ -1,0 +1,35 @@
+meta {
+  name: Save into a published version is rejected
+  type: http
+  seq: 7
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/save
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{SAVE_GUARD_FLOW_ID}}",
+    "versionId": "{{SAVE_GUARD_FLOW_VERSION_ID}}",
+    "thumbnail": "none",
+    "reactFlowObject": "{\"nodes\":[],\"edges\":[],\"viewport\":{\"x\":0,\"y\":0,\"zoom\":1}}",
+    "inputOutputObject": ""
+  }
+}
+
+script:post-response {
+  test("saving into a published version is refused with 409", function() {
+    expect(res.getStatus()).to.equal(409);
+  });
+
+  test("the rejection says to create a new version", function() {
+    expect(JSON.stringify(res.getBody())).to.contain("Create a new version");
+  });
+}

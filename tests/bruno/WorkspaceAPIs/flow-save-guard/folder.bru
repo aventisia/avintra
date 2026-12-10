@@ -1,0 +1,12 @@
+meta {
+  name: Flow save guard
+  seq: 11
+}
+
+docs {
+  # Flow save guard (#829 AC46)
+
+  Run the requests in order. A flow is saved only by a user with Owner or
+  Edit access, and never into a published version. `00-tu-login` needs a TU
+  user with no share on the flow this folder creates.
+}

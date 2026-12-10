@@ -2,6 +2,7 @@ import json
 import uuid
 from app.core.http_clients import requests_session
 from app.core.logger import logger
+from app.core.usage_post import usage_post_undelivered
 from app.core.config import accounts_api_url, settings
 
 class CreditManagerService:
@@ -52,9 +53,11 @@ class CreditManagerService:
             return False
 
     # Post credit usage
-    def post_credit_usage(self, task: str, request: list[dict], jwt: str):
+    def post_credit_usage(self, task: str, request: list[dict], jwt: str) -> bool:
         """
         Posts credit usage to the external API.
+
+        Returns False only when the post provably never reached the server, so the caller may repeat it.
         """
         
         # Set headers
@@ -72,8 +75,10 @@ class CreditManagerService:
             response = requests_session().post(f"{self.api_url}/bulk", json=sanitized_request, headers=headers, timeout=60, verify=settings.SSL_VERIFY)
             response.raise_for_status()
             logger.debug(f"CreditManagerService: Successfully posted credit usage for task {task}")
+            return True
         except Exception as e:
             logger.error(f"CreditManagerService: Failed to post credit usage for task {task}: {e}")
+            return not usage_post_undelivered(e)
 
     def _sanitize_credit_usage_payload(self, payload: list[dict]) -> list[dict]:
         """

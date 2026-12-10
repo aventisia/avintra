@@ -8,6 +8,11 @@ import { useReactFlowExtStore } from "@/stores/react-flow-ext-store";
 
 import { createVoiceSession, endVoiceSession } from "../apis/voice-session.apis";
 
+const unsavedDraftReason = () =>
+  useCurrentFlowStore.getState().currentFlow?.accessType === "View"
+    ? "You have view-only access, so your changes can't be saved for a test call."
+    : "Published versions can't be changed. Open a draft to test your changes.";
+
 /** Studio test call: saves pending settings when the draft changed, then starts a real session. */
 export const useVoiceTestCall = () => {
   const { saveData } = useSaveFlow();
@@ -16,6 +21,7 @@ export const useVoiceTestCall = () => {
   const call = useLiveVoiceCall({
     flowVersionId: useCurrentFlowStore((state) => state.currentFlow.versionId),
     mode: "test",
+    measureLatency: true,
     prepare: async () => {
       await useDynamicConfigPanelStore.getState().flushForm?.();
 
@@ -30,8 +36,7 @@ export const useVoiceTestCall = () => {
 
       setIsSavingDraft(true);
       try {
-        const saved = await saveData();
-        if (!saved) throw new Error("Save the agent before starting a test call.");
+        if (!(await saveData())) throw new Error(unsavedDraftReason());
       } finally {
         setIsSavingDraft(false);
       }

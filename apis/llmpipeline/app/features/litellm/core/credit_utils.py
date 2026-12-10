@@ -106,7 +106,7 @@ def build_credit_entry(
     }
 
 
-def post_platform_credit_usage(provider: str, entries: list[dict], access_token: str) -> None:
+def post_platform_credit_usage(provider: str, entries: list[dict], access_token: str) -> bool:
     """Post credit-usage entries to the backend credit-usage endpoint.
 
     Args:
@@ -116,12 +116,12 @@ def post_platform_credit_usage(provider: str, entries: list[dict], access_token:
     """
     # Nothing to bill when no usage was produced.
     if not entries:
-        return
+        return True
     credit_manager = CreditManagerService()
-    credit_manager.post_credit_usage(task=provider, request=entries, jwt=access_token)
+    return credit_manager.post_credit_usage(task=provider, request=entries, jwt=access_token)
 
 
-def post_credit_usage(request, provider: str, kind: str, consumed_units: float, access_token: str, space_id: str | None = None) -> None:
+def post_credit_usage(request, provider: str, kind: str, consumed_units: float, access_token: str, space_id: str | None = None) -> bool:
     """Resolve the backend service name for a model and post usage.
 
     Shared by STT and TTS. The provider+model are translated to the backend
@@ -150,7 +150,7 @@ def post_credit_usage(request, provider: str, kind: str, consumed_units: float, 
     ref_id = getattr(request, "ref_id", None)
     if agent_has_fixed_credits(ref_id, access_token):
         logger.debug(f"[credit-utils] Skipping platform credit usage for agent {ref_id} (fixed credits).")
-        return
+        return True
 
     # Build the payload the Accounts API expects (PascalCase fields).
     credit_usage_entry = {
@@ -166,8 +166,9 @@ def post_credit_usage(request, provider: str, kind: str, consumed_units: float, 
 
     # Post a single-entry bulk request to the credit-usage endpoint.
     credit_manager = CreditManagerService()
-    credit_manager.post_credit_usage(task=provider, request=[credit_usage_entry], jwt=access_token)
+    posted = credit_manager.post_credit_usage(task=provider, request=[credit_usage_entry], jwt=access_token)
     logger.debug(f"Credit usage posted | task={provider} ref_id={request.ref_id}")
+    return posted
 
 
 def should_record_byok(credential_name: str | None) -> bool:
@@ -244,7 +245,7 @@ def build_byok_entry(
     }
 
 
-def post_byok_usage(provider: str, entries: list[dict], access_token: str) -> None:
+def post_byok_usage(provider: str, entries: list[dict], access_token: str) -> bool:
     """Post BYOK usage entries to the backend byok-usage endpoint.
 
     Args:
@@ -254,7 +255,7 @@ def post_byok_usage(provider: str, entries: list[dict], access_token: str) -> No
     """
     # Nothing to record when no usage was produced.
     if not entries:
-        return
+        return True
     byok_manager = ByokUsageManager()
-    byok_manager.post_byok_usage(task=provider, request=entries, jwt=access_token)
+    return byok_manager.post_byok_usage(task=provider, request=entries, jwt=access_token)
 

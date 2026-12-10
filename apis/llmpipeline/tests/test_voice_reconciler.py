@@ -9,14 +9,34 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
 
 from sqlalchemy.dialects import postgresql
 
 from app.features.voice_sessions import reconciler
 
 
+class _FakeResult:
+    def __init__(self, ids) -> None:
+        self._ids = list(ids)
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return list(self._ids)
+
+
 class _FakeSession:
-    def __init__(self, *, rowcount: int = 0, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        ids=(),
+        rowcount: int = 0,
+        error: Exception | None = None,
+    ) -> None:
+        self.ids = list(ids)
         self.rowcount = rowcount
         self.error = error
         self.statements = []
@@ -26,6 +46,8 @@ class _FakeSession:
         if self.error is not None:
             raise self.error
         self.statements.append(statement)
+        if getattr(statement, "is_select", False):
+            return _FakeResult(self.ids)
         return SimpleNamespace(rowcount=self.rowcount)
 
     async def commit(self) -> None:
@@ -51,17 +73,22 @@ def _patch_session(monkeypatch, session: _FakeSession) -> None:
     )
 
 
-def test_stale_voice_sweep_fails_expired_active_conversations(monkeypatch):
-    session = _FakeSession(rowcount=3)
+def test_stale_voice_sweep_redacts_before_failing_expired_conversations(monkeypatch):
+    ids = [uuid4(), uuid4(), uuid4()]
+    session = _FakeSession(ids=ids, rowcount=3)
     _patch_session(monkeypatch, session)
+    redact = AsyncMock(return_value=3)
+    monkeypatch.setattr(reconciler, "redact_pending_transcript_rows", redact)
 
     count = asyncio.run(reconciler.close_stale_voice_conversations())
 
     assert count == 3
+    redact.assert_awaited_once_with(conversation_ids=ids)
     assert session.commits == 1
-    [statement] = session.statements
+    select_statement, update_statement = session.statements
+    assert getattr(select_statement, "is_select", False)
     sql = str(
-        statement.compile(
+        update_statement.compile(
             dialect=postgresql.dialect(),
             compile_kwargs={"literal_binds": True},
         )
@@ -87,13 +114,43 @@ def test_stale_voice_sweep_logs_and_swallows_a_database_error(monkeypatch):
     assert errors == ["[voice-reconciler] stale conversation sweep failed"]
 
 
+def test_reconciler_redacts_leftovers_before_the_first_sweep(monkeypatch):
+    calls: list[str] = []
+
+    async def recover() -> int:
+        calls.append("recover")
+        return 0
+
+    async def sweep() -> int:
+        calls.append("sweep")
+        return 0
+
+    monkeypatch.setattr(reconciler, "redact_leftover_voice_transcripts", recover)
+    monkeypatch.setattr(reconciler, "close_stale_voice_conversations", sweep)
+    monkeypatch.setattr(reconciler, "VOICE_RECONCILE_INTERVAL_SECONDS", 0.01)
+
+    async def run() -> None:
+        handle = reconciler.start_reconciler()
+        await asyncio.sleep(0.1)
+        await reconciler.stop_reconciler(handle)
+
+    asyncio.run(run())
+
+    assert calls[0] == "recover"
+    assert "sweep" in calls
+
+
 def test_reconciler_sweeps_on_an_interval_and_stops(monkeypatch):
     sweeps: list[int] = []
+
+    async def recover() -> int:
+        return 0
 
     async def sweep() -> int:
         sweeps.append(1)
         return 0
 
+    monkeypatch.setattr(reconciler, "redact_leftover_voice_transcripts", recover)
     monkeypatch.setattr(reconciler, "close_stale_voice_conversations", sweep)
     monkeypatch.setattr(reconciler, "VOICE_RECONCILE_INTERVAL_SECONDS", 0.01)
 

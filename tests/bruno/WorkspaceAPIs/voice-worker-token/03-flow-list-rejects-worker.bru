@@ -1,0 +1,21 @@
+meta {
+  name: Flow list rejects the worker token
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_WORKER_TOKEN}}
+}
+
+script:post-response {
+  test("a workspace endpoint outside the worker's set refuses the token", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

@@ -181,6 +181,7 @@ public static class AppServicesExtension
         services.AddScoped<IStreamingChatService, StreamingChatService>();
         services.AddScoped<IVoiceAgentSettingsResolver, VoiceAgentSettingsResolver>();
         services.AddScoped<IVoiceSessionService, VoiceSessionService>();
+        services.AddScoped<IVoiceWorkerCallGuard, VoiceWorkerCallGuard>();
         services.AddScoped<IAdminConversationService, AdminConversationService>();
         services.AddScoped<IKnowledgeBaseService, KnowledgeBaseService>();
         services.AddScoped<IKnowledgeBaseFileService, KnowledgeBaseFileService>();

@@ -199,6 +199,23 @@ const lastAgentTurnIndex = (turns: VoiceCaptionTurn[]): number => {
   return -1;
 };
 
+const lastReplyIndex = (turns: VoiceCaptionTurn[]): number => {
+  for (let index = turns.length - 1; index >= 0; index -= 1) {
+    if (turns[index].speaker === "agent" && turns[index].text) return index;
+  }
+  return -1;
+};
+
+// IMPORTANT NOTE: the worker drops empty finals, so a partial caption can be
+// abandoned; once the agent has replied below it, it is never finalized.
+const dropStaleInterims = (turns: VoiceCaptionTurn[]): VoiceCaptionTurn[] => {
+  const replyIndex = lastReplyIndex(turns);
+  return turns.filter((turn, index) => !turn.isInterim || index > replyIndex);
+};
+
+const dropInterims = (turns: VoiceCaptionTurn[]): VoiceCaptionTurn[] =>
+  turns.some((turn) => turn.isInterim) ? turns.filter((turn) => !turn.isInterim) : turns;
+
 const lastInterimIndex = (turns: VoiceCaptionTurn[]): number => {
   for (let index = turns.length - 1; index >= 0; index -= 1) {
     const turn = turns[index];
@@ -376,21 +393,19 @@ const appendCallerInterim = (
   const text = event.text.trim();
   if (!text) return snapshot;
 
-  const interimIndex = lastInterimIndex(snapshot.turns);
+  const turns = dropStaleInterims(snapshot.turns);
+  const interimIndex = lastInterimIndex(turns);
   if (interimIndex !== -1) {
     return {
       ...snapshot,
-      turns: replaceTurn(snapshot.turns, interimIndex, {
-        ...snapshot.turns[interimIndex],
-        text,
-      }),
+      turns: replaceTurn(turns, interimIndex, { ...turns[interimIndex], text }),
     };
   }
 
   return {
     ...snapshot,
-    turns: appendCallerTurn(snapshot.turns, {
-      id: nextTurnId(snapshot.turns, `${CALLER_TURN_PREFIX}-interim`),
+    turns: appendCallerTurn(turns, {
+      id: nextTurnId(turns, `${CALLER_TURN_PREFIX}-interim`),
       speaker: "caller",
       text,
       isInterim: true,
@@ -406,10 +421,12 @@ const appendTranscript = (snapshot: VoiceCallSnapshot, event: VoiceServerEvent) 
   if (!text) return snapshot;
 
   if (event.role === "user") {
+    const turns = dropStaleInterims(snapshot.turns);
     return {
       ...snapshot,
-      turns: finalizeCallerTurn(snapshot.turns, {
-        id: nextTurnId(snapshot.turns, CALLER_TURN_PREFIX),
+      error: null,
+      turns: finalizeCallerTurn(turns, {
+        id: nextTurnId(turns, CALLER_TURN_PREFIX),
         speaker: "caller",
         text,
         ...withCreatedAt(event.timestamp),
@@ -483,27 +500,70 @@ const appendLatency = (snapshot: VoiceCallSnapshot, event: VoiceServerEvent): Vo
   };
 };
 
+const CLOSE_MESSAGES: Record<number, string> = {
+  1011: "The voice service ran into a problem and ended the call. Try again in a moment.",
+  4400: "The call ended because this agent's voice settings are invalid or not supported. Check the voice settings, then try again.",
+  4403: "The call ended because the voice service could not use this agent's model credentials. Check the credentials, then try again.",
+};
+
+const UNEXPECTED_CLOSE_MESSAGE = "The call ended unexpectedly. Try again.";
+
 const applyClosedEvent = (
   snapshot: VoiceCallSnapshot,
   event: VoiceServerEvent,
 ): VoiceCallSnapshot => {
   if (event.type !== "session.closed") return snapshot;
 
-  if (event.code === 1000) {
-    return { ...snapshot, state: "ended", isActive: false, needsAudioResume: false };
-  }
-
-  const code = event.code !== undefined ? String(event.code) : "unknown";
-  return {
+  const closed = {
     ...snapshot,
-    state: "error",
     isActive: false,
     needsAudioResume: false,
-    error: {
-      code,
-      message: `The voice session ended unexpectedly (code ${code}).`,
-      retryable: false,
-    },
+    isReconnecting: false,
+    turns: dropInterims(snapshot.turns),
+  };
+
+  if (event.code === 1000) return { ...closed, state: "ended" };
+
+  const code = event.code !== undefined ? String(event.code) : "unknown";
+  // IMPORTANT NOTE: the worker reports its own error just before a failed
+  // close; that message names the cause, the close code does not.
+  const message =
+    snapshot.error?.message ??
+    (event.code !== undefined ? CLOSE_MESSAGES[event.code] : undefined) ??
+    UNEXPECTED_CLOSE_MESSAGE;
+  return { ...closed, state: "error", error: { code, message, retryable: false } };
+};
+
+/** The snapshot after the caller hangs up: inactive, with no partial captions left behind. */
+export const toEndedVoiceCallSnapshot = (snapshot: VoiceCallSnapshot): VoiceCallSnapshot => ({
+  ...snapshot,
+  state: "ended",
+  isActive: false,
+  isMuted: false,
+  needsAudioResume: false,
+  isReconnecting: false,
+  turns: dropInterims(snapshot.turns),
+});
+
+/**
+ * Puts a browser-measured wait on the agent reply after the caller's latest turn;
+ * null while that reply has not arrived or already has one.
+ */
+export const attachHeardMs = (
+  snapshot: VoiceCallSnapshot,
+  heardMs: number,
+): VoiceCallSnapshot | null => {
+  const speakers = snapshot.turns.map((turn) => turn.speaker);
+  const callerIndex = speakers.lastIndexOf("caller");
+  const replyIndex = speakers.lastIndexOf("agent");
+  if (callerIndex < 0 || replyIndex < callerIndex) return null;
+  if (snapshot.turns[replyIndex].heardMs !== undefined) return null;
+
+  return {
+    ...snapshot,
+    turns: snapshot.turns.map((turn, index) =>
+      index === replyIndex ? { ...turn, heardMs } : turn,
+    ),
   };
 };
 
@@ -515,31 +575,29 @@ export const applyVoiceEvent = (
   if (event.type === "session.closed") return applyClosedEvent(snapshot, event);
   if (!snapshot.isActive) return snapshot;
 
-  const active = snapshot.error ? { ...snapshot, error: null } : snapshot;
-
   switch (event.type) {
     case "session.state": {
       const state = mapSessionState(event.state);
-      return state && state !== active.state ? { ...active, state } : active;
+      return state && state !== snapshot.state ? { ...snapshot, state } : snapshot;
     }
     case "transcript.final":
-      return appendTranscript(active, event);
+      return appendTranscript(snapshot, event);
     case "consent.state":
       return {
-        ...active,
+        ...snapshot,
         consents: {
-          ...active.consents,
+          ...snapshot.consents,
           [event.purpose]: { decision: event.decision, method: event.method },
         },
       };
     case "transcript.interim":
-      return appendCallerInterim(active, event);
+      return appendCallerInterim(snapshot, event);
     case "tool.call":
-      return appendToolCall(active, getToolName(event.tool), event.turnId, event.timestamp);
+      return appendToolCall(snapshot, getToolName(event.tool), event.turnId, event.timestamp);
     case "skill.call":
-      return appendSkillCall(active, event.skill, event.turnId, event.timestamp);
+      return appendSkillCall(snapshot, event.skill, event.turnId, event.timestamp);
     case "timing":
-      return appendLatency(active, event);
+      return appendLatency(snapshot, event);
     case "error":
       return {
         ...snapshot,

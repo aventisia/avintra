@@ -60,7 +60,7 @@ export const VoiceTestConsole = ({
         isPublished
           ? "Published versions can no longer be tested. Open a draft version to run a test call."
           : isIncomplete
-            ? `Complete ${formatPendingSections(pendingChecks)} before starting a call.`
+            ? `Complete ${formatPendingSections(pendingChecks)} before starting a call. ${pendingChecks[0].hint}`
             : "A live call with your draft agent. Tools run for real and the transcript is saved."
       }
       idleAction={

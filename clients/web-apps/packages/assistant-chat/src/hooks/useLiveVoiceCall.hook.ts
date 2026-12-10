@@ -7,6 +7,7 @@ import {
   type VoiceSessionResponse,
   type VoiceTurnLatencySample,
   createVoiceCallSnapshot,
+  toEndedVoiceCallSnapshot,
   toErrorMessage,
 } from "@avplatform/voice-client";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -24,6 +25,8 @@ export type UseLiveVoiceCallOptions = {
     signal: AbortSignal,
   ) => Promise<VoiceSessionResponse>;
   endSession?: (conversationId: string) => Promise<unknown>;
+  /** Runs the browser latency meter and records each reply's figure as its turn's `heardMs`. */
+  measureLatency?: boolean;
   onTurnLatency?: (sample: VoiceTurnLatencySample) => void;
 };
 
@@ -34,6 +37,7 @@ export const useLiveVoiceCall = ({
   prepare,
   createSession,
   endSession,
+  measureLatency,
   onTurnLatency,
 }: UseLiveVoiceCallOptions): VoiceCallController => {
   const [snapshot, setSnapshot] = useState<VoiceCallSnapshot>(createVoiceCallSnapshot);
@@ -43,6 +47,7 @@ export const useLiveVoiceCall = ({
   const endSessionRef = useRef(endSession);
   const onTurnLatencyRef = useRef(onTurnLatency);
   const startGenerationRef = useRef(0);
+  const isCallActiveRef = useRef(false);
 
   createSessionRef.current = createSession;
   prepareRef.current = prepare;
@@ -50,6 +55,7 @@ export const useLiveVoiceCall = ({
   onTurnLatencyRef.current = onTurnLatency;
 
   const fail = useCallback((code: string, error: unknown, fallback: string) => {
+    isCallActiveRef.current = false;
     setSnapshot((current) => ({
       ...current,
       state: "error",
@@ -59,7 +65,10 @@ export const useLiveVoiceCall = ({
   }, []);
 
   const start = useCallback(() => {
+    if (isCallActiveRef.current) return;
+    isCallActiveRef.current = true;
     const generation = ++startGenerationRef.current;
+    setSnapshot({ ...createVoiceCallSnapshot(), state: "connecting", isActive: true });
 
     void (async () => {
       const previousClient = clientRef.current;
@@ -84,9 +93,11 @@ export const useLiveVoiceCall = ({
         createSession: (request, signal) => createSessionRef.current(request, signal),
         endSession: (conversationId) =>
           endSessionRef.current?.(conversationId) ?? Promise.resolve(),
+        measureLatency: measureLatency === true || onTurnLatencyRef.current !== undefined,
         onTurnLatency: (sample) => onTurnLatencyRef.current?.(sample),
         onSnapshot: (next) => {
           if (generation !== startGenerationRef.current) return;
+          isCallActiveRef.current = next.isActive;
           setSnapshot(next);
         },
       });
@@ -101,22 +112,20 @@ export const useLiveVoiceCall = ({
         await client.dispose();
       }
     })();
-  }, [fail, flowVersionId, mode]);
+  }, [fail, flowVersionId, measureLatency, mode]);
 
   const end = useCallback(() => {
     // IMPORTANT NOTE: bumping the generation also cancels a start that is still
     // importing or saving the draft, so a ghost call cannot come online after end.
     startGenerationRef.current += 1;
+    isCallActiveRef.current = false;
     const client = clientRef.current;
     clientRef.current = null;
 
-    setSnapshot((current) => ({
-      ...current,
-      state: "ended",
-      isActive: false,
-      isMuted: false,
-      needsAudioResume: false,
-    }));
+    setSnapshot((current) => {
+      const ended = toEndedVoiceCallSnapshot(current);
+      return current.state === "error" ? { ...ended, state: "error" } : { ...ended, error: null };
+    });
 
     if (!client) return;
 

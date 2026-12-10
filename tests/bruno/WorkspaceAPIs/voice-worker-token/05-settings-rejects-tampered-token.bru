@@ -1,0 +1,21 @@
+meta {
+  name: Voice settings reject a tampered worker token
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/settings/00000000-0000-0000-0000-000000000829?mode=test
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_WORKER_TOKEN}}x
+}
+
+script:post-response {
+  test("a token with a broken signature is refused", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

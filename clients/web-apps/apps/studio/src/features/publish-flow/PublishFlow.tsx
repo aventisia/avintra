@@ -55,7 +55,12 @@ const PublishFlow = () => {
     flowData?.type === FlowTypesEnum.VoiceAgent &&
     !flowData.isPublished &&
     voicePendingChecks.length > 0
-      ? `Finish ${formatPendingSections(voicePendingChecks)} to publish`
+      ? [
+          `Finish ${formatPendingSections(voicePendingChecks)} to publish.`,
+          voicePendingChecks[0].hint,
+        ]
+          .filter(Boolean)
+          .join(" ")
       : null;
   const isDisabled =
     !flowData || flowData.isPublished || isPending || publishLocked || !!voiceBlocker;

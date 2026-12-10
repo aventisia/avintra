@@ -16,6 +16,7 @@ public class PlatformModelCredentialController : BaseApiController
 
     /// <summary>Retrieves the decrypted platform credential of a model provider, for the pipeline's model call only.</summary>
     [HttpGet("{provider}")]
+    [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<VaultCredentialDto>>> GetPlatformModelCredential(string provider)
     {
         // IMPORTANT NOTE: without a valid model-call token minted for this provider a platform credential must look exactly like a missing one, so a caller cannot learn it exists.

@@ -4,11 +4,12 @@ from app.features.auth.authenticated_user import User
 from app.core.logger import logger
 
 # ASP.NET-style route authorization dependency.
-def authorize(required_roles: list[str] | None = None):
+def authorize(required_roles: list[str] | None = None, *, allow_voice_worker: bool = False):
     """
     ASP.NET-style route authorization dependency.
     - No roles: authenticated user is required.
     - With roles: authenticated user must have at least one required role.
+    - ``allow_voice_worker``: the voice worker credential is accepted too.
     """
     # Normalize required roles to a set for efficient checking
     normalized_required_roles = _normalize_roles(required_roles)
@@ -24,7 +25,7 @@ def authorize(required_roles: list[str] | None = None):
         # Get JWT from request
         try:
             jwt = get_jwt(request)
-            user = get_user_from_jwt(jwt)
+            user = get_user_from_jwt(jwt, allow_voice_worker=allow_voice_worker)
             user.access_token = jwt
         except Exception as error:
             logger.warning(f"Authentication failed: {error}")

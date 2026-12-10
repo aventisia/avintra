@@ -12,7 +12,6 @@ type VoicePreviewRequest = {
   model?: string;
   voice?: string;
   sample?: string | null;
-  language?: string;
   speed?: number;
   credentialName?: string;
   pronunciations?: Array<{ term: string; pronunciation: string }>;
@@ -28,14 +27,14 @@ export const useVoicePreview = ({
   model,
   voice,
   sample,
-  language,
   speed,
   credentialName,
   pronunciations,
 }: VoicePreviewRequest) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPreviewing, setIsPreviewing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ voice?: string; message: string } | null>(null);
+  const error = failure && failure.voice === voice ? failure.message : null;
 
   const hasSample = Boolean(sample);
   const isSupported = hasSample || isTtsPreviewSupported(provider);
@@ -66,7 +65,8 @@ export const useVoicePreview = ({
     activeStoppers.forEach((stop) => {
       if (stop !== stopPreview) stop();
     });
-    setError(null);
+    const setError = (message: string) => setFailure({ voice, message });
+    setFailure(null);
     setIsPreviewing(true);
 
     const audio = new Audio();
@@ -86,7 +86,6 @@ export const useVoicePreview = ({
           model: ttsModel,
           input: VOICE_PREVIEW_SAMPLE_TEXT,
           voice_id: voice || null,
-          language: language || null,
           speed: speed ?? 1,
           pronunciations: pronunciations && pronunciations.length > 0 ? pronunciations : null,
           stream: false,
@@ -121,7 +120,6 @@ export const useVoicePreview = ({
     provider,
     model,
     voice,
-    language,
     speed,
     credentialName,
     pronunciations,

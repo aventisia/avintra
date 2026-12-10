@@ -1,0 +1,35 @@
+meta {
+  name: Save denied for a user without edit access
+  type: http
+  seq: 5
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/save
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TU_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{SAVE_GUARD_FLOW_ID}}",
+    "versionId": "{{SAVE_GUARD_FLOW_VERSION_ID}}",
+    "thumbnail": "none",
+    "reactFlowObject": "{\"nodes\":[],\"edges\":[],\"viewport\":{\"x\":0,\"y\":0,\"zoom\":1}}",
+    "inputOutputObject": ""
+  }
+}
+
+script:post-response {
+  test("a user without edit access is refused with 403", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+
+  test("the denial names the missing permission", function() {
+    expect(JSON.stringify(res.getBody())).to.contain("permission to edit");
+  });
+}

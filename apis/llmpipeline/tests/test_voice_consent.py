@@ -12,6 +12,8 @@ import json
 from types import SimpleNamespace
 from uuid import UUID
 
+import pytest
+
 from app.features.auth.authenticated_user import User
 from voice_agent.consent import classifier as classifier_module
 from voice_agent.consent import state as consent_state
@@ -149,6 +151,16 @@ def test_deterministic_short_answers_do_not_wait_for_the_model():
         verdict = classifier_module.classify_deterministic(answer)
         assert verdict is not None, answer
         assert verdict.decision(PURPOSE_AUDIO).decision == DECLINED, answer
+
+
+@pytest.mark.parametrize(
+    "answer", ["Yes... no, don't record", "yes, actually do not record this"]
+)
+def test_a_refusal_after_a_yes_in_one_answer_declines_without_the_model(answer):
+    verdict = classifier_module.classify_deterministic(answer)
+
+    assert verdict is not None
+    assert verdict.decision(PURPOSE_AUDIO).decision == DECLINED
 
 
 def test_deterministic_leaves_long_or_qualified_answers_to_the_model():

@@ -166,11 +166,10 @@ def _create_agent_selector_node(
         current_request = restore_request(metadata, request)
 
         # Explicitly configured tools (via "Configure Tools") are the only tools
-        # the agent may call. Turns are NOT force-bound: the ReAct planner decides
-        # per-message which configured actions are relevant (Path B), so a pure
-        # text/drafting request binds and executes nothing. Explicitly attached
-        # skills follow the same per-message routing, including voice pipeline
-        # turns. The realtime bridge has no planner and binds every capability.
+        # the agent may call. Chat turns are NOT force-bound: the ReAct planner
+        # decides per-message which configured actions are relevant (Path B), so
+        # a pure text/drafting request binds and executes nothing. Explicitly
+        # attached skills follow the same per-message routing.
         configured_tool_names = list(explicit_tool_names or [])
         configured_tool_set = set(configured_tool_names)
 
@@ -180,28 +179,33 @@ def _create_agent_selector_node(
                 explicit_skill_names,
             )
 
-        # Let the ReAct planner decide which tools and skills are relevant for
-        # this specific user message.
-        selection = await select_tools_and_skills(
-            request=current_request,
-            user=user,
-            tool_registry=tool_registry,
-            skill_registry=skill_registry,
-            tenant_id=tenant_id,
-            allowed_skill_names=list(explicit_skill_names or []),
-            allowed_tool_names=configured_tool_names,
-            conversation_messages=state.get("messages"),
-        )
-
-        # Bind only configured actions the planner flagged as relevant. When
-        # the planner selects none (e.g. writing/drafting), no tool is bound.
-        selected_tool_names = [
-            name for name in selection.tool_names if name in configured_tool_set
-        ]
+        # IMPORTANT NOTE: the planner is an extra model call before every reply;
+        # voice turns skip it and bind every configured capability, matching
+        # the realtime bridge.
+        if current_request.is_voice_agent:
+            selected_tool_names = configured_tool_names
+            planned_skill_names = list(explicit_skill_names or [])
+        else:
+            selection = await select_tools_and_skills(
+                request=current_request,
+                user=user,
+                tool_registry=tool_registry,
+                skill_registry=skill_registry,
+                tenant_id=tenant_id,
+                allowed_skill_names=list(explicit_skill_names or []),
+                allowed_tool_names=configured_tool_names,
+                conversation_messages=state.get("messages"),
+            )
+            # Bind only configured actions the planner flagged as relevant. When
+            # the planner selects none (e.g. writing/drafting), no tool is bound.
+            selected_tool_names = [
+                name for name in selection.tool_names if name in configured_tool_set
+            ]
+            planned_skill_names = selection.skill_names
 
         selected_skill_names = expand_required_skill_names(
             skill_registry,
-            selection.skill_names,
+            planned_skill_names,
             tenant_id=tenant_id,
         )
         selected_skills = resolve_skill_configs(
