@@ -2639,6 +2639,9 @@ namespace WorkspaceAPIs.Data.Migrations
                         .HasColumnType("text")
                         .HasDefaultValue("Dev");
 
+                    b.Property<bool>("FollowRedirects")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("IconUrl")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");

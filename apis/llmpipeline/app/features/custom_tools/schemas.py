@@ -22,6 +22,7 @@ class TestToolRequest(BaseModel):
     parameters: dict | None = Field(default=None)
     credential_name: str | None = Field(default=None, alias="credentialName")
     open_api_spec: str | None = Field(default=None, alias="openApiSpec")
+    follow_redirects: bool = Field(default=False, alias="followRedirects")
 
 
 class TestToolResponse(BaseModel):

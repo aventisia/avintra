@@ -122,6 +122,7 @@ export const StepPlayground = ({ crudAction }: StepPlaygroundProps) => {
             baseUrl: draftTool?.baseUrl ?? "",
             openApiSpec: draftTool?.openApiSpec,
             credentialName: draftTool?.credentialName,
+            followRedirects: draftTool?.followRedirects,
           });
           const result: OperationTestResult = { status: "tested", response };
           const wizardStore = useToolWizardStore.getState();
@@ -141,6 +142,7 @@ export const StepPlayground = ({ crudAction }: StepPlaygroundProps) => {
           operationId,
           parameters,
           credentialName: draftTool.credentialName,
+          followRedirects: draftTool.followRedirects,
         });
         if (!response.data) {
           return { status: "failed", message: response.message };

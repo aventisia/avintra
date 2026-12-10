@@ -147,7 +147,7 @@ public class CustomToolConnectorService : ICustomToolConnectorService
             var (content, contentType) = CustomToolRequestHelpers.BuildRequestContent(operation, sections, remainingPayload);
 
             var (statusCode, responseText, responseError) = await CustomToolTransportHelpers.SendAsync(
-                _httpClientFactory, _logger, operation.Method, requestUrl, requestHeaders, content, contentType, cancellationToken);
+                _httpClientFactory, _logger, operation.Method, requestUrl, requestHeaders, content, contentType, tool.FollowRedirects, cancellationToken);
             var redactionSecrets = credentialHeaders.Values.Concat(credentialSecrets).ToArray();
             if (statusCode is 401 or 403)
             {
