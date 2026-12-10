@@ -55,7 +55,7 @@ This preserves a clean split:
 - **Workspace API**: owns core platform defaults and bootstrap; does not seed Corsair tools
 - **Corsair sidecar**: owns plugin runtime, metadata generation, and tool registry seeding
 
-Plugin modules are imported lazily on first use, so the sidecar boots with a small heap. Work that needs every plugin (`GET /api/corsair/tools`, `generate:configs`, `test:dcp`, `seed:tools`) runs in bounded child-process shards: each shard imports a slice of the registry, writes its result, and exits, so no process ever holds the whole ~5 GB registry. These scripts run under Node's default heap.
+Plugin modules are imported lazily on first use, so the sidecar boots with a small heap. Work that needs every plugin (unfiltered `GET /api/corsair/tools`, `generate:configs`, `test:dcp`, `seed:tools`) runs in bounded child-process shards: each shard imports a slice of the registry, writes its result, and exits, so no process ever holds the whole ~5 GB registry. Tool-calling paths pass `?plugins=` so the endpoint shards only the configured plugins. These scripts run under Node's default heap.
 
 If Corsair deployment is skipped, the Workspace API continues to function using its own platform defaults.
 
@@ -75,7 +75,7 @@ The sidecar runs as an internal Express service and exposes the following backen
 - GET /api/oauth/callback: complete the OAuth authorization flow and store tokens
   (reached by the browser via the Workspace API proxy at /api/integration/oauth-callback)
 - POST /api/corsair/invoke: execute a plugin tool via the Workspace API boundary
-- GET /api/corsair/tools: introspect available operations for debugging and generation
+- GET /api/corsair/tools: introspect available operations for debugging and generation; tool-calling paths pass `?plugins=` so the sidecar shards only the configured plugins instead of the whole registry
 
 The sidecar is not intended to be called directly by browser clients or end users.
 
