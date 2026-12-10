@@ -13,6 +13,7 @@ public class SkillRegistryService : ISkillRegistryService
     private readonly IResourceUserAccessService _resourceUserAccessService;
     private readonly IResourceFlowAccessService _resourceFlowAccessService;
     private readonly IUserManagementGuardService _userManagementGuardService;
+    private readonly IHttpClientFactory _httpClientFactory;
 
     /// <summary>
     /// Validates skill names using the kebab-case convention: lowercase letters and digits,
@@ -27,7 +28,8 @@ public class SkillRegistryService : ISkillRegistryService
         ICurrentTenantService currentTenantService,
         IResourceUserAccessService resourceUserAccessService,
         IResourceFlowAccessService resourceFlowAccessService,
-        IUserManagementGuardService userManagementGuardService)
+        IUserManagementGuardService userManagementGuardService,
+        IHttpClientFactory httpClientFactory)
     {
         // Extract current user ID from JWT claim; fallback to empty Guid when missing.
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -37,6 +39,7 @@ public class SkillRegistryService : ISkillRegistryService
         _resourceUserAccessService = resourceUserAccessService;
         _resourceFlowAccessService = resourceFlowAccessService;
         _userManagementGuardService = userManagementGuardService;
+        _httpClientFactory = httpClientFactory;
     }
 
     /// <summary>
@@ -427,6 +430,270 @@ public class SkillRegistryService : ISkillRegistryService
         }
 
         return serviceResponse;
+    }
+
+    /// <summary>
+    /// Imports a skill with files from a public GitHub location.
+    /// </summary>
+    public async Task<ServiceResponse<SkillDto>> ImportSkillFromGitHubAsync(ImportSkillFromGitHubDto importDto, CancellationToken cancellationToken = default)
+    {
+        // Initialize a failed response in case the operation does not complete successfully.
+        var serviceResponse = ServiceResponse<SkillDto>.Create("Failed to import skill from GitHub. Please try again", 400);
+
+        try
+        {
+            var prodBlock = CreateResourceGuard.Validate<SkillDto>(
+                _currentTenantService.CurrentEnvType,
+                "skill");
+            if (prodBlock != null)
+            {
+                return prodBlock;
+            }
+
+            importDto = TrimDtoStringPropsUtil.TrimDtoStringProps(importDto);
+
+            if (string.IsNullOrWhiteSpace(importDto.Name))
+            {
+                serviceResponse.Message = "Skill name is required to import a skill";
+                return serviceResponse;
+            }
+
+            if (!SkillNameRegex.IsMatch(importDto.Name))
+            {
+                serviceResponse.Message = "Skill name must contain lowercase letters, numbers and single hyphens only (e.g. pdf-report-generator)";
+                return serviceResponse;
+            }
+
+            if (string.IsNullOrWhiteSpace(importDto.GitHubUrl))
+            {
+                serviceResponse.Message = "GitHub URL is required to import a skill";
+                return serviceResponse;
+            }
+
+            var existingSkill = await _unitOfWork.SkillRepo
+                .GetByConditionAsync(w =>
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Name.ToLower() == importDto.Name.ToLower() &&
+                    w.EnvType == _currentTenantService.CurrentEnvType
+                )
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            if (existingSkill != null)
+            {
+                serviceResponse.Message = "A skill with this name already exists";
+                return serviceResponse;
+            }
+
+            if (!SkillRegistryHelpers.TryParseGitHubUrl(importDto.GitHubUrl, out var location, out var parseError) || location is null)
+            {
+                serviceResponse.Message = parseError;
+                return serviceResponse;
+            }
+
+            var fetch = await FetchGitHubSkillFilesAsync(importDto.GitHubUrl.Trim(), location, cancellationToken);
+            if (!fetch.Succeeded)
+            {
+                serviceResponse.Message = fetch.Error;
+                return serviceResponse;
+            }
+
+            if (!fetch.Files.TryGetValue("SKILL.md", out var skillMd) || string.IsNullOrWhiteSpace(skillMd))
+            {
+                serviceResponse.Message = "SKILL.md was not found at this GitHub location";
+                return serviceResponse;
+            }
+
+            if (!SkillMarkdownParser.HasNameOrDescription(skillMd))
+            {
+                serviceResponse.Message = "SKILL.md is missing valid front-matter and cannot be imported";
+                return serviceResponse;
+            }
+
+            var parsed = SkillMarkdownParser.Parse(skillMd, importDto.Name);
+            if (parsed is null)
+            {
+                serviceResponse.Message = "SKILL.md is missing valid front-matter and cannot be imported";
+                return serviceResponse;
+            }
+
+            var newSkill = new Skill
+            {
+                Id = Guid.NewGuid(),
+                TenantId = _currentTenantService.CurrentTenantId,
+                Name = importDto.Name,
+                Description = string.IsNullOrWhiteSpace(importDto.Description) ? parsed.Value.Description : importDto.Description,
+                Type = ComponentTypeEnum.Custom,
+                EnvType = _currentTenantService.CurrentEnvType,
+                CreatedByUserId = _userId,
+                LastModifiedByUserId = _userId,
+                IsResourceAccessRestricted = true,
+                IsTenantWideAccess = false,
+                IsGlobal = false,
+                IsActive = true,
+            };
+
+            await _unitOfWork.SkillRepo.InsertAsync(newSkill);
+
+            var now = DateTimeOffset.UtcNow;
+            foreach (var (fileName, content) in fetch.Files)
+            {
+                var safeFileName = Path.GetFileName(fileName);
+                if (string.IsNullOrWhiteSpace(safeFileName) || safeFileName != fileName || safeFileName.Length > 255)
+                {
+                    serviceResponse.Message = "A GitHub file name is not supported for import";
+                    return serviceResponse;
+                }
+
+                await _unitOfWork.SkillFileRepo.InsertAsync(new SkillFile
+                {
+                    Id = Guid.NewGuid(),
+                    TenantId = _currentTenantService.CurrentTenantId,
+                    SkillId = newSkill.Id,
+                    FileName = safeFileName,
+                    Content = content,
+                    FileType = InferImportedFileType(safeFileName),
+                    CreatedByUserId = _userId,
+                    LastModifiedByUserId = _userId,
+                    CreatedOn = now,
+                    LastModifiedOn = now,
+                    IsDisabled = false,
+                });
+            }
+
+            await _unitOfWork.SaveAsync();
+
+            if (!await _resourceUserAccessService.AssignOwnerAsync(_userId, newSkill.Id, ResourceTypeEnum.Skill))
+            {
+                _logger.LogWarning("Failed assigning owner access for imported skill {SkillId}", newSkill.Id);
+                var createdFiles = await _unitOfWork.SkillFileRepo
+                    .GetByConditionAsync(f => f.SkillId == newSkill.Id)
+                    .ToListAsync();
+                foreach (var createdFile in createdFiles)
+                {
+                    _unitOfWork.SkillFileRepo.Delete(createdFile);
+                }
+                _unitOfWork.SkillRepo.Delete(newSkill);
+                await _unitOfWork.SaveAsync();
+                return serviceResponse;
+            }
+
+            var resultDto = newSkill.Adapt<SkillDto>();
+            var createdByUser = await _unitOfWork.WorkspaceUserRepo
+                .GetByConditionAsync(u => u.Id == _userId)
+                .FirstOrDefaultAsync();
+            resultDto.CreatedBy = createdByUser?.UserName;
+            resultDto.AccessLevel = ResourceAccessTypeEnum.Personal;
+            resultDto.FileCount = fetch.Files.Count;
+
+            serviceResponse.Update(
+                fetch.SkippedNested > 0
+                    ? $"Skill imported successfully ({fetch.SkippedNested} file(s) in subfolders were skipped)"
+                    : "Skill imported successfully",
+                201,
+                resultDto);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error importing skill from GitHub for user {UserId}", _userId);
+        }
+
+        return serviceResponse;
+    }
+
+    public async Task<ServiceResponse<SkillGitHubPreviewDto>> PreviewSkillFromGitHubAsync(PreviewSkillFromGitHubDto previewDto, CancellationToken cancellationToken = default)
+    {
+        var serviceResponse = ServiceResponse<SkillGitHubPreviewDto>.Create("Failed to preview skill from GitHub. Please try again", 400);
+
+        try
+        {
+            previewDto = TrimDtoStringPropsUtil.TrimDtoStringProps(previewDto);
+
+            if (string.IsNullOrWhiteSpace(previewDto.GitHubUrl))
+            {
+                serviceResponse.Message = "GitHub URL is required to preview a skill";
+                return serviceResponse;
+            }
+
+            if (!SkillRegistryHelpers.TryParseGitHubUrl(previewDto.GitHubUrl, out var location, out var parseError) || location is null)
+            {
+                serviceResponse.Message = parseError;
+                return serviceResponse;
+            }
+
+            var fetch = await FetchGitHubSkillFilesAsync(previewDto.GitHubUrl.Trim(), location, cancellationToken);
+            if (!fetch.Succeeded)
+            {
+                serviceResponse.Message = fetch.Error;
+                return serviceResponse;
+            }
+
+            if (!fetch.Files.TryGetValue("SKILL.md", out var skillMd) || string.IsNullOrWhiteSpace(skillMd))
+            {
+                serviceResponse.Message = "SKILL.md was not found at this GitHub location";
+                return serviceResponse;
+            }
+
+            if (!SkillMarkdownParser.HasNameOrDescription(skillMd))
+            {
+                serviceResponse.Message = "SKILL.md is missing valid front-matter and cannot be imported";
+                return serviceResponse;
+            }
+
+            var fallback = SuggestSkillName(location);
+            var parsed = SkillMarkdownParser.Parse(skillMd, fallback);
+            if (parsed is null)
+            {
+                serviceResponse.Message = "SKILL.md is missing valid front-matter and cannot be imported";
+                return serviceResponse;
+            }
+
+            var suggestedName = SanitizeSuggestedSkillName(parsed.Value.Name, fallback);
+            serviceResponse.Update(
+                fetch.SkippedNested > 0
+                    ? $"Found {fetch.Files.Count} file(s) ({fetch.SkippedNested} in subfolders will be skipped)"
+                    : $"Found {fetch.Files.Count} file(s) in this skill",
+                200,
+                new SkillGitHubPreviewDto
+                {
+                    Name = suggestedName,
+                    Description = parsed.Value.Description?.Trim() ?? string.Empty,
+                    FileCount = fetch.Files.Count,
+                    SkippedNested = fetch.SkippedNested,
+                });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error previewing skill from GitHub for user {UserId}", _userId);
+        }
+
+        return serviceResponse;
+    }
+
+    private static string SuggestSkillName(SkillRegistryHelpers.GitHubSkillLocation location)
+    {
+        var candidate = location.SubPath.Split('/').LastOrDefault(s => !string.IsNullOrWhiteSpace(s) && !s.Equals("SKILL.md", StringComparison.OrdinalIgnoreCase))
+            ?? location.Repo;
+        var sanitized = SanitizeSuggestedSkillName(candidate, "imported-skill");
+        return string.IsNullOrWhiteSpace(sanitized) ? "imported-skill" : sanitized;
+    }
+
+    private static string SanitizeSuggestedSkillName(string? raw, string fallback)
+    {
+        var lowered = (raw ?? string.Empty).Trim().ToLowerInvariant();
+        var builder = new System.Text.StringBuilder(lowered.Length);
+        foreach (var ch in lowered)
+        {
+            builder.Append(ch is >= 'a' and <= 'z' or >= '0' and <= '9' ? ch : '-');
+        }
+        var collapsed = Regex.Replace(builder.ToString(), "-{2,}", "-").Trim('-');
+        if (collapsed.Length > 255)
+            collapsed = collapsed[..255].Trim('-');
+        if (string.IsNullOrWhiteSpace(collapsed) || !char.IsLetter(collapsed[0]))
+            collapsed = string.IsNullOrWhiteSpace(collapsed) ? fallback : $"skill-{collapsed}".Trim('-');
+        if (!SkillNameRegex.IsMatch(collapsed))
+            return fallback;
+        return collapsed;
     }
 
     /// <summary>
@@ -953,5 +1220,165 @@ public class SkillRegistryService : ISkillRegistryService
             .GroupBy(f => f.SkillId)
             .Select(g => new { SkillId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.SkillId, x => x.Count);
+    }
+
+    private sealed record GitHubFetchResult(bool Succeeded, Dictionary<string, string> Files, int SkippedNested, string Error)
+    {
+        public static GitHubFetchResult Fail(string error)
+        {
+            return new(false, new(StringComparer.OrdinalIgnoreCase), 0, error);
+        }
+    }
+
+    private async Task<GitHubFetchResult> FetchGitHubSkillFilesAsync(
+        string url,
+        SkillRegistryHelpers.GitHubSkillLocation location,
+        CancellationToken cancellationToken)
+    {
+        using var httpClient = _httpClientFactory.CreateClient();
+        httpClient.Timeout = TimeSpan.FromSeconds(15);
+        httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("avintra-skill-import");
+
+        if (location.IsRaw || location.IsSingleFile)
+        {
+            string rawUrl = location.IsRaw ? url : SkillRegistryHelpers.BuildRawUrl(location, location.Branch ?? "main");
+            var fileName = location.SubPath.Split('/').LastOrDefault() ?? string.Empty;
+            if (!fileName.Equals("SKILL.md", StringComparison.Ordinal))
+            {
+                return GitHubFetchResult.Fail("URL must point to a SKILL.md file");
+            }
+
+            string content;
+            try
+            {
+                using var response = await httpClient.GetAsync(rawUrl, cancellationToken);
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    return GitHubFetchResult.Fail("GitHub location was not found or is private. Only public locations can be imported.");
+                }
+                if (!response.IsSuccessStatusCode)
+                {
+                    return GitHubFetchResult.Fail("Could not fetch SKILL.md from this GitHub URL. Check the URL and try again.");
+                }
+                var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+                if (bytes.Length == 0 || bytes.Length > 1024 * 1024)
+                {
+                    return GitHubFetchResult.Fail("SKILL.md from this GitHub URL is empty or too large (max 1 MB)");
+                }
+                content = System.Text.Encoding.UTF8.GetString(bytes);
+            }
+            catch (OperationCanceledException)
+            {
+                return GitHubFetchResult.Fail("Fetching SKILL.md from GitHub timed out. Try again.");
+            }
+            catch
+            {
+                return GitHubFetchResult.Fail("Could not fetch SKILL.md from this GitHub URL. Check the URL and try again.");
+            }
+
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                return GitHubFetchResult.Fail("SKILL.md from this GitHub URL is empty");
+            }
+
+            return new(true, new(StringComparer.OrdinalIgnoreCase) { ["SKILL.md"] = content }, 0, string.Empty);
+        }
+
+        var branches = location.Branch is not null ? new[] { location.Branch } : new[] { "main", "master" };
+        var notFound = false;
+        var skillNotFound = false;
+        foreach (var branch in branches)
+        {
+            byte[] zipball;
+            try
+            {
+                using var response = await httpClient.GetAsync(SkillRegistryHelpers.BuildZipballUrl(location, branch), cancellationToken);
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    notFound = true;
+                    continue;
+                }
+                if (!response.IsSuccessStatusCode)
+                {
+                    continue;
+                }
+                var length = response.Content.Headers.ContentLength;
+                if (length is > 10 * 1024 * 1024)
+                {
+                    return GitHubFetchResult.Fail("GitHub repository archive is too large (max 10 MB)");
+                }
+                zipball = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+                if (zipball.Length == 0 || zipball.Length > 10 * 1024 * 1024)
+                {
+                    return GitHubFetchResult.Fail("GitHub repository archive is empty or too large (max 10 MB)");
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return GitHubFetchResult.Fail("Fetching the GitHub repository timed out. Try again.");
+            }
+            catch
+            {
+                continue;
+            }
+
+            SkillRegistryHelpers.SkillArchiveResult extracted;
+            try
+            {
+                extracted = await SkillRegistryHelpers.TryExtractSkillDirectoryAsync(zipball, location.SubPath, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return GitHubFetchResult.Fail("Fetching the GitHub repository timed out. Try again.");
+            }
+            catch
+            {
+                return GitHubFetchResult.Fail("Could not read the GitHub repository archive. Try again.");
+            }
+
+            if (extracted.Failure == SkillRegistryHelpers.SkillArchiveFailure.TooLarge)
+            {
+                return GitHubFetchResult.Fail("Imported skill files are too large (max 1 MB per file, 5 MB total)");
+            }
+            if (extracted.Failure != SkillRegistryHelpers.SkillArchiveFailure.None)
+            {
+                if (extracted.Failure == SkillRegistryHelpers.SkillArchiveFailure.NotFound)
+                {
+                    skillNotFound = true;
+                    continue;
+                }
+                return GitHubFetchResult.Fail("Could not read the GitHub repository archive. Try again.");
+            }
+
+            return new(true, extracted.Files, extracted.SkippedNested, string.Empty);
+        }
+
+        if (skillNotFound)
+        {
+            return GitHubFetchResult.Fail("SKILL.md was not found at this GitHub location");
+        }
+        if (notFound)
+        {
+            return GitHubFetchResult.Fail("GitHub location was not found or is private. Only public locations can be imported.");
+        }
+        return GitHubFetchResult.Fail("Could not fetch this GitHub location. Check the URL and try again.");
+    }
+
+    private static string? InferImportedFileType(string fileName)
+    {
+        return Path.GetExtension(fileName).ToLowerInvariant() switch
+        {
+            ".md" or ".markdown" => "Markdown",
+            ".py" => "Python",
+            ".sh" => "Shell",
+            ".js" => "JavaScript",
+            ".ts" => "TypeScript",
+            ".json" => "JSON",
+            ".yaml" or ".yml" => "YAML",
+            ".txt" => "Text",
+            ".csv" => "CSV",
+            ".ps1" => "PowerShell",
+            _ => null,
+        };
     }
 }

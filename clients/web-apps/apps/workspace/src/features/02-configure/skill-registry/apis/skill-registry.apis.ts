@@ -8,6 +8,9 @@ import {
 import { axiosInstance } from "@/react-toolkit/lib/axios-instance";
 import { getConfigHeaders as getSpaceHeaders } from "@/utils/space-headers";
 
+import { ImportSkillFromGitHubDto } from "../dtos/import-skill-from-github.dto";
+import { PreviewSkillFromGitHubDto } from "../dtos/preview-skill-from-github.dto";
+import { SkillGitHubPreviewDto } from "../dtos/skill-github-preview.dto";
 import { SkillTableDto } from "../dtos/skill-table.dto";
 
 export const baseAPIURL: string = `${import.meta.env.VITE_WORKSPACE_API_PATH}/skill-registry`;
@@ -47,6 +50,28 @@ export const getSkillById = (skillId: string) => {
 export const insertSkill = (newSkill: SkillTableDto) => {
   return axiosInstance
     .post<IHttpResponse<SkillTableDto>>(`${baseAPIURL}`, newSkill, { headers: getSpaceHeaders() })
+    .then((res) => res.data);
+};
+
+/**
+ * Imports a skill with files from a public GitHub location.
+ */
+export const importSkillFromGitHub = (importDto: ImportSkillFromGitHubDto) => {
+  return axiosInstance
+    .post<IHttpResponse<SkillTableDto>>(`${baseAPIURL}/import-from-github`, importDto, {
+      headers: getSpaceHeaders(),
+    })
+    .then((res) => res.data);
+};
+
+/**
+ * Previews a skill from a public GitHub location without creating it.
+ */
+export const previewSkillFromGitHub = (previewDto: PreviewSkillFromGitHubDto) => {
+  return axiosInstance
+    .post<IHttpResponse<SkillGitHubPreviewDto>>(`${baseAPIURL}/preview-from-github`, previewDto, {
+      headers: getSpaceHeaders(),
+    })
     .then((res) => res.data);
 };
 
