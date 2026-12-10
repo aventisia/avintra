@@ -119,6 +119,23 @@ async def test_dead_container_resets_the_workspace(manager, runtime):
     assert created
 
 
+async def test_a_sandbox_that_died_under_the_run_is_reset_even_without_a_kill_exit_code(manager, runtime):
+    session, _ = await manager.create(KEY_A, CONTEXT)
+    runtime.next_output = exec_output(exit_code=128)
+    runtime.states[session.container_id] = ContainerState(running=False, oom_killed=True)
+    report = await manager.exec(KEY_A, "x = bytearray(4 * 10**9)", 60)
+    assert report.workspace_reset and report.oom_killed
+    assert KEY_A not in manager.sessions
+
+
+async def test_a_crashed_run_in_a_live_sandbox_keeps_the_workspace_and_kills_nothing(manager, runtime):
+    await manager.create(KEY_A, CONTEXT)
+    runtime.next_output = exec_output(exit_code=139)
+    report = await manager.exec(KEY_A, "import ctypes; ctypes.string_at(0)", 60)
+    assert not report.workspace_reset and KEY_A in manager.sessions
+    assert not runtime.killed
+
+
 async def test_unresponsive_sandbox_is_destroyed_and_reported(manager, runtime, monkeypatch):
     await manager.create(KEY_A, CONTEXT)
     runtime.hang = True
