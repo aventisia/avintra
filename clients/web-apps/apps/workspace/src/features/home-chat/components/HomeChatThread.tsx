@@ -195,7 +195,6 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
       : {
           provider: selectedModel.provider,
           model: selectedModel.modelId,
-          credentialName: selectedModel.credentialName ?? undefined,
           reasoningEffort: (selectedModel.supportsEffort && effort) || undefined,
           webSearch: (selectedModel.supportsWebSearch && webSearch) || undefined,
         };

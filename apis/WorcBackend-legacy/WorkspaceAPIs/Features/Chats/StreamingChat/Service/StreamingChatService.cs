@@ -878,11 +878,10 @@ public class StreamingChatService : IStreamingChatService
     /// Builds the llmpipeline LLMGenerationRequest payload from the resolved AI node config.
     /// A model picked for this turn overrides the node configuration.
     /// </summary>
-    private object BuildLlmPayload(
+    private async Task<object> BuildLlmPayloadAsync(
         StreamingChatRequestDto request,
         WorkspaceAPIs.Entities.FlowVersion flowVersion,
-        JsonNode nodeConfig,
-        LlmModelSelection? modelSelection)
+        JsonNode nodeConfig)
     {
         var isVoiceAgent = flowVersion.Flow?.Type == FlowTypesEnum.VoiceAgent;
         var voiceSettings = isVoiceAgent
@@ -1047,6 +1046,8 @@ public class StreamingChatService : IStreamingChatService
         var topP = isVoiceAgent ? voiceSettings?.Llm.TopP ?? 1 : GetDoubleProperty(modelConfig, "top_p") ?? 1;
         var reasoningEffort = isVoiceAgent ? voiceSettings?.Llm.ReasoningEffort : GetStringProperty(modelConfig, "reasoning_effort");
         var credentialName = isVoiceAgent ? voiceSettings?.Llm.CredentialName : CredentialReferenceUtil.Resolve(modelConfig);
+
+        var modelSelection = await ResolveModelSelectionAsync(request);
 
         return new
         {
