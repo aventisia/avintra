@@ -1,7 +1,7 @@
 from typing import Any
 from uuid import UUID, uuid4
 
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import BaseMessage, SystemMessage
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logger import logger
@@ -91,6 +91,13 @@ class ConversationService:
 
         message_id = getattr(message, "id", None)
         tool_call_id = getattr(message, "tool_call_id", None)
+
+        if isinstance(message, SystemMessage):
+            logger.debug(
+                "Skipped system message persistence. conversation_id=%s",
+                conversation_id,
+            )
+            return
 
         if message_id in (persisted_ids or set()):
             return

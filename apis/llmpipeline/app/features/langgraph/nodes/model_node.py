@@ -24,19 +24,20 @@ def create_model_node(
     """
     Build an async model invocation node for a LangGraph chat workflow.
 
-    The returned node reads ``state["messages"]``, calls the model, and
-    appends the resulting ``AIMessage`` to the conversation. When tools
-    are bound to ``model`` the response may contain ``tool_calls`` and
-    the graph can route the result to a tool execution node.
+    The returned node reads ``state["messages"]`` and
+    ``state["system_prompt"]``, calls the model, and appends the resulting
+    ``AIMessage`` to the conversation. When tools are bound to ``model`` the
+    response may contain ``tool_calls`` and the graph can route the result to a
+    tool execution node.
 
     Args:
         model: The chat model to invoke.
         skill_prompt: Optional system prompt fragment describing selected
-            skills. It is merged with the first system message or prepended
-            so the model always sees it, including on checkpoint resumes.
+            skills. It is appended to the turn's ``system_prompt`` from graph
+            state, and the model receives exactly one leading system message.
         max_short_term_turns: Optional cap on the number of most recent
-            conversation turns (user+assistant) sent to the model. All system
-            messages are always retained. ``None`` or ``0`` means no limit.
+            conversation turns (user+assistant) sent to the model. ``None`` or
+            ``0`` means no limit.
         stream: Stream tokens through the model so callers can react before
             the full answer exists. Structured-output runnables return parsed
             objects instead of token chunks, so they keep the non-streaming path.
@@ -47,8 +48,9 @@ def create_model_node(
             _apply_short_term_window(state["messages"], max_short_term_turns)
         )
 
-        if skill_prompt:
-            messages = _inject_skill_prompt(messages, skill_prompt)
+        system_prompt = _merge_prompts(state.get("system_prompt"), skill_prompt)
+        if system_prompt:
+            messages = [SystemMessage(content=system_prompt), *messages]
 
         logger.debug(
             "Calling LLM. message_count=%d",
@@ -128,69 +130,21 @@ async def _streamed_response(model: BaseChatModel, messages: list) -> BaseMessag
     return message_chunk_to_message(aggregated)
 
 
-def _inject_skill_prompt(messages, skill_prompt: str) -> list:
-    """
-    Return a new message list that includes the skill system prompt.
+def _merge_prompts(*prompts: str | None) -> str | None:
+    """Join the turn's instructions with the skill fragment into one prompt."""
 
-    The prompt is merged with an existing leading system message when one
-    exists, or prepended as a new system message otherwise. The operation is
-    idempotent so checkpointed conversations do not duplicate the prompt.
-    """
-
-    messages = list(messages)
-
-    if not messages or not isinstance(messages[0], SystemMessage):
-        messages.insert(0, SystemMessage(content=skill_prompt))
-        return messages
-
-    existing = messages[0].content or ""
-
-    if isinstance(existing, str):
-        existing_text = existing.strip()
-        skill_text = skill_prompt.strip()
-
-        if skill_text in existing_text:
-            return messages
-
-        merged = f"{existing_text}\n\n{skill_text}".strip()
-        messages[0] = SystemMessage(content=merged)
-        return messages
-
-    # Non-string system content (e.g., structured blocks) - prepend a new
-    # system message so the skill metadata is still visible to the model.
-    messages.insert(0, SystemMessage(content=skill_prompt))
-    return messages
+    sections = [prompt.strip() for prompt in prompts if prompt and prompt.strip()]
+    return "\n\n".join(sections) or None
 
 
 def _apply_short_term_window(messages, max_short_term_turns: int | None) -> list:
     """
     Return a message list limited to the most recent ``max_short_term_turns`` turns.
 
-    A turn starts at a user (``HumanMessage``) message. System messages are always
-    kept, de-duplicated by content, and moved to the front, with or without a limit.
-    Older turns are dropped without summarization. ``None`` or ``0`` means no limit.
-
-    IMPORTANT NOTE: system messages can sit mid-conversation in the checkpoint (the
-    request prompt replaces its earlier copy by id, but id-less ones still append);
-    Anthropic rejects system messages that follow a user or assistant turn, so they
-    are hoisted even when nothing is trimmed (#623).
+    A turn starts at a user (``HumanMessage``) message. System messages are
+    dropped: the model node supplies exactly one from ``system_prompt``. Older
+    turns are dropped without summarization. ``None`` or ``0`` means no limit.
     """
-
-    messages = list(messages)
-
-    # Keep each distinct system message once, in first-seen order.
-    system_messages = []
-    seen_system_contents = set()
-    for message in messages:
-        if not isinstance(message, SystemMessage):
-            continue
-        content_key = (
-            message.content if isinstance(message.content, str) else str(message.content)
-        )
-        if content_key in seen_system_contents:
-            continue
-        seen_system_contents.add(content_key)
-        system_messages.append(message)
 
     conversation = [m for m in messages if not isinstance(m, SystemMessage)]
 
@@ -200,8 +154,8 @@ def _apply_short_term_window(messages, max_short_term_turns: int | None) -> list
 
     # Nothing to trim without a limit or when the conversation already fits within the window.
     if not max_short_term_turns or len(user_indices) <= max_short_term_turns:
-        return system_messages + conversation
+        return conversation
 
     start = user_indices[-max_short_term_turns]
 
-    return system_messages + conversation[start:]
+    return conversation[start:]

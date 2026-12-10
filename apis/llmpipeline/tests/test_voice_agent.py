@@ -9,8 +9,6 @@ Run from ``apis/llmpipeline`` (``ENV`` defaults to ``local``):
     ./.venv/Scripts/python.exe -m pytest tests/test_voice_agent.py -q
 """
 
-from langchain_core.messages import HumanMessage, SystemMessage
-
 from app.features.langgraph.services.chat_service import ChatService
 from app.features.langgraph.services.conversation_service import conversation_service
 from app.features.langgraph.skills.skill_registry import SkillRegistry
@@ -76,42 +74,41 @@ class TestVoiceContractShape:
 
 
 class TestVoiceContext:
-    def test_chat_request_is_untouched(self):
+    def test_chat_request_has_no_voice_prompt(self):
         service = _service()
         request = LLMRequest(provider="openai", model="gpt-4o-mini", input="hi")
-        messages = [HumanMessage(content="hi")]
 
-        assert service._with_voice_context(request, messages) == messages
+        assert service._voice_system_prompt(request) is None
 
-    def test_persona_and_introduction_merge_into_system_context(self):
+    def test_persona_and_introduction_merge_into_one_prompt(self):
         service = _service()
         request = _voice_request(
             voice_system_prompt="Goal:\nHelp the caller.\n\nRole:\nBilling helper.",
             introduction_text="Hello, how can I help?",
         )
 
-        messages = service._with_voice_context(request, [HumanMessage(content="hi")])
+        prompt = service._voice_system_prompt(request)
 
-        assert isinstance(messages[0], SystemMessage)
-        assert messages[0].type == "system"
-        assert "Goal:\nHelp the caller." in messages[0].content
-        assert "Role:\nBilling helper." in messages[0].content
-        assert "Hello, how can I help?" in messages[0].content
+        assert prompt is not None
+        assert "Goal:\nHelp the caller." in prompt
+        assert "Role:\nBilling helper." in prompt
+        assert "Hello, how can I help?" in prompt
 
-    def test_introduction_is_never_an_assistant_turn(self):
+    def test_introduction_is_context_not_an_assistant_turn(self):
         service = _service()
         request = _voice_request(introduction_text="Hello, how can I help?")
 
-        messages = service._with_voice_context(request, [HumanMessage(content="hi")])
+        prompt = service._voice_system_prompt(request)
 
-        assert [message.type for message in messages] == ["system", "human"]
+        assert prompt is not None
+        assert "Hello, how can I help?" in prompt
+        assert service._system_prompt(request) == prompt
 
     def test_missing_persona_and_introduction_adds_nothing(self):
         service = _service()
         request = _voice_request()
-        messages = [HumanMessage(content="hi")]
 
-        assert service._with_voice_context(request, messages) == messages
+        assert service._voice_system_prompt(request) is None
 
 
 # ---------------------------------------------------------------------------
