@@ -9,7 +9,11 @@ import {
 } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { VOICE_CALL_STATE_LABELS, VOICE_CONSENT_LABELS } from "../../lib/voice-call-labels";
+import {
+  VOICE_CALL_STATE_LABELS,
+  VOICE_CONSENT_LABELS,
+  formatVoiceEscalationStatus,
+} from "../../lib/voice-call-labels";
 import { createVoiceSfx } from "../../lib/voice-sfx";
 import type { VoiceCallController, VoiceCaptionTurn } from "../../types/voice-call.type";
 import { VoiceCaptions } from "./voice-captions";
@@ -178,6 +182,18 @@ export const VoiceCallView = ({
           >
             {call.error.message}
           </div>
+        )}
+
+        {call.escalation && showDiagnostics && (
+          <p
+            role="status"
+            className={cn(
+              "rounded-lg border border-line bg-sunken px-3 py-2 text-hint text-ink",
+              isFull ? "mt-3" : "mx-4 mt-3",
+            )}
+          >
+            {formatVoiceEscalationStatus(call.escalation)}
+          </p>
         )}
 
         <div className={cn("min-h-0 flex-1 overflow-y-auto", isFull ? "py-4" : "px-4 py-4")}>

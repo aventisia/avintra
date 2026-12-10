@@ -533,6 +533,84 @@ class VoiceSessionEvents:
             return
         self._emit("skill.call", skill=name, turnId=turn_id)
 
+    def escalation_dialing(
+        self,
+        rule_id: str,
+        destination_type: str,
+        *,
+        label: str,
+        fallback: bool,
+        reason: str | None = None,
+    ) -> None:
+        """A human leg is being dialed for the selected rule."""
+
+        self._emit(
+            "escalation.dialing",
+            ruleId=rule_id,
+            destinationType=destination_type,
+            label=label,
+            fallback=fallback,
+            reason=reason,
+        )
+
+    def escalation_simulated(
+        self,
+        rule_id: str,
+        destination_type: str,
+        *,
+        label: str,
+        fallback_chain: list[str],
+        reason: str | None = None,
+    ) -> None:
+        """A test call would have escalated, but nothing was dialed."""
+
+        self._emit(
+            "escalation.simulated",
+            ruleId=rule_id,
+            destinationType=destination_type,
+            label=label,
+            fallbackChain=fallback_chain,
+            reason=reason,
+        )
+
+    def escalation_connected(
+        self,
+        rule_id: str,
+        destination_type: str,
+        *,
+        label: str,
+        fallback: bool,
+    ) -> None:
+        """The human joined the caller room for the selected rule."""
+
+        self._emit(
+            "escalation.connected",
+            ruleId=rule_id,
+            destinationType=destination_type,
+            label=label,
+            fallback=fallback,
+        )
+
+    def escalation_failed(
+        self,
+        rule_id: str,
+        destination_type: str,
+        *,
+        label: str,
+        fallback: bool,
+        reason: str,
+    ) -> None:
+        """One destination attempt failed; the fallback chain continues."""
+
+        self._emit(
+            "escalation.failed",
+            ruleId=rule_id,
+            destinationType=destination_type,
+            label=label,
+            fallback=fallback,
+            reason=reason,
+        )
+
     def error(
         self,
         code: str,

@@ -42,6 +42,7 @@ from app.features.llm_providers.llm_providers_schemas import (
     ToolConfig,
 )
 
+from .escalation.models import TRANSFER_TOOL_NAME, parse_settings
 from .metadata import VoiceJobClaims
 from .stt_adapter import build_user
 
@@ -95,7 +96,10 @@ def build_voice_llm_request(
         provider=llm.get("provider") or "",
         model=llm.get("model") or "",
         input=transcript,
-        tool_config=_tool_config(agent_settings.get("tools") or []),
+        tool_config=_tool_config(
+            agent_settings.get("tools") or [],
+            escalation_active=parse_settings(agent_settings.get("escalation")).active,
+        ),
         is_chat_agent=True,
         is_voice_agent=True,
         first_speaker=agent_settings.get("firstSpeaker") or "human",
@@ -263,7 +267,11 @@ def realtime_chat_items(
     return items[user_indices[-max_short_term_turns]:]
 
 
-def _tool_config(tools: list[dict]) -> list[ToolConfig] | None:
+def _tool_config(
+    tools: list[dict],
+    *,
+    escalation_active: bool = False,
+) -> list[ToolConfig] | None:
     configs: list[ToolConfig] = []
     for tool in tools:
         name = (tool.get("tool") or "").strip()
@@ -286,6 +294,14 @@ def _tool_config(tools: list[dict]) -> list[ToolConfig] | None:
                 tool=name,
                 credential_name=tool.get("credentialName") or None,
                 actions=actions,
+            )
+        )
+    if escalation_active:
+        configs.append(
+            ToolConfig(
+                tool=TRANSFER_TOOL_NAME,
+                actions=[],
+                source="custom",
             )
         )
     return configs or None
@@ -468,6 +484,8 @@ class VoiceChatBridge:
         retrieve_kb: RetrieveKnowledgeBase | None = None,
         context_block: str | None = None,
         persist_user_message: bool = True,
+        suppress_reply: Callable[[], bool] | None = None,
+        release_suppression: Callable[[], None] | None = None,
     ) -> None:
         self._claims = claims
         self._agent_settings = agent_settings
@@ -477,6 +495,8 @@ class VoiceChatBridge:
         self._context_block = context_block
         self._context_block_sent = False
         self._persist_user_message = persist_user_message
+        self._suppress_reply = suppress_reply or (lambda: False)
+        self._release_suppression = release_suppression or (lambda: None)
         self._knowledge = KnowledgePrefetcher(
             claims,
             agent_settings,
@@ -603,6 +623,8 @@ class VoiceChatBridge:
 
                     if chunk_type == "delta":
                         if isinstance(output, str) and output and not approval_pending:
+                            if self._suppress_reply():
+                                continue
                             spoken = True
                             yield VoiceTurnFrame(kind="delta", text=output)
                     elif chunk_type == "tool_call":
@@ -640,8 +662,9 @@ class VoiceChatBridge:
                             and isinstance(output, str)
                             and output
                         ):
-                            spoken = True
-                            yield VoiceTurnFrame(kind="delta", text=output)
+                            if not self._suppress_reply():
+                                spoken = True
+                                yield VoiceTurnFrame(kind="delta", text=output)
 
                 if not request.is_temp_chat:
                     await session.commit()
@@ -654,16 +677,20 @@ class VoiceChatBridge:
             )
             self._service.discard_voice_checkpoint(self._claims.conversation_id)
             if not spoken:
-                spoken = True
-                yield VoiceTurnFrame(
-                    kind="error",
-                    text="The chat engine could not complete this turn.",
-                )
-                yield VoiceTurnFrame(kind="delta", text=VOICE_FALLBACK_APOLOGY)
+                if not self._suppress_reply():
+                    spoken = True
+                    yield VoiceTurnFrame(
+                        kind="error",
+                        text="The chat engine could not complete this turn.",
+                    )
+                    yield VoiceTurnFrame(kind="delta", text=VOICE_FALLBACK_APOLOGY)
 
-        if not spoken:
+        if not spoken and not self._suppress_reply():
             yield VoiceTurnFrame(kind="delta", text=VOICE_FALLBACK_APOLOGY)
         yield VoiceTurnFrame(kind="done", payload=persisted)
+        # IMPORTANT NOTE: the next caller turn speaks again unless a human is
+        # connected; a connected transfer keeps suppressing through `_connected`.
+        self._release_suppression()
 
     async def interrupt_turn(self, transcript: str, reply: str) -> None:
         """Record a cut-off voice turn and make the next attempt reload history.

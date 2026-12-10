@@ -13,6 +13,7 @@ import type {
   VoiceBuilderSectionId,
   VoiceBuilderSectionMeta,
   VoiceEngineMode,
+  VoiceSipTargetType,
 } from "../types/voice-builder.type";
 
 export const VOICE_FIELDS = {
@@ -20,6 +21,16 @@ export const VOICE_FIELDS = {
   role: "__Role__Voice",
   instructions: "__Instructions__Voice",
   managerAgent: "__ManagerAgent__Voice",
+  escalationEnabled: "__EscalationEnabled__Voice",
+  escalationRules: "__EscalationRules__Voice",
+  escalationDestination: "__EscalationDestination__Voice",
+  escalationCondition: "__EscalationCondition__Voice",
+  escalationFallback: "__EscalationFallback__Voice",
+  escalationFallbackMessage: "__EscalationFallbackMessage__Voice",
+  telephonyCredentialName: "__CredentialName__Twilio",
+  telephonyCallerId: "__TelephonyCallerId__Voice",
+  telephonySipDomain: "__TelephonySipDomain__Voice",
+  telephonySipFromNumber: "__TelephonySipFromNumber__Voice",
   firstSpeaker: "__FirstSpeaker__Voice",
   introduction: "__Introduction__Voice",
   engineMode: "__EngineMode__Voice",
@@ -119,6 +130,25 @@ export const VOICE_BUILDER_SECTION_META: Record<VoiceBuilderSectionId, VoiceBuil
 };
 
 export const VOICE_BUILDER_SECTIONS = Object.values(VOICE_BUILDER_SECTION_META);
+
+/** Backend publish-validation limits for escalation rules. */
+export const VOICE_ESCALATION_LIMITS = {
+  maxRules: 10,
+  maxLabelLength: 60,
+  maxConditionLength: 300,
+  maxDtmfLength: 32,
+  maxFallbackMessageLength: 500,
+  maxPhoneLength: 20,
+  maxSipDomainLength: 200,
+  maxCredentialNameLength: 200,
+} as const;
+
+export const VOICE_SIP_TARGET_LABELS: Record<VoiceSipTargetType, string> = {
+  queue: "Queue",
+  did: "DID",
+  extension: "Extension",
+  uri: "Full SIP URI",
+};
 
 export const VOICE_AGENT_TEMPLATES: VoiceAgentTemplate[] = [
   {

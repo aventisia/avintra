@@ -3,14 +3,27 @@ import {
   redactionCategoryCount,
 } from "@/utils/voice-redaction/voice-redaction.util";
 
-import { VOICE_ENGINE_MODEL_FIELDS, VOICE_FIELDS } from "../constants/voice-builder.constant";
+import {
+  VOICE_ENGINE_MODEL_FIELDS,
+  VOICE_ESCALATION_LIMITS,
+  VOICE_FIELDS,
+} from "../constants/voice-builder.constant";
 import type {
   VoiceAgentTemplate,
   VoiceEngineMode,
   VoiceEngineStepId,
+  VoiceEscalationDestination,
+  VoiceEscalationDestinationType,
+  VoiceEscalationRule,
+  VoiceEscalationRuleErrors,
+  VoicePhoneDestination,
   VoicePromptStageId,
   VoiceReadinessCheck,
+  VoiceSipDestination,
+  VoiceSipTargetType,
   VoiceStageMark,
+  VoiceTelephonyErrors,
+  VoiceTelephonySettings,
 } from "../types/voice-builder.type";
 
 type FormValues = Record<string, unknown>;
@@ -221,3 +234,368 @@ export const getPendingVoiceChecks = (values: FormValues): VoiceReadinessCheck[]
 /** Readable list of sections, e.g. "Prompt and Engine". */
 export const formatPendingSections = (checks: VoiceReadinessCheck[]) =>
   formatList(checks.map((check) => check.label));
+
+const LEGACY_ESCALATION_RULE_ID = "legacy";
+const LEGACY_ESCALATION_CONDITION = "The caller asks for a person.";
+
+const E164_PATTERN = /^\+[1-9]\d{6,14}$/;
+const SIP_DOMAIN_PATTERN =
+  /^(?=.{1,200}$)([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/;
+const DTMF_PATTERN = /^[0-9*#w]*$/;
+const SIP_EXTENSION_PATTERN = /^[A-Za-z0-9_.-]{1,32}$/;
+const SIP_DID_PATTERN = /^\+?\d{3,15}$/;
+
+const hasControlCharacter = (value: string): boolean => {
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+};
+
+const SIP_TARGET_TYPES: readonly VoiceSipTargetType[] = ["queue", "did", "extension", "uri"];
+
+type FormRecord = Record<string, unknown>;
+
+const isRecord = (value: unknown): value is FormRecord =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const readText = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+
+const toSipTargetType = (value: unknown): VoiceSipTargetType =>
+  SIP_TARGET_TYPES.find((type) => type === readText(value).toLowerCase()) ?? "queue";
+
+/** Reports whether a value is an E.164 phone number, as the backend requires. */
+export const isE164Number = (value: string): boolean => E164_PATTERN.test(value.trim());
+
+/** Reports whether a value is a Twilio SIP domain, as the backend requires. */
+export const isValidSipDomain = (value: string): boolean => SIP_DOMAIN_PATTERN.test(value.trim());
+
+/** Reports whether a value is a DTMF sequence of digits, `*`, `#`, and `w` pauses. */
+export const isValidDtmf = (value: string): boolean =>
+  value.length <= VOICE_ESCALATION_LIMITS.maxDtmfLength && DTMF_PATTERN.test(value);
+
+const isValidSipUri = (value: string): boolean => {
+  try {
+    const uri = new URL(value.trim());
+    return uri.protocol === "sip:" || uri.protocol === "sips:";
+  } catch {
+    return false;
+  }
+};
+
+/** The SIP URI the runtime dials, or an empty string while the target is incomplete. */
+export const resolveSipCallTo = (sip: VoiceSipDestination, defaultDomain = ""): string => {
+  const value = sip.targetValue.trim();
+  if (!value) return "";
+  if (sip.targetType === "uri") return isValidSipUri(value) ? value : "";
+  if (sip.targetType === "did" && !SIP_DID_PATTERN.test(value)) return "";
+  if (sip.targetType !== "did" && !SIP_EXTENSION_PATTERN.test(value)) return "";
+
+  const domain = sip.sipDomain.trim() || defaultDomain.trim();
+  if (!isValidSipDomain(domain)) return "";
+  return `sip:${sip.targetType === "did" ? value.replace(/^\+/, "") : value}@${domain}`;
+};
+
+/** Inline errors for the agent's Twilio telephony values, mirroring publish validation. */
+export const getTelephonyErrors = ({
+  callerIdNumber,
+  sipDomain,
+  sipFromNumber,
+}: Omit<VoiceTelephonySettings, "credentialName">): VoiceTelephonyErrors => {
+  const errors: VoiceTelephonyErrors = {};
+
+  if (callerIdNumber.trim() && !isE164Number(callerIdNumber)) {
+    errors.callerIdNumber = "Use E.164 format, for example +60123456789.";
+  }
+
+  if (sipDomain.trim() && !isValidSipDomain(sipDomain)) {
+    errors.sipDomain = "Enter a valid domain, for example acme.sip.twilio.com.";
+  }
+
+  if (sipFromNumber.trim() && !isE164Number(sipFromNumber)) {
+    errors.sipFromNumber = "Use E.164 format, for example +60123456789.";
+  }
+
+  return errors;
+};
+
+const readDestination = (value: unknown): VoiceEscalationDestination | null => {
+  if (!isRecord(value)) return null;
+
+  const type: VoiceEscalationDestinationType =
+    readText(value.type).toLowerCase() === "sip" ? "sip" : "phone";
+  const destination: VoiceEscalationDestination = { type };
+  if (isRecord(value.phone)) {
+    destination.phone = { number: readText(value.phone.number) };
+  }
+  if (isRecord(value.sip)) {
+    destination.sip = {
+      targetType: toSipTargetType(value.sip.targetType),
+      targetValue: readText(value.sip.targetValue),
+      sipDomain: readText(value.sip.sipDomain),
+      dtmf: readText(value.sip.dtmf),
+    };
+  }
+  return destination;
+};
+
+const readRule = (value: unknown, index: number): VoiceEscalationRule | null => {
+  if (!isRecord(value)) return null;
+
+  const type: VoiceEscalationDestinationType =
+    readText(value.type).toLowerCase() === "sip" ? "sip" : "phone";
+  const rule: VoiceEscalationRule = {
+    id: readText(value.id) || `rule-${index + 1}`,
+    type,
+    label: readText(value.label),
+    condition: readText(value.condition),
+  };
+
+  if (isRecord(value.phone)) {
+    rule.phone = { number: readText(value.phone.number) };
+  }
+  if (isRecord(value.sip)) {
+    rule.sip = {
+      targetType: toSipTargetType(value.sip.targetType),
+      targetValue: readText(value.sip.targetValue),
+      sipDomain: readText(value.sip.sipDomain),
+      dtmf: readText(value.sip.dtmf),
+    };
+  }
+
+  const fallback = readDestination(value.fallbackDestination);
+  if (fallback) rule.fallbackDestination = fallback;
+
+  return rule;
+};
+
+const parseRulesValue = (value: unknown): unknown[] | null => {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string" || !value.trim()) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Whether the stored rules value is unreadable and must not be overwritten. */
+export const hasUnreadableEscalationRules = (value: unknown): boolean =>
+  typeof value === "string" && value.trim().length > 0 && parseRulesValue(value) === null;
+
+/**
+ * The escalation rules to edit: the stored array, or one phone rule synthesized
+ * from the legacy single-destination keys of an older flow.
+ */
+export const readEscalationRules = (values: FormValues): VoiceEscalationRule[] => {
+  const storedValue = values[VOICE_FIELDS.escalationRules];
+  if (hasUnreadableEscalationRules(storedValue)) return [];
+
+  const stored = parseRulesValue(storedValue);
+  if (stored && stored.length > 0) {
+    return stored
+      .map((rule, index) => readRule(rule, index))
+      .filter((rule): rule is VoiceEscalationRule => rule !== null);
+  }
+
+  if (values[VOICE_FIELDS.escalationEnabled] !== true) return [];
+
+  const destination = readText(values[VOICE_FIELDS.escalationDestination]);
+  if (!destination) return [];
+
+  return [
+    {
+      id: LEGACY_ESCALATION_RULE_ID,
+      type: "phone",
+      label: "Escalation",
+      condition: readText(values[VOICE_FIELDS.escalationCondition]) || LEGACY_ESCALATION_CONDITION,
+      phone: { number: destination },
+    },
+  ];
+};
+
+const toStoredDestination = (destination: VoiceEscalationDestination) =>
+  destination.type === "sip"
+    ? {
+        type: "sip",
+        sip: {
+          targetType: destination.sip?.targetType ?? "queue",
+          targetValue: destination.sip?.targetValue.trim() ?? "",
+          ...(destination.sip?.sipDomain.trim()
+            ? { sipDomain: destination.sip.sipDomain.trim() }
+            : {}),
+          ...(destination.sip?.dtmf.trim() ? { dtmf: destination.sip.dtmf.trim() } : {}),
+        },
+      }
+    : { type: "phone", phone: { number: destination.phone?.number.trim() ?? "" } };
+
+/** One rule in the stored shape; the unused destination type's values are omitted. */
+export const toStoredEscalationRule = (rule: VoiceEscalationRule) => ({
+  id: rule.id,
+  type: rule.type,
+  label: rule.label.trim(),
+  condition: rule.condition.trim(),
+  ...(rule.type === "sip"
+    ? {
+        sip: {
+          targetType: rule.sip?.targetType ?? "queue",
+          targetValue: rule.sip?.targetValue.trim() ?? "",
+          ...(rule.sip?.sipDomain.trim() ? { sipDomain: rule.sip.sipDomain.trim() } : {}),
+          ...(rule.sip?.dtmf.trim() ? { dtmf: rule.sip.dtmf.trim() } : {}),
+        },
+      }
+    : { phone: { number: rule.phone?.number.trim() ?? "" } }),
+  ...(rule.fallbackDestination
+    ? { fallbackDestination: toStoredDestination(rule.fallbackDestination) }
+    : {}),
+});
+
+type EscalationForm = {
+  getValues: (name?: string) => unknown;
+  setValue: (
+    name: string,
+    value: unknown,
+    options?: { shouldDirty?: boolean; shouldValidate?: boolean },
+  ) => void;
+};
+
+/**
+ * Writes the rules array and mirrors rule 0 into the legacy destination and
+ * condition keys, so a rollback to the previous release still reads a valid
+ * single-destination config. Legacy keys are never deleted, only emptied when
+ * no rule is left.
+ */
+export const syncEscalationRules = (form: EscalationForm): void => {
+  const values = form.getValues() as FormValues;
+  // IMPORTANT NOTE: a corrupt stored array is the only copy of the person's rules,
+  // so leave it untouched until they replace it from the card.
+  if (hasUnreadableEscalationRules(values[VOICE_FIELDS.escalationRules])) return;
+
+  const rules = readEscalationRules(values);
+
+  const stored = rules.map(toStoredEscalationRule);
+  if (JSON.stringify(values[VOICE_FIELDS.escalationRules]) !== JSON.stringify(stored)) {
+    form.setValue(VOICE_FIELDS.escalationRules, stored, {
+      shouldDirty: false,
+      shouldValidate: false,
+    });
+  }
+
+  // IMPORTANT NOTE: a disabled older flow may still carry a legacy destination the
+  // previous release wrote; keep it hidden instead of clearing the rollback copy.
+  if (values[VOICE_FIELDS.escalationEnabled] !== true && rules.length === 0) return;
+
+  const first = rules[0];
+  const destination = first?.type === "phone" ? (first.phone?.number.trim() ?? "") : "";
+  for (const [name, value] of [
+    [VOICE_FIELDS.escalationDestination, destination],
+    [VOICE_FIELDS.escalationCondition, first?.condition.trim() ?? ""],
+  ] as const) {
+    if (readText(values[name]) === value) continue;
+    form.setValue(name, value, { shouldDirty: false, shouldValidate: false });
+  }
+};
+
+/** A fresh rule with a stable id, unique among the current rules. */
+export const createEscalationRule = (rules: VoiceEscalationRule[]): VoiceEscalationRule => {
+  let index = rules.length + 1;
+  while (rules.some((rule) => rule.id === `rule-${index}`)) index += 1;
+  return {
+    id: `rule-${index}`,
+    type: "phone",
+    label: "",
+    condition: "",
+    phone: { number: "" },
+  };
+};
+
+const getSipErrors = (sip: VoiceSipDestination, defaultDomain = ""): VoiceEscalationRuleErrors => {
+  const errors: VoiceEscalationRuleErrors = {};
+  const value = sip.targetValue.trim();
+
+  if (!value) {
+    errors.sipTargetValue =
+      sip.targetType === "uri" ? "Enter the full SIP URI." : "Enter the queue, DID, or extension.";
+  } else if (sip.targetType === "uri" && !isValidSipUri(value)) {
+    errors.sipTargetValue = "The target must be a full sip: or sips: URI.";
+  } else if (sip.targetType === "did" && !SIP_DID_PATTERN.test(value)) {
+    errors.sipTargetValue = "A DID must contain 3 to 15 digits.";
+  } else if (
+    (sip.targetType === "queue" || sip.targetType === "extension") &&
+    !SIP_EXTENSION_PATTERN.test(value)
+  ) {
+    errors.sipTargetValue = "Use 1 to 32 letters, digits, dots, dashes, or underscores.";
+  }
+
+  if (sip.targetType !== "uri") {
+    const domain = sip.sipDomain.trim() || defaultDomain.trim();
+    if (!domain) {
+      errors.sipDomain = "Enter a SIP domain here or in the Twilio settings.";
+    } else if (!isValidSipDomain(domain)) {
+      errors.sipDomain = "Enter a valid domain, for example acme.sip.twilio.com.";
+    }
+  }
+
+  if (!isValidDtmf(sip.dtmf)) {
+    errors.dtmf = `Use digits, * and #, with w pauses, up to ${VOICE_ESCALATION_LIMITS.maxDtmfLength} characters.`;
+  }
+
+  return errors;
+};
+
+/** Inline errors for one destination, mirroring the backend publish validation. */
+export const getDestinationErrors = (
+  destination: VoiceEscalationDestination,
+  defaultDomain = "",
+): VoiceEscalationRuleErrors => {
+  if (destination.type === "sip" && destination.sip) {
+    return getSipErrors(destination.sip, defaultDomain);
+  }
+
+  const number = destination.phone?.number.trim() ?? "";
+  if (!number) return { number: "Enter the phone number." };
+  if (!isE164Number(number)) return { number: "Use E.164 format, for example +60123456789." };
+  return {};
+};
+
+/** Inline errors per field, mirroring the backend publish validation. */
+export const getEscalationRuleErrors = (
+  rule: VoiceEscalationRule,
+  defaultDomain = "",
+): VoiceEscalationRuleErrors => {
+  const errors: VoiceEscalationRuleErrors = {};
+
+  if (rule.label.trim().length > VOICE_ESCALATION_LIMITS.maxLabelLength) {
+    errors.label = `Keep the label within ${VOICE_ESCALATION_LIMITS.maxLabelLength} characters.`;
+  }
+
+  const condition = rule.condition.trim();
+  if (!condition) {
+    errors.condition = "Describe when the caller should be escalated.";
+  } else if (condition.length > VOICE_ESCALATION_LIMITS.maxConditionLength) {
+    errors.condition = `Keep the condition within ${VOICE_ESCALATION_LIMITS.maxConditionLength} characters.`;
+  } else if (hasControlCharacter(condition)) {
+    errors.condition = "Remove line breaks and control characters.";
+  }
+
+  Object.assign(
+    errors,
+    getDestinationErrors(
+      rule.type === "sip"
+        ? { type: "sip", sip: rule.sip }
+        : { type: "phone", phone: rule.phone as VoicePhoneDestination },
+      defaultDomain,
+    ),
+  );
+
+  if (rule.fallbackDestination) {
+    const fallbackErrors = getDestinationErrors(rule.fallbackDestination, defaultDomain);
+    const fallbackMessage = Object.values(fallbackErrors)[0];
+    if (fallbackMessage) errors.fallback = fallbackMessage;
+  }
+
+  return errors;
+};

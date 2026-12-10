@@ -166,6 +166,84 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual("voice-tenant", configured.TenantContainer);
         });
 
+        failures += Run("Escalation resolves SIP destinations from node telephony without leaking it", () =>
+        {
+            var settings = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""
+                {
+                  "__EscalationEnabled__Voice": true,
+                  "__CredentialName__Twilio": "twilio-production",
+                  "__TelephonyCallerId__Voice": "+60111111111",
+                  "__TelephonySipDomain__Voice": "acme.sip.twilio.com",
+                  "__TelephonySipFromNumber__Voice": "+60122222222",
+                  "__EscalationRules__Voice": [
+                    {
+                      "id": "queue", "type": "sip", "label": "Queue", "condition": "Billing",
+                      "sip": { "targetType": "queue", "targetValue": "7001", "dtmf": "wwww7001#" }
+                    },
+                    {
+                      "id": "did", "type": "sip", "label": "DID", "condition": "Sales",
+                      "sip": { "targetType": "did", "targetValue": "+60333333333" }
+                    },
+                    {
+                      "id": "uri", "type": "sip", "label": "URI", "condition": "Support",
+                      "sip": {
+                        "targetType": "uri",
+                        "targetValue": "sip:support@acme.example.com",
+                        "sipDomain": "ignored.example.com"
+                      }
+                    },
+                    {
+                      "id": "rule-domain", "type": "sip", "label": "Rule domain",
+                      "condition": "Escalations",
+                      "sip": {
+                        "targetType": "extension", "targetValue": "101",
+                        "sipDomain": "eu.sip.twilio.com"
+                      }
+                    }
+                  ],
+                  "__EscalationFallback__Voice": "message",
+                  "__EscalationFallbackMessage__Voice": "No one is free."
+                }
+                """));
+
+            AssertEqual(true, settings.Escalation.Enabled);
+            AssertEqual(4, settings.Escalation.Rules.Count);
+            AssertEqual("sip:7001@acme.sip.twilio.com", settings.Escalation.Rules[0].Sip!.SipCallTo);
+            AssertEqual("wwww7001#", settings.Escalation.Rules[0].Sip!.Dtmf);
+            AssertEqual("sip:60333333333@acme.sip.twilio.com", settings.Escalation.Rules[1].Sip!.SipCallTo);
+            AssertEqual("sip:support@acme.example.com", settings.Escalation.Rules[2].Sip!.SipCallTo);
+            AssertEqual("sip:101@eu.sip.twilio.com", settings.Escalation.Rules[3].Sip!.SipCallTo);
+            AssertEqual("message", settings.Escalation.Fallback);
+            AssertEqual("No one is free.", settings.Escalation.FallbackMessage);
+
+            var json = JsonSerializer.Serialize(settings);
+            AssertEqual(false, json.Contains("twilio-production", StringComparison.Ordinal));
+            AssertEqual(false, json.Contains("+60111111111", StringComparison.Ordinal));
+            AssertEqual(false, json.Contains("+60122222222", StringComparison.Ordinal));
+            AssertEqual(false, json.Contains("\"telephony\"", StringComparison.Ordinal));
+
+            var legacy = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""
+                {
+                  "__EscalationEnabled__Voice": true,
+                  "__EscalationDestination__Voice": "+60123456789",
+                  "__EscalationCondition__Voice": "The caller asks for billing."
+                }
+                """));
+
+            AssertEqual(1, legacy.Escalation.Rules.Count);
+            AssertEqual("legacy", legacy.Escalation.Rules[0].Id);
+            AssertEqual("phone", legacy.Escalation.Rules[0].Type);
+            AssertEqual("+60123456789", legacy.Escalation.Rules[0].Phone!.Number);
+        });
+
         failures += Run("Malformed pronunciation entries are ignored", () =>
         {
             var settings = Create(

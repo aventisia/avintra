@@ -14,11 +14,12 @@ import { VOICE_FIELDS } from "../constants/voice-builder.constant";
 import { useManagerAgentOptions } from "../hooks/useManagerAgentOptions.hook";
 import { getStaleManagerId } from "../utils/voice-handover.util";
 import { VoiceBuilderSection } from "./VoiceBuilderSection";
+import { VoiceEscalationCard } from "./VoiceEscalationCard";
 import { VoiceTabHeading } from "./VoiceTabHeading";
 
 const NO_MANAGER_VALUE = "none";
 
-/** Handover tab: the manager agent that takes over when this agent cannot help. */
+/** Handover tab: the manager agent and the people this agent can escalate to. */
 export const VoiceHandoverSection = () => (
   <VoiceBuilderSection
     id="handover"
@@ -26,7 +27,7 @@ export const VoiceHandoverSection = () => (
       <div className="space-y-1">
         <VoiceTabHeading label="Handover" title="Who takes over when the agent cannot help" />
         <p className="text-hint text-muted-foreground">
-          When this agent cannot finish a call, it hands the conversation to a manager agent.
+          Hand a call to another agent, or transfer the caller to a person by phone or SIP.
         </p>
       </div>
     }
@@ -40,6 +41,7 @@ export const VoiceHandoverSection = () => (
     >
       <ManagerAgentPicker />
     </ConfigFieldCard>
+    <VoiceEscalationCard />
   </VoiceBuilderSection>
 );
 

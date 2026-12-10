@@ -1,0 +1,645 @@
+"""Escalation-to-a-person tests for Voice Agent Phase 5, Phase 2.
+
+These cover the worker side of the escalation contract: the resolved settings
+the Workspace APIs hand over, rule selection, the Twilio request payload, test
+mode simulation, and the primary/fallback spoken fallback chain. No network or
+LiveKit room is touched.
+
+Run from ``apis/llmpipeline``:
+
+    ./.venv/Scripts/python.exe -m pytest tests/test_voice_escalation.py -q
+"""
+
+from __future__ import annotations
+
+import asyncio
+from uuid import UUID
+
+import pytest
+
+from voice_agent.escalation import coordinator as coordinator_module
+from voice_agent.escalation import telephony_client
+from voice_agent.escalation.coordinator import (
+    DEFAULT_FALLBACK_MESSAGE,
+    REPROMPT_MESSAGE,
+    WORKING_LINE,
+    TransferCoordinator,
+)
+from voice_agent.escalation.models import (
+    Destination,
+    EscalationSettings,
+    PhoneDestination,
+    SipDestination,
+    TransferOutcome,
+    parse_settings,
+)
+from voice_agent.escalation.rules import select_rule
+from voice_agent.escalation.telephony_client import TelephonyClient, TransferStart
+from voice_agent.escalation.twilio import TwilioTransferHandler
+from voice_agent.metadata import VoiceJobClaims
+
+TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
+USER_ID = UUID("22222222-2222-2222-2222-222222222222")
+FLOW_ID = UUID("33333333-3333-3333-3333-333333333333")
+FLOW_VERSION_ID = UUID("44444444-4444-4444-4444-444444444444")
+
+SIP_DESTINATION = {
+    "type": "sip",
+    "sip": {"sipCallTo": "sip:7001@acme.sip.twilio.com", "dtmf": "wwww7001#"},
+}
+
+
+def _claims(*, mode: str = "live") -> VoiceJobClaims:
+    return VoiceJobClaims(
+        room_name="voice-room",
+        flow_version_id=FLOW_VERSION_ID,
+        flow_id=FLOW_ID,
+        tenant_id=TENANT_ID,
+        user_id=USER_ID,
+        conversation_id="conversation-1",
+        mode=mode,
+        space_id="space-1",
+        env_type="dev",
+        worker_token="worker-token",
+        username="voice-tester",
+        email="voice-tester@example.com",
+    )
+
+
+def _instructions(*, fallback: str = "reprompt", message: str = "") -> dict:
+    return {
+        "enabled": True,
+        "rules": [
+            {
+                "id": "rule-1",
+                "type": "phone",
+                "label": "Billing",
+                "condition": "Caller asks about invoices",
+                "phone": {"number": "+60123456789"},
+                "fallbackDestination": SIP_DESTINATION,
+            }
+        ],
+        "fallback": fallback,
+        "fallbackMessage": message,
+    }
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple, dict]] = []
+
+    def __getattr__(self, name: str):
+        def record(*args, **kwargs) -> None:
+            self.calls.append((name, args, kwargs))
+
+        return record
+
+    def names(self) -> list[str]:
+        return [name for name, _, _ in self.calls]
+
+    def only(self, name: str) -> dict:
+        matching = [kwargs for event, _, kwargs in self.calls if event == name]
+        assert len(matching) == 1, matching
+        return matching[0]
+
+
+class _Playback:
+    async def wait_for_playout(self) -> None:
+        return None
+
+
+class _Session:
+    def __init__(
+        self,
+        escalation: dict,
+        *,
+        mode: str = "test",
+        playback: bool = False,
+    ) -> None:
+        self.agent_settings = {"escalation": escalation}
+        self.claims = _claims(mode=mode)
+        self.events = _Recorder()
+        self.caller_identity = "caller-1"
+        self.agent_session = None
+        self.spoken: list[str] = []
+        self.closed_reason: str | None = None
+        self.passive = False
+        self._playback = _Playback() if playback else None
+
+    def speak_verbatim(self, text: str):
+        self.spoken.append(text)
+        return self._playback
+
+    def mark_closed(self, reason: str) -> None:
+        self.closed_reason = reason
+
+    def enter_passive_mode(self) -> None:
+        self.passive = True
+
+    def dialed(self) -> list[Destination]:
+        return [args[1] for name, args, _ in self.events.calls if name == "escalation_dialing"]
+
+
+class _Handler:
+    def __init__(self, outcomes: list[TransferOutcome]) -> None:
+        self._outcomes = list(outcomes)
+        self.attempts: list[tuple[str, Destination, str]] = []
+        self.cancelled = 0
+
+    async def transfer(self, rule_id: str, destination: Destination, summary: str):
+        self.attempts.append((rule_id, destination, summary))
+        return self._outcomes.pop(0)
+
+    async def cancel_pending(self) -> None:
+        self.cancelled += 1
+
+
+def _coordinator(session: _Session, outcomes: list[TransferOutcome] | None = None):
+    coordinator = TransferCoordinator(session)
+    coordinator._handler = _Handler(outcomes or [])
+    return coordinator
+
+
+def test_parse_settings_keeps_resolved_destinations_only() -> None:
+    settings = parse_settings(_instructions(fallback="message", message=" No one is free. "))
+
+    assert settings.enabled is True
+    assert settings.fallback == "message"
+    assert settings.fallback_message == "No one is free."
+    rule = settings.rules[0]
+    assert rule.destination == Destination(
+        type="phone", phone=PhoneDestination(number="+60123456789")
+    )
+    assert rule.fallback == Destination(
+        type="sip",
+        sip=SipDestination(
+            sip_call_to="sip:7001@acme.sip.twilio.com",
+            dtmf="wwww7001#",
+        ),
+    )
+
+
+def test_parse_settings_caps_rules_and_disables_an_empty_set() -> None:
+    many = {
+        "enabled": True,
+        "rules": [
+            {
+                "id": f"rule-{index}",
+                "type": "phone",
+                "label": f"Rule {index}",
+                "condition": "condition",
+                "phone": {"number": "+60123456789"},
+            }
+            for index in range(12)
+        ],
+    }
+    assert len(parse_settings(many).rules) == 10
+    assert parse_settings({"enabled": True, "rules": []}).active is False
+    assert parse_settings({"enabled": False, "rules": many["rules"]}).active is False
+    assert parse_settings(None).active is False
+
+
+def test_parse_settings_skips_unknown_or_missing_phone_destinations_but_keeps_an_unresolved_sip_rule() -> None:
+    settings = parse_settings(
+        {
+            "enabled": True,
+            "rules": [
+                {"id": "phone-missing", "type": "phone", "phone": {}},
+                {"id": "sip-missing", "type": "sip", "sip": {}},
+                {"id": "unknown", "type": "carrier-pigeon"},
+                {
+                    "id": "kept",
+                    "type": "sip",
+                    "sip": {"sipCallTo": "sip:7001@acme.sip.twilio.com"},
+                },
+            ],
+        }
+    )
+
+    assert [rule.id for rule in settings.rules] == ["sip-missing", "kept"]
+    assert settings.rules[0].label == "sip"
+    assert settings.rules[0].destination.sip.sip_call_to == ""
+
+
+def test_unresolved_sip_destination_reports_sip_not_configured() -> None:
+    session = _Session(_instructions(), mode="live")
+    handler = TwilioTransferHandler(session)
+
+    sip = asyncio.run(
+        handler.transfer(
+            "rule-1",
+            Destination(type="sip", sip=SipDestination(sip_call_to="")),
+            "",
+        )
+    )
+    phone = asyncio.run(
+        handler.transfer(
+            "rule-1",
+            Destination(type="phone", phone=PhoneDestination(number="")),
+            "",
+        )
+    )
+
+    assert sip == TransferOutcome(False, "sip_not_configured", "sip")
+    assert phone == TransferOutcome(False, "destination_missing", "phone")
+
+
+def test_transfer_times_out_and_cancels_the_human_leg(monkeypatch) -> None:
+    session = _Session(_instructions(), mode="live")
+    handler = TwilioTransferHandler(session)
+    cancelled: list[str] = []
+
+    async def fake_start(**_kwargs) -> TransferStart:
+        return TransferStart(code="dialing", call_sid="CA1")
+
+    async def fake_wait() -> bool:
+        return False
+
+    async def fake_cancel(call_sid: str) -> None:
+        cancelled.append(call_sid)
+
+    monkeypatch.setattr(handler._client, "start", fake_start)
+    monkeypatch.setattr(handler, "_wait_for_human", fake_wait)
+    monkeypatch.setattr(handler._client, "cancel", fake_cancel)
+
+    outcome = asyncio.run(
+        handler.transfer(
+            "rule-1",
+            Destination(type="phone", phone=PhoneDestination(number="+60123456789")),
+            "Billing request",
+        )
+    )
+
+    assert outcome == TransferOutcome(False, "timeout", "phone")
+    assert cancelled == ["CA1"]
+
+
+def test_transfer_fails_fast_when_dialing_has_no_call_sid(monkeypatch) -> None:
+    session = _Session(_instructions(), mode="live")
+    handler = TwilioTransferHandler(session)
+    waited: list[bool] = []
+
+    async def fake_start(**_kwargs) -> TransferStart:
+        return TransferStart(code="dialing", transfer_id="transfer-1", call_sid=None)
+
+    async def fail_if_waiting() -> bool:
+        waited.append(True)
+        return True
+
+    monkeypatch.setattr(handler._client, "start", fake_start)
+    monkeypatch.setattr(handler, "_wait_for_human", fail_if_waiting)
+
+    outcome = asyncio.run(
+        handler.transfer(
+            "rule-1",
+            Destination(type="phone", phone=PhoneDestination(number="+60123456789")),
+            "",
+        )
+    )
+
+    assert outcome == TransferOutcome(False, "twilio_rejected", "phone")
+    assert waited == []
+
+
+def test_human_identity_is_unique_per_transfer(monkeypatch) -> None:
+    session = _Session(_instructions(), mode="live")
+    handler = TwilioTransferHandler(session)
+    seen: list[str] = []
+
+    async def fake_start(**_kwargs) -> TransferStart:
+        return TransferStart(code="dialing", transfer_id="transfer-9", call_sid="CA1")
+
+    async def fake_wait() -> bool:
+        seen.append(handler._human_identity)
+        return False
+
+    async def fake_cancel(_call_sid: str) -> None:
+        return None
+
+    monkeypatch.setattr(handler._client, "start", fake_start)
+    monkeypatch.setattr(handler, "_wait_for_human", fake_wait)
+    monkeypatch.setattr(handler._client, "cancel", fake_cancel)
+
+    asyncio.run(
+        handler.transfer(
+            "rule-1",
+            Destination(type="phone", phone=PhoneDestination(number="+60123456789")),
+            "",
+        )
+    )
+
+    assert seen == ["human-transfer-9"]
+
+
+def test_a_second_failed_transfer_still_speaks_and_dials() -> None:
+    session = _Session(
+        _instructions(fallback="message", message="No one is free."),
+        mode="live",
+    )
+    coordinator = _coordinator(
+        session,
+        [
+            TransferOutcome(False, "timeout", "phone"),
+            TransferOutcome(False, "timeout", "sip"),
+            TransferOutcome(False, "timeout", "phone"),
+            TransferOutcome(False, "timeout", "sip"),
+        ],
+    )
+
+    asyncio.run(coordinator.transfer("caller asked", "rule-1"))
+    asyncio.run(coordinator.transfer("caller asked again", "rule-1"))
+
+    assert session.spoken == [
+        WORKING_LINE,
+        "No one is free.",
+        WORKING_LINE,
+        "No one is free.",
+    ]
+    assert len(coordinator._handler.attempts) == 4
+
+
+def test_transfer_returns_the_backend_error_code_without_waiting(monkeypatch) -> None:
+    session = _Session(_instructions(), mode="live")
+    handler = TwilioTransferHandler(session)
+
+    async def fake_start(**_kwargs) -> TransferStart:
+        return TransferStart(code="telephony_not_configured")
+
+    async def fail_if_waiting() -> bool:
+        raise AssertionError("a rejected transfer must not wait for a human")
+
+    monkeypatch.setattr(handler._client, "start", fake_start)
+    monkeypatch.setattr(handler, "_wait_for_human", fail_if_waiting)
+
+    outcome = asyncio.run(
+        handler.transfer(
+            "rule-1",
+            Destination(type="phone", phone=PhoneDestination(number="+60123456789")),
+            "",
+        )
+    )
+
+    assert outcome == TransferOutcome(False, "telephony_not_configured", "phone")
+
+
+def test_select_rule_prefers_the_requested_id_and_falls_back_to_the_first() -> None:
+    settings = parse_settings(_instructions())
+    first = settings.rules[0]
+    requested = EscalationSettings(
+        enabled=True,
+        rules=(first,),
+    )
+
+    assert select_rule(requested, "RULE-1", conversation_id="conversation-1") is first
+    assert select_rule(requested, "missing", conversation_id="conversation-1") is first
+    assert select_rule(EscalationSettings(), "rule-1", conversation_id="conversation-1") is None
+
+
+def test_transfer_returns_escalation_disabled_when_inactive() -> None:
+    session = _Session({"enabled": False, "rules": []})
+    coordinator = _coordinator(session)
+
+    outcome = asyncio.run(coordinator.transfer("caller asked"))
+
+    assert outcome == TransferOutcome(False, "escalation_disabled", "")
+    assert session.spoken == []
+    assert session.events.calls == []
+
+
+def test_transfer_rejects_a_second_call_while_one_is_running() -> None:
+    session = _Session(_instructions())
+    coordinator = _coordinator(session)
+    coordinator._transferring = True
+
+    outcome = asyncio.run(coordinator.transfer("caller asked"))
+
+    assert outcome == TransferOutcome(False, "in_progress", "")
+    assert session.spoken == []
+
+
+def test_test_mode_simulates_without_dialing_and_runs_the_spoken_fallback(monkeypatch) -> None:
+    monkeypatch.setattr(coordinator_module, "SIMULATED_DELAY_SECONDS", 0)
+    session = _Session(_instructions())
+    coordinator = _coordinator(session)
+
+    outcome = asyncio.run(coordinator.transfer("caller asked for billing", "rule-1"))
+
+    assert outcome == TransferOutcome(False, "simulated", "phone")
+    assert coordinator._handler.attempts == []
+    assert session.spoken == [WORKING_LINE, REPROMPT_MESSAGE]
+    assert session.events.names() == ["escalation_simulated"]
+    simulated = session.events.only("escalation_simulated")
+    assert simulated["label"] == "Billing"
+    assert simulated["fallback_chain"] == ["phone", "sip", "reprompt"]
+    assert session.passive is False
+
+
+def test_transfer_tries_the_fallback_destination_and_connects() -> None:
+    session = _Session(_instructions(), mode="live")
+    coordinator = _coordinator(
+        session,
+        [
+            TransferOutcome(False, "timeout", "phone"),
+            TransferOutcome(True, "connected", "sip"),
+        ],
+    )
+
+    outcome = asyncio.run(coordinator.transfer("caller asked for billing", "rule-1"))
+
+    assert outcome.ok is True
+    assert [(destination.type) for _, destination, _ in coordinator._handler.attempts] == [
+        "phone",
+        "sip",
+    ]
+    assert coordinator._handler.attempts[0][1].phone == PhoneDestination(number="+60123456789")
+    assert coordinator._handler.attempts[1][1].sip.sip_call_to == (
+        "sip:7001@acme.sip.twilio.com"
+    )
+    assert session.events.names() == [
+        "escalation_dialing",
+        "escalation_failed",
+        "escalation_dialing",
+        "escalation_connected",
+    ]
+    assert [event["fallback"] for event in _event_kwargs(session, "escalation_dialing")] == [
+        False,
+        True,
+    ]
+    assert session.spoken == [WORKING_LINE]
+    assert session.passive is True
+
+
+def _event_kwargs(session: _Session, name: str) -> list[dict]:
+    return [kwargs for event, _, kwargs in session.events.calls if event == name]
+
+
+def test_transfer_speaks_the_configured_message_after_both_destinations_fail() -> None:
+    session = _Session(
+        _instructions(fallback="message", message="A teammate will call you back."),
+        mode="live",
+    )
+    coordinator = _coordinator(
+        session,
+        [
+            TransferOutcome(False, "twilio_rejected", "phone"),
+            TransferOutcome(False, "sip_rejected", "sip"),
+        ],
+    )
+
+    outcome = asyncio.run(coordinator.transfer("caller asked for billing"))
+
+    assert outcome.ok is False
+    assert session.spoken == [WORKING_LINE, "A teammate will call you back."]
+    assert session.passive is False
+
+
+def test_transfer_ends_the_call_after_playout_when_the_fallback_is_end() -> None:
+    session = _Session(_instructions(fallback="end"), mode="live", playback=True)
+    coordinator = _coordinator(
+        session,
+        [
+            TransferOutcome(False, "timeout", "phone"),
+            TransferOutcome(False, "sip_rejected", "sip"),
+        ],
+    )
+
+    async def run() -> TransferOutcome:
+        result = await coordinator.transfer("caller asked for billing")
+        await asyncio.sleep(0)
+        return result
+
+    outcome = asyncio.run(run())
+
+    assert outcome.ok is False
+    assert session.closed_reason == "task_completed"
+
+
+def test_default_message_is_used_when_message_fallback_is_empty() -> None:
+    session = _Session(_instructions(fallback="message"), mode="live")
+    coordinator = _coordinator(
+        session,
+        [
+            TransferOutcome(False, "timeout", "phone"),
+            TransferOutcome(False, "sip_rejected", "sip"),
+        ],
+    )
+
+    asyncio.run(coordinator.transfer("caller asked for billing"))
+
+    assert session.spoken[-1] == DEFAULT_FALLBACK_MESSAGE
+
+
+def test_aclose_cancels_a_pending_leg_that_never_connected() -> None:
+    session = _Session(_instructions(), mode="live")
+    coordinator = _coordinator(session)
+
+    asyncio.run(coordinator.aclose())
+
+    assert coordinator._handler.cancelled == 1
+
+
+def test_telephony_client_sends_only_the_resolved_destination(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    async def fake_post(claims, path, payload):
+        captured["path"] = path
+        captured["payload"] = payload
+        return {"code": "dialing", "transferToken": "transfer-token", "callSid": "CA1"}
+
+    monkeypatch.setattr(telephony_client, "_post", fake_post)
+
+    start = asyncio.run(
+        TelephonyClient(_claims()).start(
+            rule_id="rule-1",
+            destination_type="sip",
+            destination="sip:7001@acme.sip.twilio.com",
+            dtmf="wwww7001#",
+            summary="Billing request",
+            caller_identity="caller-1",
+        )
+    )
+
+    assert start == TransferStart(code="dialing", transfer_token="transfer-token", call_sid="CA1")
+    assert captured["path"] == "transfer"
+    assert captured["payload"] == {
+        "conversationId": "conversation-1",
+        "roomName": "voice-room",
+        "callerIdentity": "caller-1",
+        "ruleId": "rule-1",
+        "destinationType": "sip",
+        "destination": "sip:7001@acme.sip.twilio.com",
+        "dtmf": "wwww7001#",
+        "summary": "Billing request",
+    }
+
+
+def test_telephony_client_maps_failures_to_the_destination_error_code(monkeypatch) -> None:
+    async def fake_post(claims, path, payload):
+        return None
+
+    monkeypatch.setattr(telephony_client, "_post", fake_post)
+    client = TelephonyClient(_claims())
+
+    sip = asyncio.run(
+        client.start(
+            rule_id="rule-1",
+            destination_type="sip",
+            destination="sip:7001@acme.sip.twilio.com",
+            dtmf=None,
+            summary="",
+            caller_identity="caller-1",
+        )
+    )
+    phone = asyncio.run(
+        client.start(
+            rule_id="rule-1",
+            destination_type="phone",
+            destination="+60123456789",
+            dtmf=None,
+            summary="",
+            caller_identity="caller-1",
+        )
+    )
+
+    assert sip.code == "sip_rejected"
+    assert phone.code == "twilio_rejected"
+
+
+def test_unknown_rule_id_uses_the_first_rule(monkeypatch) -> None:
+    session = _Session(_instructions(), mode="live")
+    coordinator = _coordinator(session, [TransferOutcome(True, "connected", "phone")])
+
+    asyncio.run(coordinator.transfer("caller asked", "does-not-exist"))
+
+    assert coordinator._handler.attempts[0][0] == "rule-1"
+
+
+def test_simulated_fallback_chain_includes_message_mode(monkeypatch) -> None:
+    monkeypatch.setattr(coordinator_module, "SIMULATED_DELAY_SECONDS", 0)
+    session = _Session(_instructions(fallback="message", message="Bye."))
+    coordinator = _coordinator(session)
+
+    asyncio.run(coordinator.transfer("caller asked"))
+
+    assert session.events.only("escalation_simulated")["fallback_chain"] == [
+        "phone",
+        "sip",
+        "message",
+    ]
+
+
+@pytest.mark.parametrize("fallback", ["reprompt", "message", "end"])
+def test_every_spoken_fallback_runs_in_test_mode(monkeypatch, fallback: str) -> None:
+    monkeypatch.setattr(coordinator_module, "SIMULATED_DELAY_SECONDS", 0)
+    session = _Session(_instructions(fallback=fallback, message="Bye."), playback=True)
+    coordinator = _coordinator(session)
+
+    async def run() -> TransferOutcome:
+        result = await coordinator.transfer("caller asked")
+        await asyncio.sleep(0)
+        return result
+
+    asyncio.run(run())
+
+    assert session.spoken[0] == WORKING_LINE
+    assert len(session.spoken) == 2

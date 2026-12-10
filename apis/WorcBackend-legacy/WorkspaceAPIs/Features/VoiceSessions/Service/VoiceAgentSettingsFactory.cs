@@ -1,5 +1,6 @@
 using System.Globalization;
 using WorkspaceAPIs.Features.VoiceSessions.DTOs;
+using WorkspaceAPIs.Features.VoiceTelephony;
 
 namespace WorkspaceAPIs.Features.VoiceSessions.Service;
 
@@ -63,7 +64,71 @@ public static class VoiceAgentSettingsFactory
             Pronunciations = ReadPronunciations(nodeConfig),
             SoundEffects = ReadSoundEffects(nodeConfig),
             ManagerChain = managerChain?.ToList() ?? [],
+            Escalation = ReadEscalation(nodeConfig),
             Redaction = ReadRedaction(nodeConfig),
+        };
+    }
+
+    // IMPORTANT NOTE: the worker never reads a telephony block; each SIP destination
+    // carries its resolved URI, and the credential name stays in WorkspaceAPIs.
+    private static VoiceEscalationSettingsDto ReadEscalation(JsonObject nodeConfig)
+    {
+        var config = VoiceEscalationRules.Read(nodeConfig);
+        var telephony = VoiceTelephonyConfig.Read(nodeConfig);
+        return new VoiceEscalationSettingsDto
+        {
+            Enabled = config.Enabled,
+            Rules = config.Rules.Select(rule => new VoiceEscalationRuleSettingsDto
+            {
+                Id = rule.Id,
+                Type = rule.Destination.Type,
+                Label = rule.Label,
+                Condition = rule.Condition,
+                Phone = ReadPhoneDestination(rule.Destination),
+                Sip = ReadSipDestination(rule.Destination, telephony),
+                FallbackDestination = rule.FallbackDestination is null
+                    ? null
+                    : new VoiceEscalationDestinationSettingsDto
+                    {
+                        Type = rule.FallbackDestination.Type,
+                        Phone = ReadPhoneDestination(rule.FallbackDestination),
+                        Sip = ReadSipDestination(rule.FallbackDestination, telephony),
+                    },
+            }).ToList(),
+            Fallback = config.Fallback,
+            FallbackMessage = config.FallbackMessage,
+        };
+    }
+
+    private static VoicePhoneDestinationSettingsDto? ReadPhoneDestination(
+        VoiceEscalationDestinationConfig destination) =>
+        string.Equals(destination.Type, "phone", StringComparison.OrdinalIgnoreCase)
+            ? new VoicePhoneDestinationSettingsDto { Number = destination.Number ?? string.Empty }
+            : null;
+
+    private static VoiceSipDestinationSettingsDto? ReadSipDestination(
+        VoiceEscalationDestinationConfig destination,
+        VoiceTelephonyConfig telephony)
+    {
+        if (!string.Equals(destination.Type, "sip", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var domain = string.IsNullOrWhiteSpace(destination.SipDomain)
+            ? telephony.SipDomain
+            : destination.SipDomain.Trim();
+
+        if (!SipDestinationHelper.TryComposeCallTo(
+                destination.SipTargetType,
+                destination.SipTargetValue,
+                domain,
+                out var sipCallTo,
+                out _))
+            return null;
+
+        return new VoiceSipDestinationSettingsDto
+        {
+            SipCallTo = sipCallTo,
+            Dtmf = string.IsNullOrWhiteSpace(destination.Dtmf) ? null : destination.Dtmf,
         };
     }
 

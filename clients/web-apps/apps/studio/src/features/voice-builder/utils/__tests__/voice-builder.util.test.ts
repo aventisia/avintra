@@ -1,21 +1,31 @@
 import { describe, expect, it } from "vitest";
 
 import { VOICE_FIELDS } from "../../constants/voice-builder.constant";
-import type { VoiceReadinessCheck } from "../../types/voice-builder.type";
+import type { VoiceEscalationRule, VoiceReadinessCheck } from "../../types/voice-builder.type";
 import {
+  createEscalationRule,
   formatPendingSections,
+  getEscalationRuleErrors,
   getInactiveEngineModelFields,
   getInstructionVariables,
   getPendingVoiceChecks,
   getPersonaVariables,
   getPromptStageMarks,
+  getTelephonyErrors,
   getTemplateVariables,
   getUndefinedVariables,
   getUnfilledVariables,
   getUsedVariables,
   getVoiceReadiness,
+  hasUnreadableEscalationRules,
+  isE164Number,
   isRealtimeReady,
+  isValidDtmf,
+  readEscalationRules,
   resetInactiveEngineModels,
+  resolveSipCallTo,
+  syncEscalationRules,
+  toStoredEscalationRule,
   toVariableName,
 } from "../voice-builder.util";
 
@@ -401,5 +411,337 @@ describe("formatPendingSections", () => {
     expect(formatPendingSections([pending("Prompt"), pending("Engine"), pending("Tools")])).toBe(
       "Prompt, Engine and Tools",
     );
+  });
+});
+
+const phoneRule = (patch: Partial<VoiceEscalationRule> = {}): VoiceEscalationRule => ({
+  id: "rule-1",
+  type: "phone",
+  label: "Billing",
+  condition: "Caller asks about invoices",
+  phone: { number: "+60123456789" },
+  ...patch,
+});
+
+const SIP_DESTINATION = {
+  targetType: "queue",
+  targetValue: "7001",
+  sipDomain: "acme.sip.twilio.com",
+  dtmf: "wwww7001#",
+} as const;
+
+const sipRule = (patch: Partial<VoiceEscalationRule> = {}): VoiceEscalationRule => ({
+  id: "rule-2",
+  type: "sip",
+  label: "Support",
+  condition: "Caller needs technical help",
+  sip: { ...SIP_DESTINATION },
+  ...patch,
+});
+
+const createEscalationForm = (values: Record<string, unknown>) => {
+  const store = { ...values };
+  return {
+    values: store,
+    getValues: (name?: string) => (name === undefined ? store : store[name]),
+    setValue: (name: string, value: unknown) => {
+      store[name] = value;
+    },
+  };
+};
+
+describe("readEscalationRules", () => {
+  it("reads stored rules and normalizes their destinations", () => {
+    expect(
+      readEscalationRules({
+        [VOICE_FIELDS.escalationRules]: [
+          {
+            id: "rule-1",
+            type: "PHONE",
+            label: " Billing ",
+            condition: " Invoices ",
+            phone: { number: " +60123456789 " },
+          },
+          {
+            id: "rule-2",
+            type: "sip",
+            label: "Support",
+            condition: "Help",
+            sip: { targetValue: "7001" },
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        id: "rule-1",
+        type: "phone",
+        label: "Billing",
+        condition: "Invoices",
+        phone: { number: "+60123456789" },
+      },
+      {
+        id: "rule-2",
+        type: "sip",
+        label: "Support",
+        condition: "Help",
+        sip: { targetType: "queue", targetValue: "7001", sipDomain: "", dtmf: "" },
+      },
+    ]);
+  });
+
+  it("parses a rules value stored as a JSON string", () => {
+    expect(
+      readEscalationRules({
+        [VOICE_FIELDS.escalationRules]: JSON.stringify([toStoredEscalationRule(phoneRule())]),
+      }),
+    ).toEqual([phoneRule()]);
+  });
+
+  it("synthesizes one phone rule from the legacy keys", () => {
+    expect(
+      readEscalationRules({
+        [VOICE_FIELDS.escalationEnabled]: true,
+        [VOICE_FIELDS.escalationDestination]: "+60123456789",
+        [VOICE_FIELDS.escalationCondition]: "Caller asks for billing",
+      }),
+    ).toEqual([
+      {
+        id: "legacy",
+        type: "phone",
+        label: "Escalation",
+        condition: "Caller asks for billing",
+        phone: { number: "+60123456789" },
+      },
+    ]);
+  });
+
+  it("returns no rules when escalation is off and nothing is stored", () => {
+    expect(
+      readEscalationRules({
+        [VOICE_FIELDS.escalationEnabled]: false,
+        [VOICE_FIELDS.escalationDestination]: "+60123456789",
+      }),
+    ).toEqual([]);
+  });
+
+  it("keeps a corrupt stored array instead of replacing it with the legacy keys", () => {
+    const values = {
+      [VOICE_FIELDS.escalationEnabled]: true,
+      [VOICE_FIELDS.escalationRules]: "[{not json",
+      [VOICE_FIELDS.escalationDestination]: "+60123456789",
+    };
+
+    expect(readEscalationRules(values)).toEqual([]);
+    expect(hasUnreadableEscalationRules(values[VOICE_FIELDS.escalationRules])).toBe(true);
+  });
+});
+
+describe("syncEscalationRules", () => {
+  it("stores the rules array and mirrors rule 0 into the legacy keys", () => {
+    const form = createEscalationForm({
+      [VOICE_FIELDS.escalationEnabled]: true,
+      [VOICE_FIELDS.escalationRules]: JSON.stringify([toStoredEscalationRule(phoneRule())]),
+      [VOICE_FIELDS.escalationDestination]: "",
+      [VOICE_FIELDS.escalationCondition]: "",
+    });
+
+    syncEscalationRules(form);
+
+    expect(form.values[VOICE_FIELDS.escalationRules]).toEqual([
+      toStoredEscalationRule(phoneRule()),
+    ]);
+    expect(form.values[VOICE_FIELDS.escalationDestination]).toBe("+60123456789");
+    expect(form.values[VOICE_FIELDS.escalationCondition]).toBe("Caller asks about invoices");
+  });
+
+  it("clears the legacy phone destination when rule 0 becomes SIP", () => {
+    const form = createEscalationForm({
+      [VOICE_FIELDS.escalationEnabled]: true,
+      [VOICE_FIELDS.escalationRules]: [toStoredEscalationRule(sipRule())],
+      [VOICE_FIELDS.escalationDestination]: "+60123456789",
+      [VOICE_FIELDS.escalationCondition]: "Old condition",
+    });
+
+    syncEscalationRules(form);
+
+    expect(form.values[VOICE_FIELDS.escalationDestination]).toBe("");
+    expect(form.values[VOICE_FIELDS.escalationCondition]).toBe("Caller needs technical help");
+  });
+
+  it("leaves a corrupt rules value untouched", () => {
+    const corrupt = "[{not json";
+    const form = createEscalationForm({
+      [VOICE_FIELDS.escalationEnabled]: true,
+      [VOICE_FIELDS.escalationRules]: corrupt,
+      [VOICE_FIELDS.escalationDestination]: "+60123456789",
+      [VOICE_FIELDS.escalationCondition]: "Old condition",
+    });
+
+    syncEscalationRules(form);
+
+    expect(form.values[VOICE_FIELDS.escalationRules]).toBe(corrupt);
+    expect(form.values[VOICE_FIELDS.escalationDestination]).toBe("+60123456789");
+  });
+});
+
+describe("resolveSipCallTo", () => {
+  it("composes queue, DID, and extension targets with the rule domain", () => {
+    const domain = "acme.sip.twilio.com";
+    expect(resolveSipCallTo({ ...SIP_DESTINATION })).toBe(`sip:7001@${domain}`);
+    expect(
+      resolveSipCallTo({
+        ...SIP_DESTINATION,
+        targetType: "did",
+        targetValue: "+60123456789",
+      }),
+    ).toBe(`sip:60123456789@${domain}`);
+    expect(
+      resolveSipCallTo({ ...SIP_DESTINATION, targetType: "extension", targetValue: "101" }),
+    ).toBe(`sip:101@${domain}`);
+  });
+
+  it("keeps a full SIP URI as typed and drops incomplete targets", () => {
+    expect(
+      resolveSipCallTo({
+        targetType: "uri",
+        targetValue: "sip:sales@acme.example.com",
+        sipDomain: "",
+        dtmf: "",
+      }),
+    ).toBe("sip:sales@acme.example.com");
+    expect(
+      resolveSipCallTo({
+        targetType: "uri",
+        targetValue: "sales@acme.example.com",
+        sipDomain: "",
+        dtmf: "",
+      }),
+    ).toBe("");
+    expect(resolveSipCallTo({ ...SIP_DESTINATION, targetValue: "" })).toBe("");
+  });
+
+  it("uses the agent SIP domain when the rule leaves its domain blank", () => {
+    expect(resolveSipCallTo({ ...SIP_DESTINATION, sipDomain: "" }, "agent.sip.twilio.com")).toBe(
+      "sip:7001@agent.sip.twilio.com",
+    );
+  });
+
+  it("drops a target whose value does not match its type", () => {
+    expect(resolveSipCallTo({ ...SIP_DESTINATION, targetValue: "not a queue!" })).toBe("");
+    expect(resolveSipCallTo({ ...SIP_DESTINATION, targetType: "did", targetValue: "12" })).toBe("");
+  });
+});
+
+describe("escalation validation", () => {
+  it("accepts a complete phone rule and a complete SIP rule", () => {
+    expect(getEscalationRuleErrors(phoneRule())).toEqual({});
+    expect(getEscalationRuleErrors(sipRule())).toEqual({});
+  });
+
+  it("rejects phone numbers that are not E.164", () => {
+    expect(isE164Number("+60123456789")).toBe(true);
+    expect(isE164Number("0123456789")).toBe(false);
+    expect(getEscalationRuleErrors(phoneRule({ phone: { number: "0123" } }))).toMatchObject({
+      number: expect.stringContaining("E.164"),
+    });
+  });
+
+  it("rejects incomplete SIP targets, invalid domains, and DTMF values", () => {
+    expect(
+      getEscalationRuleErrors(sipRule({ sip: { ...SIP_DESTINATION, sipDomain: "" } })),
+    ).toMatchObject({ sipDomain: expect.stringContaining("SIP domain") });
+    expect(
+      getEscalationRuleErrors(
+        sipRule({ sip: { ...SIP_DESTINATION, sipDomain: "" } }),
+        "agent.sip.twilio.com",
+      ),
+    ).toEqual({});
+    expect(
+      getEscalationRuleErrors(sipRule({ sip: { ...SIP_DESTINATION, sipDomain: "not a domain" } })),
+    ).toMatchObject({ sipDomain: expect.stringContaining("valid domain") });
+    expect(
+      getEscalationRuleErrors(
+        sipRule({ sip: { ...SIP_DESTINATION, targetType: "uri", targetValue: "not-a-uri" } }),
+      ),
+    ).toMatchObject({ sipTargetValue: expect.stringContaining("sip:") });
+    expect(isValidDtmf("wwww7001#")).toBe(true);
+    expect(
+      getEscalationRuleErrors(sipRule({ sip: { ...SIP_DESTINATION, dtmf: "12a" } })),
+    ).toMatchObject({ dtmf: expect.stringContaining("digits") });
+  });
+
+  it("rejects invalid fallbacks, long labels, and line breaks in the condition", () => {
+    expect(
+      getEscalationRuleErrors(
+        phoneRule({ fallbackDestination: { type: "phone", phone: { number: "123" } } }),
+      ),
+    ).toMatchObject({ fallback: expect.stringContaining("E.164") });
+    expect(getEscalationRuleErrors(phoneRule({ label: "x".repeat(61) }))).toMatchObject({
+      label: expect.stringContaining("60"),
+    });
+    expect(getEscalationRuleErrors(phoneRule({ condition: "line\nbreak" }))).toMatchObject({
+      condition: expect.stringContaining("line breaks"),
+    });
+  });
+});
+
+describe("createEscalationRule", () => {
+  it("returns an id that does not collide with the current rules", () => {
+    expect(
+      createEscalationRule([phoneRule({ id: "rule-1" }), phoneRule({ id: "rule-3" })]),
+    ).toEqual({
+      id: "rule-4",
+      type: "phone",
+      label: "",
+      condition: "",
+      phone: { number: "" },
+    });
+  });
+});
+
+describe("toStoredEscalationRule", () => {
+  it("stores only the selected destination branch", () => {
+    const stored = toStoredEscalationRule(
+      phoneRule({
+        sip: { targetType: "queue", targetValue: "7001", sipDomain: "", dtmf: "" },
+      }),
+    );
+
+    expect(stored).toEqual({
+      id: "rule-1",
+      type: "phone",
+      label: "Billing",
+      condition: "Caller asks about invoices",
+      phone: { number: "+60123456789" },
+    });
+  });
+});
+
+describe("getTelephonyErrors", () => {
+  it("allows empty values and valid E.164 numbers and domains", () => {
+    expect(getTelephonyErrors({ callerIdNumber: "", sipDomain: "", sipFromNumber: "" })).toEqual(
+      {},
+    );
+    expect(
+      getTelephonyErrors({
+        callerIdNumber: "+60123456789",
+        sipDomain: "acme.sip.twilio.com",
+        sipFromNumber: "+60198765432",
+      }),
+    ).toEqual({});
+  });
+
+  it("rejects malformed values", () => {
+    expect(
+      getTelephonyErrors({
+        callerIdNumber: "0123",
+        sipDomain: "not a domain",
+        sipFromNumber: "123",
+      }),
+    ).toEqual({
+      callerIdNumber: expect.stringContaining("E.164"),
+      sipDomain: expect.stringContaining("valid domain"),
+      sipFromNumber: expect.stringContaining("E.164"),
+    });
   });
 });
