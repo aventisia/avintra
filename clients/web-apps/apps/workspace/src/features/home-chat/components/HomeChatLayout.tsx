@@ -5,6 +5,7 @@ import {
   printChat,
   toChatMarkdown,
 } from "@avplatform/chat";
+import { Skeleton } from "@avplatform/ui";
 import { useDocumentTitle } from "@avplatform/ui/hooks";
 import { cn } from "@avplatform/ui/lib";
 import { downloadBlob } from "@avplatform/ui/utils";
@@ -16,6 +17,7 @@ import { toast } from "sonner";
 import { getMessages } from "../apis/conversation-message.apis";
 import { HOME_CHAT_TEMPORARY_PARAM } from "../constants/home-chat.constant";
 import { useHomeChatActiveChat } from "../hooks/useHomeChatActiveChat.hook";
+import { useHomeChatAgent } from "../hooks/useHomeChatAgent.hook";
 import { useHomeChatHistory } from "../hooks/useHomeChatHistory.hook";
 import { useHomeChatHistoryActions } from "../hooks/useHomeChatHistoryActions.hook";
 import { useHomeChatHistoryPanel } from "../hooks/useHomeChatHistoryPanel.hook";
@@ -41,7 +43,7 @@ const exportChat = async ({ id, title }: HomeChatActiveChat) => {
 /** Lays out Home, the chat-first landing page: the open thread under a bar with its title. */
 export const HomeChatLayout = () => {
   useDocumentTitle("Home");
-  const { sessionKey, ...session } = useHomeChatSession();
+  const { sessionKey, agentFlowVersionId, ...session } = useHomeChatSession();
   const navigate = useNavigate();
   const [isPreferencesOpen, setIsPreferencesOpen] = useState(false);
   const [areSharedLinksOpen, setAreSharedLinksOpen] = useState(false);
@@ -57,6 +59,8 @@ export const HomeChatLayout = () => {
     closeShare,
   } = useHomeChatHistoryPanel();
   const activeChat = useHomeChatActiveChat(session.conversationId, titles.items, titles.isLoading);
+  const chatAgentId = activeChat ? (activeChat.flowVersionId ?? undefined) : agentFlowVersionId;
+  const { agent, isLoading: isAgentLoading } = useHomeChatAgent(chatAgentId);
 
   return (
     <>
@@ -70,26 +74,36 @@ export const HomeChatLayout = () => {
               <EyeSlashIcon className="size-4 text-muted-foreground" />
               Temporary chat
             </span>
-          ) : (
-            activeChat && (
-              <ChatTitle
-                key={activeChat.id}
-                title={activeChat.title}
-                onRename={(title) => renameChat(activeChat.id, title)}
-                onExport={() => void exportChat(activeChat)}
-                onExportPdf={() =>
-                  printChat(activeChat.title).catch(() => toast.error("Couldn't export this chat"))
-                }
-                onShare={() => openShare(activeChat)}
-                isShared={activeChat.isShared}
-                onDelete={() => confirmDelete(activeChat)}
-              />
-            )
-          )
+          ) : activeChat ? (
+            <ChatTitle
+              key={activeChat.id}
+              title={activeChat.title}
+              onRename={(title) => renameChat(activeChat.id, title)}
+              onExport={() => void exportChat(activeChat)}
+              onExportPdf={() =>
+                printChat(activeChat.title).catch(() => toast.error("Couldn't export this chat"))
+              }
+              onShare={() => openShare(activeChat)}
+              isShared={activeChat.isShared}
+              onDelete={() => confirmDelete(activeChat)}
+            />
+          ) : agent ? (
+            <span className="flex min-w-0 items-center gap-1.5 px-1 text-sm font-medium text-ink">
+              <span className="truncate">{agent.name}</span>
+            </span>
+          ) : chatAgentId && isAgentLoading ? (
+            <span
+              className="flex min-w-0 items-center px-1"
+              role="status"
+              aria-label="Loading agent"
+            >
+              <Skeleton className="h-4 w-32 rounded" />
+            </span>
+          ) : null
         }
         actions={
           <>
-            {!session.conversationId && (
+            {!session.conversationId && !chatAgentId && (
               <ChatIconButton
                 label={session.isTemporary ? "Turn off temporary chat" : "Start a temporary chat"}
                 aria-pressed={session.isTemporary}
@@ -110,7 +124,13 @@ export const HomeChatLayout = () => {
           <ChatHistory {...historyProps} onNewChat={() => navigate("/")} onCollapse={close} />
         )}
       >
-        <HomeChatThread key={sessionKey} {...session} />
+        <HomeChatThread
+          key={sessionKey}
+          {...session}
+          flowVersionId={chatAgentId}
+          agent={agent}
+          isAgentLoading={isAgentLoading}
+        />
       </HomeChatFrame>
       <HomeChatPreferencesDialog open={isPreferencesOpen} onOpenChange={setIsPreferencesOpen} />
       <HomeChatProjectDialog projectId={editingProjectId} onClose={closeProjectDialog} />

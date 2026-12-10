@@ -26,6 +26,15 @@ public class AssistChatController : BaseApiController
         return ResultHelper(await _assistChatService.GetArchiveFlowVersionsAsync());
     }
 
+    /// <summary>
+    /// Retrieves a published chat agent's name, description, configured model and default actions for a Home chat.
+    /// </summary>
+    [HttpGet("{flowVersionId:guid}")]
+    public async Task<ActionResult<ServiceResponse<AssistChatAgentDto>>> GetChatAgentAsync(Guid flowVersionId)
+    {
+        return ResultHelper(await _assistChatService.GetChatAgentAsync(flowVersionId));
+    }
+
     // Updates an existing flow version.
     [HttpPut]
     public async Task<ActionResult<ServiceResponse<AssistChatDto>>> UpdateFlowVersionAsync([FromBody] AssistChatDto assistChatDto)

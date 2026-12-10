@@ -6,6 +6,7 @@ public class AssistChatService : IAssistChatService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IResourceFlowAccessService _resourceFlowAccessService;
     private readonly IResourceUserAccessService _resourceUserAccessService;
+    private readonly ICurrentTenantService _currentTenantService;
     private readonly Guid _userId;
 
     public AssistChatService(
@@ -13,7 +14,8 @@ public class AssistChatService : IAssistChatService
         IUnitOfWork unitOfWork,
         IHttpContextAccessor httpContextAccessor,
         IResourceFlowAccessService resourceFlowAccessService,
-        IResourceUserAccessService resourceUserAccessService)
+        IResourceUserAccessService resourceUserAccessService,
+        ICurrentTenantService currentTenantService)
     {
         // Extract and initialize current userId from JWT claims
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -22,6 +24,7 @@ public class AssistChatService : IAssistChatService
         _unitOfWork = unitOfWork;
         _resourceFlowAccessService = resourceFlowAccessService;
         _resourceUserAccessService = resourceUserAccessService;
+        _currentTenantService = currentTenantService;
     }
 
     // Retrieves all assigned (published) flow versions.
@@ -259,6 +262,83 @@ public class AssistChatService : IAssistChatService
         {
             // Log error
             _logger.LogError(ex, "Error retrieving archived flow versions.");
+        }
+
+        return serviceResponse;
+    }
+
+    public async Task<ServiceResponse<AssistChatAgentDto>> GetChatAgentAsync(Guid flowVersionId)
+    {
+        var serviceResponse = ServiceResponse<AssistChatAgentDto>.Create("Failed to retrieve chat agent", 500);
+
+        try
+        {
+            var accessibleFlowVersionIds = await _resourceUserAccessService.GetAccessibleResourceIdsAsync(
+                _userId,
+                ResourceTypeEnum.FlowVersion,
+                ResourceAccessTypeEnum.Owner,
+                ResourceAccessTypeEnum.Edit,
+                ResourceAccessTypeEnum.View);
+
+            // IMPORTANT NOTE: the lookup bypasses the global Tenant/Space filter because a flow version ID
+            // is globally unique within a tenant and the conversation stamps the caller's space, so an agent
+            // from another space must still resolve. Tenant scope is re-applied manually; only space is bypassed.
+            var tenantId = _currentTenantService.CurrentTenantId;
+
+            var flowVersion = await _unitOfWork.FlowVersionRepo
+                .GetByConditionAsync(w =>
+                    w.Id == flowVersionId &&
+                    w.TenantId == tenantId &&
+                    w.Flow.Type == FlowTypesEnum.ChatAgent &&
+                    w.IsPublished &&
+                    !w.IsArchived &&
+                    (w.IsTenantWideAccess || w.CreatedByUserId == _userId || accessibleFlowVersionIds.Contains(w.Id)))
+                .IgnoreQueryFilters()
+                .Select(s => new
+                {
+                    s.Id,
+                    Name = s.Flow != null ? s.Flow.Name : string.Empty,
+                    Description = s.Flow != null ? s.Flow.Description : null,
+                    s.ReactFlowObject,
+                    HistoryReactFlowObject = s.FlowVersionHistories
+                        .OrderByDescending(h => h.CreatedOn)
+                        .Select(h => h.ReactFlowObject)
+                        .FirstOrDefault(),
+                })
+                .FirstOrDefaultAsync();
+
+            if (flowVersion == null)
+            {
+                _logger.LogWarning(
+                    "Chat agent not found or not accessible. FlowVersionId: {Id}, UserId: {UserId}",
+                    flowVersionId,
+                    _userId);
+
+                return serviceResponse.Update("Chat agent not found", 404);
+            }
+
+            var (provider, model) = ChatAgentGraphHelpers.GetChatAgentModel(flowVersion.ReactFlowObject);
+            var defaultActions = AssistChatHelpers.GetChatDefaultActions(
+                flowVersion.HistoryReactFlowObject,
+                flowVersion.ReactFlowObject);
+
+            var chatAgent = new AssistChatAgentDto
+            {
+                FlowVersionId = flowVersion.Id,
+                Name = flowVersion.Name,
+                Description = flowVersion.Description,
+                ModelProvider = provider,
+                ModelId = model,
+                DefaultActions = defaultActions,
+            };
+
+            serviceResponse.Data = chatAgent;
+            serviceResponse.StatusCode = 200;
+            serviceResponse.Message = "Chat agent retrieved successfully.";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving chat agent. FlowVersionId: {Id}", flowVersionId);
         }
 
         return serviceResponse;

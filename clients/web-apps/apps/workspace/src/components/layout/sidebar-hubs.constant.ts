@@ -1,6 +1,5 @@
 import {
   BuildingsIcon,
-  ChatsCircleIcon,
   HardDrivesIcon,
   SlidersHorizontalIcon,
   TreeStructureIcon,
@@ -11,7 +10,6 @@ import type { SidebarHub } from "./sidebar-hub.type";
 /** Hubs shown as single sidebar entries, in sidebar order. */
 export const sidebarHubs: SidebarHub[] = [
   { id: "configure", name: "Configure", Icon: SlidersHorizontalIcon },
-  { id: "assist", name: "Assist", Icon: ChatsCircleIcon },
   { id: "orchestrator", name: "Orchestrator", Icon: HardDrivesIcon },
 ];
 

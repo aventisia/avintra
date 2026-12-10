@@ -19,6 +19,8 @@ import { LLMMessageType } from "../types/llm-message.type";
 
 export type CreateAssistantUIModelAdapterParams = {
   flowVersionId?: string;
+  /** Reads the agent to run on each send, when it is only known once the conversation has loaded. */
+  getFlowVersionId?: () => string | undefined;
   // Accepts the lazy getter instead of a static string
   getConversationId: (allocateIfMissing: boolean) => Promise<string | undefined>;
   onRequestComplete?: () => void;
@@ -175,6 +177,7 @@ type ApprovalDecision = {
  */
 export const createAssistantUIModelAdapter = ({
   flowVersionId,
+  getFlowVersionId,
   getConversationId,
   onRequestComplete,
   onSuggestionsUpdate,
@@ -209,6 +212,8 @@ export const createAssistantUIModelAdapter = ({
     async *run(options) {
       const runId = ++latestRunId;
       onRunStart?.();
+      // Resolved per send: a Home thread learns its agent when the conversation loads.
+      const turnFlowVersionId = getFlowVersionId?.() ?? flowVersionId;
       // Persisted chats own their history server-side (checkpoint + DB); only
       // temporary chats rely on the client sending the prior turns.
       const allMessagesExceptLast = options.messages.slice(0, -1);
@@ -367,7 +372,7 @@ export const createAssistantUIModelAdapter = ({
               holdOpen(
                 streamApprovalDecisions(
                   {
-                    flowVersionId: flowVersionId ?? "",
+                    flowVersionId: turnFlowVersionId ?? "",
                     conversationId: conversationId ?? "",
                     isTempChat,
                     decisions: approvalDecisions,
@@ -385,7 +390,7 @@ export const createAssistantUIModelAdapter = ({
               holdOpen(
                 streamChatCompletion(
                   {
-                    flowVersionId,
+                    flowVersionId: turnFlowVersionId,
                     conversationId: conversationId || null,
                     threadMessages,
                     userInput: userInputText,

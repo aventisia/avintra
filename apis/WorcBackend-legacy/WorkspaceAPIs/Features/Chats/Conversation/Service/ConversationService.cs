@@ -52,19 +52,39 @@ public class ConversationService : IConversationService
         try
         {
             // Fetch active conversations for current user and flow version
-            var conversations = await _unitOfWork.ConversationRepo
+            var rows = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w =>
                     w.FlowVersionId == flowVersionId &&
                     w.UserId == _userId &&
                     w.Status != ConversationStatusEnum.Archived
                 )
                 .OrderByDescending(o => o.CreatedOn)
-                .Include(i => i.Messages)
-                .ProjectToType<ConversationDto>()
+                .Select(w => new ConversationDtoRow
+                {
+                    Id = w.Id,
+                    UserId = w.UserId,
+                    FlowVersionId = w.FlowVersionId,
+                    Title = w.Title,
+                    Status = w.Status,
+                    Channel = w.Channel,
+                    CreatedOn = w.CreatedOn,
+                    LastModifiedOn = w.LastModifiedOn,
+                    IsShared = w.ShareToken != null,
+                    ModelProvider = w.ModelProvider,
+                    ModelId = w.ModelId,
+                    ReasoningEffort = w.ReasoningEffort,
+                    WebSearch = w.WebSearch,
+                    FlowType = w.FlowVersion != null ? w.FlowVersion.Flow.Type : (FlowTypesEnum?)null,
+                    AgentName = w.FlowVersion != null ? w.FlowVersion.Flow.Name : null,
+                    LatestMessage = w.Messages
+                        .OrderByDescending(m => m.CreatedOn)
+                        .Select(m => m.Content)
+                        .FirstOrDefault(),
+                })
                 .ToListAsync();
 
             // Assign success response
-            serviceResponse.Data = conversations;
+            serviceResponse.Data = rows.Select(ToConversationDto).ToList();
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Active conversations retrieved successfully.";
         }
@@ -90,19 +110,39 @@ public class ConversationService : IConversationService
         try
         {
             // Fetch archived conversations for current user and flow version
-            var conversations = await _unitOfWork.ConversationRepo
+            var rows = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w =>
                     w.FlowVersionId == flowVersionId &&
                     w.UserId == _userId &&
                     w.Status == ConversationStatusEnum.Archived
                 )
                 .OrderByDescending(o => o.LastModifiedOn)
-                .Include(i => i.Messages)
-                .ProjectToType<ConversationDto>()
+                .Select(w => new ConversationDtoRow
+                {
+                    Id = w.Id,
+                    UserId = w.UserId,
+                    FlowVersionId = w.FlowVersionId,
+                    Title = w.Title,
+                    Status = w.Status,
+                    Channel = w.Channel,
+                    CreatedOn = w.CreatedOn,
+                    LastModifiedOn = w.LastModifiedOn,
+                    IsShared = w.ShareToken != null,
+                    ModelProvider = w.ModelProvider,
+                    ModelId = w.ModelId,
+                    ReasoningEffort = w.ReasoningEffort,
+                    WebSearch = w.WebSearch,
+                    FlowType = w.FlowVersion != null ? w.FlowVersion.Flow.Type : (FlowTypesEnum?)null,
+                    AgentName = w.FlowVersion != null ? w.FlowVersion.Flow.Name : null,
+                    LatestMessage = w.Messages
+                        .OrderByDescending(m => m.CreatedOn)
+                        .Select(m => m.Content)
+                        .FirstOrDefault(),
+                })
                 .ToListAsync();
 
             // Assign success response
-            serviceResponse.Data = conversations;
+            serviceResponse.Data = rows.Select(ToConversationDto).ToList();
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Archived conversations retrieved successfully.";
         }
@@ -133,11 +173,9 @@ public class ConversationService : IConversationService
                     w.Status != ConversationStatusEnum.Archived
                 )
                 .OrderByDescending(o => o.CreatedOn)
-                .Include(i => i.Messages)
-                .ProjectToType<ConversationDto>()
                 .ToListAsync();
 
-            serviceResponse.Data = conversations;
+            serviceResponse.Data = conversations.Adapt<List<ConversationDto>>();
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Active conversations retrieved successfully.";
         }
@@ -167,11 +205,9 @@ public class ConversationService : IConversationService
                     w.Status == ConversationStatusEnum.Archived
                 )
                 .OrderByDescending(o => o.LastModifiedOn)
-                .Include(i => i.Messages)
-                .ProjectToType<ConversationDto>()
                 .ToListAsync();
 
-            serviceResponse.Data = conversations;
+            serviceResponse.Data = conversations.Adapt<List<ConversationDto>>();
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Archived conversations retrieved successfully.";
         }
@@ -187,43 +223,116 @@ public class ConversationService : IConversationService
     {
         var serviceResponse = ServiceResponse<IEnumerable<LandingConversationDto>>.Create("Failed to retrieve conversations", 500);
 
-        var query = _unitOfWork.ConversationRepo.GetByConditionAsync(w =>
-            w.FlowVersionId == null &&
-            w.UserId == _userId &&
-            (shared || (w.Status == ConversationStatusEnum.Archived) == archived) &&
-            w.Title != null);
-
-        var trimmedSearch = search?.Trim();
-        if (!string.IsNullOrEmpty(trimmedSearch))
+        try
         {
-            var pattern = $"%{SearchByQueryHelpers.EscapeLikePattern(trimmedSearch)}%";
-            query = trimmedSearch.Length < MinMessageSearchLength
-                ? query.Where(w => EF.Functions.ILike(w.Title!, pattern, "\\"))
-                : query.Where(w =>
-                    EF.Functions.ILike(w.Title!, pattern, "\\") ||
-                    w.Messages.Any(m => EF.Functions.ILike(m.Content, pattern, "\\")));
-        }
+            var accessibleFlowVersionIds = await _resourceUserAccessService.GetAccessibleResourceIdsAsync(
+                _userId,
+                ResourceTypeEnum.FlowVersion,
+                ResourceAccessTypeEnum.Owner,
+                ResourceAccessTypeEnum.Edit,
+                ResourceAccessTypeEnum.View);
 
-        if (projectId.HasValue)
+            var tenantId = _currentTenantService.CurrentTenantId;
+            var spaceId = _currentTenantService.CurrentSpaceId;
+
+            // IMPORTANT NOTE: the query bypasses the global Tenant/Space filter so the joined agent
+            // lookup escapes the space filter: a flow version ID is globally unique within a tenant and
+            // the conversation stamps the caller's space, so an agent from another space must still list.
+            // The conversation's own tenant+space scope is re-applied manually below; only the agent lookup is space-agnostic.
+            var query = _unitOfWork.ConversationRepo.GetByConditionAsync(w =>
+                w.UserId == _userId &&
+                w.TenantId == tenantId &&
+                (spaceId == Guid.Empty ? w.SpaceId == null : w.SpaceId == spaceId) &&
+                (shared || (w.Status == ConversationStatusEnum.Archived) == archived) &&
+                (
+                    (w.FlowVersionId == null && w.Title != null) ||
+                    (w.FlowVersionId != null &&
+                     w.FlowVersion != null &&
+                     w.FlowVersion.TenantId == tenantId &&
+                     w.FlowVersion.Flow.Type == FlowTypesEnum.ChatAgent &&
+                     w.FlowVersion.IsPublished &&
+                     !w.FlowVersion.IsArchived &&
+                     (w.FlowVersion.IsTenantWideAccess ||
+                      w.FlowVersion.CreatedByUserId == _userId ||
+                      accessibleFlowVersionIds.Contains(w.FlowVersionId.Value)))
+                ))
+                .IgnoreQueryFilters();
+
+            var trimmedSearch = search?.Trim();
+            if (!string.IsNullOrEmpty(trimmedSearch))
+            {
+                var pattern = $"%{SearchByQueryHelpers.EscapeLikePattern(trimmedSearch)}%";
+                query = trimmedSearch.Length < MinMessageSearchLength
+                    ? query.Where(w =>
+                        EF.Functions.ILike(w.Title!, pattern, "\\") ||
+                        (w.FlowVersionId != null &&
+                         EF.Functions.ILike(w.FlowVersion!.Flow!.Name, pattern, "\\")))
+                    : query.Where(w =>
+                        EF.Functions.ILike(w.Title!, pattern, "\\") ||
+                        (w.FlowVersionId != null &&
+                         EF.Functions.ILike(w.FlowVersion!.Flow!.Name, pattern, "\\")) ||
+                        w.Messages.Any(m => EF.Functions.ILike(m.Content, pattern, "\\")));
+            }
+
+            if (projectId.HasValue)
+            {
+                query = query.Where(w => w.ProjectId == projectId.Value);
+            }
+
+            if (shared)
+            {
+                query = query.Where(w => w.ShareToken != null);
+            }
+
+            var rows = await query
+                .OrderByDescending(o => o.IsPinned)
+                .ThenByDescending(o => o.LastModifiedOn)
+                .ThenByDescending(o => o.Id)
+                .Skip(Math.Max(skip, 0))
+                .Take(Math.Clamp(take, 1, 100))
+                .Select(s => new
+                {
+                    s.Id,
+                    s.FlowVersionId,
+                    s.Title,
+                    s.LastModifiedOn,
+                    s.IsPinned,
+                    s.ProjectId,
+                    IsShared = s.ShareToken != null,
+                    AgentName = s.FlowVersion != null && s.FlowVersion.Flow != null
+                        ? s.FlowVersion.Flow.Name
+                        : null,
+                    LatestMessage = s.Messages
+                        .OrderByDescending(m => m.CreatedOn)
+                        .Select(m => m.Content)
+                        .FirstOrDefault(),
+                })
+                .ToListAsync();
+
+            var conversations = rows
+                .Select(row => new LandingConversationDto
+                {
+                    Id = row.Id,
+                    FlowVersionId = row.FlowVersionId,
+                    Title = row.FlowVersionId == null
+                        ? row.Title ?? "Untitled Conversation"
+                        : ConversationHelpers.BuildAgentConversationTitle(
+                            row.AgentName,
+                            row.Title ?? ConversationHelpers.ShortenConversationTitle(row.LatestMessage)),
+                    LastModifiedOn = row.LastModifiedOn,
+                    IsPinned = row.IsPinned,
+                    ProjectId = row.ProjectId,
+                    IsShared = row.IsShared,
+                })
+                .ToList();
+
+            return serviceResponse.Update(null, 200, conversations);
+        }
+        catch (Exception ex)
         {
-            query = query.Where(w => w.ProjectId == projectId.Value);
+            _logger.LogError(ex, "[GetLandingConversations] Failed for UserId {UserId}", _userId);
+            return serviceResponse;
         }
-
-        if (shared)
-        {
-            query = query.Where(w => w.ShareToken != null);
-        }
-
-        var conversations = await query
-            .OrderByDescending(o => o.IsPinned)
-            .ThenByDescending(o => o.LastModifiedOn)
-            .ThenByDescending(o => o.Id)
-            .Skip(Math.Max(skip, 0))
-            .Take(Math.Clamp(take, 1, 100))
-            .Select(s => new LandingConversationDto { Id = s.Id, Title = s.Title!, LastModifiedOn = s.LastModifiedOn, IsPinned = s.IsPinned, ProjectId = s.ProjectId, IsShared = s.ShareToken != null })
-            .ToListAsync();
-
-        return serviceResponse.Update(null, 200, conversations);
     }
 
     public async Task<ServiceResponse<ConversationDto>> GetByIdAsync(Guid conversationId)
@@ -232,15 +341,36 @@ public class ConversationService : IConversationService
 
         try
         {
-            var conversation = await _unitOfWork.ConversationRepo
+            var row = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w => w.Id == conversationId && w.UserId == _userId)
-                .ProjectToType<ConversationDto>()
+                .Select(w => new ConversationDtoRow
+                {
+                    Id = w.Id,
+                    UserId = w.UserId,
+                    FlowVersionId = w.FlowVersionId,
+                    Title = w.Title,
+                    Status = w.Status,
+                    Channel = w.Channel,
+                    CreatedOn = w.CreatedOn,
+                    LastModifiedOn = w.LastModifiedOn,
+                    IsShared = w.ShareToken != null,
+                    ModelProvider = w.ModelProvider,
+                    ModelId = w.ModelId,
+                    ReasoningEffort = w.ReasoningEffort,
+                    WebSearch = w.WebSearch,
+                    FlowType = w.FlowVersion != null ? w.FlowVersion.Flow.Type : (FlowTypesEnum?)null,
+                    AgentName = w.FlowVersion != null ? w.FlowVersion.Flow.Name : null,
+                    LatestMessage = w.Messages
+                        .OrderByDescending(m => m.CreatedOn)
+                        .Select(m => m.Content)
+                        .FirstOrDefault(),
+                })
                 .SingleOrDefaultAsync();
 
-            if (conversation == null)
+            if (row == null)
                 return serviceResponse.Update("Conversation not found", 404);
 
-            return serviceResponse.Update(null, 200, conversation);
+            return serviceResponse.Update(null, 200, ToConversationDto(row));
         }
         catch (Exception ex)
         {
@@ -282,7 +412,11 @@ public class ConversationService : IConversationService
                     return serviceResponse;
                 }
 
-                serviceResponse.Data = landingConversation.Adapt<ConversationDto>();
+            // Assign success response with the stored title path so write and read agree.
+            var createdLandingRow = await GetConversationRowByIdAsync(landingConversation.Id);
+            serviceResponse.Data = createdLandingRow is null
+                ? landingConversation.Adapt<ConversationDto>()
+                : ToConversationDto(createdLandingRow);
                 serviceResponse.StatusCode = 200;
                 serviceResponse.Message = "Conversation created successfully.";
                 return serviceResponse;
@@ -297,8 +431,10 @@ public class ConversationService : IConversationService
             var flowVersion = await _unitOfWork.FlowVersionRepo
                 .GetByConditionAsync(w =>
                     w.Id == flowVersionId &&
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
                     (w.Flow.Type == FlowTypesEnum.ChatAgent || w.Flow.Type == FlowTypesEnum.VoiceAgent) &&
-                    w.IsPublished)
+                    w.IsPublished &&
+                    !w.IsArchived)
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
 
@@ -310,8 +446,7 @@ public class ConversationService : IConversationService
                     conversationDto.FlowVersionId,
                     _userId);
 
-                serviceResponse.Message = "Flow version not found.";
-                return serviceResponse;
+                return serviceResponse.Update("Flow version not found.", 404);
             }
 
             // Validate that the current user owns the flow version, has tenant-wide access,
@@ -333,8 +468,7 @@ public class ConversationService : IConversationService
                     conversationDto.FlowVersionId,
                     _userId);
 
-                serviceResponse.Message = "You do not have access to this agent.";
-                return serviceResponse;
+                return serviceResponse.Update("You do not have access to this agent.", 403);
             }
 
             // Trim dto' string props
@@ -363,8 +497,11 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
-            // Assign success response
-            serviceResponse.Data = conversation.Adapt<ConversationDto>();
+            // Assign success response from a fresh read so the agent title matches GET.
+            var createdRow = await GetConversationRowByIdAsync(conversation.Id);
+            serviceResponse.Data = createdRow is null
+                ? conversation.Adapt<ConversationDto>()
+                : ToConversationDto(createdRow);
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Conversation created successfully.";
         }
@@ -410,8 +547,14 @@ public class ConversationService : IConversationService
             // Trim dto' string props
             conversationDto = TrimDtoStringPropsUtil.TrimDtoStringProps(conversationDto);
 
+            // A conversation's owner and agent are fixed at creation; the update cannot rebind them.
+            var userId = conversation.UserId;
+            var flowVersionId = conversation.FlowVersionId;
+
             // Map updated fields
             conversationDto.Adapt(conversation);
+            conversation.UserId = userId;
+            conversation.FlowVersionId = flowVersionId;
 
             // Update entity
             _unitOfWork.ConversationRepo.Update(conversation);
@@ -423,8 +566,11 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
-            // Assign success response
-            serviceResponse.Data = conversation.Adapt<ConversationDto>();
+            // Assign success response from a fresh read so the agent title matches GET.
+            var updatedRow = await GetConversationRowByIdAsync(conversation.Id);
+            serviceResponse.Data = updatedRow is null
+                ? conversation.Adapt<ConversationDto>()
+                : ToConversationDto(updatedRow);
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Conversation updated successfully.";
         }
@@ -440,83 +586,141 @@ public class ConversationService : IConversationService
     {
         var serviceResponse = ServiceResponse<bool>.Create("Failed to rename conversation", 500);
 
-        var title = updateConversationTitleDto.Title.Trim();
-        if (title.Length == 0)
-            return serviceResponse.Update("Title is required", 400);
+        try
+        {
+            var title = updateConversationTitleDto.Title.Trim();
+            if (title.Length == 0)
+                return serviceResponse.Update("Title is required", 400);
 
-        var updated = await _unitOfWork.ConversationRepo
-            .GetByConditionAsync(w =>
-                w.Id == updateConversationTitleDto.Id &&
-                w.FlowVersionId == null &&
-                w.UserId == _userId)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.Title, title));
+            var conversation = await _unitOfWork.ConversationRepo
+                .GetByConditionAsync(w =>
+                    w.Id == updateConversationTitleDto.Id &&
+                    w.UserId == _userId &&
+                    (w.FlowVersionId == null ||
+                     (w.FlowVersion != null && w.FlowVersion.Flow.Type == FlowTypesEnum.ChatAgent)))
+                .Include(w => w.FlowVersion!)
+                    .ThenInclude(v => v.Flow)
+                .SingleOrDefaultAsync();
 
-        return updated == 0
-            ? serviceResponse.Update("Conversation not found", 404)
-            : serviceResponse.Update(null, 200, true);
+            if (conversation == null)
+                return serviceResponse.Update("Conversation not found", 404);
+
+            // An agent chat keeps its agent-name prefix even when the client sends only the chat title.
+            if (conversation.FlowVersionId != null)
+                title = ConversationHelpers.BuildAgentConversationTitle(
+                    conversation.FlowVersion?.Flow?.Name,
+                    title);
+
+            conversation.Title = ConversationHelpers.CapConversationTitle(title);
+            _unitOfWork.ConversationRepo.Update(conversation);
+
+            if (!await _unitOfWork.SaveAsync())
+                return serviceResponse;
+
+            return serviceResponse.Update(null, 200, true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[UpdateLandingConversationTitle] Failed for Id {ConversationId}", updateConversationTitleDto.Id);
+            return serviceResponse;
+        }
     }
 
     public async Task<ServiceResponse<bool>> UpdateLandingConversationPinAsync(UpdateConversationPinDto updateConversationPinDto)
     {
         var serviceResponse = ServiceResponse<bool>.Create("Failed to pin conversation", 500);
 
-        var updated = await _unitOfWork.ConversationRepo
-            .GetByConditionAsync(w =>
-                w.Id == updateConversationPinDto.Id &&
-                w.FlowVersionId == null &&
-                w.UserId == _userId)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.IsPinned, updateConversationPinDto.IsPinned));
+        try
+        {
+            // ExecuteUpdateAsync leaves LastModifiedOn alone, so pinning doesn't reorder the history.
+            var updated = await _unitOfWork.ConversationRepo
+                .GetByConditionAsync(w =>
+                    w.Id == updateConversationPinDto.Id &&
+                    w.UserId == _userId &&
+                    (w.FlowVersionId == null ||
+                     (w.FlowVersion != null && w.FlowVersion.Flow.Type == FlowTypesEnum.ChatAgent)))
+                .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.IsPinned, updateConversationPinDto.IsPinned));
 
-        return updated == 0
-            ? serviceResponse.Update("Conversation not found", 404)
-            : serviceResponse.Update(null, 200, true);
+            return updated == 0
+                ? serviceResponse.Update("Conversation not found", 404)
+                : serviceResponse.Update(null, 200, true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[UpdateLandingConversationPin] Failed for Id {ConversationId}", updateConversationPinDto.Id);
+            return serviceResponse;
+        }
     }
 
     public async Task<ServiceResponse<bool>> UpdateLandingConversationSettingsAsync(UpdateConversationSettingsDto updateConversationSettingsDto)
     {
         var serviceResponse = ServiceResponse<bool>.Create("Failed to save chat settings", 500);
 
-        var updated = await _unitOfWork.ConversationRepo
-            .GetByConditionAsync(w =>
-                w.Id == updateConversationSettingsDto.Id &&
-                w.FlowVersionId == null &&
-                w.UserId == _userId)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(c => c.ModelProvider, updateConversationSettingsDto.ModelProvider)
-                .SetProperty(c => c.ModelId, updateConversationSettingsDto.ModelId)
-                .SetProperty(c => c.ReasoningEffort, updateConversationSettingsDto.ReasoningEffort)
-                .SetProperty(c => c.WebSearch, updateConversationSettingsDto.WebSearch));
+        try
+        {
+            var updated = await _unitOfWork.ConversationRepo
+                .GetByConditionAsync(w =>
+                    w.Id == updateConversationSettingsDto.Id &&
+                    w.FlowVersionId == null &&
+                    w.UserId == _userId)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(c => c.ModelProvider, updateConversationSettingsDto.ModelProvider)
+                    .SetProperty(c => c.ModelId, updateConversationSettingsDto.ModelId)
+                    .SetProperty(c => c.ReasoningEffort, updateConversationSettingsDto.ReasoningEffort)
+                    .SetProperty(c => c.WebSearch, updateConversationSettingsDto.WebSearch));
 
-        return updated == 0
-            ? serviceResponse.Update("Conversation not found", 404)
-            : serviceResponse.Update(null, 200, true);
+            return updated == 0
+                ? serviceResponse.Update("Conversation not found", 404)
+                : serviceResponse.Update(null, 200, true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[UpdateLandingConversationSettings] Failed for Id {ConversationId}", updateConversationSettingsDto.Id);
+            return serviceResponse;
+        }
     }
 
     public async Task<ServiceResponse<bool>> UpdateLandingConversationProjectAsync(UpdateConversationProjectDto updateConversationProjectDto)
     {
         var serviceResponse = ServiceResponse<bool>.Create("Failed to move conversation", 500);
 
-        if (updateConversationProjectDto.ProjectId.HasValue)
+        try
         {
-            var projectExists = await _unitOfWork.ChatProjectRepo
-                .GetByConditionAsync(w => w.Id == updateConversationProjectDto.ProjectId.Value && w.UserId == _userId)
-                .AnyAsync();
+            if (updateConversationProjectDto.ProjectId.HasValue)
+            {
+                var projectExists = await _unitOfWork.ChatProjectRepo
+                    .GetByConditionAsync(w => w.Id == updateConversationProjectDto.ProjectId.Value && w.UserId == _userId)
+                    .AnyAsync();
 
-            if (!projectExists)
-                return serviceResponse.Update("Project not found", 404);
+                if (!projectExists)
+                    return serviceResponse.Update("Project not found", 404);
+            }
+
+            var conversation = await _unitOfWork.ConversationRepo
+                .GetByConditionAsync(w =>
+                    w.Id == updateConversationProjectDto.Id &&
+                    w.UserId == _userId &&
+                    (w.FlowVersionId == null ||
+                     (w.FlowVersion != null && w.FlowVersion.Flow.Type == FlowTypesEnum.ChatAgent)))
+                .SingleOrDefaultAsync();
+
+            if (conversation == null)
+                return serviceResponse.Update("Conversation not found", 404);
+
+            conversation.ProjectId = updateConversationProjectDto.ProjectId;
+            // ExecuteUpdateAsync leaves LastModifiedOn alone, so keep it here too: moving a chat doesn't reorder the history.
+            _unitOfWork.ConversationRepo.Update(conversation);
+
+            if (!await _unitOfWork.SaveAsync())
+                return serviceResponse;
+
+            return serviceResponse.Update(null, 200, true);
         }
-
-        // ExecuteUpdateAsync leaves LastModifiedOn alone, so moving a chat doesn't reorder the history.
-        var updated = await _unitOfWork.ConversationRepo
-            .GetByConditionAsync(w =>
-                w.Id == updateConversationProjectDto.Id &&
-                w.FlowVersionId == null &&
-                w.UserId == _userId)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(c => c.ProjectId, updateConversationProjectDto.ProjectId));
-
-        return updated == 0
-            ? serviceResponse.Update("Conversation not found", 404)
-            : serviceResponse.Update(null, 200, true);
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[UpdateLandingConversationProject] Failed for Id {ConversationId}", updateConversationProjectDto.Id);
+            return serviceResponse;
+        }
     }
 
     // Archives a conversation.
@@ -857,15 +1061,36 @@ public class ConversationService : IConversationService
             if (string.IsNullOrWhiteSpace(shareToken))
                 return serviceResponse.Update("Shared conversation not found", 404);
 
-            var conversation = await _unitOfWork.ConversationRepo
+            var row = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w => w.ShareToken == shareToken)
-                .ProjectToType<ConversationDto>()
+                .Select(w => new ConversationDtoRow
+                {
+                    Id = w.Id,
+                    UserId = w.UserId,
+                    FlowVersionId = w.FlowVersionId,
+                    Title = w.Title,
+                    Status = w.Status,
+                    Channel = w.Channel,
+                    CreatedOn = w.CreatedOn,
+                    LastModifiedOn = w.LastModifiedOn,
+                    IsShared = w.ShareToken != null,
+                    ModelProvider = w.ModelProvider,
+                    ModelId = w.ModelId,
+                    ReasoningEffort = w.ReasoningEffort,
+                    WebSearch = w.WebSearch,
+                    FlowType = w.FlowVersion != null ? w.FlowVersion.Flow.Type : (FlowTypesEnum?)null,
+                    AgentName = w.FlowVersion != null ? w.FlowVersion.Flow.Name : null,
+                    LatestMessage = w.Messages
+                        .OrderByDescending(m => m.CreatedOn)
+                        .Select(m => m.Content)
+                        .FirstOrDefault(),
+                })
                 .SingleOrDefaultAsync();
 
-            if (conversation == null)
+            if (row == null)
                 return serviceResponse.Update("Shared conversation not found", 404);
 
-            return serviceResponse.Update(null, 200, conversation);
+            return serviceResponse.Update(null, 200, ToConversationDto(row));
         }
         catch (Exception ex)
         {
@@ -1059,6 +1284,55 @@ public class ConversationService : IConversationService
         }
     }
 
+    private static ConversationDto ToConversationDto(ConversationDtoRow row) => new()
+    {
+        Id = row.Id,
+        UserId = row.UserId,
+        FlowVersionId = row.FlowVersionId,
+        Title = ConversationHelpers.BuildConversationTitle(
+            row.FlowVersionId,
+            row.FlowType,
+            row.AgentName,
+            row.Title,
+            row.LatestMessage),
+        Status = row.Status,
+        Channel = row.Channel,
+        CreatedOn = row.CreatedOn,
+        LastModifiedOn = row.LastModifiedOn,
+        IsShared = row.IsShared,
+        ModelProvider = row.ModelProvider,
+        ModelId = row.ModelId,
+        ReasoningEffort = row.ReasoningEffort,
+        WebSearch = row.WebSearch,
+    };
+
+    private Task<ConversationDtoRow?> GetConversationRowByIdAsync(Guid conversationId) =>
+        _unitOfWork.ConversationRepo
+            .GetByConditionAsync(w => w.Id == conversationId && w.UserId == _userId)
+            .Select(w => new ConversationDtoRow
+            {
+                Id = w.Id,
+                UserId = w.UserId,
+                FlowVersionId = w.FlowVersionId,
+                Title = w.Title,
+                Status = w.Status,
+                Channel = w.Channel,
+                CreatedOn = w.CreatedOn,
+                LastModifiedOn = w.LastModifiedOn,
+                IsShared = w.ShareToken != null,
+                ModelProvider = w.ModelProvider,
+                ModelId = w.ModelId,
+                ReasoningEffort = w.ReasoningEffort,
+                WebSearch = w.WebSearch,
+                FlowType = w.FlowVersion != null ? w.FlowVersion.Flow.Type : (FlowTypesEnum?)null,
+                AgentName = w.FlowVersion != null ? w.FlowVersion.Flow.Name : null,
+                LatestMessage = w.Messages
+                    .OrderByDescending(m => m.CreatedOn)
+                    .Select(m => m.Content)
+                    .FirstOrDefault(),
+            })
+            .SingleOrDefaultAsync();
+
     private async Task<bool> DeleteVoiceRecordingsAsync(IEnumerable<Conversation> conversations)
     {
         var voiceConversations = conversations
@@ -1108,4 +1382,27 @@ public class ConversationService : IConversationService
 
         return true;
     }
+}
+
+/// <summary>
+/// The conversation fields the DTO needs plus the latest message and agent data used for its title.
+/// </summary>
+internal sealed class ConversationDtoRow
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public Guid? FlowVersionId { get; set; }
+    public string? Title { get; set; }
+    public ConversationStatusEnum Status { get; set; }
+    public ConversationChannelEnum Channel { get; set; }
+    public DateTimeOffset CreatedOn { get; set; }
+    public DateTimeOffset LastModifiedOn { get; set; }
+    public bool IsShared { get; set; }
+    public string? ModelProvider { get; set; }
+    public string? ModelId { get; set; }
+    public string? ReasoningEffort { get; set; }
+    public bool? WebSearch { get; set; }
+    public FlowTypesEnum? FlowType { get; set; }
+    public string? AgentName { get; set; }
+    public string? LatestMessage { get; set; }
 }

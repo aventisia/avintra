@@ -13,7 +13,6 @@ import { isRouteWithin } from "@avplatform/ui/utils";
 import agentRiskRegistry from "./guides/agent-risk-registry.md?raw";
 import agents from "./guides/agents.md?raw";
 import apiKeys from "./guides/api-keys.md?raw";
-import assistChats from "./guides/assist-chats.md?raw";
 import assistQueues from "./guides/assist-queues.md?raw";
 import configstore from "./guides/config-store.md?raw";
 import conversations from "./guides/conversations.md?raw";
@@ -240,16 +239,6 @@ const guides: HelpGuideContent[] = [
     section: "orchestrator",
     docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator",
     content: apiKeys,
-  },
-  // Assist
-  {
-    id: "assist-chats",
-    routes: ["/assist/chats"],
-    title: "Assist — chats",
-    summary: "Review and continue your conversations with agents.",
-    section: "assist",
-    docsSiteUrl: "https://docs.aventisia.com/workspace",
-    content: assistChats,
   },
   // Tenant Admin
   {

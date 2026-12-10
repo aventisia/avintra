@@ -22,8 +22,9 @@ public class ConversationDto
     public Guid? FlowVersionId { get; set; }
 
     /// <summary>
-    /// Gets or sets the conversation title. Landing conversations use their stored title, empty until the first turn titles them;
-    /// agent conversations use the most recent message content truncated to 120 characters, or "Untitled Conversation".
+    /// Gets or sets the conversation title. Landing conversations use their stored title, or
+    /// "Untitled Conversation" when none is stored; chat-agent conversations use
+    /// `Agent name · (stored title or latest message)`, and other agent conversations use the latest message.
     /// </summary>
     public string Title { get; set; } = "Untitled Conversation";
 
