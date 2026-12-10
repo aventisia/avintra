@@ -1,0 +1,40 @@
+meta {
+  name: Invoke custom tool follows a redirect
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/cloud-connector/custom-tool/invoke
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "agentId": "00000000-0000-0000-0000-000000000000",
+    "agentName": "Bruno Custom Tool Redirect Test",
+    "provider": "customtool",
+    "action": "{{REDIRECT_ON_CUSTOM_TOOL_ACTION}}",
+    "credentialName": null,
+    "payload": {}
+  }
+}
+
+script:post-response {
+  const status = res.getStatus();
+  const body = res.getBody();
+
+  test("returns the final response of the redirect chain", function() {
+    expect(status).to.equal(200);
+    expect(body.data).to.have.property("success", true);
+    expect(body.data).to.have.property("upstreamStatusCode", 200);
+  });
+}
+
+tests {
+  // Prereq: REDIRECT_ON_CUSTOM_TOOL_ACTION env var = "{toolName}.{operationId}" of an active
+  // Custom tool created with followRedirects true, whose operation calls a public address that
+  // answers with one redirect to a JSON endpoint (e.g. base URL https://httpbin.org and path
+  // /redirect-to?url=https://httpbin.org/get). Verify the operation with tools/{toolId}/test first.
+}

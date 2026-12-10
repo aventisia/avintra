@@ -548,6 +548,7 @@ public class ToolService : IToolService
             toolToUpdate.BaseUrl = toolDto.BaseUrl;
             toolToUpdate.AuthenticationType = toolDto.AuthenticationType;
             toolToUpdate.CredentialName = toolDto.CredentialName;
+            toolToUpdate.FollowRedirects = toolDto.FollowRedirects;
             toolToUpdate.IsTenantWideAccess = toolDto.IsTenantWideAccess;
             toolToUpdate.LastModifiedByUserId = _currentUserId;
             toolToUpdate.LastModifiedOn = DateTimeOffset.UtcNow;

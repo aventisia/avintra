@@ -46,7 +46,9 @@ from app.features.custom_tools.custom_tool_executor import (
     path_placeholder_names,
     resolve_path_template,
     send_capped_request,
+    send_following_redirects,
 )
+from app.features.custom_tools.custom_tool_executor import MAX_REDIRECTS, RedirectRefusedError
 from app.features.custom_tools.custom_tool_loader import load_custom_tools
 from app.features.custom_tools.schemas import ToolOperation
 from app.features.custom_tools.service import _resolve_operation, execute_tool_test
@@ -514,6 +516,383 @@ def test_send_capped_request_does_not_follow_redirects():
 
     status_code, _ = asyncio.run(run())
     assert status_code == 302
+
+
+# ---------------------------------------------------------------------------
+# Following redirects
+# ---------------------------------------------------------------------------
+
+_SECRET_QUERY = "user_content_key=SECRET-ONE-TIME-KEY"
+
+
+@pytest.fixture
+def public_hosts(monkeypatch):
+    async def resolve(host):
+        if host.startswith("internal."):
+            raise UnsafeUrlError("URL resolves to a non-public address.")
+        return []
+
+    monkeypatch.setattr(url_guard, "resolve_public_addresses_async", resolve)
+
+
+def _follow(handler, *, method="GET", url="https://api.example.test/exec", headers=None, params=None, json_body=None):
+    requests: list[httpx.Request] = []
+
+    def recording_handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return handler(request)
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(recording_handler), follow_redirects=False
+        ) as client:
+            return await send_following_redirects(
+                client,
+                method=method,
+                url=url,
+                headers=headers or {},
+                params=params or {},
+                json_body=json_body,
+            )
+
+    return run, requests
+
+
+def _redirect(status: int, location: str) -> httpx.Response:
+    return httpx.Response(status, headers={"Location": location})
+
+
+def test_follow_redirects_returns_final_response(public_hosts):
+    def handler(request):
+        if request.url.host == "api.example.test":
+            return _redirect(302, f"https://content.example.test/echo?{_SECRET_QUERY}")
+        return httpx.Response(200, content=b'{"ok": true}')
+
+    run, requests = _follow(handler)
+    status_code, content = asyncio.run(run())
+
+    assert (status_code, content) == (200, b'{"ok": true}')
+    assert [request.url.host for request in requests] == ["api.example.test", "content.example.test"]
+
+
+def test_follow_redirects_keeps_the_query_string_of_the_redirect_target(public_hosts):
+    def handler(request):
+        if request.url.path == "/exec":
+            return _redirect(302, "https://content.example.test/echo?user_content_key=abc&lib=xyz")
+        if request.url.path == "/echo":
+            return _redirect(302, "/next?a=1")
+        return httpx.Response(200, content=b"ok")
+
+    run, requests = _follow(handler, params={"q": "1"})
+    asyncio.run(run())
+
+    assert [str(request.url) for request in requests] == [
+        "https://api.example.test/exec?q=1",
+        "https://content.example.test/echo?user_content_key=abc&lib=xyz",
+        "https://content.example.test/next?a=1",
+    ]
+
+
+def test_follow_redirects_resolves_relative_location(public_hosts):
+    def handler(request):
+        if request.url.path == "/exec":
+            return _redirect(301, "/moved")
+        return httpx.Response(200, content=b"ok")
+
+    run, requests = _follow(handler)
+    asyncio.run(run())
+
+    assert str(requests[1].url) == "https://api.example.test/moved"
+
+
+def test_follow_redirects_refuses_non_public_hop_without_calling_it(public_hosts):
+    def handler(request):
+        return _redirect(302, "https://internal.example.test/admin")
+
+    run, requests = _follow(handler)
+    with pytest.raises(RedirectRefusedError, match="non-public"):
+        asyncio.run(run())
+
+    assert [request.url.host for request in requests] == ["api.example.test"]
+
+
+def test_follow_redirects_refuses_https_to_http_without_calling_it(public_hosts):
+    def handler(request):
+        return _redirect(302, "http://other.example.test/plain")
+
+    run, requests = _follow(handler)
+    with pytest.raises(RedirectRefusedError, match="https to http"):
+        asyncio.run(run())
+
+    assert len(requests) == 1
+
+
+def test_follow_redirects_allows_http_to_https_upgrade(public_hosts):
+    def handler(request):
+        if request.url.scheme == "http":
+            return _redirect(301, "https://api.example.test/exec")
+        return httpx.Response(200, content=b"ok")
+
+    run, _ = _follow(handler, url="http://api.example.test/exec")
+    assert asyncio.run(run())[0] == 200
+
+
+def test_follow_redirects_refuses_non_http_scheme(public_hosts):
+    run, requests = _follow(lambda request: _redirect(302, "ftp://other.example.test/file"))
+    with pytest.raises(RedirectRefusedError, match="non-http"):
+        asyncio.run(run())
+
+    assert len(requests) == 1
+
+
+def test_follow_redirects_stops_after_five_redirects(public_hosts):
+    def handler(request):
+        return _redirect(302, f"https://api.example.test/hop{len(requests)}")
+
+    run, requests = _follow(handler)
+    with pytest.raises(RedirectRefusedError, match="more than 5 times"):
+        asyncio.run(run())
+
+    assert len(requests) == MAX_REDIRECTS + 1
+
+
+def test_follow_redirects_allows_exactly_five_redirects(public_hosts):
+    def handler(request):
+        if len(requests) <= MAX_REDIRECTS:
+            return _redirect(302, f"https://api.example.test/hop{len(requests)}")
+        return httpx.Response(200, content=b"done")
+
+    run, requests = _follow(handler)
+    assert asyncio.run(run()) == (200, b"done")
+
+
+def test_follow_redirects_strips_headers_and_credential_query_on_other_host(public_hosts):
+    def handler(request):
+        if request.url.host == "api.example.test":
+            return _redirect(302, "https://content.example.test/echo")
+        return httpx.Response(200, content=b"ok")
+
+    run, requests = _follow(
+        handler,
+        headers={"Authorization": "Bearer vault-secret", "X-Custom": "custom"},
+        params={"api_key": "query-secret"},
+    )
+    asyncio.run(run())
+
+    first, second = requests
+    assert first.headers["Authorization"] == "Bearer vault-secret"
+    assert "api_key=query-secret" in str(first.url)
+    assert "authorization" not in second.headers
+    assert "x-custom" not in second.headers
+    assert str(second.url) == "https://content.example.test/echo"
+
+
+@pytest.mark.parametrize(
+    ("start", "location", "headers_kept"),
+    [
+        ("https://api.example.test/exec", "https://api.example.test:443/x", True),
+        ("https://api.example.test:443/exec", "https://api.example.test/x", True),
+        ("http://api.example.test/exec", "https://api.example.test/x", False),
+        ("http://api.example.test:443/exec", "https://api.example.test:443/x", False),
+        ("http://[2001:db8::1]/exec", "http://[2001:db8::1]:80/x", True),
+    ],
+)
+def test_follow_redirects_compares_origins_with_default_ports(public_hosts, start, location, headers_kept):
+    def handler(request):
+        if request.url.path == "/exec":
+            return _redirect(302, location)
+        return httpx.Response(200, content=b"ok")
+
+    run, requests = _follow(handler, url=start, headers={"Authorization": "Bearer VAULT"})
+    asyncio.run(run())
+
+    assert ("authorization" in requests[1].headers) is headers_kept
+
+
+def test_follow_redirects_strips_headers_when_only_the_port_changes(public_hosts):
+    def handler(request):
+        if request.url.path == "/exec":
+            return _redirect(302, "https://api.example.test:8443/x")
+        return httpx.Response(200, content=b"ok")
+
+    run, requests = _follow(handler, url="https://api.example.test/exec", headers={"Authorization": "Bearer VAULT"})
+    asyncio.run(run())
+
+    assert "authorization" not in requests[1].headers
+
+
+@pytest.mark.parametrize(
+    "location", ["javascript:alert(1)", "http://0177.0.0.1/", "https://api.example.test:99999/"]
+)
+def test_follow_redirects_refuses_a_malformed_location_with_a_static_message(public_hosts, location):
+    run, _ = _follow(lambda request: _redirect(302, location))
+
+    with pytest.raises(RedirectRefusedError) as refused:
+        asyncio.run(run())
+
+    assert "0177" not in str(refused.value) and "99999" not in str(refused.value)
+
+
+def test_follow_redirects_keeps_headers_on_same_host_without_credential_query(public_hosts):
+    def handler(request):
+        if request.url.path == "/exec":
+            return _redirect(302, "/next")
+        return httpx.Response(200, content=b"ok")
+
+    run, requests = _follow(
+        handler, headers={"X-Custom": "custom"}, params={"api_key": "query-secret"}
+    )
+    asyncio.run(run())
+
+    assert requests[1].headers["x-custom"] == "custom"
+    assert "query-secret" not in str(requests[1].url)
+
+
+@pytest.mark.parametrize("status", [301, 302, 303])
+def test_follow_redirects_turns_post_into_bodyless_get(public_hosts, status):
+    def handler(request):
+        if len(requests) == 1:
+            return _redirect(status, "https://content.example.test/echo")
+        return httpx.Response(200, content=b"ok")
+
+    run, requests = _follow(handler, method="POST", json_body={"a": 1})
+    asyncio.run(run())
+
+    assert requests[0].method == "POST" and json.loads(requests[0].content) == {"a": 1}
+    assert requests[1].method == "GET"
+    assert requests[1].content == b""
+
+
+@pytest.mark.parametrize("status", [307, 308])
+def test_follow_redirects_keeps_post_and_body_on_307_and_308(public_hosts, status):
+    def handler(request):
+        if len(requests) == 1:
+            return _redirect(status, "https://content.example.test/echo")
+        return httpx.Response(200, content=b"ok")
+
+    run, requests = _follow(handler, method="POST", json_body={"a": 1})
+    asyncio.run(run())
+
+    assert requests[1].method == "POST"
+    assert json.loads(requests[1].content) == {"a": 1}
+
+
+def test_follow_redirects_returns_redirect_without_location(public_hosts):
+    run, _ = _follow(lambda request: httpx.Response(302))
+    assert asyncio.run(run())[0] == 302
+
+
+def test_follow_redirects_covers_the_whole_chain_with_one_timeout(public_hosts, monkeypatch):
+    monkeypatch.setattr(f"{_EXECUTOR_MODULE}._REQUEST_TIMEOUT_SECONDS", 0.2)
+
+    async def slow_redirect(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.07)
+        return _redirect(302, "https://api.example.test/again")
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(slow_redirect)) as client:
+            await send_following_redirects(
+                client, method="GET", url="https://api.example.test/", headers={}, params={}, json_body=None
+            )
+
+    with pytest.raises(httpx.TimeoutException):
+        asyncio.run(run())
+
+
+def test_execute_operation_refusal_message_hides_the_redirect_address(public_hosts, monkeypatch):
+    transport = httpx.MockTransport(
+        lambda request: _redirect(302, f"https://internal.example.test/echo?{_SECRET_QUERY}")
+    )
+    monkeypatch.setattr(
+        f"{_EXECUTOR_MODULE}.create_client",
+        lambda: httpx.AsyncClient(transport=transport, follow_redirects=False),
+    )
+
+    result = asyncio.run(
+        execute_operation(
+            base_url="https://api.example.test",
+            operation=ToolOperation(operation_id="op", method="GET", path="/exec"),
+            parameters={},
+            authentication_type=None,
+            credential_name=None,
+            follow_redirects=True,
+        )
+    )
+
+    assert result["success"] is False
+    assert result["status_code"] == 502
+    assert "non-public" in result["body"]
+    assert "SECRET" not in result["body"] and "internal.example.test" not in result["body"]
+
+
+def test_execute_operation_does_not_follow_redirects_by_default(monkeypatch):
+    transport = httpx.MockTransport(lambda request: _redirect(302, "https://other.example.test/"))
+    monkeypatch.setattr(
+        f"{_EXECUTOR_MODULE}.create_client",
+        lambda: httpx.AsyncClient(transport=transport, follow_redirects=False),
+    )
+
+    result = asyncio.run(
+        execute_operation(
+            base_url="https://api.example.test",
+            operation=ToolOperation(operation_id="op", method="GET", path="/exec"),
+            parameters={},
+            authentication_type=None,
+            credential_name=None,
+        )
+    )
+
+    assert result["status_code"] == 302
+    assert result["success"] is False
+
+
+def test_service_test_follows_redirects_only_when_enabled(public_hosts, monkeypatch):
+    def handler(request):
+        if request.url.host == "api.example.test":
+            return _redirect(302, "https://content.example.test/echo")
+        return httpx.Response(200, content=b'{"ok": true}')
+
+    monkeypatch.setattr(
+        "app.features.custom_tools.service.create_client",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False),
+    )
+    spec = json.dumps({"paths": {"/exec": {"get": {"operationId": "run"}}}})
+
+    followed = asyncio.run(
+        execute_tool_test(
+            base_url="https://api.example.test", operation_id="run", open_api_spec=spec, follow_redirects=True
+        )
+    )
+    not_followed = asyncio.run(
+        execute_tool_test(base_url="https://api.example.test", operation_id="run", open_api_spec=spec)
+    )
+
+    assert (followed["success"], followed["status_code"]) == (True, 200)
+    assert (not_followed["success"], not_followed["status_code"]) == (False, 302)
+
+
+def test_build_langchain_tool_passes_follow_redirects(monkeypatch):
+    from app.features.custom_tools.custom_tool_loader import _build_langchain_tool
+
+    captured = {}
+
+    async def fake_execute(**kwargs):
+        captured.update(kwargs)
+        return {}
+
+    monkeypatch.setattr(
+        "app.features.custom_tools.custom_tool_loader.execute_operation", fake_execute
+    )
+    record = _custom_tool(True, [])
+    record.follow_redirects = True
+    langchain_tool = _build_langchain_tool(
+        tool_record=record,
+        operation=ToolOperation(operation_id="getWeather", method="GET", path="/weather"),
+    )
+
+    asyncio.run(langchain_tool.ainvoke({}))
+
+    assert captured["follow_redirects"] is True
 
 
 # ---------------------------------------------------------------------------

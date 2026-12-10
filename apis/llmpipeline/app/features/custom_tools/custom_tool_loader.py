@@ -151,6 +151,7 @@ def _build_langchain_tool(
             parameters=kwargs,
             authentication_type=tool_record.authentication_type,
             credential_name=tool_record.credential_name,
+            follow_redirects=tool_record.follow_redirects,
             workspace_api=workspace_api,
             access_token=access_token,
             env_type=env_type,

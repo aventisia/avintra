@@ -65,6 +65,11 @@ public class ToolDto
     public string? CredentialName { get; set; }
 
     /// <summary>
+    /// Gets or sets whether requests follow up to 5 redirects from the upstream API.
+    /// </summary>
+    public bool FollowRedirects { get; set; }
+
+    /// <summary>
     /// Gets or sets whether the tool is tenant-wide.
     /// </summary>
     public bool IsTenantWideAccess { get; set; }

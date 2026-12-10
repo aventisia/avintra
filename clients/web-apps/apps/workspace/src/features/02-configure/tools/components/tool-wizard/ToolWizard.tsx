@@ -73,6 +73,7 @@ const createEmptyDraft = (): ToolDto => ({
   type: ComponentTypeEnum.Custom,
   baseUrl: "",
   openApiSpec: "",
+  followRedirects: false,
   isTenantWideAccess: false,
   isResourceAccessRestricted: false,
   isActive: false,

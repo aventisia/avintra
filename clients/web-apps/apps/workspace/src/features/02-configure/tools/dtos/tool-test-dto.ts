@@ -16,6 +16,11 @@ export interface TestToolDto {
    * Optional credential name override.
    */
   credentialName?: string;
+
+  /**
+   * Whether the test follows redirects, overriding the saved tool's setting.
+   */
+  followRedirects?: boolean;
 }
 
 /**

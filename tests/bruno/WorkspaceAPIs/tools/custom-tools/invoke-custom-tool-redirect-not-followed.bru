@@ -1,0 +1,39 @@
+meta {
+  name: Invoke custom tool leaves a redirect unfollowed
+  type: http
+  seq: 22
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/cloud-connector/custom-tool/invoke
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "agentId": "00000000-0000-0000-0000-000000000000",
+    "agentName": "Bruno Custom Tool Redirect Off Test",
+    "provider": "customtool",
+    "action": "{{REDIRECT_OFF_CUSTOM_TOOL_ACTION}}",
+    "credentialName": null,
+    "payload": {}
+  }
+}
+
+script:post-response {
+  const status = res.getStatus();
+
+  test("a tool with Follow redirects off cannot be verified, so it cannot be invoked", function() {
+    expect(status).to.equal(400);
+    expect(typeof res.getBody()).to.equal("string");
+    expect(res.getBody()).to.include("unverified");
+  });
+}
+
+tests {
+  // Prereq: REDIRECT_OFF_CUSTOM_TOOL_ACTION env var = "{toolName}.{operationId}" of an active
+  // Custom tool created with followRedirects false whose operation calls the same redirecting
+  // address as invoke-custom-tool-follow-redirects. Its playground test stays at the redirect
+  // status, so the operation is never verified.
+}

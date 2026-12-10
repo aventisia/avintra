@@ -91,6 +91,7 @@ public class ToolVerificationService : IToolVerificationService
                 parameters = testToolDto.Parameters,
                 credentialName,
                 openApiSpec = tool.OpenApiSpec,
+                followRedirects = testToolDto.FollowRedirects ?? tool.FollowRedirects,
             };
 
             var requestJson = System.Text.Json.JsonSerializer.Serialize(testPayload);

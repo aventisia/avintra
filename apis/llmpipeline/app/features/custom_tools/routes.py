@@ -26,6 +26,7 @@ async def test_custom_tool(
         credential_name=payload.credential_name,
         access_token=user.access_token,
         open_api_spec=payload.open_api_spec,
+        follow_redirects=payload.follow_redirects,
         env_type=user.env_type,
         tenant_id=str(user.tenant_id) if user.tenant_id else None,
         space_id=user.space_id,

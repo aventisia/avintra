@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 
 import { AUTHENTICATION_TYPE_DISPLAY_NAMES } from "../../constants/tools-display-names.constant";
 import type { ToolDto } from "../../dtos/index";
+import { ComponentTypeEnum } from "../../enums/component-type-enum";
 
 type DetailRowProps = {
   label: string;
@@ -53,6 +54,9 @@ export const ToolDetailsFacts = ({ tool }: { tool: ToolDto }) => (
         title={tool.baseUrl}
         value={tool.baseUrl && <span className="font-mono text-[12px]">{tool.baseUrl}</span>}
       />
+      {tool.type === ComponentTypeEnum.Custom && (
+        <DetailRow label="Follow redirects" value={tool.followRedirects ? "On" : "Off"} />
+      )}
       <DetailRow label="Tenant-wide access" value={tool.isTenantWideAccess ? "Yes" : "No"} />
     </dl>
     <dl className="py-1.5">

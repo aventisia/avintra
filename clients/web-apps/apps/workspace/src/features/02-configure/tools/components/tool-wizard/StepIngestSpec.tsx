@@ -1,3 +1,4 @@
+import { Switch } from "@avplatform/ui";
 import { getFieldInputClassName, getFieldTextareaClassName } from "@avplatform/ui/lib";
 import { WarningCircleIcon } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -44,6 +45,7 @@ export const StepIngestSpec = ({ crudAction }: StepIngestSpecProps) => {
   const descriptionId = `${fieldId}-description`;
   const baseUrlId = `${fieldId}-base-url`;
   const iconUrlId = `${fieldId}-icon-url`;
+  const followRedirectsId = `${fieldId}-follow-redirects`;
   const methodsId = `${fieldId}-methods`;
 
   useEffect(() => {
@@ -232,6 +234,22 @@ export const StepIngestSpec = ({ crudAction }: StepIngestSpecProps) => {
             className={getFieldInputClassName(Boolean(getError("iconUrl")))}
           />
         </FormField>
+      </div>
+
+      <div className="flex items-center justify-between gap-4 rounded-md bg-sunken/80 px-3.5 py-3 ring-1 ring-line">
+        <label htmlFor={followRedirectsId} className="min-w-0">
+          <span className="block text-[13px] font-semibold text-ink">Follow redirects</span>
+          <span className="block text-[12px] text-muted-foreground">
+            Turn it on for APIs that answer with a redirect, such as Google Apps Script web apps.
+          </span>
+        </label>
+        <Switch
+          id={followRedirectsId}
+          size="sm"
+          checked={draftTool?.followRedirects ?? false}
+          disabled={crudAction === "read"}
+          onCheckedChange={(checked) => updateDraft({ followRedirects: checked })}
+        />
       </div>
 
       <section aria-labelledby={methodsId}>

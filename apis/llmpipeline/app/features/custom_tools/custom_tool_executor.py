@@ -1,4 +1,6 @@
+import asyncio
 import json
+import logging
 import re
 import time
 from dataclasses import dataclass
@@ -14,15 +16,31 @@ from app.features.custom_tools.vault_credential_client import (
     fetch_decrypted_vault_credential,
 )
 from app.features.custom_tools.schemas import ToolOperation
-from app.features.custom_tools.url_guard import UnsafeUrlError, resolve_public_addresses_async
+from app.features.custom_tools.url_guard import (
+    UnsafeUrlError,
+    resolve_public_addresses_async,
+    validate_public_http_url_async,
+)
+
+# IMPORTANT NOTE: httpx logs every request URL at INFO, and a redirect address can carry a one-time secret.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 _PATH_PLACEHOLDER_PATTERN = re.compile(r"\{([^/{}]+)\}")
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 _REQUEST_TIMEOUT_SECONDS = 30.0
+MAX_REDIRECTS = 5
+_REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
+_METHOD_REWRITING_REDIRECT_STATUS_CODES = frozenset({301, 302, 303})
+_BODY_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
 class ResponseTooLargeError(Exception):
     """Raised when an upstream response exceeds the 5 MB read cap."""
+
+
+class RedirectRefusedError(Exception):
+    """Raised when a redirect breaks a rule; the message never contains the redirect address."""
 
 
 class _PinnedNetworkBackend(httpcore.AnyIOBackend):
@@ -129,6 +147,87 @@ async def send_capped_request(
     return status_code, content
 
 
+async def send_following_redirects(
+    client: httpx.AsyncClient,
+    *,
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    params: dict[str, Any],
+    json_body: Any,
+) -> tuple[int, bytes]:
+    """Send a request and follow up to 5 redirects under one 30-second budget and the 5 MB cap."""
+    try:
+        async with asyncio.timeout(_REQUEST_TIMEOUT_SECONDS):
+            return await _follow_redirect_chain(
+                client, method=method, url=url, headers=headers, params=params, json_body=json_body
+            )
+    except TimeoutError as error:
+        raise httpx.ReadTimeout("The upstream API request timed out.") from error
+
+
+async def _follow_redirect_chain(
+    client: httpx.AsyncClient,
+    *,
+    method: str,
+    url: str,
+    headers: dict[str, str],
+    params: dict[str, Any] | None,
+    json_body: Any,
+) -> tuple[int, bytes]:
+    redirects_followed = 0
+    while True:
+        try:
+            async with client.stream(
+                method=method, url=url, headers=headers, params=params, json=json_body
+            ) as response:
+                location = response.headers.get("location")
+                if response.status_code not in _REDIRECT_STATUS_CODES or not location:
+                    return response.status_code, await _read_capped_body(response)
+                status_code = response.status_code
+                request_url = response.request.url
+        except httpx.InvalidURL as error:
+            raise RedirectRefusedError("The upstream API sent an invalid redirect address.") from error
+        except httpx.RemoteProtocolError as error:
+            if "location header" not in str(error).lower():
+                raise
+            raise RedirectRefusedError("The upstream API sent an invalid redirect address.") from error
+
+        if redirects_followed == MAX_REDIRECTS:
+            raise RedirectRefusedError(f"The upstream API redirected more than {MAX_REDIRECTS} times.")
+
+        target = await _resolve_redirect_target(request_url, location)
+        if _origin(target) != _origin(request_url):
+            headers = {}
+        if status_code in _METHOD_REWRITING_REDIRECT_STATUS_CODES and method in _BODY_METHODS:
+            method, json_body = "GET", None
+        url, params = str(target), None
+        redirects_followed += 1
+
+
+def _origin(url: httpx.URL) -> tuple[str, str, int]:
+    return url.scheme, url.host.lower(), url.port or (443 if url.scheme == "https" else 80)
+
+
+async def _resolve_redirect_target(request_url: httpx.URL, location: str) -> httpx.URL:
+    try:
+        target = request_url.join(location)
+    except httpx.InvalidURL as error:
+        raise RedirectRefusedError("The upstream API sent an invalid redirect address.") from error
+
+    if target.scheme not in ("http", "https"):
+        raise RedirectRefusedError("A redirect to a non-http(s) address was refused.")
+    if request_url.scheme == "https" and target.scheme == "http":
+        raise RedirectRefusedError("A redirect from https to http was refused.")
+    try:
+        await validate_public_http_url_async(str(target))
+    except UnsafeUrlError as error:
+        raise RedirectRefusedError(
+            "A redirect to a non-public or unresolvable address was refused."
+        ) from error
+    return target
+
+
 async def execute_operation(
     base_url: str,
     operation: ToolOperation,
@@ -138,6 +237,7 @@ async def execute_operation(
     workspace_api: str | None = None,
     access_token: str | None = None,
     env_type: str = "dev",
+    follow_redirects: bool = False,
 ) -> dict[str, Any]:
     start = time.perf_counter()
     try:
@@ -153,8 +253,9 @@ async def execute_operation(
                 )
 
         url = f"{base_url.rstrip('/')}/{parts.path.lstrip('/')}"
+        send = send_following_redirects if follow_redirects else send_capped_request
         async with create_client() as client:
-            status_code, content = await send_capped_request(
+            status_code, content = await send(
                 client,
                 method=parts.method,
                 url=url,
@@ -166,6 +267,8 @@ async def execute_operation(
         return failure_envelope(
             "The upstream API response exceeded the 5 MB limit.", start, status_code=502
         )
+    except RedirectRefusedError as error:
+        return failure_envelope(str(error), start, status_code=502)
     except ValueError as error:
         return failure_envelope(str(error), start, status_code=400)
     except httpx.HTTPError as error:

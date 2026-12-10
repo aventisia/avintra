@@ -9,11 +9,13 @@ import httpx
 from app.core.logger import logger
 from app.features.custom_tools.vault_credential_client import apply_credential_auth
 from app.features.custom_tools.custom_tool_executor import (
+    RedirectRefusedError,
     ResponseTooLargeError,
     failure_envelope,
     build_request_parts,
     create_client,
     send_capped_request,
+    send_following_redirects,
 )
 from app.features.custom_tools.openapi_parser import parse_openapi_spec
 from app.features.custom_tools.schemas import ToolOperation
@@ -29,6 +31,7 @@ async def execute_tool_test(
     env_type: str = "dev",
     tenant_id: str | None = None,
     space_id: str | None = None,
+    follow_redirects: bool = False,
 ) -> dict:
     resolved_operation = _resolve_operation(open_api_spec, operation_id)
     if resolved_operation is None:
@@ -61,8 +64,9 @@ async def execute_tool_test(
 
     start = time.perf_counter()
     try:
+        send = send_following_redirects if follow_redirects else send_capped_request
         async with create_client() as client:
-            status_code, content = await send_capped_request(
+            status_code, content = await send(
                 client,
                 method=parts.method,
                 url=full_url,
@@ -74,6 +78,8 @@ async def execute_tool_test(
         return failure_envelope(
             "The upstream API response exceeded the 5 MB limit.", start, status_code=502
         )
+    except RedirectRefusedError as error:
+        return failure_envelope(str(error), start, status_code=502)
     except httpx.TimeoutException:
         return failure_envelope("Request timed out after 30 seconds", start, status_code=504)
     except Exception as error:
