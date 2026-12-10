@@ -1,0 +1,30 @@
+meta {
+  name: Get Home chat models as a non-admin
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chats/models
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TU_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("a workspace member who is not a tenant admin can read the Home models", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(body.data).to.be.an("array");
+  });
+  test("the response carries no credential names or identifiers", function() {
+    for (const model of body.data ?? []) {
+      expect(model).to.not.have.property("credentialName");
+      expect(model).to.not.have.property("credentialId");
+      expect(model).to.not.have.property("credential");
+    }
+  });
+}

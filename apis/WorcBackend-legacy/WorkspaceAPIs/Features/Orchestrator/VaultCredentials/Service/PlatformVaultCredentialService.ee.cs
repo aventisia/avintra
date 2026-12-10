@@ -5,14 +5,6 @@ namespace WorkspaceAPIs.Services;
 public class PlatformVaultCredentialService : IPlatformVaultCredentialService
 {
     private const string AccountsRoute = "sa/platform-vault-credential";
-    private static readonly Dictionary<string, string> ProviderKeyAliases = new()
-    {
-        ["gemini"] = "googlegemini",
-        ["google"] = "googlegemini",
-        ["googleai"] = "googlegemini",
-        ["vertex"] = "vertexai",
-        ["amazonnova"] = "bedrock",
-    };
 
     private readonly TenantDbContext _tenantDbContext;
     private readonly IVaultCredentialService _vaultCredentialService;
@@ -207,10 +199,12 @@ public class PlatformVaultCredentialService : IPlatformVaultCredentialService
                 return serviceResponse.Update("Provider is required.", 400);
             }
 
-            var providerKey = NormalizeProviderKey(provider);
-            var credential = await _tenantDbContext.ReadOnlyPlatformVaultCredentials
+            var providerKey = PlatformProviderKeyHelpers.Normalize(provider);
+            // IMPORTANT NOTE: the provider aliases cannot be translated to SQL, so the stored type is normalized in memory; platform credentials are super-admin managed and few.
+            var credentials = await _tenantDbContext.ReadOnlyPlatformVaultCredentials
                 .AsNoTracking()
-                .FirstOrDefaultAsync(w => w.Type.ToLower().Replace("_", "").Replace("-", "") == providerKey);
+                .ToListAsync();
+            var credential = credentials.FirstOrDefault(w => PlatformProviderKeyHelpers.Normalize(w.Type) == providerKey);
 
             var dto = credential == null ? null : ToDto(credential);
             if (credential == null || dto == null)
@@ -229,12 +223,6 @@ public class PlatformVaultCredentialService : IPlatformVaultCredentialService
         }
 
         return serviceResponse;
-    }
-
-    private static string NormalizeProviderKey(string provider)
-    {
-        var key = provider.Trim().ToLowerInvariant().Replace("_", string.Empty).Replace("-", string.Empty);
-        return ProviderKeyAliases.GetValueOrDefault(key, key);
     }
 
     private static bool HasSecretValue(VaultCredentialTypesEnum type, Dictionary<string, string> encryptedValues)
