@@ -206,6 +206,42 @@ function getRedactionCategoriesSchema(field: DCPFieldSchemaType): ZodTypeAny {
   return schema.default(Array.isArray(field.defaultValue) ? field.defaultValue : []);
 }
 
+const ESCALATION_LIMITS = {
+  maxRules: 10,
+  maxLabelLength: 60,
+  maxConditionLength: 300,
+} as const;
+
+const escalationDestinationSchema = z.object({
+  type: z.enum(["phone", "sip"]),
+  phone: z.object({ number: z.string() }).optional(),
+  sip: z
+    .object({
+      targetType: z.enum(["queue", "did", "extension", "uri"]),
+      targetValue: z.string(),
+      sipDomain: z.string().optional(),
+      dtmf: z.string().optional(),
+    })
+    .optional(),
+});
+
+const escalationRuleSchema = z.object({
+  id: z.string().min(1),
+  type: z.enum(["phone", "sip"]),
+  label: z.string().max(ESCALATION_LIMITS.maxLabelLength),
+  condition: z.string().min(1).max(ESCALATION_LIMITS.maxConditionLength),
+  phone: z.object({ number: z.string() }).optional(),
+  sip: z
+    .object({
+      targetType: z.enum(["queue", "did", "extension", "uri"]),
+      targetValue: z.string(),
+      sipDomain: z.string().optional(),
+      dtmf: z.string().optional(),
+    })
+    .optional(),
+  fallbackDestination: escalationDestinationSchema.optional(),
+});
+
 function getJsonEditorSchema(field: DCPFieldSchemaType): ZodTypeAny {
   if (field.name === "__Variables__Voice" || field.name === CHAT_AGENT_FIELDS.variables) {
     return z.record(z.string()).default({});
@@ -215,6 +251,10 @@ function getJsonEditorSchema(field: DCPFieldSchemaType): ZodTypeAny {
     return z
       .array(z.object({ term: z.string().min(1), pronunciation: z.string().min(1) }))
       .default([]);
+  }
+
+  if (field.name === "__EscalationRules__Voice") {
+    return z.array(escalationRuleSchema).max(ESCALATION_LIMITS.maxRules).default([]);
   }
 
   return applyFieldOptions(z.string(), field);

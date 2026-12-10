@@ -34,6 +34,7 @@ const createSnapshot = (patch: Partial<VoiceCallSnapshot> = {}): VoiceCallSnapsh
   isReconnecting: false,
   consents: {},
   toolCallCueUrl: null,
+  escalation: null,
   ...patch,
 });
 
@@ -100,6 +101,98 @@ describe("parseVoiceEvent", () => {
       method: "voice",
       timestamp: 1,
     });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.dialing",
+        ruleId: "rule-1",
+        destinationType: "phone",
+        label: "Billing",
+        fallback: false,
+        reason: "Caller asked for a person",
+      }),
+    ).toEqual({
+      type: "escalation.dialing",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-1",
+      destinationType: "phone",
+      label: "Billing",
+      fallback: false,
+      reason: "Caller asked for a person",
+      timestamp: 1,
+    });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.simulated",
+        ruleId: "rule-2",
+        destinationType: "sip",
+        label: "Support",
+        fallbackChain: ["sip", "phone", "reprompt"],
+      }),
+    ).toEqual({
+      type: "escalation.simulated",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-2",
+      destinationType: "sip",
+      label: "Support",
+      fallbackChain: ["sip", "phone", "reprompt"],
+      timestamp: 1,
+    });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.connected",
+        ruleId: "rule-1",
+        destinationType: "phone",
+        label: "Billing",
+        fallback: true,
+      }),
+    ).toMatchObject({ type: "escalation.connected", fallback: true });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.failed",
+        ruleId: "rule-1",
+        destinationType: "phone",
+        label: "Billing",
+        fallback: false,
+        reason: "timeout",
+      }),
+    ).toMatchObject({ type: "escalation.failed", reason: "timeout" });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.dialing",
+        ruleId: "rule-1",
+        destinationType: "carrier-pigeon",
+        label: "Billing",
+        fallback: false,
+      }),
+    ).toBeNull();
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.dialing",
+        ruleId: "rule-1",
+        destinationType: "SIP",
+        fallback: false,
+      }),
+    ).toMatchObject({ destinationType: "sip", label: "" });
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.dialing",
+        destinationType: "phone",
+        label: "Billing",
+        fallback: false,
+      }),
+    ).toBeNull();
 
     expect(
       parse({ ...basePayload, type: "tool.call", tool: { name: "search" }, turnId: 2 }),
@@ -967,6 +1060,71 @@ describe("applyVoiceEvent", () => {
     });
 
     expect(afterAgent.turns.map((turn) => turn.speaker)).toEqual(["caller", "agent"]);
+  });
+
+  it("tracks the latest escalation attempt", () => {
+    const simulated = applyVoiceEvent(activeSnapshot(), {
+      type: "escalation.simulated",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-2",
+      destinationType: "sip",
+      label: "Support",
+      fallbackChain: ["sip", "phone", "reprompt"],
+    });
+
+    expect(simulated.escalation).toEqual({
+      phase: "simulated",
+      ruleId: "rule-2",
+      destinationType: "sip",
+      label: "Support",
+      fallback: false,
+      fallbackChain: ["sip", "phone", "reprompt"],
+    });
+
+    const failed = applyVoiceEvent(simulated, {
+      type: "escalation.failed",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-2",
+      destinationType: "sip",
+      label: "Support",
+      fallback: true,
+      reason: "sip_rejected",
+    });
+
+    expect(failed.escalation).toMatchObject({
+      phase: "failed",
+      fallback: true,
+      reason: "sip_rejected",
+    });
+
+    const connected = applyVoiceEvent(failed, {
+      type: "escalation.connected",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-2",
+      destinationType: "sip",
+      label: "Support",
+      fallback: true,
+    });
+
+    expect(connected.escalation).toMatchObject({ phase: "connected", fallback: true });
+  });
+
+  it("keeps the escalation state when the call ends", () => {
+    const dialing = applyVoiceEvent(activeSnapshot(), {
+      type: "escalation.dialing",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-1",
+      destinationType: "phone",
+      label: "Billing",
+      fallback: false,
+    });
+    const ended = applyVoiceEvent(dialing, {
+      type: "session.closed",
+      conversationId: CONVERSATION_ID,
+      code: 1000,
+    });
+
+    expect(ended.escalation).toEqual(dialing.escalation);
   });
 });
 

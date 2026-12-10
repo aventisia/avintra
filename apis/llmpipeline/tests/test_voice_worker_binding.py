@@ -27,9 +27,10 @@ from app.features.voice_sessions.schemas import (
 )
 from app.features.voice_sessions.service import build_dispatch_metadata
 from app.features.voice_sessions.worker_token import (
-    MAX_CALL_DURATION_SECONDS,
+    DEFAULT_WORKER_TOKEN_TTL_SECONDS,
     WORKER_TOKEN_SCOPE,
     WORKER_TOKEN_TTL_SECONDS,
+    _worker_token_ttl_seconds,
     issue_worker_token,
     verify_worker_token,
 )
@@ -162,11 +163,25 @@ def test_worker_token_round_trips_only_the_session_binding(user, request_):
     assert payload["env_type"] == user.env_type
 
 
-def test_worker_token_expires_ten_minutes_after_the_longest_call(user, request_):
+def test_worker_token_expires_after_the_configured_ttl(user, request_):
     payload = verify_worker_token(_token(user, request_))
 
     assert payload["exp"] - payload["iat"] == WORKER_TOKEN_TTL_SECONDS
-    assert WORKER_TOKEN_TTL_SECONDS == MAX_CALL_DURATION_SECONDS + 600
+
+
+def test_worker_token_ttl_defaults_to_two_hours(monkeypatch):
+    monkeypatch.delenv("VOICE_WORKER_TOKEN_TTL_SECONDS", raising=False)
+    assert DEFAULT_WORKER_TOKEN_TTL_SECONDS == 7200
+    assert _worker_token_ttl_seconds() == 7200
+
+    monkeypatch.setenv("VOICE_WORKER_TOKEN_TTL_SECONDS", "900")
+    assert _worker_token_ttl_seconds() == 900
+
+    monkeypatch.setenv("VOICE_WORKER_TOKEN_TTL_SECONDS", "not-a-number")
+    assert _worker_token_ttl_seconds() == 7200
+
+    monkeypatch.setenv("VOICE_WORKER_TOKEN_TTL_SECONDS", "0")
+    assert _worker_token_ttl_seconds() == 7200
 
 
 def test_worker_token_for_another_scope_is_rejected(user, request_):

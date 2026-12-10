@@ -14,12 +14,14 @@ import os
 import time
 from collections.abc import Awaitable
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from livekit.agents import (
     Agent,
     AgentSession,
     AutoSubscribe,
     JobContext,
+    StopResponse,
     llm,
 )
 from livekit.agents.voice.room_io import RoomOptions
@@ -28,6 +30,7 @@ from livekit.rtc import RemoteParticipant
 
 from app.core.config import settings
 from app.core.logger import logger
+from app.features.langgraph.services.chat_service import chat_service
 from app.features.litellm.core.background_usage import drain_usage_posts
 from app.features.litellm.tts.litellm_tts_provider import LiteLLMTTSProvider, supports_streaming
 from app.features.redaction import RedactionPolicy
@@ -48,6 +51,9 @@ from .consent import (
 )
 from .consent.classifier import classify_deterministic
 from .consent.state import DECLINED, PURPOSE_AUDIO
+from .escalation.coordinator import TransferCoordinator
+from .escalation.models import TRANSFER_TOOL_NAME
+from .escalation.tool import pipeline_transfer_tool, realtime_transfer_tool
 from .events import (
     RoomEventPublisher,
     VoiceSessionEvents,
@@ -107,6 +113,9 @@ from .stt_adapter import (
 from .tool_bridge import KNOWLEDGE_SYSTEM_INSTRUCTION, RealtimeToolBridge
 from .tts_adapter import LiteLLMTTS, build_tts_request
 from .usage import RealtimeUsageRecorder, StreamingSTTUsageRecorder
+
+if TYPE_CHECKING:
+    from livekit.agents.voice.speech_handle import SpeechHandle
 
 USAGE_FLUSH_INTERVAL_SECONDS = 60.0
 END_CALL_MAX_WAIT_SECONDS = 12.0
@@ -258,6 +267,16 @@ class VoiceConnectionTiming:
     agent_started_at: float | None = None
 
 
+class PassiveAgent(Agent):
+    """Ignore caller turns once a human takes the conversation."""
+
+    def __init__(self) -> None:
+        super().__init__(instructions="")
+
+    async def on_user_turn_completed(self, turn_ctx: llm.ChatContext, new_message) -> None:
+        raise StopResponse()
+
+
 @dataclass
 class VoiceSession:
     """One joined call, shared by the pipeline and realtime engines."""
@@ -320,6 +339,7 @@ class VoiceSession:
     realtime_caller_stopped_at: float | None = None
     realtime_caller_final_at: float | None = None
     realtime_first_audio_at: float | None = None
+    escalation: TransferCoordinator | None = None
 
     def mark_closed(self, reason: str, *, error: bool = False) -> None:
         if error:
@@ -778,6 +798,24 @@ class VoiceSession:
             return
         self.agent_session.say(text, add_to_chat_ctx=False)
 
+    def speak_verbatim(self, text: str) -> SpeechHandle | None:
+        """Speak fixed text without letting either engine reword it."""
+
+        if self.agent_session is None or not text:
+            return None
+        if self.realtime_usage is not None:
+            return self.agent_session.generate_reply(
+                instructions=introduction_instruction(text)
+            )
+        return self.agent_session.say(text, add_to_chat_ctx=False)
+
+    def enter_passive_mode(self) -> None:
+        """Stop answering caller turns while the human owns the call."""
+
+        if self.agent_session is None:
+            return
+        self.agent_session.update_agent(PassiveAgent())
+
     def start_consent_timeout(self) -> None:
         if self.consent_gate is None:
             return
@@ -1221,6 +1259,7 @@ async def run_session(
             settings_ms=settings_ms,
         ),
     )
+    session.escalation = TransferCoordinator(session)
 
     def _on_participant_disconnected(participant: RemoteParticipant) -> None:
         if participant.identity == session.caller_identity:
@@ -1313,9 +1352,24 @@ async def run_pipeline_session(session: VoiceSession) -> None:
 
     vad = session.ctx.proc.userdata.get("vad") or silero.VAD.load()
     user = build_user(claims)
-    bridge = VoiceChatBridge(claims=claims, agent_settings=agent_settings)
+    escalation = session.escalation
+    bridge = VoiceChatBridge(
+        claims=claims,
+        agent_settings=agent_settings,
+        suppress_reply=(
+            (lambda: escalation.suppresses_reply) if escalation is not None else None
+        ),
+        release_suppression=(
+            escalation.release_reply_suppression if escalation is not None else None
+        ),
+    )
     session.pipeline_bridge = bridge
     session.knowledge_prefetcher = bridge.knowledge_prefetcher
+    if escalation is not None and escalation.active:
+        # IMPORTANT NOTE: the engine binds tools by name from this process-wide
+        # registry, and a process handles several jobs, so _finish removes it or a
+        # later caller could invoke this call's coordinator.
+        chat_service.tool_registry.register(pipeline_transfer_tool(escalation))
     handover = (
         ManagerHandover(claims, agent_settings)
         if agent_settings.get("managerChain")
@@ -1583,6 +1637,8 @@ async def run_realtime_session(
         instructions = (
             f"{instructions}\n\n{KNOWLEDGE_SYSTEM_INSTRUCTION}".strip()
         )
+    if session.escalation is not None and session.escalation.active:
+        tools = [*tools, realtime_transfer_tool(session.escalation)]
 
     try:
         session.opening_pending = opening_expected(session)
@@ -1714,6 +1770,17 @@ async def _finish(session: VoiceSession) -> None:
     # IMPORTANT NOTE: persist the terminal status before the slow closes, so a
     # hung provider or room close still frees the per-user session cap.
     await session.lifecycle.finish(failed=session.failed or session.close_failed)
+    escalation = getattr(session, "escalation", None)
+    if escalation is not None:
+        try:
+            await asyncio.wait_for(escalation.aclose(), timeout=5.0)
+        except TimeoutError:
+            logger.warning(
+                "[voice-agent] escalation teardown timed out conversation=%s",
+                session.claims.conversation_id,
+            )
+        if chat_service.tool_registry.exists(TRANSFER_TOOL_NAME):
+            chat_service.tool_registry.remove(TRANSFER_TOOL_NAME)
     introduction_task = getattr(session, "introduction_task", None)
     if introduction_task is not None:
         await asyncio.gather(introduction_task, return_exceptions=True)

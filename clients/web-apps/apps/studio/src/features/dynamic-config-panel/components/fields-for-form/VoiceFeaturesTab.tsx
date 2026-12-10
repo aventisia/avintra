@@ -27,7 +27,6 @@ const VOICE_FEATURES_CATEGORY = "Features";
 
 const TOGGLE_NAMES = {
   variables: "__VariablesEnabled__Voice",
-  escalation: "__EscalationEnabled__Voice",
   transcriptWebhook: "__TranscriptWebhookEnabled__Voice",
   sfx: "__SfxEnabled__Voice",
   sfxToolCallCue: "__SfxToolCallCueEnabled__Voice",
@@ -36,11 +35,6 @@ const TOGGLE_NAMES = {
 
 const CONFIG_FIELD_NAMES = {
   variables: ["__Variables__Voice"],
-  escalation: [
-    "__EscalationDestination__Voice",
-    "__EscalationCondition__Voice",
-    "__EscalationFallback__Voice",
-  ],
   transcriptWebhook: ["__TranscriptWebhookUrl__Voice", "__TranscriptWebhookSecret__Voice"],
   redaction: [
     "__RedactionTranscriptEnabled__Voice",
@@ -122,7 +116,6 @@ export const VoiceFeaturesTab = () => {
   if (!nodeName || nodeName !== VOICE_AGENT_NODE_NAME || featuresFields.length === 0) return null;
 
   const variablesEnabled = watch(TOGGLE_NAMES.variables) === true;
-  const escalationEnabled = watch(TOGGLE_NAMES.escalation) === true;
   const webhookEnabled = watch(TOGGLE_NAMES.transcriptWebhook) === true;
 
   const sfxEnabled = watch(TOGGLE_NAMES.sfx) === true;
@@ -130,8 +123,6 @@ export const VoiceFeaturesTab = () => {
   const pronunciationTermCount = toPronunciationRows(watch(PRONUNCIATION_FIELD_NAME)).rows.length;
 
   const variablesValue = watch("__Variables__Voice");
-  const escalationDestination = watch("__EscalationDestination__Voice");
-  const escalationCondition = watch("__EscalationCondition__Voice");
   const webhookUrl = watch("__TranscriptWebhookUrl__Voice");
   const redactionCategories = watch("__RedactionCategories__Voice");
   const redactionModel = watch("__ModelConfig__Redaction");
@@ -144,7 +135,6 @@ export const VoiceFeaturesTab = () => {
   const ambienceToggle = watch(TOGGLE_NAMES.sfxAmbience);
 
   const variablesToggle = fieldByName.get(TOGGLE_NAMES.variables);
-  const escalationToggle = fieldByName.get(TOGGLE_NAMES.escalation);
   const webhookToggle = fieldByName.get(TOGGLE_NAMES.transcriptWebhook);
   const sfxToggle = fieldByName.get(TOGGLE_NAMES.sfx);
   const pronunciationToggle = fieldByName.get(PRONUNCIATION_TOGGLE_NAME);
@@ -178,29 +168,6 @@ export const VoiceFeaturesTab = () => {
           description={fieldByName.get("__Variables__Voice")?.description}
           size="sm"
         />
-      </VoiceFeatureCard>
-
-      <VoiceFeatureCard
-        title="Escalation"
-        description="Store who a caller should reach and when."
-        toggleName={TOGGLE_NAMES.escalation}
-        toggleDescription={escalationToggle?.description}
-        fieldNames={[...CONFIG_FIELD_NAMES.escalation, TOGGLE_NAMES.escalation]}
-        badge={
-          <VoiceFeatureStatusBadge
-            enabled={escalationEnabled}
-            configured={
-              isNonBlankString(escalationDestination) || isNonBlankString(escalationCondition)
-            }
-          />
-        }
-      >
-        {renderConfigField("__EscalationDestination__Voice", !escalationEnabled)}
-        {renderConfigField("__EscalationCondition__Voice", !escalationEnabled)}
-        {renderConfigField("__EscalationFallback__Voice", !escalationEnabled)}
-        <p className="text-2xs text-muted-foreground">
-          Phone transfer is not available. Values are stored for a later runtime change.
-        </p>
       </VoiceFeatureCard>
 
       <VoiceFeatureCard

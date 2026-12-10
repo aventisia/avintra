@@ -139,6 +139,37 @@ questions skip both the embedding call and the vector query, and a KB edit stays
 stale for at most the TTL. The TTS first segment may also cut at a clause boundary
 from 8 characters instead of 12, so audio starts on a short lead-in.
 
+## Escalation to a person
+
+`__EscalationRules__Voice` reaches the worker already resolved and validated: an ordered
+list of phone or SIP rules, each with an optional one-level fallback destination, plus the
+global `reprompt` / `message` / `end` fallback. A legacy single-destination config is
+synthesized into one phone rule by WorkspaceAPIs, so the worker has one shape to run.
+
+The model gets one `transfer_to_human(reason, rule_id)` tool whose description carries the
+rule labels and conditions. An unknown rule id logs and uses the first rule. The
+coordinator speaks `WORKING_LINE`, then dials the primary destination. Phone and SIP share
+one path: WorkspaceAPIs creates the Twilio call, and the media gateway in
+`app/features/voice_telephony/` joins the accepted human to the caller's LiveKit room as
+`human-agent`. A transfer is connected only when that participant arrives; the leg times
+out after 45 s. A failed primary tries the fallback destination once, then the spoken
+fallback runs. `aclose` cancels a leg that is still ringing when the call ends.
+
+The worker never sees the Twilio credential, caller ID, SIP domain, or From number; it
+sends only the resolved E.164 number or `sip:` URI and optional DTMF. The transfer token
+is scoped to one conversation and expires after one hour.
+
+Test mode never calls Twilio. It speaks the working line, emits `escalation.simulated` with
+the rule label, destination type, and fallback chain, waits one second, and runs the same
+spoken fallback. Live calls emit `escalation.dialing`, `escalation.connected`, and
+`escalation.failed` with `ruleId`, `destinationType`, `label`, and `fallback`; every
+destination error uses the shared taxonomy (`telephony_not_configured`, `twilio_rejected`,
+`sip_not_configured`, `sip_rejected`, `declined`, `timeout`, `voicemail`).
+
+Once connected, the worker switches to `PassiveAgent`: caller turns raise `StopResponse`,
+the chat bridge suppresses replies, and the human owns the rest of the call. The caller's
+audio and the human's audio flow through the gateway; post-handoff audio is not recorded.
+
 ## Call recording and consent
 
 `recording.py` starts an in-worker recorder only when the agent enables

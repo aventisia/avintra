@@ -4,6 +4,9 @@ import type {
   VoiceCaptionTurn,
   VoiceConsentDecision,
   VoiceConsentPurpose,
+  VoiceEscalationDestinationType,
+  VoiceEscalationPhase,
+  VoiceEscalationState,
   VoiceServerEvent,
   VoiceToolCall,
   VoiceTurnLatency,
@@ -16,6 +19,11 @@ const CALLER_TURN_PREFIX = "caller";
 const AGENT_TURN_PREFIX = "turn";
 const FALLBACK_TOOL_NAME = "Tool";
 const FALLBACK_SKILL_NAME = "Skill";
+
+const ESCALATION_DESTINATION_TYPES: ReadonlySet<string> = new Set<VoiceEscalationDestinationType>([
+  "phone",
+  "sip",
+]);
 
 const CONSENT_PURPOSES: ReadonlySet<string> = new Set<VoiceConsentPurpose>(["audio_recording"]);
 
@@ -55,6 +63,48 @@ const toVoiceTurnTiming = (value: unknown): VoiceTurnTiming | undefined => {
     durationMs: toNullableNumber(value.duration_ms),
   };
 };
+
+const toStringList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+
+const toEscalationDestinationType = (value: unknown): VoiceEscalationDestinationType | null => {
+  const type = toString(value)?.toLowerCase();
+  return type && ESCALATION_DESTINATION_TYPES.has(type)
+    ? (type as VoiceEscalationDestinationType)
+    : null;
+};
+
+const readEscalationAttempt = (payload: Record<string, unknown>) => {
+  const ruleId = toString(payload.ruleId);
+  const destinationType = toEscalationDestinationType(payload.destinationType);
+  if (ruleId === undefined || destinationType === null) return null;
+  return {
+    ruleId,
+    destinationType,
+    label: toString(payload.label) ?? "",
+    fallback: payload.fallback === true,
+  };
+};
+
+const toEscalationState = (
+  phase: VoiceEscalationPhase,
+  event: {
+    ruleId: string;
+    destinationType: VoiceEscalationDestinationType;
+    label: string;
+    reason?: string;
+  },
+  fallback = false,
+  fallbackChain: string[] = [],
+): VoiceEscalationState => ({
+  phase,
+  ruleId: event.ruleId,
+  destinationType: event.destinationType,
+  label: event.label,
+  fallback,
+  fallbackChain,
+  ...(event.reason !== undefined ? { reason: event.reason } : {}),
+});
 
 /**
  * Decodes one `avintra.voice` data packet. Malformed payloads, unknown event
@@ -112,6 +162,47 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
         purpose: purpose as VoiceConsentPurpose,
         decision: decision as VoiceConsentDecision,
         method: toString(payload.method) ?? "voice",
+        timestamp,
+      };
+    }
+    case "escalation.dialing": {
+      const attempt = readEscalationAttempt(payload);
+      if (!attempt) return null;
+      return {
+        type,
+        conversationId,
+        ...attempt,
+        reason: toString(payload.reason),
+        timestamp,
+      };
+    }
+    case "escalation.simulated": {
+      const attempt = readEscalationAttempt(payload);
+      if (!attempt) return null;
+      return {
+        type,
+        conversationId,
+        ruleId: attempt.ruleId,
+        destinationType: attempt.destinationType,
+        label: attempt.label,
+        fallbackChain: toStringList(payload.fallbackChain),
+        reason: toString(payload.reason),
+        timestamp,
+      };
+    }
+    case "escalation.connected": {
+      const attempt = readEscalationAttempt(payload);
+      if (!attempt) return null;
+      return { type, conversationId, ...attempt, timestamp };
+    }
+    case "escalation.failed": {
+      const attempt = readEscalationAttempt(payload);
+      if (!attempt) return null;
+      return {
+        type,
+        conversationId,
+        ...attempt,
+        reason: toString(payload.reason) ?? "escalation_failed",
         timestamp,
       };
     }
@@ -626,6 +717,26 @@ export const applyVoiceEvent = (
       return appendSkillCall(snapshot, event.skill, event.turnId, event.timestamp);
     case "timing":
       return appendLatency(snapshot, event);
+    case "escalation.dialing":
+      return {
+        ...snapshot,
+        escalation: toEscalationState("dialing", event, event.fallback),
+      };
+    case "escalation.simulated":
+      return {
+        ...snapshot,
+        escalation: toEscalationState("simulated", event, false, event.fallbackChain),
+      };
+    case "escalation.connected":
+      return {
+        ...snapshot,
+        escalation: toEscalationState("connected", event, event.fallback),
+      };
+    case "escalation.failed":
+      return {
+        ...snapshot,
+        escalation: toEscalationState("failed", event, event.fallback),
+      };
     case "error":
       return {
         ...snapshot,

@@ -16,7 +16,11 @@ import {
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { useStickToBottom } from "../../hooks/useStickToBottom.hook";
-import { VOICE_CALL_STATE_LABELS, VOICE_CONSENT_LABELS } from "../../lib/voice-call-labels";
+import {
+  VOICE_CALL_STATE_LABELS,
+  VOICE_CONSENT_LABELS,
+  formatVoiceEscalationStatus,
+} from "../../lib/voice-call-labels";
 import { createVoiceSfx } from "../../lib/voice-sfx";
 import type {
   VoiceCallController,
@@ -247,6 +251,17 @@ export const VoiceCallView = ({
           />
           <span className="min-w-0">{call.error.message}</span>
         </div>
+      )}
+      {call.escalation && showDiagnostics && (
+        <p
+          role="status"
+          className={cn(
+            "rounded-xl border border-line bg-sunken px-3.5 py-2.5 text-hint text-ink",
+            isStage || isPanel ? "w-full max-w-sm" : "mt-1",
+          )}
+        >
+          {formatVoiceEscalationStatus(call.escalation)}
+        </p>
       )}
     </>
   );
