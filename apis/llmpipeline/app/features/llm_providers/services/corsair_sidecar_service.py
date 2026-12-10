@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections import OrderedDict
 from typing import Any, List
 
 import httpx
@@ -281,11 +282,13 @@ def _sidecar_base_url() -> str:
     return url.rstrip("/")
 
 
-# In-process cache for the sidecar tool catalog: (monotonic time, tools).
-# Plugin descriptions change only when integrations are installed, so a short
-# TTL avoids a sidecar round-trip for every planner and binding call.
+# In-process cache for filtered sidecar tool catalogs: (monotonic time, tools),
+# keyed by the sorted configured plugin set. Plugin descriptions change only
+# when integrations are installed, so a short TTL avoids a sidecar round-trip
+# for every planner and binding call.
 _CORSAIR_TOOLS_CACHE_TTL_SECONDS = 600
-_corsair_tools_cache: tuple[float, List[dict[str, Any]]] | None = None
+_CORSAIR_TOOLS_CACHE_MAX_SETS = 128
+_corsair_tools_cache: OrderedDict[tuple[str, ...], tuple[float, List[dict[str, Any]]]] = OrderedDict()
 
 
 async def invoke_corsair_tool(
@@ -377,22 +380,29 @@ async def invoke_corsair_tool(
         )
 
 
-async def _fetch_all_corsair_tools() -> List[dict[str, Any]]:
-    """Fetch the sidecar tool catalog, cached for a short TTL.
+async def _fetch_corsair_tools_for_plugins(
+    plugins: list[str],
+) -> List[dict[str, Any]]:
+    """Fetch the sidecar tool catalog for the given plugins, cached per plugin set.
 
-    Both planner-catalog building and tool-schema binding read the same
-    ``GET /api/corsair/tools`` response, so the raw tool list is cached
-    in-process to avoid a sidecar round-trip on every chat message. Returns an
-    empty list when the sidecar is unreachable so callers fail closed.
+    Only the configured plugins are requested via ``GET /api/corsair/tools``
+    so a single-plugin agent gets a small payload in seconds instead of the
+    full 40k-tool registry. Returns an empty list when the sidecar is
+    unreachable so callers fail closed.
     """
 
-    global _corsair_tools_cache
+    key = tuple(sorted({(plugin or "").strip().lower() for plugin in plugins} - {""}))
+    if not key:
+        return []
 
     now = time.monotonic()
-    if _corsair_tools_cache is not None:
-        cached_at, cached_tools = _corsair_tools_cache
+    cached = _corsair_tools_cache.get(key)
+    if cached is not None:
+        cached_at, cached_tools = cached
         if now - cached_at < _CORSAIR_TOOLS_CACHE_TTL_SECONDS:
+            _corsair_tools_cache.move_to_end(key)
             return cached_tools
+        del _corsair_tools_cache[key]
 
     base_url = _sidecar_base_url()
     if not base_url:
@@ -405,19 +415,48 @@ async def _fetch_all_corsair_tools() -> List[dict[str, Any]]:
         ) as client:
             response = await client.get(
                 f"{base_url}/api/corsair/tools",
+                params={"plugins": ",".join(key)},
                 headers=_sidecar_headers(),
             )
             response.raise_for_status()
             data = response.json()
+    except httpx.TimeoutException as exc:
+        logger.warning(
+            "Corsair sidecar catalog timeout after 60s for plugins=%s: %s",
+            ",".join(key),
+            exc,
+        )
+        return []
+    except httpx.HTTPStatusError as exc:
+        logger.warning(
+            "Corsair sidecar catalog error for plugins=%s: HTTP %s",
+            ",".join(key),
+            exc.response.status_code,
+        )
+        return []
+    except httpx.ConnectError as exc:
+        logger.warning(
+            "Corsair sidecar catalog connection error for plugins=%s: %s",
+            ",".join(key),
+            exc,
+        )
+        return []
     except Exception as exc:
-        logger.warning("Failed to fetch Corsair schemas from sidecar: %s", exc)
+        logger.warning(
+            "Failed to fetch Corsair schemas from sidecar for plugins=%s: %s",
+            ",".join(key),
+            exc,
+        )
         return []
 
     sidecar_tools = data.get("tools", []) if isinstance(data, dict) else []
     if not isinstance(sidecar_tools, list):
         return []
 
-    _corsair_tools_cache = (now, sidecar_tools)
+    _corsair_tools_cache[key] = (now, sidecar_tools)
+    _corsair_tools_cache.move_to_end(key)
+    while len(_corsair_tools_cache) > _CORSAIR_TOOLS_CACHE_MAX_SETS:
+        _corsair_tools_cache.popitem(last=False)
     return sidecar_tools
 
 
@@ -433,12 +472,23 @@ async def fetch_corsair_schemas(
 
     ``tool_configs`` may contain either ``ToolConfig`` instances or plain
     dicts (e.g. deserialized request JSON), so both shapes are handled.
+    Only the configured plugins are requested from the sidecar; the full
+    catalog endpoint is left for debugging and generation scripts.
     """
 
     if not tool_configs:
         return []
 
-    sidecar_tools = await _fetch_all_corsair_tools()
+    def _config_plugin(config) -> str:
+        if isinstance(config, ToolConfig):
+            return (config.tool or "").strip().lower()
+        return ((config.get("tool") or "").strip().lower())
+
+    plugins = sorted({_config_plugin(config) for config in tool_configs} - {""})
+    if not plugins:
+        return []
+
+    sidecar_tools = await _fetch_corsair_tools_for_plugins(plugins)
     if not sidecar_tools:
         return []
 
@@ -452,10 +502,10 @@ async def fetch_corsair_schemas(
     def _config_to_plugin_actions(config):
         if isinstance(config, ToolConfig):
             return (
-                (config.tool or "").lower(),
+                _config_plugin(config),
                 {(action.action or "").lower() for action in (config.actions or [])},
             )
-        plugin = (config.get("tool") or "").lower()
+        plugin = _config_plugin(config)
         actions = {
             (a.get("action") or "").lower()
             for a in (config.get("actions") or [])

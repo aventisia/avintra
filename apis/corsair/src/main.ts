@@ -34,6 +34,7 @@ import {
   resolveRegisteredPluginId,
 } from "./corsair.js";
 import { runPluginShards } from "./plugin-shards.js";
+import { isKnownPlugin } from "./plugins.js";
 import type { CorsairTool } from "./dcp-generator/tools.js";
 import { isAliasId, parseAliasId } from "./alias.js";
 import {
@@ -115,10 +116,76 @@ app.use((req, res, next) => {
 // deploy, so the merged list is memoized for the life of the process instead
 // of forking shard children on every call.
 let cachedTools: CorsairTool[] | null = null;
-app.get("/api/corsair/tools", async (_req, res) => {
+const pluginToolsCache = new Map<string, CorsairTool[]>();
+const PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
+
+function parsePluginsQuery(value: unknown): string[] | null {
+  if (value === undefined) return null;
+  const raw = Array.isArray(value) ? value.join(",") : String(value);
+  const ids = raw
+    .split(",")
+    .map((id) => id.trim().toLowerCase())
+    .filter(Boolean);
+  return [...new Set(ids)];
+}
+
+function addToolsToCache(tools: readonly CorsairTool[]): void {
+  for (const tool of tools) {
+    const key = tool.plugin.toLowerCase();
+    const cached = pluginToolsCache.get(key);
+    if (cached) {
+      if (!cached.some((existing) => existing.path === tool.path))
+        cached.push(tool);
+    } else pluginToolsCache.set(key, [tool]);
+  }
+}
+
+app.get("/api/corsair/tools", async (req, res) => {
   try {
-    cachedTools ??= (await runPluginShards<CorsairTool[]>("tools")).flat();
-    res.json({ tools: cachedTools, count: cachedTools.length });
+    const requested = parsePluginsQuery(req.query.plugins);
+    if (requested === null) {
+      if (!cachedTools) {
+        cachedTools = (await runPluginShards<CorsairTool[]>("tools")).flat();
+        const have = new Set(pluginToolsCache.keys());
+        addToolsToCache(
+          cachedTools.filter((tool) => !have.has(tool.plugin.toLowerCase())),
+        );
+      }
+      res.json({ tools: cachedTools, count: cachedTools.length });
+      return;
+    }
+    const valid = requested.filter((id) => {
+      if (id.length > 64 || !PLUGIN_ID_PATTERN.test(id)) {
+        const safe = id.slice(0, 64).replaceAll(/[^a-z0-9_-]/g, "?");
+        console.warn(`[corsair:tools] skipping invalid plugin id: ${safe}`);
+        return false;
+      }
+      if (!isKnownPlugin(id)) {
+        console.warn(`[corsair:tools] skipping unknown plugin: ${id}`);
+        return false;
+      }
+      return true;
+    });
+    if (valid.length === 0) {
+      res.json({ tools: [], count: 0 });
+      return;
+    }
+    if (cachedTools) {
+      const wanted = new Set(valid);
+      const filtered = cachedTools.filter((tool) =>
+        wanted.has(tool.plugin.toLowerCase()),
+      );
+      res.json({ tools: filtered, count: filtered.length });
+      return;
+    }
+    const missing = valid.filter((id) => !pluginToolsCache.has(id));
+    if (missing.length > 0) {
+      const shards = await runPluginShards<CorsairTool[]>("tools", {}, missing);
+      addToolsToCache(shards.flat());
+      for (const id of missing) pluginToolsCache.set(id, pluginToolsCache.get(id) ?? []);
+    }
+    const tools = valid.flatMap((id) => pluginToolsCache.get(id) ?? []);
+    res.json({ tools, count: tools.length });
   } catch (err: any) {
     res.status(500).json({ error: err?.message ?? String(err) });
   }
