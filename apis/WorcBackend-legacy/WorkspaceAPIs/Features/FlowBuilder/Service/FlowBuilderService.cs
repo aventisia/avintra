@@ -636,7 +636,7 @@ public class FlowBuilderService : IFlowBuilderService
     /// <summary>
     /// Parses the flow's ReactFlowObject and collects the referenced resource NAMES keyed by
     /// resource type. All supported resource types are always present; unreferenced types hold
-    /// an empty array. This powers publish-time Prod find-or-clone resolution.
+    /// an empty array. This powers publish-time Prod find-or-clone resolution and Prod agent-access enforcement.
     /// </summary>
     private async Task<string?> CollectResourceReferencesAsync(string? reactFlowObject, Guid publishingFlowId, string flowName)
     {
@@ -661,6 +661,16 @@ public class FlowBuilderService : IFlowBuilderService
             // resolve them in the Production environment. Missing resources are created with
             // EnvType = Prod and their names are retained in the ResourceReferences JSON.
             await EnsureProdClonesAsync(references);
+
+            // IMPORTANT NOTE: Prod keeps its own restriction flag and OM-set rows, so a Dev-open
+            // resource can still be restricted in Prod. Validate Prod after the clones exist,
+            // otherwise publish succeeds and the published run fails with the run-time denial.
+            await ValidateProdFlowToolAccessAsync(publishingFlowId, references["tools"], flowName);
+            await ValidateProdFlowQueueAccessAsync(publishingFlowId, references["queues"], flowName);
+            await ValidateProdFlowSkillAccessAsync(publishingFlowId, references["skills"], flowName);
+            await ValidateProdFlowConfigStoreAccessAsync(publishingFlowId, references["configStores"], flowName);
+            await ValidateProdFlowKnowledgeBaseAccessAsync(publishingFlowId, references["knowledgeBases"], flowName);
+            await ValidateProdFlowVaultCredentialAccessAsync(publishingFlowId, references["credentials"], flowName);
         }
         catch (Exception ex) when (ex is not ResourceFlowAccessDeniedException)
         {
@@ -995,6 +1005,11 @@ public class FlowBuilderService : IFlowBuilderService
            $"Go to Configure > {configurePage}, open the menu on '{resourceName}', choose Assign Agents and add '{flowName}'. " +
            $"If you cannot, ask the {resourceLabel}'s owner to do it.";
 
+    private static string FlowNotAssignedProdMessage(string flowName, string resourceLabel, string resourceName, string configurePage)
+        => $"Cannot publish: '{flowName}' is not allowed to use the {resourceLabel} '{resourceName}' in Production. " +
+           $"Go to Configure > {configurePage}, switch to the Production environment, open the menu on '{resourceName}', choose Assign Agents and add '{flowName}'. " +
+           $"If you cannot, ask the {resourceLabel}'s owner to do it.";
+
     private async Task ValidateFlowVaultCredentialAccessAsync(Guid publishingFlowId, List<string> credentialNames, string flowName)
     {
         if (credentialNames.Count == 0)
@@ -1069,6 +1084,302 @@ public class FlowBuilderService : IFlowBuilderService
             {
                 throw new ResourceFlowAccessDeniedException(
                     FlowNotAssignedMessage(flowName, "key store", name, "Key Store"));
+            }
+        }
+    }
+
+    private async Task<Dictionary<string, Tool>> ResolveProdToolsAsync(List<string> names)
+    {
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var targetSpaceId = _currentTenantService.CurrentSpaceId == Guid.Empty
+            ? (Guid?)null
+            : _currentTenantService.CurrentSpaceId;
+
+        var normalizedNames = names.Select(w => w.ToLowerInvariant()).ToList();
+        var candidates = await _unitOfWork.ToolRepo
+            .GetByConditionAsync(w =>
+                normalizedNames.Contains(w.Name.ToLower()) &&
+                w.Type == ComponentTypeEnum.Custom &&
+                w.TenantId == tenantId &&
+                w.EnvType == ConfigureEnvironmentType.Prod)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+
+        return candidates
+            .GroupBy(w => w.Name)
+            .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedTool(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async Task ValidateProdFlowToolAccessAsync(Guid publishingFlowId, List<string> toolNames, string flowName)
+    {
+        if (toolNames.Count == 0)
+        {
+            return;
+        }
+
+        var prodTools = await ResolveProdToolsAsync(toolNames);
+        var restrictedTools = prodTools.Where(w => w.Value.IsResourceAccessRestricted).ToList();
+        if (restrictedTools.Count == 0)
+        {
+            return;
+        }
+
+        var assignedFlowIds = await _resourceFlowAccessService.GetAssignedFlowIdsAsync(
+            ResourceTypeEnum.Tool,
+            restrictedTools.Select(w => w.Value.Id));
+
+        foreach (var (name, prodTool) in restrictedTools)
+        {
+            if (!assignedFlowIds.TryGetValue(prodTool.Id, out var flowIds) || !flowIds.Contains(publishingFlowId))
+            {
+                throw new ResourceFlowAccessDeniedException(
+                    FlowNotAssignedProdMessage(flowName, "tool", name, "Tools"));
+            }
+        }
+    }
+
+    private async Task<Dictionary<string, Queue>> ResolveProdQueuesAsync(List<string> names)
+    {
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var targetSpaceId = _currentTenantService.CurrentSpaceId == Guid.Empty
+            ? (Guid?)null
+            : _currentTenantService.CurrentSpaceId;
+
+        var normalizedNames = names.Select(w => w.ToLowerInvariant()).ToList();
+        var candidates = await _unitOfWork.QueueRepo
+            .GetByConditionAsync(w =>
+                normalizedNames.Contains(w.Name.ToLower()) &&
+                w.TenantId == tenantId &&
+                w.EnvType == ConfigureEnvironmentType.Prod)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+
+        return candidates
+            .GroupBy(w => w.Name)
+            .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedQueue(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async Task ValidateProdFlowQueueAccessAsync(Guid publishingFlowId, List<string> queueNames, string flowName)
+    {
+        if (queueNames.Count == 0)
+        {
+            return;
+        }
+
+        var prodQueues = await ResolveProdQueuesAsync(queueNames);
+        var restrictedQueues = prodQueues.Where(w => w.Value.IsResourceAccessRestricted).ToList();
+        if (restrictedQueues.Count == 0)
+        {
+            return;
+        }
+
+        var assignedFlowIds = await _resourceFlowAccessService.GetAssignedFlowIdsAsync(
+            ResourceTypeEnum.Queue,
+            restrictedQueues.Select(w => w.Value.Id));
+
+        foreach (var (name, prodQueue) in restrictedQueues)
+        {
+            if (!assignedFlowIds.TryGetValue(prodQueue.Id, out var flowIds) || !flowIds.Contains(publishingFlowId))
+            {
+                throw new ResourceFlowAccessDeniedException(
+                    FlowNotAssignedProdMessage(flowName, "queue", name, "Queues"));
+            }
+        }
+    }
+
+    private async Task<Dictionary<string, Skill>> ResolveProdSkillsAsync(List<string> names)
+    {
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var targetSpaceId = _currentTenantService.CurrentSpaceId == Guid.Empty
+            ? (Guid?)null
+            : _currentTenantService.CurrentSpaceId;
+
+        var normalizedNames = names.Select(w => w.ToLowerInvariant()).ToList();
+        var candidates = await _unitOfWork.SkillRepo
+            .GetByConditionAsync(w =>
+                normalizedNames.Contains(w.Name.ToLower()) &&
+                w.Type == ComponentTypeEnum.Custom &&
+                w.TenantId == tenantId &&
+                w.EnvType == ConfigureEnvironmentType.Prod)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+
+        return candidates
+            .GroupBy(w => w.Name)
+            .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedSkill(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async Task ValidateProdFlowSkillAccessAsync(Guid publishingFlowId, List<string> skillNames, string flowName)
+    {
+        if (skillNames.Count == 0)
+        {
+            return;
+        }
+
+        var prodSkills = await ResolveProdSkillsAsync(skillNames);
+        var restrictedSkills = prodSkills.Where(w => w.Value.IsResourceAccessRestricted).ToList();
+        if (restrictedSkills.Count == 0)
+        {
+            return;
+        }
+
+        var assignedFlowIds = await _resourceFlowAccessService.GetAssignedFlowIdsAsync(
+            ResourceTypeEnum.Skill,
+            restrictedSkills.Select(w => w.Value.Id));
+
+        foreach (var (name, prodSkill) in restrictedSkills)
+        {
+            if (!assignedFlowIds.TryGetValue(prodSkill.Id, out var flowIds) || !flowIds.Contains(publishingFlowId))
+            {
+                throw new ResourceFlowAccessDeniedException(
+                    FlowNotAssignedProdMessage(flowName, "skill", name, "Skills"));
+            }
+        }
+    }
+
+    private async Task<Dictionary<string, KnowledgeBase>> ResolveProdKnowledgeBasesAsync(List<string> names)
+    {
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var targetSpaceId = _currentTenantService.CurrentSpaceId == Guid.Empty
+            ? (Guid?)null
+            : _currentTenantService.CurrentSpaceId;
+
+        var normalizedNames = names.Select(w => w.ToLowerInvariant()).ToList();
+        var candidates = await _unitOfWork.KnowledgeBaseRepo
+            .GetByConditionAsync(w =>
+                normalizedNames.Contains(w.Name.ToLower()) &&
+                w.TenantId == tenantId &&
+                w.EnvType == ConfigureEnvironmentType.Prod)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+
+        return candidates
+            .GroupBy(w => w.Name)
+            .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedKnowledgeBase(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async Task ValidateProdFlowKnowledgeBaseAccessAsync(Guid publishingFlowId, List<string> knowledgeBaseNames, string flowName)
+    {
+        if (knowledgeBaseNames.Count == 0)
+        {
+            return;
+        }
+
+        var prodKnowledgeBases = await ResolveProdKnowledgeBasesAsync(knowledgeBaseNames);
+        var restrictedKnowledgeBases = prodKnowledgeBases.Where(w => w.Value.IsResourceAccessRestricted).ToList();
+        if (restrictedKnowledgeBases.Count == 0)
+        {
+            return;
+        }
+
+        var assignedFlowIds = await _resourceFlowAccessService.GetAssignedFlowIdsAsync(
+            ResourceTypeEnum.KnowledgeBase,
+            restrictedKnowledgeBases.Select(w => w.Value.Id));
+
+        foreach (var (name, prodKnowledgeBase) in restrictedKnowledgeBases)
+        {
+            if (!assignedFlowIds.TryGetValue(prodKnowledgeBase.Id, out var flowIds) || !flowIds.Contains(publishingFlowId))
+            {
+                throw new ResourceFlowAccessDeniedException(
+                    FlowNotAssignedProdMessage(flowName, "knowledge base", name, "Knowledge Bases"));
+            }
+        }
+    }
+
+    private async Task<Dictionary<string, VaultCredential>> ResolveProdVaultCredentialsAsync(List<string> names)
+    {
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var targetSpaceId = _currentTenantService.CurrentSpaceId == Guid.Empty
+            ? (Guid?)null
+            : _currentTenantService.CurrentSpaceId;
+
+        var normalizedNames = names.Select(w => w.ToLowerInvariant()).ToList();
+        var candidates = await _unitOfWork.VaultCredentialRepo
+            .GetByConditionAsync(w =>
+                normalizedNames.Contains(w.Name.ToLower()) &&
+                w.TenantId == tenantId &&
+                w.EnvType == ConfigureEnvironmentType.Prod)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+
+        return candidates
+            .GroupBy(w => w.Name)
+            .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedCredential(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async Task ValidateProdFlowVaultCredentialAccessAsync(Guid publishingFlowId, List<string> credentialNames, string flowName)
+    {
+        if (credentialNames.Count == 0)
+        {
+            return;
+        }
+
+        var prodVaultCredentials = await ResolveProdVaultCredentialsAsync(credentialNames);
+        var restrictedVaultCredentials = prodVaultCredentials.Where(w => w.Value.IsResourceAccessRestricted).ToList();
+        if (restrictedVaultCredentials.Count == 0)
+        {
+            return;
+        }
+
+        var assignedFlowIds = await _resourceFlowAccessService.GetAssignedFlowIdsAsync(
+            ResourceTypeEnum.VaultCredential,
+            restrictedVaultCredentials.Select(w => w.Value.Id));
+
+        foreach (var (name, prodVaultCredential) in restrictedVaultCredentials)
+        {
+            if (!assignedFlowIds.TryGetValue(prodVaultCredential.Id, out var flowIds) || !flowIds.Contains(publishingFlowId))
+            {
+                throw new ResourceFlowAccessDeniedException(
+                    FlowNotAssignedProdMessage(flowName, "credential", name, "Vault"));
+            }
+        }
+    }
+
+    private async Task<Dictionary<string, ConfigStore>> ResolveProdConfigStoresAsync(List<string> names)
+    {
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var targetSpaceId = _currentTenantService.CurrentSpaceId == Guid.Empty
+            ? (Guid?)null
+            : _currentTenantService.CurrentSpaceId;
+
+        var normalizedNames = names.Select(w => w.ToLowerInvariant()).ToList();
+        var candidates = await _unitOfWork.ConfigStoreRepo
+            .GetByConditionAsync(w =>
+                normalizedNames.Contains(w.Name.ToLower()) &&
+                w.TenantId == tenantId &&
+                w.EnvType == ConfigureEnvironmentType.Prod)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+
+        return candidates
+            .GroupBy(w => w.Name)
+            .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedConfigStore(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async Task ValidateProdFlowConfigStoreAccessAsync(Guid publishingFlowId, List<string> configStoreNames, string flowName)
+    {
+        if (configStoreNames.Count == 0)
+        {
+            return;
+        }
+
+        var prodConfigStores = await ResolveProdConfigStoresAsync(configStoreNames);
+        var restrictedConfigStores = prodConfigStores.Where(w => w.Value.IsResourceAccessRestricted).ToList();
+        if (restrictedConfigStores.Count == 0)
+        {
+            return;
+        }
+
+        var assignedFlowIds = await _resourceFlowAccessService.GetAssignedFlowIdsAsync(
+            ResourceTypeEnum.ConfigStore,
+            restrictedConfigStores.Select(w => w.Value.Id));
+
+        foreach (var (name, prodConfigStore) in restrictedConfigStores)
+        {
+            if (!assignedFlowIds.TryGetValue(prodConfigStore.Id, out var flowIds) || !flowIds.Contains(publishingFlowId))
+            {
+                throw new ResourceFlowAccessDeniedException(
+                    FlowNotAssignedProdMessage(flowName, "key store", name, "Key Store"));
             }
         }
     }
