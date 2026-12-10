@@ -10,6 +10,8 @@ declare module "axios" {
   interface AxiosRequestConfig {
     /** Leaves a failure to the caller: no error toast and no session-end redirect. */
     silent?: boolean;
+    /** The caller words the failure itself: no generic error toast or rewritten message. A 401 still refreshes the session. */
+    ownsErrors?: boolean;
   }
 }
 
@@ -150,6 +152,8 @@ axiosInstance.interceptors.response.use(
         isRefreshing = false;
       }
     }
+
+    if (originalRequest?.ownsErrors && error.response.status !== 401) return Promise.reject(error);
 
     // Set empty error message
     let errorMessage = "";

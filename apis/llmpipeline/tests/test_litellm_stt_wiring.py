@@ -15,12 +15,18 @@ import base64
 import io
 import uuid
 import wave
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
 
 from app.features.auth.authenticated_user import User
+from app.features.litellm.core import litellm_service as litellm_service_module
 from app.features.litellm.core.litellm_service import litellm_service
 from app.features.litellm.core.schemas import STTRequest
 from app.features.litellm.stt import litellm_stt_provider
 from app.features.litellm.stt.litellm_stt_provider import LiteLLMSTTProvider
+from app.utils.errors import short_provider_reason
 
 SAMPLE_RATE = 16000
 
@@ -88,3 +94,137 @@ def test_googlegemini_alias_is_normalized_for_gemini_stt(monkeypatch):
         "provider": "gemini",
         "model": "gemini/gemini-3.5-transcribe",
     }
+
+
+def _recording_data_uri(mime: str) -> str:
+    return f"data:{mime};base64," + base64.b64encode(b"recorded-audio" * 20).decode("ascii")
+
+
+def _stub_platform_stt(monkeypatch, captured: dict | None = None):
+    class _Transcript:
+        text = "hello there"
+
+    async def _transcribe(provider, model, **kwargs):
+        if captured is not None:
+            captured.update(kwargs)
+        return _Transcript()
+
+    monkeypatch.setattr(litellm_service, "transcribe", _transcribe)
+    monkeypatch.setattr(LiteLLMSTTProvider, "_check_platform_credits", lambda *args: None)
+
+
+def _platform_request(mime: str) -> STTRequest:
+    return STTRequest(provider="elevenlabs", model="scribe_v2", input=_recording_data_uri(mime))
+
+
+def test_recording_format_reaches_the_provider(monkeypatch):
+    captured: dict = {}
+    _stub_platform_stt(monkeypatch, captured)
+    monkeypatch.setattr(litellm_stt_provider, "_audio_duration_seconds", lambda _: 1.0)
+    monkeypatch.setattr(litellm_stt_provider, "post_credit_usage", lambda *args, **kwargs: None)
+
+    for mime, filename, content_type in [
+        ("audio/webm;codecs=opus", "audio.webm", "audio/webm"),
+        ("audio/ogg;codecs=opus", "audio.ogg", "audio/ogg"),
+        ("audio/mp4", "audio.mp4", "audio/mp4"),
+    ]:
+        asyncio.run(LiteLLMSTTProvider().transcribe(_platform_request(mime), _user()))
+        assert (captured["filename"], captured["content_type"]) == (filename, content_type)
+
+
+def test_transcript_survives_when_duration_cannot_be_measured(monkeypatch):
+    _stub_platform_stt(monkeypatch)
+
+    def _no_ffmpeg(*args, **kwargs):
+        raise FileNotFoundError("ffmpeg")
+
+    def _usage_must_not_post(*args, **kwargs):
+        raise AssertionError("usage must not be recorded without a measured duration")
+
+    monkeypatch.setattr(litellm_stt_provider.AudioSegment, "from_file", _no_ffmpeg)
+    monkeypatch.setattr(litellm_stt_provider, "post_credit_usage", _usage_must_not_post)
+    monkeypatch.setattr(litellm_stt_provider, "post_byok_usage", _usage_must_not_post)
+
+    response = asyncio.run(LiteLLMSTTProvider().transcribe(_platform_request("audio/webm"), _user()))
+
+    assert response.output == "hello there"
+    assert response.duration_seconds is None
+
+
+def test_provider_reason_is_short_and_free_of_key_text():
+    reason = short_provider_reason(
+        Exception("Incorrect API key provided: sk-abc123def456. " + "x" * 400)  # gitleaks:allow
+    )
+
+    assert "sk-abc123def456" not in reason
+    assert len(reason) <= 200
+    assert "sk_short1" not in short_provider_reason(Exception("bad key sk_short1"))
+
+
+def _litellm_failure(monkeypatch, status_code: int):
+    class _ProviderError(Exception):
+        pass
+
+    async def _fail(**kwargs):
+        error = _ProviderError("invalid key sk-secret-value-123")
+        error.status_code = status_code
+        raise error
+
+    monkeypatch.setattr(litellm_service_module.litellm, "atranscription", _fail)
+    monkeypatch.setattr(
+        litellm_service_module,
+        "resolve_credentials",
+        lambda *args, **kwargs: SimpleNamespace(kwargs={}),
+    )
+
+
+def _transcribe_failure(credential_name):
+    with pytest.raises(HTTPException) as raised:
+        asyncio.run(
+            litellm_service.transcribe(
+                "elevenlabs",
+                "scribe_v2",
+                file=b"audio",
+                filename="audio.webm",
+                content_type="audio/webm",
+                credential_name=credential_name,
+                user=_user(),
+            )
+        )
+    return raised.value
+
+
+def test_rejected_platform_key_reports_the_platform_model_unavailable(monkeypatch):
+    _litellm_failure(monkeypatch, 401)
+
+    error = _transcribe_failure(credential_name=None)
+
+    assert error.status_code == 503
+    assert "sk-secret" not in error.detail
+
+
+def test_rejected_customer_key_reports_a_clean_provider_reason(monkeypatch):
+    _litellm_failure(monkeypatch, 401)
+
+    error = _transcribe_failure(credential_name="customer-key")
+
+    assert error.status_code == 502
+    assert "sk-secret" not in error.detail
+
+
+def test_input_is_fetched_once_so_the_billed_audio_is_the_transcribed_audio(monkeypatch):
+    _stub_platform_stt(monkeypatch)
+    fetched: list[str] = []
+    real_file_to_base64 = litellm_stt_provider.file_to_base64
+
+    def _counting_fetch(value):
+        fetched.append(value)
+        return real_file_to_base64(value)
+
+    monkeypatch.setattr(litellm_stt_provider, "file_to_base64", _counting_fetch)
+    monkeypatch.setattr(litellm_stt_provider, "_audio_duration_seconds", lambda _: 1.0)
+    monkeypatch.setattr(litellm_stt_provider, "post_credit_usage", lambda *args, **kwargs: None)
+
+    asyncio.run(LiteLLMSTTProvider().transcribe(_platform_request("audio/webm"), _user()))
+
+    assert len(fetched) == 1

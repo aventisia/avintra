@@ -3,6 +3,10 @@ import { toast } from "@avplatform/ui/sonner";
 import { CircleNotchIcon, MicrophoneIcon, StopIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 
+import {
+  describeMicrophoneFailure,
+  describeTranscriptionFailure,
+} from "../utils/dictation-error.util";
 import { ChatIconButton } from "./ChatIconButton";
 
 // IMPORTANT NOTE: the recording is sent base64-encoded, so it stops at five minutes to stay within the nginx body limit.
@@ -16,8 +20,13 @@ const RECORDER_MIME_TYPES = [
   "audio/mp4",
 ];
 
-const isRecordingSupported = () =>
-  typeof MediaRecorder !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
+const getUnavailableReason = () => {
+  if (typeof window !== "undefined" && !window.isSecureContext)
+    return "Dictation needs a secure (HTTPS) connection.";
+  if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia)
+    return "This browser can't record audio.";
+  return null;
+};
 
 const formatSeconds = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
@@ -48,8 +57,8 @@ export const ChatVoiceInput = ({ transcribe }: ChatVoiceInputProps) => {
       }
       const current = aui.composer.getState().text.trimEnd();
       aui.composer.setText(current ? `${current} ${text}` : text);
-    } catch {
-      toast.error("Couldn't transcribe the recording.");
+    } catch (error) {
+      if (isMountedRef.current) toast.error(describeTranscriptionFailure(error));
     } finally {
       if (isMountedRef.current) setStatus("idle");
     }
@@ -78,9 +87,9 @@ export const ChatVoiceInput = ({ transcribe }: ChatVoiceInputProps) => {
       recorderRef.current = recorder;
       setSeconds(0);
       setStatus("recording");
-    } catch {
+    } catch (error) {
       stream?.getTracks().forEach((track) => track.stop());
-      if (isMountedRef.current) toast.error("Microphone access was denied or unavailable.");
+      if (isMountedRef.current) toast.error(describeMicrophoneFailure(error));
     }
   };
 
@@ -107,7 +116,18 @@ export const ChatVoiceInput = ({ transcribe }: ChatVoiceInputProps) => {
     };
   }, []);
 
-  if (!isRecordingSupported()) return null;
+  const unavailableReason = getUnavailableReason();
+  if (unavailableReason)
+    return (
+      <ChatIconButton
+        label={unavailableReason}
+        aria-disabled
+        onClick={() => toast.error(unavailableReason)}
+        className="size-9 rounded-lg opacity-40"
+      >
+        <MicrophoneIcon />
+      </ChatIconButton>
+    );
 
   if (status === "recording")
     return (
