@@ -194,6 +194,14 @@ async def save_message(
 ) -> None:
     """Persist a single LangChain message for a conversation."""
 
+    # IMPORTANT NOTE: only user/assistant/tool messages are conversation; a system prompt saved by an earlier build must never be replayed to the model.
+    if isinstance(message, SystemMessage):
+        logger.debug(
+            "Skipped system message persistence. conversation_id=%s",
+            conversation_id,
+        )
+        return
+
     try:
         conversation_uuid = uuid.UUID(conversation_id)
     except ValueError:
@@ -478,6 +486,7 @@ async def load_messages(
         if metadata.get("ui_transcript"):
             continue
 
+        # IMPORTANT NOTE: system rows stored by earlier builds are instructions, not conversation, so no branch below maps them and they never replay to the model.
         message_id = metadata.get("message_id") or str(record.id)
 
         if record.role == "user":
@@ -494,13 +503,6 @@ async def load_messages(
                     tool_calls=metadata.get("tool_calls") or [],
                     response_metadata=metadata.get("response_metadata") or {},
                     usage_metadata=metadata.get("usage_metadata"),
-                    id=message_id,
-                )
-            )
-        elif record.role == "system":
-            messages.append(
-                SystemMessage(
-                    content=record.content or "",
                     id=message_id,
                 )
             )

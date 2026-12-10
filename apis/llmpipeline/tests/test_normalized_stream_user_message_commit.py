@@ -60,7 +60,7 @@ def test_voice_user_message_is_not_committed_before_the_reply():
         patch.object(
             service,
             "_prepare_input",
-            AsyncMock(return_value=([], [HumanMessage(content="hi")], set())),
+            AsyncMock(return_value=([], [HumanMessage(content="hi")], set(), None)),
         ),
         patch(
             "app.features.langgraph.services.chat_service.graph_memory.adelete_thread",
@@ -109,7 +109,7 @@ def test_user_message_is_committed_before_the_first_token():
         patch.object(
             service,
             "_prepare_input",
-            AsyncMock(return_value=([], [HumanMessage(content="hi")], set())),
+            AsyncMock(return_value=([], [HumanMessage(content="hi")], set(), None)),
         ),
         pytest.raises(ClientLeft),
     ):

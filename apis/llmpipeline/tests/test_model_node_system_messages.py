@@ -1,43 +1,178 @@
+import asyncio
+
 import pytest
 from langchain_anthropic.chat_models import _format_messages
+from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-from langgraph.graph.message import add_messages
+from langchain_core.outputs import ChatGeneration, ChatResult
 
-from app.features.langgraph.graphs.message_builder import build_messages
-from app.features.langgraph.nodes.model_node import _apply_short_term_window, _with_text_blocks
+from app.features.langgraph.graphs.message_builder import (
+    build_messages,
+    build_system_prompt,
+)
+from app.features.langgraph.nodes.model_node import (
+    _apply_short_term_window,
+    _with_text_blocks,
+    create_model_node,
+)
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 
-def _second_turn_state(second_system: str = "sys"):
-    return [
-        SystemMessage(content="sys"),
-        HumanMessage(content="hi"),
-        AIMessage(content="hello"),
-        SystemMessage(content=second_system),
-        HumanMessage(content="again"),
-    ]
+_SEEN: list = []
 
 
-@pytest.mark.parametrize("max_short_term_turns", [None, 0, 5])
-def test_resent_system_prompt_is_kept_once_and_leads(max_short_term_turns):
-    messages = _apply_short_term_window(_second_turn_state(), max_short_term_turns)
+class _RecordingModel(BaseChatModel):
+    @property
+    def _llm_type(self):
+        return "recording"
 
-    assert [type(m) for m in messages] == [SystemMessage, HumanMessage, AIMessage, HumanMessage]
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        _SEEN.append(list(messages))
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="ok"))])
 
-
-@pytest.mark.parametrize("max_short_term_turns", [None, 0])
-def test_distinct_system_prompts_lead_the_conversation(max_short_term_turns):
-    messages = _apply_short_term_window(_second_turn_state("edited"), max_short_term_turns)
-
-    assert [m.content for m in messages[:2]] == ["sys", "edited"]
-    assert not any(isinstance(m, SystemMessage) for m in messages[2:])
+    async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
+        return self._generate(messages)
 
 
-@pytest.mark.parametrize("max_short_term_turns", [None, 0])
-def test_second_turn_formats_for_anthropic(max_short_term_turns):
-    messages = _apply_short_term_window(_second_turn_state(), max_short_term_turns)
+def _run_model(state, skill_prompt=None, max_short_term_turns=None):
+    _SEEN.clear()
+    node = create_model_node(
+        _RecordingModel(),
+        skill_prompt=skill_prompt,
+        max_short_term_turns=max_short_term_turns,
+        stream=False,
+    )
+    asyncio.run(node(state))
+    return _SEEN[-1]
 
-    _format_messages(messages, model="claude-sonnet-4-5")
+
+def _request(system: str, text: str) -> LLMRequest:
+    return LLMRequest.model_validate(
+        {
+            "provider": "anthropic",
+            "model": "claude-sonnet-4-5",
+            "input": [{"role": "system", "content": system}, {"role": "user", "content": text}],
+        }
+    )
+
+
+def test_request_system_input_is_not_a_conversation_message():
+    messages = build_messages(_request("agent instructions", "hi"))
+
+    assert [message.type for message in messages] == ["human"]
+    assert build_system_prompt(_request("agent instructions", "hi")) == "agent instructions"
+
+
+def test_request_system_inputs_join_into_one_prompt():
+    request = LLMRequest.model_validate(
+        {
+            "provider": "anthropic",
+            "model": "claude-sonnet-4-5",
+            "input": [
+                {"role": "system", "content": "agent instructions"},
+                {"role": "system", "content": "follow-up instructions"},
+                {"role": "user", "content": "hi"},
+            ],
+        }
+    )
+
+    assert build_system_prompt(request) == "agent instructions\n\nfollow-up instructions"
+
+
+def test_model_call_has_one_leading_system_prompt():
+    seen = _run_model(
+        {
+            "system_prompt": "agent instructions",
+            "messages": [
+                HumanMessage(content="hi"),
+                AIMessage(content="hello"),
+                HumanMessage(content="again"),
+            ],
+        }
+    )
+
+    assert [message.type for message in seen] == ["system", "human", "ai", "human"]
+    assert seen[0].content == "agent instructions"
+
+
+def test_skill_prompt_joins_the_single_system_prompt():
+    seen = _run_model(
+        {"system_prompt": "agent instructions", "messages": [HumanMessage(content="hi")]},
+        skill_prompt="skill instructions",
+    )
+
+    assert [message.type for message in seen].count("system") == 1
+    assert seen[0].content == "agent instructions\n\nskill instructions"
+
+
+def test_system_messages_in_history_are_dropped():
+    seen = _run_model(
+        {
+            "system_prompt": "current instructions",
+            "messages": [SystemMessage(content="old instructions"), HumanMessage(content="hi")],
+        }
+    )
+
+    assert [message.type for message in seen] == ["system", "human"]
+    assert seen[0].content == "current instructions"
+
+
+@pytest.mark.parametrize(
+    "max_short_term_turns,expected",
+    [
+        (None, ["1", "a", "2", "b", "3"]),
+        (0, ["1", "a", "2", "b", "3"]),
+        (2, ["2", "b", "3"]),
+    ],
+)
+def test_window_limits_user_turns_and_keeps_the_system_prompt(
+    max_short_term_turns, expected
+):
+    seen = _run_model(
+        {
+            "system_prompt": "agent instructions",
+            "messages": [
+                HumanMessage(content="1"),
+                AIMessage(content="a"),
+                HumanMessage(content="2"),
+                AIMessage(content="b"),
+                HumanMessage(content="3"),
+            ],
+        },
+        max_short_term_turns=max_short_term_turns,
+    )
+
+    assert seen[0].content == "agent instructions"
+    assert [message.content for message in seen[1:]] == expected
+
+
+def test_model_call_with_history_formats_for_anthropic():
+    seen = _run_model(
+        {
+            "system_prompt": "agent instructions",
+            "messages": [
+                HumanMessage(content="hi"),
+                AIMessage(content="hello"),
+                HumanMessage(content="again"),
+            ],
+        }
+    )
+
+    _format_messages(seen, model="claude-sonnet-4-5")
+
+
+def test_window_drops_system_messages_from_legacy_history():
+    messages = _apply_short_term_window(
+        [
+            SystemMessage(content="old"),
+            HumanMessage(content="hi"),
+            AIMessage(content="hello"),
+            HumanMessage(content="again"),
+        ],
+        None,
+    )
+
+    assert [message.type for message in messages] == ["human", "ai", "human"]
 
 
 def test_streamed_thinking_reply_keeps_text_as_blocks_without_empty_parts():
@@ -87,21 +222,3 @@ def test_clean_reply_is_returned_unchanged():
     streamed = AIMessage(content=[{"type": "text", "text": "Done."}])
 
     assert _with_text_blocks(streamed) is streamed
-
-
-def test_resent_system_prompt_replaces_the_checkpointed_one():
-    def turn(system: str, text: str):
-        request = LLMRequest.model_validate(
-            {
-                "provider": "anthropic",
-                "model": "claude-sonnet-4-5",
-                "input": [{"role": "system", "content": system}, {"role": "user", "content": text}],
-            }
-        )
-        return build_messages(request)
-
-    state = add_messages(turn("with the project", "hi"), [AIMessage(content="hello")])
-    state = add_messages(state, turn("without the project", "again"))
-
-    assert [m.content for m in state if isinstance(m, SystemMessage)] == ["without the project"]
-    assert isinstance(state[0], SystemMessage)

@@ -28,7 +28,12 @@ class ChatState(TypedDict):
     Fields:
         messages:
             Conversation history. LangGraph's ``add_messages`` reducer
-            appends new messages instead of replacing the list.
+            appends new messages instead of replacing the list. System
+            prompts are never part of this history.
+
+        system_prompt:
+            The instructions for the current turn. Each invocation replaces
+            it, so a resumed turn keeps the prompt of the turn it paused on.
 
         metadata:
             Optional extra context that nodes can read/write, such as the
@@ -37,4 +42,5 @@ class ChatState(TypedDict):
             (e.g. approval resumes) do not drop other keys.
     """
     messages: Annotated[list[BaseMessage], add_messages]
+    system_prompt: str | None
     metadata: Annotated[dict[str, Any], merge_metadata]
