@@ -60,4 +60,39 @@ public static class SkillMarkdownParser
 
         return (name, description ?? string.Empty);
     }
+
+    /// <summary>
+    /// Checks whether SKILL.md front-matter declares a <c>name</c> or <c>description</c> key.
+    /// </summary>
+    /// <param name="content">The full text of the SKILL.md file.</param>
+    public static bool HasNameOrDescription(string content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+            return false;
+
+        var trimmed = content.TrimStart();
+        if (!trimmed.StartsWith("---"))
+            return false;
+
+        var parts = trimmed.Split(["---"], 3, StringSplitOptions.None);
+        if (parts.Length < 3)
+            return false;
+
+        foreach (var rawLine in parts[1].Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.IsNullOrWhiteSpace(rawLine) || rawLine[0] == ' ' || rawLine[0] == '#' || rawLine[0] == '-')
+                continue;
+
+            var separatorIndex = rawLine.IndexOf(':');
+            if (separatorIndex <= 0)
+                continue;
+
+            var key = rawLine[..separatorIndex].Trim();
+            if (key.Equals("name", StringComparison.OrdinalIgnoreCase) ||
+                key.Equals("description", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
 }

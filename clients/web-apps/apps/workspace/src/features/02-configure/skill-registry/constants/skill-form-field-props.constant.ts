@@ -20,6 +20,16 @@ const descriptionProps: TextareaFieldProps = {
   className: "min-h-[6rem]",
 };
 
+// GitHub URL
+const githubUrlProps: InputFieldProps = {
+  name: "githubUrl",
+  label: "GitHub URL",
+  isRequired: true,
+  placeholder: "https://github.com/owner/repo/tree/main/skills/my-skill",
+  description:
+    "A **public** repo, subfolder, or raw `SKILL.md` URL. Private repos needing a token are rejected.",
+};
+
 // Is Disabled
 const isDisabledProps: SwitchFieldProps = {
   name: "isDisabled",
@@ -27,4 +37,4 @@ const isDisabledProps: SwitchFieldProps = {
   description: "Disable this record if it's been outdated, or not required anymore",
 };
 
-export { descriptionProps, isDisabledProps, nameProps };
+export { descriptionProps, githubUrlProps, isDisabledProps, nameProps };
