@@ -97,6 +97,7 @@ Also uncomment and set:
   - Container (new UAT or test, no data to keep): keep the template's `COMPOSE_PROFILES=db` and `POSTGRESQL_HOST=postgres`.
   - PostgreSQL on another server (production): empty `COMPOSE_PROFILES`, set `POSTGRESQL_HOST` to its address, `_PORT`, `_USERNAME`, `_PASSWORD`. Needs pgvector, a `pg_hba.conf` entry for `172.16.0.0/12`, and a user that can create databases.
   - PostgreSQL installed on this server (single-server UAT or test): see below.
+- **Optional services (`COMPOSE_PROFILES`)**: a comma-separated list, with no spaces, of the optional service groups Docker Compose starts on this server: `db` (bundled PostgreSQL), `sandbox` (code sandbox) and `sandbox-egress` (PyPI access for it). A group runs only when its name is in the list, so to add one, append its name to the existing value (`db` becomes `db,sandbox`; empty becomes `sandbox`), and to remove one, delete its name. Empty means none. The deploy applies the list; it does not change it.
 - **Secrets** (`JWT_SECRET_KEY`, `AES_*`, `CORSAIR_KEK`, `LIVEKIT_API_*`, `POSTGRESQL_PASSWORD`):
   - Empty database: leave `GENERATE_ON_FIRST_DEPLOY`.
 
@@ -510,6 +511,8 @@ sudo runsc install                 # adds the runsc runtime to /etc/docker/daemo
 sudo nano /etc/docker/daemon.json  # keep your existing keys; make sure it also has "live-restore": true
 sudo systemctl restart docker
 docker run --rm --runtime=runsc hello-world
+
+BRANCH=uat # for main branch set main
 B=https://raw.githubusercontent.com/aventisia/avintra/$BRANCH/deploy/docker/sandbox   # BRANCH as in step 3
 sudo curl -fsSL -o /etc/systemd/system/avintra-sandbox.slice $B/avintra-sandbox.slice
 sudo systemctl daemon-reload
@@ -519,7 +522,7 @@ sudo systemctl daemon-reload
 
 ### Turn it on
 
-In `/opt/avintra/.env`: add `sandbox` to `COMPOSE_PROFILES` (for example `db,sandbox`), set `SANDBOX_ENABLED=true`, and keep `SANDBOX_RUNTIME=runsc` (the service refuses any other runtime in production). Optional: `SANDBOX_MAX_LIVE` (default 2, all users) and `SANDBOX_MAX_PER_USER` (default 1). A user who opens a second conversation while their first sandbox is idle replaces it, and the files in the first are lost; while it is running code, the second is refused as busy. In production the service refuses the host, default bridge and container networks. Then deploy as usual. The deploy pulls the sandbox image, adds `DOCKER_GID` (the host's `docker` group) to `.env` once, and waits for `sandbox-api` to answer `/healthz`, which also proves `runsc` is registered.
+In `/opt/avintra/.env`: add `sandbox` to the `COMPOSE_PROFILES` list, comma-separated with what is already there (`db` becomes `db,sandbox`; an empty list becomes `sandbox`), set `SANDBOX_ENABLED=true`, and keep `SANDBOX_RUNTIME=runsc` (the service refuses any other runtime in production). Optional: `SANDBOX_MAX_LIVE` (default 2, all users) and `SANDBOX_MAX_PER_USER` (default 1). A user who opens a second conversation while their first sandbox is idle replaces it, and the files in the first are lost; while it is running code, the second is refused as busy. In production the service refuses the host, default bridge and container networks. Then deploy as usual. The deploy pulls the sandbox image, adds `DOCKER_GID` (the host's `docker` group) to `.env` once, and waits for `sandbox-api` to answer `/healthz`, which also proves `runsc` is registered.
 
 The Aventisia hosts (`avuat`, `avweb01`, `avweb02`) have no sandbox until someone does this; nothing else changes without it.
 
@@ -536,7 +539,7 @@ On the server, once after install and after any image or runtime change:
 
 Without this, sandboxes have no network and `pip install` fails (the model is told and carries on). To allow PyPI only:
 
-1. Add `sandbox-egress` to `COMPOSE_PROFILES`, and set `SANDBOX_NETWORK=avintra-sandbox-net` and `SANDBOX_PROXY_URL=http://sandbox-egress:3128` in `.env`. The hosts allowed are in `sandbox/allowlist.txt`: exactly `pypi.org` and `files.pythonhosted.org`, never a wildcard.
+1. Add `sandbox-egress` to the `COMPOSE_PROFILES` list (for example `db,sandbox,sandbox-egress`), and set `SANDBOX_NETWORK=avintra-sandbox-net` and `SANDBOX_PROXY_URL=http://172.29.250.2:3128` in `.env` (the fixed address of the `sandbox-egress` container, not a hostname: the sandboxes cannot resolve names, and the firewall allows only that address on port 3128). The hosts allowed are in `/opt/avintra/sandbox/allowlist.txt` on the server (the deploy downloads it from `deploy/docker/sandbox/allowlist.txt` in the repository and overwrites it every time, so change the repository file, not the server copy): exactly `pypi.org` and `files.pythonhosted.org`, never a wildcard.
 2. After the deploy has fetched `/opt/avintra/sandbox/`, install the firewall unit before the first sandbox runs with egress; it keeps sandboxes from reaching the host and leaves only the proxy open. Sandboxes also cannot reach each other (`enable_icc` is off on the network). The deploy does not install the unit but stops with an error when `sandbox-egress` is on and the unit is not running:
 
 ```sh
@@ -551,7 +554,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now avintra-sandbox-fire
 - Sandboxes are removed after 10 minutes idle or 4 hours of life, and leftovers are removed at `sandbox-api` start.
 - The audit log (one JSON line per run, failed runs included: time, tenant, user, conversation, code, exit code, files, error, and capped stdout and stderr with secrets masked by pattern) is the `avintra_sandbox-audit` volume, `audit-YYYY-MM-DD.jsonl`. Nothing prunes it yet. Read it with `docker compose exec sandbox-api sh -c 'tail -n 20 /logs/audit-*.jsonl'`.
 - The sandbox image is pulled at each deploy, so one older than 30 days without a deploy can be pruned by `docker image prune`; the next deploy pulls it again.
-- Turn it off: set `SANDBOX_ENABLED=false`, remove `sandbox` and `sandbox-egress` from `COMPOSE_PROFILES`, then `docker compose up -d --remove-orphans` and `docker ps -a --filter label=avintra.sandbox=1` should list nothing.
+- Turn it off: set `SANDBOX_ENABLED=false`, remove `sandbox` and `sandbox-egress` from the `COMPOSE_PROFILES` list (keep the others, such as `db`), then `docker compose up -d --remove-orphans` and `docker ps -a --filter label=avintra.sandbox=1` should list nothing.
 
 ## Back up
 

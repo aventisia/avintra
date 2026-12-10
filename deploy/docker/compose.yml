@@ -90,7 +90,7 @@ services:
 
   # IMPORTANT NOTE: the only service with the Docker socket, which is root on this host; it publishes no port, answers only LLM Pipeline
   # (bearer SANDBOX_API_TOKEN) over the internal sandbox-control network, and receives only the settings it reads. Commercial chat only:
-  # COMPOSE_PROFILES=sandbox turns it on (deploy/docker/HOSTING.md, "Code sandbox").
+  # adding sandbox to the COMPOSE_PROFILES list in .env turns it on (deploy/docker/HOSTING.md, "Code sandbox").
   sandbox-api:
     <<: *service
     profiles: [sandbox]
@@ -117,7 +117,7 @@ services:
       sandbox-control:
         aliases: [sandbox-api]
 
-  # IMPORTANT NOTE: package access for the sandboxes (PyPI only); COMPOSE_PROFILES=sandbox,sandbox-egress, plus the host firewall rules in deploy/docker/sandbox/.
+  # IMPORTANT NOTE: package access for the sandboxes (PyPI only); add sandbox and sandbox-egress to the COMPOSE_PROFILES list, plus the host firewall rules in deploy/docker/sandbox/.
   sandbox-egress:
     <<: *service
     profiles: [sandbox-egress]
