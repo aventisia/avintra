@@ -18,6 +18,15 @@ refetches. The merge keeps the widest status code and concatenates rows.
 (`isLoading || isFetching`) and only renders the table or the empty state after both
 queries have finished, so a partially loaded list never shows as empty.
 
+## Credential picker and create deep link
+
+Other Configure features (Knowledge Base embedding, email and message triggers, queues) list a
+provider's space credentials with `VaultCredentialPickerField`, which calls
+`GET /vault-credential/option-to-select?type=` and refreshes when the picker opens and when the
+window regains focus. For credential writers (TA, OM, TD) its create row opens
+`/configure/vault?e=vault&ca=create&rid=<uuid>&app=<type>` in a new tab. The create form reads
+`app` once, preselects the matching option for its scope, then removes it from the URL.
+
 ## Space and environment scoping
 
 The page operates on the current space and environment selected in the workspace shell.

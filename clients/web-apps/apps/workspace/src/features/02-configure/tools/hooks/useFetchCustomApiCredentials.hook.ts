@@ -2,8 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { getVaultCredentialSelectOptions } from "@/features/02-configure/queues/queues-table/apis/vault-credential-select.apis";
-import { VaultCredentialSelectDto } from "@/features/02-configure/queues/queues-table/dtos/vault-credential-select.dto";
+import {
+  type VaultCredentialSelectDto,
+  getVaultCredentialSelectOptions,
+} from "@/features/02-configure/vault-credentials";
 import { useCurrentSpaceStore } from "@/stores/current-space-store";
 import { useEnvironmentStore } from "@/stores/environment-store";
 
