@@ -61,6 +61,7 @@ services:
     networks:
       default:
         aliases: [llmpipeline-apis]
+      sandbox-control:
 
   # IMPORTANT NOTE: Corsair has no authentication of its own; only the Workspace API and LLM Pipeline may reach it, so it publishes no port.
   # It runs third-party integrations, so it receives only the settings it reads, never the whole .env; a name unset in .env stays unset.
@@ -86,6 +87,48 @@ services:
     networks:
       default:
         aliases: [corsair]
+
+  # IMPORTANT NOTE: the only service with the Docker socket, which is root on this host; it publishes no port, answers only LLM Pipeline
+  # (bearer SANDBOX_API_TOKEN) over the internal sandbox-control network, and receives only the settings it reads. Commercial chat only:
+  # adding sandbox to the COMPOSE_PROFILES list in .env turns it on (deploy/docker/HOSTING.md, "Code sandbox").
+  sandbox-api:
+    <<: *service
+    profiles: [sandbox]
+    image: ${DOCKERHUB_NS:?}/avintra-sandbox-api:${AVINTRA_TAG:?}
+    environment:
+      ENV: production
+      SANDBOX_API_TOKEN: ${SANDBOX_API_TOKEN:-}
+      SANDBOX_IMAGE: ${DOCKERHUB_NS:?}/avintra-sandbox:${AVINTRA_TAG:?}
+      SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-runsc}
+      SANDBOX_MAX_LIVE: ${SANDBOX_MAX_LIVE:-2}
+      SANDBOX_MAX_PER_USER: ${SANDBOX_MAX_PER_USER:-1}
+      SANDBOX_NETWORK: ${SANDBOX_NETWORK:-none}
+      SANDBOX_PROXY_URL: ${SANDBOX_PROXY_URL:-}
+      SANDBOX_CGROUP_PARENT: ${SANDBOX_CGROUP_PARENT:-avintra-sandbox.slice}
+    group_add: ["${DOCKER_GID:-999}"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - sandbox-audit:/logs
+    networks:
+      sandbox-control:
+        aliases: [sandbox-api]
+
+  # IMPORTANT NOTE: package access for the sandboxes (PyPI only); add sandbox and sandbox-egress to the COMPOSE_PROFILES list, plus the host firewall rules in deploy/docker/sandbox/.
+  sandbox-egress:
+    <<: *service
+    profiles: [sandbox-egress]
+    image: ubuntu/squid:6.6-24.04_edge
+    volumes:
+      - ./sandbox/squid.conf:/etc/squid/squid.conf:ro
+      - ./sandbox/allowlist.txt:/etc/squid/allowlist.txt:ro
+    networks:
+      default:
+      sandbox-net:
+        ipv4_address: 172.29.250.2
 
   livekit:
     <<: *service
@@ -123,3 +166,17 @@ services:
 
 volumes:
   pgdata:
+  sandbox-audit:
+
+networks:
+  sandbox-control:
+    internal: true
+  sandbox-net:
+    name: avintra-sandbox-net
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.name: br-avsandbox
+      com.docker.network.bridge.enable_icc: "false"
+    ipam:
+      config:
+        - subnet: 172.29.250.0/24

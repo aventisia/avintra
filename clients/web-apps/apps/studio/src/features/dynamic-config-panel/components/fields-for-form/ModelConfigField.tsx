@@ -20,6 +20,7 @@ import { sttModelProviders } from "../../constants/stt-model-provider";
 import { ttsModelProviders } from "../../constants/tts-model-provider";
 import { useFetchTenantEnabledModels } from "../../hooks/useFetchTenantEnabledModels.hook";
 import { LLMProviderType } from "../../types/llm-provider.type";
+import { getElevenLabsRealtimeHint } from "../../utils/elevenLabsRealtimeHint.util";
 import { createHasEnabledModels } from "../../utils/hasEnabledModels.util";
 import { uniqueAndNormalizeArray } from "../../utils/uniqueAndNormalizeArray";
 import { GroupedFieldsWrapper } from "./GroupedFieldsWrapper";
@@ -139,7 +140,10 @@ const ModelConfigField = ({
     setByokView(isImage);
   }, [name, isImage]);
 
-  const enabledModelsQuery = useFetchTenantEnabledModels(configCapability, showByok);
+  const enabledModelsQuery = useFetchTenantEnabledModels(
+    isRealtime ? undefined : configCapability,
+    showByok,
+  );
   // IMPORTANT NOTE: the Image node has an Operation selector (Generate vs
   // Analyse). Generate lists image generation + editing models that draw;
   // Analyse lists text + image generation models that answer in words
@@ -156,14 +160,17 @@ const ModelConfigField = ({
   const imageOperation = watch("Operation");
   const isAnalyse = isImage && String(imageOperation ?? "generate").toLowerCase() === "analyse";
   const enabledModels = useMemo(() => {
-    const generationModels = enabledModelsQuery.data?.data ?? [];
-    if (!isImage) return generationModels;
+    const models = enabledModelsQuery.data?.data ?? [];
+    if (isRealtime) {
+      return models.filter((model) => model.capability === ModelCapabilityEnum.Realtime);
+    }
+    if (!isImage) return models;
     // IMPORTANT NOTE: a model enabled for several capabilities appears in
     // several lists, so dedupe here instead of relying on downstream helpers.
     const seen = new Set<string>();
     const lists = isAnalyse
-      ? [imageTextModelsQuery.data?.data ?? [], generationModels]
-      : [generationModels, imageEditModelsQuery.data?.data ?? []];
+      ? [imageTextModelsQuery.data?.data ?? [], models]
+      : [models, imageEditModelsQuery.data?.data ?? []];
     return lists.flat().filter((model) => {
       const key = `${model.providerType}/${model.modelId}`;
       if (seen.has(key)) return false;
@@ -172,6 +179,7 @@ const ModelConfigField = ({
     });
   }, [
     isImage,
+    isRealtime,
     isAnalyse,
     enabledModelsQuery.data,
     imageEditModelsQuery.data,
@@ -346,6 +354,11 @@ const ModelConfigField = ({
   const hasEnabledModelsForSpecialty = useMemo(
     () => Object.keys(enabledModelIdsByProvider).length > 0,
     [enabledModelIdsByProvider],
+  );
+
+  const elevenLabsRealtimeHint = useMemo(
+    () => getElevenLabsRealtimeHint(enabledModelsQuery.data?.data ?? []),
+    [enabledModelsQuery.data],
   );
 
   const isProviderPickerDisabled =
@@ -549,7 +562,7 @@ const ModelConfigField = ({
               rel="noreferrer"
               className="underline underline-offset-2"
             >
-              Tenant Admin → Model Providers
+              Tenant Admin → Models
             </a>
             .
           </p>
@@ -571,7 +584,7 @@ const ModelConfigField = ({
               rel="noreferrer"
               className="underline underline-offset-2"
             >
-              Tenant Admin → Model Providers
+              Tenant Admin → Models
             </a>
             .
           </p>
@@ -584,16 +597,20 @@ const ModelConfigField = ({
         !isError &&
         !hasEnabledModelsForSpecialty && (
           <p className="text-xs text-muted-foreground">
-            No realtime models are enabled for this tenant. Enable one under{" "}
-            <a
-              href={modelProvidersHref}
-              target="_blank"
-              rel="noreferrer"
-              className="underline underline-offset-2"
-            >
-              Tenant Admin → Model Providers
-            </a>
-            .
+            {elevenLabsRealtimeHint ?? (
+              <>
+                No realtime models are enabled for this tenant. Enable one under{" "}
+                <a
+                  href={modelProvidersHref}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-2"
+                >
+                  Tenant Admin → Models
+                </a>
+                .
+              </>
+            )}
           </p>
         )}
 

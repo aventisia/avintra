@@ -44,22 +44,23 @@ export type ShardMode = "dcp" | "tools" | "seed";
 export async function runPluginShards<T>(
   mode: ShardMode,
   options: Record<string, unknown> = {},
+  pluginIds: readonly string[] = PLUGIN_IDS,
 ): Promise<T[]> {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "corsair-shards-"));
   const results: T[] = [];
   try {
     for (
       let start = 0;
-      start < PLUGIN_IDS.length;
+      start < pluginIds.length;
       start += SHARD_SIZE * SHARD_CONCURRENCY
     ) {
       const wave: Promise<{ index: number; value: T }>[] = [];
       for (
         let index = start;
-        index < Math.min(start + SHARD_SIZE * SHARD_CONCURRENCY, PLUGIN_IDS.length);
+        index < Math.min(start + SHARD_SIZE * SHARD_CONCURRENCY, pluginIds.length);
         index += SHARD_SIZE
       ) {
-        const ids = PLUGIN_IDS.slice(index, index + SHARD_SIZE);
+        const ids = pluginIds.slice(index, index + SHARD_SIZE);
         const outFile = path.join(tempDir, `${mode}-${index}.json`);
         wave.push(
           runShard(mode, ids, outFile, options).then(async () => ({
