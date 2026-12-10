@@ -1,0 +1,201 @@
+"""Rule selection, destination attempts, and the spoken fallback for one call."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import TYPE_CHECKING
+
+from app.core.logger import logger
+
+from .models import (
+    EscalationRule,
+    TransferOutcome,
+    parse_settings,
+)
+from .rules import MAX_TRANSFER_ATTEMPTS, select_rule
+from .twilio import TwilioTransferHandler
+
+if TYPE_CHECKING:
+    from ..session_runtime import VoiceSession
+
+WORKING_LINE = "One moment, I'm connecting you with a person."
+REPROMPT_MESSAGE = (
+    "I'm sorry, I couldn't reach a person right now. How else can I help you?"
+)
+DEFAULT_FALLBACK_MESSAGE = "I'm sorry, I couldn't connect you right now."
+END_MESSAGE = "I'm sorry, I couldn't connect you. Goodbye."
+SIMULATED_DELAY_SECONDS = 1.0
+SIMULATED_CODE = "simulated"
+
+
+class TransferCoordinator:
+    """Runs one transfer per tool call, primary then fallback destination."""
+
+    def __init__(self, session: VoiceSession) -> None:
+        self._session = session
+        self.settings = parse_settings(session.agent_settings.get("escalation"))
+        self._handler = TwilioTransferHandler(session)
+        self._attempts = 0
+        self._transferring = False
+        self._connected = False
+        self._suppress_reply = False
+
+    @property
+    def active(self) -> bool:
+        return self.settings.active
+
+    @property
+    def suppresses_reply(self) -> bool:
+        """Whether the coordinator already spoke this turn's outcome."""
+
+        return self._transferring or self._suppress_reply or self._connected
+
+    def release_reply_suppression(self) -> None:
+        """Let the engine speak again on the next caller turn."""
+
+        self._suppress_reply = False
+
+    async def transfer(
+        self,
+        reason: str,
+        rule_id: str | None = None,
+    ) -> TransferOutcome:
+        if not self.active:
+            return TransferOutcome(False, "escalation_disabled", "")
+        if self._transferring:
+            return TransferOutcome(False, "in_progress", "")
+
+        rule = select_rule(
+            self.settings,
+            rule_id,
+            conversation_id=self._session.claims.conversation_id,
+        )
+        if rule is None:
+            return TransferOutcome(False, "destination_missing", "")
+
+        self._transferring = True
+        self._suppress_reply = True
+        try:
+            self._session.speak_verbatim(WORKING_LINE)
+            if self._session.claims.mode == "test":
+                return await self._simulate(rule, reason)
+            return await self._attempt(rule, reason)
+        finally:
+            self._transferring = False
+
+    async def aclose(self) -> None:
+        """Cancel a human leg that is still ringing when the call ends."""
+
+        if self._connected:
+            return
+        await self._handler.cancel_pending()
+
+    async def _simulate(
+        self,
+        rule: EscalationRule,
+        reason: str,
+    ) -> TransferOutcome:
+        self._session.events.escalation_simulated(
+            rule.id,
+            rule.destination.type,
+            label=rule.label,
+            fallback_chain=self._fallback_chain(rule),
+            reason=reason or None,
+        )
+        await asyncio.sleep(SIMULATED_DELAY_SECONDS)
+        await self._run_spoken_fallback()
+        return TransferOutcome(False, SIMULATED_CODE, rule.destination.type)
+
+    async def _attempt(
+        self,
+        rule: EscalationRule,
+        reason: str,
+    ) -> TransferOutcome:
+        briefing = _briefing(reason, rule)
+        destinations = [(rule.destination, False)]
+        if rule.fallback is not None:
+            destinations.append((rule.fallback, True))
+
+        last = TransferOutcome(False, "escalation_failed", rule.destination.type)
+        # IMPORTANT NOTE: the budget is per transfer, so a failed attempt never
+        # leaves a later caller request with nothing left to dial.
+        self._attempts = 0
+        for destination, is_fallback in destinations:
+            if self._attempts >= MAX_TRANSFER_ATTEMPTS:
+                break
+            self._attempts += 1
+
+            self._session.events.escalation_dialing(
+                rule.id,
+                destination.type,
+                label=rule.label,
+                fallback=is_fallback,
+                reason=reason or None,
+            )
+            outcome = await self._handler.transfer(
+                rule.id,
+                destination,
+                briefing,
+            )
+            if outcome.ok:
+                self._connected = True
+                self._session.events.escalation_connected(
+                    rule.id,
+                    outcome.destination_type,
+                    label=rule.label,
+                    fallback=is_fallback,
+                )
+                self._session.enter_passive_mode()
+                return outcome
+
+            self._session.events.escalation_failed(
+                rule.id,
+                outcome.destination_type,
+                label=rule.label,
+                fallback=is_fallback,
+                reason=outcome.code,
+            )
+            last = outcome
+
+        await self._run_spoken_fallback()
+        return last
+
+    async def _run_spoken_fallback(self) -> None:
+        fallback = self.settings.fallback
+        if fallback == "end":
+            handle = self._session.speak_verbatim(END_MESSAGE)
+            if handle is None:
+                self._session.mark_closed("task_completed")
+                return
+            asyncio.create_task(self._close_after_playout(handle))
+            return
+        if fallback == "message":
+            self._session.speak_verbatim(
+                self.settings.fallback_message or DEFAULT_FALLBACK_MESSAGE
+            )
+            return
+        self._session.speak_verbatim(REPROMPT_MESSAGE)
+
+    async def _close_after_playout(self, handle) -> None:
+        try:
+            await handle.wait_for_playout()
+        finally:
+            self._session.mark_closed("task_completed")
+
+    def _fallback_chain(self, rule: EscalationRule) -> list[str]:
+        chain = [rule.destination.type]
+        if rule.fallback is not None:
+            chain.append(rule.fallback.type)
+        chain.append(self.settings.fallback)
+        return chain
+
+
+def _briefing(reason: str, rule: EscalationRule) -> str:
+    summary = (reason or "").strip() or rule.condition or rule.label
+    if not summary:
+        logger.info(
+            "[voice-agent] escalation rule has no briefing text rule=%s",
+            rule.id,
+        )
+        return "A caller is waiting to speak with you."
+    return f"The caller needs help with: {summary}"[:300]

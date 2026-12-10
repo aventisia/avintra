@@ -304,25 +304,22 @@ public sealed class VoiceSessionService : IVoiceSessionService
     {
         var serviceResponse = ServiceResponse<bool>.Create("Failed to end voice session.", 500);
         var tenantId = _currentTenantService.CurrentTenantId;
-        var conversation = await _unitOfWork.ConversationRepo
+
+        // IMPORTANT NOTE: the worker heartbeats this row while the call is live, so a
+        // read-then-save write races its xmin token; ending is a blind, idempotent write.
+        await _unitOfWork.ConversationRepo
             .GetByConditionAsync(existing =>
                 existing.Id == conversationId &&
                 existing.TenantId == tenantId &&
                 existing.UserId == _userId &&
-                existing.Channel == ConversationChannelEnum.Voice)
+                existing.Channel == ConversationChannelEnum.Voice &&
+                existing.Status == ConversationStatusEnum.Active)
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (conversation is null || conversation.Status != ConversationStatusEnum.Active)
-            return serviceResponse.Update("Voice session ended.", 200, true);
-
-        conversation.Status = ConversationStatusEnum.Completed;
-        _unitOfWork.ConversationRepo.Update(conversation);
-        if (!await _unitOfWork.SaveAsync())
-        {
-            _logger.LogError("Failed to end voice conversation for user {UserId}.", _userId);
-            return serviceResponse.Update("Failed to end voice session.", 500);
-        }
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(
+                    existing => existing.Status,
+                    ConversationStatusEnum.Completed),
+                cancellationToken);
 
         return serviceResponse.Update("Voice session ended.", 200, true);
     }

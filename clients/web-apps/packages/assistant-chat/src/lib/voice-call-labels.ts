@@ -1,4 +1,8 @@
-import type { VoiceCallState, VoiceConsentDecision } from "../types/voice-call.type";
+import type {
+  VoiceCallState,
+  VoiceConsentDecision,
+  VoiceEscalationState,
+} from "../types/voice-call.type";
 
 export const VOICE_CALL_STATE_LABELS: Record<VoiceCallState, string> = {
   idle: "Ready",
@@ -18,4 +22,19 @@ export const VOICE_CONSENT_LABELS: Record<VoiceConsentDecision, string> = {
   withdrawn: "Recording stopped and deleted.",
   expired: "This call is not recorded.",
   grant_failed: "Recording unavailable.",
+};
+
+/** One line describing the latest handoff attempt in the test console. */
+export const formatVoiceEscalationStatus = (escalation: VoiceEscalationState): string => {
+  const who = escalation.label || "a person";
+  switch (escalation.phase) {
+    case "dialing":
+      return `Handing off to ${who}…`;
+    case "simulated":
+      return `Simulated handoff → ${who} (${escalation.destinationType === "sip" ? "SIP" : "phone"})`;
+    case "connected":
+      return `Connected to ${who}`;
+    case "failed":
+      return `Handoff to ${who} failed`;
+  }
 };

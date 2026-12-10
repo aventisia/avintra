@@ -38,4 +38,60 @@ export type VoiceRealtimeModelConfig = {
 
 export type VoiceStageMark = "ready" | "todo" | "idle";
 
+export type VoiceEscalationDestinationType = "phone" | "sip";
+
+export type VoiceSipTargetType = "queue" | "did" | "extension" | "uri";
+
+export type VoicePhoneDestination = {
+  number: string;
+};
+
+export type VoiceSipDestination = {
+  targetType: VoiceSipTargetType;
+  targetValue: string;
+  sipDomain: string;
+  dtmf: string;
+};
+
+/** One escalation destination as stored on a rule; the unused type's values are absent. */
+export type VoiceEscalationDestination = {
+  type: VoiceEscalationDestinationType;
+  phone?: VoicePhoneDestination;
+  sip?: VoiceSipDestination;
+};
+
+/** One escalation rule in priority order, as stored in `__EscalationRules__Voice`. */
+export type VoiceEscalationRule = {
+  id: string;
+  type: VoiceEscalationDestinationType;
+  label: string;
+  condition: string;
+  phone?: VoicePhoneDestination;
+  sip?: VoiceSipDestination;
+  fallbackDestination?: VoiceEscalationDestination;
+};
+
+export type VoiceEscalationRuleErrors = {
+  label?: string;
+  condition?: string;
+  number?: string;
+  sipTargetValue?: string;
+  sipDomain?: string;
+  dtmf?: string;
+  fallback?: string;
+};
+
+export type VoiceTelephonySettings = {
+  credentialName: string;
+  callerIdNumber: string;
+  sipDomain: string;
+  sipFromNumber: string;
+};
+
+export type VoiceTelephonyErrors = {
+  callerIdNumber?: string;
+  sipDomain?: string;
+  sipFromNumber?: string;
+};
+
 export type VoicePromptStageId = "persona" | "instructions" | "opening" | "variables";

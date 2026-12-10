@@ -1,5 +1,6 @@
 using ExecutorLibrary.Helpers;
 using ExecutorLibrary.Models;
+using WorkspaceAPIs.Features.VoiceTelephony;
 
 namespace WorkspaceAPIs.Helpers;
 
@@ -140,6 +141,36 @@ public static class VoiceAgentGraphHelpers
     /// Input key holding the escalation fallback choice.
     /// </summary>
     public const string EscalationFallbackKey = "__EscalationFallback__Voice";
+
+    /// <summary>
+    /// Input key holding the escalation rules array in priority order.
+    /// </summary>
+    public const string EscalationRulesKey = "__EscalationRules__Voice";
+
+    /// <summary>
+    /// Input key holding the message spoken when the escalation fallback is message.
+    /// </summary>
+    public const string EscalationFallbackMessageKey = "__EscalationFallbackMessage__Voice";
+
+    /// <summary>
+    /// Input key holding the vault credential name for the Twilio escalation account.
+    /// </summary>
+    public const string TelephonyCredentialNameKey = "__CredentialName__Twilio";
+
+    /// <summary>
+    /// Input key holding the E.164 caller ID presented on phone escalation.
+    /// </summary>
+    public const string TelephonyCallerIdKey = "__TelephonyCallerId__Voice";
+
+    /// <summary>
+    /// Input key holding the default Twilio SIP domain for SIP escalation.
+    /// </summary>
+    public const string TelephonySipDomainKey = "__TelephonySipDomain__Voice";
+
+    /// <summary>
+    /// Input key holding the E.164 number presented as From on SIP escalation calls.
+    /// </summary>
+    public const string TelephonySipFromNumberKey = "__TelephonySipFromNumber__Voice";
 
     /// <summary>
     /// Input key holding the transcript webhook URL.
@@ -436,8 +467,8 @@ public static class VoiceAgentGraphHelpers
     }
 
     /// <summary>
-    /// Validates the VoiceAgent escalation configuration: an empty destination
-    /// disables escalation, and a configured destination must carry a supported fallback.
+    /// Validates the VoiceAgent escalation configuration: a rules array is validated rule by
+    /// rule, and the legacy single-destination shape keeps its existing checks.
     /// </summary>
     /// <param name="parsedFlow">The parsed ReactFlow object.</param>
     /// <returns>An error message when invalid; otherwise, null.</returns>
@@ -447,23 +478,7 @@ public static class VoiceAgentGraphHelpers
         if (voiceNode is null)
             return null;
 
-        if (GetInputBool(voiceNode, EscalationEnabledKey) == false)
-            return null;
-
-        var destination = GetInputString(voiceNode, EscalationDestinationKey);
-        if (string.IsNullOrWhiteSpace(destination))
-            return null;
-
-        if (destination.Trim().Length > 200)
-            return "Voice agent escalation destination cannot exceed 200 characters.";
-
-        var fallback = GetInputString(voiceNode, EscalationFallbackKey);
-        var normalizedFallback = string.IsNullOrWhiteSpace(fallback) ? "reprompt" : fallback.Trim();
-        if (!AllowedEscalationFallbacks.Contains(normalizedFallback))
-            return $"Voice agent escalation fallback '{fallback}' is not supported. Supported fallbacks: "
-                + string.Join(", ", AllowedEscalationFallbacks.OrderBy(name => name, StringComparer.Ordinal)) + ".";
-
-        return null;
+        return VoiceEscalationRules.Validate(GetVoiceAgentNodeConfig(parsedFlow));
     }
 
     /// <summary>

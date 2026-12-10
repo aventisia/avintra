@@ -73,6 +73,7 @@ export const createVoiceCallSnapshot = (): VoiceCallSnapshot => ({
   isReconnecting: false,
   consents: {},
   toolCallCueUrl: null,
+  escalation: null,
 });
 
 export type VoiceSessionClientOptions = {
