@@ -37,7 +37,9 @@ only; it does not carry a space.
 - Assignment candidates are scoped to the current space (Central sees only spaceless flows),
   but the grant itself carries no space: the resource and the flow already carry their own
   `SpaceId`, so already-assigned cross-space flows keep working and stay re-saveable.
-- Publish checks only the restriction on the resource in the current environment. The Prod
+- Publish checks the restriction in the current environment and, after the Prod clones
+  exist, in Production as well, so a Dev-open resource that is still restricted in Prod
+  fails publish instead of failing the published run. The Prod
   clone's flag and rows are copied add-only and are enforced at run time for published
   agents. The Dev resource's people-sharing rows (`ResourceUserAccess`) are copied to the
   Prod clone as well, so users shared in Dev keep access in Prod; the add-only rule keeps
@@ -69,7 +71,8 @@ only; it does not carry a space.
   the assigned list.
 - `FlowBuilderService.PublishFlowVersionAsync` enforces the check at publish time: it blocks
   with a 403 when the publishing flow is not listed on a restricted referenced tool, queue,
-  config store, vault credential, knowledge base, or skill. Config store references are collected
+  config store, vault credential, knowledge base, or skill, in the current environment and
+  again in Production after the Prod clones exist. Config store references are collected
   from `{{__config__<name>}}` placeholders in string node input values. Definition
   resolution is the enforcement point for publish; run time uses the separate validator
   described below.
