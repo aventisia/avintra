@@ -1,0 +1,41 @@
+meta {
+  name: Import skill from GitHub
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/import-from-github
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "github-pdf-import-test",
+    "description": "Imported from a public GitHub skill folder for import evidence.",
+    "githubUrl": "https://github.com/anthropics/skills/tree/main/skills/pdf"
+  }
+}
+
+tests {
+  test("imports SKILL.md plus sibling files", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.data.name).to.equal("github-pdf-import-test");
+    expect(res.body.data.fileCount).to.equal(4);
+    expect(res.body.data.isTenantWideAccess).to.equal(false);
+  });
+}
+
+script:post-response {
+  if(res.getStatus() == 201){
+      bru.setGlobalEnvVar(
+          "IMPORTED_SKILL_ID",
+          res.getBody().data.id
+      );
+  }
+}

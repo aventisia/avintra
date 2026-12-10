@@ -1,0 +1,29 @@
+meta {
+  name: Preview skill from GitHub
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/preview-from-github
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "githubUrl": "https://github.com/anthropics/skills/tree/main/skills/pdf"
+  }
+}
+
+tests {
+  test("previews suggested name and description without creating a skill", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.data.name).to.equal("pdf");
+    expect(res.body.data.fileCount).to.equal(4);
+  });
+}

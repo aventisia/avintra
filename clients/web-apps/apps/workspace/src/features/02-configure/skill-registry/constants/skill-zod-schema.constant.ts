@@ -25,3 +25,35 @@ export const skillZodSchema = z.object({
   lastModifiedBy: z.string(),
   lastModifiedOn: z.date(),
 });
+
+/**
+ * Represents the Zod object's item schema for a GitHub skill import URL.
+ */
+export const githubUrlSchema = z
+  .string()
+  .min(1, { message: reqError("GitHub URL") })
+  .max(2048, { message: maxLenError("GitHub URL", 2048) })
+  .refine(
+    (url) => {
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== "https:") return false;
+        const host = parsed.hostname.toLowerCase();
+        return (
+          host === "github.com" || host === "www.github.com" || host === "raw.githubusercontent.com"
+        );
+      } catch {
+        return false;
+      }
+    },
+    { message: "Enter a public github.com or raw.githubusercontent.com URL" },
+  );
+
+/**
+ * Represents the Zod schema for importing a skill from GitHub.
+ */
+export const skillGitHubImportZodSchema = z.object({
+  name: skillNameSchema,
+  description: z.string().optional(),
+  githubUrl: githubUrlSchema,
+});

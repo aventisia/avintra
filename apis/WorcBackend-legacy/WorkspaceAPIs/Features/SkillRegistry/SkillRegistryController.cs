@@ -54,6 +54,20 @@ public class SkillRegistryController : BaseApiController
         return ResultHelper(await _skillRegistryService.InsertSkillAsync(skillDto));
     }
 
+    // Imports a skill with files from a public GitHub location.
+    [HttpPost("import-from-github")]
+    public async Task<ActionResult<ServiceResponse<SkillDto>>> ImportSkillFromGitHub([FromBody] ImportSkillFromGitHubDto importDto, CancellationToken cancellationToken)
+    {
+        return ResultHelper(await _skillRegistryService.ImportSkillFromGitHubAsync(importDto, cancellationToken));
+    }
+
+    // Previews a skill from a public GitHub location without creating it.
+    [HttpPost("preview-from-github")]
+    public async Task<ActionResult<ServiceResponse<SkillGitHubPreviewDto>>> PreviewSkillFromGitHub([FromBody] PreviewSkillFromGitHubDto previewDto, CancellationToken cancellationToken)
+    {
+        return ResultHelper(await _skillRegistryService.PreviewSkillFromGitHubAsync(previewDto, cancellationToken));
+    }
+
     // Updates an existing skill.
     [HttpPut]
     public async Task<ActionResult<ServiceResponse<SkillDto>>> UpdateSkill([FromBody] SkillDto skillDto)
