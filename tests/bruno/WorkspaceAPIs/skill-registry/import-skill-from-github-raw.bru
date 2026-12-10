@@ -1,0 +1,40 @@
+meta {
+  name: Import skill from raw GitHub URL
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/import-from-github
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "github-pdf-raw-import-test",
+    "githubUrl": "https://raw.githubusercontent.com/anthropics/skills/main/skills/pdf/SKILL.md"
+  }
+}
+
+tests {
+  test("imports the single SKILL.md file", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.data.name).to.equal("github-pdf-raw-import-test");
+    expect(res.body.data.fileCount).to.equal(1);
+    expect(res.body.data.isTenantWideAccess).to.equal(false);
+  });
+}
+
+script:post-response {
+  if(res.getStatus() == 201){
+      bru.setGlobalEnvVar(
+          "IMPORTED_RAW_SKILL_ID",
+          res.getBody().data.id
+      );
+  }
+}

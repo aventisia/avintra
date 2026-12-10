@@ -41,6 +41,22 @@ public interface ISkillRegistryService
     Task<ServiceResponse<SkillDto>> InsertSkillAsync(SkillDto skillDto);
 
     /// <summary>
+    /// Imports a skill with files from a public GitHub location.
+    /// </summary>
+    /// <param name="importDto">The skill name and public GitHub URL to import from.</param>
+    /// <param name="cancellationToken">Cancels the GitHub fetch and archive extraction.</param>
+    /// <returns>The task result contains the service response with the imported skill details.</returns>
+    Task<ServiceResponse<SkillDto>> ImportSkillFromGitHubAsync(ImportSkillFromGitHubDto importDto, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Previews a skill from a public GitHub location without creating it.
+    /// </summary>
+    /// <param name="previewDto">The public GitHub URL to preview from.</param>
+    /// <param name="cancellationToken">Cancels the GitHub fetch and archive extraction.</param>
+    /// <returns>The task result contains the service response with the suggested name and description.</returns>
+    Task<ServiceResponse<SkillGitHubPreviewDto>> PreviewSkillFromGitHubAsync(PreviewSkillFromGitHubDto previewDto, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Updates an existing skill.
     /// </summary>
     /// <param name="skillDto">The data required to update the skill.</param>
