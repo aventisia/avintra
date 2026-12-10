@@ -8,6 +8,7 @@ using ExecutorLibrary.Helpers;
 using ExecutorLibrary.Models;
 using WorkspaceAPIs.Features.Chats.ChatProjects.Helpers;
 using WorkspaceAPIs.Features.Chats.StreamingChat.DTOs;
+using WorkspaceAPIs.Features.TenantModelProvider.Helpers;
 using WorkspaceAPIs.Features.VoiceSessions.Service;
 using WorkspaceAPIs.Services;
 
@@ -43,6 +44,7 @@ public class StreamingChatService : IStreamingChatService
     private readonly ICurrentTenantService _currentTenantService;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IChatArtifactsService _chatArtifactsService;
+    private readonly TenantDbContext _tenantDbContext;
     private readonly Guid _userId;
     private readonly string _accessToken;
 
@@ -95,7 +97,8 @@ public class StreamingChatService : IStreamingChatService
         IHttpContextAccessor httpContextAccessor,
         ICurrentTenantService currentTenantService,
         IHttpClientFactory httpClientFactory,
-        IChatArtifactsService chatArtifactsService)
+        IChatArtifactsService chatArtifactsService,
+        TenantDbContext tenantDbContext)
     {
         _logger = logger;
         _unitOfWork = unitOfWork;
@@ -106,6 +109,7 @@ public class StreamingChatService : IStreamingChatService
         _currentTenantService = currentTenantService;
         _httpClientFactory = httpClientFactory;
         _chatArtifactsService = chatArtifactsService;
+        _tenantDbContext = tenantDbContext;
 
         _userId = Guid.TryParse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid"), out var userId)
             ? userId
@@ -211,7 +215,16 @@ public class StreamingChatService : IStreamingChatService
         JsonNode nodeConfig,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var llmPayload = await BuildLlmPayloadAsync(request, flowVersion, nodeConfig);
+        var modelSelection = await ResolveModelSelectionAsync(request);
+        var hasRequestedModel = !string.IsNullOrWhiteSpace(request.ModelProvider)
+            || !string.IsNullOrWhiteSpace(request.ModelId);
+        if (modelSelection is null && hasRequestedModel)
+        {
+            yield return SerializeError("The selected model is not available in this workspace.");
+            yield break;
+        }
+
+        var llmPayload = BuildLlmPayload(request, flowVersion, nodeConfig, modelSelection);
         await foreach (var chunk in RelayPipelineStreamAsync(
             "/api/chat/completions/normalized",
             llmPayload,
@@ -232,7 +245,16 @@ public class StreamingChatService : IStreamingChatService
         StreamingChatRequestDto request,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var modelSelection = await ResolveModelSelectionAsync(request) ?? await ResolveDefaultModelSelectionAsync();
+        var hasRequestedModel = !string.IsNullOrWhiteSpace(request.ModelProvider)
+            || !string.IsNullOrWhiteSpace(request.ModelId);
+        var modelSelection = await ResolveModelSelectionAsync(request);
+        if (modelSelection is null && hasRequestedModel)
+        {
+            yield return SerializeError("The selected model is not available in this workspace.");
+            yield break;
+        }
+
+        modelSelection ??= await ResolveDefaultModelSelectionAsync();
         if (modelSelection is null)
         {
             yield return SerializeError("Select a model to start the chat.");
@@ -620,10 +642,11 @@ public class StreamingChatService : IStreamingChatService
     /// Builds the llmpipeline LLMGenerationRequest payload from the resolved AI node config.
     /// A model picked for this turn overrides the node configuration.
     /// </summary>
-    private async Task<object> BuildLlmPayloadAsync(
+    private object BuildLlmPayload(
         StreamingChatRequestDto request,
         WorkspaceAPIs.Entities.FlowVersion flowVersion,
-        JsonNode nodeConfig)
+        JsonNode nodeConfig,
+        LlmModelSelection? modelSelection)
     {
         var isVoiceAgent = flowVersion.Flow?.Type == FlowTypesEnum.VoiceAgent;
         var voiceSettings = isVoiceAgent
@@ -788,8 +811,6 @@ public class StreamingChatService : IStreamingChatService
         var topP = isVoiceAgent ? voiceSettings?.Llm.TopP ?? 1 : GetDoubleProperty(modelConfig, "top_p") ?? 1;
         var reasoningEffort = isVoiceAgent ? voiceSettings?.Llm.ReasoningEffort : GetStringProperty(modelConfig, "reasoning_effort");
         var credentialName = isVoiceAgent ? voiceSettings?.Llm.CredentialName : CredentialReferenceUtil.Resolve(modelConfig);
-
-        var modelSelection = await ResolveModelSelectionAsync(request);
 
         return new
         {
@@ -961,9 +982,8 @@ public class StreamingChatService : IStreamingChatService
 
     /// <summary>
     /// Resolves the model picked for this turn from the tenant's providers and
-    /// vault. Only a model enabled for a pipeline-supported provider is accepted;
-    /// the credential name comes from the tenant's configuration when the tenant
-    /// enables that model, otherwise the model runs on platform credits.
+    /// vault. Only a model the tenant enables with a usable credential, or the
+    /// platform's own default model, is accepted.
     /// </summary>
     private async Task<LlmModelSelection?> ResolveModelSelectionAsync(StreamingChatRequestDto request)
     {
@@ -974,15 +994,23 @@ public class StreamingChatService : IStreamingChatService
         if (provider is null)
             return null;
 
-        var modelId = ToModelId(provider, request.ModelId);
-        return await ResolveTenantModelSelectionAsync(provider, modelId)
-            ?? new LlmModelSelection(provider, modelId, null);
+        var modelId = EnabledModelHelpers.ToModelId(provider, request.ModelId);
+        var tenantSelection = await ResolveTenantModelSelectionAsync(provider, modelId);
+        if (tenantSelection is not null)
+            return tenantSelection;
+
+        var platformSelection = await ResolvePlatformDefaultModelSelectionAsync();
+        return platformSelection is not null
+            && string.Equals(platformSelection.Provider, provider, StringComparison.Ordinal)
+            && string.Equals(platformSelection.Model, modelId, StringComparison.OrdinalIgnoreCase)
+                ? platformSelection
+                : null;
     }
 
     /// <summary>
     /// Picks the tenant's first enabled text model on a pipeline-supported
-    /// provider when the landing chat has no explicit selection, falling back
-    /// to the platform default model when the tenant enables none.
+    /// provider with a usable credential when the landing chat has no explicit
+    /// selection, falling back to the platform default model otherwise.
     /// </summary>
     private async Task<LlmModelSelection?> ResolveDefaultModelSelectionAsync()
     {
@@ -994,37 +1022,37 @@ public class StreamingChatService : IStreamingChatService
 
         foreach (var provider in providers)
         {
-            var pipelineProvider = ToPipelineProvider(provider.ProviderType);
+            var pipelineProvider = EnabledModelHelpers.ToPipelineProvider(provider.ProviderType);
             if (pipelineProvider is null)
                 continue;
 
-            var modelId = ReadEnabledTextModelIds(provider)
+            var modelId = EnabledModelHelpers.ReadTextModelIds(provider)
                 .OrderBy(m => m, StringComparer.OrdinalIgnoreCase)
                 .FirstOrDefault();
             if (string.IsNullOrWhiteSpace(modelId))
                 continue;
 
             var credentialName = await ResolveCredentialNameAsync(provider.CredentialId);
-            return new LlmModelSelection(pipelineProvider, ToModelId(pipelineProvider, modelId), credentialName);
+            if (!HasUsableCredential(credentialName))
+                continue;
+
+            return new LlmModelSelection(pipelineProvider, EnabledModelHelpers.ToModelId(pipelineProvider, modelId), credentialName);
         }
 
-        return ResolvePlatformDefaultModelSelection();
+        return await ResolvePlatformDefaultModelSelectionAsync();
     }
 
-    private LlmModelSelection? ResolvePlatformDefaultModelSelection()
+    private async Task<LlmModelSelection?> ResolvePlatformDefaultModelSelectionAsync()
     {
-        if (!string.IsNullOrWhiteSpace(_environmentConfig.OpenAiApiKey))
-            return new LlmModelSelection("openai", "gpt-4o-mini", null);
-
-        if (!string.IsNullOrWhiteSpace(_environmentConfig.GeminiApiKey))
-            return new LlmModelSelection("googlegemini", "gemini-2.5-flash-lite", null);
-
-        return null;
+        var platformModel = await PlatformModelHelpers.GetPlatformDefaultModelAsync(_tenantDbContext, _environmentConfig);
+        return platformModel is null
+            ? null
+            : new LlmModelSelection(platformModel.Provider, platformModel.ModelId, null);
     }
 
     /// <summary>
     /// Returns the tenant's selection for an enabled text model, or null when
-    /// the model is not enabled for the tenant.
+    /// the model is not enabled or its provider has no usable credential.
     /// </summary>
     private async Task<LlmModelSelection?> ResolveTenantModelSelectionAsync(string provider, string modelId)
     {
@@ -1034,15 +1062,21 @@ public class StreamingChatService : IStreamingChatService
             .ToListAsync();
 
         var match = providers.FirstOrDefault(p =>
-            string.Equals(ToPipelineProvider(p.ProviderType), provider, StringComparison.Ordinal) &&
-            ReadEnabledTextModelIds(p).Any(m => string.Equals(ToModelId(provider, m), modelId, StringComparison.OrdinalIgnoreCase)));
+            string.Equals(EnabledModelHelpers.ToPipelineProvider(p.ProviderType), provider, StringComparison.Ordinal) &&
+            EnabledModelHelpers.ReadTextModelIds(p)
+                .Any(m => string.Equals(EnabledModelHelpers.ToModelId(provider, m), modelId, StringComparison.OrdinalIgnoreCase)));
 
         if (match is null)
             return null;
 
         var credentialName = await ResolveCredentialNameAsync(match.CredentialId);
-        return new LlmModelSelection(provider, modelId, credentialName);
+        return HasUsableCredential(credentialName)
+            ? new LlmModelSelection(provider, modelId, credentialName)
+            : null;
     }
+
+    private static bool HasUsableCredential(string? credentialName) =>
+        !string.IsNullOrWhiteSpace(credentialName);
 
     private async Task<string?> ResolveCredentialNameAsync(Guid? credentialId)
     {
@@ -1052,35 +1086,11 @@ public class StreamingChatService : IStreamingChatService
         var names = await _unitOfWork.VaultCredentialRepo.GetProviderCredentialNamesAsync(
             new[] { credentialId.Value },
             _currentTenantService.CurrentTenantId,
-            _currentTenantService.CurrentEnvType);
+            _currentTenantService.CurrentEnvType,
+            includeDisabled: false);
 
         return names.TryGetValue(credentialId.Value, out var credential) ? credential.Name : null;
     }
-
-    private static IEnumerable<string> ReadEnabledTextModelIds(WorkspaceAPIs.Entities.TenantModelProvider provider)
-    {
-        if (provider.EnabledModels is { Count: > 0 })
-        {
-            // IMPORTANT NOTE: legacy enabled models have no capability and default to Text.
-            return provider.EnabledModels
-                .Where(m => !string.IsNullOrWhiteSpace(m.ModelId))
-                .Where(m => string.IsNullOrWhiteSpace(m.Capability) || string.Equals(m.Capability, "Text", StringComparison.OrdinalIgnoreCase))
-                .Select(m => m.ModelId);
-        }
-
-        return provider.EnabledModelIds.Where(m => !string.IsNullOrWhiteSpace(m));
-    }
-
-    private static string? ToPipelineProvider(LLMProviderTypesEnum providerType) => providerType switch
-    {
-        LLMProviderTypesEnum.OpenAI => "openai",
-        LLMProviderTypesEnum.Ollama => "ollama",
-        LLMProviderTypesEnum.Deepinfra => "deepinfra",
-        LLMProviderTypesEnum.Gemini => "googlegemini",
-        LLMProviderTypesEnum.OpenRouter => "openrouter",
-        LLMProviderTypesEnum.Anthropic => "anthropic",
-        _ => null,
-    };
 
     private static string? NormalizePipelineProvider(string provider) => provider.Trim().ToLowerInvariant() switch
     {
@@ -1092,17 +1102,6 @@ public class StreamingChatService : IStreamingChatService
         "anthropic" => "anthropic",
         _ => null,
     };
-
-    // The picker shows catalog ids ("openai/gpt-4o"); the pipeline wants the
-    // bare model id and its own provider prefix.
-    private static string ToModelId(string provider, string modelId)
-    {
-        var trimmed = modelId.Trim();
-        var unprefixed = trimmed.StartsWith($"{provider}/", StringComparison.OrdinalIgnoreCase)
-            ? trimmed[(provider.Length + 1)..]
-            : trimmed;
-        return unprefixed;
-    }
 
     /// <summary>
     /// Composes the VoiceAgent persona system prompt from its Goal, Role, and

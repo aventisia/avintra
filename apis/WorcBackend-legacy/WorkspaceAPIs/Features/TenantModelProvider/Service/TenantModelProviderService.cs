@@ -10,19 +10,25 @@ public class TenantModelProviderService : ITenantModelProviderService
 {
     private readonly ILogger<TenantModelProviderService> _logger;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ICurrentTenantService _currentTenantService;
+    private readonly TenantDbContext _tenantDbContext;
+    private readonly EnvironmentConfig _environmentConfig;
     private readonly Guid _userId;
     private readonly Guid _tenantId;
-    private readonly ICurrentTenantService _currentTenantService;
 
     public TenantModelProviderService(
         ILogger<TenantModelProviderService> logger,
         IUnitOfWork unitOfWork,
         IHttpContextAccessor httpContextAccessor,
-        ICurrentTenantService currentTenantService)
+        ICurrentTenantService currentTenantService,
+        TenantDbContext tenantDbContext,
+        EnvironmentConfig environmentConfig)
     {
         _logger = logger;
         _unitOfWork = unitOfWork;
         _currentTenantService = currentTenantService;
+        _tenantDbContext = tenantDbContext;
+        _environmentConfig = environmentConfig;
 
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
         _tenantId = Guid.TryParse(httpContextAccessor.HttpContext?.User?.FindFirstValue("tntid"), out var tenantId) ? tenantId : Guid.Empty;
@@ -149,6 +155,89 @@ public class TenantModelProviderService : ITenantModelProviderService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error occurred while retrieving enabled models for tenant {TenantId}.", _tenantId);
+        }
+
+        return serviceResponse;
+    }
+
+    /// <summary>
+    /// Retrieves the text models Home chat may offer to every workspace member,
+    /// including the platform's own default model when the platform can run it.
+    /// </summary>
+    public async Task<ServiceResponse<IEnumerable<HomeChatModelDto>>> GetHomeChatModelsAsync()
+    {
+        var serviceResponse = ServiceResponse<IEnumerable<HomeChatModelDto>>.Create(
+            "Failed to retrieve Home chat models",
+            500);
+
+        try
+        {
+            var providers = await _unitOfWork.TenantModelProviderRepo
+                .GetByConditionAsync(w => w.TenantId == _tenantId && !w.IsDisabled)
+                .AsNoTracking()
+                .OrderBy(o => o.ProviderType)
+                .ToListAsync();
+
+            var credentialIds = providers
+                .Where(p => p.CredentialId.HasValue)
+                .Select(p => p.CredentialId!.Value)
+                .Distinct()
+                .ToList();
+
+            var credentialNames = await _unitOfWork.VaultCredentialRepo
+                .GetProviderCredentialNamesAsync(
+                    credentialIds,
+                    _tenantId,
+                    _currentTenantService.CurrentEnvType,
+                    includeDisabled: false);
+
+            var models = new List<HomeChatModelDto>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var provider in providers)
+            {
+                var pipelineProvider = EnabledModelHelpers.ToPipelineProvider(provider.ProviderType);
+                if (pipelineProvider is null)
+                    continue;
+
+                // IMPORTANT NOTE: a provider without a live credential would otherwise spend platform credits.
+                var hasUsableCredential = provider.CredentialId is Guid credentialId
+                    && credentialNames.ContainsKey(credentialId);
+                if (!hasUsableCredential)
+                    continue;
+
+                foreach (var modelId in EnabledModelHelpers.ReadTextModelIds(provider))
+                {
+                    var normalizedModelId = EnabledModelHelpers.ToModelId(pipelineProvider, modelId);
+                    if (string.IsNullOrWhiteSpace(normalizedModelId)
+                        || !seen.Add($"{pipelineProvider}::{normalizedModelId}"))
+                        continue;
+
+                    models.Add(new HomeChatModelDto
+                    {
+                        ProviderType = provider.ProviderType,
+                        ModelId = normalizedModelId,
+                    });
+                }
+            }
+
+            var platformModel = await PlatformModelHelpers.GetPlatformDefaultModelAsync(_tenantDbContext, _environmentConfig);
+            if (platformModel is not null
+                && seen.Add($"{platformModel.Provider}::{platformModel.ModelId}"))
+            {
+                models.Add(new HomeChatModelDto
+                {
+                    ProviderType = platformModel.ProviderType,
+                    ModelId = platformModel.ModelId,
+                    UsesPlatformCredits = true,
+                });
+            }
+
+            return serviceResponse.Update("Home chat models retrieved", 200, models);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error occurred while retrieving Home chat models for tenant {TenantId}.", _tenantId);
         }
 
         return serviceResponse;

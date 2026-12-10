@@ -28,6 +28,8 @@ export type ChatModelPickerProps = {
   allowAuto?: boolean;
   /** Draws a group's `icon`, so the host can theme it; defaults to a plain image. */
   renderIcon?: (icon: string, className: string) => ReactNode;
+  /** Extra content pinned under the model list, such as an admin link. */
+  footer?: ReactNode;
 };
 
 const AUTO = "auto";
@@ -48,6 +50,7 @@ export const ChatModelPicker = ({
   onChange,
   allowAuto = true,
   renderIcon = (icon, className) => <img src={icon} alt="" className={className} />,
+  footer,
 }: ChatModelPickerProps) => {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -241,6 +244,7 @@ export const ChatModelPicker = ({
             );
           })}
         </div>
+        {footer && <div className="border-t border-line p-1">{footer}</div>}
       </PopoverContent>
     </Popover>
   );
