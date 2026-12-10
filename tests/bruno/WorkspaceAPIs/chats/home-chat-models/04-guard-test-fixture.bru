@@ -1,0 +1,42 @@
+meta {
+  name: Guard the destructive model-provider fixture
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-model-provider/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TA_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  const providers = res.getBody()?.data ?? [];
+  const existing = providers.find((provider) => provider.providerType === "Deepinfra");
+
+  if (existing) {
+    test("skips the fixture because the tenant already configures Deepinfra", function() {
+      expect(res.getStatus()).to.equal(200);
+      expect(existing).to.be.an("object");
+    });
+    bru.runner.setNextRequest(null);
+    return;
+  }
+
+  test("no existing Deepinfra provider would be overwritten", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(existing).to.equal(undefined);
+  });
+
+  bru.setVar("HOME_CHAT_TEST_CREDENTIAL_NAME", "Home chat model test credential " + Date.now());
+}
+
+docs {
+  > `UpsertModelProviderAsync` matches by provider type, so creating and deleting a
+  > Deepinfra fixture would overwrite and then remove a real tenant configuration.
+  > The folder stops before any write when a Deepinfra provider already exists.
+}

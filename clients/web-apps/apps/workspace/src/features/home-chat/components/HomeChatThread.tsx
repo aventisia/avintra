@@ -9,13 +9,14 @@ import {
   toDataUrl,
 } from "@avplatform/chat";
 import { useBranding, useShowAlertHandler } from "@avplatform/ui/hooks";
-import { useUserSessionStore } from "@avplatform/ui/stores";
+import { useBaseLayoutStore, useUserSessionStore } from "@avplatform/ui/stores";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 import { BrandIcon } from "@/components/brand-icon/BrandIcon";
+import { ROLE_TA } from "@/constants/roles";
 import {
   createChatArtifact,
   getChatArtifact,
@@ -45,6 +46,8 @@ import {
   saveHomeChatComposerPreferences,
 } from "../utils/home-chat-model-preference.util";
 import { HomeChatComposerToolsSkeleton } from "./HomeChatComposerToolsSkeleton";
+import { HomeChatConfigureModelsLink } from "./HomeChatConfigureModelsLink";
+import { HomeChatModelsErrorNotice } from "./HomeChatModelsErrorNotice";
 import { HomeChatNoModelNotice } from "./HomeChatNoModelNotice";
 import { HomeChatPreview } from "./HomeChatPreview";
 import { HomeChatWelcome } from "./HomeChatWelcome";
@@ -67,9 +70,11 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     hasUsableModel,
     isSuccess: areModelsLoaded,
     isError: haveModelsFailed,
+    refetch: refetchModels,
   } = useHomeChatModels();
   const tenantId = useUserSessionStore((state) => state.userSession?.tenantId ?? "");
   const userEmail = useUserSessionStore((state) => state.userSession?.email ?? "");
+  const isAdminRoleSelected = useBaseLayoutStore((state) => state.selectedRoles.includes(ROLE_TA));
   const [preferences] = useState(() => getHomeChatComposerPreferences(tenantId, userEmail));
   const [pickedModelKey, setPickedModelKey] = useState<string | null>(preferences.modelKey);
   const [effort, setEffort] = useState<ChatEffort | null>(preferences.effort);
@@ -126,7 +131,6 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     ? {
         provider: selectedModel.provider,
         model: selectedModel.modelId,
-        credentialName: selectedModel.credentialName ?? undefined,
         reasoningEffort: (selectedModel.supportsEffort && effort) || undefined,
         webSearch: (selectedModel.supportsWebSearch && webSearch) || undefined,
       }
@@ -302,6 +306,8 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
             composerTools={
               isRestoringSettings ? (
                 <HomeChatComposerToolsSkeleton />
+              ) : haveModelsFailed ? (
+                <HomeChatModelsErrorNotice onRetry={() => void refetchModels()} />
               ) : groups.length > 0 ? (
                 <div className="flex min-w-0 items-center gap-0.5">
                   <ChatModelPicker
@@ -309,6 +315,7 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
                     value={selectedModel?.key ?? null}
                     onChange={selectModel}
                     allowAuto={false}
+                    footer={isAdminRoleSelected ? <HomeChatConfigureModelsLink /> : undefined}
                     renderIcon={(icon, className) => (
                       <BrandIcon iconPath={icon} className={className} />
                     )}
