@@ -53,7 +53,6 @@ import {
 } from "../utils/home-chat-model-preference.util";
 import { HomeChatComposerToolsSkeleton } from "./HomeChatComposerToolsSkeleton";
 import { HomeChatConfigureModelsLink } from "./HomeChatConfigureModelsLink";
-import { HomeChatModelsErrorNotice } from "./HomeChatModelsErrorNotice";
 import { HomeChatNoModelNotice } from "./HomeChatNoModelNotice";
 import { HomeChatPreview } from "./HomeChatPreview";
 import { HomeChatWelcome } from "./HomeChatWelcome";
@@ -82,7 +81,6 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     hasUsableModel,
     isSuccess: areModelsLoaded,
     isError: haveModelsFailed,
-    refetch: refetchModels,
   } = useHomeChatModels();
   const tenantId = useUserSessionStore((state) => state.userSession?.tenantId ?? "");
   const userEmail = useUserSessionStore((state) => state.userSession?.email ?? "");
