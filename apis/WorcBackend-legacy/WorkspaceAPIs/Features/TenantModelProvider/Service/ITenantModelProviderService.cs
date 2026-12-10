@@ -21,6 +21,12 @@ public interface ITenantModelProviderService
     Task<ServiceResponse<IEnumerable<TenantEnabledModelDto>>> GetEnabledModelsAsync(LLMProviderTypesEnum? providerType, ModelCapabilityEnum? capability);
 
     /// <summary>
+    /// Retrieves the text models Home chat may offer to every workspace member,
+    /// including the platform's own default model when the platform can run it.
+    /// </summary>
+    Task<ServiceResponse<IEnumerable<HomeChatModelDto>>> GetHomeChatModelsAsync();
+
+    /// <summary>
     /// Creates or updates a model provider configuration for the current tenant.
     /// </summary>
     Task<ServiceResponse<TenantModelProviderDto>> UpsertModelProviderAsync(TenantModelProviderDto modelProviderDto);

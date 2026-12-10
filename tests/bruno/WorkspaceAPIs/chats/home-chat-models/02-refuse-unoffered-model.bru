@@ -1,0 +1,31 @@
+meta {
+  name: Refuse a model the workspace does not offer
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chats/stream/completions
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TU_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "modelProvider": "openai",
+      "modelId": "not-a-model-the-workspace-offers",
+      "userInput": "Hello"
+  }
+}
+
+script:post-response {
+  test("an unoffered explicit model is refused instead of running on platform credits", function() {
+    const body = typeof res.getBody() === "string" ? res.getBody() : JSON.stringify(res.getBody());
+    expect(res.getStatus()).to.equal(200);
+    expect(body).to.include("The selected model is not available in this workspace.");
+  });
+}

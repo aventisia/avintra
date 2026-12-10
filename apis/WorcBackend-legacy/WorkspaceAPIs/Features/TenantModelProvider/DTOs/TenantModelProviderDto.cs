@@ -19,7 +19,8 @@ public class TenantModelProviderDto
 
     /// <summary>
     /// Gets or sets the identifier of the vault credential associated with the provider.
-    /// Nullable because URL-based providers (e.g. Ollama) do not use a vault credential.
+    /// Required for Home chat to offer the provider's models; for URL-based providers
+    /// (e.g. Ollama) the credential itself carries the URL.
     /// </summary>
     public Guid? CredentialId { get; set; }
 
@@ -37,8 +38,9 @@ public class TenantModelProviderDto
     public bool? IsLegacyCredential { get; set; }
 
     /// <summary>
-    /// Gets or sets the base URL for self-hosted providers (e.g. Ollama).
-    /// Null/empty for credential-based providers.
+    /// Gets or sets the legacy base URL for self-hosted providers (e.g. Ollama).
+    /// Retained for older configurations and the admin form; chat model resolution
+    /// uses the provider credential instead.
     /// </summary>
     public string? ProviderUrl { get; set; }
 
