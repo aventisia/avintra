@@ -4,10 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { FieldPath, FieldValues, useController, useFormContext } from "react-hook-form";
 
 import { SearchableSelectField } from "@/components/searchable-select/SearchableSelectField";
+import { VaultCredentialPickerField } from "@/features/02-configure/vault-credentials";
 import { LLModelType } from "@/types";
 
 import { embeddingModelProviders } from "../../constants/embedding-model-providers";
-import { VaultCredentialSelectField } from "./VaultCredentialSelectField";
 
 type EmbeddingConfigFieldProps = {
   /** The name of the form field. */
@@ -105,11 +105,11 @@ const EmbeddingConfigField = ({ name }: EmbeddingConfigFieldProps) => {
           label="Embedding provider"
         />
         {showByok && (
-          <VaultCredentialSelectField
+          <VaultCredentialPickerField
             name={fieldNames.credentialName}
             label="Credential"
             description={`The ${currentProvider?.label ?? ""} credential that holds your API key.`}
-            modelProvider={providerValue}
+            credentialType={providerValue}
           />
         )}
       </div>

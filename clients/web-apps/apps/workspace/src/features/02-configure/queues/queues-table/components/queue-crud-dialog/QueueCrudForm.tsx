@@ -14,6 +14,7 @@ import { useEffect, useRef } from "react";
 import { z } from "zod";
 
 import { JsonEditorField } from "@/components/json-editor/JsonEditorField";
+import { VaultCredentialPickerField } from "@/features/02-configure/vault-credentials";
 
 import { queueOptimisticMutationFn } from "../../apis/queues-table-apis";
 import {
@@ -54,7 +55,6 @@ export const QueueCrudForm = ({ rowId, crudAction }: QueueCrudFormProps) => {
     isCheckPending,
     handleInputChange,
     refineFormData,
-    selectOptions,
   } = useDefineQueueForm({ rowId, crudAction });
 
   const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -147,7 +147,7 @@ export const QueueCrudForm = ({ rowId, crudAction }: QueueCrudFormProps) => {
       </div>
       <div className="grid grid-cols-2 gap-3">
         <InputField {...maxRetriesProps} isRequired />
-        <SelectField {...credentialProps} selectOptions={selectOptions ?? []} />
+        <VaultCredentialPickerField {...credentialProps} credentialType="M365" />
       </div>
       <Input
         type="file"

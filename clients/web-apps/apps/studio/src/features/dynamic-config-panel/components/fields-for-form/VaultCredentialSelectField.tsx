@@ -1,4 +1,4 @@
-import { LoadingSpinner } from "@avplatform/ui";
+import { CredentialPicker } from "@avplatform/ui/credential-picker";
 import {
   BaseFieldProps,
   FormControl,
@@ -7,22 +7,28 @@ import {
   FormLabelExt,
   FormMessage,
 } from "@avplatform/ui/form";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@avplatform/ui/select";
-import { useEffect, useState } from "react";
+import { cn } from "@avplatform/ui/lib";
+import { type FormFieldSizeType } from "@avplatform/ui/types";
+import { KeyIcon } from "@phosphor-icons/react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FieldPath, FieldValues, useFormContext } from "react-hook-form";
+
+import {
+  BUNDLED_ICON_DARK_CLASS,
+  isBundledAssetSrc,
+  resolveAssetSrc,
+} from "@/utils/resolve-asset-src.util";
 
 import { getVaultCredentialSelectOptions } from "../../apis/vault-credential-select.apis.ts";
 import { VaultCredentialSelectDto } from "../../dtos/vault-credential-select.dto";
+import { useCreateVaultCredential } from "../../hooks/useCreateVaultCredential.hook";
 import { useDynamicConfigPanelStore } from "../../stores/dcp-store";
+import {
+  getVaultCredentialBrandIcon,
+  resolveVaultCredentialType,
+} from "../../utils/vault-credential.util";
 
-interface VaultCredentialSelectFieldProps
-  extends React.ComponentPropsWithoutRef<typeof SelectTrigger>, BaseFieldProps {
+type VaultCredentialSelectFieldProps = BaseFieldProps & {
   /** The name of the form field. */
   name: FieldPath<FieldValues>;
 
@@ -30,10 +36,19 @@ interface VaultCredentialSelectFieldProps
   placeholder?: string;
 
   modelProvider?: string;
-}
+
+  disabled?: boolean;
+
+  size?: FormFieldSizeType;
+
+  className?: string;
+
+  /** Overrides the brand icon derived from the credential type, such as a tool's icon. */
+  iconUrl?: string;
+};
 
 /**
- * A custom select form field component to select a credential from the vault credential API
+ * Searchable vault credential field with an inline create-credential action.
  */
 const VaultCredentialSelectField = ({
   name,
@@ -44,95 +59,96 @@ const VaultCredentialSelectField = ({
   disabled,
   placeholder,
   modelProvider,
-  ...props
+  className,
+  iconUrl,
 }: VaultCredentialSelectFieldProps) => {
-  // Get the form context
   const { control } = useFormContext<FieldValues>();
+  const nodeName = useDynamicConfigPanelStore((state) => state.nodeData?.name);
+  const { createVaultCredential } = useCreateVaultCredential();
 
   const [selectOptions, setSelectOptions] = useState<VaultCredentialSelectDto[]>([]);
-
   const [isLoading, setLoading] = useState<boolean>(true);
+  const requestIdRef = useRef(0);
 
-  useEffect(() => {
-    // Skip fetching until the field is enabled (a tool is selected) so credentials
-    // are not requested for an unknown provider.
+  const credentialType = resolveVaultCredentialType(
+    name.includes("credential_name") ? modelProvider : name.replace("__CredentialName__", ""),
+    nodeName,
+  );
+
+  const loadOptions = useCallback(() => {
+    // IMPORTANT NOTE: do not request credentials for an unknown provider; the field
+    // stays disabled until a tool or model is selected.
     if (disabled) {
+      requestIdRef.current += 1;
       setSelectOptions([]);
       setLoading(false);
       return;
     }
 
-    // Set loading state
+    const requestId = ++requestIdRef.current;
     setLoading(true);
 
-    // Fetch credential list. Note: Every credential-field should have name ending with 'Credential'
-    getVaultCredentialSelectOptions(
-      name.includes("credential_name") ? modelProvider : name.replace("__CredentialName__", ""),
-      useDynamicConfigPanelStore.getState().nodeData?.name,
-    )
+    getVaultCredentialSelectOptions(credentialType)
       .then((data) => {
+        if (requestId !== requestIdRef.current) return;
         setSelectOptions(data?.data ?? []);
         setLoading(false);
       })
       .catch((err) => {
-        console.error("Failed to fetch models", err);
+        if (requestId !== requestIdRef.current) return;
+        console.error("Failed to fetch credentials", err);
         setSelectOptions([]);
         setLoading(false);
       });
-  }, [modelProvider, name, disabled]);
+  }, [credentialType, disabled]);
+
+  useEffect(() => {
+    loadOptions();
+  }, [loadOptions]);
+
+  const basePath = import.meta.env.VITE_STUDIO_PATH?.replace(/\/$/, "") ?? "";
+  const rawIcon = iconUrl ?? getVaultCredentialBrandIcon(credentialType);
+  const iconSrc = resolveAssetSrc(rawIcon, basePath);
+  const optionIcon = iconSrc ? (
+    <img
+      src={iconSrc}
+      alt=""
+      className={cn(
+        "size-4 shrink-0 object-contain",
+        isBundledAssetSrc(rawIcon) && BUNDLED_ICON_DARK_CLASS,
+      )}
+    />
+  ) : (
+    <KeyIcon className="size-4 shrink-0 text-muted-foreground" />
+  );
 
   return (
-    <>
-      <FormField
-        {...{ name, control }}
-        render={({ field }) => (
-          <FormItem {...{ size }}>
-            {label && (
-              <FormLabelExt {...{ size, label, disabled, isRequired, description }}></FormLabelExt>
-            )}
-            <FormControl>
-              <div className="flex flex-col gap-2">
-                <Select
-                  disabled={disabled}
-                  onValueChange={field.onChange}
-                  defaultValue={field.value}
-                  value={field.value}
-                >
-                  <SelectTrigger size={size} {...field} ref={field.ref} {...props}>
-                    <SelectValue
-                      className="placeholder:text-muted-foreground"
-                      placeholder={placeholder ?? "Select credential"}
-                    />
-                  </SelectTrigger>
-
-                  <SelectContent>
-                    {selectOptions.length === 0 ? (
-                      <div className="flex h-20 items-center justify-center gap-2 p-4 text-xs text-muted-foreground">
-                        {isLoading ? (
-                          <>
-                            <LoadingSpinner className="size-3.5 text-primary" />
-                            Fetching credentials...
-                          </>
-                        ) : (
-                          "No credentials found"
-                        )}
-                      </div>
-                    ) : (
-                      selectOptions.map((item) => (
-                        <SelectItem size={size} key={item.value} value={item.value}>
-                          {item.label}
-                        </SelectItem>
-                      ))
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-            </FormControl>
-            <FormMessage {...{ size }} />
-          </FormItem>
-        )}
-      />
-    </>
+    <FormField
+      {...{ name, control }}
+      render={({ field }) => (
+        <FormItem {...{ size }}>
+          {label && <FormLabelExt {...{ size, label, disabled, isRequired, description }} />}
+          <FormControl>
+            <CredentialPicker
+              value={field.value}
+              onValueChange={field.onChange}
+              options={selectOptions}
+              onCreate={() => createVaultCredential(credentialType)}
+              onRefresh={loadOptions}
+              isLoading={isLoading}
+              disabled={disabled}
+              placeholder={placeholder ?? "Select credential"}
+              size={size}
+              className={className}
+              ariaLabel={label ?? "Credential"}
+              optionIcon={optionIcon}
+              triggerRef={field.ref}
+            />
+          </FormControl>
+          <FormMessage {...{ size }} />
+        </FormItem>
+      )}
+    />
   );
 };
 

@@ -1,24 +1,84 @@
 import { useCrudDialogDirty } from "@avplatform/ui/crud-dialog";
 import { useCheckAvailability } from "@avplatform/ui/hooks";
 import { useUserSessionStore } from "@avplatform/ui/stores";
-import { ISelectOption } from "@avplatform/ui/types";
 import { type CrudActionType } from "@avplatform/ui/types";
 import { getUserDisplayName } from "@avplatform/ui/utils";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { useShallow } from "zustand/react/shallow";
 
 import { CrudActionTypeConverter } from "@/react-toolkit/utils";
-import { getMergedQueryData } from "@/utils/get-merged-query-data.util";
 
 import { isNameAvailable } from "../apis/queues-table-apis";
-import { getVaultCredentialSelectOptions } from "../apis/vault-credential-select.apis";
 import { queueNameSchema, queueZodSchema } from "../constants/queue-zod-schema";
-import { QueuesTableDto } from "../dtos/queues-table-dto";
-import { useTableTab } from "./useTableTab";
+import { useFetchAllQueues } from "./useFetchQueues";
+
+// Example work item schema shown when creating a new queue. The schema is a JSON array,
+// where each element describes one field of the work item.
+const defaultSchema = [
+  {
+    name: "requestId",
+    description: "Unique identifier for the request",
+    label: "Request ID",
+    type: "string",
+    isRequired: true,
+    isUsedForUniqueIdentifier: true,
+  },
+  {
+    name: "amount",
+    description: "Monetary amount of the request",
+    label: "Amount",
+    type: "int",
+    isRequired: true,
+    isUsedForUniqueIdentifier: false,
+  },
+  {
+    name: "submittedOn",
+    description: "Date the request was submitted",
+    label: "Submitted on",
+    type: "Date",
+    isRequired: false,
+    isUsedForUniqueIdentifier: false,
+  },
+  {
+    name: "notes",
+    description: "Free-form notes attached to the request",
+    label: "Notes",
+    type: "string",
+    isRequired: false,
+    isUsedForUniqueIdentifier: false,
+  },
+  {
+    name: "tags",
+    description: "List of labels attached to the request",
+    label: "Tags",
+    type: "Array",
+    isRequired: false,
+    isUsedForUniqueIdentifier: false,
+  },
+];
+
+// Example disposition status structure shown when creating a new queue.
+const defaultStatuses = JSON.stringify(
+  [
+    {
+      name: "Approved",
+      label: "Approved",
+      color: "#22c55e",
+      routeQueue: "",
+    },
+    {
+      name: "Rejected",
+      label: "Rejected",
+      color: "#ef4444",
+      routeQueue: "",
+    },
+  ],
+  null,
+  2,
+);
 
 interface UseDefineQueueFormOptions {
   rowId: string;
@@ -40,74 +100,6 @@ export const useDefineQueueForm = ({ rowId, crudAction }: UseDefineQueueFormOpti
       userSession: state.userSession,
     })),
   );
-
-  // Example work item schema shown when creating a new queue. The schema is a JSON array,
-  // where each element describes one field of the work item.
-  const defaultSchema = [
-    {
-      name: "requestId",
-      description: "Unique identifier for the request",
-      label: "Request ID",
-      type: "string",
-      isRequired: true,
-      isUsedForUniqueIdentifier: true,
-    },
-    {
-      name: "amount",
-      description: "Monetary amount of the request",
-      label: "Amount",
-      type: "int",
-      isRequired: true,
-      isUsedForUniqueIdentifier: false,
-    },
-    {
-      name: "submittedOn",
-      description: "Date the request was submitted",
-      label: "Submitted on",
-      type: "Date",
-      isRequired: false,
-      isUsedForUniqueIdentifier: false,
-    },
-    {
-      name: "notes",
-      description: "Free-form notes attached to the request",
-      label: "Notes",
-      type: "string",
-      isRequired: false,
-      isUsedForUniqueIdentifier: false,
-    },
-    {
-      name: "tags",
-      description: "List of labels attached to the request",
-      label: "Tags",
-      type: "Array",
-      isRequired: false,
-      isUsedForUniqueIdentifier: false,
-    },
-  ];
-
-  // Example disposition status structure shown when creating a new queue.
-  const defaultStatuses = JSON.stringify(
-    [
-      {
-        name: "Approved",
-        label: "Approved",
-        color: "#22c55e",
-        routeQueue: "",
-      },
-      {
-        name: "Rejected",
-        label: "Rejected",
-        color: "#ef4444",
-        routeQueue: "",
-      },
-    ],
-    null,
-    2,
-  );
-
-  // Get query client
-  const queryClient = useQueryClient();
 
   // Define form with zod schema
   /* IMPORTANT NOTE: It is important to set default value to all fields to avoid error - "A component is changing an uncontrolled input to be controlled". */
@@ -146,41 +138,19 @@ export const useDefineQueueForm = ({ rowId, crudAction }: UseDefineQueueFormOpti
     formState: { isDirty, isValid },
   } = form;
 
-  // Use this in place DATA_QUERY_KEY to handle Personal/Shared tabs list
-  // queryKey already includes the current space id.
-  const { queryKey } = useTableTab();
+  const { data: queuesData } = useFetchAllQueues();
+  const appliedRowIdRef = useRef<string | null>(null);
 
-  // Credential select options state
-  const [selectOptions, setSelectOptions] = useState<ISelectOption[]>([]);
-  const [isOptionsLoading, setIsOptionsLoading] = useState(true);
+  const queueData = queuesData?.data.find((item) => item.id === rowId);
 
-  // Fetch M365 credentials list once when the dialog opens.
   useEffect(() => {
-    setIsOptionsLoading(true);
+    // IMPORTANT NOTE: reset only once per row; a list refetch must not wipe dialog input.
+    if (appliedRowIdRef.current === rowId) return;
+    if (crudAction !== "create" && !queueData) return;
+    appliedRowIdRef.current = rowId;
 
-    getVaultCredentialSelectOptions("M365")
-      .then((data) => {
-        setSelectOptions(data?.data as ISelectOption[]);
-        setIsOptionsLoading(false);
-      })
-      .catch((err) => {
-        console.error("Failed to fetch credentials", err);
-        setIsOptionsLoading(false);
-      });
-  }, []);
-
-  // Fetch queue data when rowId changes
-  useEffect(() => {
-    // Get queues data from the merged Personal/Shared lists in the cache
-    const queuesData = getMergedQueryData<QueuesTableDto>(queryClient, queryKey);
-
-    // Get queue data by id
-    const queueData = queuesData?.data.find((item) => item.id === rowId);
-
-    // Set queue name
     setqueueName(queueData?.name ?? "");
 
-    // Set queue data to form
     form.reset({
       crudAction: CrudActionTypeConverter(crudAction),
       id: rowId,
@@ -207,16 +177,7 @@ export const useDefineQueueForm = ({ rowId, crudAction }: UseDefineQueueFormOpti
       lastModifiedBy: queueData?.lastModifiedBy ?? getUserDisplayName(userSession),
       lastModifiedOn: queueData?.lastModifiedOn ? new Date(queueData?.lastModifiedOn) : new Date(),
     });
-  }, [
-    rowId,
-    form,
-    queryClient,
-    userSession,
-    crudAction,
-    queryKey,
-    selectOptions,
-    isOptionsLoading,
-  ]);
+  }, [rowId, queueData, form, userSession, crudAction]);
 
   // Get check availability state and methods
   const {
@@ -268,7 +229,5 @@ export const useDefineQueueForm = ({ rowId, crudAction }: UseDefineQueueFormOpti
     setAvailabilityMessage,
     isCheckPending,
     handleInputChange,
-    selectOptions,
-    isOptionsLoading,
   };
 };

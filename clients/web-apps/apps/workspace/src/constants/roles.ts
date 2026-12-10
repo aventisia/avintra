@@ -21,6 +21,9 @@ export const ROLE_TA = "TA";
 /** System role code for the Orchestrator Manager role. */
 export const ROLE_OM = "OM";
 
+/** System role code for the Developer role. */
+export const ROLE_TD = "TD";
+
 /**
  * Returns the human-readable label for a role code, falling back to the raw code
  * when the role is unknown.
