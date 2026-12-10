@@ -97,7 +97,7 @@ Also uncomment and set:
   - Container (new UAT or test, no data to keep): keep the template's `COMPOSE_PROFILES=db` and `POSTGRESQL_HOST=postgres`.
   - PostgreSQL on another server (production): empty `COMPOSE_PROFILES`, set `POSTGRESQL_HOST` to its address, `_PORT`, `_USERNAME`, `_PASSWORD`. Needs pgvector, a `pg_hba.conf` entry for `172.16.0.0/12`, and a user that can create databases.
   - PostgreSQL installed on this server (single-server UAT or test): see below.
-- **Optional services (`COMPOSE_PROFILES`)**: a comma-separated list, with no spaces, of the optional service groups Docker Compose starts on this server: `db` (bundled PostgreSQL), `sandbox` (code sandbox) and `sandbox-egress` (PyPI access for it). A group runs only when its name is in the list, so to add one, append its name to the existing value (`db` becomes `db,sandbox`; empty becomes `sandbox`), and to remove one, delete its name. Empty means none. The deploy applies the list; it does not change it.
+- **Optional services (`COMPOSE_PROFILES`)**: a comma-separated list, with no spaces, of the optional service groups Docker Compose starts on this server: `db` (bundled PostgreSQL), `sandbox` (code sandbox) and `sandbox-egress` (PyPI access for it; it also needs the firewall unit in "Allow package installs", or the deploy stops). A group runs only when its name is in the list, so to add one, append its name to the existing value (`db` becomes `db,sandbox`; empty becomes `sandbox`), and to remove one, delete its name. Empty means none. The deploy applies the list; it does not change it.
 - **Secrets** (`JWT_SECRET_KEY`, `AES_*`, `CORSAIR_KEK`, `LIVEKIT_API_*`, `POSTGRESQL_PASSWORD`):
   - Empty database: leave `GENERATE_ON_FIRST_DEPLOY`.
 
@@ -526,6 +526,8 @@ In `/opt/avintra/.env`: add `sandbox` to the `COMPOSE_PROFILES` list, comma-sepa
 
 The Aventisia hosts (`avuat`, `avweb01`, `avweb02`) have no sandbox until someone does this; nothing else changes without it.
 
+For `pip install` inside the sandbox, also do "Allow package installs" below; adding `sandbox-egress` without its firewall unit stops the deploy.
+
 ### Check isolation before real use (Phase 0)
 
 On the server, once after install and after any image or runtime change:
@@ -540,14 +542,16 @@ On the server, once after install and after any image or runtime change:
 Without this, sandboxes have no network and `pip install` fails (the model is told and carries on). To allow PyPI only:
 
 1. Add `sandbox-egress` to the `COMPOSE_PROFILES` list (for example `db,sandbox,sandbox-egress`), and set `SANDBOX_NETWORK=avintra-sandbox-net` and `SANDBOX_PROXY_URL=http://172.29.250.2:3128` in `.env` (the fixed address of the `sandbox-egress` container, not a hostname: the sandboxes cannot resolve names, and the firewall allows only that address on port 3128). The hosts allowed are in `/opt/avintra/sandbox/allowlist.txt` on the server (the deploy downloads it from `deploy/docker/sandbox/allowlist.txt` in the repository and overwrites it every time, so change the repository file, not the server copy): exactly `pypi.org` and `files.pythonhosted.org`, never a wildcard.
-2. After the deploy has fetched `/opt/avintra/sandbox/`, install the firewall unit before the first sandbox runs with egress; it keeps sandboxes from reaching the host and leaves only the proxy open. Sandboxes also cannot reach each other (`enable_icc` is off on the network). The deploy does not install the unit but stops with an error when `sandbox-egress` is on and the unit is not running:
+2. Deploy once. It downloads `/opt/avintra/sandbox/`, then stops with `sandbox-egress needs the avintra-sandbox-firewall unit running first`; that is expected, because the deploy never installs the unit. The unit keeps sandboxes from reaching the host and leaves only the proxy open (sandboxes also cannot reach each other: `enable_icc` is off on the network).
+3. On the server, install the firewall unit and check it prints `active`:
 
 ```sh
 sudo install -m 644 /opt/avintra/sandbox/avintra-sandbox-firewall.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now avintra-sandbox-firewall
+systemctl is-active avintra-sandbox-firewall
 ```
 
-3. Deploy, then run the security checks again with `SANDBOX_TEST_EXPECT_PROXY=1`.
+4. Deploy again, then run the security checks again with `SANDBOX_TEST_EXPECT_PROXY=1`.
 
 ### Operate it
 
