@@ -21,6 +21,12 @@ export type ChatFileHandlers = {
   /** Called on each render of a reply's file, so keep it cheap. */
   resolveFile: (file: ChatFile) => ChatFileState;
   onOpenFile: (id: string) => void;
+  /** Finds the stored file a code run saved, by its name; the newest version wins. */
+  resolveStoredFile?: (
+    name: string,
+  ) => { id: string; contentType: string; sizeBytes: number } | null;
+  /** Reloads the stored files, for a run whose files were saved after the list was read. */
+  refreshStoredFiles?: () => void;
 };
 
 /** The thread's file handlers; null leaves files inline as code. */

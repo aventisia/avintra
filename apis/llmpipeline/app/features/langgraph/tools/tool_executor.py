@@ -18,6 +18,11 @@ from langgraph.runtime import Runtime
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.tools.outlook.outlook_client import send_email_via_outlook
+from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
+    RUN_PYTHON_TOOL_NAME,
+    run_python_call,
+    save_connector_result,
+)
 from app.features.llm_providers.llm_providers_schemas import LLMRequest, ToolConfig
 from app.features.llm_providers.services.corsair_sidecar_service import (
     invoke_corsair_tool,
@@ -90,6 +95,8 @@ class ToolExecutor:
             return await self._corsair(tool_name, args, tool_call_id)
         if tool_name == "outlook_send_email" and self._request is not None:
             return await self._outlook(tool_name, args, tool_call_id)
+        if tool_name == RUN_PYTHON_TOOL_NAME:
+            return await self._run_python(args, tool_call_id)
         return None
 
     async def execute(
@@ -149,6 +156,15 @@ class ToolExecutor:
             status=TOOL_STATUS_ERROR,
         )
 
+    async def _run_python(self, args: dict, tool_call_id: str) -> ToolMessage:
+        content, is_error = await run_python_call(self._request, self._user, args)
+        return tool_message(
+            content,
+            tool_call_id=tool_call_id,
+            name=RUN_PYTHON_TOOL_NAME,
+            status=TOOL_STATUS_ERROR if is_error else TOOL_STATUS_SUCCESS,
+        )
+
     async def _corsair(
         self,
         tool_name: str,
@@ -185,6 +201,11 @@ class ToolExecutor:
                 if result.get("data") is not None
                 else "Corsair tool executed successfully."
             )
+            if any(tool.name == RUN_PYTHON_TOOL_NAME for tool in self._tools):
+                content = (
+                    await save_connector_result(self._request, self._user, tool_name, content)
+                    or content
+                )
             return tool_message(
                 content,
                 tool_call_id=tool_call_id,

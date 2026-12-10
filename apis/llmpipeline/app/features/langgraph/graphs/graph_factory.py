@@ -29,6 +29,10 @@ from app.features.langgraph.skills.skill_loader import (
     resolve_skill_configs,
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
+from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
+    RUN_PYTHON_TOOL_NAME,
+    sandbox_offered,
+)
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import resolve_tools
 from app.features.langgraph.providers.web_search import (
@@ -172,6 +176,8 @@ def _create_agent_selector_node(
         # skills follow the same per-message routing, including voice pipeline
         # turns. The realtime bridge has no planner and binds every capability.
         configured_tool_names = list(explicit_tool_names or [])
+        if sandbox_offered(current_request) and RUN_PYTHON_TOOL_NAME not in configured_tool_names:
+            configured_tool_names.append(RUN_PYTHON_TOOL_NAME)
         configured_tool_set = set(configured_tool_names)
 
         if explicit_skill_names:

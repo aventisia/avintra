@@ -1,9 +1,11 @@
+from app.core.config import is_community_deployment, settings
 from app.features.langgraph.tools.translator.translator import translate_text
 from app.features.langgraph.tools.gmail.gmail_tools import gmail_search_emails, gmail_send_email
 from app.features.langgraph.tools.github.github_tools import github_create_issue, github_list_issues
 from app.features.langgraph.tools.slack.slack_tools import slack_list_channels, slack_send_message
 from app.features.langgraph.tools.calendar.calendar_tools import calendar_create_event, calendar_list_events
 from app.features.langgraph.tools.outlook.outlook_tools import outlook_send_email
+from app.features.langgraph.tools.sandbox.sandbox_tool_ee import run_python
 from app.features.langgraph.tools.workspace.workspace_tools import workspace_navigate
 
 
@@ -31,6 +33,8 @@ def load_platform_tools(
 
         - workspace_navigate: Shows a button that opens a Workspace page.
 
+        - run_python: Runs Python in the Commercial chat code sandbox (offered per request).
+
     Args:
         registry:
             ToolRegistry instance responsible for storing and retrieving
@@ -55,3 +59,5 @@ def load_platform_tools(
             workspace_navigate,
         ]
     )
+    if settings.SANDBOX_ENABLED and not is_community_deployment():
+        registry.register(run_python)

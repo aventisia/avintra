@@ -1,0 +1,12 @@
+pandas
+numpy
+matplotlib
+openpyxl
+xlsxwriter
+python-docx
+python-pptx
+pypdf
+reportlab
+pillow
+beautifulsoup4
+lxml
