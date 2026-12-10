@@ -119,10 +119,15 @@ async def test_dead_container_resets_the_workspace(manager, runtime):
     assert created
 
 
-async def test_a_sandbox_that_died_under_the_run_is_reset_even_without_a_kill_exit_code(manager, runtime):
+async def test_a_sandbox_that_died_under_the_run_is_reset_while_docker_still_lists_it_as_running(manager, runtime):
     session, _ = await manager.create(KEY_A, CONTEXT)
+
+    async def stopped_answering(*args):
+        raise SandboxUnavailable("the sandbox stopped answering")
+
     runtime.next_output = exec_output(exit_code=128)
-    runtime.states[session.container_id] = ContainerState(running=False, oom_killed=True)
+    runtime.states[session.container_id] = ContainerState(running=True, oom_killed=True)
+    runtime.list_new_outputs = stopped_answering
     report = await manager.exec(KEY_A, "x = bytearray(4 * 10**9)", 60)
     assert report.workspace_reset and report.oom_killed
     assert KEY_A not in manager.sessions
