@@ -35,6 +35,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
 {
     private const int RecordingUrlLifetimeMinutes = 5;
     private static readonly TimeSpan VoiceSessionFreshness = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan PipelineSessionTimeout = TimeSpan.FromSeconds(15);
     private static readonly JsonSerializerOptions PipelineJsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -49,6 +50,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<VoiceSessionService> _logger;
     private readonly int _maxActiveVoiceSessionsPerUser;
+    private readonly int _maxActiveVoiceSessionsPerTenant;
     private readonly Guid _userId;
     private readonly string _accessToken;
 
@@ -73,6 +75,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         _serviceProvider = serviceProvider;
         _logger = logger;
         _maxActiveVoiceSessionsPerUser = Math.Max(1, environmentConfig.MaxActiveVoiceSessionsPerUser);
+        _maxActiveVoiceSessionsPerTenant = Math.Max(1, environmentConfig.MaxActiveVoiceSessionsPerTenant);
         _userId = Guid.TryParse(
             httpContextAccessor.HttpContext?.User?.FindFirstValue("uid"),
             out var userId)
@@ -109,34 +112,38 @@ public sealed class VoiceSessionService : IVoiceSessionService
         var conversation = CreateVoiceConversation(voiceSessionRequestDto.FlowVersionId);
         var freshAfter = DateTimeOffset.UtcNow - VoiceSessionFreshness;
         var tenantId = _currentTenantService.CurrentTenantId;
-        var activeSessions = 0;
+        string? limitMessage = null;
         var saved = true;
 
         await _unitOfWork.ExecuteInTransactionAsync(async () =>
         {
-            // IMPORTANT NOTE: the lock serializes two simultaneous starts for one user,
-            // so both cannot pass the cap before either row exists.
-            await _unitOfWork.AcquireAdvisoryLockAsync($"voice-session:{_userId}");
-            // IMPORTANT NOTE: the cap spans every space of the user, so the query drops the
+            // IMPORTANT NOTE: the lock serializes simultaneous starts in one tenant,
+            // so two starts cannot pass a cap before either row exists.
+            await _unitOfWork.AcquireAdvisoryLockAsync($"voice-session-tenant:{tenantId}");
+            // IMPORTANT NOTE: the caps span every space, so the query drops the
             // DbContext space filter and must restate tenant isolation itself.
-            activeSessions = await _unitOfWork.ConversationRepo
+            var activeUserIds = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(active =>
                     active.TenantId == tenantId &&
-                    active.UserId == _userId &&
                     active.Channel == ConversationChannelEnum.Voice &&
                     active.Status == ConversationStatusEnum.Active &&
                     active.LastModifiedOn >= freshAfter)
                 .IgnoreQueryFilters()
-                .CountAsync();
-            if (activeSessions >= _maxActiveVoiceSessionsPerUser)
+                .Select(active => active.UserId)
+                .ToListAsync();
+            if (activeUserIds.Count(userId => userId == _userId) >= _maxActiveVoiceSessionsPerUser)
+                limitMessage = "You already have the maximum number of active voice sessions.";
+            else if (activeUserIds.Count >= _maxActiveVoiceSessionsPerTenant)
+                limitMessage = "Your organization already has the maximum number of active voice sessions.";
+            if (limitMessage is not null)
                 return;
 
             await _unitOfWork.ConversationRepo.InsertAsync(conversation);
             saved = await _unitOfWork.SaveAsync();
         });
 
-        if (activeSessions >= _maxActiveVoiceSessionsPerUser)
-            return serviceResponse.Update("You already have the maximum number of active voice sessions.", 429);
+        if (limitMessage is not null)
+            return serviceResponse.Update(limitMessage, 429);
 
         if (!saved)
         {
@@ -146,6 +153,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
 
         var dbMs = stopwatch.ElapsedMilliseconds - settingsMs;
         VoiceSessionDto? session;
+        var timedOut = false;
         try
         {
             session = await RequestPipelineSessionAsync(
@@ -155,14 +163,20 @@ public sealed class VoiceSessionService : IVoiceSessionService
                 recordingEnabled,
                 cancellationToken);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // IMPORTANT NOTE: the row is already committed, so a cancelled create must not
-            // keep counting against the per-user cap as a live call.
+            // keep counting against the call caps as a live call.
             conversation.Status = ConversationStatusEnum.Failed;
             if (!await _unitOfWork.SaveAsync())
                 _logger.LogError("Failed to persist cancelled voice conversation for user {UserId}.", _userId);
             throw;
+        }
+        catch (OperationCanceledException exception)
+        {
+            _logger.LogError(exception, "Voice session bootstrap timed out for user {UserId}.", _userId);
+            session = null;
+            timedOut = true;
         }
         catch (Exception exception)
         {
@@ -183,7 +197,9 @@ public sealed class VoiceSessionService : IVoiceSessionService
             conversation.Status = ConversationStatusEnum.Failed;
             if (!await _unitOfWork.SaveAsync())
                 _logger.LogError("Failed to persist failed voice conversation for user {UserId}.", _userId);
-            return serviceResponse.Update("Voice session could not be started.", 502);
+            return timedOut
+                ? serviceResponse.Update("The voice service did not respond. Please try again.", 504)
+                : serviceResponse.Update("Voice session could not be started.", 502);
         }
 
         return serviceResponse.Update("Voice session created.", 200, session);
@@ -240,6 +256,10 @@ public sealed class VoiceSessionService : IVoiceSessionService
                 tenantId,
                 conversationId,
                 cancellationToken);
+            if (metadata.Status is null &&
+                await IsRecordingRedactionRequiredAsync(conversation.FlowVersionId, tenantId, cancellationToken))
+                return serviceResponse.Update("Voice recording cannot be played because its redaction was not confirmed.", 409);
+
             var status = metadata.Status?.Trim().ToLowerInvariant()
                 ?? VoiceRecordingHelpers.RecordingStatusNotRequired;
             if (status is not (VoiceRecordingHelpers.RecordingStatusRedacted
@@ -350,6 +370,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
             "application/json");
 
         var httpClient = _httpClientFactory.CreateClient();
+        httpClient.Timeout = PipelineSessionTimeout;
         httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
         httpClient.DefaultRequestHeaders.Add(
             "X-Env-Type",
@@ -389,6 +410,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
             AgentName = session.AgentName,
             Mode = session.Mode,
             NoiseCancellation = settings.NoiseCancellation,
+            ToolCallCueUrl = settings.SoundEffects?.ToolCallCueUrl,
         };
     }
 
@@ -416,6 +438,23 @@ public sealed class VoiceSessionService : IVoiceSessionService
                 "Voice recording storage is unavailable; the session will not be recorded.");
             return false;
         }
+    }
+
+    private async Task<bool> IsRecordingRedactionRequiredAsync(
+        Guid? flowVersionId,
+        Guid tenantId,
+        CancellationToken cancellationToken)
+    {
+        var graph = await _unitOfWork.FlowVersionRepo
+            .GetByConditionAsync(version => version.Id == flowVersionId && version.TenantId == tenantId)
+            .IgnoreQueryFilters()
+            .Select(version => new { version.ReactFlowObject })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (graph is null)
+            return true;
+
+        var redaction = VoiceAgentGraphHelpers.GetRedactionSettings(graph.ReactFlowObject);
+        return redaction.RecordingEnabled && redaction.Categories.Count > 0;
     }
 
     private IAzureBlobStorageService BlobStorage =>

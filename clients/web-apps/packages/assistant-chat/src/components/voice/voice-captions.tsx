@@ -1,7 +1,7 @@
 import { cn } from "@avplatform/ui/lib";
 import { formatTimeOfDay } from "@avplatform/ui/utils";
 import { CircleNotchIcon, SparkleIcon, WrenchIcon } from "@phosphor-icons/react";
-import { memo, useEffect, useRef } from "react";
+import { memo, useEffect, useLayoutEffect, useRef } from "react";
 
 import type { VoiceCaptionTurn, VoiceToolCall } from "../../types/voice-call.type";
 import { VoiceLatencyStrip } from "./voice-latency-strip";
@@ -76,10 +76,21 @@ export const VoiceCaptions = memo(function VoiceCaptions({
   activeTurnId,
 }: VoiceCaptionsProps) {
   const endRef = useRef<HTMLDivElement>(null);
+  const isAtBottomRef = useRef(true);
   const lastTurn = turns[turns.length - 1];
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "nearest" });
+    const end = endRef.current;
+    if (!end || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      isAtBottomRef.current = entry.isIntersecting;
+    });
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (isAtBottomRef.current) endRef.current?.scrollIntoView({ block: "nearest" });
   }, [turns.length, lastTurn?.text, lastTurn?.toolCalls?.length, lastTurn?.skillCalls?.length]);
 
   return (

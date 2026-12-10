@@ -23,6 +23,7 @@ public class VoiceSessionsController : BaseApiController
     /// Retrieves safe, resolved settings for a VoiceAgent test or live session.
     /// </summary>
     [HttpGet("settings/{flowVersionId:guid}")]
+    [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<VoiceAgentSettingsDto>>> GetSettings(
         Guid flowVersionId,
         [FromQuery] string mode = "live")

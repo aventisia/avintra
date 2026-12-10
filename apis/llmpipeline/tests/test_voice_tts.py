@@ -196,6 +196,23 @@ def test_second_utterance_gets_its_own_first_segment_cut():
     ]
 
 
+def test_first_sentence_is_released_when_its_closing_punctuation_arrives():
+    buffer = SentenceBuffer()
+
+    assert buffer.push("Sure, I can help") == []
+    assert buffer.push(" with that.") == ["Sure, I can help with that."]
+    assert buffer.push(" Next") == []
+
+
+def test_first_segment_waits_past_a_decimal_point_or_an_abbreviation():
+    buffer = SentenceBuffer()
+
+    assert buffer.push("The fee is 3.") == []
+    assert buffer.push("50 for Dr.") == []
+    assert buffer.push(" Smith") == []
+    assert buffer.push(" today!") == ["The fee is 3.50 for Dr. Smith today!"]
+
+
 def test_unpunctuated_text_is_cut_at_the_safe_max_without_reordering_words():
     text = " ".join(["word"] * 200)
     buffer = SentenceBuffer(max_chars=50)

@@ -10,7 +10,7 @@ namespace WorkspaceAPIs.MappingProfiles
 
                 // Derive a short title from the latest message (first 5 words) Falls back to "Untitled Conversation" if no content exists
                 .Map(dest => dest.Title, src =>
-                    src.Messages
+                    ConversationRedactionHelpers.Visible(src.Messages)
                         .OrderByDescending(m => m.CreatedOn)
                         .Select(m =>
                             string.Join(" ",
@@ -23,12 +23,12 @@ namespace WorkspaceAPIs.MappingProfiles
 
                 // Count only non-user messages (e.g., system/assistant responses)
                 .Map(dest => dest.TotalExchange, src =>
-                    src.Messages.Count(m => m.Role != ConversationMessageSenderEnum.User)
+                    ConversationRedactionHelpers.Visible(src.Messages).Count(m => m.Role != ConversationMessageSenderEnum.User)
                 )
 
                 // Use the most recent message timestamp, or fallback to conversation creation time
                 .Map(dest => dest.Timestamp, src =>
-                    src.Messages
+                    ConversationRedactionHelpers.Visible(src.Messages)
                         .OrderByDescending(m => m.CreatedOn)
                         .Select(m => (DateTimeOffset?)m.CreatedOn)
                         .FirstOrDefault() ?? src.CreatedOn
@@ -52,7 +52,7 @@ namespace WorkspaceAPIs.MappingProfiles
 
                 // Same title logic as summary view (latest message preview)
                 .Map(dest => dest.Title, src =>
-                    src.Messages
+                    ConversationRedactionHelpers.Visible(src.Messages)
                         .OrderByDescending(m => m.CreatedOn)
                         .Select(m =>
                             string.Join(" ",
@@ -66,12 +66,12 @@ namespace WorkspaceAPIs.MappingProfiles
 
                 // Count of assistant/system responses
                 .Map(dest => dest.TotalExchange, src =>
-                    src.Messages.Count(m => m.Role != ConversationMessageSenderEnum.User)
+                    ConversationRedactionHelpers.Visible(src.Messages).Count(m => m.Role != ConversationMessageSenderEnum.User)
                 )
 
                 // Latest activity timestamp
                 .Map(dest => dest.Timestamp, src =>
-                    src.Messages
+                    ConversationRedactionHelpers.Visible(src.Messages)
                         .OrderByDescending(m => m.CreatedOn)
                         .Select(m => (DateTimeOffset?)m.CreatedOn)
                         .FirstOrDefault() ?? src.CreatedOn
@@ -91,7 +91,7 @@ namespace WorkspaceAPIs.MappingProfiles
 
                 // Map and order messages chronologically (oldest → newest)
                 .Map(dest => dest.Messages, src =>
-                    src.Messages
+                    ConversationRedactionHelpers.Visible(src.Messages)
                         .OrderByDescending(m => m.CreatedOn)
                         .Select(m => new ConversationMessageDto
                         {

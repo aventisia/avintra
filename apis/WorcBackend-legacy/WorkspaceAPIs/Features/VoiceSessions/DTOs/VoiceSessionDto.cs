@@ -36,4 +36,8 @@ public sealed class VoiceSessionDto
     /// <summary>The resolved noise-cancellation mode.</summary>
     [JsonPropertyName("noiseCancellation")]
     public string NoiseCancellation { get; init; } = "none";
+
+    /// <summary>The configured tool-call cue URL, or null when sound effects are off.</summary>
+    [JsonPropertyName("toolCallCueUrl")]
+    public string? ToolCallCueUrl { get; init; }
 }

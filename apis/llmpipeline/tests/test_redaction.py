@@ -33,6 +33,7 @@ from app.features.redaction import (
     sanitize_log_text,
     sanitize_log_value,
 )
+from app.features.redaction.ai_detector import AiRedaction
 
 TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
 USER_ID = UUID("22222222-2222-2222-2222-222222222222")
@@ -314,6 +315,58 @@ def test_save_transcript_leaves_frames_for_the_ai_batcher():
     asyncio.run(run())
 
 
+def test_save_message_marks_a_voice_row_pending_until_redacted():
+    async def run() -> None:
+        session = AsyncMock()
+        session.add = MagicMock()
+        redaction = {"categories": [{"name": "Email"}], "ai": AI_BLOCK}
+
+        await save_message(
+            session=session,
+            tenant_id=TENANT_ID,
+            conversation_id=CONVERSATION_ID,
+            message=HumanMessage(content="mail me at jane@example.com"),
+            redaction=redaction,
+            redaction_env_type="prod",
+        )
+
+        record = session.add.call_args.args[0]
+
+        assert record.message_metadata["redaction"] == {
+            "status": "pending",
+            "policy": redaction,
+            "envType": "prod",
+        }
+
+    asyncio.run(run())
+
+
+def test_save_transcript_leaves_a_disabled_role_unmarked():
+    async def run() -> None:
+        session = AsyncMock()
+        session.add = MagicMock()
+        redaction = {
+            "categories": [{"name": "Email"}],
+            "ai": AI_BLOCK,
+            "conversation": {"assistant_messages": False},
+        }
+
+        await save_transcript(
+            session=session,
+            tenant_id=TENANT_ID,
+            conversation_id=CONVERSATION_ID,
+            content="mail me at jane@example.com",
+            frames=[{"type": "delta", "output": "mail me at jane@example.com"}],
+            redaction=redaction,
+        )
+
+        record = session.add.call_args.args[0]
+
+        assert "redaction" not in record.message_metadata
+
+    asyncio.run(run())
+
+
 def test_compose_payload_reads_stored_audit_without_re_redacting():
     conversation = SimpleNamespace(
         id=UUID(CONVERSATION_ID),
@@ -383,9 +436,12 @@ def test_send_webhook_redacts_rows_the_batcher_missed():
 
         async def redact(self, records):
             return [
-                SimpleNamespace(
-                    content=record.replace("jane@example.com", "[REDACTED:Email]"),
-                    counts={"Email": 1} if "jane@example.com" in record else {},
+                AiRedaction(
+                    record.replace("jane@example.com", "[REDACTED:Email]"),
+                    {"Email": 1} if "jane@example.com" in record else {},
+                    (("Email", "jane@example.com"),)
+                    if "jane@example.com" in record
+                    else (),
                 )
                 for record in records
             ]
@@ -400,13 +456,20 @@ def test_send_webhook_redacts_rows_the_batcher_missed():
         message_result = MagicMock()
         message_result.scalars.return_value.all.return_value = [
             SimpleNamespace(
+                id=UUID("66666666-6666-6666-6666-666666666666"),
+                conversation_id=UUID(CONVERSATION_ID),
                 role="user",
                 content="mail jane@example.com",
                 message_metadata=None,
             )
         ]
+        update_result = MagicMock(rowcount=1)
         session = AsyncMock()
-        session.execute.side_effect = [conversation_result, message_result]
+        session.execute.side_effect = [
+            conversation_result,
+            message_result,
+            update_result,
+        ]
         deliver = AsyncMock(return_value=True)
 
         with (
@@ -431,6 +494,83 @@ def test_send_webhook_redacts_rows_the_batcher_missed():
         payload = deliver.call_args.args[1]
         assert payload["transcript"][0]["content"] == "mail [REDACTED:Email]"
         assert payload["redaction"]["categories"] == {"Email": 1}
+        patch_body = json.loads(session.execute.call_args_list[-1].args[1]["patch"])
+        assert patch_body["redaction"]["status"] == "redacted"
+
+    asyncio.run(run())
+
+
+def test_send_webhook_redacts_a_pending_row_with_its_saved_policy():
+    class StubDetector:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def redact(self, records):
+            return [
+                AiRedaction(
+                    record.replace("jane@example.com", "[REDACTED:Email]"),
+                    {"Email": 1},
+                    (("Email", "jane@example.com"),),
+                )
+                for record in records
+            ]
+
+    async def run() -> None:
+        conversation = SimpleNamespace(
+            id=UUID(CONVERSATION_ID),
+            flow_version_id=FLOW_VERSION_ID,
+        )
+        conversation_result = MagicMock()
+        conversation_result.scalar_one_or_none.return_value = conversation
+        message_result = MagicMock()
+        message_result.scalars.return_value.all.return_value = [
+            SimpleNamespace(
+                id=UUID("66666666-6666-6666-6666-666666666666"),
+                conversation_id=UUID(CONVERSATION_ID),
+                role="user",
+                content="mail jane@example.com",
+                message_metadata={
+                    "redaction": {
+                        "status": "pending",
+                        "policy": {
+                            "categories": [{"name": "Email"}],
+                            "ai": AI_BLOCK,
+                        },
+                        "envType": "dev",
+                    }
+                },
+            )
+        ]
+        update_result = MagicMock(rowcount=1)
+        session = AsyncMock()
+        session.execute.side_effect = [
+            conversation_result,
+            message_result,
+            update_result,
+        ]
+        deliver = AsyncMock(return_value=True)
+
+        with (
+            patch(
+                "app.features.langgraph.services.transcript_webhook_service.AiPiiDetector",
+                StubDetector,
+            ),
+            patch(
+                "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
+                new=deliver,
+            ),
+        ):
+            delivered = await send_transcript_webhook(
+                session,
+                CONVERSATION_ID,
+                "https://example.com/hook",
+                _user(),
+                {"enabled": False},
+            )
+
+        assert delivered is True
+        payload = deliver.call_args.args[1]
+        assert payload["transcript"][0]["content"] == "mail [REDACTED:Email]"
 
     asyncio.run(run())
 
@@ -495,7 +635,15 @@ def test_send_webhook_skips_delivery_when_categories_have_no_model():
         conversation_result = MagicMock()
         conversation_result.scalar_one_or_none.return_value = conversation
         message_result = MagicMock()
-        message_result.scalars.return_value.all.return_value = []
+        message_result.scalars.return_value.all.return_value = [
+            SimpleNamespace(
+                id=UUID("66666666-6666-6666-6666-666666666666"),
+                conversation_id=UUID(CONVERSATION_ID),
+                role="user",
+                content="mail jane@example.com",
+                message_metadata=None,
+            )
+        ]
         session = AsyncMock()
         session.execute.side_effect = [conversation_result, message_result]
         deliver = AsyncMock(return_value=True)

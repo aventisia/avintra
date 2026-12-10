@@ -1,4 +1,3 @@
-import { Switch } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
 import { cn } from "@avplatform/ui/lib";
 import {
@@ -8,11 +7,11 @@ import {
   PhoneIcon,
   SpeakerHighIcon,
 } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { VOICE_CALL_STATE_LABELS, VOICE_CONSENT_LABELS } from "../../lib/voice-call-labels";
+import { createVoiceSfx } from "../../lib/voice-sfx";
 import type { VoiceCallController, VoiceCaptionTurn } from "../../types/voice-call.type";
-import { playVoiceToolCue } from "../../utils/voice-tool-cue.util";
 import { VoiceCaptions } from "./voice-captions";
 import { VoiceLatencyStrip } from "./voice-latency-strip";
 import { VoiceOrb } from "./voice-orb";
@@ -30,8 +29,32 @@ const findRunningToolKey = (turn?: VoiceCaptionTurn) => {
   return tool && turn ? `${turn.id}:${tool.name}` : null;
 };
 
-const findLastLatency = (turns: VoiceCaptionTurn[]) =>
-  [...turns].reverse().find((turn) => turn.latency)?.latency;
+const findLastTimedTurn = (turns: VoiceCaptionTurn[]) =>
+  [...turns].reverse().find((turn) => turn.latency);
+
+const findLastFinalCaption = (turns: VoiceCaptionTurn[], agentName: string) => {
+  const turn = [...turns].reverse().find((candidate) => !candidate.isInterim && candidate.text);
+  return turn ? `${turn.speaker === "agent" ? agentName : "You"}: ${turn.text}` : "";
+};
+
+/** Moves focus to Mute when a call starts and back to Start when it ends, unless focus is elsewhere. */
+const useCallFocus = (isActive: boolean) => {
+  const sectionRef = useRef<HTMLElement>(null);
+  const muteRef = useRef<HTMLButtonElement>(null);
+  const startRef = useRef<HTMLButtonElement>(null);
+  const wasActiveRef = useRef(isActive);
+
+  useEffect(() => {
+    if (wasActiveRef.current === isActive) return;
+    wasActiveRef.current = isActive;
+    const focused = document.activeElement;
+    const ownsFocus =
+      !focused || focused === document.body || !!sectionRef.current?.contains(focused);
+    if (ownsFocus) (isActive ? muteRef : startRef).current?.focus();
+  }, [isActive]);
+
+  return { sectionRef, muteRef, startRef };
+};
 
 /** Toggles mute with Space unless focus is on a control that already uses the key. */
 const useSpaceToMute = (isActive: boolean, toggleMute: () => void) => {
@@ -60,7 +83,7 @@ export type VoiceCallViewProps = {
   idleDescription?: string;
   /** Shown under the idle text, e.g. a link to what blocks the call. */
   idleAction?: ReactNode;
-  /** Shows per-turn timing and the tool-call sound switch. */
+  /** Shows per-turn timing. */
   showDiagnostics?: boolean;
   /** Blocks starting a new call; an in-progress call stays controllable. */
   startDisabled?: boolean;
@@ -83,27 +106,34 @@ export const VoiceCallView = ({
   statusLabel,
   className,
 }: VoiceCallViewProps) => {
-  const [isToolCueOn, setIsToolCueOn] = useState(true);
+  const [sfx] = useState(createVoiceSfx);
   const isFull = variant === "full";
 
   const runningToolKey = findRunningToolKey(call.turns[call.turns.length - 1]);
-  const lastLatency = findLastLatency(call.turns);
+  const lastTimedTurn = findLastTimedTurn(call.turns);
   const audioConsent = call.consents.audio_recording;
+  const lastFinalCaption = findLastFinalCaption(call.turns, agentName);
   const shownStatusLabel =
     statusLabel ??
-    (call.isMuted && call.state === "listening" ? "Muted" : VOICE_CALL_STATE_LABELS[call.state]);
+    (call.isReconnecting
+      ? "Reconnecting…"
+      : call.isMuted && call.state === "listening"
+        ? "Muted"
+        : VOICE_CALL_STATE_LABELS[call.state]);
   // The clock starts with connecting, so the timer is hidden only when no call time exists.
   const showsCallTime =
     call.state !== "idle" && call.state !== "error" && (call.state !== "ended" || call.callMs > 0);
 
   useSpaceToMute(call.isActive, call.toggleMute);
+  const { sectionRef, muteRef, startRef } = useCallFocus(call.isActive);
 
   useEffect(() => {
-    if (runningToolKey && isToolCueOn) playVoiceToolCue();
-  }, [runningToolKey, isToolCueOn]);
+    if (runningToolKey) sfx.playToolCallCue(call.toolCallCueUrl);
+  }, [runningToolKey, call.toolCallCueUrl, sfx]);
 
   return (
     <section
+      ref={sectionRef}
       aria-label={`Voice call with ${agentName}`}
       className={cn("flex h-full min-h-0 flex-col", isFull ? "bg-bg" : "bg-surface", className)}
     >
@@ -111,6 +141,9 @@ export const VoiceCallView = ({
 
       <p className="sr-only" aria-live="polite">
         {shownStatusLabel}
+      </p>
+      <p className="sr-only" aria-live="polite">
+        {lastFinalCaption}
       </p>
 
       <div
@@ -166,28 +199,13 @@ export const VoiceCallView = ({
           )}
         </div>
 
-        {showDiagnostics && (
-          <div className="flex flex-col gap-2 border-t border-line bg-sunken px-4 py-2.5">
-            {lastLatency ? (
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-label uppercase text-muted-foreground">Last turn</span>
-                <VoiceLatencyStrip latency={lastLatency} />
-              </div>
-            ) : null}
-            <div className="flex items-center justify-between gap-4">
-              <label htmlFor="voice-tool-cue" className="flex min-w-0 flex-col">
-                <span className="text-hint font-medium text-ink">Tool-call sound</span>
-                <span className="text-hint text-muted-foreground">
-                  Plays a cue while the agent runs a tool.
-                </span>
-              </label>
-              <Switch
-                id="voice-tool-cue"
-                size="sm"
-                checked={isToolCueOn}
-                onCheckedChange={setIsToolCueOn}
-              />
-            </div>
+        {showDiagnostics && lastTimedTurn?.latency && (
+          <div className="flex items-center justify-between gap-3 border-t border-line bg-sunken px-4 py-2.5">
+            <span className="text-label uppercase text-muted-foreground">Last turn</span>
+            <VoiceLatencyStrip
+              latency={lastTimedTurn.latency}
+              heardMs={lastTimedTurn.heardMs ?? null}
+            />
           </div>
         )}
 
@@ -213,6 +231,7 @@ export const VoiceCallView = ({
           {call.isActive ? (
             <>
               <Button
+                ref={muteRef}
                 variant="outline"
                 size={isFull ? "lg" : "default"}
                 aria-pressed={call.isMuted}
@@ -223,7 +242,7 @@ export const VoiceCallView = ({
                 ) : (
                   <MicrophoneIcon aria-hidden="true" className="mr-1.5 size-4" />
                 )}
-                {call.isMuted ? "Unmute" : "Mute"}
+                Mute
               </Button>
               <Button variant="destructive" size={isFull ? "lg" : "default"} onClick={call.end}>
                 <PhoneDisconnectIcon aria-hidden="true" className="mr-1.5 size-4" />
@@ -237,7 +256,12 @@ export const VoiceCallView = ({
               </span>
             </>
           ) : (
-            <Button size={isFull ? "lg" : "default"} disabled={startDisabled} onClick={call.start}>
+            <Button
+              ref={startRef}
+              size={isFull ? "lg" : "default"}
+              disabled={startDisabled}
+              onClick={call.start}
+            >
               <PhoneIcon aria-hidden="true" className="mr-1.5 size-4" />
               {call.state === "ended" ? "Start voice call" : "Start call"}
             </Button>

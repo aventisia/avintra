@@ -45,6 +45,7 @@ from app.features.llm_providers.llm_providers_schemas import (
 from .metadata import VoiceJobClaims
 from .stt_adapter import build_user
 
+WARM_UP_TRANSCRIPT = "warm-up"
 VOICE_FALLBACK_APOLOGY = "Sorry, I could not finish that answer. Please try again."
 VOICE_APPROVAL_APOLOGY = (
     "Sorry, I cannot run that action in this call. Please try a different request."
@@ -476,6 +477,40 @@ class VoiceChatBridge:
             agent_settings,
             retrieve_kb=self._retrieve_kb,
         )
+        self._warm_up_task: asyncio.Task[None] | None = None
+
+    def start_warm_up(self) -> None:
+        """Build the chat graph in the background so the first turn finds it cached."""
+
+        if self._warm_up_task is None:
+            self._warm_up_task = asyncio.create_task(self._warm_up())
+
+    async def _warm_up(self) -> None:
+        try:
+            request = build_voice_llm_request(
+                self._claims,
+                self._agent_settings,
+                WARM_UP_TRANSCRIPT,
+            )
+            async with get_db_session_context(
+                settings.POSTGRESQL_WORKSPACE_DB_NAME,
+            ) as session:
+                await self._service.warm_graph(request, self._user, session)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            logger.warning(
+                "[voice-agent] chat graph warm-up failed conversation=%s error=%s",
+                self._claims.conversation_id,
+                type(error).__name__,
+            )
+
+    async def _wait_for_warm_up(self) -> None:
+        # IMPORTANT NOTE: the warm-up builds the cached graph in a thread, so a
+        # turn must not build the same graph at the same time; the shield keeps
+        # an interrupted turn from cancelling the warm-up.
+        if self._warm_up_task is not None and not self._warm_up_task.done():
+            await asyncio.shield(self._warm_up_task)
 
     @property
     def knowledge_prefetcher(self) -> KnowledgePrefetcher:
@@ -492,8 +527,11 @@ class VoiceChatBridge:
         return await self._knowledge.take(transcript)
 
     async def aclose(self) -> None:
-        """Cancel a prefetch still running when the call ends."""
+        """Cancel a warm-up or prefetch still running when the call ends."""
 
+        if self._warm_up_task is not None and not self._warm_up_task.done():
+            self._warm_up_task.cancel()
+            await asyncio.gather(self._warm_up_task, return_exceptions=True)
         await self._knowledge.aclose()
 
     async def stream_turn(self, transcript: str) -> AsyncIterator[VoiceTurnFrame]:
@@ -510,6 +548,7 @@ class VoiceChatBridge:
         approval_pending = False
 
         try:
+            await self._wait_for_warm_up()
             request = build_voice_llm_request(
                 self._claims,
                 self._agent_settings,
@@ -581,6 +620,7 @@ class VoiceChatBridge:
                 "[voice-agent] chat engine turn failed conversation=%s",
                 self._claims.conversation_id,
             )
+            self._service.discard_voice_checkpoint(self._claims.conversation_id)
             if not spoken:
                 spoken = True
                 yield VoiceTurnFrame(
@@ -592,3 +632,42 @@ class VoiceChatBridge:
         if not spoken:
             yield VoiceTurnFrame(kind="delta", text=VOICE_FALLBACK_APOLOGY)
         yield VoiceTurnFrame(kind="done", payload=persisted)
+
+    async def interrupt_turn(self, transcript: str, reply: str) -> None:
+        """Record a cut-off voice turn and make the next attempt reload history.
+
+        The engine keeps a voice turn in one transaction, so a cancelled turn
+        rolls back; this writes the part of the reply that reached the caller
+        instead of leaving a caller message with no reply. The checkpoint is
+        always dropped because it may still hold the discarded caller turn.
+        """
+
+        self._service.discard_voice_checkpoint(self._claims.conversation_id)
+        transcript = transcript.strip()
+        reply = reply.strip()
+        if not transcript or not reply:
+            return
+
+        request = build_voice_llm_request(
+            self._claims,
+            self._agent_settings,
+            transcript,
+        )
+        async with get_db_session_context(
+            settings.POSTGRESQL_WORKSPACE_DB_NAME,
+        ) as session:
+            await self._service.conversation_service.save_message(
+                db_session=session,
+                request=request,
+                user=self._user,
+                conversation_id=self._claims.conversation_id,
+                message=HumanMessage(content=transcript),
+            )
+            await self._service.conversation_service.save_message(
+                db_session=session,
+                request=request,
+                user=self._user,
+                conversation_id=self._claims.conversation_id,
+                message=AIMessage(content=reply),
+            )
+            await session.commit()

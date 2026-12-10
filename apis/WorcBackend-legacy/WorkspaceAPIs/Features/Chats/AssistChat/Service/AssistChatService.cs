@@ -64,23 +64,11 @@ public class AssistChatService : IAssistChatService
                     VersionNumber = s.VersionNumber,
                     FlowType = s.Flow != null ? s.Flow.Type : FlowTypesEnum.ChatAgent,
                     IsArchived = s.IsArchived,
-                    DefaultActions = FlowDefinitionUtil.GetDefaultActions(
-                        s.FlowVersionHistories
-                            .OrderByDescending(h => h.CreatedOn)
-                            .Select(h => h.ReactFlowObject)
-                            .FirstOrDefault() ?? string.Empty),
-                    FirstSpeaker = VoiceAgentGraphHelpers.GetFirstSpeaker(
-                        s.FlowVersionHistories
-                            .OrderByDescending(h => h.CreatedOn)
-                            .Select(h => h.ReactFlowObject)
-                            .FirstOrDefault() ?? string.Empty),
-                    VoiceIntroduction = VoiceAgentGraphHelpers.GetIntroduction(
-                        s.FlowVersionHistories
-                            .OrderByDescending(h => h.CreatedOn)
-                            .Select(h => h.ReactFlowObject)
-                            .FirstOrDefault() ?? string.Empty),
-                    CallRecording = GetCallRecording(s.FlowVersionHistories),
-                    CallRecordingConsentRequired = GetCallRecordingConsentRequired(s.FlowVersionHistories),
+                    DefaultActions = FlowDefinitionUtil.GetDefaultActions(s.ReactFlowObject ?? string.Empty),
+                    FirstSpeaker = VoiceAgentGraphHelpers.GetFirstSpeaker(s.ReactFlowObject ?? string.Empty),
+                    VoiceIntroduction = VoiceAgentGraphHelpers.GetIntroduction(s.ReactFlowObject ?? string.Empty),
+                    CallRecording = VoiceAgentGraphHelpers.GetCallRecording(s.ReactFlowObject),
+                    CallRecordingConsentRequired = VoiceAgentGraphHelpers.GetCallRecordingConsentRequired(s.ReactFlowObject),
 
                     // Last modification details
                     LastModifiedByUsername = s.LastModifiedByUser != null
@@ -95,7 +83,8 @@ public class AssistChatService : IAssistChatService
 
                     Timestamp = s.Conversations.Any() ? s.Conversations
                         .Where(w1 => w1.Status != ConversationStatusEnum.Archived && w1.UserId == _userId && w1.Messages.Any())
-                        .Select(s1 => s1.Messages
+                        .Select(s1 => s1.Messages.AsQueryable()
+                            .Where(ConversationRedactionHelpers.VisiblePredicate)
                             .OrderByDescending(o => o.CreatedOn)
                             .Select(s2 => (DateTimeOffset?)s2.CreatedOn)
                             .FirstOrDefault() ?? s1.CreatedOn)
@@ -113,7 +102,8 @@ public class AssistChatService : IAssistChatService
 
                             // Use latest message content as conversation title
                             // Falls back to default if no messages exist
-                            Title = s1.Messages
+                            Title = s1.Messages.AsQueryable()
+                                .Where(ConversationRedactionHelpers.VisiblePredicate)
                                 .OrderByDescending(o => o.CreatedOn)
                                 .Select(s2 => s2.Content)
                                 .FirstOrDefault() ?? "Untitled Conversation",
@@ -199,23 +189,11 @@ public class AssistChatService : IAssistChatService
                     VersionNumber = s.VersionNumber,
                     FlowType = s.Flow != null ? s.Flow.Type : FlowTypesEnum.ChatAgent,
                     IsArchived = s.IsArchived,
-                    DefaultActions = FlowDefinitionUtil.GetDefaultActions(
-                        s.FlowVersionHistories
-                            .OrderByDescending(h => h.CreatedOn)
-                            .Select(h => h.ReactFlowObject)
-                            .FirstOrDefault() ?? string.Empty),
-                    FirstSpeaker = VoiceAgentGraphHelpers.GetFirstSpeaker(
-                        s.FlowVersionHistories
-                            .OrderByDescending(h => h.CreatedOn)
-                            .Select(h => h.ReactFlowObject)
-                            .FirstOrDefault() ?? string.Empty),
-                    VoiceIntroduction = VoiceAgentGraphHelpers.GetIntroduction(
-                        s.FlowVersionHistories
-                            .OrderByDescending(h => h.CreatedOn)
-                            .Select(h => h.ReactFlowObject)
-                            .FirstOrDefault() ?? string.Empty),
-                    CallRecording = GetCallRecording(s.FlowVersionHistories),
-                    CallRecordingConsentRequired = GetCallRecordingConsentRequired(s.FlowVersionHistories),
+                    DefaultActions = FlowDefinitionUtil.GetDefaultActions(s.ReactFlowObject ?? string.Empty),
+                    FirstSpeaker = VoiceAgentGraphHelpers.GetFirstSpeaker(s.ReactFlowObject ?? string.Empty),
+                    VoiceIntroduction = VoiceAgentGraphHelpers.GetIntroduction(s.ReactFlowObject ?? string.Empty),
+                    CallRecording = VoiceAgentGraphHelpers.GetCallRecording(s.ReactFlowObject),
+                    CallRecordingConsentRequired = VoiceAgentGraphHelpers.GetCallRecordingConsentRequired(s.ReactFlowObject),
                     LastModifiedByUsername = s.LastModifiedByUser != null
                         ? s.LastModifiedByUser.UserName
                         : null,
@@ -228,7 +206,8 @@ public class AssistChatService : IAssistChatService
 
                     Timestamp = s.Conversations.Any() ? s.Conversations
                     .Where(w1 => w1.Status != ConversationStatusEnum.Archived && w1.UserId == _userId)
-                    .Select(s1 => s1.Messages
+                    .Select(s1 => s1.Messages.AsQueryable()
+                        .Where(ConversationRedactionHelpers.VisiblePredicate)
                         .OrderByDescending(o => o.CreatedOn)
                         .Select(s2 => (DateTimeOffset?)s2.CreatedOn)
                         .FirstOrDefault() ?? s1.CreatedOn)
@@ -244,7 +223,8 @@ public class AssistChatService : IAssistChatService
                             Id = s1.Id,
 
                             // Latest message content used as conversation title
-                            Title = s1.Messages
+                            Title = s1.Messages.AsQueryable()
+                                .Where(ConversationRedactionHelpers.VisiblePredicate)
                                 .OrderByDescending(o => o.CreatedOn)
                                 .Select(s2 => s2.Content)
                                 .FirstOrDefault() ?? "Untitled Conversation",
@@ -359,18 +339,4 @@ public class AssistChatService : IAssistChatService
 
         return serviceResponse;
     }
-
-    private static bool GetCallRecording(IEnumerable<FlowVersionHistory> histories) =>
-        VoiceAgentGraphHelpers.GetCallRecording(
-            histories
-                .OrderByDescending(history => history.CreatedOn)
-                .Select(history => history.ReactFlowObject)
-                .FirstOrDefault() ?? string.Empty);
-
-    private static bool GetCallRecordingConsentRequired(IEnumerable<FlowVersionHistory> histories) =>
-        VoiceAgentGraphHelpers.GetCallRecordingConsentRequired(
-            histories
-                .OrderByDescending(history => history.CreatedOn)
-                .Select(history => history.ReactFlowObject)
-                .FirstOrDefault() ?? string.Empty);
 }

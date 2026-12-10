@@ -1,4 +1,5 @@
 import { Switch } from "@avplatform/ui";
+import { Button } from "@avplatform/ui/buttons";
 import { ModelCapabilityEnum } from "@avplatform/ui/enums";
 import { InputField, SelectField, SwitchField } from "@avplatform/ui/form";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -184,6 +185,12 @@ const ModelConfigField = ({
     enabledModelsQuery.isError ||
     (isImage && imageEditModelsQuery.isError) ||
     (isImage && imageTextModelsQuery.isError);
+  const refetchEnabledModels = () => {
+    void enabledModelsQuery.refetch();
+    if (!isImage) return;
+    void imageEditModelsQuery.refetch();
+    void imageTextModelsQuery.refetch();
+  };
 
   const enabledModelIdsByProvider = useMemo(() => {
     const idsByBackendType: Record<string, string[]> = {};
@@ -514,9 +521,17 @@ const ModelConfigField = ({
       )}
 
       {showByok && isError && (
-        <p className="text-xs text-destructive">
-          Could not load model providers. Please try again.
-        </p>
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+          The models enabled for this tenant could not be loaded.
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={() => void refetchEnabledModels()}
+          >
+            Retry
+          </Button>
+        </div>
       )}
 
       {isSpeechSpecialty &&

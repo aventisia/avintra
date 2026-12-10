@@ -22,6 +22,8 @@ from app.main import app as api_app
 from voice_agent import agent
 from voice_agent.metadata import VoiceSessionRejected
 
+from .voice_test_helpers import FakeConversationLifecycle
+
 
 def _configure(monkeypatch):
     monkeypatch.setattr(settings, "LIVEKIT_WS_URL", "ws://localhost:7880")
@@ -395,6 +397,8 @@ def _patch_entrypoint(monkeypatch, fetch_settings):
     monkeypatch.setattr(agent, "validate_job", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(agent, "fetch_settings", fetch_settings)
     monkeypatch.setattr(agent, "run_session", run_session)
+    monkeypatch.setattr(agent, "VoiceConversationLifecycle", FakeConversationLifecycle)
+    FakeConversationLifecycle.instances = []
     monkeypatch.setattr(settings, "LIVEKIT_AGENT_NAME", "avintra-voice-agent")
     return sessions
 
@@ -481,6 +485,36 @@ def test_entrypoint_rejects_without_waiting_for_a_slow_connect(monkeypatch):
     asyncio.run(asyncio.wait_for(agent.entrypoint(ctx), timeout=1))
 
     assert ctx.shutdowns == ["voice session rejected"]
+    assert ctx.deleted_rooms == 1
+    assert sessions == []
+
+
+def test_entrypoint_marks_a_call_failed_when_its_settings_are_rejected(monkeypatch):
+    async def fetch_settings(_claims):
+        raise VoiceSessionRejected("Voice agent settings are unreachable.")
+
+    _patch_entrypoint(monkeypatch, fetch_settings)
+
+    asyncio.run(asyncio.wait_for(agent.entrypoint(_FakeEntrypointContext()), timeout=1))
+
+    assert [(item.calls, item.failed) for item in FakeConversationLifecycle.instances] == [
+        (1, True)
+    ]
+
+
+def test_entrypoint_marks_a_call_failed_when_its_settings_fetch_breaks(monkeypatch):
+    async def fetch_settings(_claims):
+        raise RuntimeError("settings service down")
+
+    sessions = _patch_entrypoint(monkeypatch, fetch_settings)
+    ctx = _FakeEntrypointContext()
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(asyncio.wait_for(agent.entrypoint(ctx), timeout=1))
+
+    assert [(item.calls, item.failed) for item in FakeConversationLifecycle.instances] == [
+        (1, True)
+    ]
     assert ctx.deleted_rooms == 1
     assert sessions == []
 

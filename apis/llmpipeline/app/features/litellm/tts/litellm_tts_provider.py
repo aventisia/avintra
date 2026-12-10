@@ -22,6 +22,7 @@ from app.core.logger import log_exception, logger
 from app.features.auth.authenticated_user import User
 from app.utils.errors import friendly_error
 
+from ..core.background_usage import post_in_background
 from ..core.credit_utils import (
     build_byok_entry,
     check_sufficient_credits,
@@ -29,7 +30,7 @@ from ..core.credit_utils import (
     post_credit_usage,
     should_record_byok,
 )
-from ..core.credentials import is_byok, resolve_credential_name, resolve_credentials
+from ..core.credentials import CredentialResolution, is_byok, resolve_credential_name, resolve_credentials
 from ..core.litellm_service import litellm_service
 from ..core.provider_registry import (
     get_credit_service_type,
@@ -103,9 +104,30 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
     """TTS provider that delegates to LiteLLM's `aspeech`."""
 
     def __init__(self) -> None:
-        # IMPORTANT NOTE: the credit preflight runs once per provider instance;
-        # usage still posts for every sentence.
-        self._credit_checked: set[str] = set()
+        # IMPORTANT NOTE: a voice call reuses one provider instance, so the credit
+        # preflight and the streaming credential lookup run once per call; usage
+        # still posts for every sentence, after its audio.
+        self._credit_checks: dict[str, asyncio.Task[None]] = {}
+        self._stream_credentials: dict[
+            tuple[str, str, str], asyncio.Task[CredentialResolution]
+        ] = {}
+
+    async def warm(self, tts_request: TTSRequest, user: User) -> None:
+        """Run the credit check and credential lookup before the first sentence.
+
+        A failure here only means the first sentence pays for them; the request
+        path raises the real error.
+        """
+        request = tts_request.model_copy(
+            update={"provider": normalize_provider(tts_request.provider)}
+        )
+        try:
+            if not is_byok(request.credential_name):
+                await self._check_platform_credits(request, user)
+            if supports_streaming(request.provider):
+                await self._credentials_for_stream(request, user)
+        except Exception as exc:
+            logger.warning(f"[LLM-TTS] warm-up skipped | error={type(exc).__name__}")
 
     async def synthesize(self, tts_request: TTSRequest, user: User) -> TTSResponse:
         """Synthesize speech using BYOK or the platform's environment credentials.
@@ -124,11 +146,7 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
         validate_model(tts_request.provider, tts_request.model, tts_request.credential_name)
 
         if not is_byok(tts_request.credential_name):
-            await asyncio.to_thread(
-                self._check_platform_credits,
-                tts_request,
-                user,
-            )
+            await self._check_platform_credits(tts_request, user)
 
         try:
             # Apply pronunciation aliases before synthesis so the provider speaks
@@ -161,14 +179,9 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
                 ),
             )
 
-        # Encode the raw audio bytes as base64 for the response contract.
-        return await asyncio.to_thread(
-            self._final_response,
-            tts_request,
-            start_time,
-            audio_bytes,
-            user,
-        )
+        response = self._final_response(tts_request, start_time, audio_bytes)
+        post_in_background(self._post_usage, tts_request, user)
+        return response
 
     async def stream_synthesize(
         self, tts_request: TTSRequest, user: User
@@ -176,10 +189,9 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
         """Stream raw 24 kHz mono s16le PCM from ElevenLabs.
 
         Billing starts with the first audio chunk, so a provider failure before
-        audio never bills a request the caller's fallback will re-run.
+        audio never bills a request the caller's fallback will re-run, and the
+        post runs in the background so the chunk reaches the caller first.
         """
-        start_time = time.perf_counter()
-
         tts_request.provider = normalize_provider(tts_request.provider)
         if not supports_streaming(tts_request.provider):
             raise HTTPException(
@@ -190,18 +202,9 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
         validate_model(tts_request.provider, tts_request.model, tts_request.credential_name)
 
         if not is_byok(tts_request.credential_name):
-            await asyncio.to_thread(
-                self._check_platform_credits,
-                tts_request,
-                user,
-            )
+            await self._check_platform_credits(tts_request, user)
 
-        credentials = await asyncio.to_thread(
-            resolve_credentials,
-            tts_request.provider,
-            tts_request.credential_name,
-            user,
-        )
+        credentials = await self._credentials_for_stream(tts_request, user)
         api_key = credentials.kwargs.get("api_key")
         if not api_key:
             raise HTTPException(status_code=400, detail="No valid credentials found.")
@@ -232,13 +235,7 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
                 async for chunk in response.aiter_bytes():
                     if not billed:
                         billed = True
-                        await asyncio.to_thread(
-                            self._final_response,
-                            tts_request,
-                            start_time,
-                            b"",
-                            user,
-                        )
+                        post_in_background(self._post_usage, tts_request, user)
                     yield chunk
         except HTTPException:
             raise
@@ -252,31 +249,68 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
                 ),
             )
 
-    def _check_platform_credits(self, tts_request: TTSRequest, user: User) -> None:
+    async def _credentials_for_stream(
+        self, tts_request: TTSRequest, user: User
+    ) -> CredentialResolution:
+        key = (
+            tts_request.provider,
+            tts_request.credential_name or "",
+            user.access_token or "",
+        )
+        return await self._shared(
+            self._stream_credentials,
+            key,
+            lambda: asyncio.to_thread(
+                resolve_credentials,
+                tts_request.provider,
+                tts_request.credential_name,
+                user,
+            ),
+        )
+
+    async def _check_platform_credits(self, tts_request: TTSRequest, user: User) -> None:
         """Verify the request is eligible for platform-credit billing.
 
         Only platform-keyed requests are billed against the platform, so the
         platform account must have sufficient credits to proceed.
         """
         key = f"{tts_request.provider}|{tts_request.credential_name or ''}|{user.access_token or ''}"
-        if key in self._credit_checked:
-            return
-        check_sufficient_credits(tts_request.credential_name, tts_request.provider, user.access_token)
-        self._credit_checked.add(key)
+        await self._shared(
+            self._credit_checks,
+            key,
+            lambda: asyncio.to_thread(
+                check_sufficient_credits,
+                tts_request.credential_name,
+                tts_request.provider,
+                user.access_token,
+            ),
+        )
+
+    @staticmethod
+    async def _shared(running, key, start):
+        # IMPORTANT NOTE: the warm-up and the first sentence can ask for the same
+        # lookup at once; they must share one run, and a failed run must not be
+        # remembered. Shielded so one caller being cancelled keeps it for the rest.
+        task = running.get(key)
+        if task is None:
+            task = asyncio.ensure_future(start())
+            running[key] = task
+        try:
+            return await asyncio.shield(task)
+        except BaseException:
+            if task.done() and running.get(key) is task and (
+                task.cancelled() or task.exception() is not None
+            ):
+                del running[key]
+            raise
 
     def _final_response(
         self,
         tts_request: TTSRequest,
         start_time: float,
         audio_bytes: bytes,
-        user: User,
     ) -> TTSResponse:
-        """Build the completed TTS response and post credit usage.
-
-        The input text length (characters) is used as the billable unit count
-        sent to the credit service.
-        """
-        response = TTSResponse(
+        return TTSResponse(
             provider=tts_request.provider,
             model=tts_request.model,
             output=base64.b64encode(audio_bytes).decode("utf-8"),
@@ -290,6 +324,8 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
             ref_name=tts_request.ref_name,
             action=tts_request.action,
         )
+
+    def _post_usage(self, tts_request: TTSRequest, user: User) -> None:
         # Post credit usage only for platform-keyed requests.
         if should_post_usage(tts_request.credential_name):
             try:
@@ -324,4 +360,3 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
                     post_byok_usage(tts_request.provider, [entry], user.access_token)
             except Exception as exc:
                 logger.error(f"Failed to post TTS BYOK usage | error={exc}")
-        return response

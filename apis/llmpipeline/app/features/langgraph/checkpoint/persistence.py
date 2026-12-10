@@ -30,6 +30,7 @@ from app.features.llm_providers.kb_context_markers import (
     KB_CONTEXT_CLOSE,
     KB_CONTEXT_OPEN,
 )
+from app.features.redaction import pending_redaction
 
 TERMINAL_CONVERSATION_STATUSES = {"Completed", "Failed", "AccessRevoked", "Archived"}
 
@@ -188,6 +189,8 @@ async def save_message(
     conversation_id: str,
     message: BaseMessage,
     metadata: dict[str, Any] | None = None,
+    redaction: dict[str, Any] | None = None,
+    redaction_env_type: str = "dev",
 ) -> None:
     """Persist a single LangChain message for a conversation."""
 
@@ -201,6 +204,13 @@ async def save_message(
         return
 
     message_metadata = _message_metadata(message, metadata)
+    pending = pending_redaction(
+        redaction,
+        role=_message_role(message),
+        env_type=redaction_env_type,
+    )
+    if pending is not None:
+        message_metadata["redaction"] = pending
     content = _message_content(message)
 
     session.add(
@@ -229,6 +239,8 @@ async def save_transcript(
     content: str,
     frames: list[dict[str, Any]],
     decisions: dict[str, str] | None = None,
+    redaction: dict[str, Any] | None = None,
+    redaction_env_type: str = "dev",
 ) -> None:
     """Persist a UI-only transcript row for a streamed assistant turn.
 
@@ -250,6 +262,13 @@ async def save_transcript(
     metadata: dict[str, Any] = {"ui_transcript": True, "frames": frames}
     if decisions:
         metadata["decisions"] = decisions
+    pending = pending_redaction(
+        redaction,
+        role="assistant",
+        env_type=redaction_env_type,
+    )
+    if pending is not None:
+        metadata["redaction"] = pending
 
     session.add(
         ConversationMessage(

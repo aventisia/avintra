@@ -16,7 +16,7 @@ stable event contract, and cleans up once.
 
 | `engineMode` | Runtime |
 | --- | --- |
-| `pipeline` | Silero VAD + `stt_adapter` (LiteLLM, or ElevenLabs realtime Scribe) + `llm_adapter` (LangGraph chat engine) + `tts_adapter` (LiteLLM; ElevenLabs streams PCM from the loopback endpoint). |
+| `pipeline` | Silero VAD + `stt_adapter` (LiteLLM, or ElevenLabs realtime Scribe) + `llm_adapter` (LangGraph chat engine) + `tts_adapter` (LiteLLM; ElevenLabs streams PCM from the in-process provider). |
 | `realtime` | A LiveKit provider plugin that transcribes, reasons, and speaks end to end. No LiteLLM STT/TTS and no chat-engine call. |
 
 Both engines publish the same `avintra.voice` events. Pipeline assistant
@@ -25,10 +25,9 @@ realtime assistant transcripts come from LiveKit's `conversation_item_added`,
 which includes the spoken introduction, and caller transcripts from
 `user_input_transcribed`. The spoken introduction is published and written to
 conversation history once it is spoken, and only after consent resolves when a
-disclosure is required. The pipeline engine runs the same per-message planner
-as chat, so it binds only the tools and skills selected for that turn; the
-realtime engine has no planner and binds every configured capability for the
-whole call. Both engines publish each configured skill once as `skill.call` when
+disclosure is required. Neither engine runs chat's per-message planner: both
+bind every configured tool and skill for the whole call, so a voice turn pays
+no extra model call. Both engines publish each configured skill once as `skill.call` when
 the call starts.
 
 ## Pipeline latency
@@ -40,13 +39,27 @@ keeps `StreamAdapter(LiteLLMSTT)`. Streaming STT seconds are metered from
 `STTMetrics`; the batch path meters itself inside the LiteLLM STT provider, so
 the two never double-count. `preemptiveGeneration` in the resolved settings enables
 LiveKit's preemptive LLM and TTS generation for pipeline agents only; realtime ignores it.
+While a consent answer is pending it stays off, and it turns back on once consent
+resolves. End-of-turn waits depend on the STT mode (0.3 s VAD silence and
+endpointing delay for streaming, 0.4 s for batch) and are overridable with the
+`VOICE_VAD_MIN_SILENCE_SECONDS_*` and `VOICE_ENDPOINTING_MIN_DELAY_SECONDS_*`
+variables.
 
-For ElevenLabs, `tts_adapter.py` posts each finished sentence to the API's
-internal `POST /v2/llm/tts/stream` at `https://<APP_BASE_URL>/llmpipeline/api`
-and pushes 24 kHz mono 16-bit PCM frames as they arrive. Every other provider
-keeps the non-streaming LiteLLM call. A stream that fails before its first
-frame falls back to that non-streaming call for the same sentence; a failure
-after audio has started stops the sentence without replaying it (truncated 200).
+For ElevenLabs, `tts_adapter.py` streams each finished sentence from the session's
+own `LiteLLMTTSProvider` and pushes 24 kHz mono 16-bit PCM frames as they arrive;
+there is no HTTP hop through `APP_BASE_URL`. Every other provider keeps the
+non-streaming LiteLLM call. A stream that fails before its first frame falls back
+to that non-streaming call for the same sentence; a failure after audio has
+started stops the sentence without replaying it.
+
+One provider serves the whole call. When the call starts, `warm()` runs the credit
+check and credential lookup in the background, and `VoiceChatBridge.start_warm_up`
+loads the tools and builds the chat graph, so the first reply pays for neither.
+The first turn waits for the graph warm-up only if it is still running. A sentence
+never waits for billing: the usage post runs after the first audio chunk (or after
+the whole sentence for non-streaming providers) and teardown drains the pending
+posts. The credit check and credentials are cached for the call, so a credit
+change or a vault rotation during a call takes effect on the next call.
 
 Turn timing adds `endpointing_ms` (caller stopped to final transcript) and
 `caller_to_speaking_ms` (caller stopped to first audio) beside the existing

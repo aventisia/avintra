@@ -53,6 +53,7 @@ public class ByokUsageController : BaseApiController
 
     // Records multiple BYOK consumption entries.
     [HttpPost("bulk")]
+    [AllowVoiceWorker]
     public async Task<
         ActionResult<ServiceResponse<List<RecordedByokUsageDto>>>
     > RecordByokUsagesAsync(IEnumerable<ByokUsageDto> byokUsageDtos)

@@ -754,6 +754,50 @@ def test_realtime_session_greets_with_generate_reply(
     assert events[-1] is closed
 
 
+def test_a_waived_realtime_call_records_after_its_opening_notice_plays(
+    monkeypatch, voice_persistence, tmp_path
+):
+    ctx = _FakeJobContext()
+    ctx.session_directory = tmp_path
+    fake_session = _fake_agent_session(monkeypatch)
+    _realtime_model(monkeypatch)
+
+    class _Handle:
+        def __init__(self, calls: list[str]) -> None:
+            self._calls = calls
+
+        async def wait_for_playout(self) -> None:
+            await asyncio.sleep(0)
+            self._calls.append("played")
+
+    def generate_reply(self, *, instructions: str = ""):
+        self.replies.append(instructions)
+        self.calls.append("generate_reply")
+        return _Handle(self.calls)
+
+    fake_session.generate_reply = generate_reply
+
+    async def fake_start(agent_session, *_args):
+        agent_session.calls.append("record")
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
+        return None
+
+    monkeypatch.setattr(session_runtime, "start_recording", fake_start)
+    monkeypatch.setattr(
+        session_runtime, "write_recording_status", lambda *_args, **_kwargs: True
+    )
+
+    asyncio.run(
+        asyncio.wait_for(
+            run_session(ctx, _claims(), _realtime_settings(callRecording=True)), 5
+        )
+    )
+
+    [session] = fake_session.instances
+    assert session.calls[:4] == ["start", "generate_reply", "played", "record"]
+    assert session_runtime.recording_announcement({}) in session.replies[0]
+
+
 def test_realtime_session_without_an_introduction_stays_silent(
     monkeypatch, voice_persistence
 ):
@@ -1151,7 +1195,7 @@ class _ResolvingGateStub:
         self.awaiting = False
 
 
-def test_a_clear_interim_answer_resolves_consent_without_the_final_transcript(
+def test_a_clear_interim_refusal_resolves_consent_without_the_final_transcript(
     monkeypatch,
 ):
     monkeypatch.setattr(session_runtime, "CONSENT_INTERIM_GRACE_SECONDS", 0.0)
@@ -1177,13 +1221,13 @@ def test_a_clear_interim_answer_resolves_consent_without_the_final_transcript(
             SimpleNamespace(new_state="listening", old_state="speaking")
         )
         session.on_user_input_transcribed(
-            SimpleNamespace(is_final=False, transcript="Yes.")
+            SimpleNamespace(is_final=False, transcript="No.")
         )
         await session.consent_interim_task
 
     asyncio.run(run())
 
-    assert gate.transcripts == ["Yes."]
+    assert gate.transcripts == ["No."]
     assert session.consent_exchange is False
     assert session.consent_answer_pending_final is True
     assert [
@@ -1213,15 +1257,15 @@ def test_the_delayed_final_of_an_interim_consent_answer_is_not_a_new_turn(monkey
             SimpleNamespace(new_state="listening", old_state="speaking")
         )
         session.on_user_input_transcribed(
-            SimpleNamespace(is_final=False, transcript="Yes.")
+            SimpleNamespace(is_final=False, transcript="No.")
         )
         await session.consent_interim_task
         session.on_user_input_transcribed(
-            SimpleNamespace(is_final=True, transcript="Yes.")
+            SimpleNamespace(is_final=True, transcript="No.")
         )
         session.on_conversation_item_added(
             SimpleNamespace(
-                item=llm.ChatMessage(role="assistant", content=["Sure, recording."])
+                item=llm.ChatMessage(role="assistant", content=["Okay, no recording."])
             )
         )
 
@@ -1234,10 +1278,67 @@ def test_the_delayed_final_of_an_interim_consent_answer_is_not_a_new_turn(monkey
     assert session.consent_interim_text is None
     assert session.events.take_caller_stopped_at() is None
     assert [event["text"] for event in _of_type(published, "transcript.final")] == [
-        "Yes.",
-        "Sure, recording.",
+        "No.",
+        "Okay, no recording.",
     ]
-    assert writer.items == [("assistant", "Sure, recording.")]
+    assert writer.items == [("assistant", "Okay, no recording.")]
+
+
+@pytest.mark.parametrize("interim", ["Okay.", "Yes.", "Yeah, sure"])
+def test_an_interim_yes_or_filler_never_grants_consent(monkeypatch, interim):
+    monkeypatch.setattr(session_runtime, "CONSENT_INTERIM_GRACE_SECONDS", 0.0)
+    gate = _ResolvingGateStub()
+    session = _realtime_session(
+        realtime_usage=_UsageStub(),
+        consent=_ConsentStub(),
+        consent_gate=gate,
+    )
+
+    async def run() -> None:
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=False, transcript=interim)
+        )
+        await session.consent_interim_task
+
+    asyncio.run(run())
+
+    assert gate.transcripts == []
+    assert gate.awaiting is True
+    assert session.consent_answer_pending_final is False
+
+
+def test_a_withdrawal_in_the_delayed_final_of_a_resolved_answer_is_honoured():
+    class _GrantedConsent:
+        def __init__(self) -> None:
+            self.withdrawals: list[str] = []
+
+        def begin_withdrawal(self, transcript: str) -> bool:
+            self.withdrawals.append(transcript)
+            return True
+
+    consent = _GrantedConsent()
+    session = _realtime_session(
+        realtime_usage=_UsageStub(),
+        consent=consent,
+        consent_gate=SimpleNamespace(awaiting=False, introduction_pending=False),
+        consent_answer_pending_final=True,
+    )
+
+    async def withdraw() -> None:
+        return None
+
+    session._withdraw_recording = withdraw
+
+    async def run() -> None:
+        session.on_user_input_transcribed(
+            SimpleNamespace(is_final=True, transcript="Yes... no, don't record")
+        )
+        await session.withdrawal_task
+
+    asyncio.run(run())
+
+    assert consent.withdrawals == ["Yes... no, don't record"]
+    assert session.recording_withdrawn is True
 
 
 @pytest.mark.parametrize("answer", ["Yes.", "No."])

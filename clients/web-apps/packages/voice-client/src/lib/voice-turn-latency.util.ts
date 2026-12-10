@@ -17,7 +17,15 @@ type TurnLatencyInput = {
   silenceMs: number;
 };
 
-type Probe = { analyser: AnalyserNode; buffer: Float32Array<ArrayBuffer> };
+type Probe = {
+  nodes: AudioNode[];
+  analyser: AnalyserNode;
+  buffer: Float32Array<ArrayBuffer>;
+};
+
+const disconnectProbe = (probe: Probe | null): void => {
+  probe?.nodes.forEach((node) => node.disconnect());
+};
 
 /** One sampling step of the caller-end / agent-start detector. */
 export const advanceTurnLatency = (
@@ -81,12 +89,14 @@ export class VoiceTurnLatencyMeter {
   detachMicrophone(track: MediaStreamTrack): void {
     if (this._micTrack !== track) return;
     this._micTrack = null;
+    disconnectProbe(this._mic);
     this._mic = null;
     this._stopTimerIfIdle();
   }
 
   attachAgent(track: MediaStreamTrack): void {
     if (this._agentTrack === track) return;
+    disconnectProbe(this._agent);
     this._agentTrack = track;
     this._agent = this._probe(track);
     this._ensureTimer();
@@ -95,6 +105,7 @@ export class VoiceTurnLatencyMeter {
   detachAgent(track: MediaStreamTrack): void {
     if (this._agentTrack !== track) return;
     this._agentTrack = null;
+    disconnectProbe(this._agent);
     this._agent = null;
     this._stopTimerIfIdle();
   }
@@ -103,6 +114,8 @@ export class VoiceTurnLatencyMeter {
     this._stopTimer();
     this._micTrack = null;
     this._agentTrack = null;
+    disconnectProbe(this._mic);
+    disconnectProbe(this._agent);
     this._mic = null;
     this._agent = null;
     void this._context?.close();
@@ -124,7 +137,11 @@ export class VoiceTurnLatencyMeter {
       analyser.connect(sink);
       sink.connect(context.destination);
       void context.resume();
-      return { analyser, buffer: new Float32Array(analyser.fftSize) };
+      return {
+        nodes: [source, analyser, sink],
+        analyser,
+        buffer: new Float32Array(analyser.fftSize),
+      };
     } catch {
       return null;
     }

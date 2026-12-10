@@ -25,7 +25,8 @@ import pytest
 from livekit.agents import AutoSubscribe, llm, stt
 
 from voice_agent import session_runtime, stt_adapter
-from voice_agent.chat_bridge import VoiceTurnFrame, build_voice_llm_request
+from app.features.litellm.tts.litellm_tts_provider import LiteLLMTTSProvider
+from voice_agent.chat_bridge import VoiceChatBridge, VoiceTurnFrame, build_voice_llm_request
 from voice_agent.consent.gate import RECORDING_REQUEST
 from voice_agent.contracts import (
     ERROR_CODE_CREDENTIALS_UNAVAILABLE,
@@ -135,7 +136,17 @@ def voice_persistence(monkeypatch):
     monkeypatch.setattr(
         session_runtime, "VoiceConversationLifecycle", FakeConversationLifecycle
     )
+    warm_ups: list[str] = []
+
+    async def fake_tts_warm(self, _request, _user) -> None:
+        warm_ups.append("tts")
+
+    monkeypatch.setattr(LiteLLMTTSProvider, "warm", fake_tts_warm)
+    monkeypatch.setattr(
+        VoiceChatBridge, "start_warm_up", lambda self: warm_ups.append("chat graph")
+    )
     return SimpleNamespace(
+        warm_ups=warm_ups,
         recorders=_FakeTurnTimingRecorder.instances,
         lifecycles=FakeConversationLifecycle.instances,
         introductions=introductions,
@@ -183,10 +194,18 @@ class _FakeRoom:
         self.handlers[event] = callback
 
 
+class _FakeVAD:
+    def __init__(self) -> None:
+        self.options: dict = {}
+
+    def update_options(self, **options) -> None:
+        self.options.update(options)
+
+
 class _FakeJobContext:
     def __init__(self) -> None:
         self.room = _FakeRoom()
-        self.proc = SimpleNamespace(userdata={"vad": object()})
+        self.proc = SimpleNamespace(userdata={"vad": _FakeVAD()})
         self.caller = SimpleNamespace(identity=f"user-{USER_ID}")
         self.session_directory = Path(tempfile.gettempdir())
         self.connected: list[dict] = []
@@ -228,9 +247,10 @@ def _fake_agent_session(monkeypatch, *, on_start=None, start_error=None):
         def on(self, event: str, callback) -> None:
             self.handlers[event] = callback
 
-        def say(self, text: str, *, add_to_chat_ctx: bool = True) -> None:
+        def say(self, text: str, *, add_to_chat_ctx: bool = True):
             self.said.append((text, add_to_chat_ctx))
             self.calls.append("say")
+            return _FakeSpeechHandle(self.calls, text)
 
         async def start(self, **kwargs) -> None:
             self.calls.append("start")
@@ -248,6 +268,16 @@ def _fake_agent_session(monkeypatch, *, on_start=None, start_error=None):
 
     monkeypatch.setattr(session_runtime, "AgentSession", FakeAgentSession)
     return FakeAgentSession
+
+
+class _FakeSpeechHandle:
+    def __init__(self, calls: list[str], text: str) -> None:
+        self._calls = calls
+        self._text = text
+
+    async def wait_for_playout(self) -> None:
+        await asyncio.sleep(0)
+        self._calls.append(f"played:{self._text}")
 
 
 def _payloads(ctx: _FakeJobContext) -> list[dict]:
@@ -683,6 +713,7 @@ def test_interrupted_turn_emits_timing_but_never_persists_partial_audio():
     events.stt_final(50)
     turn = events.begin_turn()
     events.assistant_delta(turn, "Half an ans")
+    events.state("speaking")
     events.cancel_turn(turn)
     asyncio.run(events.aclose())
 
@@ -699,6 +730,7 @@ def test_cancelled_turn_discards_partial_assistant_text_and_clears_state():
 
     first = events.begin_turn()
     events.assistant_delta(first, "Half an ans")
+    events.state("speaking")
     second = events.begin_turn()
     events.finish_turn(first)
 
@@ -834,7 +866,7 @@ def test_ai_first_speaks_the_resolved_introduction_and_wires_the_pipeline(
     assert isinstance(options["tts"], LiteLLMTTS)
     assert options["tts"]._stream_synthesize is None
     assert options["turn_handling"]["turn_detection"] == "vad"
-    assert options["turn_handling"]["endpointing"] == {"min_delay": 0.5, "max_delay": 3.0}
+    assert options["turn_handling"]["endpointing"] == {"min_delay": 0.4, "max_delay": 3.0}
     assert options["turn_handling"]["interruption"] == {
         "enabled": True,
         "mode": "vad",
@@ -868,7 +900,18 @@ def test_ai_first_speaks_the_resolved_introduction_and_wires_the_pipeline(
     assert events[-1] is closed
 
 
-def test_elevenlabs_pipeline_tts_uses_the_streaming_endpoint(
+def test_a_pipeline_call_warms_the_speech_provider_and_chat_graph_at_start(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+    _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
+
+    asyncio.run(run_session(ctx, _claims(), _settings()))
+
+    assert sorted(voice_persistence.warm_ups) == ["chat graph", "tts"]
+
+
+def test_elevenlabs_pipeline_tts_streams_from_the_in_process_provider(
     monkeypatch, voice_persistence
 ):
     ctx = _FakeJobContext()
@@ -887,7 +930,9 @@ def test_elevenlabs_pipeline_tts_uses_the_streaming_endpoint(
     [session] = fake_session.instances
     tts_engine = session.options["tts"]
     assert isinstance(tts_engine, LiteLLMTTS)
-    assert tts_engine._stream_synthesize is session_runtime.stream_tts_sentence
+    provider = tts_engine._stream_synthesize.__self__
+    assert tts_engine._stream_synthesize == provider.stream_synthesize
+    assert tts_engine._synthesize_speech == provider.synthesize
 
 
 def test_configured_skills_are_published_when_the_call_starts(
@@ -959,11 +1004,13 @@ def test_waiver_records_after_the_agent_session_starts(
     ctx.session_directory = tmp_path
     claims = _claims()
     (tmp_path / session_runtime.recording_filename(claims)).write_bytes(b"ogg")
-    fake_session = _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
+    fake_session = _fake_agent_session(monkeypatch)
     started_with: list[object] = []
 
     async def fake_start(agent_session, path, _claims, _settings, _grant):
         started_with.append(agent_session)
+        agent_session.calls.append("record")
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
         return SimpleNamespace(
             path=path,
             started_at=datetime.now(UTC),
@@ -983,12 +1030,40 @@ def test_waiver_records_after_the_agent_session_starts(
     monkeypatch.setattr(session_runtime, "upload_raw_recording", uploaded)
     monkeypatch.setattr(session_runtime, "finalize_recording", noop)
 
-    asyncio.run(run_session(ctx, claims, _settings(callRecording=True)))
+    asyncio.run(
+        asyncio.wait_for(run_session(ctx, claims, _settings(callRecording=True)), 5)
+    )
 
     [session] = fake_session.instances
+    notice = session_runtime.recording_announcement({})
     assert session.calls[0] == "start"
     assert started_with == [session]
-    assert session.said[0][0] == session_runtime.recording_announcement({})
+    assert session.said[0][0] == notice
+    assert session.calls.index(f"played:{notice}") < session.calls.index("record")
+
+
+def test_a_waived_call_left_during_the_notice_never_starts_recording(
+    monkeypatch, voice_persistence, tmp_path
+):
+    ctx = _FakeJobContext()
+    ctx.session_directory = tmp_path
+    _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
+    started: list[object] = []
+
+    async def fake_start(agent_session, *_args):
+        started.append(agent_session)
+        return None
+
+    monkeypatch.setattr(session_runtime, "start_recording", fake_start)
+    monkeypatch.setattr(
+        session_runtime, "write_recording_status", lambda *_args, **_kwargs: True
+    )
+
+    asyncio.run(
+        asyncio.wait_for(run_session(ctx, _claims(), _settings(callRecording=True)), 5)
+    )
+
+    assert started == []
 
 
 @pytest.mark.parametrize(
@@ -1017,6 +1092,71 @@ def test_preemptive_generation_is_off_only_while_consent_starts_pending(
         session.options["turn_handling"]["preemptive_generation"]["enabled"]
         is expected
     )
+
+
+@pytest.mark.parametrize(
+    ("model", "env", "expected"),
+    [
+        ("scribe_v2_realtime", {}, (0.3, 0.3)),
+        ("scribe_v1", {}, (0.4, 0.4)),
+        (
+            "scribe_v1",
+            {
+                "VOICE_VAD_MIN_SILENCE_SECONDS_BATCH": "0.5",
+                "VOICE_ENDPOINTING_MIN_DELAY_SECONDS_BATCH": "0.6",
+            },
+            (0.5, 0.6),
+        ),
+        (
+            "scribe_v2_realtime",
+            {"VOICE_VAD_MIN_SILENCE_SECONDS_STREAMING": "soon"},
+            (0.3, 0.3),
+        ),
+    ],
+)
+def test_turn_end_waits_follow_the_stt_mode_and_its_env_override(
+    monkeypatch, voice_persistence, model, env, expected
+):
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(session_runtime, "build_stt", lambda **_kwargs: object())
+    ctx = _FakeJobContext()
+    fake_session = _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
+
+    asyncio.run(
+        run_session(
+            ctx,
+            _claims(),
+            _settings(stt={"provider": "elevenlabs", "model": model}),
+        )
+    )
+
+    [session] = fake_session.instances
+    vad_silence, min_delay = expected
+    assert ctx.proc.userdata["vad"].options == {"min_silence_duration": vad_silence}
+    assert session.options["turn_handling"]["endpointing"] == {
+        "min_delay": min_delay,
+        "max_delay": 3.0,
+    }
+
+
+def test_a_consent_start_failure_still_finishes_the_call_as_failed(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+    fake_session = _fake_agent_session(monkeypatch)
+
+    async def fail(_self) -> None:
+        raise RuntimeError("consent store is down")
+
+    monkeypatch.setattr(session_runtime.VoiceConsentService, "begin", fail)
+
+    asyncio.run(run_session(ctx, _claims(), _settings()))
+
+    assert fake_session.instances == []
+    [lifecycle] = voice_persistence.lifecycles
+    assert lifecycle.failed is True
+    assert ctx.deleted_rooms == 1
 
 
 def test_human_first_stays_silent_until_the_caller_speaks(
@@ -1607,6 +1747,7 @@ def test_barge_in_cancels_the_turn_and_the_next_turn_starts_clean():
     class _BargeInBridge:
         def __init__(self) -> None:
             self.calls = 0
+            self.persisted: list[tuple[str, str]] = []
 
         async def stream_turn(self, transcript: str):
             self.calls += 1
@@ -1622,6 +1763,9 @@ def test_barge_in_cancels_the_turn_and_the_next_turn_starts_clean():
                 yield VoiceTurnFrame(kind="delta", text="Full answer.")
             yield VoiceTurnFrame(kind="done")
 
+        async def interrupt_turn(self, transcript: str, reply: str) -> None:
+            self.persisted.append((transcript, reply))
+
     bridge = _BargeInBridge()
     adapter = VoiceEngineLLM(bridge=bridge, model="m", provider="p", events=events)
     chat_ctx = _chat_context(("user", "first question"))
@@ -1630,6 +1774,7 @@ def test_barge_in_cancels_the_turn_and_the_next_turn_starts_clean():
         stream = adapter.chat(chat_ctx=chat_ctx)
         first_chunk = await stream.__anext__()
         await asyncio.wait_for(blocked.wait(), timeout=2)
+        events.state("speaking")
         await stream.aclose()
         chat_ctx.add_message(role="user", content="second question")
         second = [chunk async for chunk in adapter.chat(chat_ctx=chat_ctx)]
@@ -1641,6 +1786,7 @@ def test_barge_in_cancels_the_turn_and_the_next_turn_starts_clean():
     assert first_chunk.delta.content == "Half an ans"
     assert second[0].delta.content == "Full answer."
     assert cancelled.is_set()
+    assert bridge.persisted == [("first question", "Half an ans")]
     finals = [
         event
         for event in _of_type(published, "transcript.final")
@@ -1651,6 +1797,42 @@ def test_barge_in_cancels_the_turn_and_the_next_turn_starts_clean():
         event for event in _of_type(published, "timing") if event["stage"] == "turn"
     ]
     assert [event["interrupted"] for event in turn_timings] == [True, False]
+
+
+def test_cancelled_turn_before_audio_leaves_no_history():
+    published: list[dict] = []
+    events = VoiceSessionEvents("conversation-1", publish=published.append)
+    blocked = asyncio.Event()
+
+    class _SilentBridge:
+        def __init__(self) -> None:
+            self.persisted: list[tuple[str, str]] = []
+
+        async def stream_turn(self, transcript: str):
+            yield VoiceTurnFrame(kind="delta", text="Half an ans")
+            blocked.set()
+            await asyncio.sleep(30)
+
+        async def interrupt_turn(self, transcript: str, reply: str) -> None:
+            self.persisted.append((transcript, reply))
+
+    bridge = _SilentBridge()
+    adapter = VoiceEngineLLM(bridge=bridge, model="m", provider="p", events=events)
+    chat_ctx = _chat_context(("user", "first question"))
+
+    async def run():
+        stream = adapter.chat(chat_ctx=chat_ctx)
+        await stream.__anext__()
+        await asyncio.wait_for(blocked.wait(), timeout=2)
+        await stream.aclose()
+        await events.aclose()
+
+    asyncio.run(run())
+
+    assert bridge.persisted == [("first question", "")]
+    assert not [
+        event for event in _of_type(published, "timing") if event["stage"] == "turn"
+    ]
 
 
 def test_engine_tool_and_error_frames_are_reported_once_per_turn():
