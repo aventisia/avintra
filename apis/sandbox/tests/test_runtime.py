@@ -45,6 +45,18 @@ async def test_new_outputs_are_parsed_from_nul_separated_find_output():
     assert await runtime.list_new_outputs("cid") == [("chart.png", 1234), ("sub/a b.csv", 10)]
 
 
+@pytest.mark.parametrize("exit_code", [128, 137, None])
+async def test_a_listing_that_cannot_run_means_the_sandbox_stopped_answering(exit_code):
+    runtime = ScriptedRuntime([exec_output(exit_code=exit_code)])
+    with pytest.raises(SandboxUnavailable):
+        await runtime.list_new_outputs("cid")
+
+
+async def test_a_listing_that_finds_nothing_or_fails_normally_is_not_an_error():
+    runtime = ScriptedRuntime([exec_output(exit_code=1)])
+    assert await runtime.list_new_outputs("cid") == []
+
+
 async def test_read_file_rejects_other_than_regular_files_and_paths_outside_workspace():
     runtime = ScriptedRuntime([exec_output(exit_code=1)])
     with pytest.raises(PathNotAllowed):
