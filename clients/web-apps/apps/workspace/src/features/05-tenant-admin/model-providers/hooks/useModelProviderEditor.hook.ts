@@ -66,6 +66,11 @@ export const useModelProviderEditor = (provider: ModelProviderDefinition, onSave
     return [...options, { value: legacyName, label: `${legacyName} (legacy)` }];
   }, [credentialsQuery.data, config]);
 
+  const { refetch: refetchCredentials } = credentialsQuery;
+  const refreshCredentials = useCallback(() => {
+    void refetchCredentials();
+  }, [refetchCredentials]);
+
   // IMPORTANT NOTE: The provider name is sent lowercase; for ollama providers the selected
   // credential id is forwarded so the pipeline echoes it back on each returned model.
   const credentialName = draft?.credentialName ?? "";
@@ -121,7 +126,9 @@ export const useModelProviderEditor = (provider: ModelProviderDefinition, onSave
     isLoadError: providersQuery.isError,
     isDirty: Boolean(saved && draft && isProviderDraftDirty(saved, draft)),
     pinnedModelIds: saved?.enabledModelIds ?? NO_IDS,
+    credentialType,
     credentialOptions,
+    refreshCredentials,
     isCredentialLoading: credentialsQuery.isLoading,
     isCredentialError: credentialsQuery.isError,
     providerModels,

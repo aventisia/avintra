@@ -27,6 +27,11 @@ window regains focus. For credential writers (TA, OM, TD) its create row opens
 `/configure/vault?e=vault&ca=create&rid=<uuid>&app=<type>` in a new tab. The create form reads
 `app` once, preselects the matching option for its scope, then removes it from the URL.
 
+The Tools wizard's Custom API tool credential and the Tenant Admin model provider credential use
+`CredentialPicker` directly. The tenant create row opens
+`/tenant/credentials?e=tenantVaultCredential&ca=create&rid=<uuid>&app=<type>` in a new tab, and the
+same `app` handling preselects the model type.
+
 ## Space and environment scoping
 
 The page operates on the current space and environment selected in the workspace shell.
@@ -66,7 +71,7 @@ The same table, form, mutations, and row delete serve tenant-level credentials t
 `VaultCredentialScopeProvider` (`scope="tenant"`, default `space`):
 
 - The Tenant Admin page `/tenant/credentials` (`TenantVaultCredentialsPage`) and the `tenantVaultCredential` crud dialog
-  (also opened by "Create credential" in the Models dialog) provide the tenant scope.
+  (also opened by the credential picker on a model provider page) provide the tenant scope.
 - Tenant scope talks to `/tenant-vault-credential` with no space headers, keeps its list under `["tenant-vault-credential"]`,
   offers AI model types only (`getTenantVaultCredentialAppSelectOptions`), and hides sharing, agent assignment,
   bulk actions, OAuth and custom API tool.

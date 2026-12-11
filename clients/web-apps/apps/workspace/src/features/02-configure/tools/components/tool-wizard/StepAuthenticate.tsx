@@ -1,3 +1,4 @@
+import { CredentialPicker } from "@avplatform/ui/credential-picker";
 import { crudDialogFieldClasses } from "@avplatform/ui/form";
 import {
   Select,
@@ -6,9 +7,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@avplatform/ui/select";
+import { KeyIcon } from "@phosphor-icons/react";
 import { useId } from "react";
 
 import { FormField } from "@/components/card-dialog/FormField";
+import {
+  useCanCreateVaultCredential,
+  useCreateVaultCredential,
+} from "@/features/02-configure/vault-credentials";
 
 import { ToolAuthenticationTypeEnum } from "../../enums/tool-authentication-type-enum";
 import { useFetchCustomApiCredentials } from "../../hooks/useFetchCustomApiCredentials.hook";
@@ -16,6 +22,7 @@ import { useToolWizardStore } from "../../stores/tool-wizard.store";
 import { FieldHint } from "./FieldHint";
 
 const NO_CREDENTIAL = "__no-credential__";
+const NO_CREDENTIAL_OPTION = { value: NO_CREDENTIAL, label: "No credential" };
 
 const authOptions = [
   { label: "No authentication", value: ToolAuthenticationTypeEnum.None },
@@ -33,8 +40,13 @@ export const StepAuthenticate = () => {
   const authTypeId = `${fieldId}-auth-type`;
   const credentialId = `${fieldId}-credential`;
   const { draftTool, setDraftTool } = useToolWizardStore();
-  const { data: customApiCredentials, isLoading: isCredentialsLoading } =
-    useFetchCustomApiCredentials();
+  const {
+    data: customApiCredentials,
+    isFetching,
+    refreshCredentials,
+  } = useFetchCustomApiCredentials();
+  const { createVaultCredential } = useCreateVaultCredential();
+  const canCreateCredential = useCanCreateVaultCredential();
 
   if (!draftTool) {
     return (
@@ -52,9 +64,14 @@ export const StepAuthenticate = () => {
   const handleCredentialChange = (value: string) => {
     setDraftTool({
       ...draftTool,
-      credentialName: value,
+      credentialName: value === NO_CREDENTIAL ? "" : value,
     });
   };
+
+  const credentialOptions = [
+    ...(draftTool.credentialName ? [NO_CREDENTIAL_OPTION] : []),
+    ...(customApiCredentials ?? []),
+  ];
 
   return (
     <div className="space-y-4">
@@ -90,23 +107,19 @@ export const StepAuthenticate = () => {
           </FieldHint>
         }
       >
-        <Select
+        <CredentialPicker
+          id={credentialId}
           value={draftTool.credentialName || NO_CREDENTIAL}
-          onValueChange={(value) => handleCredentialChange(value === NO_CREDENTIAL ? "" : value)}
-          disabled={isCredentialsLoading}
-        >
-          <SelectTrigger id={credentialId} className={crudDialogFieldClasses.selectTrigger}>
-            <SelectValue placeholder="Select a credential" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NO_CREDENTIAL}>No credential</SelectItem>
-            {(customApiCredentials ?? []).map((cred) => (
-              <SelectItem key={cred.value} value={cred.value}>
-                {cred.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onValueChange={handleCredentialChange}
+          options={credentialOptions}
+          onCreate={canCreateCredential ? () => createVaultCredential("CustomApiTool") : undefined}
+          onRefresh={refreshCredentials}
+          isLoading={isFetching}
+          placeholder="No credential"
+          ariaLabel="Credential"
+          optionIcon={<KeyIcon className="size-4 shrink-0 text-muted-foreground" />}
+          className={crudDialogFieldClasses.selectTrigger}
+        />
       </FormField>
     </div>
   );
