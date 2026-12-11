@@ -14,6 +14,7 @@ import {
 import { type ReactNode, useState } from "react";
 
 import { describeActivity } from "../utils/activity-label.util";
+import { SANDBOX_TOOL_NAME, readSandboxRun } from "../utils/sandbox-run.util";
 
 type ChatActivityProps = { indices: readonly number[]; children: ReactNode };
 
@@ -133,8 +134,16 @@ export const ChatToolStep = ({ toolName, args, result, isError, status }: ChatTo
   const isRunning = status.type === "running";
   const isCancelled = status.type === "incomplete" && status.reason === "cancelled";
   const hasFailed = isError || (status.type === "incomplete" && status.reason === "error");
-  const input = Object.keys(args ?? {}).length > 0 ? formatValue(args) : null;
-  const output = formatValue(result);
+  const isSandboxRun =
+    toolName === SANDBOX_TOOL_NAME &&
+    typeof (args as { code?: unknown } | undefined)?.code === "string";
+  const sandboxRun = isSandboxRun ? readSandboxRun(args, result) : null;
+  const input = sandboxRun
+    ? sandboxRun.code
+    : Object.keys(args ?? {}).length > 0
+      ? formatValue(args)
+      : null;
+  const output = sandboxRun ? sandboxRun.output : formatValue(result);
 
   return (
     <ActivityStep
@@ -149,7 +158,7 @@ export const ChatToolStep = ({ toolName, args, result, isError, status }: ChatTo
           <CheckIcon weight="bold" className="text-ok" />
         )
       }
-      label={humanizeToolLabel(toolName)}
+      label={sandboxRun ? "Run Python code" : humanizeToolLabel(toolName)}
     >
       {(input || output) && (
         <details className="group/details pb-1">
@@ -157,7 +166,7 @@ export const ChatToolStep = ({ toolName, args, result, isError, status }: ChatTo
             <CaretRightIcon className="size-3 transition-transform group-open/details:rotate-90" />
             Details
           </summary>
-          {input && <StepDetail label="Input" text={input} />}
+          {input && <StepDetail label={sandboxRun ? "Code" : "Input"} text={input} />}
           {output && (
             <StepDetail label={hasFailed ? "Error" : "Output"} text={output} isError={hasFailed} />
           )}

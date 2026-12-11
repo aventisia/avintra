@@ -45,6 +45,8 @@ jobs:
           - { repo: avintra-global-admin,    tag: 'api-', context: .,                file: apis/WorcBackend-legacy/GlobalAdminAPIs/Dockerfile }
           - { repo: avintra-llmpipeline-api, tag: '',     context: apis/llmpipeline, file: apis/llmpipeline/Dockerfile }
           - { repo: avintra-corsair-api,     tag: '',     context: apis/corsair,     file: apis/corsair/Dockerfile }
+          - { repo: avintra-sandbox-api,     tag: '',     context: apis/sandbox,      file: apis/sandbox/Dockerfile }
+          - { repo: avintra-sandbox,         tag: '',     context: deploy/docker/sandbox, file: deploy/docker/sandbox/Dockerfile }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -107,7 +109,7 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           SHA="sha-$(git rev-parse HEAD | cut -c1-7)"
           for repo in avintra-frontend avintra-docs avintra-accounts-api avintra-workspace-api \
-                      avintra-llmpipeline-api avintra-corsair-api; do
+                      avintra-llmpipeline-api avintra-corsair-api avintra-sandbox-api avintra-sandbox; do
             docker buildx imagetools create -t "$DOCKERHUB_NS/$repo:$VERSION" -t "$DOCKERHUB_NS/$repo:latest" "$DOCKERHUB_NS/$repo:$SHA"
           done
           for part in api app; do

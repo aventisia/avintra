@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+
+import { readSandboxFileNames, readSandboxRun } from "../sandbox-run.util";
+
+describe("readSandboxRun", () => {
+  it("shows the program as written, not as JSON", () => {
+    expect(readSandboxRun({ code: "print(1)\nprint(2)" }, undefined)).toEqual({
+      code: "print(1)\nprint(2)",
+      output: null,
+    });
+  });
+
+  it("shows what the program printed with its files", () => {
+    const result = JSON.stringify({
+      exit_code: 0,
+      stdout: "42\n",
+      stderr: "",
+      files_saved_to_chat: ["chart.png"],
+    });
+    expect(readSandboxRun({ code: "x" }, result).output).toBe("42\nFiles: chart.png");
+  });
+
+  it("shows errors, limits and dropped files", () => {
+    const result = JSON.stringify({
+      exit_code: 1,
+      stdout: "",
+      stderr: "Traceback\n",
+      notes: ["The run hit its time limit and was stopped."],
+      files_not_saved: [{ name: "big.csv", reason: "the file is larger than 10 MB" }],
+    });
+    expect(readSandboxRun({ code: "x" }, result).output).toBe(
+      "stderr:\nTraceback\nThe run hit its time limit and was stopped.\nNot saved: big.csv (the file is larger than 10 MB)\nExit code 1",
+    );
+  });
+
+  it("passes a plain message through, such as the sandbox being busy", () => {
+    expect(readSandboxRun({ code: "x" }, "The code sandbox is busy.").output).toBe(
+      "The code sandbox is busy.",
+    );
+  });
+
+  it("marks a run that printed nothing", () => {
+    expect(readSandboxRun({}, JSON.stringify({ exit_code: 0, stdout: "" }))).toEqual({
+      code: null,
+      output: "(no output)",
+    });
+  });
+});
+
+describe("readSandboxFileNames", () => {
+  it("lists the files the run saved to the chat", () => {
+    expect(
+      readSandboxFileNames(JSON.stringify({ files_saved_to_chat: ["a.png", "b.csv"] })),
+    ).toEqual(["a.png", "b.csv"]);
+  });
+
+  it("is empty while the run has no result or a plain-text one", () => {
+    expect(readSandboxFileNames(undefined)).toEqual([]);
+    expect(readSandboxFileNames("The code sandbox is busy")).toEqual([]);
+  });
+});

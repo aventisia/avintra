@@ -43,13 +43,28 @@ export const useHomeChatFiles = (
     return isFetching ? "saving" : null;
   };
 
+  const resolveStoredFile: NonNullable<ChatFileHandlers["resolveStoredFile"]> = (name) => {
+    const match = stored
+      .filter((item) => item.name === name)
+      .sort((a, b) => b.versionNumber - a.versionNumber)[0];
+    return match && { id: match.id, contentType: match.contentType, sizeBytes: match.sizeBytes };
+  };
+
+  const refreshStoredFiles = () =>
+    void queryClient.invalidateQueries({ queryKey: HOME_CHAT_FILES_QUERY_KEY });
+
   const refreshAfterReply = (text: string) => {
     if (findChatFile(text)?.isComplete)
       void queryClient.invalidateQueries({ queryKey: HOME_CHAT_FILES_QUERY_KEY });
   };
 
   return {
-    handlers: { resolveFile, onOpenFile } satisfies ChatFileHandlers,
+    handlers: {
+      resolveFile,
+      onOpenFile,
+      resolveStoredFile,
+      refreshStoredFiles,
+    } satisfies ChatFileHandlers,
     refreshAfterReply,
     artifacts: stored,
   };

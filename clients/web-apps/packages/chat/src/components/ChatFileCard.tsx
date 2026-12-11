@@ -23,7 +23,7 @@ const describeType = (contentType: string) =>
     "text/markdown": "Document",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Document",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation": "Slides",
-  })[contentType] ?? "File";
+  })[contentType] ?? (contentType.startsWith("image/") ? "Image" : "File");
 
 type ChatFileCardProps = {
   name: string;

@@ -1,0 +1,7 @@
+[Unit]
+Description=Avintra code sandboxes
+
+[Slice]
+MemoryMax=2G
+CPUWeight=50
+TasksMax=1024
