@@ -22,7 +22,7 @@ public static class VoiceAgentEscalationValidationHarness
                 condition: "The caller asks for billing")));
         });
 
-        failures += Run("E2 mixed phone/SIP rules are valid, including an agent-default SIP domain", () =>
+        failures += Run("E2 mixed phone/SIP rules are valid, including a rule that relies on the tenant domain", () =>
         {
             AssertNull(VoiceEscalationRules.Validate(Config("""
                 [
@@ -45,7 +45,7 @@ public static class VoiceAgentEscalationValidationHarness
                     "sip": { "targetType": "uri", "targetValue": "sip:support@acme.example.com" }
                   }
                 ]
-                """)));
+                """), "acme.pstn.twilio.com"));
         });
 
         failures += Run("E3 more than ten rules are rejected", () =>
@@ -134,31 +134,37 @@ public static class VoiceAgentEscalationValidationHarness
             AssertEqual(0, cleared.Rules.Count);
         });
 
-        failures += Run("E11 telephony values are format-checked when escalation is enabled", () =>
+        failures += Run("E11 publish validation does not require a tenant telephony setting", () =>
         {
-            var badCallerId = Config("[]");
-            badCallerId[VoiceAgentGraphHelpers.TelephonyCallerIdKey] = "+123";
-            AssertContains("E.164", VoiceEscalationRules.Validate(badCallerId));
+            AssertNull(VoiceEscalationRules.Validate(Config("[]")));
 
-            var badDomain = Config("[]");
-            badDomain[VoiceAgentGraphHelpers.TelephonySipDomainKey] = "not a domain";
+            var badDomain = Config("""
+                [{
+                  "id": "support", "type": "sip", "condition": "The caller needs help",
+                  "sip": { "targetType": "queue", "targetValue": "7001", "sipDomain": "not a domain" }
+                }]
+                """);
             AssertContains("hostname", VoiceEscalationRules.Validate(badDomain));
-
-            var badSipFrom = Config("[]");
-            badSipFrom[VoiceAgentGraphHelpers.TelephonySipFromNumberKey] = "123";
-            AssertContains("E.164", VoiceEscalationRules.Validate(badSipFrom));
         });
 
-        failures += Run("E12 a SIP rule needs its own or the agent SIP domain", () =>
+        failures += Run("E12 a SIP rule may rely on the tenant SIP domain, and must name one without it", () =>
         {
-            var withoutDefault = Config("""
+            var withoutDomain = Config("""
                 [{
                   "id": "support", "type": "sip", "condition": "The caller needs help",
                   "sip": { "targetType": "queue", "targetValue": "7001" }
                 }]
                 """);
-            withoutDefault.Remove(VoiceAgentGraphHelpers.TelephonySipDomainKey);
-            AssertContains("domain is required", VoiceEscalationRules.Validate(withoutDefault));
+            AssertNull(VoiceEscalationRules.Validate(withoutDomain, "acme.pstn.twilio.com"));
+            AssertContains("domain is required", VoiceEscalationRules.Validate(withoutDomain));
+
+            var withOwnDomain = Config("""
+                [{
+                  "id": "support", "type": "sip", "condition": "The caller needs help",
+                  "sip": { "targetType": "queue", "targetValue": "7001", "sipDomain": "support.pstn.twilio.com" }
+                }]
+                """);
+            AssertNull(VoiceEscalationRules.Validate(withOwnDomain));
         });
 
         Console.WriteLine($"\nResults: {(failures == 0 ? "ALL PASSED" : $"{failures} FAILED")}");
@@ -176,10 +182,6 @@ public static class VoiceAgentEscalationValidationHarness
         {
             [VoiceAgentGraphHelpers.EscalationEnabledKey] = enabled,
             [VoiceAgentGraphHelpers.EscalationFallbackKey] = fallback,
-            [VoiceAgentGraphHelpers.TelephonyCredentialNameKey] = "twilio-test",
-            [VoiceAgentGraphHelpers.TelephonyCallerIdKey] = "+60111111111",
-            [VoiceAgentGraphHelpers.TelephonySipDomainKey] = "acme.sip.twilio.com",
-            [VoiceAgentGraphHelpers.TelephonySipFromNumberKey] = "+60122222222",
         };
         if (rulesJson is not null)
             config[VoiceAgentGraphHelpers.EscalationRulesKey] = JsonNode.Parse(rulesJson);

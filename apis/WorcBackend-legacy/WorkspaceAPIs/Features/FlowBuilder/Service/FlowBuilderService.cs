@@ -395,7 +395,14 @@ public class FlowBuilderService : IFlowBuilderService
                 if (VoiceAgentGraphHelpers.ValidateVoiceAgentModelsEnabled(parsedVoiceFlow, enabledModelOptions) is string voiceModelError)
                     return serviceResponse.Update(voiceModelError, 400);
 
-                if (VoiceAgentGraphHelpers.ValidateVoiceAgentEscalation(parsedVoiceFlow) is string voiceEscalationError)
+                var tenantSipDomain = await _unitOfWork.TenantTelephonySettingRepo
+                    .GetByConditionAsync(existing => existing.TenantId == flowVersion.Flow.TenantId)
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Select(existing => existing.SipDomain)
+                    .FirstOrDefaultAsync();
+
+                if (VoiceAgentGraphHelpers.ValidateVoiceAgentEscalation(parsedVoiceFlow, tenantSipDomain) is string voiceEscalationError)
                     return serviceResponse.Update(voiceEscalationError, 400);
 
                 if (VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(parsedVoiceFlow) is string voiceWebhookError)

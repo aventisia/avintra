@@ -1,3 +1,5 @@
+using WorkspaceAPIs.Features.VoiceTelephony.DTOs;
+
 namespace WorkspaceAPIs.Features.VoiceTelephony;
 
 /// <summary>One resolved escalation destination.</summary>
@@ -111,6 +113,16 @@ public static class SipDestinationHelper
         !string.IsNullOrWhiteSpace(value) && E164Pattern.IsMatch(value.Trim());
 
     /// <summary>
+    /// Reports whether a value sits in a premium-rate range that the platform must never dial.
+    /// </summary>
+    public static bool IsPremiumRateNumber(string? value)
+    {
+        var number = value?.Trim() ?? string.Empty;
+        return number.StartsWith("+1900", StringComparison.Ordinal) ||
+            number.StartsWith("+1976", StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Reports whether a value is a valid tenant SIP domain.
     /// </summary>
     public static bool IsValidDomain(string? value) =>
@@ -205,16 +217,57 @@ public static class SipDestinationHelper
 }
 
 /// <summary>
-/// The Twilio telephony values a VoiceAgent's escalation rules dial through. The Twilio
-/// secret stays in the vault; the node stores only the credential name.
+/// Validates the one-digit DTMF menu a phone number presents instead of a single agent.
+/// </summary>
+public static class TelephonyMenuHelper
+{
+    /// <summary>The largest number of menu options one number accepts.</summary>
+    public const int MaxOptions = 9;
+
+    /// <summary>The smallest number of menu options one number accepts.</summary>
+    public const int MinOptions = 2;
+
+    /// <summary>
+    /// Reports whether a value is one DTMF digit from 1 to 9.
+    /// </summary>
+    public static bool IsValidDigit(string? value) =>
+        value is { Length: 1 } && value[0] is >= '1' and <= '9';
+
+    /// <summary>
+    /// Validates the routing payload and returns a user-facing error, or null when valid.
+    /// </summary>
+    public static string? ValidateRouting(
+        Guid? flowId,
+        IReadOnlyCollection<TelephonyMenuOptionDto>? menuOptions)
+    {
+        var options = menuOptions ?? [];
+        var hasFlow = flowId is { } id && id != Guid.Empty;
+
+        if (hasFlow)
+            return options.Count == 0
+                ? null
+                : "Choose a published voice agent or a menu with 2 to 9 options.";
+
+        if (options.Count < MinOptions || options.Count > MaxOptions)
+            return "Choose a published voice agent or a menu with 2 to 9 options.";
+
+        var digits = options.Select(option => option.Digits).ToList();
+        if (digits.Distinct(StringComparer.Ordinal).Count() != digits.Count ||
+            digits.Any(digit => !IsValidDigit(digit)))
+            return "Menu digits must be unique and between 1 and 9.";
+
+        return null;
+    }
+}
+
+/// <summary>
+/// The tenant Twilio telephony values a VoiceAgent's escalation rules dial through. The
+/// Twilio secret stays in the vault; the tenant setting stores only the credential ID.
 /// </summary>
 public sealed class VoiceTelephonyConfig
 {
-    /// <summary>The credential-name cap accepted in one configuration.</summary>
-    public const int MaxCredentialNameLength = 200;
-
-    /// <summary>The vault credential name for the Twilio account.</summary>
-    public string CredentialName { get; init; } = string.Empty;
+    /// <summary>The tenant vault credential ID for the Twilio account.</summary>
+    public Guid CredentialId { get; init; }
 
     /// <summary>The E.164 caller ID presented on phone escalation.</summary>
     public string CallerIdNumber { get; init; } = string.Empty;
@@ -226,40 +279,15 @@ public sealed class VoiceTelephonyConfig
     public string SipFromNumber { get; init; } = string.Empty;
 
     /// <summary>
-    /// Reads the telephony values from one Voice AI node configuration.
+    /// Maps the tenant telephony setting to the values escalation dials with.
     /// </summary>
-    public static VoiceTelephonyConfig Read(JsonObject? nodeConfig) => new()
+    public static VoiceTelephonyConfig FromTenant(TenantTelephonySetting setting) => new()
     {
-        CredentialName = VoiceConfigJson.GetString(nodeConfig, VoiceAgentGraphHelpers.TelephonyCredentialNameKey)?.Trim()
-            ?? string.Empty,
-        CallerIdNumber = VoiceConfigJson.GetString(nodeConfig, VoiceAgentGraphHelpers.TelephonyCallerIdKey)?.Trim()
-            ?? string.Empty,
-        SipDomain = VoiceConfigJson.GetString(nodeConfig, VoiceAgentGraphHelpers.TelephonySipDomainKey)?.Trim()
-            ?? string.Empty,
-        SipFromNumber = VoiceConfigJson.GetString(nodeConfig, VoiceAgentGraphHelpers.TelephonySipFromNumberKey)?.Trim()
-            ?? string.Empty,
+        CredentialId = setting.TwilioCredentialId,
+        CallerIdNumber = setting.CallerIdNumber?.Trim() ?? string.Empty,
+        SipDomain = setting.SipDomain?.Trim() ?? string.Empty,
+        SipFromNumber = setting.SipFromNumber?.Trim() ?? string.Empty,
     };
-
-    /// <summary>
-    /// Validates the telephony values and returns a user-facing error, or null when valid.
-    /// Missing values are allowed: the call falls back with a configuration error code.
-    /// </summary>
-    public string? Validate()
-    {
-        if (CredentialName.Length > MaxCredentialNameLength)
-            return $"Voice agent Twilio credential name cannot exceed {MaxCredentialNameLength} characters.";
-
-        if (CallerIdNumber.Length > 0 && !SipDestinationHelper.IsE164(CallerIdNumber))
-            return "Voice agent caller ID must be an E.164 phone number.";
-
-        if (SipDomain.Length > 0 && !SipDestinationHelper.IsValidDomain(SipDomain))
-            return "Voice agent SIP domain must be a valid hostname.";
-
-        if (SipFromNumber.Length > 0 && !SipDestinationHelper.IsE164(SipFromNumber))
-            return "Voice agent SIP from number must be an E.164 phone number.";
-
-        return null;
-    }
 }
 
 /// <summary>
@@ -321,16 +349,10 @@ public static class VoiceEscalationRules
     /// <summary>
     /// Validates the escalation configuration and returns a user-facing error, or null when valid.
     /// </summary>
-    public static string? Validate(JsonObject? nodeConfig)
+    public static string? Validate(JsonObject? nodeConfig, string? tenantSipDomain = null)
     {
         if (VoiceConfigJson.GetBool(nodeConfig, VoiceAgentGraphHelpers.EscalationEnabledKey) != true)
             return null;
-
-        var telephony = VoiceTelephonyConfig.Read(nodeConfig);
-        if (telephony.Validate() is string telephonyError)
-            return telephonyError;
-
-        var defaultSipDomain = telephony.SipDomain;
 
         var fallbackMessage = VoiceConfigJson.GetString(
             nodeConfig,
@@ -353,6 +375,7 @@ public static class VoiceEscalationRules
             return $"Voice agent escalation cannot define more than {VoiceEscalationConfig.MaxRules} rules.";
 
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var requireDomain = string.IsNullOrWhiteSpace(tenantSipDomain);
         for (var index = 0; index < array.Count; index++)
         {
             if (array[index] is not JsonObject rule)
@@ -382,7 +405,7 @@ public static class VoiceEscalationRules
             if (ReadDestination(rule) is not VoiceEscalationDestinationConfig destination)
                 return $"Voice agent escalation rule '{id}' needs a destination type of phone or sip.";
 
-            if (ValidateDestination(rule, destination, id, defaultSipDomain) is string destinationError)
+            if (ValidateDestination(rule, destination, id, requireDomain) is string destinationError)
                 return destinationError;
 
             if (rule.TryGetPropertyValue("fallbackDestination", out var fallbackNode))
@@ -394,7 +417,7 @@ public static class VoiceEscalationRules
                 if (fallbackRule.ContainsKey("fallbackDestination"))
                     return $"Voice agent escalation rule '{id}' fallback destination cannot have its own fallback.";
 
-                if (ValidateDestination(fallbackRule, fallbackDestination, id, defaultSipDomain) is string fallbackError)
+                if (ValidateDestination(fallbackRule, fallbackDestination, id, requireDomain) is string fallbackError)
                     return fallbackError;
             }
         }
@@ -427,7 +450,7 @@ public static class VoiceEscalationRules
         JsonObject container,
         VoiceEscalationDestinationConfig destination,
         string ruleId,
-        string defaultSipDomain)
+        bool requireDomain)
     {
         if (string.Equals(destination.Type, "phone", StringComparison.OrdinalIgnoreCase))
         {
@@ -449,7 +472,7 @@ public static class VoiceEscalationRules
                     destination.SipTargetType,
                     destination.SipTargetValue,
                     destination.SipDomain,
-                    requireDomain: string.IsNullOrWhiteSpace(defaultSipDomain)) is string sipError)
+                    requireDomain) is string sipError)
                 return $"Voice agent escalation rule '{ruleId}': {sipError}";
 
             if (!string.IsNullOrEmpty(destination.Dtmf) && !SipDestinationHelper.IsValidDtmf(destination.Dtmf))

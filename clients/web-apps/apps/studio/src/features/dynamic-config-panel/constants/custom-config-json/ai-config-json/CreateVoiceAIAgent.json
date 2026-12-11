@@ -472,46 +472,6 @@
     },
     {
       "direction": "Input",
-      "type": "credentials-select",
-      "name": "__CredentialName__Twilio",
-      "label": "Twilio Credential",
-      "description": "The vault credential that holds the Twilio Account SID and Auth Token used to dial escalation destinations.",
-      "defaultValue": "",
-      "required": false,
-      "category": "Features"
-    },
-    {
-      "direction": "Input",
-      "type": "text",
-      "name": "__TelephonyCallerId__Voice",
-      "label": "Caller ID",
-      "description": "The E.164 number shown to people who receive phone escalations.",
-      "defaultValue": "",
-      "required": false,
-      "category": "Features"
-    },
-    {
-      "direction": "Input",
-      "type": "text",
-      "name": "__TelephonySipDomain__Voice",
-      "label": "SIP Domain",
-      "description": "The default Twilio SIP domain for SIP escalation, for example acme.sip.twilio.com.",
-      "defaultValue": "",
-      "required": false,
-      "category": "Features"
-    },
-    {
-      "direction": "Input",
-      "type": "text",
-      "name": "__TelephonySipFromNumber__Voice",
-      "label": "SIP From Number",
-      "description": "The E.164 number presented as From on SIP escalation calls.",
-      "defaultValue": "",
-      "required": false,
-      "category": "Features"
-    },
-    {
-      "direction": "Input",
       "type": "switch",
       "name": "__TranscriptWebhookEnabled__Voice",
       "label": "Enable Transcript Webhook",

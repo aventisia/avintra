@@ -8,12 +8,19 @@ provider call.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from uuid import UUID
 
 import jwt
 
-from app.features.voice_sessions.schemas import DISPATCH_METADATA_VERSION, VOICE_SESSION_MODES
+from app.features.voice_sessions.schemas import (
+    DISPATCH_METADATA_VERSION,
+    MAX_VARIABLE_KEY_LENGTH,
+    MAX_VARIABLES,
+    MAX_VARIABLE_VALUE_LENGTH,
+    VOICE_SESSION_MODES,
+    VOICE_SOURCES,
+)
 from app.features.voice_sessions.worker_token import verify_worker_token
 
 
@@ -40,6 +47,8 @@ class VoiceJobClaims:
     username: str = ""
     email: str = ""
     dispatched_at_ms: int | None = None
+    voice_source: str = "Studio"
+    variables: dict[str, str] = field(default_factory=dict)
 
 
 def parse_job_metadata(raw: str) -> VoiceJobClaims:
@@ -62,10 +71,14 @@ def parse_job_metadata(raw: str) -> VoiceJobClaims:
         worker_token=_text(payload, "worker_token"),
         recording_enabled=_recording_enabled(payload),
         dispatched_at_ms=_optional_int(payload, "dispatched_at_ms"),
+        voice_source=_optional_text(payload, "voice_source") or "Studio",
+        variables=_variables(payload),
     )
 
     if claims.mode not in VOICE_SESSION_MODES:
         raise VoiceSessionRejected("Unsupported voice session mode.")
+    if claims.voice_source not in VOICE_SOURCES:
+        raise VoiceSessionRejected("Unsupported voice session source.")
 
     credential = _verify_worker_token(claims)
     return replace(
@@ -168,6 +181,25 @@ def _recording_key(payload: dict) -> str:
 
 def _recording_enabled(payload: dict) -> bool:
     return _optional_bool(payload, _recording_key(payload))
+
+
+def _variables(payload: dict) -> dict[str, str]:
+    value = payload.get("variables")
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or len(value) > MAX_VARIABLES:
+        raise VoiceSessionRejected("Job metadata variables are invalid.")
+
+    variables: dict[str, str] = {}
+    for key, item in value.items():
+        if not isinstance(key, str) or not key or not isinstance(item, str):
+            raise VoiceSessionRejected("Job metadata variables are invalid.")
+        if len(key) > MAX_VARIABLE_KEY_LENGTH:
+            raise VoiceSessionRejected("Job metadata variables are invalid.")
+        if len(item) > MAX_VARIABLE_VALUE_LENGTH:
+            raise VoiceSessionRejected("Job metadata variables are invalid.")
+        variables[key] = item
+    return variables
 
 
 def _uuid(payload: dict, key: str) -> UUID:

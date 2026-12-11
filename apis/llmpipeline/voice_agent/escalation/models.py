@@ -2,7 +2,7 @@
 
 The worker only parses the resolved array: legacy migration, destination
 composition, and validation already happened server-side. A SIP destination
-carries the resolved ``sipCallTo`` only; the agent's Twilio account and
+carries the resolved ``sipCallTo`` only; the tenant Twilio account and
 telephony values never cross to the worker.
 """
 

@@ -28,6 +28,16 @@ public class UpdateApiKeyDto
     public ApiKeyPermissions? Permissions { get; set; }
 
     /// <summary>
+    /// Gets or sets the VoiceAgent flow a widget key is scoped to.
+    /// </summary>
+    public Guid? FlowId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the browser origins allowed to start a widget session.
+    /// </summary>
+    public List<string> AllowedOrigins { get; set; } = new();
+
+    /// <summary>
     /// Gets or sets a value indicating whether the API key is revoked.
     /// </summary>
     public bool IsRevoked { get; set; }

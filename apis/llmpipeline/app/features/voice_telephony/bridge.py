@@ -1,8 +1,9 @@
-"""Twilio Media Streams <-> LiveKit audio bridge for one escalation leg.
+"""Twilio Media Streams <-> LiveKit audio bridge for one phone leg.
 
-Twilio dials the human, asks them to accept, then opens a Media Streams socket.
-This bridge joins the caller's LiveKit room as the human, publishes the Twilio
-audio, and forwards the caller's audio back over the socket.
+Twilio dials a human for an escalation, or answers an inbound call. Either way it
+opens a Media Streams socket. This bridge joins the caller's LiveKit room, either
+as the human (escalation leg) or as the caller (phone gateway), publishes the
+Twilio audio, and forwards the room's audio back over the socket.
 
 IMPORTANT NOTE: python:3.12-slim is the last image with ``audioop``; the μ-law
 tables below keep the gateway working when the image moves to 3.13.
@@ -25,6 +26,8 @@ from app.core.config import livekit_ws_url, settings
 from app.core.logger import logger
 
 HUMAN_IDENTITY_PREFIX = "human"
+HUMAN_SIDE = "human"
+CALLER_SIDE = "caller"
 CLOSE_UPSTREAM_FAILURE = 1011
 SAMPLE_RATE = 8000
 FRAME_MS = 20
@@ -90,6 +93,7 @@ class TransferClaims:
     room_name: str
     transfer_id: str
     caller_identity: str
+    side: str = HUMAN_SIDE
 
 
 class TelephonyBridge:
@@ -111,34 +115,48 @@ class TelephonyBridge:
         )
         self._room = rtc.Room()
         self._source = rtc.AudioSource(SAMPLE_RATE, 1)
-        self._caller_track: asyncio.Future[rtc.Track] = (
+        self._first_track: asyncio.Future[rtc.Track] = (
             asyncio.get_running_loop().create_future()
         )
+        self._forwarders: set[asyncio.Task] = set()
+        self._forwarded_tracks: set[str] = set()
+        self._send_lock = asyncio.Lock()
 
     async def run(self) -> None:
         await self._room.connect(livekit_ws_url(), self._room_token())
         self._room.on("track_subscribed", self._on_track_subscribed)
-        self._subscribe_existing_caller_track()
-        track = rtc.LocalAudioTrack.create_audio_track("human-phone", self._source)
+        self._room.on("track_unsubscribed", self._on_track_unsubscribed)
+        self._subscribe_existing_tracks()
+        track = rtc.LocalAudioTrack.create_audio_track("phone-audio", self._source)
         await self._room.local_participant.publish_track(track)
 
-        forwarder = asyncio.create_task(self._forward_caller_audio())
+        readiness = asyncio.create_task(self._await_forwardable_track())
         try:
             await self._read_twilio()
         finally:
-            forwarder.cancel()
-            await asyncio.gather(forwarder, return_exceptions=True)
+            readiness.cancel()
+            for forwarder in list(self._forwarders):
+                forwarder.cancel()
+            await asyncio.gather(readiness, *self._forwarders, return_exceptions=True)
             await self._room.disconnect()
             logger.info(
-                "[voice-telephony] bridge closed conversation=%s transfer=%s",
+                "[voice-telephony] bridge closed conversation=%s transfer=%s side=%s",
                 self._claims.conversation_id,
                 self._claims.transfer_id,
+                self._claims.side,
             )
 
     def _room_token(self) -> str:
+        # IMPORTANT NOTE: a caller-side gateway joins as the conversation's caller so the
+        # worker waits for, and talks to, the phone as if it were the browser caller.
+        identity = (
+            self._claims.caller_identity
+            if self._claims.side == CALLER_SIDE
+            else self._human_identity
+        )
         return (
             AccessToken(settings.LIVEKIT_API_KEY, settings.LIVEKIT_API_SECRET)
-            .with_identity(self._human_identity)
+            .with_identity(identity)
             .with_grants(
                 VideoGrants(
                     room_join=True,
@@ -194,38 +212,59 @@ class TelephonyBridge:
         _publication: rtc.RemoteTrackPublication,
         participant: rtc.RemoteParticipant,
     ) -> None:
-        if (
-            track.kind == rtc.TrackKind.KIND_AUDIO
-            and participant.identity == self._claims.caller_identity
-            and not self._caller_track.done()
-        ):
-            self._caller_track.set_result(track)
+        if track.kind != rtc.TrackKind.KIND_AUDIO or not self._is_forwardable(participant):
+            return
+        if track.sid in self._forwarded_tracks:
+            return
+        self._forwarded_tracks.add(track.sid)
 
-    def _subscribe_existing_caller_track(self) -> None:
+        if not self._first_track.done():
+            self._first_track.set_result(track)
+
+        forwarder = asyncio.create_task(self._forward_track(track))
+        self._forwarders.add(forwarder)
+        forwarder.add_done_callback(self._forwarders.discard)
+
+    def _on_track_unsubscribed(
+        self,
+        track: rtc.Track,
+        _publication: rtc.RemoteTrackPublication,
+        _participant: rtc.RemoteParticipant,
+    ) -> None:
+        self._forwarded_tracks.discard(track.sid)
+
+    def _is_forwardable(self, participant: rtc.RemoteParticipant) -> bool:
+        # In caller mode the gateway itself is the caller, so every other participant
+        # (agent, then an escalation human) is forwarded to the phone.
+        if self._claims.side == CALLER_SIDE:
+            return participant.identity != self._claims.caller_identity
+        return participant.identity == self._claims.caller_identity
+
+    def _subscribe_existing_tracks(self) -> None:
         for participant in self._room.remote_participants.values():
-            if participant.identity != self._claims.caller_identity:
+            if not self._is_forwardable(participant):
                 continue
             for publication in participant.track_publications.values():
-                if publication.track is not None and not self._caller_track.done():
-                    self._caller_track.set_result(publication.track)
-                    return
+                if publication.track is not None:
+                    self._on_track_subscribed(publication.track, publication, participant)
 
-    async def _forward_caller_audio(self) -> None:
+    async def _await_forwardable_track(self) -> None:
         try:
-            track = await asyncio.wait_for(
-                self._caller_track,
+            await asyncio.wait_for(
+                asyncio.shield(self._first_track),
                 timeout=CALLER_TRACK_TIMEOUT_SECONDS,
             )
         except TimeoutError:
             logger.warning(
-                "[voice-telephony] caller track missing conversation=%s",
+                "[voice-telephony] caller track missing conversation=%s side=%s",
                 self._claims.conversation_id,
+                self._claims.side,
             )
-            # IMPORTANT NOTE: without the caller's audio the human hears silence,
-            # so end the leg instead of keeping a half-duplex call open.
+            # IMPORTANT NOTE: without remote audio the phone hears silence, so end the
+            # leg instead of keeping a half-duplex call open.
             await self._ws.close(code=CLOSE_UPSTREAM_FAILURE)
-            return
 
+    async def _forward_track(self, track: rtc.Track) -> None:
         stream = rtc.AudioStream(
             track,
             sample_rate=SAMPLE_RATE,
@@ -237,14 +276,15 @@ class TelephonyBridge:
                 payload = base64.b64encode(
                     pcm16_to_ulaw(bytes(frame.data))
                 ).decode("ascii")
-                await self._ws.send_text(
-                    json.dumps(
-                        {
-                            "event": "media",
-                            "streamSid": self._stream_sid,
-                            "media": {"payload": payload},
-                        }
+                async with self._send_lock:
+                    await self._ws.send_text(
+                        json.dumps(
+                            {
+                                "event": "media",
+                                "streamSid": self._stream_sid,
+                                "media": {"payload": payload},
+                            }
+                        )
                     )
-                )
         finally:
             await stream.aclose()

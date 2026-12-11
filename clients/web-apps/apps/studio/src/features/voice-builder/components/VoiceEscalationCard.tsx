@@ -18,11 +18,7 @@ import {
 import { type ReactNode, useId, useMemo } from "react";
 import { useController, useFormContext, useWatch } from "react-hook-form";
 
-import {
-  ConfigFieldCard,
-  ConfigFieldCount,
-  VaultCredentialSelectField,
-} from "@/features/dynamic-config-panel";
+import { ConfigFieldCard, ConfigFieldCount } from "@/features/dynamic-config-panel";
 
 import {
   VOICE_ESCALATION_LIMITS,
@@ -41,7 +37,6 @@ import {
   createEscalationRule,
   getDestinationErrors,
   getEscalationRuleErrors,
-  getTelephonyErrors,
   hasUnreadableEscalationRules,
   readEscalationRules,
   resolveSipCallTo,
@@ -87,15 +82,13 @@ export const VoiceEscalationCard = () => {
   const { field: rulesField } = useController({ name: VOICE_FIELDS.escalationRules });
   const enabled = enabledField.value === true;
 
-  const [storedRules, legacyDestination, legacyCondition, storedSipDomain] = useWatch({
+  const [storedRules, legacyDestination, legacyCondition] = useWatch({
     name: [
       VOICE_FIELDS.escalationRules,
       VOICE_FIELDS.escalationDestination,
       VOICE_FIELDS.escalationCondition,
-      VOICE_FIELDS.telephonySipDomain,
     ],
   });
-  const defaultSipDomain = typeof storedSipDomain === "string" ? storedSipDomain : "";
   const rules = useMemo(
     () =>
       readEscalationRules({
@@ -153,7 +146,7 @@ export const VoiceEscalationCard = () => {
       }
     >
       <div className={cn("space-y-3", !enabled && "hidden")}>
-        <TelephonyFields />
+        <TelephonyNote />
         {hasUnreadableEscalationRules(storedRules) && (
           <p role="alert" className="rounded-md border border-bad/40 px-3 py-2 text-hint text-bad">
             Saved escalation rules could not be read. Add a destination to replace them.
@@ -171,7 +164,6 @@ export const VoiceEscalationCard = () => {
                 rule={rule}
                 index={index}
                 count={rules.length}
-                defaultSipDomain={defaultSipDomain}
                 onChange={(next) => updateRule(index, next)}
                 onMove={(offset) => moveRule(index, offset)}
                 onRemove={() => writeRules(rules.filter((_, position) => position !== index))}
@@ -209,76 +201,17 @@ export const VoiceEscalationCard = () => {
   );
 };
 
-const TelephonyFields = () => {
-  const id = useId();
-  const callerId = useController({ name: VOICE_FIELDS.telephonyCallerId });
-  const sipFromNumber = useController({ name: VOICE_FIELDS.telephonySipFromNumber });
-  const sipDomain = useController({ name: VOICE_FIELDS.telephonySipDomain });
-  const readValue = (value: unknown) => (typeof value === "string" ? value : "");
-  const errors = getTelephonyErrors({
-    callerIdNumber: readValue(callerId.field.value),
-    sipDomain: readValue(sipDomain.field.value),
-    sipFromNumber: readValue(sipFromNumber.field.value),
-  });
-
-  return (
-    <div className="space-y-2 rounded-md border border-line bg-sunken/40 p-3">
-      <p className="text-label font-medium text-ink-2">Twilio account</p>
-      <VaultCredentialSelectField
-        name={VOICE_FIELDS.telephonyCredentialName}
-        label="Twilio credential"
-        placeholder="Select a Twilio credential"
-      />
-      <div className="grid gap-2 sm:grid-cols-2">
-        <VoiceField id={`${id}-caller-id`} label="Caller ID" error={errors.callerIdNumber}>
-          <Input
-            id={`${id}-caller-id`}
-            fieldSize="sm"
-            value={readValue(callerId.field.value)}
-            placeholder="+60123456789"
-            inputMode="tel"
-            maxLength={VOICE_ESCALATION_LIMITS.maxPhoneLength}
-            aria-invalid={Boolean(errors.callerIdNumber)}
-            onChange={callerId.field.onChange}
-          />
-        </VoiceField>
-        <VoiceField id={`${id}-sip-from`} label="SIP from number" error={errors.sipFromNumber}>
-          <Input
-            id={`${id}-sip-from`}
-            fieldSize="sm"
-            value={readValue(sipFromNumber.field.value)}
-            placeholder="+60123456789"
-            inputMode="tel"
-            maxLength={VOICE_ESCALATION_LIMITS.maxPhoneLength}
-            aria-invalid={Boolean(errors.sipFromNumber)}
-            onChange={sipFromNumber.field.onChange}
-          />
-        </VoiceField>
-      </div>
-      <VoiceField id={`${id}-sip-domain`} label="SIP domain" error={errors.sipDomain}>
-        <Input
-          id={`${id}-sip-domain`}
-          fieldSize="sm"
-          value={readValue(sipDomain.field.value)}
-          placeholder="acme.sip.twilio.com"
-          maxLength={VOICE_ESCALATION_LIMITS.maxSipDomainLength}
-          aria-invalid={Boolean(errors.sipDomain)}
-          onChange={sipDomain.field.onChange}
-        />
-      </VoiceField>
-      <p className="text-hint text-muted-foreground">
-        Phone rules present the caller ID. SIP rules dial through this domain and from number unless
-        a rule names its own domain.
-      </p>
-    </div>
-  );
-};
+const TelephonyNote = () => (
+  <p className="text-hint text-muted-foreground">
+    Twilio is configured once by a tenant admin in Workspace settings. SIP rules without their own
+    domain use the tenant SIP domain at call time.
+  </p>
+);
 
 type RuleEditorProps = {
   rule: VoiceEscalationRule;
   index: number;
   count: number;
-  defaultSipDomain: string;
   onChange: (rule: VoiceEscalationRule) => void;
   onMove: (offset: number) => void;
   onRemove: () => void;
@@ -288,13 +221,12 @@ const VoiceEscalationRuleEditor = ({
   rule,
   index,
   count,
-  defaultSipDomain,
   onChange,
   onMove,
   onRemove,
 }: RuleEditorProps) => {
   const id = useId();
-  const errors = getEscalationRuleErrors(rule, defaultSipDomain);
+  const errors = getEscalationRuleErrors(rule);
 
   return (
     <li className="space-y-3 rounded-md border border-line bg-sunken/40 p-3">
@@ -385,7 +317,6 @@ const VoiceEscalationRuleEditor = ({
             : { type: "phone", phone: rule.phone ?? { number: "" } }
         }
         errors={errors}
-        defaultSipDomain={defaultSipDomain}
         onChange={(destination) =>
           onChange({
             ...rule,
@@ -399,7 +330,6 @@ const VoiceEscalationRuleEditor = ({
         idPrefix={id}
         rule={rule}
         error={errors.fallback}
-        defaultSipDomain={defaultSipDomain}
         onChange={(destination) => onChange({ ...rule, fallbackDestination: destination })}
       />
     </li>
@@ -410,20 +340,13 @@ type DestinationFieldsProps = {
   idPrefix: string;
   destination: VoiceEscalationDestination;
   errors: VoiceEscalationRuleErrors;
-  defaultSipDomain: string;
   onChange: (destination: VoiceEscalationDestination) => void;
 };
 
-const DestinationFields = ({
-  idPrefix,
-  destination,
-  errors,
-  defaultSipDomain,
-  onChange,
-}: DestinationFieldsProps) => {
+const DestinationFields = ({ idPrefix, destination, errors, onChange }: DestinationFieldsProps) => {
   if (destination.type === "sip") {
     const sip = destination.sip ?? { ...EMPTY_SIP };
-    const preview = resolveSipCallTo(sip, defaultSipDomain);
+    const preview = resolveSipCallTo(sip);
     const isUri = sip.targetType === "uri";
 
     return (
@@ -515,7 +438,7 @@ const DestinationFields = ({
             {preview ||
               (isUri
                 ? "a resolved sip: URI once the fields are complete"
-                : "a sip: URI using the agent SIP domain when the field is blank")}
+                : "a sip: URI using the tenant SIP domain at call time")}
           </span>
         </p>
       </div>
@@ -542,19 +465,17 @@ const FallbackDestination = ({
   idPrefix,
   rule,
   error,
-  defaultSipDomain,
   onChange,
 }: {
   idPrefix: string;
   rule: VoiceEscalationRule;
   error?: string;
-  defaultSipDomain: string;
   onChange: (destination: VoiceEscalationDestination | undefined) => void;
 }) => {
   const fallback = rule.fallbackDestination;
   const defaultFallbackType: VoiceEscalationDestinationType =
     rule.type === "phone" ? "sip" : "phone";
-  const fallbackErrors = fallback ? getDestinationErrors(fallback, defaultSipDomain) : {};
+  const fallbackErrors = fallback ? getDestinationErrors(fallback) : {};
 
   return (
     <div className="space-y-2 rounded-md border border-dashed border-line p-2.5">
@@ -596,7 +517,6 @@ const FallbackDestination = ({
             idPrefix={`${idPrefix}-fallback`}
             destination={fallback}
             errors={fallbackErrors}
-            defaultSipDomain={defaultSipDomain}
             onChange={onChange}
           />
           {error && (

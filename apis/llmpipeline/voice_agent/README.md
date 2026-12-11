@@ -10,7 +10,12 @@ another address (`LIVEKIT_WS_URL`). Run
 `python -m voice_agent.agent dev` only to debug the worker on its own.
 `agent.py` validates the job binding and fetches the resolved settings;
 `session_runtime.py` joins the room, runs the configured engine, publishes the
-stable event contract, and cleans up once.
+stable event contract, and cleans up once. The dispatch metadata also carries
+`voice_source` and up to 20 agent-declared `variables`; the worker rejects an
+unknown source or a malformed or oversized variable set before any provider
+call, then sends the variables on the settings request as `X-Voice-Variables`.
+WorkspaceAPIs validates them against the flow version, fills the declared
+defaults, and returns the resolved settings.
 
 ## Engines
 

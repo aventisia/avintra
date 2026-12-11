@@ -39,15 +39,19 @@ public static class VoiceAgentManagerChainHelpers
         Guid userId,
         Guid tenantId,
         Guid managerFlowId,
+        bool ignoreSpaceScope = false,
         CancellationToken cancellationToken = default)
     {
-        var managerVersion = await unitOfWork.FlowVersionRepo
+        IQueryable<FlowVersion> query = unitOfWork.FlowVersionRepo
             .GetByConditionAsync(w =>
                 w.FlowId == managerFlowId &&
                 w.TenantId == tenantId &&
                 w.IsPublished &&
                 !w.IsArchived)
-            .Include(w => w.Flow)
+            .Include(w => w.Flow);
+        if (ignoreSpaceScope)
+            query = query.IgnoreQueryFilters();
+        var managerVersion = await query
             .OrderByDescending(w => w.VersionNumber)
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);

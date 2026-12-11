@@ -1,0 +1,46 @@
+meta {
+  name: Create a key for an unpublished agent
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/api-keys
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{WIDGET_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "name": "bruno-voice-widget-draft-{{$randomInt}}",
+      "permissions": {
+          "machineAuth": false,
+          "webhookTrigger": false,
+          "createQueueWorkItem": false,
+          "cloudExecution": false,
+          "widgetSession": true
+      },
+      "flowId": "{{VOICE_WIDGET_DRAFT_FLOW_ID}}",
+      "allowedOrigins": ["{{WIDGET_ALLOWED_ORIGIN}}"]
+  }
+}
+
+script:post-response {
+  const draftFlowId = bru.getGlobalEnvVar("VOICE_WIDGET_DRAFT_FLOW_ID");
+
+  test("creates a key scoped to a draft agent", function() {
+    if (!draftFlowId) return;
+    expect(res.getStatus()).to.equal(200);
+    bru.setGlobalEnvVar("WIDGET_DRAFT_KEY", res.getBody()?.data?.plainApiKey);
+  });
+}
+
+docs {
+  > Optional: set `VOICE_WIDGET_DRAFT_FLOW_ID` to a VoiceAgent flow that has never
+  > been published. Without it this request is skipped by its test and `11` proves
+  > nothing.
+}

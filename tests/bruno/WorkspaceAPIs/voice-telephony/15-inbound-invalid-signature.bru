@@ -1,0 +1,37 @@
+meta {
+  name: Inbound mapped number answers a bad signature like an unknown number
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/inbound
+  body: form-urlencoded
+  auth: none
+}
+
+headers {
+  X-Twilio-Signature: invalid
+}
+
+body:form-urlencoded {
+  to: {{VOICE_MAPPED_NUMBER}}
+}
+
+script:post-response {
+  const mapped = bru.getGlobalEnvVar("VOICE_MAPPED_NUMBER");
+
+  test("answers an unsigned request for a mapped number with the unknown-number TwiML", function() {
+    if (!mapped) return;
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getHeaders()["content-type"]).to.include("application/xml");
+    expect(res.getBody()).to.include("not connected");
+  });
+}
+
+docs {
+  > Optional: set `VOICE_MAPPED_NUMBER` to a number mapped in this tenant. Without
+  > it the request is the same missing-number case as `14`. An invalid signature
+  > answers with the same TwiML as an unknown number so a prober cannot tell
+  > connected numbers apart.
+}

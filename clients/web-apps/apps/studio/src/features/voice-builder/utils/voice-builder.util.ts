@@ -22,8 +22,6 @@ import type {
   VoiceSipDestination,
   VoiceSipTargetType,
   VoiceStageMark,
-  VoiceTelephonyErrors,
-  VoiceTelephonySettings,
 } from "../types/voice-builder.type";
 
 type FormValues = Record<string, unknown>;
@@ -286,39 +284,16 @@ const isValidSipUri = (value: string): boolean => {
 };
 
 /** The SIP URI the runtime dials, or an empty string while the target is incomplete. */
-export const resolveSipCallTo = (sip: VoiceSipDestination, defaultDomain = ""): string => {
+export const resolveSipCallTo = (sip: VoiceSipDestination): string => {
   const value = sip.targetValue.trim();
   if (!value) return "";
   if (sip.targetType === "uri") return isValidSipUri(value) ? value : "";
   if (sip.targetType === "did" && !SIP_DID_PATTERN.test(value)) return "";
   if (sip.targetType !== "did" && !SIP_EXTENSION_PATTERN.test(value)) return "";
 
-  const domain = sip.sipDomain.trim() || defaultDomain.trim();
+  const domain = sip.sipDomain.trim();
   if (!isValidSipDomain(domain)) return "";
   return `sip:${sip.targetType === "did" ? value.replace(/^\+/, "") : value}@${domain}`;
-};
-
-/** Inline errors for the agent's Twilio telephony values, mirroring publish validation. */
-export const getTelephonyErrors = ({
-  callerIdNumber,
-  sipDomain,
-  sipFromNumber,
-}: Omit<VoiceTelephonySettings, "credentialName">): VoiceTelephonyErrors => {
-  const errors: VoiceTelephonyErrors = {};
-
-  if (callerIdNumber.trim() && !isE164Number(callerIdNumber)) {
-    errors.callerIdNumber = "Use E.164 format, for example +60123456789.";
-  }
-
-  if (sipDomain.trim() && !isValidSipDomain(sipDomain)) {
-    errors.sipDomain = "Enter a valid domain, for example acme.sip.twilio.com.";
-  }
-
-  if (sipFromNumber.trim() && !isE164Number(sipFromNumber)) {
-    errors.sipFromNumber = "Use E.164 format, for example +60123456789.";
-  }
-
-  return errors;
 };
 
 const readDestination = (value: unknown): VoiceEscalationDestination | null => {
@@ -513,7 +488,7 @@ export const createEscalationRule = (rules: VoiceEscalationRule[]): VoiceEscalat
   };
 };
 
-const getSipErrors = (sip: VoiceSipDestination, defaultDomain = ""): VoiceEscalationRuleErrors => {
+const getSipErrors = (sip: VoiceSipDestination): VoiceEscalationRuleErrors => {
   const errors: VoiceEscalationRuleErrors = {};
   const value = sip.targetValue.trim();
 
@@ -531,13 +506,8 @@ const getSipErrors = (sip: VoiceSipDestination, defaultDomain = ""): VoiceEscala
     errors.sipTargetValue = "Use 1 to 32 letters, digits, dots, dashes, or underscores.";
   }
 
-  if (sip.targetType !== "uri") {
-    const domain = sip.sipDomain.trim() || defaultDomain.trim();
-    if (!domain) {
-      errors.sipDomain = "Enter a SIP domain here or in the Twilio settings.";
-    } else if (!isValidSipDomain(domain)) {
-      errors.sipDomain = "Enter a valid domain, for example acme.sip.twilio.com.";
-    }
+  if (sip.targetType !== "uri" && sip.sipDomain.trim() && !isValidSipDomain(sip.sipDomain)) {
+    errors.sipDomain = "Enter a valid domain, for example acme.sip.twilio.com.";
   }
 
   if (!isValidDtmf(sip.dtmf)) {
@@ -550,10 +520,9 @@ const getSipErrors = (sip: VoiceSipDestination, defaultDomain = ""): VoiceEscala
 /** Inline errors for one destination, mirroring the backend publish validation. */
 export const getDestinationErrors = (
   destination: VoiceEscalationDestination,
-  defaultDomain = "",
 ): VoiceEscalationRuleErrors => {
   if (destination.type === "sip" && destination.sip) {
-    return getSipErrors(destination.sip, defaultDomain);
+    return getSipErrors(destination.sip);
   }
 
   const number = destination.phone?.number.trim() ?? "";
@@ -563,10 +532,7 @@ export const getDestinationErrors = (
 };
 
 /** Inline errors per field, mirroring the backend publish validation. */
-export const getEscalationRuleErrors = (
-  rule: VoiceEscalationRule,
-  defaultDomain = "",
-): VoiceEscalationRuleErrors => {
+export const getEscalationRuleErrors = (rule: VoiceEscalationRule): VoiceEscalationRuleErrors => {
   const errors: VoiceEscalationRuleErrors = {};
 
   if (rule.label.trim().length > VOICE_ESCALATION_LIMITS.maxLabelLength) {
@@ -588,12 +554,11 @@ export const getEscalationRuleErrors = (
       rule.type === "sip"
         ? { type: "sip", sip: rule.sip }
         : { type: "phone", phone: rule.phone as VoicePhoneDestination },
-      defaultDomain,
     ),
   );
 
   if (rule.fallbackDestination) {
-    const fallbackErrors = getDestinationErrors(rule.fallbackDestination, defaultDomain);
+    const fallbackErrors = getDestinationErrors(rule.fallbackDestination);
     const fallbackMessage = Object.values(fallbackErrors)[0];
     if (fallbackMessage) errors.fallback = fallbackMessage;
   }

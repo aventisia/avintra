@@ -1,0 +1,30 @@
+meta {
+  name: Rejects a disallowed origin
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/widget/sessions
+  body: json
+  auth: none
+}
+
+headers {
+  X-API-KEY: {{WIDGET_API_KEY}}
+  X-TENANT-ID: {{WIDGET_TENANT_ID}}
+  X-Widget-Origin: https://evil.example.com
+}
+
+body:json {
+  {
+      "variables": {}
+  }
+}
+
+script:post-response {
+  test("refuses an origin outside the key allowlist", function() {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody()).to.include("origin");
+  });
+}
