@@ -1,10 +1,11 @@
 """In-process speech-to-text for one LiveKit voice session.
 
 Silero VAD still decides where each utterance ends. ``scribe_v2_realtime`` runs
-through the ElevenLabs LiveKit plugin so interim transcripts and the turn final
-arrive over one websocket; every other model keeps LiveKit's ``StreamAdapter``
-over the non-streaming LiteLLM adapter, so the worker never loops back through
-the public ``/stt/transcribe`` endpoint.
+through the ElevenLabs LiveKit plugin and the OpenAI ``gpt-4o`` transcribe models
+through the OpenAI plugin's realtime transcription, so interim transcripts and
+the turn final arrive over one websocket; every other model keeps LiveKit's
+``StreamAdapter`` over the non-streaming LiteLLM adapter, so the worker never
+loops back through the public ``/stt/transcribe`` endpoint.
 """
 
 from __future__ import annotations
@@ -14,15 +15,17 @@ import io
 import time
 import wave
 from typing import Awaitable, Callable
+from urllib.parse import urlparse
 
 from livekit import rtc
 from livekit.agents import stt, utils, vad as vad_module
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN, APIConnectOptions, NotGivenOr
-from livekit.plugins import elevenlabs
+from livekit.plugins import elevenlabs, openai
 
+from app.core.config import settings
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
-from app.features.litellm.core.credentials import resolve_credentials
+from app.features.litellm.core.credentials import is_byok, resolve_credentials
 from app.features.litellm.core.schemas import STTRequest, STTResponse
 from app.features.litellm.stt.litellm_stt_provider import LiteLLMSTTProvider
 
@@ -31,6 +34,9 @@ from .events import VoiceSessionEvents
 from .metadata import VoiceJobClaims
 
 STREAMING_STT_MODEL = "scribe_v2_realtime"
+OPENAI_STREAMING_STT_MODELS = ("gpt-4o-transcribe", "gpt-4o-mini-transcribe")
+OPENAI_API_HOST = "api.openai.com"
+STREAMING_STT_PROVIDER_LABELS = {"elevenlabs": "ElevenLabs", "openai": "OpenAI"}
 
 Transcribe = Callable[[STTRequest, User], Awaitable[STTResponse]]
 
@@ -44,12 +50,27 @@ class STTConfigurationError(Exception):
 
 
 def uses_streaming_stt(request: STTRequest) -> bool:
-    """True when the resolved model is ElevenLabs' realtime Scribe model."""
+    """True for ElevenLabs' realtime Scribe model and the caller's own OpenAI gpt-4o transcribe key."""
 
+    provider = request.provider.strip().lower()
+    model = request.model.strip().lower()
+    if provider == "elevenlabs":
+        return model == STREAMING_STT_MODEL
+    # IMPORTANT NOTE: the platform catalog has no OpenAI STT models, so only a
+    # caller's own key reaches OpenAI realtime transcription; whisper-1 and the
+    # diarize model have no realtime streaming and keep the batch path.
     return (
-        request.provider.strip().lower() == "elevenlabs"
-        and request.model.strip().lower() == STREAMING_STT_MODEL
+        provider == "openai"
+        and is_byok(request.credential_name)
+        and model.startswith(OPENAI_STREAMING_STT_MODELS)
+        and "diarize" not in model
     )
+
+
+def is_streaming_adapter(pipeline_stt: object) -> bool:
+    """True when the built STT streams its own interim and final transcripts."""
+
+    return isinstance(pipeline_stt, (elevenlabs.STT, openai.STT))
 
 
 def build_stt(
@@ -59,17 +80,20 @@ def build_stt(
     vad: vad_module.VAD,
     events: VoiceSessionEvents | None = None,
 ) -> stt.STT:
-    """Build the streaming ElevenLabs STT, or the batch adapter for other models."""
+    """Build a streaming STT when the model has one, else the batch adapter."""
 
     if uses_streaming_stt(request):
-        return _build_streaming_stt(request, user)
+        streaming_stt = _build_streaming_stt(request, user)
+        if streaming_stt is not None:
+            return streaming_stt
     return stt.StreamAdapter(
         stt=LiteLLMSTT(request=request, user=user, events=events),
         vad=vad,
     )
 
 
-def _build_streaming_stt(request: STTRequest, user: User) -> stt.STT:
+def _build_streaming_stt(request: STTRequest, user: User) -> stt.STT | None:
+    provider = request.provider.strip().lower()
     try:
         credentials = resolve_credentials(
             request.provider,
@@ -85,12 +109,18 @@ def _build_streaming_stt(request: STTRequest, user: User) -> stt.STT:
     api_key = credentials.kwargs.get("api_key")
     if not api_key:
         raise STTConfigurationError(
-            "Streaming speech-to-text requires an ElevenLabs API key.",
+            f"Streaming speech-to-text requires an {STREAMING_STT_PROVIDER_LABELS[provider]} API key.",
             code=ERROR_CODE_CREDENTIALS_UNAVAILABLE,
         )
 
-    options: dict = {"api_key": api_key, "model": STREAMING_STT_MODEL}
     api_base = credentials.kwargs.get("api_base")
+    if provider == "openai":
+        return _build_openai_streaming_stt(request, api_key, api_base)
+    return _build_elevenlabs_streaming_stt(api_key, api_base)
+
+
+def _build_elevenlabs_streaming_stt(api_key: str, api_base: str | None) -> stt.STT:
+    options: dict = {"api_key": api_key, "model": STREAMING_STT_MODEL}
     if api_base:
         # IMPORTANT NOTE: the plugin appends /speech-to-text/realtime to this base
         # and its own default ends in /v1; a vault URL without it
@@ -99,6 +129,32 @@ def _build_streaming_stt(request: STTRequest, user: User) -> stt.STT:
         base = api_base.rstrip("/")
         options["base_url"] = base if base.endswith("/v1") else f"{base}/v1"
     return elevenlabs.STT(**options)
+
+
+def _build_openai_streaming_stt(
+    request: STTRequest, api_key: str, api_base: str | None
+) -> stt.STT | None:
+    base_url = (api_base or settings.OPENAI_API_URL).rstrip("/")
+    # IMPORTANT NOTE: only api.openai.com is known to serve the realtime
+    # transcription websocket; an OpenAI-compatible gateway keeps the batch path
+    # it already works on instead of leaving the caller unheard.
+    if urlparse(base_url).hostname != OPENAI_API_HOST:
+        logger.info(
+            "[voice-agent] openai realtime transcription skipped for a custom api base; using batch stt"
+        )
+        return None
+
+    options: dict = {
+        "api_key": api_key,
+        "base_url": base_url,
+        "model": request.model,
+        "use_realtime": True,
+    }
+    if request.language:
+        options["language"] = request.language
+    else:
+        options["detect_language"] = True
+    return openai.STT(**options)
 
 
 def build_stt_request(claims: VoiceJobClaims, agent_settings: dict) -> STTRequest:
