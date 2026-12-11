@@ -50,13 +50,17 @@ export const useToggleLibrarySkill = () => {
             ? {
                 ...old,
                 data: old.data.map((skill) =>
-                  skill.id === id ? { ...skill, isActive: isEnabled } : skill,
+                  skill.id === id
+                    ? { ...skill, isActive: isEnabled, isTenantDisabled: !isEnabled }
+                    : skill,
                 ),
               }
             : old,
       );
       queryClient.setQueryData<IHttpResponse<SkillTableDto>>(detailQueryKey, (old) =>
-        old?.data ? { ...old, data: { ...old.data, isActive: isEnabled } } : old,
+        old?.data
+          ? { ...old, data: { ...old.data, isActive: isEnabled, isTenantDisabled: !isEnabled } }
+          : old,
       );
 
       return { previousLists, previousDetail, detailQueryKey };

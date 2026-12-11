@@ -57,6 +57,11 @@ public class SkillDto
     public bool? IsDisabled { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether the skill is disabled for the current tenant via tenant opt-out.
+    /// </summary>
+    public bool IsTenantDisabled { get; set; }
+
+    /// <summary>
     /// Gets or sets the username of the user who created the skill record.
     /// </summary>
     public string? CreatedBy { get; set; }
