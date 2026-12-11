@@ -18,6 +18,7 @@ import json
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
+import pytest
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
@@ -141,6 +142,24 @@ def _collect_with_timeout(agen, timeout: float = 5.0):
 
 
 class TestRequestMapping:
+    @pytest.mark.parametrize("saved", [None, ""])
+    def test_an_unset_reasoning_effort_defaults_to_low_for_voice(self, saved):
+        settings = _agent_settings()
+        settings["llm"]["reasoningEffort"] = saved
+
+        request = build_voice_llm_request(_claims(mode="live"), settings, "hi")
+
+        assert request.reasoning_effort == "low"
+
+    @pytest.mark.parametrize("saved", ["medium", "high"])
+    def test_a_saved_reasoning_effort_is_kept(self, saved):
+        settings = _agent_settings()
+        settings["llm"]["reasoningEffort"] = saved
+
+        request = build_voice_llm_request(_claims(mode="live"), settings, "hi")
+
+        assert request.reasoning_effort == saved
+
     def test_voice_settings_become_the_engine_request(self):
         claims = _claims(mode="live")
         request = build_voice_llm_request(
