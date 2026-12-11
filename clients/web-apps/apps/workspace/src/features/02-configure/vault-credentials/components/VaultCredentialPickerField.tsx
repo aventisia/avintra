@@ -10,24 +10,19 @@ import {
   crudDialogFieldClasses,
 } from "@avplatform/ui/form";
 import { cn } from "@avplatform/ui/lib";
-import { useUserSessionStore } from "@avplatform/ui/stores";
 import { type FormFieldSizeType } from "@avplatform/ui/types";
 import { KeyIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type FieldPath, type FieldValues, useFormContext } from "react-hook-form";
 
 import { BrandIcon } from "@/components/brand-icon/BrandIcon";
-import { ROLE_OM, ROLE_TA, ROLE_TD } from "@/constants/roles";
-import { useEnvironmentStore } from "@/stores/environment-store";
 
 import { getVaultCredentialSelectOptions } from "../apis/vault-credential-select.apis";
 import { VaultCredentialSelectDto } from "../dtos/vault-credential-select.dto";
+import { useCanCreateVaultCredential } from "../hooks/useCanCreateVaultCredential.hook";
 import { useCreateVaultCredential } from "../hooks/useCreateVaultCredential.hook";
 import { resolveVaultCredentialType } from "../utils/vault-credential-type.util";
 import { getVaultCredentialAppIcon } from "../vault-credential-config/constants/vault-credential-app-icon-mapper.constant";
-
-const CREDENTIAL_WRITER_ROLES = [ROLE_TA, ROLE_OM, ROLE_TD];
-const NO_ROLES: string[] = [];
 
 type VaultCredentialPickerFieldProps = BaseFieldProps & {
   /** The name of the form field. */
@@ -61,8 +56,7 @@ const VaultCredentialPickerField = ({
 }: VaultCredentialPickerFieldProps) => {
   const { control } = useFormContext<FieldValues>();
   const { createVaultCredential } = useCreateVaultCredential();
-  const userRoles = useUserSessionStore((state) => state.userSession?.userRoles) ?? NO_ROLES;
-  const isProd = useEnvironmentStore((state) => state.env === "prod");
+  const canCreate = useCanCreateVaultCredential();
   const isInDialog = useIsInsideCrudDialog() && size === "base";
 
   const [selectOptions, setSelectOptions] = useState<VaultCredentialSelectDto[]>([]);
@@ -70,8 +64,6 @@ const VaultCredentialPickerField = ({
   const requestIdRef = useRef(0);
 
   const resolvedType = resolveVaultCredentialType(credentialType);
-  // IMPORTANT NOTE: PROD blocks Configure creates, so the row would only open a blocked dialog.
-  const canCreate = !isProd && userRoles.some((role) => CREDENTIAL_WRITER_ROLES.includes(role));
 
   const loadOptions = useCallback(() => {
     const requestId = ++requestIdRef.current;
