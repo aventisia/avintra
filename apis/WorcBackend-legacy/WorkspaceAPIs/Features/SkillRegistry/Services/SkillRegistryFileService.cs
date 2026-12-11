@@ -288,13 +288,12 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 return serviceResponse;
             }
 
-            // Sanitize file name to prevent path traversal and overly long names.
-            var safeFileName = Path.GetFileName(registerSkillFileDto.FileName);
-            if (string.IsNullOrWhiteSpace(safeFileName) || safeFileName != registerSkillFileDto.FileName)
+            if (!SkillRegistryHelpers.IsSafeRelativeFilePath(registerSkillFileDto.FileName))
             {
-                serviceResponse.Message = "Invalid file name; path traversal or unsafe names are not allowed";
+                serviceResponse.Message = "Invalid file path; use a relative forward-slash path with no '.' or '..' segments, no Windows-invalid characters, reserved names, or trailing dots and spaces (max 255 characters)";
                 return serviceResponse;
             }
+            var filePath = registerSkillFileDto.FileName;
 
             // Retrieve the skill and verify edit access.
             // IMPORTANT NOTE: platform rows are tenant-scoped by convention, so bypass the tenant/space filter and check visibility explicitly.
@@ -362,21 +361,21 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 return serviceResponse;
             }
 
-            // Enforce unique file name within the skill.
+            var normalizedFilePath = filePath.ToLowerInvariant();
             var duplicate = await _unitOfWork.SkillFileRepo
-                .GetByConditionAsync(w => w.SkillId == skillId && w.FileName == safeFileName)
+                .GetByConditionAsync(w => w.SkillId == skillId && w.FileName.ToLower() == normalizedFilePath)
                 .FirstOrDefaultAsync();
 
             if (duplicate != null)
             {
-                serviceResponse.Message = $"A file named '{safeFileName}' already exists in this skill";
+                serviceResponse.Message = $"A file named '{filePath}' already exists in this skill";
                 serviceResponse.StatusCode = 409;
                 return serviceResponse;
             }
 
             // Derive the file type from the file name extension; fall back to an explicitly
             // provided value only when the extension is unknown.
-            var fileType = InferFileType(safeFileName)
+            var fileType = InferFileType(filePath)
                 ?? (string.IsNullOrWhiteSpace(registerSkillFileDto.FileType) ? null : registerSkillFileDto.FileType);
 
             // Build new skill file entity from the DTO.
@@ -385,7 +384,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 Id = Guid.NewGuid(),
                 TenantId = _currentTenantService.CurrentTenantId,
                 SkillId = skillId,
-                FileName = safeFileName,
+                FileName = filePath,
                 Content = registerSkillFileDto.Content,
                 FileType = fileType,
                 CreatedByUserId = _userId,
@@ -624,6 +623,14 @@ public class SkillRegistryFileService : ISkillRegistryFileService
             if (skill.Files == null || skill.Files.Count == 0)
             {
                 serviceResponse.Message = "No files available for this skill";
+                return serviceResponse;
+            }
+
+            var invalidFile = skill.Files.FirstOrDefault(file =>
+                !SkillRegistryHelpers.IsSafeRelativeFilePath(file.FileName));
+            if (invalidFile is not null)
+            {
+                serviceResponse.Message = $"Skill file '{invalidFile.FileName}' has a path that cannot be downloaded";
                 return serviceResponse;
             }
 

@@ -1,6 +1,8 @@
 import { LockedActionTooltip, useActionLock } from "@avplatform/ui/action-lock";
 import { Button } from "@avplatform/ui/buttons";
+import { toast } from "@avplatform/ui/sonner";
 import { TableCN, TableCNSkeleton, TableCNToolbar, useTableCN } from "@avplatform/ui/table-cn";
+import { getMutationErrorMessage } from "@avplatform/ui/utils";
 import { DownloadSimpleIcon } from "@phosphor-icons/react";
 import { useMemo } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
@@ -84,16 +86,18 @@ export const SkillFilesTable = () => {
   const { setShowDialog } = useSkillFilesDialogStore();
 
   const handleDownload = () => {
-    downloadSkillZip(skillId).then((blob) => {
-      const url = window.URL.createObjectURL(blob as Blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${skillName}.zip`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
-    });
+    downloadSkillZip(skillId)
+      .then((blob) => {
+        const url = window.URL.createObjectURL(blob as Blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${skillName}.zip`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
+      })
+      .catch((error) => toast.error(getMutationErrorMessage(error)));
   };
 
   return (

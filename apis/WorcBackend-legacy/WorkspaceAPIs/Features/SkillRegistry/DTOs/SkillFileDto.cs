@@ -17,7 +17,7 @@ public class SkillFileDto
     public Guid SkillId { get; set; }
 
     /// <summary>
-    /// Gets or sets the name of the file. Max-255 characters.
+    /// Gets or sets the file's path relative to the skill folder, using forward slashes. Max-255 characters.
     /// </summary>
     [StringLength(255)]
     public required string FileName { get; set; }
@@ -52,7 +52,7 @@ public class SkillFileDto
 public class RegisterSkillFileDto
 {
     /// <summary>
-    /// Gets or sets the name of the file. Max-255 characters.
+    /// Gets or sets the file's path relative to the skill folder, using forward slashes. Max-255 characters.
     /// </summary>
     [StringLength(255)]
     public required string FileName { get; set; }

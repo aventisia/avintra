@@ -4,6 +4,7 @@ import { Form, InputField, TextareaField } from "@avplatform/ui/form";
 import { useCheckAvailability } from "@avplatform/ui/hooks";
 import { toast } from "@avplatform/ui/sonner";
 import type { CustomFormMessage } from "@avplatform/ui/types";
+import { getMutationErrorMessage } from "@avplatform/ui/utils";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -105,12 +106,7 @@ export const SkillGitHubImportForm = () => {
             });
           },
           onError: (previewError) => {
-            const message =
-              (previewError as { response?: { data?: { message?: string } } })?.response?.data
-                ?.message ||
-              (previewError as Error).message ||
-              "Could not preview this GitHub URL";
-            setPreviewMessage({ type: "Red", message });
+            setPreviewMessage({ type: "Red", message: getMutationErrorMessage(previewError) });
           },
         },
       );
@@ -145,11 +141,7 @@ export const SkillGitHubImportForm = () => {
 
   useEffect(() => {
     if (error) {
-      const message =
-        (error as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-        (error as Error).message ||
-        "Failed to import skill from GitHub";
-      toast.error(message);
+      toast.error(getMutationErrorMessage(error));
     }
   }, [error]);
 

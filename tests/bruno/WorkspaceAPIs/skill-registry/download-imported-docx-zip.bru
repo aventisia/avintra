@@ -1,0 +1,22 @@
+meta {
+  name: Download imported docx skill as zip
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{IMPORTED_DOCX_SKILL_ID}}/files/download
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("downloads the imported skill as a zip archive", function () {
+    expect(res.status).to.equal(200);
+    expect(res.getHeader("content-type")).to.contain("application/zip");
+  });
+}
