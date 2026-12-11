@@ -53,6 +53,7 @@ from app.features.langgraph.tools.tool_resolver import (
     register_configured_custom_tools,
     resolve_configured_platform_tools,
 )
+from app.features.litellm.core.background_usage import post_in_background
 from app.features.litellm.core.credit_utils import agent_has_fixed_credits
 from app.features.litellm.core.credentials import is_byok
 from app.features.llm_providers.llm_providers_schemas import (
@@ -1756,6 +1757,36 @@ class ChatService:
         ).get("reasoning", 0)
 
         if self.credit_usage_service:
+            self._dispatch_usage(request, response, jwt, space_id)
+
+        return response
+
+    def _dispatch_usage(
+        self,
+        request: LLMRequest,
+        response: LLMResponse,
+        jwt: str,
+        space_id: str | None,
+    ) -> None:
+        usage_response = response.model_copy()
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            self._record_usage(request, usage_response, jwt, space_id)
+            return
+
+        # IMPORTANT NOTE: both usage posts are blocking HTTP calls and this runs
+        # on the voice event loop, so they go to a thread after the reply is built.
+        post_in_background(self._record_usage, request, usage_response, jwt, space_id)
+
+    def _record_usage(
+        self,
+        request: LLMRequest,
+        response: LLMResponse,
+        jwt: str,
+        space_id: str | None,
+    ) -> None:
+        try:
             if is_byok(request.credential_name):
                 self.credit_usage_service.post_byok_usage(
                     request=request,
@@ -1770,8 +1801,11 @@ class ChatService:
                     jwt=jwt,
                     space_id=space_id,
                 )
-
-        return response
+        except Exception:
+            logger.exception(
+                "Failed to record usage for conversation_id=%s",
+                request.conversation_id,
+            )
 
     def _normalize_chat_agent_output(
         self,

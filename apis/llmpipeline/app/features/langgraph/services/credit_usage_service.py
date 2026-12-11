@@ -119,9 +119,7 @@ def _normalize_model_name(model: str) -> str:
     return cleaned.split("/")[-1]
 
 
-def _resolve_service_map(provider: str, model_name: str) -> CreditServiceMap:
-    """Pick the right credit-service map for a provider/model pair."""
-
+def _lookup_service_map(provider: str, model_name: str) -> CreditServiceMap | None:
     normalized_provider = provider.strip().lower()
 
     if normalized_provider == "openai":
@@ -143,6 +141,14 @@ def _resolve_service_map(provider: str, model_name: str) -> CreditServiceMap:
                 service_map = value
                 break
 
+    return service_map
+
+
+def _resolve_service_map(provider: str, model_name: str) -> CreditServiceMap:
+    """Pick the right credit-service map for a provider/model pair."""
+
+    service_map = _lookup_service_map(provider, model_name)
+
     if not service_map:
         normalized = "".join(
             part.capitalize() for part in model_name.split("-")
@@ -154,6 +160,12 @@ def _resolve_service_map(provider: str, model_name: str) -> CreditServiceMap:
         )
 
     return service_map
+
+
+def _resolve_byok_service_map(provider: str, model_name: str) -> CreditServiceMap:
+    # IMPORTANT NOTE: the Accounts API binds ServiceType to its enum, so one
+    # generated name it lacks rejects the whole bulk request with a 400.
+    return _lookup_service_map(provider, model_name) or ANTHROPIC_FALLBACK_MAP
 
 
 def _extract_token_usage(response: LLMResponse) -> TokenUsage:
@@ -348,7 +360,7 @@ class CreditUsageService:
                 return
 
             model_name = _normalize_model_name(request.model)
-            service_map = _resolve_service_map(request.provider, model_name)
+            service_map = _resolve_byok_service_map(request.provider, model_name)
             byok_usage = _build_byok_usage_entries(
                 request,
                 service_map,

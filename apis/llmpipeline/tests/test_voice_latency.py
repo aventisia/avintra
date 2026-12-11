@@ -14,6 +14,7 @@ import pytest
 from voice_agent.latency import (
     end_to_end_values,
     load_timings,
+    over_target,
     parse_configs,
     percentile,
     stage_values,
@@ -144,6 +145,17 @@ def test_verdicts_require_ten_measured_turns_and_compare_p95_to_the_target() -> 
         "batch: 1 turn with an end-to-end measurement;"
         " record at least 10 before quoting."
     ]
+
+
+def test_over_target_names_the_configurations_whose_p95_exceeds_their_target() -> None:
+    meeting = [dict(PIPELINE_TIMING, caller_to_speaking_ms=1100)] * 10
+    missing = [dict(PIPELINE_TIMING, caller_to_speaking_ms=1101)] * 10
+    realtime_over = [dict(PIPELINE_TIMING, caller_to_speaking_ms=951, turn_kind="caller")] * 10
+
+    assert over_target({"batch": meeting}) == []
+    assert over_target({"batch": missing, "streaming": meeting}) == ["batch"]
+    assert over_target({"realtime": realtime_over}) == ["realtime"]
+    assert over_target({"batch": []}) == []
 
 
 def test_realtime_uses_the_tighter_first_audio_gate() -> None:

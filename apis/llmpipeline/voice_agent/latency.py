@@ -16,7 +16,8 @@ AI-first introduction is reported as
 ``turn_kind=intro`` and never counted as a caller turn; the second table splits
 the first caller turn from the warm turns. A configuration with fewer than ten
 measured end-to-end caller turns exits non-zero, so an incomplete sample is never
-quoted.
+quoted. ``--gate`` also exits ``2`` when any configuration's p95 end-to-end is
+over its target, so a stored run can fail a regression check.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from app.core.database import get_db_session_context
 from app.features.langgraph.checkpoint.models import ConversationMessage
 
 MIN_REPORTED_TURNS = 10
+GATE_FAILED_EXIT_CODE = 2
 REALTIME_P95_TARGET_MS = 950
 PIPELINE_P95_TARGET_MS = 1100
 INTRO_TURN_KIND = "intro"
@@ -205,6 +207,17 @@ def verdicts(config_timings: dict[str, Sequence[dict[str, Any]]]) -> list[str]:
     return lines
 
 
+def over_target(config_timings: dict[str, Sequence[dict[str, Any]]]) -> list[str]:
+    """Names of the configurations whose p95 end-to-end is over their target."""
+
+    return [
+        name
+        for name, timings in config_timings.items()
+        if (values := end_to_end_values(timings))
+        and percentile(values, 95) > target_for(name)
+    ]
+
+
 def has_full_sample(config_timings: dict[str, Sequence[dict[str, Any]]]) -> bool:
     """Whether every configuration has enough measured turns to be quoted."""
 
@@ -275,9 +288,13 @@ def main() -> None:
         metavar="<name>=<conversationId,...>",
         help="One configuration per engine, for example batch=<id>,<id> realtime=<id>.",
     )
-    timings = asyncio.run(
-        load_config_timings(parse_configs(parser.parse_args().configs))
+    parser.add_argument(
+        "--gate",
+        action="store_true",
+        help="Exit 2 when any configuration's p95 end-to-end is over its target.",
     )
+    args = parser.parse_args()
+    timings = asyncio.run(load_config_timings(parse_configs(args.configs)))
     print(summarize(timings))
     print()
     print(summarize_turn_split(timings))
@@ -286,6 +303,8 @@ def main() -> None:
         print(line)
     if not has_full_sample(timings):
         raise SystemExit(1)
+    if args.gate and over_target(timings):
+        raise SystemExit(GATE_FAILED_EXIT_CODE)
 
 
 if __name__ == "__main__":

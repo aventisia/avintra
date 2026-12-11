@@ -100,7 +100,8 @@ def _message_metadata(
 
     if isinstance(message, AIMessage):
         metadata["response_metadata"] = message.response_metadata or {}
-        metadata["usage_metadata"] = message.usage_metadata or {}
+        if message.usage_metadata:
+            metadata["usage_metadata"] = message.usage_metadata
 
     if extra_metadata:
         metadata.update(extra_metadata)
@@ -502,7 +503,7 @@ async def load_messages(
                     content=record.content or "",
                     tool_calls=metadata.get("tool_calls") or [],
                     response_metadata=metadata.get("response_metadata") or {},
-                    usage_metadata=metadata.get("usage_metadata"),
+                    usage_metadata=metadata.get("usage_metadata") or None,
                     id=message_id,
                 )
             )

@@ -11,6 +11,12 @@ export {
   VoiceSessionClient,
   type VoiceSessionClientOptions,
 } from "./lib/voice-session-client";
+export {
+  getPipelineTurnStages,
+  isRealtimeVoiceTurn,
+  type VoiceTurnStage,
+  type VoiceTurnStageKey,
+} from "./lib/voice-turn-stages.util";
 export type {
   VoiceCallSnapshot,
   VoiceCallState,

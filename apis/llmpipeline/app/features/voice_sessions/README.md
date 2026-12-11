@@ -554,6 +554,13 @@ and `duration_ms` as provider data and records t1/t2 from LiveKit's
 `user_state_changed`, which excludes the provider's own turn-detection silence,
 so the worker's realtime `caller_to_speaking_ms` under-reports the acoustic wait.
 
+`caller_to_speaking_ms` and `t8` are server-side: the first agent frame handed to
+the room's audio source, before network delivery and the browser's jitter buffer.
+They stay below the audible wait, so the Studio strip scores the browser's "Heard"
+figure whenever it has one. The strip's pipeline stages (silence wait, STT, first
+token, TTS) add up to `caller_to_speaking_ms`; streaming speech-to-text turns have
+no `stt_ms`, so they show one endpointing stage instead of silence plus STT.
+
 ### Browser t9
 
 `@avplatform/voice-client` attaches a Web Audio analyser to the caller's mic and
@@ -589,7 +596,10 @@ baseline.
 The script prints per-stage p50/p95, a turn-1-vs-warm split, and one verdict per
 configuration against its gate. `Turns` counts caller turns; `Measured` counts
 the ones with an end-to-end value. It exits non-zero when a configuration has
-fewer than ten measured caller turns, so a partial run is never quoted.
+fewer than ten measured caller turns, so a partial run is never quoted. Add
+`--gate` to also exit `2` when any configuration's p95 is over its target; this
+checks the server-side `caller_to_speaking_ms`, so use the benchmark below for the
+audible gate.
 
 ### Benchmark
 
@@ -607,6 +617,12 @@ plus the first-turn split. `t9` is the client receive time, so the browser jitte
 buffer is excluded; use the browser meter when that difference matters. Record
 turns into a warm worker (`job process prewarmed` twice) and never include a cold
 start in the sample.
+
+`--max-p50-ms` and `--max-p95-ms` make the run a regression gate, for example
+`--max-p95-ms 1100` for the pipeline. The exit code is `2` when a percentile is
+over its budget, when fewer than ten turns were measured, or when any turn got no
+agent audio, and `1` when no turn was measured at all. Without either flag the
+run is not gated.
 
 ### Baseline matrix
 

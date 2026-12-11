@@ -88,6 +88,8 @@ Every turn also persists `turn_kind` (`caller` or `intro`) and `turn_index`
 observe the caller's acoustic speech end or the audible first frame, so the
 gate is measured in the browser (`onTurnLatency` in `@avplatform/voice-client`,
 `t9 - t0`) and by `benchmark.py`; the worker ladder only attributes the delay.
+`caller_to_speaking_ms` (t8) is the first frame pushed to the room, before network
+delivery and the browser's jitter buffer, so it under-reports the audible wait.
 Realtime fills `endpointing_ms` and `caller_to_speaking_ms` from the provider's
 speech-stop signal (LiveKit `user_state_changed`) and falls back to the finalized
 caller transcript when no stop was reported; the provider's turn-detection

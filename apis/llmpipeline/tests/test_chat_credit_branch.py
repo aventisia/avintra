@@ -7,12 +7,15 @@ Run from ``apis/llmpipeline``:
 
 from __future__ import annotations
 
+import asyncio
+import threading
 import time
 
 import pytest
 from langchain_core.messages import AIMessage
 
 import app.features.langgraph.services.chat_service as chat_service_module
+from app.features.litellm.core import background_usage
 from app.features.langgraph.services.chat_service import ChatService
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from app.features.langgraph.tools.tool_registry import ToolRegistry
@@ -134,3 +137,67 @@ def test_no_credit_service_posts_nothing():
     )
 
     assert result.output == "hello"
+
+
+class _SlowRecorder:
+    def __init__(self) -> None:
+        self.release = threading.Event()
+        self.threads: list[int] = []
+        self.kinds: list[str] = []
+
+    def _wait(self, kind: str) -> None:
+        self.release.wait(5)
+        self.threads.append(threading.get_ident())
+        self.kinds.append(kind)
+
+    def post_usage(self, **_kwargs) -> None:
+        self._wait("platform")
+
+    def post_byok_usage(self, **_kwargs) -> None:
+        self._wait("byok")
+
+
+class _FailingRecorder:
+    def post_usage(self, **_kwargs) -> None:
+        raise RuntimeError("accounts unavailable")
+
+    def post_byok_usage(self, **_kwargs) -> None:
+        raise RuntimeError("accounts unavailable")
+
+
+@pytest.mark.parametrize(
+    ("credential_name", "kind"), [(None, "platform"), ("chat-key", "byok")]
+)
+def test_running_loop_returns_before_the_usage_post_and_posts_off_the_loop(
+    credential_name, kind
+):
+    recorder = _SlowRecorder()
+    request = _request(credential_name=credential_name)
+
+    async def run():
+        response = _final_response(recorder, request)
+        assert response.output == "hello"
+        assert recorder.kinds == []
+        recorder.release.set()
+        await background_usage.drain_usage_posts(5)
+        return threading.get_ident()
+
+    loop_thread = asyncio.run(run())
+
+    assert recorder.kinds == [kind]
+    assert recorder.threads and recorder.threads[0] != loop_thread
+
+
+def test_failed_usage_post_never_breaks_the_reply_on_a_running_loop():
+    async def run():
+        response = _final_response(_FailingRecorder(), _request())
+        await background_usage.drain_usage_posts(5)
+        return response
+
+    assert asyncio.run(run()).output == "hello"
+
+
+def test_failed_usage_post_never_breaks_the_reply_without_a_loop():
+    response = _final_response(_FailingRecorder(), _request(credential_name="chat-key"))
+
+    assert response.output == "hello"
