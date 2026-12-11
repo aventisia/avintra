@@ -81,17 +81,4 @@ export type VoiceEscalationRuleErrors = {
   fallback?: string;
 };
 
-export type VoiceTelephonySettings = {
-  credentialName: string;
-  callerIdNumber: string;
-  sipDomain: string;
-  sipFromNumber: string;
-};
-
-export type VoiceTelephonyErrors = {
-  callerIdNumber?: string;
-  sipDomain?: string;
-  sipFromNumber?: string;
-};
-
 export type VoicePromptStageId = "persona" | "instructions" | "opening" | "variables";

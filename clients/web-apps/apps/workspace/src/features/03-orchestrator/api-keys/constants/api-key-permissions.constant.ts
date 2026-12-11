@@ -24,4 +24,9 @@ export const API_KEY_PERMISSION_ITEMS: PermissionItem[] = [
     label: "Cloud execution",
     description: "Allow synchronous execution of published agents via API using this key.",
   },
+  {
+    id: "widgetSession",
+    label: "Voice widget",
+    description: "Allow the embedded voice widget to start anonymous sessions for one agent.",
+  },
 ];

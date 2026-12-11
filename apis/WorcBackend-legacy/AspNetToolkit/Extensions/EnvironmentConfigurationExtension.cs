@@ -164,6 +164,11 @@ public static class EnvironmentConfigurationExtension
         // IMPORTANT NOTE: Twilio rejects a media-stream URL that is not a websocket origin.
         var VOICE_TELEPHONY_STREAM_URL = ResolveVoiceTelephonyStreamUrl(configuredVoiceTelephonyStreamUrl);
 
+        var VOICE_WIDGET_SESSIONS_PER_KEY_PER_HOUR = Environment.GetEnvironmentVariable("VOICE_WIDGET_SESSIONS_PER_KEY_PER_HOUR") ?? config["EnvironmentConfig:VoiceWidgetSessionsPerKeyPerHour"] ?? "30";
+        var VOICE_WIDGET_SESSIONS_PER_TENANT_PER_HOUR = Environment.GetEnvironmentVariable("VOICE_WIDGET_SESSIONS_PER_TENANT_PER_HOUR") ?? config["EnvironmentConfig:VoiceWidgetSessionsPerTenantPerHour"] ?? "120";
+        var VOICE_PHONE_CALLS_PER_TENANT_PER_HOUR = Environment.GetEnvironmentVariable("VOICE_PHONE_CALLS_PER_TENANT_PER_HOUR") ?? config["EnvironmentConfig:VoicePhoneCallsPerTenantPerHour"] ?? "60";
+        var VOICE_PHONE_CALLS_PER_USER_PER_HOUR = Environment.GetEnvironmentVariable("VOICE_PHONE_CALLS_PER_USER_PER_HOUR") ?? config["EnvironmentConfig:VoicePhoneCallsPerUserPerHour"] ?? "10";
+
         // Identity and security settings environment variables
         var MAX_ACTIVE_SESSION_ALLOWED = Environment.GetEnvironmentVariable("MAX_ACTIVE_SESSION_ALLOWED") ?? config["EnvironmentConfig:MaxActiveSessionAllowed"] ?? "50";
         var OBSOLETE_PWD_RETAIN_LIMIT = Environment.GetEnvironmentVariable("OBSOLETE_PWD_RETAIN_LIMIT") ?? config["EnvironmentConfig:ObsoletePwdRetainLimit"] ?? "5";
@@ -410,6 +415,10 @@ public static class EnvironmentConfigurationExtension
                     { "EnvironmentConfig:MaxActiveVoiceSessionsPerTenant", MAX_ACTIVE_VOICE_SESSIONS_PER_TENANT },
                     { "EnvironmentConfig:VoiceTelephonyPublicBaseUrl", VOICE_TELEPHONY_PUBLIC_BASE_URL },
                     { "EnvironmentConfig:VoiceTelephonyStreamUrl", VOICE_TELEPHONY_STREAM_URL },
+                    { "EnvironmentConfig:VoiceWidgetSessionsPerKeyPerHour", VOICE_WIDGET_SESSIONS_PER_KEY_PER_HOUR },
+                    { "EnvironmentConfig:VoiceWidgetSessionsPerTenantPerHour", VOICE_WIDGET_SESSIONS_PER_TENANT_PER_HOUR },
+                    { "EnvironmentConfig:VoicePhoneCallsPerTenantPerHour", VOICE_PHONE_CALLS_PER_TENANT_PER_HOUR },
+                    { "EnvironmentConfig:VoicePhoneCallsPerUserPerHour", VOICE_PHONE_CALLS_PER_USER_PER_HOUR },
 
                     { "EnvironmentConfig:MaxActiveSessionAllowed", MAX_ACTIVE_SESSION_ALLOWED },
                     { "EnvironmentConfig:ObsoletePwdRetainLimit", OBSOLETE_PWD_RETAIN_LIMIT },

@@ -11,7 +11,6 @@ import {
   getPendingVoiceChecks,
   getPersonaVariables,
   getPromptStageMarks,
-  getTelephonyErrors,
   getTemplateVariables,
   getUndefinedVariables,
   getUnfilledVariables,
@@ -620,10 +619,8 @@ describe("resolveSipCallTo", () => {
     expect(resolveSipCallTo({ ...SIP_DESTINATION, targetValue: "" })).toBe("");
   });
 
-  it("uses the agent SIP domain when the rule leaves its domain blank", () => {
-    expect(resolveSipCallTo({ ...SIP_DESTINATION, sipDomain: "" }, "agent.sip.twilio.com")).toBe(
-      "sip:7001@agent.sip.twilio.com",
-    );
+  it("drops a rule whose SIP domain is blank because the tenant domain applies at call time", () => {
+    expect(resolveSipCallTo({ ...SIP_DESTINATION, sipDomain: "" })).toBe("");
   });
 
   it("drops a target whose value does not match its type", () => {
@@ -646,15 +643,9 @@ describe("escalation validation", () => {
     });
   });
 
-  it("rejects incomplete SIP targets, invalid domains, and DTMF values", () => {
+  it("rejects invalid SIP domains and DTMF values but accepts a blank domain", () => {
     expect(
       getEscalationRuleErrors(sipRule({ sip: { ...SIP_DESTINATION, sipDomain: "" } })),
-    ).toMatchObject({ sipDomain: expect.stringContaining("SIP domain") });
-    expect(
-      getEscalationRuleErrors(
-        sipRule({ sip: { ...SIP_DESTINATION, sipDomain: "" } }),
-        "agent.sip.twilio.com",
-      ),
     ).toEqual({});
     expect(
       getEscalationRuleErrors(sipRule({ sip: { ...SIP_DESTINATION, sipDomain: "not a domain" } })),
@@ -713,35 +704,6 @@ describe("toStoredEscalationRule", () => {
       label: "Billing",
       condition: "Caller asks about invoices",
       phone: { number: "+60123456789" },
-    });
-  });
-});
-
-describe("getTelephonyErrors", () => {
-  it("allows empty values and valid E.164 numbers and domains", () => {
-    expect(getTelephonyErrors({ callerIdNumber: "", sipDomain: "", sipFromNumber: "" })).toEqual(
-      {},
-    );
-    expect(
-      getTelephonyErrors({
-        callerIdNumber: "+60123456789",
-        sipDomain: "acme.sip.twilio.com",
-        sipFromNumber: "+60198765432",
-      }),
-    ).toEqual({});
-  });
-
-  it("rejects malformed values", () => {
-    expect(
-      getTelephonyErrors({
-        callerIdNumber: "0123",
-        sipDomain: "not a domain",
-        sipFromNumber: "123",
-      }),
-    ).toEqual({
-      callerIdNumber: expect.stringContaining("E.164"),
-      sipDomain: expect.stringContaining("valid domain"),
-      sipFromNumber: expect.stringContaining("E.164"),
     });
   });
 });

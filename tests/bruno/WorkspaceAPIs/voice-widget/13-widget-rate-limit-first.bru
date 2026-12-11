@@ -1,0 +1,39 @@
+meta {
+  name: Consumes the single allowed start
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/widget/sessions
+  body: json
+  auth: none
+}
+
+headers {
+  X-API-KEY: {{WIDGET_RATE_LIMIT_KEY}}
+  X-TENANT-ID: {{WIDGET_TENANT_ID}}
+  X-Widget-Origin: {{WIDGET_ALLOWED_ORIGIN}}
+}
+
+body:json {
+  {
+      "variables": {}
+  }
+}
+
+script:post-response {
+  const enforced = bru.getGlobalEnvVar("WIDGET_RATE_LIMIT_ENFORCED") === "1";
+
+  test("allows the first start for the fresh key", function() {
+    if (!enforced) return;
+    expect(res.getStatus()).to.equal(200);
+    bru.setGlobalEnvVar("WIDGET_RATE_LIMIT_CONVERSATION_ID", res.getBody()?.data?.conversationId);
+  });
+}
+
+docs {
+  > Run only with `VOICE_WIDGET_SESSIONS_PER_KEY_PER_HOUR=1` and
+  > `WIDGET_RATE_LIMIT_ENFORCED=1`. The counter is process-local, so restart
+  > WorkspaceAPIs before a fresh run of `12`-`14`.
+}

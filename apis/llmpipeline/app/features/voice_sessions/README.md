@@ -1,9 +1,9 @@
 # Voice sessions
 
 This feature runs one LiveKit voice call against a published or draft `VoiceAgent`
-flow. The browser joins a LiveKit room; the `voice_agent` worker turns caller
-speech into a conversation turn through the existing LangGraph chat engine and
-speaks the answer back.
+flow. A browser, a phone caller, or an anonymous widget visitor joins a LiveKit
+room; the `voice_agent` worker turns caller speech into a conversation turn
+through the existing LangGraph chat engine and speaks the answer back.
 
 ## Architecture
 
@@ -38,6 +38,11 @@ WorkspaceAPIs ── settings + conversation row ──> WorkspaceDb
   execution, KB retrieval, skills, and memory for pipeline agents. The voice
   runtime is an adapter around it. Realtime agents run a provider
   speech-to-speech model instead and do not call the chat engine.
+- **Channels** share the one session path. Studio and Workspace start it as a
+  signed-in user, the widget starts it anonymously through an agent-scoped API
+  key, and the phone starts it from the Twilio webhook. The caller-side media
+  gateway in `app/features/voice_telephony` joins the phone audio to the room as
+  the caller, so tools, knowledge, memory, and metering run unchanged.
 
 ## Starting a session
 
@@ -73,6 +78,26 @@ WorkspaceAPIs ── settings + conversation row ──> WorkspaceDb
    waits up to 30 seconds for the participant identity `user-<userId>` before
    starting audio; if the caller never arrives, the worker deletes the room and
    marks the conversation `Failed`.
+
+All entry points use that one request. `voice_source` tags the row with its
+channel, and an optional `variables` object overrides the agent variables that
+the published version declares, at most 20 entries with 100-character keys and
+500-character values, and 4096 characters of payload. The
+dispatch metadata carries both; the worker rejects an unknown source or a
+malformed variable set, and sends the variables on the settings request as
+`X-Voice-Variables`. WorkspaceAPIs re-validates them against the flow version and
+fills the declared defaults for anything missing.
+
+| `voice_source` | Entry point | Conversation owner |
+| --- | --- | --- |
+| `Studio` | `POST /api/assist/voice/sessions` (`test` or `live`) | signed-in caller |
+| `PhoneInbound` | `POST /api/assist/voice/telephony/inbound` from Twilio | mapped number's creator |
+| `PhoneOutbound` | `POST /api/assist/voice/telephony/calls` | calling user |
+| `Widget` | `POST /api/assist/voice/widget/sessions` (anonymous, `X-API-KEY`) | API key's creator |
+
+The phone and widget paths, their origin and key checks, and their rate limits
+are documented in the WorkspaceAPIs feature READMEs for `VoiceTelephony` and
+`VoiceWidget`.
 
 A user may hold at most 5 active voice conversations and a tenant at most 25.
 WorkspaceAPIs counts the `Voice` conversations with `Status = Active` and a heartbeat within
@@ -173,9 +198,11 @@ rejects the job before any provider call unless:
 The worker then fetches
 `GET /api/assist/voice/settings/<flowVersionId>?mode=<mode>` with the worker
 credential and rejects the job unless `flowVersionId` and `flowId` match and the
-resolved `engineMode` is `pipeline` or `realtime`. A realtime provider that the
-worker does not wire is rejected before any provider client is constructed; the
-provider matrix lives in `apis/llmpipeline/voice_agent/README.md`.
+resolved `engineMode` is `pipeline` or `realtime`. The settings endpoint answers
+a worker credential only for the mode its dispatcher bound it to, so a live
+session cannot read a draft. A realtime provider that the worker does not wire
+is rejected before any provider client is constructed; the provider matrix lives
+in `apis/llmpipeline/voice_agent/README.md`.
 
 ## Local start order
 
@@ -249,6 +276,10 @@ in production.
 | `POSTGRESQL_WORKSPACE_DB_NAME` | worker | Workspace database holding conversations and messages. |
 | `MAX_ACTIVE_VOICE_SESSIONS_PER_USER` | WorkspaceAPIs | Concurrent active calls one user may hold; defaults to `5`. Raise only for a load test. |
 | `MAX_ACTIVE_VOICE_SESSIONS_PER_TENANT` | WorkspaceAPIs | Concurrent active calls one tenant may hold; defaults to `25`. Raise only for a load test. |
+| `VOICE_PHONE_CALLS_PER_TENANT_PER_HOUR` | WorkspaceAPIs | Phone starts per tenant per rolling hour; defaults to `60`. |
+| `VOICE_PHONE_CALLS_PER_USER_PER_HOUR` | WorkspaceAPIs | Inbound caller and outbound starts per user per rolling hour; defaults to `10`. |
+| `VOICE_WIDGET_SESSIONS_PER_KEY_PER_HOUR` | WorkspaceAPIs | Widget starts per API key per rolling hour; defaults to `30`. |
+| `VOICE_WIDGET_SESSIONS_PER_TENANT_PER_HOUR` | WorkspaceAPIs | Widget starts per tenant per rolling hour; defaults to `120`. |
 | `KB_CONTEXT_CACHE_TTL_SECONDS` / `KB_CONTEXT_CACHE_MAX_ENTRIES` | worker | Knowledge-base context cache; defaults to `600` seconds and `256` entries. `0` disables it. |
 | Provider keys / BYOK credential names | llmpipeline | Resolved by the existing LiteLLM STT/TTS/LLM providers; no separate voice provider configuration. |
 
@@ -372,7 +403,7 @@ From `apis/llmpipeline`:
 
 ```sh
 # Every voice suite (sessions, binding, STT, TTS, bridge, orchestration,
-# persistence, reconciler, interaction, and realtime)
+# persistence, reconciler, interaction, realtime, and the Twilio gateway)
 ./venv/Scripts/python.exe -m pytest tests -k voice -q
 
 # Focused suites
@@ -384,6 +415,7 @@ From `apis/llmpipeline`:
 ./venv/Scripts/python.exe -m pytest tests/test_voice_persistence.py -q
 ./venv/Scripts/python.exe -m pytest tests/test_voice_reconciler.py -q
 ./venv/Scripts/python.exe -m pytest tests/test_voice_realtime.py -q
+./venv/Scripts/python.exe -m pytest tests/test_voice_telephony_gateway.py -q
 ./venv/Scripts/python.exe -m pytest tests/test_voice_latency.py -q
 ./venv/Scripts/python.exe -m pytest tests/test_voice_connection.py -q
 ```
@@ -709,7 +741,9 @@ or barge-in regresses, even when P95 improves.
 - Concurrent capacity is memory-bound: each call holds one worker job process at
   roughly 0.5 GB RSS. The measured dev-host ceiling and method are in
   [Stress and teardown verification](#stress-and-teardown-verification).
-- No SIP/telephony entry point is included; callers must join the returned
-  LiveKit room.
+- The phone channel mixes every non-caller participant onto the one Twilio leg:
+  the caller-side gateway forwards the agent, then the escalation human after
+  handoff. The caller cannot separate the speakers, and post-handoff audio is
+  not recorded.
 - Enhanced noise cancellation is not implemented. `standard` and `telephony`
   are rejected at publish; only the browser-level `none` / `auto` split exists.

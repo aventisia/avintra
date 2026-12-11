@@ -59,6 +59,7 @@ import { TenantToolsLibraryPage } from "./pages/05-tenant-admin/TenantToolsLibra
 import { TenantVaultCredentialsPage } from "./pages/05-tenant-admin/TenantVaultCredentialsPage";
 import { TenantVoicePage } from "./pages/05-tenant-admin/TenantVoicePage";
 import { UsersPage } from "./pages/05-tenant-admin/UsersPage";
+import { VoiceTelephonyPage } from "./pages/05-tenant-admin/VoiceTelephonyPage";
 import { CreditPlansPage } from "./pages/06-super-admin/CreditPlansPage";
 import { PlatformSkillsLibraryPage } from "./pages/06-super-admin/PlatformSkillsLibraryPage.ee";
 import { PlatformToolsLibraryPage } from "./pages/06-super-admin/PlatformToolsLibraryPage.ee";
@@ -375,6 +376,10 @@ const routerConfig: RouteObject[] = [
                 ),
               },
             ],
+          },
+          {
+            path: "telephony",
+            element: <VoiceTelephonyPage />,
           },
           {
             path: "usage",

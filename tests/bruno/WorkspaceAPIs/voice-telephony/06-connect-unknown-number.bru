@@ -1,0 +1,21 @@
+meta {
+  name: Connect unknown number
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/numbers/11111111-2222-3333-4444-555555555555/connect
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("cannot apply a webhook to an unknown number", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+}

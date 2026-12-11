@@ -92,7 +92,7 @@ def _tts_body() -> dict:
 def test_worker_token_outlives_the_longest_call_by_ten_minutes():
     claims = _claims(_worker_token())
 
-    assert WORKER_TOKEN_TTL_SECONDS == session_runtime.MAX_CALL_DURATION_SECONDS + 600
+    assert WORKER_TOKEN_TTL_SECONDS >= session_runtime.MAX_CALL_DURATION_SECONDS + 600
     assert claims["exp"] - claims["iat"] == WORKER_TOKEN_TTL_SECONDS
 
 

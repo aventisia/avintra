@@ -1,0 +1,18 @@
+meta {
+  name: Inbound without a number speaks an error
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/inbound
+  body: none
+  auth: none
+}
+
+script:post-response {
+  test("returns spoken TwiML when Twilio sends no number", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()).to.include("not connected");
+  });
+}

@@ -1,13 +1,14 @@
-"""Twilio media gateway tests for Voice Agent Phase 5, Phase 2.
+"""Twilio media gateway tests for Voice Agent Phase 5, Phases 2-3.
 
 The μ-law tables are checked against the CPython ``audioop`` reference so the
 bridge keeps byte-exact Twilio audio after the base image drops ``audioop``.
 The stream entrypoint checks the media format and the transfer credential
-before it touches LiveKit.
+before it touches LiveKit. The caller-side gateway forwards the agent, and then
+an escalation human, to the phone.
 
 Run from ``apis/llmpipeline``:
 
-    ./.venv/Scripts/python.exe -m pytest tests/test_voice_telephony_gateway.py -q
+    ./venv/Scripts/python.exe -m pytest tests/test_voice_telephony_gateway.py -q
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import asyncio
 import json
 import struct
 import time
+from types import SimpleNamespace
 
 import jwt
 import pytest
@@ -23,7 +25,13 @@ import pytest
 from app.core.config import settings
 from app.features.auth.audience import jwt_audience
 from app.features.voice_telephony import router as telephony_router
-from app.features.voice_telephony.bridge import pcm16_to_ulaw, ulaw_to_pcm16
+from app.features.voice_telephony.bridge import (
+    CALLER_SIDE,
+    HUMAN_SIDE,
+    TelephonyBridge,
+    pcm16_to_ulaw,
+    ulaw_to_pcm16,
+)
 
 TENANT_ID = "11111111-1111-1111-1111-111111111111"
 ROOM_NAME = "voice-room"
@@ -97,6 +105,69 @@ def test_start_accepts_a_human_transfer_token() -> None:
     assert claims.transfer_id == "transfer-1"
 
 
+def test_start_accepts_a_caller_gateway_token() -> None:
+    start = _start(_token(side=CALLER_SIDE, transfer_id=""))["start"]
+
+    claims = telephony_router._claims_from_start(_WebSocket(), start)
+
+    assert claims is not None
+    assert claims.side == CALLER_SIDE
+    assert claims.transfer_id == ""
+    assert claims.caller_identity == CALLER_IDENTITY
+
+
+def _bridge(side: str) -> TelephonyBridge:
+    token = _token(side=side, transfer_id="" if side == CALLER_SIDE else "transfer-1")
+
+    async def build() -> TelephonyBridge:
+        claims = telephony_router._claims_from_start(
+            _WebSocket(), _start(token)["start"]
+        )
+        assert claims is not None
+        return TelephonyBridge(_WebSocket(), claims, "stream-1")
+
+    return asyncio.run(build())
+
+
+def test_caller_gateway_forwards_the_agent_and_then_the_escalation_human() -> None:
+    bridge = _bridge(CALLER_SIDE)
+
+    assert not bridge._is_forwardable(SimpleNamespace(identity=CALLER_IDENTITY))
+    assert bridge._is_forwardable(SimpleNamespace(identity="agent-1"))
+    assert bridge._is_forwardable(SimpleNamespace(identity="human-transfer-1"))
+
+
+def test_human_gateway_forwards_only_the_caller() -> None:
+    bridge = _bridge(HUMAN_SIDE)
+
+    assert bridge._is_forwardable(SimpleNamespace(identity=CALLER_IDENTITY))
+    assert not bridge._is_forwardable(SimpleNamespace(identity="agent-1"))
+
+
+def test_caller_gateway_joins_the_room_as_the_caller(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "LIVEKIT_API_KEY", "livekit-key")
+    monkeypatch.setattr(settings, "LIVEKIT_API_SECRET", "livekit-secret")
+
+    payload = jwt.decode(
+        _bridge(CALLER_SIDE)._room_token(),
+        options={"verify_signature": False},
+    )
+
+    assert payload["sub"] == CALLER_IDENTITY
+
+
+def test_human_gateway_joins_the_room_as_the_transfer_human(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "LIVEKIT_API_KEY", "livekit-key")
+    monkeypatch.setattr(settings, "LIVEKIT_API_SECRET", "livekit-secret")
+
+    payload = jwt.decode(
+        _bridge(HUMAN_SIDE)._room_token(),
+        options={"verify_signature": False},
+    )
+
+    assert payload["sub"] == "human-transfer-1"
+
+
 def test_start_rejects_a_token_for_another_scope() -> None:
     start = _start(_token(scope="voice-worker"))["start"]
 
@@ -107,6 +178,21 @@ def test_start_rejects_a_non_human_side_token() -> None:
     start = _start(_token(side="agent"))["start"]
 
     assert telephony_router._claims_from_start(_WebSocket(), start) is None
+
+
+def test_start_rejects_a_human_token_without_a_transfer_id() -> None:
+    start = _start(_token(transfer_id=""))["start"]
+
+    assert telephony_router._claims_from_start(_WebSocket(), start) is None
+
+
+def test_unsubscribed_tracks_are_pruned() -> None:
+    bridge = _bridge(CALLER_SIDE)
+    bridge._forwarded_tracks.add("TR1")
+
+    bridge._on_track_unsubscribed(SimpleNamespace(sid="TR1"), None, None)
+
+    assert bridge._forwarded_tracks == set()
 
 
 def test_start_rejects_a_token_without_a_room_binding() -> None:

@@ -26,10 +26,6 @@ export const VOICE_FIELDS = {
   escalationCondition: "__EscalationCondition__Voice",
   escalationFallback: "__EscalationFallback__Voice",
   escalationFallbackMessage: "__EscalationFallbackMessage__Voice",
-  telephonyCredentialName: "__CredentialName__Twilio",
-  telephonyCallerId: "__TelephonyCallerId__Voice",
-  telephonySipDomain: "__TelephonySipDomain__Voice",
-  telephonySipFromNumber: "__TelephonySipFromNumber__Voice",
   firstSpeaker: "__FirstSpeaker__Voice",
   introduction: "__Introduction__Voice",
   engineMode: "__EngineMode__Voice",
@@ -124,9 +120,6 @@ export const VOICE_ESCALATION_LIMITS = {
   maxConditionLength: 300,
   maxDtmfLength: 32,
   maxFallbackMessageLength: 500,
-  maxPhoneLength: 20,
-  maxSipDomainLength: 200,
-  maxCredentialNameLength: 200,
 } as const;
 
 export const VOICE_SIP_TARGET_LABELS: Record<VoiceSipTargetType, string> = {

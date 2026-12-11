@@ -1,0 +1,36 @@
+meta {
+  name: Rejects an invalid caller ID
+  type: http
+  seq: 2
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "twilioCredentialId": "11111111-1111-1111-1111-111111111111",
+      "callerIdNumber": "415-555-0123",
+      "sipDomain": "",
+      "sipFromNumber": ""
+  }
+}
+
+script:post-response {
+  test("rejects a caller ID that is not E.164", function() {
+    expect(res.getStatus()).to.equal(422);
+    expect(res.getBody()).to.include("E.164");
+  });
+}
+
+docs {
+  > The invalid draft is refused before any row is written, so this request never
+  > changes the tenant setting.
+}

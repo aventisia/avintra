@@ -1,0 +1,28 @@
+meta {
+  name: Inbound unknown number speaks an error
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/inbound
+  body: form-urlencoded
+  auth: none
+}
+
+body:form-urlencoded {
+  to: +19995550123
+}
+
+script:post-response {
+  test("returns spoken TwiML instead of dialing an agent", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getHeaders()["content-type"]).to.include("application/xml");
+    expect(res.getBody()).to.include("not connected");
+  });
+}
+
+docs {
+  > A number with no tenant mapping never reaches Twilio signature validation
+  > because there is no tenant whose secret could verify it.
+}

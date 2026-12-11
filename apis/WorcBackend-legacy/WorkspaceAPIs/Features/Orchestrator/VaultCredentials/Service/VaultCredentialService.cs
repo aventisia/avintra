@@ -1766,6 +1766,13 @@ public class VaultCredentialService : IVaultCredentialService
 
     private bool IsAllowedTenantCredentialType(VaultCredentialTypesEnum type)
     {
+        // IMPORTANT NOTE: the tenant telephony setting resolves its Twilio account outside any
+        // space (phone webhooks), so the Twilio credential must be allowed at tenant scope.
+        if (type == VaultCredentialTypesEnum.Twilio)
+        {
+            return true;
+        }
+
         var oauthPlugin = MapVaultCredentialTypeToCorsairOAuthPlugin(type);
         return IsModelProviderType(type)
             ? oauthPlugin is null

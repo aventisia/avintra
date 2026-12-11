@@ -22,6 +22,7 @@ from app.features.voice_sessions.worker_token import (
     issue_worker_token,
     verify_worker_token,
 )
+from voice_agent import settings_client
 from voice_agent.metadata import VoiceSessionRejected, parse_job_metadata, validate_job
 from voice_agent.settings_client import claims_with_tenant_container
 
@@ -141,6 +142,140 @@ def test_job_metadata_binds_the_caller():
     assert claims.mode == "live"
     assert claims.space_id == "space-1"
     assert claims.env_type == "dev"
+
+
+def test_session_request_carries_the_channel_source_and_variables():
+    request = VoiceSessionRequest(
+        flow_version_id=FLOW_VERSION_ID,
+        flow_id=FLOW_ID,
+        conversation_id=CONVERSATION_ID,
+        mode="live",
+        voice_source="Widget",
+        variables={"plan": "pro"},
+    )
+
+    metadata = json.loads(
+        session_service.build_dispatch_metadata(
+            request,
+            _user(),
+            ROOM_NAME,
+            _worker_token(),
+        )
+    )
+
+    assert metadata["voice_source"] == "Widget"
+    assert metadata["variables"] == {"plan": "pro"}
+
+
+def test_session_request_rejects_an_unknown_source():
+    with pytest.raises(ValueError):
+        VoiceSessionRequest(
+            flow_version_id=FLOW_VERSION_ID,
+            flow_id=FLOW_ID,
+            conversation_id=CONVERSATION_ID,
+            mode="live",
+            voice_source="Browser",
+        )
+
+
+def test_session_request_rejects_too_many_variables():
+    with pytest.raises(ValueError):
+        VoiceSessionRequest(
+            flow_version_id=FLOW_VERSION_ID,
+            flow_id=FLOW_ID,
+            conversation_id=CONVERSATION_ID,
+            mode="live",
+            variables={f"key{index}": "value" for index in range(21)},
+        )
+
+
+def test_job_metadata_carries_the_channel_source_and_variables():
+    claims = parse_job_metadata(
+        _metadata(
+            voice_source="PhoneInbound",
+            variables={"account": "A-1"},
+        )
+    )
+
+    assert claims.voice_source == "PhoneInbound"
+    assert claims.variables == {"account": "A-1"}
+
+
+def test_job_metadata_defaults_to_the_studio_source():
+    assert parse_job_metadata(_metadata()).voice_source == "Studio"
+
+
+def test_job_metadata_rejects_an_unknown_source():
+    with pytest.raises(VoiceSessionRejected):
+        parse_job_metadata(_metadata(voice_source="Browser"))
+
+
+def test_job_metadata_rejects_too_many_variables():
+    variables = {f"key{index}": "value" for index in range(21)}
+
+    with pytest.raises(VoiceSessionRejected):
+        parse_job_metadata(_metadata(variables=variables))
+
+
+def test_job_metadata_rejects_an_overlong_variable_key():
+    with pytest.raises(VoiceSessionRejected):
+        parse_job_metadata(_metadata(variables={"k" * 101: "value"}))
+
+
+def test_session_request_rejects_variables_beyond_the_header_cap():
+    with pytest.raises(ValueError):
+        VoiceSessionRequest(
+            flow_version_id=FLOW_VERSION_ID,
+            flow_id=FLOW_ID,
+            conversation_id=CONVERSATION_ID,
+            mode="live",
+            variables={f"key{index}": "x" * 500 for index in range(9)},
+        )
+
+
+def test_settings_reject_variables_beyond_the_header_cap(monkeypatch):
+    claims = parse_job_metadata(
+        _metadata(variables={f"key{index}": "x" * 500 for index in range(9)})
+    )
+    monkeypatch.setattr(
+        settings_client,
+        "async_httpx_client",
+        lambda: pytest.fail("settings client must not be called"),
+    )
+
+    with pytest.raises(VoiceSessionRejected):
+        asyncio.run(settings_client.fetch_settings(claims))
+
+
+def test_settings_request_sends_the_channel_variables(monkeypatch):
+    claims = parse_job_metadata(
+        _metadata(voice_source="Widget", variables={"plan": "pro"})
+    )
+    captured: dict[str, dict] = {}
+
+    class _Response:
+        is_success = True
+
+        def json(self) -> dict:
+            return {
+                "data": {
+                    "flowVersionId": str(FLOW_VERSION_ID),
+                    "flowId": str(FLOW_ID),
+                    "engineMode": "pipeline",
+                }
+            }
+
+    class _Client:
+        async def get(self, url, headers=None, params=None, timeout=None):
+            captured["headers"] = headers
+            return _Response()
+
+    monkeypatch.setattr(settings_client, "async_httpx_client", lambda: _Client())
+
+    data = asyncio.run(settings_client.fetch_settings(claims))
+
+    assert data["engineMode"] == "pipeline"
+    assert captured["headers"]["X-Voice-Variables"] == '{"plan":"pro"}'
 
 
 def test_settings_bind_the_tenant_recording_container():
