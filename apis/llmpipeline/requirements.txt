@@ -63,8 +63,9 @@ langchain-openrouter>=0.2,<2.0
 
 # LiteLLM provider abstraction layer (LLM Providers v2 feature)
 # 1.108.3 adds Gemini audio transcription, which the voice worker needs for
-# googlegemini STT models.
-litellm>=1.108.3,<2.0.0
+# googlegemini STT models. 1.113.2 fixes dropped pooled keep-alive requests and
+# gpt-4o-mini-tts spend accounting.
+litellm>=1.113.2,<2.0.0
 
 # LiveKit voice sessions: server SDK (rooms, dispatch, tokens) and the agent worker.
 livekit-api==1.2.2
