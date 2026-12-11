@@ -23,10 +23,10 @@ body:json {
 }
 
 tests {
-  test("imports SKILL.md plus sibling files", function () {
+  test("imports SKILL.md plus the nested scripts tree", function () {
     expect(res.status).to.equal(201);
     expect(res.body.data.name).to.equal("github-pdf-import-test");
-    expect(res.body.data.fileCount).to.equal(4);
+    expect(res.body.data.fileCount).to.equal(12);
     expect(res.body.data.isTenantWideAccess).to.equal(false);
   });
 }

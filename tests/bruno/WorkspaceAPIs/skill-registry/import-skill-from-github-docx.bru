@@ -1,0 +1,41 @@
+meta {
+  name: Import docx skill from GitHub
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/import-from-github
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "github-docx-import-test",
+    "description": "Imported from a public GitHub skill folder for nested file evidence.",
+    "githubUrl": "https://github.com/anthropics/skills/tree/main/skills/docx"
+  }
+}
+
+tests {
+  test("imports SKILL.md and the nested office and template files", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.data.name).to.equal("github-docx-import-test");
+    expect(res.body.data.fileCount).to.equal(61);
+    expect(res.body.message).to.not.contain("skipped");
+  });
+}
+
+script:post-response {
+  if(res.getStatus() == 201){
+      bru.setGlobalEnvVar(
+          "IMPORTED_DOCX_SKILL_ID",
+          res.getBody().data.id
+      );
+  }
+}

@@ -5,5 +5,4 @@ export interface SkillGitHubPreviewDto {
   name: string;
   description: string;
   fileCount: number;
-  skippedNested: number;
 }

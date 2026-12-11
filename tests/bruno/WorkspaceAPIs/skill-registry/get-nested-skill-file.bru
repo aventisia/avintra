@@ -1,0 +1,23 @@
+meta {
+  name: Get a nested skill file
+  type: http
+  seq: 30
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{IMPORTED_DOCX_SKILL_ID}}/files/{{NESTED_SKILL_FILE_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("returns the nested file with its content", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.data.fileName).to.equal("scripts/manually-added.py");
+    expect(res.body.data.content).to.equal("# manually added nested file");
+  });
+}
