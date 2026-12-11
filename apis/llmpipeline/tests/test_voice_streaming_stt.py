@@ -16,7 +16,7 @@ import asyncio
 
 import pytest
 from livekit.agents import metrics, stt
-from livekit.plugins import elevenlabs
+from livekit.plugins import elevenlabs, openai
 
 from app.features.litellm.core.credentials import CredentialResolution
 from voice_agent import stt_adapter, usage
@@ -28,6 +28,7 @@ from voice_agent.stt_adapter import (
     build_stt,
     build_stt_request,
     build_user,
+    is_streaming_adapter,
     uses_streaming_stt,
 )
 from voice_agent.usage import StreamingSTTUsageRecorder
@@ -237,3 +238,160 @@ def test_a_posting_failure_does_not_escape_the_flush(monkeypatch):
 
     recorder.on_metrics_collected(_stt_metrics(streamed=True, audio_duration=1.0))
     asyncio.run(recorder.flush())
+
+
+def _openai_settings(model: str = "gpt-4o-mini-transcribe", **stt_overrides) -> dict:
+    return _settings(
+        model=model,
+        **{"provider": "openai", "credentialName": "my-openai", **stt_overrides},
+    )
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "gpt-4o-mini-transcribe",
+        "gpt-4o-transcribe",
+        "GPT-4o-Mini-Transcribe",
+        "gpt-4o-mini-transcribe-2025-12-15",
+    ],
+)
+def test_the_callers_own_openai_gpt_4o_transcribe_key_streams(model):
+    request = build_stt_request(_claims(), _openai_settings(model=model))
+
+    assert uses_streaming_stt(request) is True
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["whisper-1", "gpt-4o-transcribe-diarize", "gpt-4o-mini-tts", "scribe_v2_realtime"],
+)
+def test_other_openai_models_keep_the_batch_path(model):
+    request = build_stt_request(_claims(), _openai_settings(model=model))
+
+    assert uses_streaming_stt(request) is False
+
+
+@pytest.mark.parametrize("credential_name", [None, "", "   "])
+def test_openai_without_the_callers_own_key_keeps_the_batch_path(credential_name):
+    request = build_stt_request(
+        _claims(), _openai_settings(credentialName=credential_name)
+    )
+
+    assert uses_streaming_stt(request) is False
+
+
+def test_openai_gpt_4o_transcribe_builds_the_realtime_adapter_with_detected_language(
+    monkeypatch,
+):
+    _patch_credentials(monkeypatch, {"api_key": "openai-key"})
+    request = build_stt_request(_claims(), _openai_settings())
+
+    adapter = build_stt(request=request, user=build_user(_claims()), vad=object())
+
+    assert isinstance(adapter, openai.STT)
+    assert adapter.model == "gpt-4o-mini-transcribe"
+    assert adapter.provider == "api.openai.com"
+    assert adapter.capabilities.streaming is True
+    assert adapter.capabilities.interim_results is True
+    # IMPORTANT NOTE: openai.STT exposes no public accessor for these values.
+    options = getattr(adapter, "_opts", None)
+    assert options is not None
+    assert getattr(options, "detect_language", None) is True
+    assert getattr(options, "languages", None) == []
+    assert getattr(adapter, "_client").api_key == "openai-key"
+
+
+def test_openai_realtime_adapter_transcribes_in_the_requested_language(monkeypatch):
+    _patch_credentials(monkeypatch, {"api_key": "openai-key"})
+    request = build_stt_request(_claims(), _openai_settings()).model_copy(
+        update={"language": "hi"}
+    )
+
+    adapter = build_stt(request=request, user=build_user(_claims()), vad=object())
+
+    options = getattr(adapter, "_opts", None)
+    assert getattr(options, "detect_language", None) is False
+    assert getattr(options, "languages", None) == ["hi"]
+
+
+def test_openai_realtime_adapter_uses_the_vault_api_base_on_the_openai_host(
+    monkeypatch,
+):
+    _patch_credentials(
+        monkeypatch,
+        {"api_key": "openai-key", "api_base": "https://api.openai.com/v1/"},
+    )
+    request = build_stt_request(_claims(), _openai_settings())
+
+    adapter = build_stt(request=request, user=build_user(_claims()), vad=object())
+
+    assert isinstance(adapter, openai.STT)
+    assert str(getattr(adapter, "_client").base_url) == "https://api.openai.com/v1/"
+
+
+def test_a_custom_openai_api_base_keeps_the_batch_path(monkeypatch):
+    _patch_credentials(
+        monkeypatch,
+        {"api_key": "gateway-key", "api_base": "https://gateway.example.com/v1"},
+    )
+    request = build_stt_request(_claims(), _openai_settings())
+
+    adapter = build_stt(request=request, user=build_user(_claims()), vad=object())
+
+    assert isinstance(adapter, stt.StreamAdapter)
+    assert is_streaming_adapter(adapter) is False
+
+
+def test_a_missing_openai_key_is_a_credential_configuration_error(monkeypatch):
+    _patch_credentials(monkeypatch, {})
+    request = build_stt_request(_claims(), _openai_settings())
+
+    with pytest.raises(STTConfigurationError) as raised:
+        build_stt(request=request, user=build_user(_claims()), vad=object())
+
+    assert raised.value.code == ERROR_CODE_CREDENTIALS_UNAVAILABLE
+    assert "OpenAI" in str(raised.value)
+
+
+def test_the_built_adapter_decides_whether_the_call_streams(monkeypatch):
+    _patch_credentials(monkeypatch, {"api_key": "key"})
+    user = build_user(_claims())
+
+    openai_stt = build_stt(
+        request=build_stt_request(_claims(), _openai_settings()),
+        user=user,
+        vad=object(),
+    )
+    eleven_stt = build_stt(
+        request=build_stt_request(_claims(), _settings()),
+        user=user,
+        vad=object(),
+    )
+    batch_stt = build_stt(
+        request=build_stt_request(_claims(), _settings(model="scribe_v2")),
+        user=user,
+        vad=object(),
+    )
+
+    assert is_streaming_adapter(openai_stt) is True
+    assert is_streaming_adapter(eleven_stt) is True
+    assert is_streaming_adapter(batch_stt) is False
+    assert is_streaming_adapter(object()) is False
+
+
+def test_openai_streamed_seconds_without_a_credit_service_post_nothing(monkeypatch):
+    posted: list[tuple] = []
+    monkeypatch.setattr(
+        usage, "post_byok_usage", lambda *args: posted.append(args)
+    )
+    recorder = StreamingSTTUsageRecorder(
+        _claims(), build_stt_request(_claims(), _openai_settings())
+    )
+
+    recorder.on_metrics_collected(_stt_metrics(streamed=True, audio_duration=4.0))
+    asyncio.run(recorder.flush())
+    asyncio.run(recorder.flush())
+
+    assert posted == []
+    assert recorder._audio_seconds == 0.0

@@ -579,7 +579,8 @@ configuration with a live call and print the p50/p95 table:
 
 Batch and streaming are both `engineMode=pipeline`: batch uses any non-realtime
 STT model through LiveKit's `StreamAdapter`, streaming uses `elevenlabs` with
-`scribe_v2_realtime`. Realtime is `engineMode=realtime` with
+`scribe_v2_realtime` or `openai` with `gpt-4o-transcribe` or
+`gpt-4o-mini-transcribe` on the caller's own key. Realtime is `engineMode=realtime` with
 `VOICE_REALTIME_TURN_DETECTION` set to the profile under test (unset means
 `server_300`). Record the baseline with `preemptiveGeneration=true`, the shipping
 value for new agents. A pipeline row with it off is a comparison run, not the

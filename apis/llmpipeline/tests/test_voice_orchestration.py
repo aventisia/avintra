@@ -23,6 +23,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from livekit.agents import AutoSubscribe, llm, stt
+from livekit.plugins import elevenlabs
 
 from voice_agent import session_runtime, stt_adapter
 from app.features.litellm.tts.litellm_tts_provider import LiteLLMTTSProvider
@@ -1138,7 +1139,12 @@ def test_turn_end_waits_follow_the_stt_mode_and_its_env_override(
 ):
     for name, value in env.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(session_runtime, "build_stt", lambda **_kwargs: object())
+    streams = model == "scribe_v2_realtime"
+    monkeypatch.setattr(
+        session_runtime,
+        "build_stt",
+        lambda **_kwargs: elevenlabs.STT(api_key="eleven-key") if streams else object(),
+    )
     ctx = _FakeJobContext()
     fake_session = _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
 
