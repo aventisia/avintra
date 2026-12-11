@@ -9,13 +9,13 @@ import { VOICE_AGENT_NODE_NAME } from "@/features/react-flow/utils/voice-agent-g
 import { getCachedNodeConfig, getNodeConfig } from "../../apis/get-node-config";
 import { useDynamicConfigPanelStore } from "../../stores/dcp-store";
 import { DCPFieldSchemaType } from "../../types/dcp-field-schema-type";
-import { isTtsPreviewSupported } from "../../utils/voice-preview.util";
 import { ConfigFieldCard } from "./ConfigFieldCard";
 import { VoicePronunciationField, toPronunciationRows } from "./VoicePronunciationField";
-
-const VOICE_PRONUNCIATION_CATEGORY = "Pronunciation";
-const PRONUNCIATION_TOGGLE_NAME = "__PronunciationEnabled__Voice";
-const PRONUNCIATION_FIELD_NAME = "__Pronunciation__Voice";
+import {
+  PRONUNCIATION_FIELD_NAME,
+  PRONUNCIATION_TOGGLE_NAME,
+  usePronunciationProviderNote,
+} from "./voice-pronunciation.hook";
 
 type CachedNodeConfig = DCPFieldSchemaType[] | { fields?: DCPFieldSchemaType[] };
 
@@ -58,7 +58,11 @@ export const VoicePronunciationTab = () => {
     [cachedFields, fallbackFields],
   );
   const pronunciationFields = useMemo(
-    () => allFields.filter((field) => field.category === VOICE_PRONUNCIATION_CATEGORY),
+    () =>
+      allFields.filter(
+        (field) =>
+          field.name === PRONUNCIATION_TOGGLE_NAME || field.name === PRONUNCIATION_FIELD_NAME,
+      ),
     [allFields],
   );
   const fieldByName = useMemo(
@@ -67,15 +71,11 @@ export const VoicePronunciationTab = () => {
   );
 
   const { control, formState } = useFormContext();
-  const [pronunciationEnabled, pronunciationValue, engineMode, ttsProvider] = useWatch({
+  const [pronunciationEnabled, pronunciationValue] = useWatch({
     control,
-    name: [
-      PRONUNCIATION_TOGGLE_NAME,
-      PRONUNCIATION_FIELD_NAME,
-      "__EngineMode__Voice",
-      "__ModelConfig__TextToSpeech.provider",
-    ],
+    name: [PRONUNCIATION_TOGGLE_NAME, PRONUNCIATION_FIELD_NAME],
   });
+  const providerNote = usePronunciationProviderNote();
 
   if (!nodeName || nodeName !== VOICE_AGENT_NODE_NAME) {
     return null;
@@ -99,12 +99,6 @@ export const VoicePronunciationTab = () => {
     formState.errors[PRONUNCIATION_FIELD_NAME] || formState.errors[PRONUNCIATION_TOGGLE_NAME],
   );
   const pronunciationToggle = fieldByName.get(PRONUNCIATION_TOGGLE_NAME);
-  const providerNote =
-    engineMode === "realtime"
-      ? "Realtime agents apply these terms through their spoken instructions."
-      : ttsProvider && !isTtsPreviewSupported(ttsProvider as string)
-        ? "This voice can't be previewed, but the terms still apply wherever it speaks."
-        : null;
 
   // IMPORTANT NOTE: the field stays mounted while the switch is off so its saved value still reaches
   // the flushed inputKeys; hidden is CSS-only.
