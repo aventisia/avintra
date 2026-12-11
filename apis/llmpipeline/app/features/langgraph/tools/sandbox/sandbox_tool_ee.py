@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Sequence
 
 from langchain_core.tools import tool
 
@@ -11,6 +12,7 @@ from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.providers.anthropic_provider import HOME_CHAT_ACTION
 from app.features.langgraph.tools.sandbox.artifact_upload_ee import save_produced_files
+from app.features.langgraph.tools.sandbox.attachment_staging_ee import INPUTS_DIR, Attachment, stage_attachments
 from app.features.langgraph.tools.sandbox.backend_ee import (
     CodeTooLarge,
     ExecResult,
@@ -20,6 +22,7 @@ from app.features.langgraph.tools.sandbox.backend_ee import (
     SandboxLimitReached,
     SandboxSpec,
     SandboxUnavailable,
+    SandboxUserBusy,
 )
 from app.features.langgraph.tools.sandbox.remote_docker_backend_ee import RemoteDockerBackend
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
@@ -28,10 +31,14 @@ RUN_PYTHON_TOOL_NAME = "run_python"
 DEFAULT_TIMEOUT_S = 60
 MAX_TIMEOUT_S = 120
 MAX_STREAM_CHARS = 16_000
-INPUTS_DIR = "inputs"
 LARGE_RESULT_CHARS = 20_000
 PREVIEW_CHARS = 600
 PROCESS_LIMIT_MARKER = re.compile(r"BlockingIOError|Resource temporarily unavailable|can't start new thread")
+PREVIOUS_END_NOTES = {
+    "replaced": "Your earlier sandbox for this chat was removed to make room for another of the user's chats.",
+    "reaped": "Your earlier sandbox for this chat was removed after a period of inactivity.",
+}
+DEFAULT_PREVIOUS_END_NOTE = "Your earlier sandbox for this chat stopped working and was replaced."
 
 _backend: SandboxBackend | None = None
 
@@ -44,11 +51,15 @@ async def run_python(code: str, timeout_seconds: int = DEFAULT_TIMEOUT_S) -> dic
     Use it for calculations, data analysis, charts and building files. Each call starts a
     fresh process, so keep state in files rather than variables. Files written to
     /workspace/outputs/ are attached to the chat (png, jpg, svg, csv, json, txt, html, pdf,
-    xlsx, docx, pptx; up to 10 MB each). Data the user gave you may be under /workspace/inputs/.
-    Installed: pandas, numpy, matplotlib, openpyxl, xlsxwriter, python-docx, python-pptx, pypdf,
-    reportlab, pillow, beautifulsoup4, lxml. There is no general internet access, so do not
-    download anything. Work in /workspace (or /tmp); files may be removed after a period of inactivity.
-    Print what you want to see: stdout and stderr come back, truncated when long.
+    xlsx, docx, pptx; up to 10 MB each). Text files the user attached to the chat are copied to
+    /workspace/inputs/ under their own names before each run (a spreadsheet or Word document
+    arrives as its extracted text, named like report.xlsx.txt), so read them there instead of
+    pasting their content into the code. Installed: pandas, numpy, scipy, scikit-learn, statsmodels,
+    matplotlib, seaborn, openpyxl, xlsxwriter, python-docx, python-pptx, pypdf, reportlab, pillow,
+    beautifulsoup4, lxml. The network is closed except PyPI: pip install works only when this server
+    allows it, and nothing else can be downloaded. Work in /workspace (or /tmp); files may be removed
+    after a period of inactivity. Print what you want to see: stdout and stderr come back, truncated
+    when long, and a run that prints more than about 64 KB is stopped, so summarise or write to a file.
 
     Args:
         code: The complete Python program to run.
@@ -96,6 +107,7 @@ async def run_python_call(
     user: User | None,
     args: dict,
     backend: SandboxBackend | None = None,
+    attachments: Sequence[Attachment] = (),
 ) -> tuple[str, bool]:
     # IMPORTANT NOTE: re-checked here, not only when the tool is offered, so a model that names the tool
     # on a request that was never offered it (voice, agents, Community) still gets nothing.
@@ -111,15 +123,22 @@ async def run_python_call(
     try:
         spec = SandboxSpec(str(user.tenant_id), str(user.user_id), request.conversation_id)
         ref = await backend.create(spec)
+        await stage_attachments(backend, ref, attachments)
         result = await backend.exec(ref, code, timeout_s)
         outcomes = []
         if result.files:
             outcomes = await save_produced_files(
                 backend, ref, result.files, user=user, conversation_id=request.conversation_id
             )
+    except SandboxUserBusy:
+        return (
+            "The code sandbox is busy running code for another of this user's chats, and each user can "
+            "run one at a time. Tell the user to try again once that run finishes, and carry on without running code.",
+            True,
+        )
     except SandboxLimitReached:
         return (
-            "The code sandbox is busy: the limit of running sandboxes is reached. "
+            "The code sandbox is busy: the limit of running sandboxes on this server is reached. "
             "Tell the user it is busy and carry on without running code.",
             True,
         )
@@ -134,7 +153,7 @@ async def run_python_call(
             "Tell the user and carry on without running code.",
             True,
         )
-    return _describe(result, outcomes), False
+    return _describe(result, outcomes, ref.previous_end), False
 
 
 def _clamp_timeout(value) -> int:
@@ -149,7 +168,7 @@ def _clip(text: str, truncated: bool) -> str:
     return text[:MAX_STREAM_CHARS] + "\n[output truncated]"
 
 
-def _describe(result: ExecResult, outcomes) -> str:
+def _describe(result: ExecResult, outcomes, previous_end: str | None = None) -> str:
     report = {
         "exit_code": result.exit_code,
         "stdout": _clip(result.stdout, result.stdout_truncated),
@@ -161,10 +180,20 @@ def _describe(result: ExecResult, outcomes) -> str:
     if dropped:
         report["files_not_saved"] = dropped
     notes = []
+    if previous_end:
+        notes.append(
+            f"{PREVIOUS_END_NOTES.get(previous_end, DEFAULT_PREVIOUS_END_NOTE)} This run started in a new "
+            "sandbox, so files from earlier runs are gone."
+        )
     if result.timed_out:
         notes.append("The run hit its time limit and was stopped.")
     if result.oom_killed:
         notes.append("The run used more memory than allowed and was stopped.")
+    if result.output_limit_hit:
+        notes.append(
+            "The run printed more than the output limit and was stopped. Print less: summarise, "
+            "or write the data to a file in /workspace/outputs/."
+        )
     if PROCESS_LIMIT_MARKER.search(result.stderr):
         notes.append("The run hit the limit on processes or threads it may start.")
     if result.workspace_reset:

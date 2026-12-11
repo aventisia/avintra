@@ -36,6 +36,7 @@ async def test_rejects_malformed_session_keys(client):
 async def test_create_exec_destroy_round_trip(client):
     created = await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
     assert created.status_code == 200 and created.json()["created"] is True
+    assert created.json()["previous_end"] is None
     ran = await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "print('hi')"}, headers=AUTH)
     assert ran.status_code == 200 and ran.json()["stdout"] == "hi\n"
     assert (await client.delete(f"/v1/sessions/{KEY_A}", headers=AUTH)).json() == {"destroyed": True}
@@ -70,3 +71,29 @@ async def test_file_round_trip_and_bad_base64(client):
 async def test_healthz_needs_no_token_and_reports_runtime(client):
     response = await client.get("/healthz")
     assert response.status_code == 200 and response.json()["runtime"] == "runsc"
+
+
+async def test_a_user_busy_refusal_has_its_own_code(client):
+    manager = client._transport.app.state.manager
+    await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
+    async with manager.sessions[KEY_A].lock:
+        refused = await client.put(f"/v1/sessions/{'b' * 64}", json={"context": {**BODY["context"], "conversation_id": "d"}}, headers=AUTH)
+    assert refused.status_code == 429 and refused.json()["code"] == "user_busy"
+
+
+async def test_create_says_why_the_previous_sandbox_for_the_chat_went_away(client):
+    await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
+    await client.put(f"/v1/sessions/{'b' * 64}", json={"context": {**BODY["context"], "conversation_id": "d"}}, headers=AUTH)
+    again = await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
+    assert again.json()["created"] is True and again.json()["previous_end"] == "replaced"
+
+
+async def test_create_keeps_saying_why_the_sandbox_was_replaced_until_it_runs_code(client):
+    await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
+    await client.put(f"/v1/sessions/{'b' * 64}", json={"context": {**BODY["context"], "conversation_id": "d"}}, headers=AUTH)
+    await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
+    second = await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
+    assert second.json()["created"] is False and second.json()["previous_end"] == "replaced"
+    await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "print(1)"}, headers=AUTH)
+    third = await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
+    assert third.json()["created"] is False and third.json()["previous_end"] is None

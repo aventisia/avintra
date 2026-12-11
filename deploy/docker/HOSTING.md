@@ -613,7 +613,7 @@ Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsa
 | Runner/desktop download missing or old                                  | Copy `files/binaries/` from another server of the branch; check `AVINTRA_FILES_ROOT`     |
 | Publish script `Permission denied`                                      | Folder owners from step 2                                                                |
 | `sandbox-api` unhealthy or "the code sandbox is not available"          | `docker compose logs sandbox-api`: `runsc` missing or Docker group id (Code sandbox)     |
-| Sandbox says "busy"                                                     | `SANDBOX_MAX_LIVE` or `SANDBOX_MAX_PER_USER` reached; wait for idle removal              |
+| Sandbox says "busy"                                                     | "Another of this user's chats" is `SANDBOX_MAX_PER_USER`; "this server" is `SANDBOX_MAX_LIVE`; wait for idle removal |
 
 ## Switch a server from bare metal
 

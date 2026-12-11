@@ -104,9 +104,11 @@ def test_infinite_loop_is_killed_at_timeout(sandbox):
 
 
 def test_infinite_print_is_truncated(sandbox):
-    report = sandbox.run("while True:\n    print('x' * 1000)\n", timeout_s=3)
-    assert report["stdout_truncated"]
+    report = sandbox.run("while True:\n    print('x' * 1000)\n", timeout_s=30)
+    assert report["stdout_truncated"] and report["output_limit_hit"]
+    assert report["exit_code"] is None and not report["timed_out"]
     assert len(report["stdout"]) < 1_000_000
+    assert sandbox.run("print('alive')")["stdout"] == "alive\n"
 
 
 def test_no_direct_internet(sandbox):

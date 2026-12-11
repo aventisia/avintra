@@ -15,6 +15,7 @@ from app.features.langgraph.tools.sandbox.backend_ee import (
     SandboxRef,
     SandboxSpec,
     SandboxUnavailable,
+    SandboxUserBusy,
 )
 from app.features.langgraph.tools.sandbox.session_key_ee import derive_session_key
 
@@ -38,7 +39,12 @@ class RemoteDockerBackend:
             }
         }
         data = (await self._send("PUT", f"/v1/sessions/{key}", json=body)).json()
-        return SandboxRef(session_key=key, sandbox_id=data["sandbox_id"], created=bool(data.get("created")))
+        return SandboxRef(
+            session_key=key,
+            sandbox_id=data["sandbox_id"],
+            created=bool(data.get("created")),
+            previous_end=data.get("previous_end"),
+        )
 
     async def exec(self, ref: SandboxRef, code: str, timeout_s: int) -> ExecResult:
         response = await self._send(
@@ -59,6 +65,7 @@ class RemoteDockerBackend:
             duration_ms=data["duration_ms"],
             workspace_reset=data["workspace_reset"],
             files=[ProducedFile(name=item["path"], size_bytes=item["size_bytes"]) for item in data["files"]],
+            output_limit_hit=bool(data.get("output_limit_hit")),
         )
 
     async def write_file(self, ref: SandboxRef, path: str, data: bytes) -> None:
@@ -94,6 +101,8 @@ def _error_for(response: httpx.Response) -> Exception:
         code = response.json().get("code", "")
     except ValueError:
         code = ""
+    if code == "user_busy":
+        return SandboxUserBusy("the user already has a sandbox running code")
     if response.status_code == 429 or code == "limit_reached":
         return SandboxLimitReached("the sandbox limit is reached")
     if code == "path_not_allowed":

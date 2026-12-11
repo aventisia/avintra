@@ -10,3 +10,7 @@ reportlab
 pillow
 beautifulsoup4
 lxml
+scipy
+scikit-learn
+statsmodels
+seaborn

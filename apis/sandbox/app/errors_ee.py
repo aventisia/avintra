@@ -10,6 +10,10 @@ class SandboxLimitReached(SandboxError):
     code = "limit_reached"
 
 
+class UserSandboxBusy(SandboxLimitReached):
+    code = "user_busy"
+
+
 class NoSuchSandbox(SandboxError):
     code = "no_such_sandbox"
 
