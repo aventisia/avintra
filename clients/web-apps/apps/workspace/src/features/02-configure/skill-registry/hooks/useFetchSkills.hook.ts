@@ -65,14 +65,23 @@ export const useFetchSkills = () => {
 
   // Scope the merged library catalog to the curation page: the platform
   // (Multi-tenant console) page lists global rows only, so tenant-added and
-  // custom rows never appear there. The tenant page keeps globals plus
-  // tenant rows, and the space Library tab keeps the full effective catalog.
+  // custom rows never appear there. The tenant page and the space Library tab
+  // hide skills disabled platform-wide at the source, while tenant opt-outs
+  // stay visible so they can be re-enabled.
   const scopedData = useMemo(() => {
-    if (scope !== "platform") return activeQuery.data;
     if (!activeQuery.data?.data) return activeQuery.data;
+    if (scope === "platform") {
+      return {
+        ...activeQuery.data,
+        data: activeQuery.data.data.filter((skill) => skill.isGlobal === true),
+      };
+    }
     return {
       ...activeQuery.data,
-      data: activeQuery.data.data.filter((skill) => skill.isGlobal === true),
+      data: activeQuery.data.data.filter(
+        (skill) =>
+          !(skill.isGlobal === true && skill.isActive === false && skill.isTenantDisabled !== true),
+      ),
     };
   }, [activeQuery.data, scope]);
 
