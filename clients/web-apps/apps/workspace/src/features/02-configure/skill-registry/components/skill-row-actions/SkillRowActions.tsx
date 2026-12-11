@@ -11,9 +11,12 @@ import { ResourceUserAccessRowAction } from "@/features/resource-user-access/com
 import { ResourceAccessTypeEnum } from "@/features/resource-user-access/enums/resource-access-type-enum";
 import { ResourceTypeEnum } from "@/features/resource-user-access/enums/resource-type-enum";
 
-import { TABLE_TAB_QUERY_PARAM } from "../../constants";
+import { SKILL_DIALOG_ENTITIES, TABLE_TAB_QUERY_PARAM } from "../../constants";
+import { useSkillScope } from "../../contexts/skill-scope.context";
 import { useTableTab } from "../../hooks/useTableTab.hook";
 import { SkillRowDeleteAction } from "./SkillRowDeleteAction";
+import { SkillRowToggleEnabledAction } from "./SkillRowToggleEnabledAction";
+import { SkillRowToggleGlobalAction } from "./SkillRowToggleGlobalAction";
 
 interface SkillRowActionsProps {
   rowId: string;
@@ -21,7 +24,12 @@ interface SkillRowActionsProps {
   accessLevel: ResourceAccessTypeEnum;
   isTenantWideAccess: boolean;
   isResourceAccessRestricted: boolean;
-  isPlatformSkill?: boolean;
+  isLibraryRow?: boolean;
+  isGlobal?: boolean;
+  allowToggle?: boolean;
+  allowGlobalToggle?: boolean;
+  detailsBasePath?: string;
+  isEnabled?: boolean;
 }
 
 export const SkillRowActions = ({
@@ -30,16 +38,44 @@ export const SkillRowActions = ({
   accessLevel,
   isTenantWideAccess,
   isResourceAccessRestricted,
-  isPlatformSkill: isPlatformSkillRow = false,
+  isLibraryRow = false,
+  isGlobal = false,
+  allowToggle = false,
+  allowGlobalToggle = false,
+  detailsBasePath = "/configure/skill-registry",
+  isEnabled = false,
 }: SkillRowActionsProps) => {
   const navigate = useNavigate();
 
   const { actions, isProd, resourceActions } = useConfigureResourceAccessActions(accessLevel);
 
-  // Get the active tab and the query key used to invalidate the merged skills list
-  const { isPlatformTab, queryKey } = useTableTab();
+  const { isLibraryView, queryKey } = useTableTab();
+  const scope = useSkillScope();
+  const dialogEntity = SKILL_DIALOG_ENTITIES[scope];
 
-  const readOnly = isPlatformSkillRow || isPlatformTab;
+  // Curation is scope-separated: the space Library tab is read-only browse, the
+  // tenant page manages tenant rows, and the platform page manages global rows.
+  // A global row is therefore manageable only from the SA route even when the
+  // viewer holds every role; reachability stays scope-based with no role branches.
+  const isOwnedLibraryRow =
+    accessLevel === ResourceAccessTypeEnum.Personal ||
+    accessLevel === ResourceAccessTypeEnum.Owner ||
+    accessLevel === ResourceAccessTypeEnum.FullAccess;
+  const canManageRow = !isLibraryRow
+    ? true
+    : scope === "platform"
+      ? isGlobal
+      : scope === "tenant"
+        ? !isGlobal && isOwnedLibraryRow
+        : false;
+
+  // The trailing separator only renders when a delete or remove action follows
+  // it, so read-only library rows show a clean Open-only menu.
+  const showRemoveAction =
+    !isLibraryRow &&
+    accessLevel !== ResourceAccessTypeEnum.Owner &&
+    accessLevel !== ResourceAccessTypeEnum.Personal;
+  const hasTrailingActions = (canManageRow && resourceActions.delete) || showRemoveAction;
 
   return (
     // Dropdown menu for skill table row action
@@ -50,19 +86,31 @@ export const SkillRowActions = ({
           onClick={(e) => {
             e.stopPropagation();
             navigate(
-              `/configure/skill-registry/${rowId}?skill=${name}${
-                isPlatformTab ? `&${TABLE_TAB_QUERY_PARAM}=platform` : ""
+              `${detailsBasePath}/${rowId}?skill=${name}${
+                isLibraryView ? `&${TABLE_TAB_QUERY_PARAM}=platform` : ""
               }`,
             );
           }}
           content="Open"
         />
       )}
-      {/* Edit skill details (not available for platform default skills) */}
-      {!readOnly && actions?.update && (
-        <CrudRowAction rowId={rowId} crudAction="update" entity="skill" />
+      {/* Edit skill details (scoped curation: globals on the SA route, tenant rows on the tenant route) */}
+      {canManageRow && actions?.update && (
+        <CrudRowAction rowId={rowId} crudAction="update" entity={dialogEntity} />
       )}
-      {!readOnly && actions?.update && (
+      {/* Enable or disable a global skill platform-wide */}
+      {isLibraryRow && isGlobal && allowGlobalToggle && (
+        <SkillRowToggleGlobalAction skillId={rowId} isEnabled={isEnabled} />
+      )}
+      {/* Enable or disable a library skill for the tenant */}
+      {isLibraryRow && !isGlobal && allowToggle && (
+        <SkillRowToggleEnabledAction skillId={rowId} isEnabled={isEnabled} />
+      )}
+      {/* Enable or disable a global skill for the tenant */}
+      {isLibraryRow && isGlobal && allowToggle && (
+        <SkillRowToggleEnabledAction skillId={rowId} isEnabled={isEnabled} />
+      )}
+      {canManageRow && !isLibraryRow && actions?.update && (
         <ResourceFlowAccessRowAction
           rowId={rowId}
           resourceName={name}
@@ -71,8 +119,8 @@ export const SkillRowActions = ({
           disabled={isProd}
         />
       )}
-      {/* Share Access (not available for platform default skills) */}
-      {!readOnly && resourceActions.share && (
+      {/* Share Access (library visibility is layer-based, never shared) */}
+      {canManageRow && !isLibraryRow && resourceActions.share && (
         <ResourceUserAccessRowAction
           rowId={rowId}
           isTenantWideAccess={isTenantWideAccess}
@@ -81,16 +129,12 @@ export const SkillRowActions = ({
         />
       )}
       {/* DropdownMenuSeparator component */}
-      <DropdownMenuSeparator />
-      {/* Skill delete alert dialog (not available for platform default skills) */}
-      {!readOnly && resourceActions.delete && <SkillRowDeleteAction rowId={rowId} />}
+      {hasTrailingActions ? <DropdownMenuSeparator /> : null}
+      {/* Skill delete alert dialog (scoped curation: globals on the SA route, tenant rows on the tenant route) */}
+      {canManageRow && resourceActions.delete && <SkillRowDeleteAction rowId={rowId} />}
 
       {/* Remove the resource from the user's shared list (shown for rows the user doesn't own) */}
-      {!readOnly &&
-        accessLevel !== ResourceAccessTypeEnum.Owner &&
-        accessLevel !== ResourceAccessTypeEnum.Personal && (
-          <RemoveResourceRowAction queryKey={queryKey} rowId={rowId} />
-        )}
+      {showRemoveAction && <RemoveResourceRowAction queryKey={queryKey} rowId={rowId} />}
     </TableCNRowActionsMenu>
   );
 };

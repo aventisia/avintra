@@ -60,6 +60,7 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<KnowledgeBaseFile>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<Skill>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<SkillFile>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
+        modelBuilder.Entity<TenantSkill>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<Tool>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<TenantPlatformTool>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         // Machines are a tenant-global pool (not scoped by space) — any machine in the tenant
@@ -107,6 +108,7 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<ApiKey>().HasOne(one => one.LastModifiedByUser).WithMany().HasForeignKey(f => f.LastModifiedByUserId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Skill>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();
         modelBuilder.Entity<SkillFile>().HasIndex(index => new { index.SkillId, index.FileName }).IsUnique();
+        modelBuilder.Entity<TenantSkill>().HasIndex(index => new { index.TenantId, index.SkillId }).IsUnique();
         modelBuilder.Entity<Tool>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();
         modelBuilder.Entity<PlatformTool>().HasIndex(index => index.Name).IsUnique();
         modelBuilder.Entity<TenantPlatformTool>().HasIndex(index => new { index.TenantId, index.PlatformToolId }).IsUnique();
@@ -245,6 +247,8 @@ public class WorkspaceDbContext : DbContext
 
         modelBuilder.Entity<TenantPlatformTool>().HasOne(one => one.PlatformTool).WithMany().HasForeignKey(f => f.PlatformToolId).OnDelete(DeleteBehavior.Cascade);
 
+        modelBuilder.Entity<TenantSkill>().HasOne(one => one.Skill).WithMany().HasForeignKey(f => f.SkillId).OnDelete(DeleteBehavior.Cascade);
+
         modelBuilder.Entity<ResourceFlowAccess>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
 
         // Configure One-to-One relationship between Notification and WorkspaceUser
@@ -320,6 +324,10 @@ public class WorkspaceDbContext : DbContext
                     if (entry.Entity is VaultCredential { Scope: VaultCredentialScopeEnum.Tenant })
                         continue;
 
+                    // IMPORTANT NOTE: library skills are tenant-wide by convention, so they stay outside every space.
+                    if (entry.Entity is Skill { Type: ComponentTypeEnum.Platform })
+                        continue;
+
                     var spaceIdProp = entry.Entity.GetType().GetProperty("SpaceId");
                     if (spaceIdProp != null && spaceIdProp.PropertyType == typeof(Guid?) &&
                         spaceIdProp.GetValue(entry.Entity) == null)
@@ -364,6 +372,10 @@ public class WorkspaceDbContext : DbContext
                 {
                     // IMPORTANT NOTE: tenant-level vault credentials must stay outside every space, so they are never stamped.
                     if (entry.Entity is VaultCredential { Scope: VaultCredentialScopeEnum.Tenant })
+                        continue;
+
+                    // IMPORTANT NOTE: library skills are tenant-wide by convention, so they stay outside every space.
+                    if (entry.Entity is Skill { Type: ComponentTypeEnum.Platform })
                         continue;
 
                     var spaceIdProp = entry.Entity.GetType().GetProperty("SpaceId");
@@ -419,6 +431,7 @@ public class WorkspaceDbContext : DbContext
     public DbSet<ResourceFlowAccess> ResourceFlowAccesses { get; set; }
     public DbSet<Skill> Skills { get; set; }
     public DbSet<SkillFile> SkillFiles { get; set; }
+    public DbSet<TenantSkill> TenantSkills { get; set; }
     public DbSet<Tool> Tools { get; set; }
     public DbSet<PlatformTool> PlatformTools { get; set; }
     public DbSet<TenantPlatformTool> TenantPlatformTools { get; set; }

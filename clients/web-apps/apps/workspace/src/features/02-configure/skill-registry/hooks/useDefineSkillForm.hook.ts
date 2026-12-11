@@ -15,6 +15,7 @@ import { ResourceAccessTypeEnum } from "@/features/resource-user-access/enums/re
 import { isSkillNameAvailable } from "../apis/skill-registry.apis";
 import { skillNameSchema, skillZodSchema } from "../constants/skill-zod-schema.constant";
 import { SkillTableDto } from "../dtos/skill-table.dto";
+import { ComponentTypeEnum } from "../enums/component-type.enum";
 import { useTableTab } from "./useTableTab.hook";
 
 interface UseDefineSkillFormOptions {
@@ -62,7 +63,7 @@ export const useDefineSkillForm = ({ rowId, crudAction }: UseDefineSkillFormOpti
   } = form;
 
   // Use this in place DATA_QUERY_KEY to handle Personal/Shared tabs list
-  const { queryKey } = useTableTab();
+  const { queryKey, scope } = useTableTab();
 
   // Fetch skill data when rowId changes
   useEffect(() => {
@@ -107,10 +108,36 @@ export const useDefineSkillForm = ({ rowId, crudAction }: UseDefineSkillFormOpti
 
   // Refine form data based on crud action
   const refineFormData = (formData: z.infer<typeof skillZodSchema>) => {
+    // Creation scope decides the layer: the space scope creates personal custom
+    // skills, the tenant scope creates tenant library skills, and the platform
+    // scope creates global library skills. Reachability is scope-based, so the
+    // payload carries no role branches.
+    const isLibraryCreate = crudAction === "create" && scope !== "space";
+    if (crudAction !== "create") {
+      const cached = queryClient.getQueryData<{ data: SkillTableDto[] }>(queryKey);
+      const existing = cached?.data?.find((item) => item.id === (formData.id || rowId));
+      return {
+        id: formData.id || undefined,
+        name: formData.name,
+        description: formData.description,
+        type: existing?.type ?? ComponentTypeEnum.Custom,
+        isDisabled: formData.isDisabled,
+        createdBy: formData.createdBy,
+        createdOn: formData.createdOn?.toISOString(),
+        lastModifiedBy: formData.lastModifiedBy,
+        lastModifiedOn: formData.lastModifiedOn?.toISOString(),
+        accessLevel: existing?.accessLevel ?? ResourceAccessTypeEnum.Personal,
+        isTenantWideAccess: existing?.isTenantWideAccess ?? false,
+        isGlobal: existing?.isGlobal ?? false,
+        isActive: existing?.isActive ?? true,
+        fileCount: existing?.fileCount ?? 0,
+      };
+    }
     return {
       id: formData.id || undefined,
       name: formData.name,
       description: formData.description,
+      type: isLibraryCreate ? ComponentTypeEnum.Platform : ComponentTypeEnum.Custom,
       isDisabled: formData.isDisabled,
       createdBy: formData.createdBy,
       createdOn: formData.createdOn?.toISOString(),
@@ -118,7 +145,7 @@ export const useDefineSkillForm = ({ rowId, crudAction }: UseDefineSkillFormOpti
       lastModifiedOn: formData.lastModifiedOn?.toISOString(),
       accessLevel: ResourceAccessTypeEnum.Personal,
       isTenantWideAccess: false,
-      isGlobal: false,
+      isGlobal: isLibraryCreate && scope === "platform",
       isActive: true,
       fileCount: 0,
     };

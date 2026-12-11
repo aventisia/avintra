@@ -1,6 +1,7 @@
 """Build and configure the LangGraph chat agent graph."""
 
 import json
+import re
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -161,6 +162,40 @@ def _create_agent_selector_node(
 
     tenant_id = str(user.tenant_id)
 
+    _INLINE_SKILL_PATTERN = re.compile(r"(?:^|\s)/([A-Za-z0-9][A-Za-z0-9_-]*)")
+    _INLINE_SKILL_RESERVED = {"new", "files"}
+
+    def _extract_inline_skill_mentions(current_request: LLMRequest) -> list[str]:
+        text = ""
+        request_input = getattr(current_request, "input", None)
+        if isinstance(request_input, str):
+            text = request_input
+        elif isinstance(request_input, list):
+            for message in reversed(request_input):
+                role = (
+                    message.get("role")
+                    if isinstance(message, dict)
+                    else getattr(message, "role", None)
+                )
+                if role != "user":
+                    continue
+                content = (
+                    message.get("content")
+                    if isinstance(message, dict)
+                    else getattr(message, "content", "")
+                )
+                if isinstance(content, str) and content.strip():
+                    text = content
+                    break
+        names: list[str] = []
+        for match in _INLINE_SKILL_PATTERN.finditer(text or ""):
+            name = match.group(1)
+            if name not in _INLINE_SKILL_RESERVED and name not in names:
+                names.append(name)
+            if len(names) >= 20:
+                break
+        return names
+
     async def identify_tools_and_skills(state: ChatState):
         metadata = state.get("metadata") or {}
         current_request = restore_request(metadata, request)
@@ -181,10 +216,31 @@ def _create_agent_selector_node(
 
         # IMPORTANT NOTE: the planner is an extra model call before every reply;
         # voice turns skip it and bind every configured capability, matching
-        # the realtime bridge.
+        # the realtime bridge. Landing turns skip it too and bind the skills
+        # the user picked for this turn, so an explicit pick is never dropped.
         if current_request.is_voice_agent:
             selected_tool_names = configured_tool_names
             planned_skill_names = list(explicit_skill_names or [])
+        elif getattr(current_request, "action", None) == "LandingChat":
+            selected_tool_names = configured_tool_names
+            # Intersect the turn's requested skills with the server-configured
+            # explicit skills (case-insensitive) so a forged request cannot
+            # bind an unconfigured skill. Canonicalize to configured casing.
+            _explicit_casing_landing = {
+                name.strip().casefold(): name.strip()
+                for name in (explicit_skill_names or [])
+                if name and name.strip()
+            }
+            _requested_landing = list(
+                getattr(current_request, "skill_names", None) or []
+            )
+            planned_skill_names = [
+                _explicit_casing_landing[name.strip().casefold()]
+                for name in _requested_landing
+                if isinstance(name, str)
+                and name.strip()
+                and name.strip().casefold() in _explicit_casing_landing
+            ]
         else:
             selection = await select_tools_and_skills(
                 request=current_request,
@@ -201,17 +257,43 @@ def _create_agent_selector_node(
             selected_tool_names = [
                 name for name in selection.tool_names if name in configured_tool_set
             ]
-            planned_skill_names = selection.skill_names
+            # A `/skill` typed in the message forces that skill when it is one of
+            # the agent's configured skills, so an explicit pick never depends on
+            # the planner noticing the slash in the user text. Matching is
+            # case-insensitive and forced names are canonicalized to the
+            # configured casing; planner selections deduped via casefold.
+            explicit_casing = {
+                name.strip().casefold(): name.strip()
+                for name in (explicit_skill_names or [])
+                if name and name.strip()
+            }
+            allowed_skill_set = set(explicit_casing)
+            selection_lower = {
+                name.casefold() for name in selection.skill_names
+            }
+            forced_skill_names = [
+                explicit_casing[name.casefold()]
+                for name in _extract_inline_skill_mentions(current_request)
+                if name.casefold() in allowed_skill_set
+                and name.casefold() not in selection_lower
+            ]
+            planned_skill_names = [*selection.skill_names, *forced_skill_names]
 
+        # IMPORTANT NOTE: resolution stays inside the tenant namespace
+        # (database customs plus library rows). The platform filesystem
+        # registry is never consulted, so removed codebase skills cannot
+        # re-enter the prompt through stale agent configs.
         selected_skill_names = expand_required_skill_names(
             skill_registry,
             planned_skill_names,
             tenant_id=tenant_id,
+            tenant_only=True,
         )
         selected_skills = resolve_skill_configs(
             skill_registry,
             selected_skill_names,
             tenant_id=tenant_id,
+            tenant_only=True,
         )
 
         logger.info(

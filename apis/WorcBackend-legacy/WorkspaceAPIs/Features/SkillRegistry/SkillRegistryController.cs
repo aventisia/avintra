@@ -109,4 +109,34 @@ public class SkillRegistryController : BaseApiController
     {
         return ResultHelper(await _skillRegistryService.GetSelectableSkillOptionsAsync());
     }
+
+    /// <summary>
+    /// Enables or disables a library skill for the current tenant.
+    /// </summary>
+    [HttpPost("{skillId}/enabled-state")]
+    [Authorize(Roles = "TA,OM,SA")]
+    public async Task<ActionResult<ServiceResponse<SkillDto>>> SetSkillEnabledState(Guid skillId, [FromBody] SetSkillEnabledStateRequest request)
+    {
+        if (request.IsEnabled is null)
+        {
+            return ResultHelper(ServiceResponse<SkillDto>.Create("The isEnabled field is required.", 400));
+        }
+
+        return ResultHelper(await _skillRegistryService.SetSkillEnabledStateAsync(skillId, request.IsEnabled.Value));
+    }
+
+    /// <summary>
+    /// Enables or disables a global library skill for the platform.
+    /// </summary>
+    [HttpPost("{skillId}/global-state")]
+    [Authorize(Roles = "SA")]
+    public async Task<ActionResult<ServiceResponse<SkillDto>>> SetSkillGlobalState(Guid skillId, [FromBody] SetSkillGlobalStateRequest request)
+    {
+        if (request.IsEnabled is null)
+        {
+            return ResultHelper(ServiceResponse<SkillDto>.Create("The isEnabled field is required.", 400));
+        }
+
+        return ResultHelper(await _skillRegistryService.SetSkillGlobalStateAsync(skillId, request.IsEnabled.Value));
+    }
 }

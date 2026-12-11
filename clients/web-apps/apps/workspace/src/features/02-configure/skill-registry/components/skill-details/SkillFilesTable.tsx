@@ -14,9 +14,10 @@ import {
   SKILL_FILES_PAGE_SIZE_OPTIONS,
   SKILL_FILES_ROW_LABELS,
 } from "../../constants";
+import { useSkillScope } from "../../contexts/skill-scope.context";
+import { ComponentTypeEnum } from "../../enums/component-type.enum";
 import { useFetchSkillById } from "../../hooks/useFetchSkillById.hook";
 import { useFetchSkillFiles } from "../../hooks/useFetchSkillFiles.hook";
-import { useTableTab } from "../../hooks/useTableTab.hook";
 import { useSkillFilesDialogStore } from "../../stores/skill-files-upload-dialog.store";
 import { SkillFileUploadDialog } from "./SkillFileUploadDialog";
 import { getSkillFilesTableColumns } from "./SkillFilesTableColumns";
@@ -38,9 +39,7 @@ export const SkillFilesTable = () => {
 
   // Adding skill files creates sub-resources, which is disabled in Prod.
   const { locked } = useActionLock();
-
-  // Yours/Platform tab state from URL
-  const { isReadOnly } = useTableTab();
+  const scope = useSkillScope();
 
   // Fetch skill files data
   const { data } = useFetchSkillFiles(skillId);
@@ -51,14 +50,21 @@ export const SkillFilesTable = () => {
 
   const columns = useMemo(() => getSkillFilesTableColumns(skillId, skill), [skillId, skill]);
 
+  // File management follows scoped curation: globals are manageable from the
+  // SA route, tenant rows on the tenant route, so an all-role viewer cannot
+  // edit SA files from tenant or config.
   const canManageFiles = useMemo(() => {
-    if (isReadOnly || !skill) return false;
-    return (
+    if (!skill) return false;
+    if (scope === "platform") return skill.isGlobal === true;
+    const isOwner =
       skill.accessLevel === ResourceAccessTypeEnum.Personal ||
       skill.accessLevel === ResourceAccessTypeEnum.Owner ||
-      skill.accessLevel === ResourceAccessTypeEnum.FullAccess
-    );
-  }, [isReadOnly, skill]);
+      skill.accessLevel === ResourceAccessTypeEnum.FullAccess;
+    if (!isOwner) return false;
+    if (skill.type !== ComponentTypeEnum.Platform) return true;
+    if (scope === "tenant") return skill.isGlobal !== true;
+    return false;
+  }, [skill, scope]);
 
   const filteredColumns = useMemo(() => {
     if (canManageFiles) return columns;
