@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+import secrets
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -17,6 +18,7 @@ REAP_INTERVAL_S = 30
 SUMMARY_INTERVAL_S = 60
 WALL_GRACE_S = 10
 FILE_TIMEOUT_S = 60
+WIPE_TIMEOUT_S = 20
 TIMEOUT_EXIT_CODE = 137
 DEPARTED_MEMORY = 256
 RUNTIME_NOISE = re.compile(r"^waiting on pid \d+:.*\n?", re.MULTILINE)
@@ -30,6 +32,10 @@ def clean_stderr(stderr: str) -> str:
     return BOOTSTRAP_FRAME.sub("", RUNTIME_NOISE.sub("", stderr))
 
 
+def new_workspace_id() -> str:
+    return secrets.token_hex(16)
+
+
 @dataclass
 class Session:
     session_key: str
@@ -40,6 +46,11 @@ class Session:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     run_number: int = 0
     previous_end: str | None = None
+    workspace_id: str = field(default_factory=new_workspace_id)
+
+    @property
+    def conversation_id(self) -> str | None:
+        return self.context.get("conversation_id")
 
 
 @dataclass(frozen=True)
@@ -69,7 +80,7 @@ class SandboxManager:
         self._clock = clock
         self._monotonic = monotonic
         self.sessions: dict[str, Session] = {}
-        self._departed: OrderedDict[str, str] = OrderedDict()
+        self._departed: OrderedDict[tuple[str, str | None], str] = OrderedDict()
         self._create_lock = asyncio.Lock()
         self.swept = False
         self.counters = dict.fromkeys(
@@ -80,37 +91,58 @@ class SandboxManager:
         async with self._create_lock:
             existing = self.sessions.get(session_key)
             if existing is not None:
-                existing.last_used = self._clock()
-                return existing, False
-            await self._make_room(context)
+                if existing.conversation_id == context.get("conversation_id"):
+                    existing.last_used = self._clock()
+                    return existing, False
+                if await self._hand_over(existing, context):
+                    return existing, True
+            self._make_room()
             container_id = await self._runtime.create(session_key)
             now = self._clock()
-            session = Session(session_key, container_id, now, now, context, previous_end=self._departed.pop(session_key, None))
+            previous_end = self._departed.pop((session_key, context.get("conversation_id")), None)
+            session = Session(session_key, container_id, now, now, context, previous_end=previous_end)
             self.sessions[session_key] = session
         self.counters["creates"] += 1
         self._log("created", session)
         return session, True
 
-    async def _make_room(self, context: dict) -> None:
-        user_id = context.get("user_id")
-        own = [item for item in self.sessions.values() if item.context.get("user_id") == user_id]
-        if len(own) >= self._settings.max_per_user:
-            idle = sorted((item for item in own if not item.lock.locked()), key=lambda item: item.last_used)
-            if not idle:
-                raise UserSandboxBusy("this user already has a sandbox running code")
-            async with idle[0].lock:
-                if self.sessions.get(idle[0].session_key) is idle[0]:
-                    await self._drop(idle[0], "replaced")
+    def _make_room(self) -> None:
         if len(self.sessions) >= self._settings.max_live:
             raise SandboxLimitReached(f"{self._settings.max_live} sandboxes are already running")
 
-    async def exec(self, session_key: str, code: str, timeout_s: int) -> ExecReport:
+    async def _hand_over(self, session: Session, context: dict) -> bool:
+        if session.lock.locked():
+            raise UserSandboxBusy("this user already has a sandbox running code")
+        async with session.lock:
+            if self.sessions.get(session.session_key) is not session:
+                return False
+            try:
+                async with asyncio.timeout(WIPE_TIMEOUT_S):
+                    await self._runtime.clear_workspace(session.container_id)
+            except (SandboxUnavailable, TimeoutError):
+                self.counters["errors"] += 1
+                await self._drop(session, "switched")
+                return False
+            self._remember_departure(session, "switched")
+            session.context = context
+            session.workspace_id = new_workspace_id()
+            session.run_number = 0
+            session.previous_end = self._departed.pop((session.session_key, session.conversation_id), None)
+            session.last_used = self._clock()
+        self._log("switched", session)
+        return True
+
+    async def exec(self, session_key: str, workspace_id: str, code: str, timeout_s: int) -> ExecReport:
         session = self._get(session_key)
+        if session.lock.locked():
+            raise UserSandboxBusy("this user already has code running in the sandbox")
+        audited_context: dict | None = None
         report: ExecReport | None = None
         error: str | None = None
         try:
             async with session.lock:
-                self._ensure_current(session)
+                self._ensure_current(session, workspace_id)
+                audited_context = session.context
                 session.last_used = self._clock()
                 report = await self._run(session, code, timeout_s)
                 session.last_used = self._clock()
@@ -118,20 +150,21 @@ class SandboxManager:
             error = exc.code
             raise
         finally:
-            await self._record_audit(session, code, report, error)
+            if audited_context is not None:
+                await self._record_audit(audited_context, session.container_id, code, report, error)
         return report
 
-    async def write_file(self, session_key: str, path: str, data: bytes) -> None:
+    async def write_file(self, session_key: str, workspace_id: str, path: str, data: bytes) -> None:
         session = self._get(session_key)
         async with session.lock:
-            self._ensure_current(session)
+            self._ensure_current(session, workspace_id)
             session.last_used = self._clock()
             await self._within_file_timeout(session, self._runtime.write_file(session.container_id, path, data))
 
-    async def read_file(self, session_key: str, path: str, max_bytes: int) -> bytes:
+    async def read_file(self, session_key: str, workspace_id: str, path: str, max_bytes: int) -> bytes:
         session = self._get(session_key)
         async with session.lock:
-            self._ensure_current(session)
+            self._ensure_current(session, workspace_id)
             session.last_used = self._clock()
             return await self._within_file_timeout(session, self._runtime.read_file(session.container_id, path, max_bytes))
 
@@ -190,9 +223,11 @@ class SandboxManager:
             raise NoSuchSandbox("no sandbox for this session")
         return session
 
-    def _ensure_current(self, session: Session) -> None:
+    def _ensure_current(self, session: Session, workspace_id: str) -> None:
         if self.sessions.get(session.session_key) is not session:
             raise NoSuchSandbox("the sandbox was removed")
+        if session.workspace_id != workspace_id:
+            raise NoSuchSandbox("the sandbox was cleared for another chat")
 
     async def _run(self, session: Session, code: str, timeout_s: int) -> ExecReport:
         session.run_number += 1
@@ -267,9 +302,7 @@ class SandboxManager:
     async def _drop(self, session: Session, reason: str, *, announced: bool = False) -> None:
         self.sessions.pop(session.session_key, None)
         if not announced:
-            self._departed[session.session_key] = reason
-            while len(self._departed) > DEPARTED_MEMORY:
-                self._departed.popitem(last=False)
+            self._remember_departure(session, reason)
         try:
             await self._runtime.remove(session.container_id)
         except SandboxUnavailable:
@@ -277,7 +310,14 @@ class SandboxManager:
             logger.exception("remove failed", extra={"event": "remove_failed", "session": short(session.session_key)})
         self._log(reason, session)
 
-    async def _record_audit(self, session: Session, code: str, report: ExecReport | None, error: str | None) -> None:
+    def _remember_departure(self, session: Session, reason: str) -> None:
+        owner = (session.session_key, session.conversation_id)
+        self._departed[owner] = reason
+        self._departed.move_to_end(owner)
+        while len(self._departed) > DEPARTED_MEMORY:
+            self._departed.popitem(last=False)
+
+    async def _record_audit(self, context: dict, container_id: str, code: str, report: ExecReport | None, error: str | None) -> None:
         result: dict = {"error": error}
         if report is not None:
             result.update(
@@ -292,7 +332,7 @@ class SandboxManager:
                 stderr=report.stderr,
             )
         await self._audit.record(
-            self._audit.build_entry(context=session.context, sandbox_id=session.container_id[:12], code=code, result=result)
+            self._audit.build_entry(context=context, sandbox_id=container_id[:12], code=code, result=result)
         )
 
     def _log(self, event: str, session: Session, **fields) -> None:

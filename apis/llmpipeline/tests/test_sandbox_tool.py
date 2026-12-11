@@ -106,14 +106,13 @@ class FakeBackend:
         pass
 
 
-def test_session_key_is_per_tenant_user_and_conversation():
+def test_session_key_is_per_tenant_and_user():
     tenant, user = uuid4(), uuid4()
-    key = derive_session_key(tenant, user, "c1")
-    assert key == derive_session_key(str(tenant).upper(), str(user), "c1")
+    key = derive_session_key(tenant, user)
+    assert key == derive_session_key(str(tenant).upper(), str(user))
     assert len(key) == 64 and int(key, 16) >= 0
-    assert key != derive_session_key(tenant, uuid4(), "c1")
-    assert key != derive_session_key(uuid4(), user, "c1")
-    assert key != derive_session_key(tenant, user, "c2")
+    assert key != derive_session_key(tenant, uuid4())
+    assert key != derive_session_key(uuid4(), user)
 
 
 @pytest.mark.parametrize(
@@ -202,15 +201,56 @@ def test_backend_sends_the_token_and_the_derived_key():
 
     def handler(request):
         seen.append(request)
-        return httpx.Response(200, json={"sandbox_id": "abc", "created": True})
+        return httpx.Response(200, json={"sandbox_id": "abc", "workspace_id": "w1", "created": True})
 
     backend = RemoteDockerBackend("http://sandbox-api:4007/", "secret", _transport(handler))
     spec = SandboxSpec("t1", "u1", "c1")
     ref = asyncio.run(backend.create(spec))
-    assert ref.session_key == derive_session_key("t1", "u1", "c1")
+    assert ref.session_key == derive_session_key("t1", "u1") and ref.workspace_id == "w1"
     assert seen[0].headers["authorization"] == "Bearer secret"
     assert seen[0].url.path == f"/v1/sessions/{ref.session_key}"
     assert json.loads(seen[0].content)["context"] == {"tenant_id": "t1", "user_id": "u1", "conversation_id": "c1"}
+
+
+def test_one_person_gets_the_same_key_in_every_chat_and_another_person_does_not():
+    def handler(request):
+        return httpx.Response(200, json={"workspace_id": "w", "created": True})
+
+    backend = RemoteDockerBackend("http://s", "t", _transport(handler))
+    first, second, other = (
+        asyncio.run(backend.create(SandboxSpec(tenant, user, chat)))
+        for tenant, user, chat in (("t1", "u1", "c1"), ("t1", "u1", "c2"), ("t1", "u2", "c1"))
+    )
+    assert first.session_key == second.session_key != other.session_key
+
+
+def test_a_sandbox_service_that_sends_no_workspace_is_reported_as_unavailable():
+    backend = RemoteDockerBackend("http://s", "t", _transport(lambda request: httpx.Response(200, json={"sandbox_id": "abc", "created": True})))
+    with pytest.raises(SandboxUnavailable):
+        asyncio.run(backend.create(SandboxSpec("t1", "u1", "c1")))
+
+
+def test_backend_sends_the_workspace_it_was_given_with_every_call():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        if request.method == "POST":
+            return httpx.Response(200, json={
+                "stdout": "", "stderr": "", "exit_code": 0, "timed_out": False, "oom_killed": False,
+                "stdout_truncated": False, "stderr_truncated": False, "duration_ms": 1, "workspace_reset": False, "files": [],
+            })
+        return httpx.Response(200, content=b"x")
+
+    backend = RemoteDockerBackend("http://s", "t", _transport(handler))
+    ref = SandboxRef("k" * 64, "w1", True)
+    asyncio.run(backend.exec(ref, "1", 5))
+    asyncio.run(backend.write_file(ref, "inputs/a", b"x"))
+    asyncio.run(backend.read_file(ref, "outputs/a", 10))
+    execution, write, read = seen
+    assert json.loads(execution.content)["workspace_id"] == "w1"
+    assert json.loads(write.content)["workspace_id"] == "w1"
+    assert read.url.params["workspace_id"] == "w1"
 
 
 def test_backend_maps_exec_output_and_files():
@@ -281,7 +321,7 @@ def test_run_python_needs_code(commercial):
     "error,message",
     [
         (SandboxLimitReached(), "limit of running sandboxes on this server"),
-        (SandboxUserBusy(), "another of this user's chats"),
+        (SandboxUserBusy(), "running other code for this user"),
         (SandboxUnavailable(), "not available right now"),
         (CodeTooLarge(), "too large"),
         (SandboxGone(), "Run the code again"),
@@ -402,7 +442,7 @@ def test_the_executor_routes_run_python_and_refuses_it_elsewhere(commercial, mon
 def test_backend_reads_why_the_previous_sandbox_went_away_and_the_output_limit():
     def handler(request):
         if request.method == "PUT":
-            return httpx.Response(200, json={"sandbox_id": "abc", "created": True, "previous_end": "reaped"})
+            return httpx.Response(200, json={"workspace_id": "w1", "created": True, "previous_end": "reaped"})
         return httpx.Response(200, json={
             "stdout": "", "stderr": "", "exit_code": None, "timed_out": False, "oom_killed": False,
             "stdout_truncated": True, "stderr_truncated": False, "duration_ms": 5, "workspace_reset": False,
@@ -415,8 +455,8 @@ def test_backend_reads_why_the_previous_sandbox_went_away_and_the_output_limit()
     assert asyncio.run(backend.exec(ref, "1", 5)).output_limit_hit
 
 
-@pytest.mark.parametrize("previous_end,wording", [("replaced", "another of the user's chats"), ("reaped", "inactivity"), ("lost", "stopped working")])
-def test_run_python_says_when_it_starts_in_a_replacement_sandbox(commercial, previous_end, wording):
+@pytest.mark.parametrize("previous_end,wording", [("switched", "used the sandbox in another of their chats"), ("reaped", "period of time"), ("lost", "stopped working")])
+def test_run_python_says_when_it_starts_in_a_new_workspace(commercial, previous_end, wording):
     backend = FakeBackend(ref=SandboxRef("k" * 64, "abc123", True, previous_end))
     content, _ = asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend))
     note = json.loads(content)["notes"][0]
@@ -435,7 +475,7 @@ def test_a_connector_result_saved_first_does_not_hide_the_replacement_note(comme
     asyncio.run(sandbox_tool_ee.save_connector_result(_request(), user, "gmail.search", big, backend))
     attachments = [attachment_staging_ee.Attachment("sales.csv", "a,b")]
     content, _ = asyncio.run(sandbox_tool_ee.run_python_call(_request(), user, {"code": "1"}, backend, attachments=attachments))
-    assert "inactivity" in json.loads(content)["notes"][0]
+    assert "period of time" in json.loads(content)["notes"][0]
     assert backend.written["inputs/sales.csv"] == b"a,b"
 
 
@@ -531,13 +571,13 @@ def test_the_executor_copies_attachments_from_the_conversation(commercial):
         sandbox_tool_ee.set_backend(None)
 
 
-def test_a_replaced_sandbox_gets_the_attachments_again_even_when_the_create_was_not_the_first(commercial):
+def test_a_new_workspace_gets_the_attachments_again_even_when_the_create_was_not_the_first(commercial):
     attachments = [attachment_staging_ee.Attachment("sales.csv", "a,b")]
     run = lambda backend: asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend, attachments=attachments))
-    old = FakeBackend(ref=SandboxRef("k" * 64, "old111", True))
+    old = FakeBackend(ref=SandboxRef("k" * 64, "workspace-one", True))
     run(old)
     assert old.written == {"inputs/sales.csv": b"a,b"}
-    new = FakeBackend(ref=SandboxRef("k" * 64, "new222", False))
+    new = FakeBackend(ref=SandboxRef("k" * 64, "workspace-two", False))
     run(new)
     assert new.written == {"inputs/sales.csv": b"a,b"}
 
@@ -580,8 +620,8 @@ class RecordingBackend(FakeBackend):
         await super().write_file(ref, path, data)
 
 
-def _stage(backend, sandbox_id, *attachments):
-    ref = SandboxRef("k" * 64, sandbox_id, False)
+def _stage(backend, workspace_id, *attachments):
+    ref = SandboxRef("k" * 64, workspace_id, False)
     asyncio.run(attachment_staging_ee.stage_attachments(backend, ref, attachments))
 
 

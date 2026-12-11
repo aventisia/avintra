@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, Too
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langchain_core.runnables import RunnableLambda
 
+from app.core.config import settings
 from app.features.langgraph.graphs import graph_factory
 from app.features.langgraph.nodes.model_node import NO_REPLY_TEXT, create_model_node
 from app.features.langgraph.tools.tool_registry import ToolRegistry
@@ -232,7 +233,8 @@ def test_a_turn_with_only_a_malformed_tool_call_gets_a_plain_sentence():
     ("overrides", "expected"),
     [
         ({}, True),
-        ({"is_temp_chat": True}, True),
+        ({"is_temp_chat": True}, False),
+        ({"conversation_id": None}, False),
         ({"is_voice_agent": True}, False),
         ({"is_voice_agent": True, "channel": "voice"}, False),
         ({"channel": "voice"}, False),
@@ -241,7 +243,10 @@ def test_a_turn_with_only_a_malformed_tool_call_gets_a_plain_sentence():
         ({"action": "WorkflowExecution"}, False),
     ],
 )
-def test_the_graph_asks_for_the_reply_sentence_only_in_a_text_chat(monkeypatch, overrides, expected):
+def test_the_graph_asks_for_the_reply_sentence_only_where_the_sandbox_is_offered(monkeypatch, overrides, expected):
+    monkeypatch.setattr(settings, "SANDBOX_ENABLED", True)
+    monkeypatch.setattr(settings, "ON_PREM_TENANT_ID", "tenant")
+    monkeypatch.setattr(settings, "ON_PREM_INSTANCE_KEY", "key")
     seen = {}
 
     def recording_node(**kwargs):
@@ -253,9 +258,32 @@ def test_the_graph_asks_for_the_reply_sentence_only_in_a_text_chat(monkeypatch, 
         return node
 
     monkeypatch.setattr(graph_factory, "create_model_node", recording_node)
-    request = LLMRequest(provider="openai", model="gpt-4o", input="hi", **{"action": "LandingChat", **overrides})
+    request = LLMRequest(
+        provider="openai", model="gpt-4o", input="hi", **{"action": "LandingChat", "conversation_id": "c1", **overrides}
+    )
     node = graph_factory._create_dynamic_model_node(_text_model("hi"), ToolRegistry(), request)
 
     asyncio.run(node({"messages": [HumanMessage(content="hi")], "metadata": {}}))
 
     assert seen["reply_fallback"] is expected
+
+
+def test_the_graph_never_asks_for_the_reply_sentence_when_the_sandbox_is_off(monkeypatch):
+    monkeypatch.setattr(settings, "SANDBOX_ENABLED", False)
+    seen = {}
+
+    def recording_node(**kwargs):
+        seen.update(kwargs)
+
+        async def node(state):
+            return {"messages": []}
+
+        return node
+
+    monkeypatch.setattr(graph_factory, "create_model_node", recording_node)
+    request = LLMRequest(provider="openai", model="gpt-4o", input="hi", action="LandingChat", conversation_id="c1")
+    node = graph_factory._create_dynamic_model_node(_text_model("hi"), ToolRegistry(), request)
+
+    asyncio.run(node({"messages": [HumanMessage(content="hi")], "metadata": {}}))
+
+    assert seen["reply_fallback"] is False

@@ -30,7 +30,7 @@ class RemoteDockerBackend:
         self._client = client or httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=CONNECT_TIMEOUT_S))
 
     async def create(self, spec: SandboxSpec) -> SandboxRef:
-        key = derive_session_key(spec.tenant_id, spec.user_id, spec.conversation_id)
+        key = derive_session_key(spec.tenant_id, spec.user_id)
         body = {
             "context": {
                 "tenant_id": spec.tenant_id,
@@ -39,9 +39,11 @@ class RemoteDockerBackend:
             }
         }
         data = (await self._send("PUT", f"/v1/sessions/{key}", json=body)).json()
+        if not data.get("workspace_id"):
+            raise SandboxUnavailable("the sandbox service sent no workspace_id")
         return SandboxRef(
             session_key=key,
-            sandbox_id=data["sandbox_id"],
+            workspace_id=data["workspace_id"],
             created=bool(data.get("created")),
             previous_end=data.get("previous_end"),
         )
@@ -50,7 +52,7 @@ class RemoteDockerBackend:
         response = await self._send(
             "POST",
             f"/v1/sessions/{ref.session_key}/exec",
-            json={"code": code, "timeout_s": timeout_s},
+            json={"code": code, "timeout_s": timeout_s, "workspace_id": ref.workspace_id},
             timeout=timeout_s + WALL_GRACE_S,
         )
         data = response.json()
@@ -72,14 +74,14 @@ class RemoteDockerBackend:
         await self._send(
             "PUT",
             f"/v1/sessions/{ref.session_key}/files",
-            json={"path": path, "data_b64": base64.b64encode(data).decode("ascii")},
+            json={"path": path, "data_b64": base64.b64encode(data).decode("ascii"), "workspace_id": ref.workspace_id},
         )
 
     async def read_file(self, ref: SandboxRef, path: str, max_bytes: int) -> bytes:
         response = await self._send(
             "GET",
             f"/v1/sessions/{ref.session_key}/files",
-            params={"path": path, "max_bytes": max_bytes},
+            params={"path": path, "max_bytes": max_bytes, "workspace_id": ref.workspace_id},
         )
         return response.content
 

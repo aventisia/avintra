@@ -30,6 +30,11 @@ PYTHON_BOOTSTRAP = (
     f"import runpy, sys; sys.path.append('{PACKAGE_DIR}'); runpy.run_path(sys.argv[1], run_name='__main__')"
 )
 
+CLEAR_WORKSPACE_SCRIPT = (
+    f"find {WORKSPACE} -mindepth 1 -maxdepth 1 -exec rm -rf -- {{}} + "
+    "&& find /tmp /dev/shm -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +"
+)
+
 TMPFS_MOUNTS = {
     "/tmp": "size=128m,noexec,nosuid",
     WORKSPACE: f"size=256m,nosuid,uid={CODE_USER.split(':')[0]},gid={CODE_USER.split(':')[1]},mode=0700",
@@ -248,6 +253,12 @@ class DockerRuntime:
 
     async def kill_code_processes(self, container_id: str) -> None:
         await self._exec(container_id, ["sh", "-c", "kill -9 -1"])
+
+    async def clear_workspace(self, container_id: str) -> None:
+        await self.kill_code_processes(container_id)
+        cleared = await self._exec(container_id, ["sh", "-c", CLEAR_WORKSPACE_SCRIPT])
+        if cleared.exit_code != 0:
+            raise SandboxUnavailable("could not clear the workspace")
 
     async def write_file(self, container_id: str, path: str, data: bytes) -> None:
         target = normalize_workspace_path(path)

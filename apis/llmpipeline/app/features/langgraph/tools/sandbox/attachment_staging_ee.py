@@ -53,8 +53,8 @@ async def stage_attachments(backend: SandboxBackend, ref: SandboxRef, attachment
     files = _plan(attachments)
     if not files:
         return
-    done = _staged.setdefault(ref.sandbox_id, set())
-    _staged.move_to_end(ref.sandbox_id)
+    done = _staged.setdefault(ref.workspace_id, set())
+    _staged.move_to_end(ref.workspace_id)
     while len(_staged) > REMEMBERED_SESSIONS:
         _staged.popitem(last=False)
     for file_name, text in files.items():
