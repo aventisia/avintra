@@ -140,13 +140,29 @@ public class SkillRegistryService : ISkillRegistryService
             // Normalize input for case-insensitive comparison.
             var normalizedName = checkAvailabilityDto.UserInput.ToLowerInvariant();
 
-            // Check for duplicate name excluding the current skill during updates, within the current environment.
-            var existingSkill = await _unitOfWork.SkillRepo
+            // IMPORTANT NOTE: visible library names block the name too, since Home resolves skills by name.
+            var availabilityTenantId = _currentTenantService.CurrentTenantId;
+            var availabilityQuery = _unitOfWork.SkillRepo
                 .GetByConditionAsync(w =>
-                    w.TenantId== _currentTenantService.CurrentTenantId&&
                     w.Name.ToLower() == normalizedName &&
-                    w.EnvType == _currentTenantService.CurrentEnvType
-                )
+                    (
+                        (
+                            w.Type == ComponentTypeEnum.Platform &&
+                            (w.IsGlobal || w.TenantId == availabilityTenantId)
+                        ) ||
+                        (
+                            w.TenantId == availabilityTenantId &&
+                            w.EnvType == _currentTenantService.CurrentEnvType
+                        )
+                    )
+                );
+            // IMPORTANT NOTE: exclude the caller's own row when checking during an update.
+            if (skillId.HasValue)
+            {
+                var excludedSkillId = skillId.Value;
+                availabilityQuery = availabilityQuery.Where(w => w.Id != excludedSkillId);
+            }
+            var existingSkill = await availabilityQuery
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
 
@@ -185,24 +201,49 @@ public class SkillRegistryService : ISkillRegistryService
             }
 
             // Retrieve the skill by ID including its related users and files.
-            // Bypass global tenant/space filters so platform/global skills are visible.
+            // IMPORTANT NOTE: platform rows are tenant-scoped by convention, so a
+            // tenant (TA) library row is visible only to its own tenant while a
+            // global (SA) row is visible to every tenant.
+            var currentTenantIdForGet = _currentTenantService.CurrentTenantId;
             var skill = await _unitOfWork.SkillRepo
                 .GetByConditionAsync(w =>
                     w.Id == skillId &&
-                    (w.Type == ComponentTypeEnum.Platform || w.EnvType == _currentTenantService.CurrentEnvType))
+                    (
+                        (
+                            w.Type == ComponentTypeEnum.Platform &&
+                            (w.IsGlobal || w.TenantId == currentTenantIdForGet)
+                        ) ||
+                        (
+                            w.Type != ComponentTypeEnum.Platform &&
+                            w.TenantId == currentTenantIdForGet &&
+                            w.EnvType == _currentTenantService.CurrentEnvType
+                        )
+                    ))
                 .Include(i => i.CreatedByUser)
                 .Include(i => i.LastModifiedByUser)
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
 
-            // Return when skill does not exist.
+            // Return when skill does not exist or is outside the caller's tenant.
             if (skill == null)
             {
                 serviceResponse.Message = "Skill not found";
                 return serviceResponse;
             }
 
-            // Platform default skills are read-only and viewable by all users, so they
+            // IMPORTANT NOTE: tenant opt-outs hide the library skill from pickers; the detail
+            // IMPORTANT NOTE: view reports it as inactive instead of hiding it entirely so an
+            // IMPORTANT NOTE: admin can still curate and re-enable it without mutating the tracked entity.
+            var isTenantDisabledForGet = false;
+            if (skill.Type == ComponentTypeEnum.Platform)
+            {
+                isTenantDisabledForGet = await _unitOfWork.TenantSkillRepo
+                    .GetByConditionAsync(w => w.TenantId == currentTenantIdForGet && w.SkillId == skill.Id)
+                    .IgnoreQueryFilters()
+                    .AnyAsync();
+            }
+
+            // Platform default skills are read-only and viewable by visible tenants, so they
             // skip the per-user share check.
             var accessLevel = ResourceAccessTypeEnum.View;
             if (skill.Type != ComponentTypeEnum.Platform)
@@ -234,6 +275,11 @@ public class SkillRegistryService : ISkillRegistryService
 
             // Map to DTO and set effective access level (Personal for own records).
             var skillDto = skill.Adapt<SkillDto>();
+            // IMPORTANT NOTE: overlay the tenant opt-out on the DTO so the tracked entity stays unmodified.
+            if (skill.Type == ComponentTypeEnum.Platform && isTenantDisabledForGet)
+            {
+                skillDto.IsActive = false;
+            }
             skillDto.AccessLevel = skill.CreatedByUserId == _userId
                 ? ResourceAccessTypeEnum.Personal
                 : accessLevel;
@@ -271,25 +317,50 @@ public class SkillRegistryService : ISkillRegistryService
             // Normalize input for case-insensitive comparison.
             var normalizedName = skillName.Trim().ToLowerInvariant();
 
-            // Retrieve the skill by name within the current tenant, space, and environment.
-            // Bypass global tenant/space filters so platform/global skills are visible.
+            // Retrieve the skill by name within the current tenant.
+            // IMPORTANT NOTE: platform rows are tenant-scoped by convention, so a
+            // tenant (TA) library row is visible only to its own tenant while a
+            // global (SA) row is visible to every tenant.
+            var currentTenantIdForName = _currentTenantService.CurrentTenantId;
             var skill = await _unitOfWork.SkillRepo
                 .GetByConditionAsync(w =>
                     w.Name.ToLower() == normalizedName &&
-                    (w.Type == ComponentTypeEnum.Platform || w.EnvType == _currentTenantService.CurrentEnvType))
+                    (
+                        (
+                            w.Type == ComponentTypeEnum.Platform &&
+                            (w.IsGlobal || w.TenantId == currentTenantIdForName)
+                        ) ||
+                        (
+                            w.Type != ComponentTypeEnum.Platform &&
+                            w.TenantId == currentTenantIdForName &&
+                            w.EnvType == _currentTenantService.CurrentEnvType
+                        )
+                    ))
                 .Include(i => i.CreatedByUser)
                 .Include(i => i.LastModifiedByUser)
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
 
-            // Return when skill does not exist.
+            // Return when skill does not exist or is outside the caller's tenant.
             if (skill == null)
             {
                 serviceResponse.Message = "Skill not found";
                 return serviceResponse;
             }
 
-            // Platform default skills are read-only and viewable by all users, so they
+            // IMPORTANT NOTE: tenant opt-outs hide the library skill from pickers; the detail
+            // IMPORTANT NOTE: view reports it as inactive instead of hiding it entirely so an
+            // IMPORTANT NOTE: admin can still curate and re-enable it without mutating the tracked entity.
+            var isTenantDisabledForName = false;
+            if (skill.Type == ComponentTypeEnum.Platform)
+            {
+                isTenantDisabledForName = await _unitOfWork.TenantSkillRepo
+                    .GetByConditionAsync(w => w.TenantId == currentTenantIdForName && w.SkillId == skill.Id)
+                    .IgnoreQueryFilters()
+                    .AnyAsync();
+            }
+
+            // Platform default skills are read-only and viewable by visible tenants, so they
             // skip the per-user share check.
             var accessLevel = ResourceAccessTypeEnum.View;
             if (skill.Type != ComponentTypeEnum.Platform)
@@ -321,6 +392,11 @@ public class SkillRegistryService : ISkillRegistryService
 
             // Map to DTO and set effective access level (Personal for own records).
             var skillDto = skill.Adapt<SkillDto>();
+            // IMPORTANT NOTE: overlay the tenant opt-out on the DTO so the tracked entity stays unmodified.
+            if (skill.Type == ComponentTypeEnum.Platform && isTenantDisabledForName)
+            {
+                skillDto.IsActive = false;
+            }
             skillDto.AccessLevel = skill.CreatedByUserId == _userId
                 ? ResourceAccessTypeEnum.Personal
                 : accessLevel;
@@ -374,12 +450,46 @@ public class SkillRegistryService : ISkillRegistryService
                 return serviceResponse;
             }
 
+            // Library skills are created through this endpoint too: a global (SA)
+            // skill is visible to every tenant, a tenant skill only to its own.
+            var isLibrarySkill = skillDto.Type == ComponentTypeEnum.Platform;
+            if (isLibrarySkill)
+            {
+                if (skillDto.IsGlobal)
+                {
+                    if (!_userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString()))
+                    {
+                        serviceResponse.Message = "Only super admins can add global library skills";
+                        serviceResponse.StatusCode = 403;
+                        return serviceResponse;
+                    }
+                }
+                else if (!(_userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString()) ||
+                           _userManagementGuardService.HasRole(CustomRolesEnum.TA.ToString()) ||
+                           _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString())))
+                {
+                    serviceResponse.Message = "Only tenant admins and orchestrator managers can add tenant library skills";
+                    serviceResponse.StatusCode = 403;
+                    return serviceResponse;
+                }
+            }
+
             // Check duplicate name within tenant and current environment to avoid conflicts.
+            // Library skills are env-agnostic, so a visible library name blocks the name too.
+            var currentTenantIdForInsert = _currentTenantService.CurrentTenantId;
             var existingSkill = await _unitOfWork.SkillRepo
                 .GetByConditionAsync(w =>
-                    w.TenantId == _currentTenantService.CurrentTenantId &&
                     w.Name.ToLower() == skillDto.Name.ToLower() &&
-                    w.EnvType == _currentTenantService.CurrentEnvType
+                    (
+                        (
+                            w.Type == ComponentTypeEnum.Platform &&
+                            (w.IsGlobal || w.TenantId == currentTenantIdForInsert)
+                        ) ||
+                        (
+                            w.TenantId == currentTenantIdForInsert &&
+                            w.EnvType == _currentTenantService.CurrentEnvType
+                        )
+                    )
                 )
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
@@ -390,13 +500,19 @@ public class SkillRegistryService : ISkillRegistryService
                 return serviceResponse;
             }
 
-            // Map DTO to entity, force custom type, and set audit fields.
+            // Map DTO to entity, keeping the requested library type for admins,
+            // and set audit fields.
             var newSkill = skillDto.Adapt<Skill>();
-            newSkill.Type = ComponentTypeEnum.Custom;
+            newSkill.Type = isLibrarySkill ? ComponentTypeEnum.Platform : ComponentTypeEnum.Custom;
             newSkill.EnvType = _currentTenantService.CurrentEnvType;
             newSkill.CreatedByUserId = _userId;
             newSkill.LastModifiedByUserId = _userId;
             newSkill.IsResourceAccessRestricted = true;
+            // IMPORTANT NOTE: library skills stay outside every space, so a platform row never carries a SpaceId.
+            if (newSkill.Type == ComponentTypeEnum.Platform)
+            {
+                newSkill.SpaceId = null;
+            }
 
 
             // Persist new skill.
@@ -470,11 +586,44 @@ public class SkillRegistryService : ISkillRegistryService
                 return serviceResponse;
             }
 
+            // IMPORTANT NOTE: GitHub import creates library rows too: a global (SA)
+            // skill is visible to every tenant, a tenant skill only to its own.
+            var isLibrarySkill = importDto.Type == ComponentTypeEnum.Platform;
+            if (isLibrarySkill)
+            {
+                if (importDto.IsGlobal)
+                {
+                    if (!_userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString()))
+                    {
+                        serviceResponse.Message = "Only super admins can add global library skills";
+                        serviceResponse.StatusCode = 403;
+                        return serviceResponse;
+                    }
+                }
+                else if (!(_userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString()) ||
+                           _userManagementGuardService.HasRole(CustomRolesEnum.TA.ToString()) ||
+                           _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString())))
+                {
+                    serviceResponse.Message = "Only tenant admins and orchestrator managers can add tenant library skills";
+                    serviceResponse.StatusCode = 403;
+                    return serviceResponse;
+                }
+            }
+
+            var currentTenantIdForImport = _currentTenantService.CurrentTenantId;
             var existingSkill = await _unitOfWork.SkillRepo
                 .GetByConditionAsync(w =>
-                    w.TenantId == _currentTenantService.CurrentTenantId &&
                     w.Name.ToLower() == importDto.Name.ToLower() &&
-                    w.EnvType == _currentTenantService.CurrentEnvType
+                    (
+                        (
+                            w.Type == ComponentTypeEnum.Platform &&
+                            (w.IsGlobal || w.TenantId == currentTenantIdForImport)
+                        ) ||
+                        (
+                            w.TenantId == currentTenantIdForImport &&
+                            w.EnvType == _currentTenantService.CurrentEnvType
+                        )
+                    )
                 )
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
@@ -521,17 +670,23 @@ public class SkillRegistryService : ISkillRegistryService
             {
                 Id = Guid.NewGuid(),
                 TenantId = _currentTenantService.CurrentTenantId,
+                SpaceId = null,
                 Name = importDto.Name,
                 Description = string.IsNullOrWhiteSpace(importDto.Description) ? parsed.Value.Description : importDto.Description,
-                Type = ComponentTypeEnum.Custom,
+                Type = isLibrarySkill ? ComponentTypeEnum.Platform : ComponentTypeEnum.Custom,
                 EnvType = _currentTenantService.CurrentEnvType,
                 CreatedByUserId = _userId,
                 LastModifiedByUserId = _userId,
                 IsResourceAccessRestricted = true,
                 IsTenantWideAccess = false,
-                IsGlobal = false,
+                IsGlobal = isLibrarySkill && importDto.IsGlobal,
                 IsActive = true,
             };
+            // IMPORTANT NOTE: library skills stay outside every space, so a platform row never carries a SpaceId.
+            if (newSkill.Type == ComponentTypeEnum.Platform)
+            {
+                newSkill.SpaceId = null;
+            }
 
             await _unitOfWork.SkillRepo.InsertAsync(newSkill);
 
@@ -724,8 +879,24 @@ public class SkillRegistryService : ISkillRegistryService
             }
 
             // Retrieve the existing skill for update.
+            // IMPORTANT NOTE: platform rows are env-agnostic by convention, so they match on visibility alone.
+            var currentTenantIdForUpdate = _currentTenantService.CurrentTenantId;
+            var currentEnvForUpdate = _currentTenantService.CurrentEnvType;
             var existingSkill = await _unitOfWork.SkillRepo
-                .GetByConditionAsync(w => w.Id == skillDto.Id && w.EnvType == _currentTenantService.CurrentEnvType)
+                .GetByConditionAsync(w =>
+                    w.Id == skillDto.Id &&
+                    (
+                        (
+                            w.Type == ComponentTypeEnum.Platform &&
+                            (w.IsGlobal || w.TenantId == currentTenantIdForUpdate)
+                        ) ||
+                        (
+                            w.Type != ComponentTypeEnum.Platform &&
+                            w.TenantId == currentTenantIdForUpdate &&
+                            w.EnvType == currentEnvForUpdate
+                        )
+                    ))
+                .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
 
             // Return when skill is missing.
@@ -844,8 +1015,24 @@ public class SkillRegistryService : ISkillRegistryService
             }
 
             // Retrieve the skill for deletion.
+            // IMPORTANT NOTE: platform rows are env-agnostic by convention, so they match on visibility alone.
+            var currentTenantIdForDelete = _currentTenantService.CurrentTenantId;
+            var currentEnvForDelete = _currentTenantService.CurrentEnvType;
             var skill = await _unitOfWork.SkillRepo
-                .GetByConditionAsync(w => w.Id == skillId && w.EnvType == _currentTenantService.CurrentEnvType)
+                .GetByConditionAsync(w =>
+                    w.Id == skillId &&
+                    (
+                        (
+                            w.Type == ComponentTypeEnum.Platform &&
+                            (w.IsGlobal || w.TenantId == currentTenantIdForDelete)
+                        ) ||
+                        (
+                            w.Type != ComponentTypeEnum.Platform &&
+                            w.TenantId == currentTenantIdForDelete &&
+                            w.EnvType == currentEnvForDelete
+                        )
+                    ))
+                .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
 
             // Return 404 when skill does not exist.
@@ -940,8 +1127,24 @@ public class SkillRegistryService : ISkillRegistryService
             }
 
             // Load all requested skills from the database.
+            // IMPORTANT NOTE: platform rows are env-agnostic by convention, so they match on visibility alone.
+            var currentTenantIdForBulkDelete = _currentTenantService.CurrentTenantId;
+            var currentEnvForBulkDelete = _currentTenantService.CurrentEnvType;
             var allMatchedSkills = await _unitOfWork.SkillRepo
-                .GetByConditionAsync(w => requestedIds.Contains(w.Id) && w.EnvType == _currentTenantService.CurrentEnvType)
+                .GetByConditionAsync(w =>
+                    requestedIds.Contains(w.Id) &&
+                    (
+                        (
+                            w.Type == ComponentTypeEnum.Platform &&
+                            (w.IsGlobal || w.TenantId == currentTenantIdForBulkDelete)
+                        ) ||
+                        (
+                            w.Type != ComponentTypeEnum.Platform &&
+                            w.TenantId == currentTenantIdForBulkDelete &&
+                            w.EnvType == currentEnvForBulkDelete
+                        )
+                    ))
+                .IgnoreQueryFilters()
                 .ToListAsync();
 
             // Ensure every requested ID matches an existing skill.
@@ -1048,6 +1251,7 @@ public class SkillRegistryService : ISkillRegistryService
             // Shares granted to the target user, folded into the skill query as an EXISTS
             // subquery so personal + shared skills are read in a single database round trip.
             var sharedShares = _unitOfWork.ResourceUserAccessRepo.GetByConditionAsync(rs =>
+                rs.TenantId == _currentTenantService.CurrentTenantId &&
                 rs.UserId == _currentTenantService.CurrentUserId &&
                 rs.ResourceType == ResourceTypeEnum.Skill &&
                 (
@@ -1111,18 +1315,45 @@ public class SkillRegistryService : ISkillRegistryService
 
         try
         {
-            // Load platform-managed skills for the current tenant.
+            // IMPORTANT NOTE: library rows are tenant-scoped by convention, not by the
+            // query filter: global (SA) rows are visible to every tenant while tenant
+            // (TA) rows are visible only to their own tenant.
+            var currentTenantId = _currentTenantService.CurrentTenantId;
+
+            // Load platform-managed skills visible to the current tenant.
             var platformSkills = await _unitOfWork.SkillRepo
-                .GetByConditionAsync(w => w.Type == ComponentTypeEnum.Platform)
+                .GetByConditionAsync(w =>
+                    w.Type == ComponentTypeEnum.Platform &&
+                    (w.IsGlobal || w.TenantId == currentTenantId))
                 .OrderByDescending(o => o.CreatedOn)
                 .Include(i => i.CreatedByUser)
                 .Include(i => i.LastModifiedByUser)
                 .IgnoreQueryFilters()
                 .ToListAsync();
 
-            // Map entities to DTOs and attach file counts without loading file content.
+            // Tenant opt-outs: a row here means the tenant disabled that library skill.
+            var disabledSkillIds = await _unitOfWork.TenantSkillRepo
+                .GetByConditionAsync(w => w.TenantId == currentTenantId)
+                .IgnoreQueryFilters()
+                .Select(w => w.SkillId)
+                .ToListAsync();
+            var disabledSkillIdSet = disabledSkillIds.ToHashSet();
+
+            // IMPORTANT NOTE: the scoped library pages gate edit/delete on this
+            // field, so rows the caller added read Personal and the rest View.
+            var ownerSkillIds = platformSkills
+                .Where(s => s.CreatedByUserId == _userId)
+                .Select(s => s.Id)
+                .ToHashSet();
             var skillDtoList = platformSkills.Adapt<List<SkillDto>>();
-            skillDtoList.ForEach(fe => fe.AccessLevel = ResourceAccessTypeEnum.View);
+            skillDtoList.ForEach(fe => fe.AccessLevel = ownerSkillIds.Contains(fe.Id)
+                ? ResourceAccessTypeEnum.Personal
+                : ResourceAccessTypeEnum.View);
+
+            // IMPORTANT NOTE: IsActive doubles as the tenant-visible enabled state
+            // for library rows (mirroring library tools), so the table toggle and
+            // pickers read one field: globally off or tenant-disabled reads inactive.
+            skillDtoList.ForEach(fe => fe.IsActive = fe.IsActive && !disabledSkillIdSet.Contains(fe.Id));
 
             var platformFileCounts = await GetFileCountsAsync(platformSkills.Select(s => s.Id));
             skillDtoList.ForEach(dto => dto.FileCount = platformFileCounts.GetValueOrDefault(dto.Id, 0));
@@ -1154,7 +1385,13 @@ public class SkillRegistryService : ISkillRegistryService
         {
             // Shares granted to the current user, folded into the skill query as an EXISTS
             // subquery so personal + shared skills are read in a single database round trip.
+            // IMPORTANT NOTE: platform rows live under the platform tenant and carry no
+            // environment, so the tenant/space query filter is bypassed and custom rows
+            // (and these shares) are scoped explicitly.
+            var currentTenantId = _currentTenantService.CurrentTenantId;
+            var currentSpaceId = _currentTenantService.CurrentSpaceId;
             var sharedShares = _unitOfWork.ResourceUserAccessRepo.GetByConditionAsync(rs =>
+                rs.TenantId == currentTenantId &&
                 rs.UserId == _userId &&
                 rs.ResourceType == ResourceTypeEnum.Skill &&
                 (
@@ -1163,15 +1400,24 @@ public class SkillRegistryService : ISkillRegistryService
                     rs.AccessLevel == ResourceAccessTypeEnum.Edit
                 ));
 
-            // Platform default skills are environment-agnostic (read-only, no EnvType),
-            // so they are matched regardless of the current environment.
+            // Tenant opt-outs of library skills, folded into the skill query as an
+            // EXISTS subquery so the toggle is read in a single database round trip.
+            var disabledSkills = _unitOfWork.TenantSkillRepo.GetByConditionAsync(ts =>
+                ts.TenantId == currentTenantId);
+
             var options = await _unitOfWork.SkillRepo
                 .GetByConditionAsync(w =>
                     w.IsDisabled == false &&
                     w.IsActive &&
                     (
-                        w.Type == ComponentTypeEnum.Platform ||
                         (
+                            w.Type == ComponentTypeEnum.Platform &&
+                            (w.IsGlobal || w.TenantId == currentTenantId) &&
+                            !disabledSkills.Any(ts => ts.SkillId == w.Id)
+                        ) ||
+                        (
+                            w.TenantId == currentTenantId &&
+                            (currentSpaceId == Guid.Empty ? w.SpaceId == null : w.SpaceId == currentSpaceId) &&
                             w.EnvType == _currentTenantService.CurrentEnvType &&
                             (
                                 w.CreatedByUserId == _userId ||
@@ -1182,15 +1428,21 @@ public class SkillRegistryService : ISkillRegistryService
                     )
                 )
                 .OrderBy(s => s.Name)
+                .ThenBy(s => s.Type == ComponentTypeEnum.Platform ? 1 : 0)
                 .Select(s => new SelectOption
                 {
                     Value = s.Name,
                     Label = s.Name,
                     Description = s.Description,
                 })
+                .IgnoreQueryFilters()
                 .ToListAsync();
+            var distinctOptions = options
+                .DistinctBy(o => o.Value, StringComparer.Ordinal)
+                .OrderBy(o => o.Value, StringComparer.Ordinal)
+                .ToList();
 
-            serviceResponse.Data = options;
+            serviceResponse.Data = distinctOptions;
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Skill options retrieved successfully";
         }
@@ -1200,6 +1452,175 @@ public class SkillRegistryService : ISkillRegistryService
         }
 
         return serviceResponse;
+    }
+
+    /// <summary>
+    /// Enables or disables a library skill for the current tenant.
+    /// </summary>
+    public async Task<ServiceResponse<SkillDto>> SetSkillEnabledStateAsync(Guid skillId, bool isEnabled)
+    {
+        // Initialize a failed response in case the operation does not complete successfully.
+        var serviceResponse = ServiceResponse<SkillDto>.Create(
+            $"Failed to {(isEnabled ? "enable" : "disable")} library skill.",
+            500);
+
+        try
+        {
+            var currentTenantId = _currentTenantService.CurrentTenantId;
+
+            // Library skills are visible by convention: global rows to every tenant,
+            // tenant rows only to their own tenant.
+            var platformSkill = await _unitOfWork.SkillRepo
+                .GetByConditionAsync(w =>
+                    w.Id == skillId &&
+                    w.Type == ComponentTypeEnum.Platform &&
+                    (w.IsGlobal || w.TenantId == currentTenantId))
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            if (platformSkill == null || currentTenantId == Guid.Empty)
+            {
+                return serviceResponse.Update("Skill not found.", 404);
+            }
+
+            if (platformSkill.IsDisabled)
+            {
+                return serviceResponse.Update("Library skill is disabled.", 400);
+            }
+
+            var existingOptOut = await _unitOfWork.TenantSkillRepo
+                .GetByConditionAsync(w => w.TenantId == currentTenantId && w.SkillId == skillId)
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            if (isEnabled && existingOptOut != null)
+            {
+                _unitOfWork.TenantSkillRepo.Delete(existingOptOut);
+
+                if (!await _unitOfWork.SaveAsync())
+                {
+                    _logger.LogError("Failed to enable library skill {SkillId} for tenant {TenantId}.", skillId, currentTenantId);
+                    return serviceResponse;
+                }
+            }
+            else if (!isEnabled && existingOptOut == null)
+            {
+                // IMPORTANT NOTE: concurrent disables race on the unique (TenantId, SkillId) index, so a duplicate insert reads as success.
+                try
+                {
+                    await _unitOfWork.TenantSkillRepo.InsertAsync(new TenantSkill
+                    {
+                        Id = Guid.NewGuid(),
+                        TenantId = currentTenantId,
+                        SkillId = skillId,
+                        CreatedByUserId = _userId,
+                        CreatedOn = DateTimeOffset.UtcNow,
+                    });
+
+                    if (!await _unitOfWork.SaveAsync())
+                    {
+                        _logger.LogError("Failed to disable library skill {SkillId} for tenant {TenantId}.", skillId, currentTenantId);
+                        return serviceResponse;
+                    }
+                }
+                catch (DbUpdateException ex) when (IsTenantSkillUniqueViolation(ex))
+                {
+                    // IMPORTANT NOTE: another request won the race; the tenant opt-out already exists so the disable still holds.
+                }
+            }
+
+            var resultDto = platformSkill.Adapt<SkillDto>();
+            resultDto.AccessLevel = ResourceAccessTypeEnum.View;
+            resultDto.IsActive = platformSkill.IsActive && isEnabled;
+
+            return serviceResponse.Update(
+                $"Library skill {(isEnabled ? "enabled" : "disabled")} successfully.",
+                200,
+                resultDto);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to set enabled state for library skill {SkillId}.", skillId);
+        }
+
+        return serviceResponse;
+    }
+
+    /// <summary>
+    /// Enables or disables a global library skill for the platform.
+    /// </summary>
+    public async Task<ServiceResponse<SkillDto>> SetSkillGlobalStateAsync(Guid skillId, bool isEnabled)
+    {
+        // Initialize a failed response in case the operation does not complete successfully.
+        var serviceResponse = ServiceResponse<SkillDto>.Create(
+            $"Failed to {(isEnabled ? "enable" : "disable")} global library skill.",
+            500);
+
+        try
+        {
+            // IMPORTANT NOTE: global rows are platform-owned, so any super admin
+            // may flip platform-wide availability; per-tenant availability stays
+            // on the tenant opt-out toggle.
+            var globalSkill = await _unitOfWork.SkillRepo
+                .GetByConditionAsync(w =>
+                    w.Id == skillId &&
+                    w.Type == ComponentTypeEnum.Platform &&
+                    w.IsGlobal)
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            if (globalSkill == null)
+            {
+                return serviceResponse.Update("Skill not found.", 404);
+            }
+
+            // IMPORTANT NOTE: a platform-disabled library skill stays off until re-enabled at the source.
+            if (globalSkill.IsDisabled)
+            {
+                return serviceResponse.Update("Library skill is disabled.", 400);
+            }
+
+            globalSkill.IsActive = isEnabled;
+            globalSkill.LastModifiedByUserId = _userId;
+            globalSkill.LastModifiedOn = DateTimeOffset.UtcNow;
+            _unitOfWork.SkillRepo.Update(globalSkill);
+
+            if (!await _unitOfWork.SaveAsync())
+            {
+                _logger.LogError("Failed to set global state for library skill {SkillId}.", skillId);
+                return serviceResponse;
+            }
+
+            var resultDto = globalSkill.Adapt<SkillDto>();
+            resultDto.AccessLevel = ResourceAccessTypeEnum.View;
+            // IMPORTANT NOTE: IsActive doubles as the tenant-visible enabled state, so overlay the caller's opt-out here too.
+            var currentTenantIdForGlobal = _currentTenantService.CurrentTenantId;
+            var isTenantDisabledForGlobal = await _unitOfWork.TenantSkillRepo
+                .GetByConditionAsync(w => w.TenantId == currentTenantIdForGlobal && w.SkillId == globalSkill.Id)
+                .IgnoreQueryFilters()
+                .AnyAsync();
+            resultDto.IsActive = globalSkill.IsActive && !isTenantDisabledForGlobal;
+
+            return serviceResponse.Update(
+                $"Global library skill {(isEnabled ? "enabled" : "disabled")} successfully.",
+                200,
+                resultDto);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to set global state for library skill {SkillId}.", skillId);
+        }
+
+        return serviceResponse;
+    }
+
+    private static bool IsTenantSkillUniqueViolation(DbUpdateException ex)
+    {
+        // IMPORTANT NOTE: Npgsql surfaces the unique (TenantId, SkillId) clash as SQLSTATE 23505 on the inner exception.
+        var message = ex.InnerException?.Message ?? ex.Message;
+        return message.Contains("23505", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("duplicate key", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("unique", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

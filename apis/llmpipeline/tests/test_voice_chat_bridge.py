@@ -864,8 +864,19 @@ def _engine_service(recorder, demo_tool) -> ChatService:
     service.skill_registry.register(
         SkillConfig(name="demo-skill", description="Demo skill.")
     )
+    # Voice/chat resolution is tenant-namespace only; mirror what
+    # load_custom_skills would place in the tenant namespace.
+    service.skill_registry.register_for_tenant(
+        str(TENANT_ID),
+        SkillConfig(name="demo-skill", description="Demo skill."),
+    )
     service._load_custom_tools = AsyncMock()
-    service._load_custom_skills = AsyncMock()
+    async def _fake_load_custom_skills(user, db_session):
+        service.skill_registry.register_for_tenant(
+            str(TENANT_ID),
+            SkillConfig(name="demo-skill", description="Demo skill."),
+        )
+    service._load_custom_skills = _fake_load_custom_skills
     return service
 
 

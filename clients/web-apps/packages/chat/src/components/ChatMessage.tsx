@@ -10,6 +10,7 @@ import {
   useAuiState,
 } from "@assistant-ui/react";
 import { type ChatSource, ThinkingIndicator } from "@avplatform/assistant-chat";
+import { splitInlineSkillTokens } from "@avplatform/assistant-chat/skill-tokens";
 import { Button } from "@avplatform/ui/buttons";
 import { cn } from "@avplatform/ui/lib";
 import {
@@ -48,6 +49,7 @@ import { ChatFileCard } from "./ChatFileCard";
 import { ChatIconButton } from "./ChatIconButton";
 import { ChatMarkdown } from "./ChatMarkdown";
 import { ChatSandboxFiles } from "./ChatSandboxFiles";
+import { ChatSkillToken } from "./ChatSkillToken";
 import { ChatSources } from "./ChatSources";
 
 const useMessageEntranceClass = () => {
@@ -265,6 +267,13 @@ const MessageTime = () => {
 
 const UserMessage = ({ readOnly }: { readOnly?: boolean }) => {
   const hasText = useHasText();
+  const fullText = useAuiState((s) =>
+    s.message.content
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .filter(Boolean)
+      .join("\n"),
+  );
+  const { skills, rest } = splitInlineSkillTokens(fullText);
   return (
     <MessagePrimitive.Root
       data-role="user"
@@ -281,7 +290,14 @@ const UserMessage = ({ readOnly }: { readOnly?: boolean }) => {
       {hasText && (
         <>
           <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-xl bg-sunken px-4 py-2.5 text-[14.5px] leading-7 text-ink dark:bg-fill">
-            <MessagePrimitive.Parts />
+            {skills.length > 0 && (
+              <span className="mb-1 flex flex-wrap gap-1">
+                {skills.map((name) => (
+                  <ChatSkillToken key={name} name={name} />
+                ))}
+              </span>
+            )}
+            {rest ? <span>{rest}</span> : null}
           </div>
           {!readOnly && (
             <ActionBarPrimitive.Root

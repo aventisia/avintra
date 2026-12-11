@@ -15,6 +15,7 @@ import {
   stopOnlySignal,
 } from "../lib/detach-aware-stream";
 import { readFollowUps, untilDone } from "../lib/release-at-done";
+import { extractInlineSkillNames } from "../lib/skill-tokens";
 import { LLMMessageType } from "../types/llm-message.type";
 
 export type CreateAssistantUIModelAdapterParams = {
@@ -405,6 +406,7 @@ export const createAssistantUIModelAdapter = ({
                     keepUserTurns: getKeepUserTurns?.(
                       options.messages.filter((message) => message.role === "user").length - 1,
                     ),
+                    skillNames: extractInlineSkillNames(userInputText),
                   },
                   stopOnlySignal(options.abortSignal),
                   getExtraHeaders?.(),

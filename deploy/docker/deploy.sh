@@ -125,8 +125,7 @@ sync_seed_folder() {
 }
 
 sync_seed_folders() {
-  sync_seed_folder workspace-api /seed/skills skills &&
-    sync_seed_folder corsair-api /seed/corsair-configs configs/Corsair &&
+  sync_seed_folder corsair-api /seed/corsair-configs configs/Corsair &&
     sync_seed_folder accounts-api /seed/scripts scripts
 }
 

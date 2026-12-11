@@ -94,4 +94,20 @@ public interface ISkillRegistryService
     /// </summary>
     /// <returns>The task result contains the service response with selectable skill options.</returns>
     Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableSkillOptionsAsync();
+
+    /// <summary>
+    /// Enables or disables a library skill for the current tenant.
+    /// </summary>
+    /// <param name="skillId">The ID of the library skill.</param>
+    /// <param name="isEnabled">Whether the library skill should be enabled for the tenant.</param>
+    /// <returns>The task result contains the service response with the updated skill details.</returns>
+    Task<ServiceResponse<SkillDto>> SetSkillEnabledStateAsync(Guid skillId, bool isEnabled);
+
+    /// <summary>
+    /// Enables or disables a global library skill for the platform.
+    /// </summary>
+    /// <param name="skillId">The ID of the global library skill.</param>
+    /// <param name="isEnabled">Whether the global library skill should be available platform-wide.</param>
+    /// <returns>The task result contains the service response with the updated skill details.</returns>
+    Task<ServiceResponse<SkillDto>> SetSkillGlobalStateAsync(Guid skillId, bool isEnabled);
 }

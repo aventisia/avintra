@@ -1,4 +1,3 @@
-import { modelDisplayName, modelSupportsEffort } from "@avplatform/chat";
 import { ModelCapabilityEnum } from "@avplatform/ui/enums";
 import { useUserSessionStore } from "@avplatform/ui/stores";
 import { useQuery } from "@tanstack/react-query";
@@ -17,7 +16,6 @@ import {
   buildHomeChatModels,
   groupHomeChatModels,
   toModelId,
-  type HomeChatModel,
 } from "../utils/home-chat-models.util";
 
 const HOME_CHAT_MODELS_QUERY_KEY = ["home-chat-models"] as const;
@@ -36,29 +34,9 @@ const PLATFORM_SPEECH_MODEL: HomeChatSpeechModel = {
   credentialName: null,
 };
 
-/** A provider group in the Home composer's model picker, shared with the agent picker's locked group. */
+export { createHomeChatAgentModel } from "../utils/home-chat-models.util";
 export type { HomeChatModelGroup } from "../utils/home-chat-models.util";
 
-/** Builds the single model an agent chat shows and locks, from the agent's configured provider and model. */
-export const createHomeChatAgentModel = (
-  provider: string,
-  rawModelId: string,
-): HomeChatModel | null => {
-  const pipelineProvider =
-    PIPELINE_PROVIDERS[provider.trim().toLowerCase()] ?? provider.trim().toLowerCase();
-  const modelId = toModelId(pipelineProvider, rawModelId);
-  if (!modelId) return null;
-  return {
-    key: `${pipelineProvider}::${modelId}`,
-    provider: pipelineProvider,
-    providerLabel: pipelineProvider,
-    modelId,
-    label: modelDisplayName(modelId),
-    supportsEffort: modelSupportsEffort(pipelineProvider, modelId),
-    supportsWebSearch: false,
-    usesPlatformCredits: true,
-  };
-};
 /**
  * Derives the Home composer's model options from the member-readable model list,
  * keeping the admin provider list only for the dictation speech model.

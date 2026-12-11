@@ -11,6 +11,7 @@ import { useNavigate } from "react-router-dom";
 import { z } from "zod";
 
 import { isSkillNameAvailable } from "../../apis/skill-registry.apis";
+import { SKILL_SCOPE_BASE_PATHS } from "../../constants";
 import {
   descriptionProps,
   githubUrlProps,
@@ -21,12 +22,15 @@ import {
   skillGitHubImportZodSchema,
   skillNameSchema,
 } from "../../constants/skill-zod-schema.constant";
+import { useSkillScope } from "../../contexts/skill-scope.context";
+import { ComponentTypeEnum } from "../../enums/component-type.enum";
 import { useImportSkillFromGitHub } from "../../hooks/useImportSkillFromGitHub.hook";
 import { usePreviewSkillFromGitHub } from "../../hooks/usePreviewSkillFromGitHub.hook";
 
 export const SkillGitHubImportForm = () => {
   const { onCloseConfirmed, setIsDirty } = useCrudDialogDirty();
   const navigate = useNavigate();
+  const scope = useSkillScope();
 
   const form = useForm<z.infer<typeof skillGitHubImportZodSchema>>({
     resolver: zodResolver(skillGitHubImportZodSchema),
@@ -116,10 +120,14 @@ export const SkillGitHubImportForm = () => {
 
   const onSubmit = (formData: z.infer<typeof skillGitHubImportZodSchema>) => {
     setAvailabilityMessage(null);
+    const isLibraryImport = scope !== "space";
     importSkill({
       name: formData.name,
       description: formData.description,
       githubUrl: formData.githubUrl,
+      ...(isLibraryImport
+        ? { type: ComponentTypeEnum.Platform, isGlobal: scope === "platform" }
+        : {}),
     });
   };
 
@@ -131,9 +139,9 @@ export const SkillGitHubImportForm = () => {
     if (isSuccess && data?.data) {
       if (data.message) toast.success(data.message);
       onCloseConfirmed();
-      navigate(`/configure/skill-registry/${data.data.id}?skill=${data.data.name}`);
+      navigate(`${SKILL_SCOPE_BASE_PATHS[scope]}/${data.data.id}?skill=${data.data.name}`);
     }
-  }, [isSuccess, data, onCloseConfirmed, navigate]);
+  }, [isSuccess, data, onCloseConfirmed, navigate, scope]);
 
   useEffect(() => {
     if (error) {

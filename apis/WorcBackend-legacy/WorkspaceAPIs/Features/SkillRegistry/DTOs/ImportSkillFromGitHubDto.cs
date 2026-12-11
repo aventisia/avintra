@@ -21,4 +21,14 @@ public class ImportSkillFromGitHubDto
     /// </summary>
     [StringLength(2048)]
     public required string GitHubUrl { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the component is platform-managed or custom.
+    /// </summary>
+    public ComponentTypeEnum? Type { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this skill is globally provided by the platform.
+    /// </summary>
+    public bool IsGlobal { get; set; }
 }
