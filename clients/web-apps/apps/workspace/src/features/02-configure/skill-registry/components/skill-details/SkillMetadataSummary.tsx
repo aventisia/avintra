@@ -2,11 +2,18 @@ import { Badge } from "@avplatform/ui/badge";
 
 import { SkillTableDto } from "../../dtos/skill-table.dto";
 
+const statusOf = (skill?: SkillTableDto) => {
+  if (!skill) return "Active";
+  if (skill.isDisabled) return "Disabled";
+  if (skill.isActive === false) return skill.isTenantDisabled ? "Disabled for tenant" : "Disabled";
+  return "Active";
+};
+
 const metadataRows = (skill?: SkillTableDto) => {
   return [
     {
       label: "Status",
-      value: skill?.isDisabled ? "Disabled" : "Active",
+      value: statusOf(skill),
     },
     {
       label: "Total files",

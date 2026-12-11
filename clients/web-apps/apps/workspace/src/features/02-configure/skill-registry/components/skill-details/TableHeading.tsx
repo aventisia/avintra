@@ -18,12 +18,16 @@ export const TableHeading = ({ skillName = "Skill Details" }: { skillName?: stri
   const scope = useSkillScope();
   const heading = SCOPE_HEADINGS[scope];
   useDocumentTitle(`${skillName} - ${heading}`);
-  const { isLibraryView } = useTableTab();
-  // Only the space scope renders tabs; the scoped curation pages are single-view.
+  const { isLibraryView, activeTab } = useTableTab();
+  // The space scope keeps All/Library tabs and the tenant scope keeps
+  // Tenant/Platform tabs, so the back link preserves the tab the row was
+  // opened from. The platform scope is single-view.
   const listPath =
     scope === "space" && isLibraryView
       ? `${SKILL_SCOPE_BASE_PATHS[scope]}?${TABLE_TAB_QUERY_PARAM}=platform`
-      : SKILL_SCOPE_BASE_PATHS[scope];
+      : scope === "tenant" && activeTab
+        ? `${SKILL_SCOPE_BASE_PATHS[scope]}?${TABLE_TAB_QUERY_PARAM}=${activeTab}`
+        : SKILL_SCOPE_BASE_PATHS[scope];
   return (
     <h2 className="ml-1 flex w-full items-center truncate text-lg font-medium text-ink">
       <Breadcrumb>

@@ -22,7 +22,7 @@ export const SkillRowToggleEnabledAction = ({
       disabled={isPending}
       onClick={() => toggle({ id: skillId, isEnabled: !isEnabled })}
     >
-      {isEnabled ? "Disable" : "Enable"}
+      {isEnabled ? "Disable for tenant" : "Enable for tenant"}
     </SimpleDDMenuItem>
   );
 };

@@ -30,7 +30,7 @@ export const useFetchSkills = () => {
   const env = useEnvironmentStore((state) => state.env);
   const space = currentSpace?.id ?? "";
 
-  const { scope, isLibraryView } = useTableTab();
+  const { scope, isLibraryView, activeTab } = useTableTab();
 
   const isSpaceScope = scope === "space";
 
@@ -65,25 +65,36 @@ export const useFetchSkills = () => {
 
   // Scope the merged library catalog to the curation page: the platform
   // (Multi-tenant console) page lists global rows only, so tenant-added and
-  // custom rows never appear there. The tenant page and the space Library tab
-  // hide skills disabled platform-wide at the source, while tenant opt-outs
-  // stay visible so they can be re-enabled.
+  // custom rows never appear there. The tenant page partitions the catalog
+  // with its Tenant/Platform tabs, and the space Library tab keeps the full
+  // effective catalog. Tenant and space views hide skills disabled
+  // platform-wide at the source, while tenant opt-outs stay visible so they
+  // can be re-enabled.
   const scopedData = useMemo(() => {
-    if (!activeQuery.data?.data) return activeQuery.data;
+    const source = activeQuery.data;
+    if (!source?.data) return source;
+    const visible =
+      scope === "platform"
+        ? source.data
+        : source.data.filter(
+            (skill) =>
+              !(
+                skill.isGlobal === true &&
+                skill.isActive === false &&
+                skill.isTenantDisabled !== true
+              ),
+          );
     if (scope === "platform") {
-      return {
-        ...activeQuery.data,
-        data: activeQuery.data.data.filter((skill) => skill.isGlobal === true),
-      };
+      return { ...source, data: visible.filter((skill) => skill.isGlobal === true) };
     }
-    return {
-      ...activeQuery.data,
-      data: activeQuery.data.data.filter(
-        (skill) =>
-          !(skill.isGlobal === true && skill.isActive === false && skill.isTenantDisabled !== true),
-      ),
-    };
-  }, [activeQuery.data, scope]);
+    if (scope === "tenant" && activeTab === "platform") {
+      return { ...source, data: visible.filter((skill) => skill.isGlobal === true) };
+    }
+    if (scope === "tenant") {
+      return { ...source, data: visible.filter((skill) => skill.isGlobal !== true) };
+    }
+    return { ...source, data: visible };
+  }, [activeQuery.data, scope, activeTab]);
 
   // Return isFetching and isLoading flag
   return {
