@@ -49,7 +49,7 @@ export const SkillRowActions = ({
 
   const { actions, isProd, resourceActions } = useConfigureResourceAccessActions(accessLevel);
 
-  const { isLibraryView, queryKey } = useTableTab();
+  const { isLibraryView, activeTab, queryKey } = useTableTab();
   const scope = useSkillScope();
   const dialogEntity = SKILL_DIALOG_ENTITIES[scope];
 
@@ -87,7 +87,11 @@ export const SkillRowActions = ({
             e.stopPropagation();
             navigate(
               `${detailsBasePath}/${rowId}?skill=${name}${
-                isLibraryView ? `&${TABLE_TAB_QUERY_PARAM}=platform` : ""
+                isLibraryView
+                  ? `&${TABLE_TAB_QUERY_PARAM}=${
+                      scope === "tenant" ? (activeTab ?? "tenant") : "platform"
+                    }`
+                  : ""
               }`,
             );
           }}
@@ -100,7 +104,7 @@ export const SkillRowActions = ({
       )}
       {/* Enable or disable a global skill platform-wide */}
       {isLibraryRow && isGlobal && allowGlobalToggle && (
-        <SkillRowToggleGlobalAction skillId={rowId} isEnabled={isEnabled} />
+        <SkillRowToggleGlobalAction skillId={rowId} skillName={name} isEnabled={isEnabled} />
       )}
       {/* Enable or disable a library skill for the tenant */}
       {isLibraryRow && !isGlobal && allowToggle && (

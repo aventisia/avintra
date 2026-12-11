@@ -119,6 +119,12 @@ export const SkillFilesTable = () => {
           </div>
           <div className="space-y-4">
             <SkillMetadataSummary skill={skill} />
+            {data?.data?.length === 0 && canManageFiles ? (
+              <p className="rounded-lg border border-dashed px-3 py-2.5 text-xs text-muted-foreground">
+                No files yet. Upload a SKILL.md with name/description front-matter — the skill does
+                nothing in agents until its instructions exist.
+              </p>
+            ) : null}
             {/* Table with its toolbar and pagination footer */}
             <TableCN table={table} label="Files" paginationProps={PAGINATION_PROPS}>
               <TableCNToolbar table={table} searchPlaceholder="Search..." withViewOptions={false} />
