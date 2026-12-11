@@ -142,23 +142,14 @@ def _collect_with_timeout(agen, timeout: float = 5.0):
 
 
 class TestRequestMapping:
-    @pytest.mark.parametrize("saved", [None, ""])
-    def test_an_unset_reasoning_effort_defaults_to_low_for_voice(self, saved):
+    @pytest.mark.parametrize("saved", [None, "", "medium", "high"])
+    def test_voice_always_uses_low_reasoning_effort(self, saved):
         settings = _agent_settings()
         settings["llm"]["reasoningEffort"] = saved
 
         request = build_voice_llm_request(_claims(mode="live"), settings, "hi")
 
         assert request.reasoning_effort == "low"
-
-    @pytest.mark.parametrize("saved", ["medium", "high"])
-    def test_a_saved_reasoning_effort_is_kept(self, saved):
-        settings = _agent_settings()
-        settings["llm"]["reasoningEffort"] = saved
-
-        request = build_voice_llm_request(_claims(mode="live"), settings, "hi")
-
-        assert request.reasoning_effort == saved
 
     def test_voice_settings_become_the_engine_request(self):
         claims = _claims(mode="live")

@@ -47,7 +47,7 @@ from .metadata import VoiceJobClaims
 from .stt_adapter import build_user
 
 WARM_UP_TRANSCRIPT = "warm-up"
-VOICE_DEFAULT_REASONING_EFFORT = "low"
+VOICE_REASONING_EFFORT = "low"
 VOICE_FALLBACK_APOLOGY = "Sorry, I could not finish that answer. Please try again."
 VOICE_APPROVAL_APOLOGY = (
     "Sorry, I cannot run that action in this call. Please try a different request."
@@ -113,7 +113,7 @@ def build_voice_llm_request(
         conversation_id=claims.conversation_id,
         temperature=llm.get("temperature", 1),
         top_p=llm.get("topP", 1),
-        reasoning_effort=llm.get("reasoningEffort") or VOICE_DEFAULT_REASONING_EFFORT,
+        reasoning_effort=VOICE_REASONING_EFFORT,
         credential_name=llm.get("credentialName") or None,
         max_output_tokens=llm.get("maxOutputTokens"),
         kb_names=kb_names,
