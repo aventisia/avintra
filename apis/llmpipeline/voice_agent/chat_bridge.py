@@ -28,7 +28,6 @@ from app.features.langgraph.services.conversation_service import (
 from app.features.langgraph.skills.skill_loader import (
     build_skill_prompt,
     load_custom_skills,
-    load_platform_skills,
     resolve_skill_configs,
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
@@ -198,7 +197,6 @@ async def load_realtime_skill_prompt(
         return None
 
     registry = SkillRegistry()
-    load_platform_skills(registry)
     user = build_user(claims)
     tenant_id = str(claims.tenant_id)
     try:
@@ -219,7 +217,9 @@ async def load_realtime_skill_prompt(
         )
 
     return build_skill_prompt(
-        resolve_skill_configs(registry, skill_names, tenant_id=tenant_id)
+        resolve_skill_configs(
+            registry, skill_names, tenant_id=tenant_id, tenant_only=True
+        )
     )
 
 

@@ -1,0 +1,68 @@
+meta {
+  name: Disabled library skill hides from selectable options
+  type: http
+  seq: 21
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/skills-to-select
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const headers = { Authorization: `Bearer ${bru.getEnvVar("ACCESS_TOKEN")}` };
+
+  const listResponse = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/platform`,
+    method: "GET",
+    headers,
+  });
+
+  const platformSkills = (listResponse?.data?.data ?? []).filter((skill) => skill.isActive);
+  const targetSkill = platformSkills[0];
+
+  if (!targetSkill) {
+    throw new Error("No active platform skill found in /skill-registry/platform; seed or add a library skill first");
+  }
+
+  bru.setVar("PLATFORM_SKILL_NAME", targetSkill.name);
+
+  await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${targetSkill.id}/enabled-state`,
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    data: { isEnabled: false },
+  });
+
+  bru.setVar("PLATFORM_SKILL_ID", targetSkill.id);
+}
+
+script:post-response {
+  await bru.sendRequest({
+    url: `${bru.getEnvVar("WORKSPACE_API_BASE_URL")}/skill-registry/${bru.getVar("PLATFORM_SKILL_ID")}/enabled-state`,
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${bru.getEnvVar("ACCESS_TOKEN")}`,
+      "Content-Type": "application/json",
+    },
+    data: { isEnabled: true },
+  });
+}
+
+tests {
+  test("disabled library skill is hidden from the selectable options", function () {
+    const names = res.getBody().data.map(function (option) { return option.value; });
+    expect(names).to.not.include(bru.getVar("PLATFORM_SKILL_NAME"));
+  });
+}
+
+docs {
+  > Requires a tenant-admin or orchestrator-manager token: log in as TA/OM first so `ACCESS_TOKEN` carries that role. A member token gets 403 on the toggle.
+  > The toggle is restored to enabled afterwards, so the run leaves no residue.
+}

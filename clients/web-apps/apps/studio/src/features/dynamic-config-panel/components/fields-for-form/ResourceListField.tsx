@@ -142,7 +142,10 @@ export const ResourceListField = ({
                   </span>
                 ) : (
                   option?.description && (
-                    <span className="block truncate text-hint text-muted-foreground">
+                    <span
+                      className="break-words text-hint text-muted-foreground line-clamp-2"
+                      title={option.description}
+                    >
                       {option.description}
                     </span>
                   )

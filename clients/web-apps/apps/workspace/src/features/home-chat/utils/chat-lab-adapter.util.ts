@@ -74,7 +74,6 @@ const AGENT_FRAMES: NormalizedChatFrame[] = [
     "reasoning",
     "The user wants overdue invoices. Search the invoices label first, then check the finance sheet for payment status.",
   ),
-  { type: "skill", output: { name: "Invoice triage" } },
   {
     type: "tool_call",
     output: {

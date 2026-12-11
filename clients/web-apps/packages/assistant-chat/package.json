@@ -12,6 +12,7 @@
     "./conversation-messages": "./src/lib/conversation-messages.ts",
     "./model-adapter": "./src/adapters/create-assistant-ui-model-adapter.ts",
     "./release-at-done": "./src/lib/release-at-done.ts",
+    "./skill-tokens": "./src/lib/skill-tokens.ts",
     "./package.json": "./package.json"
   },
   "scripts": {

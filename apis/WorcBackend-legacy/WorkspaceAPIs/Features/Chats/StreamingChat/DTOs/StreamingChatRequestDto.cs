@@ -73,6 +73,9 @@ public class StreamingChatRequestDto
     /// before the landing chat answers again. Null keeps the history.
     /// </summary>
     public int? KeepUserTurns { get; set; }
+
+    /// <summary>Landing chat only: skill names picked for this turn; validated server-side.</summary>
+    public List<string>? SkillNames { get; set; }
 }
 
 /// <summary>A Workspace page the landing chat can send the user to.</summary>

@@ -13,8 +13,9 @@ import { useTableTab } from "./useTableTab.hook";
 /**
  * Custom hook to fetch skills using react query.
  *
- * The default view loads the merged personal + shared list from a single
- * endpoint; the platform default tab shows platform skills.
+ * The space scope loads the merged personal + shared list on the All tab and
+ * the effective library catalog on the Library tab. The tenant and platform
+ * scopes always load the effective library catalog for curation.
  *
  * @returns An object containing the fetched data, isFetching flag, and isLoading flag.
  */
@@ -29,11 +30,13 @@ export const useFetchSkills = () => {
   const env = useEnvironmentStore((state) => state.env);
   const space = currentSpace?.id ?? "";
 
-  const { isPlatformTab } = useTableTab();
+  const { scope, isLibraryView } = useTableTab();
+
+  const isSpaceScope = scope === "space";
 
   // Stable, distinct keys. The list key holds the merged personal + shared payload
-  // (single endpoint); the platform key holds platform skills. Both include the
-  // current space and env and share the DATA_QUERY_KEY prefix so a single
+  // (single endpoint); the platform key holds the effective library catalog. Both include
+  // the current space and env and share the DATA_QUERY_KEY prefix so a single
   // invalidation refetches them together.
   const listQueryKey = [...DATA_QUERY_KEY, space, env];
   const platformQueryKey = [...DATA_QUERY_KEY, "PLATFORM", space, env];
@@ -41,13 +44,13 @@ export const useFetchSkills = () => {
   const listQuery = useQuery({
     queryKey: listQueryKey,
     queryFn: () => getSkills(),
-    enabled: !isPlatformTab,
+    enabled: isSpaceScope && !isLibraryView,
   });
 
   const platformQuery = useQuery({
     queryKey: platformQueryKey,
     queryFn: () => getPlatformSkills(),
-    enabled: isPlatformTab,
+    enabled: !isSpaceScope || isLibraryView,
   });
 
   const isError = listQuery.isError || platformQuery.isError;
@@ -58,7 +61,7 @@ export const useFetchSkills = () => {
     if (isError) toast.error(error?.toString() ?? "Failed to fetch skills");
   }, [error, isError]);
 
-  const activeQuery = isPlatformTab ? platformQuery : listQuery;
+  const activeQuery = isLibraryView ? platformQuery : listQuery;
 
   // Return isFetching and isLoading flag
   return {

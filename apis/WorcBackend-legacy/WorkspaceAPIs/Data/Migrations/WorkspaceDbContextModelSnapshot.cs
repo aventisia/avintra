@@ -2351,6 +2351,42 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.ToTable("ai_TenantPlatformTools");
                 });
 
+            modelBuilder.Entity("WorkspaceAPIs.Entities.TenantSkill", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedOn")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SkillId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("SkillId");
+
+                    b.HasIndex("TenantId", "SkillId")
+                        .IsUnique();
+
+                    b.ToTable("ai_TenantSkills");
+                });
+
             modelBuilder.Entity("WorkspaceAPIs.Entities.Ticket", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3815,6 +3851,25 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.Navigation("CreatedByUser");
 
                     b.Navigation("PlatformTool");
+                });
+
+            modelBuilder.Entity("WorkspaceAPIs.Entities.TenantSkill", b =>
+                {
+                    b.HasOne("WorkspaceAPIs.Entities.WorkspaceUser", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("WorkspaceAPIs.Entities.Skill", "Skill")
+                        .WithMany()
+                        .HasForeignKey("SkillId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("Skill");
                 });
 
             modelBuilder.Entity("WorkspaceAPIs.Entities.Ticket", b =>

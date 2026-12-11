@@ -259,7 +259,9 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
   const mentionsRef = useRef(mentions);
   mentionsRef.current = mentions;
   const navigate = useNavigate();
-  const commands = useHomeChatCommands();
+  const commands = useHomeChatCommands(
+    isAgentChat ? { agentSkills: agent?.skills, isAgentChat: true } : undefined,
+  );
 
   const [searchParams, setSearchParams] = useSearchParams();
   const previewId = searchParams.get(PREVIEW_PARAM);

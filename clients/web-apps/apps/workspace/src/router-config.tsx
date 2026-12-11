@@ -7,6 +7,7 @@ import { AppErrorPage } from "./components/layout/AppErrorPage";
 import { AppLayout } from "./components/layout/AppLayout";
 import { AppRedirectPage } from "./components/layout/AppRedirectPage";
 import { ConfigureLayout } from "./features/02-configure/ConfigureLayout";
+import { SkillScopeProvider } from "./features/02-configure/skill-registry/contexts/skill-scope.context";
 import { ConversationsTable } from "./features/03-orchestrator/conversations-table/components/ConversationsTable";
 import Chat from "./features/04-assist/my-chats/components/ChatSection";
 import { DESKTOP_DOWNLOAD_ROUTE } from "./features/desktop-download";
@@ -51,10 +52,12 @@ import { SpacesPage } from "./pages/05-tenant-admin/SpacesPage";
 import SupportTicketV2DetailPage from "./pages/05-tenant-admin/SupportTicketV2DetailPage";
 import SupportTicketsV2Page from "./pages/05-tenant-admin/SupportTicketsV2Page";
 import { TenantPage } from "./pages/05-tenant-admin/TenantPage";
+import { TenantSkillsLibraryPage } from "./pages/05-tenant-admin/TenantSkillsLibraryPage";
 import { TenantTemplatesApprovalPage } from "./pages/05-tenant-admin/TenantTemplatesApprovalPage";
 import { TenantVaultCredentialsPage } from "./pages/05-tenant-admin/TenantVaultCredentialsPage";
 import { UsersPage } from "./pages/05-tenant-admin/UsersPage";
 import { CreditPlansPage } from "./pages/06-super-admin/CreditPlansPage";
+import { PlatformSkillsLibraryPage } from "./pages/06-super-admin/PlatformSkillsLibraryPage.ee";
 import { PlatformVaultCredentialsPage } from "./pages/06-super-admin/PlatformVaultCredentialsPage.ee";
 import { PublicTemplatesApprovalPage } from "./pages/06-super-admin/PublicTemplatesApprovalPage";
 import { SaNotificationsPage } from "./pages/06-super-admin/SaNotificationsPage";
@@ -325,6 +328,23 @@ const routerConfig: RouteObject[] = [
             element: <TenantVaultCredentialsPage />,
           },
           {
+            path: "skills-library",
+            children: [
+              {
+                index: true,
+                element: <TenantSkillsLibraryPage />,
+              },
+              {
+                path: ":id",
+                element: (
+                  <SkillScopeProvider scope="tenant">
+                    <SkillDetailsPage />
+                  </SkillScopeProvider>
+                ),
+              },
+            ],
+          },
+          {
             path: "usage",
             element: <CreditsUsagePage />,
           },
@@ -386,6 +406,23 @@ const routerConfig: RouteObject[] = [
           {
             path: "credentials",
             element: <PlatformVaultCredentialsPage />,
+          },
+          {
+            path: "skills-library",
+            children: [
+              {
+                index: true,
+                element: <PlatformSkillsLibraryPage />,
+              },
+              {
+                path: ":id",
+                element: (
+                  <SkillScopeProvider scope="platform">
+                    <SkillDetailsPage />
+                  </SkillScopeProvider>
+                ),
+              },
+            ],
           },
           {
             path: "support",

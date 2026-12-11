@@ -28,6 +28,9 @@ export { buildContentPartsFromFrames, createContentPartsBuilder } from "./lib/co
 export type { ContentPart, ContentPartsBuilder, NormalizedChatFrame } from "./lib/content-parts";
 export { groupConversationMessages } from "./lib/conversation-messages";
 export type { ConversationMessageLike } from "./lib/conversation-messages";
+export { extractInlineSkillNames, splitInlineSkillTokens } from "./lib/skill-tokens";
+export { INLINE_SKILL_MAX_COUNT, INLINE_SKILL_RESERVED } from "./lib/skill-tokens";
+export type { InlineSkillTokens } from "./lib/skill-tokens";
 
 export { createVoiceSfx } from "./lib/voice-sfx";
 export type { VoiceSfx } from "./lib/voice-sfx";

@@ -30,6 +30,8 @@ type CrudEntityKey =
   | "configstore"
   | "knowledgeBase"
   | "skill"
+  | "tenantSkill"
+  | "platformSkill"
   | "tool"
   | "vault"
   | "tenantVaultCredential"

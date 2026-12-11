@@ -321,6 +321,7 @@ public class AssistChatService : IAssistChatService
             var defaultActions = AssistChatHelpers.GetChatDefaultActions(
                 flowVersion.HistoryReactFlowObject,
                 flowVersion.ReactFlowObject);
+            var skills = ChatAgentGraphHelpers.GetChatAgentSkills(flowVersion.ReactFlowObject);
 
             var chatAgent = new AssistChatAgentDto
             {
@@ -330,6 +331,7 @@ public class AssistChatService : IAssistChatService
                 ModelProvider = provider,
                 ModelId = model,
                 DefaultActions = defaultActions,
+                Skills = skills,
             };
 
             serviceResponse.Data = chatAgent;

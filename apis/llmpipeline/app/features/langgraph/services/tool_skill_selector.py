@@ -208,6 +208,7 @@ async def resolve_requested_or_selected_tools_and_skills(
             skill_registry,
             explicit_skills or [],
             tenant_id=tenant_id,
+            tenant_only=True,
         )
         return (
             explicit_tools or [],
@@ -232,6 +233,7 @@ async def resolve_requested_or_selected_tools_and_skills(
         skill_registry,
         selection.skill_names,
         tenant_id=tenant_id,
+        tenant_only=True,
     )
 
     return selection.tool_names, selected_skills
@@ -290,12 +292,15 @@ async def _build_catalog(
             if entry["name"].lower() in allowed_tools
         ]
 
+    # IMPORTANT NOTE: the planner catalog reads the tenant namespace only.
+    # Filesystem platform skills are excluded so the planner cannot select
+    # removed codebase skills.
     skills = [
         {
             "name": skill.name,
             "description": skill.description or "",
         }
-        for skill in skill_registry.get_active_for_tenant(tenant_id)
+        for skill in skill_registry.get_active_tenant_skills(tenant_id)
     ]
 
     if allowed_skill_names is not None:
