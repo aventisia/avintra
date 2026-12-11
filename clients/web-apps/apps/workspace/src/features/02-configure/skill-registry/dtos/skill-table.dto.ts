@@ -77,4 +77,9 @@ export interface SkillTableDto {
    * Active and available for use.
    */
   isActive?: boolean;
+
+  /**
+   * Disabled for the current tenant via tenant opt-out.
+   */
+  isTenantDisabled?: boolean;
 }

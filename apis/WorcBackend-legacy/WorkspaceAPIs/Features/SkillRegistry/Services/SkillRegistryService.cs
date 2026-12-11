@@ -280,6 +280,7 @@ public class SkillRegistryService : ISkillRegistryService
             {
                 skillDto.IsActive = false;
             }
+            skillDto.IsTenantDisabled = isTenantDisabledForGet;
             skillDto.AccessLevel = skill.CreatedByUserId == _userId
                 ? ResourceAccessTypeEnum.Personal
                 : accessLevel;
@@ -397,6 +398,7 @@ public class SkillRegistryService : ISkillRegistryService
             {
                 skillDto.IsActive = false;
             }
+            skillDto.IsTenantDisabled = isTenantDisabledForName;
             skillDto.AccessLevel = skill.CreatedByUserId == _userId
                 ? ResourceAccessTypeEnum.Personal
                 : accessLevel;
@@ -1354,6 +1356,7 @@ public class SkillRegistryService : ISkillRegistryService
             // for library rows (mirroring library tools), so the table toggle and
             // pickers read one field: globally off or tenant-disabled reads inactive.
             skillDtoList.ForEach(fe => fe.IsActive = fe.IsActive && !disabledSkillIdSet.Contains(fe.Id));
+            skillDtoList.ForEach(fe => fe.IsTenantDisabled = disabledSkillIdSet.Contains(fe.Id));
 
             var platformFileCounts = await GetFileCountsAsync(platformSkills.Select(s => s.Id));
             skillDtoList.ForEach(dto => dto.FileCount = platformFileCounts.GetValueOrDefault(dto.Id, 0));
@@ -1532,6 +1535,7 @@ public class SkillRegistryService : ISkillRegistryService
             var resultDto = platformSkill.Adapt<SkillDto>();
             resultDto.AccessLevel = ResourceAccessTypeEnum.View;
             resultDto.IsActive = platformSkill.IsActive && isEnabled;
+            resultDto.IsTenantDisabled = !isEnabled;
 
             return serviceResponse.Update(
                 $"Library skill {(isEnabled ? "enabled" : "disabled")} successfully.",
@@ -1600,6 +1604,7 @@ public class SkillRegistryService : ISkillRegistryService
                 .IgnoreQueryFilters()
                 .AnyAsync();
             resultDto.IsActive = globalSkill.IsActive && !isTenantDisabledForGlobal;
+            resultDto.IsTenantDisabled = isTenantDisabledForGlobal;
 
             return serviceResponse.Update(
                 $"Global library skill {(isEnabled ? "enabled" : "disabled")} successfully.",
