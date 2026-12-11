@@ -238,7 +238,7 @@ prepare_sandbox() {
 if has_service sandbox-api; then prepare_sandbox; fi
 
 changes_started=1
-echo "==> syncing skills, Corsair configs and the Runner install script into $FILES"
+echo "==> syncing Corsair configs and the Runner install script into $FILES"
 sync_seed_folders
 
 if has_service postgres; then
