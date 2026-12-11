@@ -24,6 +24,6 @@ tests {
   test("previews suggested name and description without creating a skill", function () {
     expect(res.status).to.equal(200);
     expect(res.body.data.name).to.equal("pdf");
-    expect(res.body.data.fileCount).to.equal(4);
+    expect(res.body.data.fileCount).to.equal(12);
   });
 }

@@ -1,0 +1,29 @@
+meta {
+  name: Import skill from GitHub reports a missing SKILL.md
+  type: http
+  seq: 24
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/import-from-github
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "github-missing-import-test",
+    "githubUrl": "https://github.com/anthropics/skills/tree/main/skills"
+  }
+}
+
+tests {
+  test("reports a missing SKILL.md without creating a skill", function () {
+    expect(res.status).to.equal(400);
+    expect(res.getBody()).to.contain("SKILL.md was not found");
+  });
+}
