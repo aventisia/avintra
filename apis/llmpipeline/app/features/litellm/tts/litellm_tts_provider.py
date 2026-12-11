@@ -12,6 +12,7 @@ import base64
 import re
 import time
 from collections.abc import AsyncIterator
+from typing import NamedTuple
 
 import httpx
 from fastapi import HTTPException
@@ -43,12 +44,63 @@ from ..core.schemas import PronunciationEntry, TTSRequest, TTSResponse
 from .tts_base import BaseTextToSpeechProvider
 
 STREAM_OUTPUT_FORMAT = "pcm_24000"
+OPENAI_STREAM_OUTPUT_FORMAT = "pcm"
+STREAMING_PROVIDERS = frozenset({"elevenlabs", "openai"})
+ENCODED_AUDIO_SIGNATURES = (b"ID3", b"RIFF", b"OggS", b"fLaC")
 
 
 def supports_streaming(provider: str) -> bool:
     """True when the provider can stream raw PCM for a voice sentence."""
 
-    return normalize_provider(provider) == "elevenlabs"
+    return normalize_provider(provider) in STREAMING_PROVIDERS
+
+
+class _StreamCall(NamedTuple):
+    url: str
+    headers: dict[str, str]
+    params: dict[str, str]
+    payload: dict
+
+
+def _elevenlabs_stream_call(tts_request: TTSRequest, kwargs: dict, api_key: str) -> _StreamCall:
+    base = (kwargs.get("api_base") or settings.ELEVENLABS_API_URL).rstrip("/")
+    # IMPORTANT NOTE: a vault URL may omit /v1, which ElevenLabs would reject.
+    if not base.endswith("/v1"):
+        base = f"{base}/v1"
+    return _StreamCall(
+        url=f"{base}/text-to-speech/{tts_request.voice_id}/stream",
+        headers={"xi-api-key": api_key},
+        params={"output_format": STREAM_OUTPUT_FORMAT},
+        payload={
+            "text": apply_pronunciations(tts_request.input, tts_request.pronunciations),
+            "model_id": tts_request.model,
+            "voice_settings": {
+                "speed": tts_request.speed if tts_request.speed is not None else 1.0,
+            },
+        },
+    )
+
+
+def _openai_stream_call(tts_request: TTSRequest, kwargs: dict, api_key: str) -> _StreamCall:
+    base = (kwargs.get("api_base") or settings.OPENAI_API_URL).rstrip("/")
+    return _StreamCall(
+        url=f"{base}/audio/speech",
+        headers={"Authorization": f"Bearer {api_key}"},
+        params={},
+        payload={
+            "model": tts_request.model,
+            "input": apply_pronunciations(tts_request.input, tts_request.pronunciations),
+            "voice": canonical_voice("openai", tts_request.voice_id or ""),
+            "speed": tts_request.speed if tts_request.speed is not None else 1.0,
+            "response_format": OPENAI_STREAM_OUTPUT_FORMAT,
+        },
+    )
+
+
+_STREAM_CALLS = {
+    "elevenlabs": _elevenlabs_stream_call,
+    "openai": _openai_stream_call,
+}
 
 
 def canonical_voice(provider: str, voice: str) -> str:
@@ -186,7 +238,7 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
     async def stream_synthesize(
         self, tts_request: TTSRequest, user: User
     ) -> AsyncIterator[bytes]:
-        """Stream raw 24 kHz mono s16le PCM from ElevenLabs.
+        """Stream raw 24 kHz mono s16le PCM from ElevenLabs or OpenAI.
 
         Billing starts with the first audio chunk, so a provider failure before
         audio never bills a request the caller's fallback will re-run, and the
@@ -196,7 +248,7 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
         if not supports_streaming(tts_request.provider):
             raise HTTPException(
                 status_code=400,
-                detail="Streaming text-to-speech is only supported for ElevenLabs.",
+                detail="Streaming text-to-speech is only supported for ElevenLabs and OpenAI.",
             )
         validate_provider(tts_request.provider, tts_request.credential_name)
         validate_model(tts_request.provider, tts_request.model, tts_request.credential_name)
@@ -208,32 +260,26 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
         api_key = credentials.kwargs.get("api_key")
         if not api_key:
             raise HTTPException(status_code=400, detail="No valid credentials found.")
-        base = (credentials.kwargs.get("api_base") or settings.ELEVENLABS_API_URL).rstrip("/")
-        # IMPORTANT NOTE: a vault URL may omit /v1, which ElevenLabs would reject.
-        if not base.endswith("/v1"):
-            base = f"{base}/v1"
-        url = f"{base}/text-to-speech/{tts_request.voice_id}/stream"
-        payload = {
-            "text": apply_pronunciations(tts_request.input, tts_request.pronunciations),
-            "model_id": tts_request.model,
-            "voice_settings": {
-                "speed": tts_request.speed if tts_request.speed is not None else 1.0,
-            },
-        }
+        call = _STREAM_CALLS[tts_request.provider](tts_request, credentials.kwargs, api_key)
 
         billed = False
         try:
             async with async_httpx_client().stream(
                 "POST",
-                url,
-                params={"output_format": STREAM_OUTPUT_FORMAT},
-                json=payload,
-                headers={"xi-api-key": api_key},
+                call.url,
+                params=call.params,
+                json=call.payload,
+                headers=call.headers,
                 timeout=httpx.Timeout(30.0, connect=5.0),
             ) as response:
                 response.raise_for_status()
                 async for chunk in response.aiter_bytes():
                     if not billed:
+                        # IMPORTANT NOTE: an OpenAI-compatible server may ignore the
+                        # PCM format; playing its MP3 or WAV bytes as samples would be
+                        # noise, so the caller's fallback re-runs the sentence instead.
+                        if chunk.startswith(ENCODED_AUDIO_SIGNATURES):
+                            raise ValueError("The provider answered encoded audio instead of PCM.")
                         billed = True
                         post_in_background(self._post_usage, tts_request, user)
                     yield chunk

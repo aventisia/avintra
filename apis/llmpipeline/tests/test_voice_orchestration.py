@@ -864,7 +864,8 @@ def test_ai_first_speaks_the_resolved_introduction_and_wires_the_pipeline(
     assert options["llm"].model == "gpt-4o-mini"
     assert options["llm"].provider == "openai"
     assert isinstance(options["tts"], LiteLLMTTS)
-    assert options["tts"]._stream_synthesize is None
+    provider = options["tts"]._stream_synthesize.__self__
+    assert options["tts"]._stream_synthesize == provider.stream_synthesize
     assert options["turn_handling"]["turn_detection"] == "vad"
     assert options["turn_handling"]["endpointing"] == {"min_delay": 0.4, "max_delay": 3.0}
     assert options["turn_handling"]["interruption"] == {
@@ -933,6 +934,24 @@ def test_elevenlabs_pipeline_tts_streams_from_the_in_process_provider(
     provider = tts_engine._stream_synthesize.__self__
     assert tts_engine._stream_synthesize == provider.stream_synthesize
     assert tts_engine._synthesize_speech == provider.synthesize
+
+
+def test_a_provider_without_streaming_keeps_the_whole_sentence_synthesis(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+    fake_session = _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
+
+    asyncio.run(
+        run_session(
+            ctx,
+            _claims(),
+            _settings(tts={"provider": "googlegemini", "model": "gemini-2.5-flash-preview-tts"}),
+        )
+    )
+
+    [session] = fake_session.instances
+    assert session.options["tts"]._stream_synthesize is None
 
 
 def test_configured_skills_are_published_when_the_call_starts(

@@ -19,6 +19,7 @@ from livekit.agents.types import (
 )
 
 from app.core.logger import logger
+from app.core.turn_trace import begin_turn_trace
 
 from .chat_bridge import VOICE_FALLBACK_APOLOGY, VoiceChatBridge
 from .consent import ConsentGate
@@ -124,10 +125,13 @@ class VoiceEngineLLMStream(llm.LLMStream):
         persisted = False
         cancelled = False
         turn_id = self._session_events.begin_turn() if self._session_events is not None else None
+        marks = begin_turn_trace()
 
         try:
             async for frame in self._bridge.stream_turn(transcript):
                 if frame.kind == "delta" and frame.text:
+                    if not sent_text and self._session_events is not None and turn_id is not None:
+                        self._session_events.record_llm_marks(turn_id, marks)
                     sent_text = True
                     if self._session_events is not None and turn_id is not None:
                         self._session_events.assistant_delta(turn_id, frame.text)

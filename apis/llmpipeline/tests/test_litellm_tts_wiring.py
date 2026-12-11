@@ -440,6 +440,120 @@ def test_elevenlabs_stream_builds_the_stream_url_and_pcm_format(monkeypatch):
     }
 
 
+def _openai_stream_request(**overrides) -> TTSRequest:
+    fields = {
+        "provider": "openai",
+        "model": "gpt-4o-mini-tts",
+        "credential_name": "my-openai",
+        "input": "Call the API.",
+        "voice_id": "ballad",
+        "speed": 1.1,
+        "pronunciations": [PronunciationEntry(term="API", pronunciation="A P I")],
+    }
+    fields.update(overrides)
+    return TTSRequest(**fields)
+
+
+def _collect_openai_stream(
+    monkeypatch,
+    handler,
+    api_base: str | None = None,
+    usage: list | None = None,
+):
+    monkeypatch.setattr(tts_provider, "resolve_credential_name", lambda name, user: "My OpenAI")
+    monkeypatch.setattr(tts_provider, "get_credit_service_type", lambda *args: "service")
+    monkeypatch.setattr(
+        tts_provider,
+        "post_byok_usage",
+        lambda provider, entries, token: usage.append((provider, entries)) if usage is not None else None,
+    )
+    monkeypatch.setattr(
+        tts_provider,
+        "resolve_credentials",
+        lambda provider, credential_name, user: CredentialResolution(
+            kwargs={"api_key": "oa-key", "api_base": api_base}
+        ),
+    )
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(tts_provider, "async_httpx_client", lambda: client)
+
+    async def scenario():
+        try:
+            provider = LiteLLMTTSProvider()
+            chunks = [
+                chunk
+                async for chunk in provider.stream_synthesize(_openai_stream_request(), _user())
+            ]
+            await drain_usage_posts(5)
+            return chunks
+        finally:
+            await client.aclose()
+
+    return asyncio.run(scenario())
+
+
+def test_openai_stream_asks_for_raw_pcm_on_the_audio_speech_endpoint(monkeypatch):
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["authorization"] = request.headers["authorization"]
+        captured["json"] = json.loads(request.content)
+        return httpx.Response(200, content=b"\x00\x01\x02\x03")
+
+    chunks = _collect_openai_stream(monkeypatch, handler, "https://api.openai.com/v1/")
+
+    assert b"".join(chunks) == b"\x00\x01\x02\x03"
+    assert captured["url"] == "https://api.openai.com/v1/audio/speech"
+    assert captured["authorization"] == "Bearer oa-key"
+    assert captured["json"] == {
+        "model": "gpt-4o-mini-tts",
+        "input": "Call the A P I.",
+        "voice": "ballad",
+        "speed": 1.1,
+        "response_format": "pcm",
+    }
+
+
+def test_openai_stream_bills_the_callers_own_key_once(monkeypatch):
+    usage: list[tuple] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"\x00\x01\x02\x03")
+
+    _collect_openai_stream(monkeypatch, handler, usage=usage)
+
+    assert len(usage) == 1
+    assert usage[0][0] == "openai"
+
+
+def test_openai_stream_defaults_to_the_platform_openai_url(monkeypatch):
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        return httpx.Response(200, content=b"\x00\x01")
+
+    monkeypatch.setattr(tts_provider.settings, "OPENAI_API_URL", "https://api.openai.com/v1")
+    _collect_openai_stream(monkeypatch, handler)
+
+    assert captured["url"] == "https://api.openai.com/v1/audio/speech"
+
+
+@pytest.mark.parametrize("signature", [b"ID3\x04\x00", b"RIFF$\x00", b"OggS\x00", b"fLaC\x00"])
+def test_openai_stream_refuses_encoded_audio_before_billing(monkeypatch, signature):
+    usage: list[tuple] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=signature + b"\x00" * 64)
+
+    with pytest.raises(HTTPException) as error:
+        _collect_openai_stream(monkeypatch, handler, usage=usage)
+
+    assert error.value.status_code == 502
+    assert usage == []
+
+
 def test_stream_bills_once_on_the_first_chunk(monkeypatch):
     usage: list[tuple] = []
 
@@ -471,17 +585,17 @@ def test_stream_bills_once_on_the_first_chunk(monkeypatch):
     assert usage[0][2] == len("Call the API.")
 
 
-def test_supports_streaming_only_for_elevenlabs():
+def test_supports_streaming_for_elevenlabs_and_openai():
     assert supports_streaming("elevenlabs") is True
     assert supports_streaming(" ElevenLabs ") is True
-    assert supports_streaming("openai") is False
+    assert supports_streaming("openai") is True
     assert supports_streaming("googlegemini") is False
 
 
-def test_stream_synthesize_rejects_a_non_elevenlabs_provider():
+def test_stream_synthesize_rejects_a_provider_without_streaming():
     request = _elevenlabs_stream_request(
-        provider="openai",
-        model="tts-1",
+        provider="googlegemini",
+        model="gemini-2.5-flash-preview-tts",
         credential_name=None,
     )
 

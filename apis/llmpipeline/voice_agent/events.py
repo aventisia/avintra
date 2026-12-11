@@ -122,6 +122,9 @@ class _Turn:
     index: int
     kind: str = "caller"
     stt_ms: int | None = None
+    stt_detail: dict[str, Any] = field(default_factory=dict)
+    llm_marks: dict[str, float] = field(default_factory=dict)
+    tts_streamed: bool | None = None
     caller_stopped_at: float | None = None
     caller_final_at: float | None = None
     stt_final_at: float | None = None
@@ -159,6 +162,7 @@ class VoiceSessionEvents:
         self._closed = False
         self._speech_end_at: float | None = None
         self._stt_ms: int | None = None
+        self._stt_detail: dict[str, Any] = {}
         self._caller_speaking = False
         self._caller_speaking_since: float | None = None
         self._caller_stopped_at: float | None = None
@@ -353,11 +357,12 @@ class VoiceSessionEvents:
         )
         return voice_timing
 
-    def stt_final(self, duration_ms: int) -> None:
+    def stt_final(self, duration_ms: int, **detail: int) -> None:
         """Record the end and duration of the final speech-to-text call."""
 
         self._speech_end_at = time.perf_counter()
         self._stt_ms = max(0, round(duration_ms))
+        self._stt_detail = detail
 
     def begin_turn(self) -> int:
         if self._turn is not None:
@@ -371,6 +376,7 @@ class VoiceSessionEvents:
             started_at=reference_at or time.perf_counter(),
             has_reference=reference_at is not None,
             stt_ms=self._stt_ms,
+            stt_detail=self._stt_detail,
             caller_stopped_at=self._caller_stopped_at,
             caller_final_at=self._caller_final_at,
             stt_final_at=self._speech_end_at,
@@ -378,9 +384,24 @@ class VoiceSessionEvents:
         )
         self._speech_end_at = None
         self._stt_ms = None
+        self._stt_detail = {}
         self._caller_stopped_at = None
         self._caller_final_at = None
         return self._turn.id
+
+    def record_llm_marks(self, turn_id: int, marks: dict[str, float]) -> None:
+        """Keep the chat engine's stage marks for the turn's timing report."""
+
+        turn = self._matching_turn(turn_id)
+        if turn is not None:
+            turn.llm_marks = dict(marks)
+
+    def tts_path(self, turn_id: int | None, *, streamed: bool) -> None:
+        """Record whether the turn's first sentence streamed or fell back to a whole clip."""
+
+        turn = self._resolve_turn(turn_id)
+        if turn is not None and turn.tts_streamed is None:
+            turn.tts_streamed = streamed
 
     def current_turn_id(self) -> int | None:
         """The turn a new speech synthesis belongs to, or ``None`` with no turn."""
@@ -501,6 +522,7 @@ class VoiceSessionEvents:
         if self._speech_end_at is None:
             self._speech_end_at = turn.stt_final_at
             self._stt_ms = turn.stt_ms
+            self._stt_detail = turn.stt_detail
 
     def tool_call(self, payload: Any, *, turn_id: int | None = None) -> None:
         self._emit("tool.call", tool=sanitize_log_value(payload), turnId=turn_id)
@@ -618,6 +640,15 @@ class VoiceSessionEvents:
             "t7_first_tts_frame_ms": mark(turn.first_tts_frame_at),
             "t8_first_publish_ms": mark(turn.first_audio_at),
         }
+        if turn.stt_detail:
+            timing["stt_detail"] = turn.stt_detail
+        if turn.llm_marks:
+            timing["llm_marks_ms"] = {
+                name: _elapsed_ms(turn.llm_started_at, at)
+                for name, at in turn.llm_marks.items()
+            }
+        if turn.tts_streamed is not None:
+            timing["tts_streamed"] = turn.tts_streamed
         self._emit(
             "timing",
             stage="turn",

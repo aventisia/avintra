@@ -19,6 +19,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from app.core.config import settings
 from app.core.database import get_db_session_context
 from app.core.logger import logger
+from app.core.turn_trace import mark_turn_stage
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.services.chat_service import ChatService, chat_service
 from app.features.langgraph.services.conversation_service import (
@@ -549,6 +550,7 @@ class VoiceChatBridge:
 
         try:
             await self._wait_for_warm_up()
+            mark_turn_stage("warm_up_done")
             request = build_voice_llm_request(
                 self._claims,
                 self._agent_settings,
@@ -559,10 +561,12 @@ class VoiceChatBridge:
                 if context is None:
                     context = await self._retrieve_kb(request, self._user)
                 inject_kb_context(request, context)
+            mark_turn_stage("request_built")
 
             async with get_db_session_context(
                 settings.POSTGRESQL_WORKSPACE_DB_NAME,
             ) as session:
+                mark_turn_stage("db_session_open")
                 async for chunk in self._service.stream_normalized(
                     request,
                     self._user,

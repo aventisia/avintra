@@ -181,9 +181,11 @@ class LiteLLMSTT(stt.STT):
 
         started_at = time.perf_counter()
         frame = utils.merge_frames(buffer)
+        data_uri = _wav_data_uri(frame)
+        encode_ms = round((time.perf_counter() - started_at) * 1000)
         request = self._request.model_copy(
             update={
-                "input": _wav_data_uri(frame),
+                "input": data_uri,
                 "language": language if utils.is_given(language) and language else self._request.language,
             }
         )
@@ -201,7 +203,13 @@ class LiteLLMSTT(stt.STT):
             return stt.SpeechEvent(type=stt.SpeechEventType.FINAL_TRANSCRIPT)
 
         if self._session_events is not None:
-            self._session_events.stt_final(round((time.perf_counter() - started_at) * 1000))
+            self._session_events.stt_final(
+                round((time.perf_counter() - started_at) * 1000),
+                encode_ms=encode_ms,
+                payload_kb=len(data_uri) // 1024,
+                audio_ms=round(frame.duration * 1000),
+                sample_rate=frame.sample_rate,
+            )
 
         return stt.SpeechEvent(
             type=stt.SpeechEventType.FINAL_TRANSCRIPT,

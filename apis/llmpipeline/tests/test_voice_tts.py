@@ -315,6 +315,7 @@ class _TimingEvents:
         self.first_audio_calls = 0
         self.synthesis_calls = 0
         self.first_frame_calls = 0
+        self.paths: list[bool] = []
 
     def current_turn_id(self) -> None:
         return None
@@ -327,6 +328,9 @@ class _TimingEvents:
 
     def tts_first_audio(self, turn_id=None) -> None:
         self.first_audio_calls += 1
+
+    def tts_path(self, turn_id=None, *, streamed: bool) -> None:
+        self.paths.append(streamed)
 
 
 def test_first_audio_frame_is_reported_once_for_the_turn():
@@ -634,3 +638,30 @@ def test_no_stream_callable_keeps_the_sentence_path():
 
     assert synthesize_calls == ["Hello there."]
     assert sum(event.frame.samples_per_channel for event in events) == SENTENCE_SAMPLES
+
+
+def test_the_turn_learns_whether_its_sentence_streamed_or_fell_back_to_a_whole_clip():
+    async def stream(request, user):
+        yield b"\x00\x00" * 2400
+
+    async def synthesize(request, user):
+        return _response(request)
+
+    async def speak(adapter) -> _TimingEvents:
+        events = adapter._session_events
+        tts_stream = adapter.stream()
+        try:
+            tts_stream.push_text("Hello there. ")
+            tts_stream.end_input()
+            [_ async for _ in tts_stream]
+        finally:
+            await tts_stream.aclose()
+        return events
+
+    streaming_events = _TimingEvents()
+    streamed = asyncio.run(speak(_adapter(synthesize, events=streaming_events, stream_synthesize=stream)))
+    whole_events = _TimingEvents()
+    whole = asyncio.run(speak(_adapter(synthesize, events=whole_events)))
+
+    assert streamed.paths == [True]
+    assert whole.paths == [False]
