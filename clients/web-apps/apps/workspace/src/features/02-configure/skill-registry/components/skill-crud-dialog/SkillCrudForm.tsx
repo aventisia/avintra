@@ -9,6 +9,7 @@ import { skillOptimisticMutationFn } from "../../apis/skill-registry.apis";
 import {
   descriptionProps,
   isDisabledProps,
+  isTenantWideAccessProps,
   nameProps,
 } from "../../constants/skill-form-field-props.constant";
 import { skillZodSchema } from "../../constants/skill-zod-schema.constant";
@@ -37,7 +38,7 @@ export const SkillCrudForm = ({ rowId, crudAction }: SkillCrudFormProps) => {
   } = useDefineSkillForm({ rowId, crudAction });
 
   // Use this in place DATA_QUERY_KEY to handle Personal/Shared tabs list
-  const { queryKey } = useTableTab();
+  const { queryKey, scope } = useTableTab();
 
   // Define optimistic mutation to create or update the skill
   const {
@@ -79,6 +80,7 @@ export const SkillCrudForm = ({ rowId, crudAction }: SkillCrudFormProps) => {
         disabled={crudAction !== "create"}
       />
       <TextareaField {...descriptionProps} />
+      {crudAction === "create" && scope === "space" && <SwitchField {...isTenantWideAccessProps} />}
       {crudAction !== "create" && <SwitchField {...isDisabledProps} />}
       <CrudDialogActions>
         <SubmitButton

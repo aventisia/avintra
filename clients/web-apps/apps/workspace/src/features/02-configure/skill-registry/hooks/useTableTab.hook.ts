@@ -9,12 +9,15 @@ import { DATA_QUERY_KEY, TABLE_TAB_QUERY_PARAM } from "../constants";
 import { useSkillScope } from "../contexts/skill-scope.context";
 
 /**
- * Returns the skill scope, the active library view, and the list query key.
+ * Returns the skill scope, the active library view, the raw tab query value,
+ * and the list query key.
  *
  * The space scope keeps the All/Library tabs: All shows the merged personal +
  * shared list, Library browses the effective library catalog read-only. The
- * tenant and platform scopes are single-view library management pages backed
- * by the platform endpoint, so their key is the platform list key.
+ * tenant scope keeps Tenant/Platform tabs partitioning the same library
+ * catalog into tenant-added and platform-provided rows. The platform scope is
+ * a single-view management page backed by the platform endpoint, so its key is
+ * the platform list key.
  */
 export const useTableTab = () => {
   const scope = useSkillScope();
@@ -46,6 +49,7 @@ export const useTableTab = () => {
   return {
     scope,
     isLibraryView,
+    activeTab: searchParams.get(TABLE_TAB_QUERY_PARAM),
     queryKey,
   };
 };

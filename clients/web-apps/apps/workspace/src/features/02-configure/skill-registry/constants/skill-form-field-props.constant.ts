@@ -34,7 +34,15 @@ const githubUrlProps: InputFieldProps = {
 const isDisabledProps: SwitchFieldProps = {
   name: "isDisabled",
   label: "Disable record",
-  description: "Disable this record if it's been outdated, or not required anymore",
+  description:
+    "Turn this skill off everywhere, including agent pickers. Row toggles stay blocked until it is switched back on here.",
 };
 
-export { descriptionProps, githubUrlProps, isDisabledProps, nameProps };
+// Tenant-wide access
+const isTenantWideAccessProps: SwitchFieldProps = {
+  name: "isTenantWideAccess",
+  label: "Tenant-wide access",
+  description: "Let everyone in the tenant find and use this skill without sharing it one by one.",
+};
+
+export { descriptionProps, githubUrlProps, isDisabledProps, isTenantWideAccessProps, nameProps };
