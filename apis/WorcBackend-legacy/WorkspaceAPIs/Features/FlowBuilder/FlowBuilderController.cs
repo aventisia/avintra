@@ -28,9 +28,9 @@ public class FlowBuilderController : BaseApiController
 
     // Updates the IsPublished,flow's nodes, edges, etc. silently in the background whenever the user makes any changes
     [HttpPut("publish")]
-    public async Task<ActionResult<ServiceResponse<bool>>> PublishFlowVersion([FromBody] PublishFlowVersionDto publishFlowVersionDto)
+    public async Task<ActionResult<ServiceResponse<bool>>> PublishFlowVersion([FromBody] PublishFlowVersionDto publishFlowVersionDto, CancellationToken cancellationToken)
     {
-        return ResultHelper(await _flowBuilderService.PublishFlowVersionAsync(publishFlowVersionDto));
+        return ResultHelper(await _flowBuilderService.PublishFlowVersionAsync(publishFlowVersionDto, cancellationToken));
     }
 
     // Fetch the parent flow details of given parent flow version id

@@ -76,4 +76,12 @@ public interface IUnitOfWork
     /// Acquires a transaction-scoped PostgreSQL advisory lock for a logical resource key.
     /// </summary>
     Task AcquireAdvisoryLockAsync(string resourceKey);
+
+    /// <summary>
+    /// Acquires a transaction-scoped PostgreSQL advisory lock without waiting.
+    /// </summary>
+    /// <param name="resourceKey">The logical resource key to lock.</param>
+    /// <param name="cancellationToken">Stops the attempt when the caller disconnects.</param>
+    /// <returns>True when this transaction now holds the lock.</returns>
+    Task<bool> TryAcquireAdvisoryLockAsync(string resourceKey, CancellationToken cancellationToken);
 }
