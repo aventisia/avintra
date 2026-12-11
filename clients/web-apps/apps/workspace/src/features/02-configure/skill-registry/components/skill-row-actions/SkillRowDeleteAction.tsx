@@ -1,6 +1,9 @@
 import { DeleteDDMenuItem } from "@avplatform/ui/dropdown-menu";
 import { useListOptimisticMutation, useShowAlertHandler } from "@avplatform/ui/hooks";
 
+import { getAssignedFlows } from "@/features/resource-flow-access/apis/resource-flow-access.apis";
+import { ResourceTypeEnum } from "@/features/resource-user-access/enums/resource-type-enum";
+
 import { skillOptimisticMutationFn } from "../../apis/skill-registry.apis";
 import { SkillTableDto } from "../../dtos/skill-table.dto";
 import { useTableTab } from "../../hooks/useTableTab.hook";
@@ -27,17 +30,33 @@ export const SkillRowDeleteAction = ({ rowId }: SkillRowDeleteActionProps) => {
   return (
     <DeleteDDMenuItem
       onClick={() => {
-        showCustomAlertDialog({
-          confirmActionFn: () =>
-            deleteSkill({
-              payload: rowId,
-              crudAction: "delete",
-            }),
-          confirmBtnText: "Yes, delete",
-          title: "Delete skill?",
-          description:
-            "Are you sure you want to delete this skill? This may affect any agent that uses it.",
-        });
+        void (async () => {
+          let usageNote = "This may affect any agent that uses it.";
+          try {
+            const assigned = await getAssignedFlows(ResourceTypeEnum.Skill, rowId);
+            const flows = assigned?.data ?? [];
+            if (flows.length > 0) {
+              const names = flows
+                .slice(0, 3)
+                .map((flow) => flow.name)
+                .join(", ");
+              const more = flows.length > 3 ? ` and ${flows.length - 3} more` : "";
+              usageNote = `It is currently used in ${flows.length} flow${flows.length === 1 ? "" : "s"} (${names}${more}); deleting removes it from those flows.`;
+            }
+          } catch {
+            // Fall back to the generic warning when usage cannot be loaded.
+          }
+          showCustomAlertDialog({
+            confirmActionFn: () =>
+              deleteSkill({
+                payload: rowId,
+                crudAction: "delete",
+              }),
+            confirmBtnText: "Yes, delete",
+            title: "Delete skill?",
+            description: `Are you sure you want to delete this skill? ${usageNote}`,
+          });
+        })();
       }}
     />
   );

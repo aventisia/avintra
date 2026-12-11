@@ -27,7 +27,7 @@ const TENANT_TABLE_HEADING = "Tenant skills library";
 /**
  * The heading for the platform skills library table.
  */
-const PLATFORM_TABLE_HEADING = "Skills library";
+const PLATFORM_TABLE_HEADING = "Platform skills library";
 
 const SCOPE_HEADINGS = {
   space: TABLE_HEADING,
@@ -90,6 +90,15 @@ const TABLE_VIEW_TABS = [
   { label: "Library", value: "platform", icon: BooksIcon },
 ] as QueryTabItem[];
 
+/**
+ * Tabs for the tenant skills library: the tenant admin's own skills versus
+ * the platform-provided skills, so the two sources stay distinguishable.
+ */
+const TENANT_VIEW_TABS = [
+  { label: "Tenant", value: "tenant" },
+  { label: "Platform", value: "platform", icon: BooksIcon },
+] as QueryTabItem[];
+
 const getDialogHeadingDescription = (crudAction: DialogCrudAction) => {
   switch (crudAction) {
     case "create":
@@ -122,4 +131,5 @@ export {
   TABLE_TAB_QUERY_PARAM,
   TABLE_VIEW_TABS,
   TENANT_TABLE_HEADING,
+  TENANT_VIEW_TABS,
 };

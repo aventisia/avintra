@@ -20,6 +20,7 @@ export const skillZodSchema = z.object({
   name: skillNameSchema,
   description: z.string().optional(),
   isDisabled: z.boolean().default(false).optional(),
+  isTenantWideAccess: z.boolean().default(false).optional(),
   createdBy: z.string(),
   createdOn: z.date(),
   lastModifiedBy: z.string(),
