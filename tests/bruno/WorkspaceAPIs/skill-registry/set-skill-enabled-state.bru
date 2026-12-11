@@ -1,0 +1,54 @@
+meta {
+  name: Set library skill enabled state
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{PLATFORM_SKILL_ID}}/enabled-state
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:pre-request {
+  const listResponse = await bru.sendRequest({
+    url: `${bru.getEnvVar("WORKSPACE_API_BASE_URL")}/skill-registry/platform`,
+    method: "GET",
+    headers: { Authorization: `Bearer ${bru.getEnvVar("ACCESS_TOKEN")}` },
+  });
+
+  const platformSkills = listResponse?.data?.data ?? [];
+  const targetSkill = platformSkills[0];
+
+  if (!targetSkill) {
+    throw new Error("No platform skill found in /skill-registry/platform; seed or add a library skill first");
+  }
+
+  bru.setVar("PLATFORM_SKILL_ID", targetSkill.id);
+  bru.setVar("PLATFORM_SKILL_NAME", targetSkill.name);
+}
+
+assert {
+  res.status: eq 200
+  res.body.data.isActive: eq true
+}
+
+tests {
+  test("enabled state is persisted on the returned skill", function () {
+    expect(res.getBody().data.isActive).to.equal(true);
+  });
+}
+
+body:json {
+  {
+    "isEnabled": true
+  }
+}
+
+docs {
+  > Requires a tenant-admin or orchestrator-manager token: log in as TA/OM first so `ACCESS_TOKEN` carries that role. A member token gets 403.
+}

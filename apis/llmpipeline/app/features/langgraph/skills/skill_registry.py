@@ -55,10 +55,57 @@ class SkillRegistry:
         name: str,
     ) -> SkillConfig | None:
         """
-        Get a skill configuration by name.
+        Get a skill configuration by name (case-insensitive fallback).
         """
 
-        return self._skills.get(name)
+        skill = self._skills.get(name)
+        if skill is not None:
+            return skill
+        lowered = name.casefold()
+        for key, candidate in self._skills.items():
+            if key.casefold() == lowered:
+                return candidate
+        return None
+
+    def get_tenant_skill(
+        self,
+        name: str,
+        tenant_id: str | None,
+    ) -> SkillConfig | None:
+        """Resolve a skill by name against the tenant namespace only.
+
+        Unlike ``get_for_tenant``, this never falls back to the platform
+        filesystem registry, so stale codebase skills cannot reach the prompt
+        once the database seed is stopped. Lookup is case-insensitive
+        (exact match first, then ``casefold`` scan) so ``/Skill`` typed by a
+        user still resolves to the configured ``skill`` casing.
+        """
+
+        if not tenant_id:
+            return None
+        bucket = self._custom_skills.get(tenant_id, {})
+        skill = bucket.get(name)
+        if skill is not None:
+            return skill
+        lowered = name.casefold()
+        for key, candidate in bucket.items():
+            if key.casefold() == lowered:
+                return candidate
+        return None
+
+    def get_active_tenant_skills(
+        self,
+        tenant_id: str | None,
+    ) -> list[SkillConfig]:
+        """Return active skills from the tenant namespace only."""
+
+        if not tenant_id:
+            return []
+        return [
+            skill
+            for skill in self._custom_skills.get(tenant_id, {}).values()
+            if skill.is_active
+        ]
 
     def get_all(
         self,
@@ -182,14 +229,25 @@ class SkillRegistry:
         Resolution order:
             1. Tenant-specific custom skill (if ``tenant_id`` is provided).
             2. Platform filesystem skill.
+
+        Name matching is case-insensitive (exact match first, then
+        ``casefold`` scan) so user-typed ``/Skill`` resolves to the
+        configured casing.
         """
 
         if tenant_id:
-            tenant_skill = self._custom_skills.get(tenant_id, {}).get(name)
+            tenant_skill = self.get_tenant_skill(name, tenant_id)
             if tenant_skill is not None:
                 return tenant_skill
 
-        return self._skills.get(name)
+        skill = self._skills.get(name)
+        if skill is not None:
+            return skill
+        lowered = name.casefold()
+        for key, candidate in self._skills.items():
+            if key.casefold() == lowered:
+                return candidate
+        return None
 
     def get_all_for_tenant(
         self,

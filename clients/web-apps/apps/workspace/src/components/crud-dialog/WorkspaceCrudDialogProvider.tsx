@@ -100,6 +100,16 @@ const SkillsCrudDialogContent = lazy(() =>
     (m) => ({ default: m.SkillCrudDialogContent }),
   ),
 );
+const TenantSkillCrudDialogContent = lazy(() =>
+  import("@/features/02-configure/skill-registry/components/skill-crud-dialog/TenantSkillCrudDialogContent").then(
+    (m) => ({ default: m.TenantSkillCrudDialogContent }),
+  ),
+);
+const PlatformSkillCrudDialogContent = lazy(() =>
+  import("@/features/02-configure/skill-registry/components/skill-crud-dialog/PlatformSkillCrudDialogContent.ee").then(
+    (m) => ({ default: m.PlatformSkillCrudDialogContent }),
+  ),
+);
 const ToolCrudDialogContent = lazy(() =>
   import("@/features/02-configure/tools/components/tool-crud-dialog/ToolCrudDialog").then((m) => ({
     default: m.ToolCrudDialogContent,
@@ -235,6 +245,16 @@ const crudDialogRegistry: CrudDialogRegistry = {
     Icon: PuzzlePieceIcon,
     getHeader: getSkillsDialogHeadingDescription,
     Content: SkillsCrudDialogContent,
+  }),
+  tenantSkill: cardDialog({
+    Icon: PuzzlePieceIcon,
+    getHeader: getSkillsDialogHeadingDescription,
+    Content: TenantSkillCrudDialogContent,
+  }),
+  platformSkill: cardDialog({
+    Icon: PuzzlePieceIcon,
+    getHeader: getSkillsDialogHeadingDescription,
+    Content: PlatformSkillCrudDialogContent,
   }),
   tool: cardDialog({
     Icon: WrenchIcon,

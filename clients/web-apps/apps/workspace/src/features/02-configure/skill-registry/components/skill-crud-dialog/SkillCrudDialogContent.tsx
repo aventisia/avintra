@@ -4,10 +4,11 @@ import { PuzzlePieceIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { Navigate } from "react-router-dom";
 
-import { TABLE_TAB_QUERY_PARAM } from "../../constants";
+import { SKILL_SCOPE_BASE_PATHS, TABLE_TAB_QUERY_PARAM } from "../../constants";
+import { useSkillScope } from "../../contexts/skill-scope.context";
 import { useFetchSkills } from "../../hooks/useFetchSkills.hook";
 import { useTableTab } from "../../hooks/useTableTab.hook";
-import { SkillSource } from "../../types/skill-source.type";
+import { type SkillSource } from "../../types/skill-source.type";
 import { SkillCrudForm } from "./SkillCrudForm";
 import { SkillGitHubImportForm } from "./SkillGitHubImportForm";
 import { SkillSourceSelector } from "./SkillSourceSelector";
@@ -19,15 +20,16 @@ interface SkillCrudDialogContentProps {
 
 const SkillReadRedirect = ({ rowId }: { rowId: string }) => {
   const { data, isLoading } = useFetchSkills();
-  const { isPlatformTab } = useTableTab();
+  const { isLibraryView } = useTableTab();
+  const scope = useSkillScope();
   const name = data?.data.find((item) => item.id === rowId)?.name;
   if (isLoading) return <RecordSheetLoading label="Loading skill..." />;
   if (!name) return <RecordSheetUnavailable Icon={PuzzlePieceIcon} recordLabel="Skill" />;
   return (
     <Navigate
       replace
-      to={`/configure/skill-registry/${rowId}?skill=${name}${
-        isPlatformTab ? `&${TABLE_TAB_QUERY_PARAM}=platform` : ""
+      to={`${SKILL_SCOPE_BASE_PATHS[scope]}/${rowId}?skill=${name}${
+        isLibraryView ? `&${TABLE_TAB_QUERY_PARAM}=platform` : ""
       }`}
     />
   );

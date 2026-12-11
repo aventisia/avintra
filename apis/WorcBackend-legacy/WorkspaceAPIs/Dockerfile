@@ -22,8 +22,6 @@ FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
 WORKDIR /app
 COPY --from=build /Publish .
 
-COPY apis/llmpipeline/app/features/langgraph/skills/ /seed/skills/
-
 # Set port environment variable
 ENV ASPNETCORE_URLS=http://+:4001
 

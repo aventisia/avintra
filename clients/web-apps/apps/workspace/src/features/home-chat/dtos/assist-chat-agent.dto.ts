@@ -17,4 +17,7 @@ export interface AssistChatAgentDto {
 
   /** Default actions configured for the chat agent. */
   defaultActions?: string[];
+
+  /** Skill names configured on the agent's Chat AI node. */
+  skills?: string[];
 }

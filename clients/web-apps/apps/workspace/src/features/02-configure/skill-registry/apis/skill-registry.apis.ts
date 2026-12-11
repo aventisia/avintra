@@ -4,6 +4,7 @@ import {
   IOptimisticMutation,
   TrueFalseResultDto,
 } from "@avplatform/ui/dtos";
+import { type ISelectOption } from "@avplatform/ui/types";
 
 import { axiosInstance } from "@/react-toolkit/lib/axios-instance";
 import { getConfigHeaders as getSpaceHeaders } from "@/utils/space-headers";
@@ -112,6 +113,43 @@ export const deleteSkills = (ids: string[]) => {
 export const getPlatformSkills = () => {
   return axiosInstance
     .get<IHttpResponse<SkillTableDto[]>>(`${baseAPIURL}/platform`, { headers: getSpaceHeaders() })
+    .then((res) => res.data);
+};
+
+/**
+ * Retrieves skills accessible to the current user in selectable option format.
+ */
+export const getSelectableSkillOptions = () => {
+  return axiosInstance
+    .get<IHttpResponse<ISelectOption[]>>(`${baseAPIURL}/skills-to-select`, {
+      headers: getSpaceHeaders(),
+    })
+    .then((res) => res.data);
+};
+
+/**
+ * Enables or disables a library skill for the current tenant.
+ */
+export const setSkillEnabledState = (id: string, isEnabled: boolean) => {
+  return axiosInstance
+    .post<IHttpResponse<SkillTableDto>>(
+      `${baseAPIURL}/${id}/enabled-state`,
+      { isEnabled },
+      { headers: getSpaceHeaders() },
+    )
+    .then((res) => res.data);
+};
+
+/**
+ * Enables or disables a global library skill platform-wide.
+ */
+export const setSkillGlobalState = (id: string, isEnabled: boolean) => {
+  return axiosInstance
+    .post<IHttpResponse<SkillTableDto>>(
+      `${baseAPIURL}/${id}/global-state`,
+      { isEnabled },
+      { headers: getSpaceHeaders() },
+    )
     .then((res) => res.data);
 };
 

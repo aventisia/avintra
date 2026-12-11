@@ -30,6 +30,8 @@ export interface StreamingChatRequestDto {
   destinations?: readonly ChatDestination[];
   /** Regenerate or edit: the stored turns after this many user turns are replaced. */
   keepUserTurns?: number;
+  /** Skill names picked via `/skill` for this turn; validated server-side. */
+  skillNames?: string[];
 }
 
 /** A Workspace page the landing chat can send the user to. */
