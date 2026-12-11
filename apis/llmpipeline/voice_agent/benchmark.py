@@ -16,6 +16,11 @@ the browser-side jitter buffer is not included; the browser meter in
 ``@avplatform/voice-client`` measures the audible version of the same metric.
 The table format mirrors ``voice_agent.latency``; it is kept separate because
 this script must run without the application's database settings.
+
+``--max-p50-ms`` and ``--max-p95-ms`` turn the run into a regression gate: it
+exits ``2`` when a percentile is over its budget, when fewer than ten turns were
+measured, or when any turn got no agent audio, and ``1`` when the run itself
+failed. Without either flag nothing is gated.
 """
 
 from __future__ import annotations
@@ -46,6 +51,8 @@ CHUNK_MS = 20
 DEFAULT_THRESHOLD = 500
 AGENT_JOIN_TIMEOUT_S = 90.0
 AGENT_TRACK_TIMEOUT_S = 30.0
+MIN_GATE_TURNS = 10
+GATE_FAILED_EXIT_CODE = 2
 
 
 @dataclass(frozen=True)
@@ -227,6 +234,29 @@ def summarize(rows: list[dict]) -> str:
     )
 
 
+def gate_failures(
+    rows: list[dict], *, max_p50_ms: int | None, max_p95_ms: int | None
+) -> list[str]:
+    values = [row["first_audio_ms"] for row in rows if row["first_audio_ms"] is not None]
+    failures: list[str] = []
+    silent = len(rows) - len(values)
+    if silent:
+        failures.append(f"{silent} of {len(rows)} turns got no agent audio")
+    if len(values) < MIN_GATE_TURNS:
+        failures.append(
+            f"{len(values)} measured turns; the gate needs at least {MIN_GATE_TURNS}"
+        )
+        return failures
+    for name, percent, budget in (
+        ("p50", 50, max_p50_ms),
+        ("p95", 95, max_p95_ms),
+    ):
+        measured = percentile(values, percent)
+        if budget is not None and measured > budget:
+            failures.append(f"{name} {measured} ms is over the {budget} ms budget")
+    return failures
+
+
 def summarize_turn_split(rows: list[dict]) -> str:
     first = [
         row["first_audio_ms"]
@@ -265,6 +295,18 @@ def _parse_args() -> argparse.Namespace:
         type=float,
         default=0.4,
         help="Seconds of agent silence required before the next prompt.",
+    )
+    parser.add_argument(
+        "--max-p50-ms",
+        type=int,
+        default=None,
+        help="Fail the run (exit 2) when the p50 first-audio latency is over this budget.",
+    )
+    parser.add_argument(
+        "--max-p95-ms",
+        type=int,
+        default=None,
+        help="Fail the run (exit 2) when the p95 first-audio latency is over this budget.",
     )
     parser.add_argument("--timeout", type=float, default=15.0)
     parser.add_argument("--mode", choices=("test", "live"), default="test")
@@ -372,7 +414,23 @@ async def run(args: argparse.Namespace) -> int:
     print(summarize_turn_split(rows))
     print()
     print(f"rows written to {args.out}")
-    return 0 if any(row["first_audio_ms"] is not None for row in rows) else 1
+    if not any(row["first_audio_ms"] is not None for row in rows):
+        return 1
+    if args.max_p50_ms is None and args.max_p95_ms is None:
+        return 0
+
+    failures = gate_failures(
+        rows, max_p50_ms=args.max_p50_ms, max_p95_ms=args.max_p95_ms
+    )
+    if failures:
+        print()
+        print("gate FAILED:")
+        for failure in failures:
+            print(f"- {failure}")
+        return GATE_FAILED_EXIT_CODE
+    print()
+    print("gate passed")
+    return 0
 
 
 def main() -> None:
