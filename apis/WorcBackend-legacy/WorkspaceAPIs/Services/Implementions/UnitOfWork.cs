@@ -35,6 +35,9 @@ public class UnitOfWork : IUnitOfWork
     public IEncryptedKeyValueRepo EncryptedKeyValueRepo => new EncryptedKeyValueRepo(_workspaceDbContext);
     public IOnPremModelRepo OnPremModelRepo => new OnPremModelRepo(_workspaceDbContext);
     public ITenantModelProviderRepo TenantModelProviderRepo => new TenantModelProviderRepo(_workspaceDbContext);
+    public ITenantTelephonySettingRepo TenantTelephonySettingRepo => new TenantTelephonySettingRepo(_workspaceDbContext);
+    public ITelephonyPhoneNumberRepo TelephonyPhoneNumberRepo => new TelephonyPhoneNumberRepo(_workspaceDbContext);
+    public ITelephonyMenuOptionRepo TelephonyMenuOptionRepo => new TelephonyMenuOptionRepo(_workspaceDbContext);
     public IConversationRepo ConversationRepo => new ConversationRepo(_workspaceDbContext);
     public IConversationMessageRepo ConversationMessageRepo => new ConversationMessageRepo(_workspaceDbContext);
     public IChatArtifactRepo ChatArtifactRepo => new ChatArtifactRepo(_workspaceDbContext);

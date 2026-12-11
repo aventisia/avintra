@@ -10,6 +10,11 @@ public class ApiKeyAuthorizeAttribute : Attribute, IAsyncAuthorizationFilter
     /// </summary>
     public const string ApiKeyNameContextItem = "avplatform:ApiKeyName";
 
+    /// <summary>
+    /// Key used to store the validated key entity in <see cref="HttpContext.Items"/> for endpoints that need its scope.
+    /// </summary>
+    public const string ApiKeyContextItem = "avplatform:ApiKey";
+
     public ApiKeyAuthorizeAttribute(string permission, bool allowJwtAuth = false)
     {
         Permission = permission;
@@ -73,19 +78,25 @@ public class ApiKeyAuthorizeAttribute : Attribute, IAsyncAuthorizationFilter
             return;
         }
 
-        // Update last used timestamp synchronously (best practice for accurate audit trail).
-        try
+        // IMPORTANT NOTE: widget and phone traffic is anonymous and bursty, so the audit touch
+        // is throttled instead of turning every call into one database write.
+        if (apiKeyEntity.LastUsedAt is null ||
+            apiKeyEntity.LastUsedAt < DateTimeOffset.UtcNow.AddMinutes(-5))
         {
-            apiKeyEntity.LastUsedAt = DateTimeOffset.UtcNow;
-            await workspaceDbContext.SaveChangesAsync(cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "Failed to update LastUsedAt for API key {ApiKeyId}.", apiKeyEntity.Id);
+            try
+            {
+                apiKeyEntity.LastUsedAt = DateTimeOffset.UtcNow;
+                await workspaceDbContext.SaveChangesAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Failed to update LastUsedAt for API key {ApiKeyId}.", apiKeyEntity.Id);
+            }
         }
 
         // Authorization successful; make the API key name available to downstream components for audit.
         httpContext.Items[ApiKeyNameContextItem] = apiKeyEntity.Name;
+        httpContext.Items[ApiKeyContextItem] = apiKeyEntity;
     }
 
     private static bool HasPermission(ApiKeyPermissions? permissions, string permission)
@@ -101,6 +112,7 @@ public class ApiKeyAuthorizeAttribute : Attribute, IAsyncAuthorizationFilter
             "webhookTrigger" => permissions.WebhookTrigger,
             "createQueueWorkItem" => permissions.CreateQueueWorkItem,
             "cloudExecution" => permissions.CloudExecution,
+            "widgetSession" => permissions.WidgetSession,
             _ => false,
         };
     }

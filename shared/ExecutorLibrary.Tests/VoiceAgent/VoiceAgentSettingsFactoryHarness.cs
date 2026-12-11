@@ -166,7 +166,7 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual("voice-tenant", configured.TenantContainer);
         });
 
-        failures += Run("Escalation resolves SIP destinations from node telephony without leaking it", () =>
+        failures += Run("Escalation resolves SIP destinations from the tenant SIP domain without leaking telephony", () =>
         {
             var settings = Create(
                 Guid.NewGuid(),
@@ -175,10 +175,6 @@ public static class VoiceAgentSettingsFactoryHarness
                 Parse("""
                 {
                   "__EscalationEnabled__Voice": true,
-                  "__CredentialName__Twilio": "twilio-production",
-                  "__TelephonyCallerId__Voice": "+60111111111",
-                  "__TelephonySipDomain__Voice": "acme.sip.twilio.com",
-                  "__TelephonySipFromNumber__Voice": "+60122222222",
                   "__EscalationRules__Voice": [
                     {
                       "id": "queue", "type": "sip", "label": "Queue", "condition": "Billing",
@@ -225,6 +221,32 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual(false, json.Contains("+60111111111", StringComparison.Ordinal));
             AssertEqual(false, json.Contains("+60122222222", StringComparison.Ordinal));
             AssertEqual(false, json.Contains("\"telephony\"", StringComparison.Ordinal));
+
+            var unanswered = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""
+                {
+                  "__EscalationEnabled__Voice": true,
+                  "__EscalationRules__Voice": [
+                    {
+                      "id": "queue", "type": "sip", "label": "Queue", "condition": "Billing",
+                      "sip": { "targetType": "queue", "targetValue": "7001" }
+                    },
+                    {
+                      "id": "uri", "type": "sip", "label": "URI", "condition": "Support",
+                      "sip": { "targetType": "uri", "targetValue": "sip:support@acme.example.com" }
+                    }
+                  ],
+                  "__EscalationFallback__Voice": "reprompt"
+                }
+                """),
+                tenantSipDomain: "");
+
+            AssertEqual(2, unanswered.Escalation.Rules.Count);
+            AssertEqual("", unanswered.Escalation.Rules[0].Sip!.SipCallTo);
+            AssertEqual("sip:support@acme.example.com", unanswered.Escalation.Rules[1].Sip!.SipCallTo);
 
             var legacy = Create(
                 Guid.NewGuid(),
@@ -600,13 +622,15 @@ public static class VoiceAgentSettingsFactoryHarness
         Guid flowId,
         string? agentName,
         JsonObject nodeConfig,
-        string tenantContainer = "") =>
+        string tenantContainer = "",
+        string tenantSipDomain = "acme.sip.twilio.com") =>
         VoiceAgentSettingsFactory.Create(
             flowVersionId,
             flowId,
             agentName,
             nodeConfig,
-            tenantContainer);
+            tenantContainer,
+            tenantSipDomain);
 
     private static int Run(string name, Action test)
     {

@@ -1,0 +1,30 @@
+meta {
+  name: Rejects a key without the widget permission
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/widget/sessions
+  body: json
+  auth: none
+}
+
+headers {
+  X-API-KEY: {{WIDGET_MACHINE_KEY}}
+  X-TENANT-ID: {{WIDGET_TENANT_ID}}
+  X-Widget-Origin: {{WIDGET_ALLOWED_ORIGIN}}
+}
+
+body:json {
+  {
+      "variables": {}
+  }
+}
+
+script:post-response {
+  test("refuses a key that is not a widget key", function() {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody()).to.include("permission");
+  });
+}

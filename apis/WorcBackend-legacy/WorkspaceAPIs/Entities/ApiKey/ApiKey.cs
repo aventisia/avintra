@@ -58,6 +58,16 @@ public class ApiKey : IMustHaveTenant
     public ApiKeyPermissions? Permissions { get; set; }
 
     /// <summary>
+    /// Gets or sets the VoiceAgent flow the key is scoped to. Null for a tenant-wide key.
+    /// </summary>
+    public Guid? FlowId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the browser origins allowed to start a widget session (JSONB).
+    /// </summary>
+    public List<string> AllowedOrigins { get; set; } = new();
+
+    /// <summary>
     /// Gets or sets the ID of the user who created the record.
     /// </summary>
     public Guid CreatedByUserId { get; set; }

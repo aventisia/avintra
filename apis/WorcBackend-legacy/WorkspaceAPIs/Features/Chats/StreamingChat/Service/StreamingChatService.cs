@@ -892,6 +892,7 @@ public class StreamingChatService : IStreamingChatService
                 flowVersion.FlowId,
                 flowVersion.Flow?.Name,
                 nodeConfig as JsonObject ?? new JsonObject(),
+                string.Empty,
                 string.Empty)
             : null;
 

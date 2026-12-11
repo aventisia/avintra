@@ -1,0 +1,35 @@
+meta {
+  name: Number must belong to the tenant Twilio account
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/numbers
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "phoneNumber": "+19995550123",
+      "flowId": "{{VOICE_WIDGET_FLOW_ID}}"
+  }
+}
+
+script:post-response {
+  test("refuses a number the Twilio account does not own", function() {
+    expect(res.getStatus()).to.be.at.least(400);
+    expect(res.getStatus()).to.equal(422);
+  });
+}
+
+docs {
+  > `+19995550123` is a placeholder the tenant's Twilio account does not own, so
+  > the ownership lookup refuses it. With no telephony setting the service returns
+  > `Twilio telephony is not configured.` instead, with the same 422.
+}

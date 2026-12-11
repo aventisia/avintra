@@ -153,26 +153,6 @@ public static class VoiceAgentGraphHelpers
     public const string EscalationFallbackMessageKey = "__EscalationFallbackMessage__Voice";
 
     /// <summary>
-    /// Input key holding the vault credential name for the Twilio escalation account.
-    /// </summary>
-    public const string TelephonyCredentialNameKey = "__CredentialName__Twilio";
-
-    /// <summary>
-    /// Input key holding the E.164 caller ID presented on phone escalation.
-    /// </summary>
-    public const string TelephonyCallerIdKey = "__TelephonyCallerId__Voice";
-
-    /// <summary>
-    /// Input key holding the default Twilio SIP domain for SIP escalation.
-    /// </summary>
-    public const string TelephonySipDomainKey = "__TelephonySipDomain__Voice";
-
-    /// <summary>
-    /// Input key holding the E.164 number presented as From on SIP escalation calls.
-    /// </summary>
-    public const string TelephonySipFromNumberKey = "__TelephonySipFromNumber__Voice";
-
-    /// <summary>
     /// Input key holding the transcript webhook URL.
     /// </summary>
     public const string TranscriptWebhookUrlKey = "__TranscriptWebhookUrl__Voice";
@@ -196,6 +176,12 @@ public static class VoiceAgentGraphHelpers
     /// Input key holding the dynamic variables enabled flag.
     /// </summary>
     public const string VariablesEnabledKey = "__VariablesEnabled__Voice";
+
+    /// <summary>The maximum number of host variable values one public session may supply.</summary>
+    public const int MaxVariableOverrides = 20;
+
+    /// <summary>The maximum length of one host variable value.</summary>
+    public const int MaxVariableValueLength = 500;
 
     /// <summary>
     /// Input key holding the pronunciation enabled flag.
@@ -471,14 +457,17 @@ public static class VoiceAgentGraphHelpers
     /// rule, and the legacy single-destination shape keeps its existing checks.
     /// </summary>
     /// <param name="parsedFlow">The parsed ReactFlow object.</param>
+    /// <param name="tenantSipDomain">The tenant default SIP domain, when one is configured.</param>
     /// <returns>An error message when invalid; otherwise, null.</returns>
-    public static string? ValidateVoiceAgentEscalation(ReactFlowDataModel? parsedFlow)
+    public static string? ValidateVoiceAgentEscalation(
+        ReactFlowDataModel? parsedFlow,
+        string? tenantSipDomain = null)
     {
         var voiceNode = FindVoiceAgentNode(parsedFlow);
         if (voiceNode is null)
             return null;
 
-        return VoiceEscalationRules.Validate(GetVoiceAgentNodeConfig(parsedFlow));
+        return VoiceEscalationRules.Validate(GetVoiceAgentNodeConfig(parsedFlow), tenantSipDomain);
     }
 
     /// <summary>
@@ -931,6 +920,56 @@ public static class VoiceAgentGraphHelpers
         }
 
         return config;
+    }
+
+    /// <summary>
+    /// Returns the variable names a VoiceAgent declares for template substitution.
+    /// </summary>
+    /// <param name="nodeConfig">The keyed Voice AI node configuration.</param>
+    public static HashSet<string> GetDeclaredVariableKeys(JsonObject? nodeConfig)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        if (nodeConfig is null ||
+            GetConfigBool(nodeConfig, VariablesEnabledKey) == false ||
+            !nodeConfig.TryGetPropertyValue(VariablesKey, out var value) ||
+            value is not JsonObject variables)
+            return keys;
+
+        foreach (var pair in variables)
+        {
+            if (!string.IsNullOrWhiteSpace(pair.Key))
+                keys.Add(pair.Key);
+        }
+
+        return keys;
+    }
+
+    /// <summary>
+    /// Validates host-supplied variable values against the VoiceAgent's declared variables.
+    /// </summary>
+    /// <param name="nodeConfig">The keyed Voice AI node configuration.</param>
+    /// <param name="overrides">The host-supplied values, or null when none were sent.</param>
+    /// <returns>An error message when invalid; otherwise, null.</returns>
+    public static string? ValidateVariableOverrides(
+        JsonObject? nodeConfig,
+        IReadOnlyDictionary<string, string>? overrides)
+    {
+        if (overrides is null || overrides.Count == 0)
+            return null;
+
+        if (overrides.Count > MaxVariableOverrides)
+            return $"At most {MaxVariableOverrides} variables can be supplied.";
+
+        var declared = GetDeclaredVariableKeys(nodeConfig);
+        foreach (var pair in overrides)
+        {
+            if (!declared.Contains(pair.Key))
+                return $"Variable '{pair.Key}' is not configured for this agent.";
+            if (pair.Value is null || pair.Value.Length > MaxVariableValueLength)
+                return $"Variable '{pair.Key}' cannot exceed {MaxVariableValueLength} characters.";
+        }
+
+        return null;
     }
 
     private static JsonNode? ToConfigNode(object value)

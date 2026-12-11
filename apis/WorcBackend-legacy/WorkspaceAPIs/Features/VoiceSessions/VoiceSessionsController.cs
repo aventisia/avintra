@@ -1,3 +1,4 @@
+using WorkspaceAPIs.Features.VoiceSessions;
 using WorkspaceAPIs.Features.VoiceSessions.DTOs;
 using WorkspaceAPIs.Features.VoiceSessions.Service;
 
@@ -31,7 +32,39 @@ public class VoiceSessionsController : BaseApiController
         if (!Enum.TryParse<VoiceAgentSettingsMode>(mode, true, out var settingsMode))
             return PlainTextError(422, "Voice agent settings mode must be 'test' or 'live'.");
 
-        var resolution = await _settingsResolver.ResolveAsync(flowVersionId, settingsMode, HttpContext.RequestAborted);
+        var isWorkerRequest = User.Identity?.AuthenticationType == AllowVoiceWorkerAttribute.Scheme;
+        if (isWorkerRequest)
+        {
+            // IMPORTANT NOTE: a worker may read only the mode its dispatcher bound it to. A
+            // live-session credential must not reach draft settings, while a test-session
+            // credential needs the draft its caller is testing.
+            var workerMode = User.FindFirstValue("mode");
+            if (!string.Equals(
+                    workerMode,
+                    settingsMode == VoiceAgentSettingsMode.Test ? "test" : "live",
+                    StringComparison.OrdinalIgnoreCase))
+                return PlainTextError(403, "Voice worker credentials can only read settings for their own session mode.");
+        }
+
+        if (!VoiceSessionsHelpers.TryParse(
+                Request.Headers[VoiceSessionsHelpers.HeaderName],
+                out var variables))
+            return PlainTextError(422, "Voice session variables are invalid.");
+
+        // IMPORTANT NOTE: only a live channel session skips the user access check; a test worker
+        // resolves the draft for the user who started it, exactly like the browser test request.
+        var resolution = isWorkerRequest && settingsMode == VoiceAgentSettingsMode.Live
+            ? await _settingsResolver.ResolveAnonymousAsync(
+                Guid.TryParse(User.FindFirstValue("tntid"), out var workerTenantId) ? workerTenantId : Guid.Empty,
+                Guid.TryParse(User.FindFirstValue("uid"), out var workerUserId) ? workerUserId : Guid.Empty,
+                flowVersionId,
+                variables,
+                HttpContext.RequestAborted)
+            : await _settingsResolver.ResolveAsync(
+                flowVersionId,
+                settingsMode,
+                variables,
+                HttpContext.RequestAborted);
         if (resolution.Status != VoiceAgentSettingsResolutionStatus.Success || resolution.Settings is null)
         {
             return PlainTextError(

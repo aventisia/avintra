@@ -1,0 +1,37 @@
+meta {
+  name: Inbound menu answers a bad signature like an unknown number
+  type: http
+  seq: 24
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/inbound/menu?attempt=1
+  body: form-urlencoded
+  auth: none
+}
+
+headers {
+  X-Twilio-Signature: invalid
+}
+
+body:form-urlencoded {
+  to: {{VOICE_MAPPED_MENU_NUMBER}}
+  digits: 1
+}
+
+script:post-response {
+  const mapped = bru.getGlobalEnvVar("VOICE_MAPPED_MENU_NUMBER");
+
+  test("answers an unsigned menu callback with the unknown-number TwiML", function() {
+    if (!mapped) return;
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getHeaders()["content-type"]).to.include("application/xml");
+    expect(res.getBody()).to.include("not connected");
+  });
+}
+
+docs {
+  > Optional: set `VOICE_MAPPED_MENU_NUMBER` to a menu number mapped in this
+  > tenant. Without it the request is the same missing-number case as `23`. An
+  > invalid signature answers with the same TwiML as an unknown number.
+}

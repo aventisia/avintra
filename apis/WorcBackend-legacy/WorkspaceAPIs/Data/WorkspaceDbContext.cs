@@ -39,6 +39,9 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<ResourceFlowAccess>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<OnPremModel>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<TenantModelProvider>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
+        modelBuilder.Entity<TenantTelephonySetting>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
+        modelBuilder.Entity<TelephonyPhoneNumber>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
+        modelBuilder.Entity<TelephonyMenuOption>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<ConversationMessage>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<VectorStore>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<JobNodeExecutionLog>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
@@ -100,6 +103,26 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<KnowledgeBaseFile>().HasIndex(index => new { index.KnowledgeBaseId, index.FileName }).IsUnique();
         modelBuilder.Entity<ResourceUserAccess>().HasIndex(index => new { index.ResourceId, index.ResourceType, index.UserId }).IsUnique();
         modelBuilder.Entity<ApiKey>().HasIndex(index => index.KeyHash).IsUnique();
+        modelBuilder.Entity<ApiKey>().Property(e => e.AllowedOrigins)
+            .HasColumnType("jsonb")
+            .HasDefaultValueSql("'[]'::jsonb")
+            .HasConversion(
+                v => System.Text.Json.JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
+                v => System.Text.Json.JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new List<string>())
+            .Metadata.SetValueComparer(
+                new Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<List<string>>(
+                    (a, b) => (a ?? Enumerable.Empty<string>()).SequenceEqual(b ?? Enumerable.Empty<string>()),
+                    c => (c ?? Enumerable.Empty<string>()).Aggregate(0, (acc, s) => HashCode.Combine(acc, s.GetHashCode())),
+                    c => (c ?? new List<string>()).ToList()));
+        modelBuilder.Entity<TenantTelephonySetting>().HasIndex(index => index.TenantId).IsUnique();
+        modelBuilder.Entity<TelephonyPhoneNumber>().HasIndex(index => index.PhoneNumber).IsUnique();
+        modelBuilder.Entity<TelephonyPhoneNumber>().HasIndex(index => new { index.TenantId, index.FlowId });
+        modelBuilder.Entity<TelephonyMenuOption>().HasIndex(index => new { index.PhoneNumberId, index.Digits }).IsUnique();
+        modelBuilder.Entity<TelephonyMenuOption>()
+            .HasOne<TelephonyPhoneNumber>()
+            .WithMany()
+            .HasForeignKey(option => option.PhoneNumberId)
+            .OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<ApiKey>().OwnsOne(e => e.Permissions, permissions =>
         {
             permissions.ToJson();
@@ -176,6 +199,9 @@ public class WorkspaceDbContext : DbContext
                     c => (c ?? new List<EnabledModel>()).Select(m => new EnabledModel { ModelId = m.ModelId, Capability = m.Capability }).ToList()));
         modelBuilder.Entity<Conversation>().Property(e => e.Status).HasConversion(new EnumToStringConverter<ConversationStatusEnum>());
         modelBuilder.Entity<Conversation>().Property(e => e.Channel).HasConversion(new EnumToStringConverter<ConversationChannelEnum>());
+        modelBuilder.Entity<Conversation>().Property(e => e.VoiceSource)
+            .HasConversion(new EnumToStringConverter<ConversationVoiceSourceEnum>())
+            .HasDefaultValue(ConversationVoiceSourceEnum.Studio);
         modelBuilder.Entity<ConversationMessage>().Property(e => e.Role).HasConversion(new EnumToStringConverter<ConversationMessageSenderEnum>());
         modelBuilder.Entity<KnowledgeBase>().Property(e => e.VectorStore).HasConversion(new EnumToStringConverter<VectorStoreEnum>());
         modelBuilder.Entity<KnowledgeBase>().Property(e => e.EnvType).HasConversion(new EnumToStringConverter<ConfigureEnvironmentType>()).HasDefaultValue(ConfigureEnvironmentType.Dev);
@@ -328,6 +354,11 @@ public class WorkspaceDbContext : DbContext
                     if (entry.Entity is Skill { Type: ComponentTypeEnum.Platform })
                         continue;
 
+                    // IMPORTANT NOTE: a public voice channel has no request JWT, so a browser or
+                    // webhook header must never move its conversation into a space.
+                    if (entry.Entity is Conversation { VoiceSource: not ConversationVoiceSourceEnum.Studio })
+                        continue;
+
                     var spaceIdProp = entry.Entity.GetType().GetProperty("SpaceId");
                     if (spaceIdProp != null && spaceIdProp.PropertyType == typeof(Guid?) &&
                         spaceIdProp.GetValue(entry.Entity) == null)
@@ -378,6 +409,11 @@ public class WorkspaceDbContext : DbContext
                     if (entry.Entity is Skill { Type: ComponentTypeEnum.Platform })
                         continue;
 
+                    // IMPORTANT NOTE: a public voice channel has no request JWT, so a browser or
+                    // webhook header must never move its conversation into a space.
+                    if (entry.Entity is Conversation { VoiceSource: not ConversationVoiceSourceEnum.Studio })
+                        continue;
+
                     var spaceIdProp = entry.Entity.GetType().GetProperty("SpaceId");
                     if (spaceIdProp != null && spaceIdProp.PropertyType == typeof(Guid?) &&
                         spaceIdProp.GetValue(entry.Entity) == null)
@@ -423,6 +459,9 @@ public class WorkspaceDbContext : DbContext
     public DbSet<EncryptedKeyValue> EncryptedKeyValues { get; set; }
     public DbSet<OnPremModel> OnPremModels { get; set; }
     public DbSet<TenantModelProvider> TenantModelProviders { get; set; }
+    public DbSet<TenantTelephonySetting> TenantTelephonySettings { get; set; }
+    public DbSet<TelephonyPhoneNumber> TelephonyPhoneNumbers { get; set; }
+    public DbSet<TelephonyMenuOption> TelephonyMenuOptions { get; set; }
     public DbSet<VectorStore> VectorStores { get; set; }
     public DbSet<KnowledgeBase> KnowledgeBases { get; set; }
     public DbSet<KnowledgeBaseFile> KnowledgeBaseFiles { get; set; }

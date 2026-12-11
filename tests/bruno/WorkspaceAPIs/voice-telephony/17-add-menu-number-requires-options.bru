@@ -1,0 +1,35 @@
+meta {
+  name: Menu number requires options
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/numbers
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "phoneNumber": "+14155550123",
+      "flowId": null,
+      "menuOptions": []
+  }
+}
+
+script:post-response {
+  test("refuses a number with neither an agent nor a menu", function() {
+    expect(res.getStatus()).to.equal(422);
+    expect(res.getBody()).to.include("2 to 9");
+  });
+}
+
+docs {
+  > Routing validation runs before the Twilio ownership lookup, so this refusal
+  > needs no real number or telephony setting.
+}

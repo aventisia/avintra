@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 import httpx
@@ -9,6 +10,7 @@ import httpx
 from app.core.config import workspace_api_url
 from app.core.http_clients import async_httpx_client
 from app.core.logger import logger
+from app.features.voice_sessions.schemas import MAX_VARIABLES_PAYLOAD_LENGTH
 
 from .metadata import VoiceJobClaims, VoiceSessionRejected
 
@@ -33,6 +35,11 @@ async def fetch_settings(claims: VoiceJobClaims) -> dict:
     }
     if claims.space_id:
         headers["X-Space-Id"] = claims.space_id
+    if claims.variables:
+        encoded_variables = json.dumps(claims.variables, separators=(",", ":"))
+        if len(encoded_variables) > MAX_VARIABLES_PAYLOAD_LENGTH:
+            raise VoiceSessionRejected("Voice session variables are too large.")
+        headers["X-Voice-Variables"] = encoded_variables
 
     url = f"{workspace_api_url()}/assist/voice/settings/{claims.flow_version_id}"
 

@@ -1,0 +1,33 @@
+meta {
+  name: Outbound call requires the tenant admin role
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/calls
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_USER_TOKEN}}
+}
+
+body:json {
+  {
+      "flowId": "{{VOICE_WIDGET_FLOW_ID}}",
+      "toNumber": "+14155550123"
+  }
+}
+
+script:post-response {
+  test("refuses an outbound call to a non-admin", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > Outbound dialing spends the tenant's Twilio balance, so only a TA-role user
+  > may start one.
+}

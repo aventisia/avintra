@@ -1,4 +1,4 @@
-"""WebSocket entrypoint for Twilio Media Streams during one escalation leg."""
+"""WebSocket entrypoint for Twilio Media Streams on one phone leg."""
 
 from __future__ import annotations
 
@@ -13,10 +13,9 @@ from app.core.config import settings
 from app.core.logger import logger
 from app.features.auth.audience import jwt_audience
 
-from .bridge import TelephonyBridge, TransferClaims
+from .bridge import CALLER_SIDE, HUMAN_SIDE, TelephonyBridge, TransferClaims
 
 TRANSFER_TOKEN_SCOPE = "voice-telephony"
-HUMAN_SIDE = "human"
 CLOSE_UNAUTHORIZED = 4401
 CLOSE_BAD_REQUEST = 4400
 START_TIMEOUT_SECONDS = 10.0
@@ -90,8 +89,9 @@ def _claims_from_start(websocket: WebSocket, start: dict) -> TransferClaims | No
         logger.warning("[voice-telephony] rejected transfer token")
         return None
 
-    if payload.get("side") != HUMAN_SIDE:
-        logger.warning("[voice-telephony] rejected non-human transfer token")
+    side = str(payload.get("side") or "")
+    if side not in (HUMAN_SIDE, CALLER_SIDE):
+        logger.warning("[voice-telephony] rejected unknown transfer side")
         return None
 
     room_name = str(payload.get("room_name") or "")
@@ -100,12 +100,18 @@ def _claims_from_start(websocket: WebSocket, start: dict) -> TransferClaims | No
         logger.warning("[voice-telephony] transfer token is missing its room binding")
         return None
 
+    transfer_id = str(payload.get("transfer_id") or "")
+    if side == HUMAN_SIDE and not transfer_id:
+        logger.warning("[voice-telephony] human transfer token is missing its transfer id")
+        return None
+
     return TransferClaims(
         tenant_id=str(payload.get("tntid") or ""),
         conversation_id=str(payload.get("conversation_id") or ""),
         room_name=room_name,
-        transfer_id=str(payload.get("transfer_id") or ""),
+        transfer_id=transfer_id,
         caller_identity=caller_identity,
+        side=side,
     )
 
 

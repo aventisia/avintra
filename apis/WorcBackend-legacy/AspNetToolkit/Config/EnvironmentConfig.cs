@@ -138,6 +138,26 @@ public class EnvironmentConfig
     /// </summary>
     public string VoiceTelephonyStreamUrl { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Widget session starts allowed per API key in one hour.
+    /// </summary>
+    public int VoiceWidgetSessionsPerKeyPerHour { get; set; } = 30;
+
+    /// <summary>
+    /// Widget session starts allowed per tenant in one hour.
+    /// </summary>
+    public int VoiceWidgetSessionsPerTenantPerHour { get; set; } = 120;
+
+    /// <summary>
+    /// Phone call starts allowed per tenant in one hour.
+    /// </summary>
+    public int VoicePhoneCallsPerTenantPerHour { get; set; } = 60;
+
+    /// <summary>
+    /// Phone call starts allowed per user (outbound) or caller number (inbound) in one hour.
+    /// </summary>
+    public int VoicePhoneCallsPerUserPerHour { get; set; } = 10;
+
     // Identity Configurations
     public int MaxActiveSessionAllowed { get; set; }
     public int ObsoletePwdRetainLimit { get; set; }

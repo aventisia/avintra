@@ -12,4 +12,10 @@ export interface CreateApiKeyReqDto {
 
   /** The fixed permission object associated with the API key. */
   permissions: ApiKeyPermissions | null;
+
+  /** The VoiceAgent flow a widget key is scoped to. */
+  flowId: string | null;
+
+  /** The browser origins allowed to start a widget session. */
+  allowedOrigins: string[];
 }

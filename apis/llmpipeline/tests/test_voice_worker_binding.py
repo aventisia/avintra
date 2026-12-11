@@ -378,4 +378,6 @@ def test_session_endpoint_metadata_never_carries_the_caller_token_or_a_provider_
         "space_id",
         "env_type",
         "worker_token",
+        "voice_source",
+        "variables",
     }

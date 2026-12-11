@@ -16,6 +16,17 @@ public interface IVoiceSessionService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Creates one anonymous channel session owned by a workspace user.
+    /// </summary>
+    Task<ServiceResponse<VoiceSessionDto>> CreateChannelSessionAsync(
+        Guid tenantId,
+        Guid ownerUserId,
+        Guid flowVersionId,
+        IReadOnlyDictionary<string, string>? variables,
+        ConversationVoiceSourceEnum voiceSource,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Returns a short-lived download URL for one of the caller's voice recordings, or no data when there is none.
     /// </summary>
     Task<ServiceResponse<VoiceRecordingDto>> GetRecordingAsync(
@@ -98,7 +109,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         var resolution = await _settingsResolver.ResolveAsync(
             voiceSessionRequestDto.FlowVersionId,
             mode,
-            cancellationToken);
+            cancellationToken: cancellationToken);
         var settingsMs = stopwatch.ElapsedMilliseconds;
 
         var settings = resolution.Settings;
@@ -161,7 +172,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
                 conversation.Id,
                 mode,
                 recordingEnabled,
-                cancellationToken);
+                cancellationToken: cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -200,6 +211,115 @@ public sealed class VoiceSessionService : IVoiceSessionService
             return timedOut
                 ? serviceResponse.Update("The voice service did not respond. Please try again.", 504)
                 : serviceResponse.Update("Voice session could not be started.", 502);
+        }
+
+        return serviceResponse.Update("Voice session created.", 200, session);
+    }
+
+    /// <inheritdoc />
+    public async Task<ServiceResponse<VoiceSessionDto>> CreateChannelSessionAsync(
+        Guid tenantId,
+        Guid ownerUserId,
+        Guid flowVersionId,
+        IReadOnlyDictionary<string, string>? variables,
+        ConversationVoiceSourceEnum voiceSource,
+        CancellationToken cancellationToken = default)
+    {
+        var serviceResponse = ServiceResponse<VoiceSessionDto>.Create("Failed to create voice session.", 500);
+        if (tenantId == Guid.Empty || ownerUserId == Guid.Empty || flowVersionId == Guid.Empty)
+            return serviceResponse.Update("Voice session channel was not resolved.", 400);
+
+        // IMPORTANT NOTE: a public channel has no request JWT, so the tenant and space are
+        // pinned here before any repository touches the shared DbContext.
+        _currentTenantService.CurrentTenantId = tenantId;
+        _currentTenantService.CurrentSpaceId = Guid.Empty;
+
+        var resolution = await _settingsResolver.ResolveAnonymousAsync(
+            tenantId,
+            ownerUserId,
+            flowVersionId,
+            variables,
+            cancellationToken);
+        var settings = resolution.Settings;
+        if (resolution.Status != VoiceAgentSettingsResolutionStatus.Success || settings is null)
+            return serviceResponse.Update(resolution.Message, resolution.ToHttpStatusCode());
+
+        var recordingEnabled = settings.CallRecording;
+        if (recordingEnabled)
+            recordingEnabled = await EnsureRecordingContainerAsync(settings.TenantContainer);
+
+        var conversation = CreateVoiceConversation(
+            flowVersionId,
+            tenantId,
+            ownerUserId,
+            voiceSource,
+            spaceId: null);
+        var freshAfter = DateTimeOffset.UtcNow - VoiceSessionFreshness;
+        string? limitMessage = null;
+        var saved = true;
+
+        await _unitOfWork.ExecuteInTransactionAsync(async () =>
+        {
+            await _unitOfWork.AcquireAdvisoryLockAsync($"voice-session-tenant:{tenantId}");
+            var activeCount = await _unitOfWork.ConversationRepo
+                .GetByConditionAsync(active =>
+                    active.TenantId == tenantId &&
+                    active.Channel == ConversationChannelEnum.Voice &&
+                    active.Status == ConversationStatusEnum.Active &&
+                    active.LastModifiedOn >= freshAfter)
+                .IgnoreQueryFilters()
+                .CountAsync();
+            if (activeCount >= _maxActiveVoiceSessionsPerTenant)
+                limitMessage = "This organization already has the maximum number of active voice sessions.";
+            if (limitMessage is not null)
+                return;
+
+            await _unitOfWork.ConversationRepo.InsertAsync(conversation);
+            saved = await _unitOfWork.SaveAsync();
+        });
+
+        if (limitMessage is not null)
+            return serviceResponse.Update(limitMessage, 429);
+
+        if (!saved)
+        {
+            _logger.LogError("Failed to persist channel voice conversation for tenant {TenantId}.", tenantId);
+            return serviceResponse.Update("Failed to create voice session.", 500);
+        }
+
+        VoiceSessionDto? session;
+        try
+        {
+            session = await RequestPipelineSessionAsync(
+                settings,
+                conversation.Id,
+                VoiceAgentSettingsMode.Live,
+                recordingEnabled,
+                cancellationToken,
+                variables,
+                tenantId,
+                ownerUserId,
+                voiceSource);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            conversation.Status = ConversationStatusEnum.Failed;
+            if (!await _unitOfWork.SaveAsync())
+                _logger.LogError("Failed to persist cancelled channel conversation for tenant {TenantId}.", tenantId);
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Channel voice session bootstrap failed for tenant {TenantId}.", tenantId);
+            session = null;
+        }
+
+        if (session is null)
+        {
+            conversation.Status = ConversationStatusEnum.Failed;
+            if (!await _unitOfWork.SaveAsync())
+                _logger.LogError("Failed to persist failed channel conversation for tenant {TenantId}.", tenantId);
+            return serviceResponse.Update("Voice session could not be started.", 502);
         }
 
         return serviceResponse.Update("Voice session created.", 200, session);
@@ -327,27 +447,53 @@ public sealed class VoiceSessionService : IVoiceSessionService
     private Conversation CreateVoiceConversation(Guid flowVersionId)
     {
         var spaceId = _currentTenantService.CurrentSpaceId;
-        return new Conversation
+        return CreateVoiceConversation(
+            flowVersionId,
+            _currentTenantService.CurrentTenantId,
+            _userId,
+            ConversationVoiceSourceEnum.Studio,
+            spaceId == Guid.Empty ? null : spaceId);
+    }
+
+    private static Conversation CreateVoiceConversation(
+        Guid flowVersionId,
+        Guid tenantId,
+        Guid userId,
+        ConversationVoiceSourceEnum voiceSource,
+        Guid? spaceId) =>
+        new()
         {
             Id = Guid.NewGuid(),
-            TenantId = _currentTenantService.CurrentTenantId,
-            SpaceId = spaceId == Guid.Empty ? null : spaceId,
+            TenantId = tenantId,
+            SpaceId = spaceId,
             Status = ConversationStatusEnum.Active,
             Channel = ConversationChannelEnum.Voice,
+            VoiceSource = voiceSource,
             FlowVersionId = flowVersionId,
-            UserId = _userId,
-            CreatedByUserId = _userId,
-            LastModifiedByUserId = _userId,
+            UserId = userId,
+            CreatedByUserId = userId,
+            LastModifiedByUserId = userId,
         };
-    }
 
     private async Task<VoiceSessionDto?> RequestPipelineSessionAsync(
         VoiceAgentSettingsDto settings,
         Guid conversationId,
         VoiceAgentSettingsMode mode,
         bool recordingEnabled,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? variables = null,
+        Guid? tenantId = null,
+        Guid? ownerUserId = null,
+        ConversationVoiceSourceEnum voiceSource = ConversationVoiceSourceEnum.Studio)
     {
+        var accessToken = _accessToken;
+        if (string.IsNullOrWhiteSpace(accessToken))
+        {
+            accessToken = await CreateChannelAccessTokenAsync(tenantId, ownerUserId, cancellationToken);
+            if (string.IsNullOrWhiteSpace(accessToken))
+                return null;
+        }
+
         var payload = new
         {
             flow_version_id = settings.FlowVersionId,
@@ -360,6 +506,8 @@ public sealed class VoiceSessionService : IVoiceSessionService
             // IMPORTANT NOTE: the pre-rename key, kept for one release so an older
             // llmpipeline still enables recording on an in-flight deploy.
             recording_consent = recordingEnabled,
+            variables = variables ?? new Dictionary<string, string>(StringComparer.Ordinal),
+            voice_source = voiceSource.ToString(),
         };
         using var content = new StringContent(
             System.Text.Json.JsonSerializer.Serialize(payload),
@@ -368,7 +516,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
 
         var httpClient = _httpClientFactory.CreateClient();
         httpClient.Timeout = PipelineSessionTimeout;
-        httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+        httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         httpClient.DefaultRequestHeaders.Add(
             "X-Env-Type",
             mode == VoiceAgentSettingsMode.Live ? "prod" : "dev");
@@ -409,6 +557,37 @@ public sealed class VoiceSessionService : IVoiceSessionService
             NoiseCancellation = settings.NoiseCancellation,
             ToolCallCueUrl = settings.SoundEffects?.ToolCallCueUrl,
         };
+    }
+
+    // IMPORTANT NOTE: an anonymous channel has no request JWT, so the owner user's
+    // short-lived machine credential carries the identity llmpipeline verifies.
+    private async Task<string?> CreateChannelAccessTokenAsync(
+        Guid? tenantId,
+        Guid? ownerUserId,
+        CancellationToken cancellationToken)
+    {
+        if (tenantId is null || tenantId == Guid.Empty ||
+            ownerUserId is null || ownerUserId == Guid.Empty)
+            return null;
+
+        var owner = await _unitOfWork.WorkspaceUserRepo
+            .GetByConditionAsync(user =>
+                user.Id == ownerUserId.Value &&
+                user.TenantId == tenantId.Value)
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Select(user => new { user.UserName })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (owner is null)
+            return null;
+
+        var (jwt, _) = MachineAuthTokenHelper.CreateMachineJwt(
+            _environmentConfig,
+            tenantId.Value,
+            ownerUserId.Value,
+            owner.UserName,
+            machineId: null);
+        return jwt;
     }
 
     private async Task<bool> EnsureRecordingContainerAsync(string containerName)

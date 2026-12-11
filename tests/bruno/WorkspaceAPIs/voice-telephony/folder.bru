@@ -1,0 +1,37 @@
+meta {
+  name: Phone channel and telephony settings
+  seq: 21
+}
+
+docs {
+  # Phone channel and telephony settings (#621 Phase 3)
+
+  Proves tenant-scoped telephony: admin-only settings and number management,
+  tenant-scoped number lookups, outbound-call authorization and validation, the
+  spoken TwiML failure for an unmapped inbound call, and menu routing
+  validation for a number with neither an agent nor valid options.
+
+  ## Preconditions
+
+  - `TA_EMAIL` / `TA_PWD` - tenant admin (settings and numbers).
+  - `TU_EMAIL` / `TU_PWD` - tenant user without the TA role (refusal check).
+  - `VOICE_WIDGET_FLOW_ID` - any published VoiceAgent flow.
+  - A tenant Twilio setting is optional. Without one, the number and outbound
+    requests fail with `Twilio telephony is not configured.`; with one they fail
+    at Twilio ownership validation. Both are the expected refusal.
+
+  ## Not automated
+
+  - Number ownership against Twilio needs a number the tenant account really
+    owns. `07` only proves a number the account does not own is refused.
+  - The outbound and inbound rate limits need a real test number the call may
+    dial. Run them by hand with `VOICE_PHONE_CALLS_PER_USER_PER_HOUR=1` /
+    `VOICE_PHONE_CALLS_PER_TENANT_PER_HOUR=1`, restart WorkspaceAPIs, and confirm
+    the second start returns 429.
+  - A mapped inbound number's bad signature answers with the same 200 TwiML as
+    an unknown number; set `VOICE_MAPPED_NUMBER` and run `15`.
+  - A mapped menu number's bad signature answers with the same 200 TwiML as an
+    unknown number; set `VOICE_MAPPED_MENU_NUMBER` and run `24`.
+  - Calling a menu, pressing each digit, the wrong-digit retry, and the timeout
+    goodbye need a real Twilio number; run them by hand.
+}
