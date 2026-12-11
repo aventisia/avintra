@@ -27,6 +27,7 @@
     "./command": "./src/components/command/index.ts",
     "./context-menu": "./src/components/context-menu/index.ts",
     "./count-toggle": "./src/components/count-toggle/index.ts",
+    "./credential-picker": "./src/components/credential-picker/index.ts",
     "./crud-dialog": "./src/components/crud-dialog/index.ts",
     "./date-picker": "./src/components/date-picker/index.ts",
     "./date-time-picker": "./src/components/date-picker/index.ts",

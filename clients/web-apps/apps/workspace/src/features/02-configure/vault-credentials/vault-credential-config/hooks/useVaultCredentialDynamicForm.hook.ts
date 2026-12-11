@@ -4,8 +4,9 @@ import { type CrudActionType } from "@avplatform/ui/types";
 import { reqError } from "@avplatform/ui/utils";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
+import { useSearchParams } from "react-router-dom";
 import { ZodTypeAny, z } from "zod";
 
 import {
@@ -22,13 +23,18 @@ import { vaultCredentialNameSchema } from "../../constants/vault-credential-zod-
 import { useVaultCredentialScope } from "../../contexts/vault-credential-scope.context";
 import { VaultCredentialDto } from "../../dtos/vault-credentials.dto";
 import { useTableTab } from "../../hooks/useTableTab";
+import { resolveVaultCredentialType } from "../../utils/vault-credential-type.util";
 import { appToVaultCredentialNameMapper } from "../constants/app-to-vault-credential-name-mapper.constant";
 import {
   getCustomApiToolDefaultValues,
   getCustomApiToolVaultCredentialSchema,
   mapCustomApiToolDataToFormValues,
 } from "../constants/custom-api-tool-schema.constant";
-import { vaultCredentialAppsSelectOptions } from "../constants/vault-credential-app-select-options.constant";
+import {
+  getDistinctVaultCredentialAppSelectOptions,
+  getTenantVaultCredentialAppSelectOptions,
+  vaultCredentialAppsSelectOptions,
+} from "../constants/vault-credential-app-select-options.constant";
 
 interface UseVaultCredentialDynamicFormOptions {
   rowId: string;
@@ -63,8 +69,38 @@ export const useVaultCredentialDynamicForm = ({
 
   const vaultCredentialData = vaultCredentialsData?.data.find((item) => item.id === rowId);
 
+  // IMPORTANT NOTE: reading the picker's `app` param is one-shot; leaving it in the
+  // URL would preselect the app in every later create dialog.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedAppType = resolveVaultCredentialType(searchParams.get("app") || undefined);
+
+  const requestedAppOption = useMemo(() => {
+    if (!requestedAppType || crudAction !== "create") return undefined;
+
+    const appOptions =
+      scope === "space"
+        ? getDistinctVaultCredentialAppSelectOptions()
+        : getTenantVaultCredentialAppSelectOptions();
+    return appOptions.find(
+      (option) => option.value.toLowerCase() === requestedAppType.toLowerCase(),
+    );
+  }, [crudAction, requestedAppType, scope]);
+
+  useEffect(() => {
+    if (!requestedAppType) return;
+
+    setSearchParams(
+      (params) => {
+        params.delete("app");
+        return params;
+      },
+      { replace: true },
+    );
+  }, [requestedAppType, setSearchParams]);
+
   const form = useForm<z.infer<typeof vaultCredentialConfigZodSchema>>({
     resolver: zodResolver(vaultCredentialConfigZodSchema),
+    defaultValues: requestedAppOption ? { selectedType: requestedAppOption } : undefined,
   });
 
   const selectedTypeValue = vaultCredentialData?.type ?? form.watch("selectedType")?.value;

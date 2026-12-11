@@ -14,13 +14,13 @@ import {
   crudDialogFieldClasses,
 } from "@avplatform/ui/form";
 import { useListOptimisticMutation } from "@avplatform/ui/hooks";
-import { ISelectOption } from "@avplatform/ui/types";
 import { getTimezoneOptions } from "@avplatform/ui/utils/timezone-utils";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { z } from "zod";
 
+import { VaultCredentialPickerField } from "@/features/02-configure/vault-credentials";
+
 import { triggerOptimisticMutationFn } from "../../apis/triggers-table-apis.ts";
-import { getVaultCredentialSelectOptions } from "../../apis/vault-credential-select.apis.ts";
 import {
   agentsLabelProps,
   credentialProps,
@@ -76,25 +76,6 @@ export const TriggerCrudForm = ({ rowId, crudAction }: TriggerCrudFormProps) => 
 
   const resubscribeFrequency = form.watch("resubscribeFrequency");
   const provider = form.watch("provider");
-  const [selectOptions, setSelectOptions] = useState<ISelectOption[]>([]);
-
-  const [, setLoading] = useState<boolean>(true);
-
-  useEffect(() => {
-    // Set loading state
-    setLoading(true);
-
-    // Fetch credentials list. Note: Every credential-field should have name ending with 'Credential'
-    getVaultCredentialSelectOptions(provider)
-      .then((data) => {
-        setSelectOptions(data?.data as ISelectOption[]);
-        setLoading(false);
-      })
-      .catch((err) => {
-        console.error("Failed to fetch ", err);
-        setLoading(false);
-      });
-  }, [provider]);
 
   const isScheduleEdited =
     Boolean(form.formState.dirtyFields.resubscribeFrequency) ||
@@ -138,9 +119,9 @@ export const TriggerCrudForm = ({ rowId, crudAction }: TriggerCrudFormProps) => 
       <div className="grid grid-cols-2 gap-3">
         <SelectField {...providerProps} disabled={isUpdateMode} />
         {(!isUpdateMode || form.getValues("credentialName") !== "") && (
-          <SelectField
+          <VaultCredentialPickerField
             {...credentialProps}
-            selectOptions={selectOptions ?? []}
+            credentialType={provider}
             disabled={isUpdateMode}
           />
         )}
