@@ -16,6 +16,10 @@ class SandboxLimitReached(SandboxError):
     pass
 
 
+class SandboxUserBusy(SandboxLimitReached):
+    pass
+
+
 class PathNotAllowed(SandboxError):
     pass
 
@@ -42,8 +46,9 @@ class SandboxSpec:
 @dataclass(frozen=True)
 class SandboxRef:
     session_key: str
-    sandbox_id: str
+    workspace_id: str
     created: bool
+    previous_end: str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,6 +69,7 @@ class ExecResult:
     duration_ms: int
     workspace_reset: bool
     files: list[ProducedFile] = field(default_factory=list)
+    output_limit_hit: bool = False
 
 
 class SandboxBackend(Protocol):

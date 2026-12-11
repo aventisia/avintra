@@ -24,7 +24,7 @@ def test_container_is_locked_down():
 
 def test_tmpfs_mounts_are_sized_and_workspace_is_private():
     tmpfs = build_container_args(make_settings())["HostConfig"]["Tmpfs"]
-    assert "noexec" in tmpfs["/tmp"] and "size=64m" in tmpfs["/tmp"]
+    assert "noexec" in tmpfs["/tmp"] and "size=128m" in tmpfs["/tmp"]
     assert "size=256m" in tmpfs["/workspace"] and "mode=0700" in tmpfs["/workspace"] and "uid=10001" in tmpfs["/workspace"]
 
 

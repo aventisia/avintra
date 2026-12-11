@@ -30,7 +30,6 @@ class Settings:
     max_timeout_s: int = 120
     max_output_files: int = 50
     audit_code_bytes: int = 20_000
-    max_per_user: int = 1
 
     @property
     def is_production(self) -> bool:
@@ -68,7 +67,6 @@ def load_settings(environ: dict[str, str] | None = None) -> Settings:
         image=read("SANDBOX_IMAGE", "avintra-sandbox:dev"),
         runtime=read("SANDBOX_RUNTIME", DEFAULT_RUNTIME),
         max_live=int(read("SANDBOX_MAX_LIVE", "2")),
-        max_per_user=int(read("SANDBOX_MAX_PER_USER", "1")),
         idle_ttl_s=int(read("SANDBOX_IDLE_TTL_S", "600")),
         max_lifetime_s=int(read("SANDBOX_MAX_LIFETIME_S", "14400")),
         cgroup_parent=(source["SANDBOX_CGROUP_PARENT"] if "SANDBOX_CGROUP_PARENT" in source else "avintra-sandbox.slice").strip(),
@@ -86,8 +84,8 @@ def validate_settings(settings: Settings) -> None:
         raise ConfigError("SANDBOX_API_TOKEN must be a generated secret of at least 24 characters")
     if settings.runtime != DEFAULT_RUNTIME and settings.is_production:
         raise ConfigError(f"SANDBOX_RUNTIME must be {DEFAULT_RUNTIME} when ENV=production, not {settings.runtime}")
-    if settings.max_live < 1 or settings.max_per_user < 1:
-        raise ConfigError("SANDBOX_MAX_LIVE and SANDBOX_MAX_PER_USER must be at least 1")
+    if settings.max_live < 1:
+        raise ConfigError("SANDBOX_MAX_LIVE must be at least 1")
     if settings.is_production and (settings.network in FORBIDDEN_NETWORKS or settings.network.startswith("container:")):
         raise ConfigError(f"SANDBOX_NETWORK must not be {settings.network}: sandboxes would share a host or default network")
     if settings.uses_proxy and not settings.proxy_url:

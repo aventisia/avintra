@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.tools import BaseTool
 from langgraph.prebuilt import ToolNode
 from langgraph.runtime import Runtime
@@ -18,6 +18,7 @@ from langgraph.runtime import Runtime
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.tools.outlook.outlook_client import send_email_via_outlook
+from app.features.langgraph.tools.sandbox.attachment_staging_ee import attachments_in
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
     RUN_PYTHON_TOOL_NAME,
     run_python_call,
@@ -58,10 +59,12 @@ class ToolExecutor:
         tools: Sequence[BaseTool],
         request: LLMRequest | None,
         user: User | None,
+        messages: Sequence[BaseMessage] = (),
     ) -> None:
         self._tools = list(tools)
         self._request = request
         self._user = user
+        self._messages = messages
         # IMPORTANT NOTE: bound Corsair tools keep their canonical dotted path in
         # metadata; the model only ever emits the sanitized (underscored) name.
         self._corsair_paths = {
@@ -157,7 +160,9 @@ class ToolExecutor:
         )
 
     async def _run_python(self, args: dict, tool_call_id: str) -> ToolMessage:
-        content, is_error = await run_python_call(self._request, self._user, args)
+        content, is_error = await run_python_call(
+            self._request, self._user, args, attachments=attachments_in(self._messages)
+        )
         return tool_message(
             content,
             tool_call_id=tool_call_id,

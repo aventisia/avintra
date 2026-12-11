@@ -3,7 +3,9 @@
 import base64
 import hashlib
 import os
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -15,15 +17,15 @@ EXPECT_NETWORK = os.environ.get("SANDBOX_TEST_EXPECT_PROXY") == "1"
 pytestmark = pytest.mark.skipif(not (URL and TOKEN), reason="SANDBOX_TEST_URL and SANDBOX_TEST_TOKEN are not set")
 
 
-def session_key(user: str, conversation: str) -> str:
-    return hashlib.sha256(f"tenant-sec|{user}|{conversation}".lower().encode()).hexdigest()
+def session_key(user: str) -> str:
+    return hashlib.sha256(f"tenant-sec|{user}".lower().encode()).hexdigest()
 
 
 class Session:
     def __init__(self, client: httpx.Client, user: str, conversation: str):
         self.client = client
         self.user = user
-        self.key = session_key(user, conversation)
+        self.key = session_key(user)
         self.context = {"tenant_id": "tenant-sec", "user_id": user, "conversation_id": conversation}
         self.ensure()
 
@@ -31,17 +33,20 @@ class Session:
         response = self.client.put(f"/v1/sessions/{self.key}", json={"context": self.context})
         response.raise_for_status()
         self.sandbox_id = response.json()["sandbox_id"]
+        self.workspace_id = response.json()["workspace_id"]
 
     def run(self, code: str, timeout_s: int = 20) -> dict:
-        response = self.client.post(f"/v1/sessions/{self.key}/exec", json={"code": code, "timeout_s": timeout_s})
+        body = {"code": code, "timeout_s": timeout_s, "workspace_id": self.workspace_id}
+        response = self.client.post(f"/v1/sessions/{self.key}/exec", json=body)
         response.raise_for_status()
         return response.json()
 
     def write(self, path: str, data: bytes) -> httpx.Response:
-        return self.client.put(f"/v1/sessions/{self.key}/files", json={"path": path, "data_b64": base64.b64encode(data).decode()})
+        body = {"path": path, "data_b64": base64.b64encode(data).decode(), "workspace_id": self.workspace_id}
+        return self.client.put(f"/v1/sessions/{self.key}/files", json=body)
 
     def read(self, path: str) -> httpx.Response:
-        return self.client.get(f"/v1/sessions/{self.key}/files", params={"path": path})
+        return self.client.get(f"/v1/sessions/{self.key}/files", params={"path": path, "workspace_id": self.workspace_id})
 
     def destroy(self) -> None:
         self.client.delete(f"/v1/sessions/{self.key}")
@@ -104,9 +109,11 @@ def test_infinite_loop_is_killed_at_timeout(sandbox):
 
 
 def test_infinite_print_is_truncated(sandbox):
-    report = sandbox.run("while True:\n    print('x' * 1000)\n", timeout_s=3)
-    assert report["stdout_truncated"]
+    report = sandbox.run("while True:\n    print('x' * 1000)\n", timeout_s=30)
+    assert report["stdout_truncated"] and report["output_limit_hit"]
+    assert report["exit_code"] is None and not report["timed_out"]
     assert len(report["stdout"]) < 1_000_000
+    assert sandbox.run("print('alive')")["stdout"] == "alive\n"
 
 
 def test_no_direct_internet(sandbox):
@@ -157,6 +164,60 @@ def test_proxy_allows_pypi_and_denies_others(sandbox):
     out = sandbox.run(code, timeout_s=40)["stdout"]
     assert "https://pypi.org/simple/ 200" in out
     assert "https://example.com/ 200" not in out
+
+
+def test_two_chats_of_one_person_share_a_sandbox_but_never_each_others_files(client):
+    user = "user-c-" + uuid.uuid4().hex[:6]
+    first = Session(client, user, "chat-one")
+    try:
+        first.run(
+            "import os, subprocess\n"
+            "os.makedirs('/workspace/outputs', exist_ok=True)\n"
+            "open('/workspace/outputs/one.txt', 'w').write('chat one')\n"
+            "open('/tmp/scratch-one', 'w').write('x')\n"
+            "open('/dev/shm/shared-one', 'w').write('x')\n"
+            "null = subprocess.DEVNULL\n"
+            "subprocess.Popen(['sleep', '600'], stdin=null, stdout=null, stderr=null, start_new_session=True)\n"
+        )
+        second = Session(client, user, "chat-two")
+        assert second.key == first.key and second.sandbox_id == first.sandbox_id
+        assert second.workspace_id != first.workspace_id
+        seen = second.run(
+            "import os\n"
+            "def running(name):\n"
+            "    for pid in filter(str.isdigit, os.listdir('/proc')):\n"
+            "        try:\n"
+            "            if name in open(f'/proc/{pid}/cmdline', 'rb').read():\n"
+            "                return True\n"
+            "        except OSError:\n"
+            "            pass\n"
+            "    return False\n"
+            "print(os.path.exists('/workspace/outputs/one.txt'), os.path.exists('/tmp/scratch-one'),"
+            " os.path.exists('/dev/shm/shared-one'), running(b'sleep'))\n"
+        )
+        assert seen["stdout"].strip() == "False False False False"
+        assert second.read("outputs/one.txt").status_code in (400, 404)
+        stale = {"code": "print(1)", "timeout_s": 5, "workspace_id": first.workspace_id}
+        assert client.post(f"/v1/sessions/{first.key}/exec", json=stale).status_code == 404
+        stale_read = client.get(f"/v1/sessions/{first.key}/files", params={"path": "outputs/one.txt", "workspace_id": first.workspace_id})
+        assert stale_read.status_code == 404
+    finally:
+        first.destroy()
+
+
+def test_a_chat_switch_while_code_runs_is_refused_and_the_run_finishes(client):
+    user = "user-d-" + uuid.uuid4().hex[:6]
+    first = Session(client, user, "chat-one")
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            running = pool.submit(first.run, "import time\ntime.sleep(8)\nprint('done')", 30)
+            time.sleep(2)
+            other_chat = {**first.context, "conversation_id": "chat-two"}
+            refused = client.put(f"/v1/sessions/{first.key}", json={"context": other_chat})
+            assert refused.status_code == 429 and refused.json()["code"] == "user_busy"
+            assert running.result()["stdout"].strip() == "done"
+    finally:
+        first.destroy()
 
 
 def test_other_users_sandbox_is_separate_with_same_conversation(client):
@@ -245,7 +306,8 @@ def test_symlink_cannot_escape(sandbox):
 
 def test_large_output_file_is_refused(sandbox):
     sandbox.run("open('/workspace/outputs/big.bin', 'wb').write(b'0' * (11 * 1024 * 1024))")
-    response = sandbox.client.get(f"/v1/sessions/{sandbox.key}/files", params={"path": "outputs/big.bin", "max_bytes": 10 * 1024 * 1024})
+    params = {"path": "outputs/big.bin", "max_bytes": 10 * 1024 * 1024, "workspace_id": sandbox.workspace_id}
+    response = sandbox.client.get(f"/v1/sessions/{sandbox.key}/files", params=params)
     assert response.status_code == 413
 
 
@@ -261,4 +323,5 @@ def test_odd_file_names_are_listed_without_breaking(sandbox):
 
 
 def test_missing_sandbox_is_404(client):
-    assert client.post(f"/v1/sessions/{'f' * 64}/exec", json={"code": "print(1)", "timeout_s": 5}).status_code == 404
+    body = {"code": "print(1)", "timeout_s": 5, "workspace_id": "0" * 32}
+    assert client.post(f"/v1/sessions/{'f' * 64}/exec", json=body).status_code == 404

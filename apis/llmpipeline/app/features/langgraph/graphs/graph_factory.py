@@ -333,6 +333,7 @@ def _create_dynamic_model_node(
             skill_prompt=skill_prompt,
             max_short_term_turns=current_request.max_short_term_turns,
             stream=not structured,
+            reply_fallback=sandbox_offered(current_request),
         )(state)
 
     return model_node_factory

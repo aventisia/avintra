@@ -2,7 +2,7 @@ import asyncio
 import json
 import posixpath
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 
 import aiodocker
@@ -30,8 +30,13 @@ PYTHON_BOOTSTRAP = (
     f"import runpy, sys; sys.path.append('{PACKAGE_DIR}'); runpy.run_path(sys.argv[1], run_name='__main__')"
 )
 
+CLEAR_WORKSPACE_SCRIPT = (
+    f"find {WORKSPACE} -mindepth 1 -maxdepth 1 -exec rm -rf -- {{}} + "
+    "&& find /tmp /dev/shm -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +"
+)
+
 TMPFS_MOUNTS = {
-    "/tmp": "size=64m,noexec,nosuid",
+    "/tmp": "size=128m,noexec,nosuid",
     WORKSPACE: f"size=256m,nosuid,uid={CODE_USER.split(':')[0]},gid={CODE_USER.split(':')[1]},mode=0700",
 }
 
@@ -134,6 +139,7 @@ class ExecOutput:
     stdout_truncated: bool
     stderr_truncated: bool
     exit_code: int | None
+    output_limit_hit: bool = False
 
 
 @dataclass(frozen=True)
@@ -226,7 +232,11 @@ class DockerRuntime:
         if written.exit_code != 0:
             raise SandboxUnavailable("could not place the code in the sandbox")
         command = ["timeout", "-s", "KILL", str(timeout_s), "python", "-I", "-u", "-c", PYTHON_BOOTSTRAP, script_path]
-        return await self._exec(container_id, command, max_output=self._settings.max_output_bytes)
+        output = await self._exec(container_id, command, max_output=self._settings.max_output_bytes, stop_at_limit=True)
+        if output.output_limit_hit:
+            with suppress(SandboxUnavailable):
+                await self.kill_code_processes(container_id)
+        return output
 
     async def list_new_outputs(self, container_id: str) -> list[tuple[str, int]]:
         command = ["find", OUTPUTS, "-type", "f", "-newer", RUN_MARKER, "-printf", "%P\\0%s\\0"]
@@ -243,6 +253,12 @@ class DockerRuntime:
 
     async def kill_code_processes(self, container_id: str) -> None:
         await self._exec(container_id, ["sh", "-c", "kill -9 -1"])
+
+    async def clear_workspace(self, container_id: str) -> None:
+        await self.kill_code_processes(container_id)
+        cleared = await self._exec(container_id, ["sh", "-c", CLEAR_WORKSPACE_SCRIPT])
+        if cleared.exit_code != 0:
+            raise SandboxUnavailable("could not clear the workspace")
 
     async def write_file(self, container_id: str, path: str, data: bytes) -> None:
         target = normalize_workspace_path(path)
@@ -271,8 +287,10 @@ class DockerRuntime:
         *,
         stdin: bytes | None = None,
         max_output: int = 64 * 1024,
+        stop_at_limit: bool = False,
     ) -> ExecOutput:
         stdout, stderr = CappedBuffer(max_output), CappedBuffer(max_output)
+        limit_hit = False
         with docker_errors():
             container = self._docker.containers.container(container_id)
             execution = await container.exec(
@@ -283,8 +301,11 @@ class DockerRuntime:
                     await stream.write_in(stdin)
                 while (message := await stream.read_out()) is not None:
                     (stdout if message.stream == 1 else stderr).add(message.data)
-            exit_code = await self._exit_code(execution)
-        return ExecOutput(bytes(stdout.data), bytes(stderr.data), stdout.truncated, stderr.truncated, exit_code)
+                    if stop_at_limit and (stdout.truncated or stderr.truncated):
+                        limit_hit = True
+                        break
+            exit_code = None if limit_hit else await self._exit_code(execution)
+        return ExecOutput(bytes(stdout.data), bytes(stderr.data), stdout.truncated, stderr.truncated, exit_code, limit_hit)
 
     @staticmethod
     async def _exit_code(execution) -> int | None:

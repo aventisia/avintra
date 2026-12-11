@@ -24,6 +24,7 @@ logger = logging.getLogger("sandbox")
 STATUS_BY_CODE = {
     "unavailable": 503,
     "limit_reached": 429,
+    "user_busy": 429,
     "no_such_sandbox": 404,
     "path_not_allowed": 400,
     "file_too_large": 413,
@@ -58,12 +59,14 @@ class CreateBody(BaseModel):
 
 class ExecBody(BaseModel):
     code: str
+    workspace_id: str = Field(min_length=1, max_length=64)
     timeout_s: int = 60
 
 
 class WriteFileBody(BaseModel):
     path: str
     data_b64: str
+    workspace_id: str = Field(min_length=1, max_length=64)
 
 
 SessionKey = Annotated[str, Path(pattern=SESSION_KEY_PATTERN.pattern)]
@@ -77,7 +80,12 @@ def manager_of(request: Request) -> SandboxManager:
 @router.put("/{session_key}")
 async def create_sandbox(session_key: SessionKey, body: CreateBody, request: Request):
     session, created = await manager_of(request).create(session_key, body.context.model_dump())
-    return {"sandbox_id": session.container_id[:12], "created": created}
+    return {
+        "sandbox_id": session.container_id[:12],
+        "workspace_id": session.workspace_id,
+        "created": created,
+        "previous_end": session.previous_end if session.run_number == 0 else None,
+    }
 
 
 @router.post("/{session_key}/exec")
@@ -86,7 +94,7 @@ async def exec_code(session_key: SessionKey, body: ExecBody, request: Request):
     if len(body.code.encode("utf-8")) > settings.max_code_bytes:
         return JSONResponse(status_code=413, content={"code": "code_too_large", "message": "the code is too large"})
     timeout_s = max(1, min(body.timeout_s, settings.max_timeout_s))
-    report = await manager_of(request).exec(session_key, body.code, timeout_s)
+    report = await manager_of(request).exec(session_key, body.workspace_id, body.code, timeout_s)
     return asdict(report)
 
 
@@ -96,13 +104,19 @@ async def write_file(session_key: SessionKey, body: WriteFileBody, request: Requ
         data = base64.b64decode(body.data_b64, validate=True)
     except binascii.Error:
         return JSONResponse(status_code=400, content={"code": "bad_request", "message": "data_b64 is not base64"})
-    await manager_of(request).write_file(session_key, body.path, data)
+    await manager_of(request).write_file(session_key, body.workspace_id, body.path, data)
     return {"size_bytes": len(data)}
 
 
 @router.get("/{session_key}/files")
-async def read_file(session_key: SessionKey, request: Request, path: str = Query(...), max_bytes: int = Query(10 * 1024 * 1024, ge=1)):
-    data = await manager_of(request).read_file(session_key, path, max_bytes)
+async def read_file(
+    session_key: SessionKey,
+    request: Request,
+    path: str = Query(...),
+    workspace_id: str = Query(..., min_length=1, max_length=64),
+    max_bytes: int = Query(10 * 1024 * 1024, ge=1),
+):
+    data = await manager_of(request).read_file(session_key, workspace_id, path, max_bytes)
     return Response(content=data, media_type="application/octet-stream")
 
 
