@@ -1,16 +1,14 @@
 import { Header, HeaderContainer } from "@avplatform/layout";
 import { Badge } from "@avplatform/ui/badge";
 import { Button } from "@avplatform/ui/buttons";
-import { useAlertDialogStore, useUserSessionStore } from "@avplatform/ui/stores";
+import { useUserSessionStore } from "@avplatform/ui/stores";
 import { Tooltip } from "@avplatform/ui/tooltip";
 import { ArrowLeftIcon } from "@phosphor-icons/react";
-import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { AvailableCredits } from "@/features/available-credits/AvailableCredits.ee";
 import { Chat } from "@/features/collaboration/components/Chat";
 import { PresenceAvatars } from "@/features/collaboration/components/PresenceAvatars";
-import { releasePublishActionIfActive } from "@/features/collaboration/hooks/useCollaboration";
 import { ExecuteFlow } from "@/features/execute-flow";
 import { useIsExecutionLogsRoute } from "@/features/execution-logs/hooks/useIsExecutionLogsRoute";
 import { FlowVersions } from "@/features/flow-versions/components";
@@ -41,18 +39,6 @@ const AppHeader: React.FC = () => {
   const isCanvas = !isAgentHistory && !isExecutionLog && !isVoiceConversations;
   const isPublished = useReactFlowExtStore((state) => state.isPublished);
   const flowType = useReactFlowExtStore((state) => state.flowType);
-
-  // Persistent watcher for the publish alert dialog close. The Publish button does not own
-  // the dialog lifecycle, so this header component watches the alert dialog
-  // open state and releases the publish lock when the dialog closes (cancel or confirm).
-  const isAlertDialogOpen = useAlertDialogStore((state) => state.isAlertDialogOpen);
-  const wasAlertDialogOpenRef = useRef(isAlertDialogOpen);
-  useEffect(() => {
-    if (wasAlertDialogOpenRef.current && !isAlertDialogOpen) {
-      releasePublishActionIfActive();
-    }
-    wasAlertDialogOpenRef.current = isAlertDialogOpen;
-  }, [isAlertDialogOpen]);
 
   const goBack = () => {
     window.location.href = `${import.meta.env.VITE_WORKSPACE_PATH}agents`;

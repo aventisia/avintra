@@ -72,5 +72,7 @@ public interface IVaultCredentialService
     Task<ServiceResponse<CorsairCredentialTestResult>> TestCorsairCredentialAsync(Guid vaultCredentialId);
 
     /// <summary>Mirrors a stored vault credential to the Corsair sidecar.</summary>
-    Task<bool> SyncCredentialToCorsairAsync(Guid vaultCredentialId);
+    /// <param name="vaultCredentialId">The ID of the credential to mirror.</param>
+    /// <param name="cancellationToken">Stops the mirror when the caller disconnects.</param>
+    Task<bool> SyncCredentialToCorsairAsync(Guid vaultCredentialId, CancellationToken cancellationToken = default);
 }
