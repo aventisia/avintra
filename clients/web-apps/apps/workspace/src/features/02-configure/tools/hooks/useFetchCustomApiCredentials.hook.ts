@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import {
@@ -27,13 +27,16 @@ export const useFetchCustomApiCredentials = () => {
 
   const env = useEnvironmentStore((state) => state.env);
 
-  const { data, isFetching, isLoading, isError } = useQuery({
+  const { data, isFetching, isLoading, isError, refetch } = useQuery({
     queryKey: [...DATA_QUERY_KEY, "credentials", "custom-api-tool", currentSpace?.id, env],
     queryFn: () => getVaultCredentialSelectOptions("CustomApiTool"),
     staleTime: 60 * 1000,
   });
 
   const credentials = useMemo(() => (data?.data ?? []) as VaultCredentialSelectDto[], [data]);
+  const refreshCredentials = useCallback(() => {
+    void refetch();
+  }, [refetch]);
 
-  return { data: credentials, isFetching, isLoading, isError };
+  return { data: credentials, isFetching, isLoading, isError, refreshCredentials };
 };

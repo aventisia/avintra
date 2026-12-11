@@ -7,20 +7,17 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@avplatform/ui/breadcrumb";
-import { buttonVariants } from "@avplatform/ui/buttons";
+import { CredentialPicker } from "@avplatform/ui/credential-picker";
 import { useDocumentTitle } from "@avplatform/ui/hooks";
 import { IconTile } from "@avplatform/ui/icon-tile";
 import { RecordEmpty, RecordSection } from "@avplatform/ui/record-sheet";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@avplatform/ui/select";
-import { CpuIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { CpuIcon, KeyIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { type ReactNode, useId } from "react";
-import { Link, NavLink, Navigate, useNavigate, useParams } from "react-router-dom";
+import { NavLink, Navigate, useNavigate, useParams } from "react-router-dom";
+
+import { BrandIcon } from "@/components/brand-icon/BrandIcon";
+import { useCreateVaultCredential } from "@/features/02-configure/vault-credentials";
+import { getVaultCredentialAppIcon } from "@/features/02-configure/vault-credentials/vault-credential-config/constants/vault-credential-app-icon-mapper.constant";
 
 import {
   type ModelProviderDefinition,
@@ -34,6 +31,10 @@ import { ProviderModelsSection } from "./ProviderModelsSection";
 import { ProviderSaveBar } from "./ProviderSaveBar";
 
 const CREDENTIALS_ROUTE = "/tenant/credentials";
+const TENANT_CREDENTIAL_TARGET = {
+  entity: "tenantVaultCredential",
+  path: "tenant/credentials",
+};
 
 const INLINE_LINK_CLASS =
   "font-medium text-primary-text underline-offset-2 outline-none hover:underline focus-visible:underline";
@@ -72,6 +73,7 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
 
   const editor = useModelProviderEditor(provider, () => leaveToCards());
   const { allowLeave } = useModelProviderLeaveGuard(editor.isDirty);
+  const { createVaultCredential } = useCreateVaultCredential(TENANT_CREDENTIAL_TARGET);
 
   const leaveToCards = () => {
     allowLeave();
@@ -79,6 +81,12 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
   };
 
   const { draft } = editor;
+  const credentialIconPath = getVaultCredentialAppIcon(editor.credentialType);
+  const credentialIcon = credentialIconPath ? (
+    <BrandIcon iconPath={credentialIconPath} className="size-4 shrink-0" />
+  ) : (
+    <KeyIcon className="size-4 shrink-0 text-muted-foreground" />
+  );
   const hasNoCredentials =
     !editor.isCredentialLoading &&
     !editor.isCredentialError &&
@@ -127,10 +135,10 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
 
             <SettingRow
               label="Credential"
-              htmlFor={hasNoCredentials ? undefined : credentialId}
+              htmlFor={credentialId}
               hint={
                 hasNoCredentials ? (
-                  `No credentials for ${provider.label} yet. Add one on the Credentials page.`
+                  `No credentials for ${provider.label} yet. Create one from the picker.`
                 ) : (
                   <>
                     The key used to list and call {provider.label} models.{" "}
@@ -141,34 +149,22 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
                 )
               }
             >
-              {hasNoCredentials ? (
-                <Link to={CREDENTIALS_ROUTE} className={buttonVariants({ variant: "outline" })}>
-                  Go to Credentials
-                </Link>
-              ) : (
-                <Select
-                  value={draft.credentialName}
-                  onValueChange={editor.selectCredential}
-                  disabled={editor.isCredentialLoading}
-                >
-                  <SelectTrigger id={credentialId} className="w-full sm:w-72">
-                    <SelectValue
-                      placeholder={
-                        editor.isCredentialLoading
-                          ? "Loading credentials..."
-                          : "Select a credential"
-                      }
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {editor.credentialOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
+              <CredentialPicker
+                id={credentialId}
+                value={draft.credentialName}
+                onValueChange={editor.selectCredential}
+                options={editor.credentialOptions}
+                onCreate={() => createVaultCredential(editor.credentialType)}
+                onRefresh={editor.refreshCredentials}
+                isLoading={editor.isCredentialLoading}
+                placeholder={
+                  editor.isCredentialLoading ? "Loading credentials..." : "Select a credential"
+                }
+                ariaLabel="Credential"
+                optionIcon={credentialIcon}
+                size="base"
+                className="sm:w-72"
+              />
             </SettingRow>
           </div>
         </RecordSection>

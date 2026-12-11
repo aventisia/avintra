@@ -17,6 +17,7 @@ import { type FormFieldSizeType } from "@/ui/types";
 import { type CredentialPickerOption, filterCredentialOptions } from "./credential-picker.util";
 
 type CredentialPickerProps = {
+  id?: string;
   value?: string;
   onValueChange: (value: string) => void;
   options: CredentialPickerOption[];
@@ -47,6 +48,7 @@ const sizeClasses: Record<FormFieldSizeType, string> = {
  * Keyboard handling (arrows, Enter, Esc) comes from the shared `Command` primitives.
  */
 export const CredentialPicker = ({
+  id,
   value,
   onValueChange,
   options,
@@ -105,6 +107,7 @@ export const CredentialPicker = ({
       <PopoverTrigger asChild>
         <Button
           ref={triggerRef}
+          id={id}
           type="button"
           variant="field"
           role="combobox"
