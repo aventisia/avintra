@@ -27,9 +27,8 @@ import { useCollaborationStore } from "../stores/collaboration-store";
 let flowActionBroadcastFn: ((action: FlowActionType) => void) | null = null;
 let flowActionReleaseBroadcastFn: ((action: FlowActionType) => void) | null = null;
 
-// Tracks whether the local user has an active publish dialog. The Publish button lives
-// inside a dropdown that unmounts when closed, so this flag persists the "publishing in
-// progress" state so a persistent watcher can broadcast the release when the dialog closes.
+// Tracks whether this tab holds the publish action lock. `PublishFlow` sets it when the
+// publish card opens and releases it when the card closes or unmounts.
 let isPublishDialogActive = false;
 
 export const setFlowActionBroadcaster = (fn: ((action: FlowActionType) => void) | null) => {
@@ -53,9 +52,8 @@ export const broadcastFlowActionReleaseEvent = (action: FlowActionType) => {
 };
 
 /**
- * Broadcasts the release of the publish action if the local user had a publish dialog
- * open. Called by a persistent watcher when the alert dialog closes, since the Publish
- * button component itself is unmounted by the time the dialog closes.
+ * Releases the publish action lock if this tab currently holds it. Called when the publish
+ * card closes or its owner unmounts.
  */
 export const releasePublishActionIfActive = () => {
   if (isPublishDialogActive) {

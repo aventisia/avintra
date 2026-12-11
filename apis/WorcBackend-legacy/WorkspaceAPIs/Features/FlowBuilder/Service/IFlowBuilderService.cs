@@ -25,8 +25,9 @@ public interface IFlowBuilderService
     /// Publishes the flow version in the background whenever the user makes changes, without manual action.
     /// </summary>
     /// <param name="publishFlowVersionDto">The data required to publish the flow version silently.</param>
+    /// <param name="cancellationToken">Stops the publish when the requesting client disconnects.</param>
     /// <returns>A task that returns a service response indicating whether the publish operation was successful.</returns>
-    Task<ServiceResponse<bool>> PublishFlowVersionAsync(PublishFlowVersionDto publishFlowVersionDto);
+    Task<ServiceResponse<bool>> PublishFlowVersionAsync(PublishFlowVersionDto publishFlowVersionDto, CancellationToken cancellationToken);
 
     /// <summary>
     /// Fetches the parent flow details of a given parent flow version ID.
