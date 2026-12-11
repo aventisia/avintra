@@ -24,6 +24,7 @@ logger = logging.getLogger("sandbox")
 STATUS_BY_CODE = {
     "unavailable": 503,
     "limit_reached": 429,
+    "user_busy": 429,
     "no_such_sandbox": 404,
     "path_not_allowed": 400,
     "file_too_large": 413,
@@ -77,7 +78,11 @@ def manager_of(request: Request) -> SandboxManager:
 @router.put("/{session_key}")
 async def create_sandbox(session_key: SessionKey, body: CreateBody, request: Request):
     session, created = await manager_of(request).create(session_key, body.context.model_dump())
-    return {"sandbox_id": session.container_id[:12], "created": created}
+    return {
+        "sandbox_id": session.container_id[:12],
+        "created": created,
+        "previous_end": session.previous_end if session.run_number == 0 else None,
+    }
 
 
 @router.post("/{session_key}/exec")

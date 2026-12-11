@@ -8,6 +8,7 @@ Run from ``apis/llmpipeline``:
 import asyncio
 import base64
 import json
+import time
 from uuid import uuid4
 
 import httpx
@@ -17,8 +18,11 @@ from app.core.config import settings
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.graphs import graph_factory
 from app.features.langgraph.services.tool_skill_selector import ToolSkillSelectionResponse
+from app.features.langgraph.nodes.tool_node import create_tool_node
 from app.features.langgraph.skills.skill_registry import SkillRegistry
-from app.features.langgraph.tools.sandbox import artifact_upload_ee, sandbox_tool_ee
+from langchain_core.messages import AIMessage, HumanMessage
+
+from app.features.langgraph.tools.sandbox import artifact_upload_ee, attachment_staging_ee, sandbox_tool_ee
 from app.features.langgraph.tools.sandbox.backend_ee import (
     CodeTooLarge,
     ExecResult,
@@ -30,6 +34,7 @@ from app.features.langgraph.tools.sandbox.backend_ee import (
     SandboxRef,
     SandboxSpec,
     SandboxUnavailable,
+    SandboxUserBusy,
 )
 from app.features.langgraph.tools.sandbox.remote_docker_backend_ee import RemoteDockerBackend
 from app.features.langgraph.tools.sandbox.session_key_ee import derive_session_key
@@ -40,6 +45,11 @@ from app.features.langgraph.tools.tool_resolver import resolve_tools
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 CONVERSATION_ID = str(uuid4())
+
+
+@pytest.fixture(autouse=True)
+def no_staged_files():
+    attachment_staging_ee._staged.clear()
 
 
 @pytest.fixture
@@ -69,9 +79,10 @@ def _result(**overrides):
 
 
 class FakeBackend:
-    def __init__(self, result=None, error=None, files=None):
+    def __init__(self, result=None, error=None, files=None, ref=None):
         self.result = result or _result()
         self.error = error
+        self.ref = ref or SandboxRef("k" * 64, "abc123", True)
         self.files = files or {}
         self.specs, self.executed, self.written = [], [], {}
 
@@ -79,7 +90,7 @@ class FakeBackend:
         if self.error:
             raise self.error
         self.specs.append(spec)
-        return SandboxRef("k" * 64, "abc123", True)
+        return self.ref
 
     async def exec(self, ref, code, timeout_s):
         self.executed.append((code, timeout_s))
@@ -217,6 +228,7 @@ def test_backend_maps_exec_output_and_files():
     "response,error",
     [
         (httpx.Response(429, json={"code": "limit_reached"}), SandboxLimitReached),
+        (httpx.Response(429, json={"code": "user_busy"}), SandboxUserBusy),
         (httpx.Response(503, json={"code": "unavailable"}), SandboxUnavailable),
         (httpx.Response(401, json={"detail": {"code": "unauthorized"}}), SandboxUnavailable),
         (httpx.Response(400, json={"code": "path_not_allowed"}), PathNotAllowed),
@@ -268,7 +280,8 @@ def test_run_python_needs_code(commercial):
 @pytest.mark.parametrize(
     "error,message",
     [
-        (SandboxLimitReached(), "busy"),
+        (SandboxLimitReached(), "limit of running sandboxes on this server"),
+        (SandboxUserBusy(), "another of this user's chats"),
         (SandboxUnavailable(), "not available right now"),
         (CodeTooLarge(), "too large"),
         (SandboxGone(), "Run the code again"),
@@ -382,5 +395,238 @@ def test_the_executor_routes_run_python_and_refuses_it_elsewhere(commercial, mon
         voice = ToolExecutor([], _request(is_voice_agent=True, channel="voice"), _user())
         refused = asyncio.run(voice.try_connector("run_python", {"code": "print(1)"}, tool_call_id="2"))
         assert refused.status == "error" and len(backend.executed) == 1
+    finally:
+        sandbox_tool_ee.set_backend(None)
+
+
+def test_backend_reads_why_the_previous_sandbox_went_away_and_the_output_limit():
+    def handler(request):
+        if request.method == "PUT":
+            return httpx.Response(200, json={"sandbox_id": "abc", "created": True, "previous_end": "reaped"})
+        return httpx.Response(200, json={
+            "stdout": "", "stderr": "", "exit_code": None, "timed_out": False, "oom_killed": False,
+            "stdout_truncated": True, "stderr_truncated": False, "duration_ms": 5, "workspace_reset": False,
+            "files": [], "output_limit_hit": True,
+        })
+
+    backend = RemoteDockerBackend("http://s", "t", _transport(handler))
+    ref = asyncio.run(backend.create(SandboxSpec("t1", "u1", "c1")))
+    assert ref.previous_end == "reaped"
+    assert asyncio.run(backend.exec(ref, "1", 5)).output_limit_hit
+
+
+@pytest.mark.parametrize("previous_end,wording", [("replaced", "another of the user's chats"), ("reaped", "inactivity"), ("lost", "stopped working")])
+def test_run_python_says_when_it_starts_in_a_replacement_sandbox(commercial, previous_end, wording):
+    backend = FakeBackend(ref=SandboxRef("k" * 64, "abc123", True, previous_end))
+    content, _ = asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend))
+    note = json.loads(content)["notes"][0]
+    assert wording in note and "files from earlier runs are gone" in note
+
+
+def test_run_python_stays_quiet_when_the_sandbox_replaced_nothing(commercial):
+    content, _ = asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, FakeBackend()))
+    assert "notes" not in json.loads(content)
+
+
+def test_a_connector_result_saved_first_does_not_hide_the_replacement_note(commercial):
+    user = _user()
+    backend = FakeBackend(ref=SandboxRef("k" * 64, "abc123", False, "reaped"))
+    big = json.dumps({"rows": ["x" * 100] * 400})
+    asyncio.run(sandbox_tool_ee.save_connector_result(_request(), user, "gmail.search", big, backend))
+    attachments = [attachment_staging_ee.Attachment("sales.csv", "a,b")]
+    content, _ = asyncio.run(sandbox_tool_ee.run_python_call(_request(), user, {"code": "1"}, backend, attachments=attachments))
+    assert "inactivity" in json.loads(content)["notes"][0]
+    assert backend.written["inputs/sales.csv"] == b"a,b"
+
+
+def test_run_python_tells_the_model_its_run_was_stopped_at_the_output_limit(commercial):
+    backend = FakeBackend(_result(exit_code=None, stdout_truncated=True, output_limit_hit=True))
+    content, _ = asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend))
+    assert "printed more than the output limit" in json.dumps(json.loads(content)["notes"])
+
+
+def _attached(name, body):
+    return f'<attachment name="{name}">\n{body}\n</attachment>'
+
+
+def test_attachments_are_read_from_user_messages_only(commercial):
+    messages = [
+        HumanMessage(content=f"look\n{_attached('sales.csv', 'a,b\n1,2')}"),
+        AIMessage(content=_attached("fake.csv", "not the user's")),
+        HumanMessage(content=[{"type": "text", "text": _attached("Q&amp;A &quot;x&quot;.json", "{}")}, {"type": "image_url"}]),
+    ]
+    found = attachment_staging_ee.attachments_in(messages)
+    assert [(item.name, item.text) for item in found] == [("sales.csv", "a,b\n1,2"), ('Q&A "x".json', "{}")]
+
+
+def test_run_python_copies_the_users_attachments_into_inputs_before_running(commercial):
+    backend = FakeBackend()
+    attachments = [attachment_staging_ee.Attachment("sales.csv", "a,b\n1,2")]
+    asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend, attachments=attachments))
+    assert backend.written == {"inputs/sales.csv": b"a,b\n1,2"}
+
+
+def test_attachments_are_not_copied_again_into_the_same_sandbox_but_are_into_a_new_one(commercial):
+    attachments = [attachment_staging_ee.Attachment("sales.csv", "a,b")]
+    same = FakeBackend(ref=SandboxRef("k" * 64, "abc123", False))
+    writes = []
+    same.write_file = lambda ref, path, data: writes.append(path) or asyncio.sleep(0)
+    run = lambda backend: asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend, attachments=attachments))
+    run(same)
+    run(same)
+    assert writes == ["inputs/sales.csv"]
+    fresh = FakeBackend(ref=SandboxRef("k" * 64, "def456", True))
+    run(fresh)
+    assert fresh.written == {"inputs/sales.csv": b"a,b"}
+
+
+def test_staged_names_are_safe_unique_and_say_when_a_file_is_extracted_text(commercial):
+    backend = FakeBackend()
+    attachments = [
+        attachment_staging_ee.Attachment("../../etc/passwd", "x"),
+        attachment_staging_ee.Attachment("report.xlsx", "Sheet: One\na,b"),
+        attachment_staging_ee.Attachment("data.csv", "1"),
+        attachment_staging_ee.Attachment("data.csv", "2"),
+        attachment_staging_ee.Attachment("data.csv", "2"),
+        attachment_staging_ee.Attachment("...", "y"),
+    ]
+    asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend, attachments=attachments))
+    names = sorted(path.removeprefix("inputs/") for path in backend.written)
+    assert "passwd" in names and "report.xlsx.txt" in names and "attachment" in names and "data.csv" in names
+    assert len([name for name in names if name.startswith("data")]) == 2
+    assert all("/" not in name and not name.startswith(".") for name in names)
+    assert backend.written["inputs/data.csv"] == b"2"
+    assert b"1" in backend.written.values()
+
+
+def test_only_the_latest_attachments_are_copied(commercial):
+    backend = FakeBackend()
+    attachments = [attachment_staging_ee.Attachment(f"f{index}.txt", str(index)) for index in range(30)]
+    asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend, attachments=attachments))
+    assert len(backend.written) == attachment_staging_ee.MAX_STAGED_FILES and "inputs/f29.txt" in backend.written
+    assert "inputs/f0.txt" not in backend.written
+
+
+def test_a_failed_copy_never_stops_the_run(commercial):
+    backend = FakeBackend()
+
+    async def refuse(ref, path, data):
+        raise FileTooLarge()
+
+    backend.write_file = refuse
+    attachments = [attachment_staging_ee.Attachment("a.txt", "1"), attachment_staging_ee.Attachment("b.txt", "2")]
+    content, is_error = asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend, attachments=attachments))
+    assert not is_error and backend.executed
+
+
+def test_the_executor_copies_attachments_from_the_conversation(commercial):
+    backend = FakeBackend()
+    sandbox_tool_ee.set_backend(backend)
+    try:
+        messages = [HumanMessage(content=_attached("sales.csv", "a,b")), AIMessage(content="ok"), HumanMessage(content="chart it")]
+        executor = ToolExecutor([], _request(), _user(), messages)
+        asyncio.run(executor.try_connector("run_python", {"code": "print(1)"}, tool_call_id="1"))
+        assert backend.written == {"inputs/sales.csv": b"a,b"}
+    finally:
+        sandbox_tool_ee.set_backend(None)
+
+
+def test_a_replaced_sandbox_gets_the_attachments_again_even_when_the_create_was_not_the_first(commercial):
+    attachments = [attachment_staging_ee.Attachment("sales.csv", "a,b")]
+    run = lambda backend: asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend, attachments=attachments))
+    old = FakeBackend(ref=SandboxRef("k" * 64, "old111", True))
+    run(old)
+    assert old.written == {"inputs/sales.csv": b"a,b"}
+    new = FakeBackend(ref=SandboxRef("k" * 64, "new222", False))
+    run(new)
+    assert new.written == {"inputs/sales.csv": b"a,b"}
+
+
+def test_the_newest_attachment_keeps_the_plain_name(commercial):
+    backend = FakeBackend()
+    attachments = [attachment_staging_ee.Attachment("data.csv", "old"), attachment_staging_ee.Attachment("data.csv", "new")]
+    asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend, attachments=attachments))
+    assert backend.written["inputs/data.csv"] == b"new"
+    assert sorted(backend.written.values()) == [b"new", b"old"]
+
+
+@pytest.mark.parametrize("name", ["\u6587" * 100 + ".csv", "a" * 300 + ".csv", "x." + "b" * 200, "\U0001f600" * 80])
+def test_staged_names_stay_short_in_bytes(commercial, name):
+    backend = FakeBackend()
+    asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend, attachments=[attachment_staging_ee.Attachment(name, "1")]))
+    (path,) = backend.written
+    assert 0 < len(path.removeprefix("inputs/").encode()) <= 110
+
+
+def test_unclosed_attachment_openers_are_read_in_linear_time():
+    opener = '<attachment name="a">\n'
+    text = opener * 10_000 + "body\n</attachment>" + opener * 10_000
+    started = time.monotonic()
+    found = attachment_staging_ee.attachments_in([HumanMessage(content=text)])
+    assert time.monotonic() - started < 1
+    assert len(found) == 1 and len(found[0].text) > 200_000
+    started = time.monotonic()
+    assert attachment_staging_ee.attachments_in([HumanMessage(content=opener * 20_000)]) == []
+    assert time.monotonic() - started < 1
+
+
+class RecordingBackend(FakeBackend):
+    def __init__(self):
+        super().__init__()
+        self.writes = []
+
+    async def write_file(self, ref, path, data):
+        self.writes.append((path, data))
+        await super().write_file(ref, path, data)
+
+
+def _stage(backend, sandbox_id, *attachments):
+    ref = SandboxRef("k" * 64, sandbox_id, False)
+    asyncio.run(attachment_staging_ee.stage_attachments(backend, ref, attachments))
+
+
+def test_a_changed_attachment_with_the_same_name_is_copied_again():
+    backend = RecordingBackend()
+    _stage(backend, "s1", attachment_staging_ee.Attachment("sales.csv", "a"))
+    _stage(backend, "s1", attachment_staging_ee.Attachment("sales.csv", "a"))
+    assert len(backend.writes) == 1
+    _stage(backend, "s1", attachment_staging_ee.Attachment("sales.csv", "b"))
+    assert backend.written["inputs/sales.csv"] == b"b" and len(backend.writes) == 2
+
+
+def test_the_same_text_under_another_name_is_copied():
+    backend = RecordingBackend()
+    _stage(backend, "s1", attachment_staging_ee.Attachment("a.csv", "x"))
+    _stage(backend, "s1", attachment_staging_ee.Attachment("b.csv", "x"))
+    assert sorted(backend.written) == ["inputs/a.csv", "inputs/b.csv"]
+
+
+def test_the_cache_forgets_the_sandbox_used_least_recently(monkeypatch):
+    monkeypatch.setattr(attachment_staging_ee, "REMEMBERED_SESSIONS", 2)
+    backend = RecordingBackend()
+    attachment = attachment_staging_ee.Attachment("a.csv", "x")
+    _stage(backend, "s1", attachment)
+    _stage(backend, "s2", attachment)
+    _stage(backend, "s1", attachment)
+    _stage(backend, "s3", attachment)
+    assert len(backend.writes) == 3
+    _stage(backend, "s1", attachment)
+    assert len(backend.writes) == 3, "the sandbox used most recently is still remembered"
+    _stage(backend, "s2", attachment)
+    assert len(backend.writes) == 4, "the sandbox used least recently was forgotten"
+
+
+def test_the_tool_node_hands_the_conversation_to_the_executor(commercial):
+    backend = FakeBackend()
+    sandbox_tool_ee.set_backend(backend)
+    try:
+        call = {"name": "run_python", "args": {"code": "print(1)"}, "id": "call-1", "type": "tool_call"}
+        request = _request()
+        state = {
+            "messages": [HumanMessage(content=_attached("sales.csv", "a,b")), AIMessage(content="", tool_calls=[call])],
+            "metadata": {"request": request, "user": _user()},
+        }
+        asyncio.run(create_tool_node([], request)(state))
+        assert backend.written == {"inputs/sales.csv": b"a,b"}
     finally:
         sandbox_tool_ee.set_backend(None)

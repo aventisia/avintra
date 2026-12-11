@@ -2,12 +2,16 @@
 
 import asyncio
 
+import pytest
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langchain_core.runnables import RunnableLambda
 
-from app.features.langgraph.nodes.model_node import create_model_node
+from app.features.langgraph.graphs import graph_factory
+from app.features.langgraph.nodes.model_node import NO_REPLY_TEXT, create_model_node
+from app.features.langgraph.tools.tool_registry import ToolRegistry
+from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 
 class _FakeStreamingModel(BaseChatModel):
@@ -150,3 +154,108 @@ def test_streaming_failure_falls_back_to_the_non_streaming_invocation():
     result = _run_node(node, {"messages": [HumanMessage(content="hi")]})
 
     assert result["messages"][0].content == "complete"
+
+
+def test_a_turn_without_reply_text_gets_a_plain_sentence():
+    thinking = {"type": "thinking", "thinking": "plan", "signature": "sig"}
+    model = _FakeStreamingModel(chunks=[AIMessageChunk(content=[thinking])])
+    node = create_model_node(model=model, reply_fallback=True)
+
+    result = _run_node(node, {"messages": [HumanMessage(content="hi")]})
+
+    assert result["messages"][0].content == NO_REPLY_TEXT
+
+
+def test_an_empty_turn_gets_a_plain_sentence():
+    node = create_model_node(model=_text_model(""), reply_fallback=True)
+
+    result = _run_node(node, {"messages": [HumanMessage(content="hi")]})
+
+    assert result["messages"][0].content == NO_REPLY_TEXT
+
+
+def test_the_plain_sentence_is_off_unless_asked_for():
+    node = create_model_node(model=_text_model(""))
+
+    result = _run_node(node, {"messages": [HumanMessage(content="hi")]})
+
+    assert result["messages"][0].content == ""
+
+
+def test_a_turn_that_only_calls_tools_keeps_its_empty_text():
+    call = {"name": "search", "args": {"query": "pune"}, "id": "call-1", "type": "tool_call"}
+    model = _FakeStreamingModel(chunks=[AIMessageChunk(content="", tool_calls=[call])])
+    node = create_model_node(model=model, reply_fallback=True)
+
+    result = _run_node(node, {"messages": [HumanMessage(content="hi")]})
+
+    assert result["messages"][0].content == "" and result["messages"][0].tool_calls
+
+
+def test_a_turn_that_already_wrote_text_before_its_tools_keeps_its_empty_ending():
+    earlier = AIMessage(
+        content="Let me check.",
+        tool_calls=[{"name": "search", "args": {}, "id": "call-1", "type": "tool_call"}],
+    )
+    state = {
+        "messages": [HumanMessage(content="hi"), earlier, ToolMessage(content="ok", tool_call_id="call-1")]
+    }
+    node = create_model_node(model=_text_model(""), reply_fallback=True)
+
+    assert _run_node(node, state)["messages"][0].content == ""
+
+
+def test_text_from_an_earlier_turn_does_not_hide_an_empty_ending():
+    state = {
+        "messages": [HumanMessage(content="hi"), AIMessage(content="hello"), HumanMessage(content="again")]
+    }
+    node = create_model_node(model=_text_model(""), reply_fallback=True)
+
+    assert _run_node(node, state)["messages"][0].content == NO_REPLY_TEXT
+
+
+def test_a_turn_with_only_a_malformed_tool_call_gets_a_plain_sentence():
+    broken = {"name": "search", "args": "oops not json", "id": "call-1", "index": 0}
+    node = create_model_node(
+        model=_FakeStreamingModel(
+            chunks=[AIMessageChunk(content="", tool_call_chunks=[broken]), AIMessageChunk(content="")]
+        ),
+        reply_fallback=True,
+    )
+
+    result = _run_node(node, {"messages": [HumanMessage(content="hi")]})
+
+    assert result["messages"][0].content == NO_REPLY_TEXT
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({}, True),
+        ({"is_temp_chat": True}, True),
+        ({"is_voice_agent": True}, False),
+        ({"is_voice_agent": True, "channel": "voice"}, False),
+        ({"channel": "voice"}, False),
+        ({"is_chat_agent": True}, False),
+        ({"action": "AgentExecution"}, False),
+        ({"action": "WorkflowExecution"}, False),
+    ],
+)
+def test_the_graph_asks_for_the_reply_sentence_only_in_a_text_chat(monkeypatch, overrides, expected):
+    seen = {}
+
+    def recording_node(**kwargs):
+        seen.update(kwargs)
+
+        async def node(state):
+            return {"messages": []}
+
+        return node
+
+    monkeypatch.setattr(graph_factory, "create_model_node", recording_node)
+    request = LLMRequest(provider="openai", model="gpt-4o", input="hi", **{"action": "LandingChat", **overrides})
+    node = graph_factory._create_dynamic_model_node(_text_model("hi"), ToolRegistry(), request)
+
+    asyncio.run(node({"messages": [HumanMessage(content="hi")], "metadata": {}}))
+
+    assert seen["reply_fallback"] is expected

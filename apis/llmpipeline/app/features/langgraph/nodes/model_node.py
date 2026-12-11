@@ -15,11 +15,15 @@ from app.features.langgraph.providers.web_search import without_search_blocks
 from app.features.langgraph.schemas.graph_state import ChatState
 
 
+NO_REPLY_TEXT = "The assistant did not produce an answer to that. Please try again."
+
+
 def create_model_node(
     model: BaseChatModel,
     skill_prompt: str | None = None,
     max_short_term_turns: int | None = None,
     stream: bool = True,
+    reply_fallback: bool = False,
 ):
     """
     Build an async model invocation node for a LangGraph chat workflow.
@@ -41,6 +45,8 @@ def create_model_node(
         stream: Stream tokens through the model so callers can react before
             the full answer exists. Structured-output runnables return parsed
             objects instead of token chunks, so they keep the non-streaming path.
+        reply_fallback: Give a turn that ends with no text a plain sentence, so
+            the chat never shows a blank reply.
     """
 
     async def call_model(state: ChatState):
@@ -68,6 +74,8 @@ def create_model_node(
 
         if isinstance(response, AIMessage):
             response = _with_text_blocks(response)
+            if reply_fallback:
+                response = _with_reply_text(response, state["messages"])
             logger.debug(
                 "LLM response generated. tool_calls=%s",
                 bool(response.tool_calls),
@@ -99,6 +107,29 @@ def _with_text_blocks(response: AIMessage) -> AIMessage:
     if blocks == response.content:
         return response
     return response.model_copy(update={"content": blocks})
+
+
+def _with_reply_text(response: AIMessage, messages) -> AIMessage:
+    # IMPORTANT NOTE: a model can end a turn with thinking blocks only, or with nothing, after a
+    # tool error. The chat then shows a blank bubble and the checkpoint keeps the text-less turn
+    # in every later request, so the turn gets a plain sentence instead.
+    if response.tool_calls or response.text.strip() or _turn_has_text(messages):
+        return response
+    logger.warning(
+        "Model returned no reply text. stop_reason=%s invalid_tool_calls=%d",
+        response.response_metadata.get("stop_reason") or response.response_metadata.get("finish_reason"),
+        len(response.invalid_tool_calls),
+    )
+    return response.model_copy(update={"content": NO_REPLY_TEXT})
+
+
+def _turn_has_text(messages) -> bool:
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            return False
+        if isinstance(message, AIMessage) and message.text.strip():
+            return True
+    return False
 
 
 def _is_blank_text_block(block) -> bool:
