@@ -1,6 +1,6 @@
 import { toast } from "@avplatform/ui/sonner";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import { useCurrentSpaceStore } from "@/stores/current-space-store";
@@ -63,9 +63,22 @@ export const useFetchSkills = () => {
 
   const activeQuery = isLibraryView ? platformQuery : listQuery;
 
+  // Scope the merged library catalog to the curation page: the platform
+  // (Multi-tenant console) page lists global rows only, so tenant-added and
+  // custom rows never appear there. The tenant page keeps globals plus
+  // tenant rows, and the space Library tab keeps the full effective catalog.
+  const scopedData = useMemo(() => {
+    if (scope !== "platform") return activeQuery.data;
+    if (!activeQuery.data?.data) return activeQuery.data;
+    return {
+      ...activeQuery.data,
+      data: activeQuery.data.data.filter((skill) => skill.isGlobal === true),
+    };
+  }, [activeQuery.data, scope]);
+
   // Return isFetching and isLoading flag
   return {
-    data: activeQuery.data,
+    data: scopedData,
     isError,
     isFetching: activeQuery.isFetching,
     isLoading: activeQuery.isLoading,
