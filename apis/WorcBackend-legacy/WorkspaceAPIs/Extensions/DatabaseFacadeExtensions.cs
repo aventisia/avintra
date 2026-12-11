@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace WorkspaceAPIs.Extensions;
@@ -29,5 +30,20 @@ public static class DatabaseFacadeExtensions
     {
         return database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({resourceKey}, 0))");
+    }
+
+    /// <summary>
+    /// Tries to acquire a transaction-scoped PostgreSQL advisory lock without waiting.
+    /// </summary>
+    public static Task<bool> TryAcquireAdvisoryLockAsync(
+        this DatabaseFacade database,
+        string resourceKey,
+        CancellationToken cancellationToken)
+    {
+        return database
+            .SqlQueryRaw<bool>(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended({0}, 0)) AS \"Value\"",
+                resourceKey)
+            .SingleAsync(cancellationToken);
     }
 }
