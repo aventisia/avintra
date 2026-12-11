@@ -3,10 +3,21 @@ using System.IO.Compression;
 namespace WorkspaceAPIs.Helpers;
 
 /// <summary>
-/// Parses public GitHub skill URLs and extracts SKILL.md sibling files from a zipball.
+/// Parses public GitHub skill URLs and extracts a skill folder from a zipball.
 /// </summary>
 public static class SkillRegistryHelpers
 {
+    public const int MaxSkillFiles = 100;
+    private const int MaxFilePathLength = 255;
+
+    private static readonly char[] WindowsInvalidPathChars = { '\\', ':', '?', '*', '"', '<', '>', '|' };
+
+    private static readonly HashSet<string> ReservedWindowsNames = new(
+        new[] { "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$" }
+            .Concat(Enumerable.Range(1, 9).Select(number => $"COM{number}"))
+            .Concat(Enumerable.Range(1, 9).Select(number => $"LPT{number}")),
+        StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Location parsed from a public GitHub skill URL.
     /// </summary>
@@ -157,39 +168,81 @@ public static class SkillRegistryHelpers
         None,
         NotFound,
         TooLarge,
+        TooManyFiles,
+        UnsafePath,
+        DuplicatePath,
         Unreadable,
     }
 
     /// <summary>
-    /// Result of extracting a skill directory from a zipball.
+    /// Result of extracting a skill folder from a zipball.
     /// </summary>
     /// <param name="Failure">What went wrong, or <c>None</c>.</param>
-    /// <param name="Files">File name to UTF-8 content for SKILL.md plus siblings.</param>
-    /// <param name="SkippedNested">Files below SKILL.md's directory that were not imported.</param>
+    /// <param name="Files">Relative file path to UTF-8 content, including SKILL.md.</param>
     public sealed record SkillArchiveResult(
         SkillArchiveFailure Failure,
-        Dictionary<string, string> Files,
-        int SkippedNested)
+        Dictionary<string, string> Files)
     {
         public static SkillArchiveResult NotFound()
         {
-            return new(SkillArchiveFailure.NotFound, new(StringComparer.OrdinalIgnoreCase), 0);
+            return new(SkillArchiveFailure.NotFound, new(StringComparer.OrdinalIgnoreCase));
         }
 
         public static SkillArchiveResult TooLarge()
         {
-            return new(SkillArchiveFailure.TooLarge, new(StringComparer.OrdinalIgnoreCase), 0);
+            return new(SkillArchiveFailure.TooLarge, new(StringComparer.OrdinalIgnoreCase));
+        }
+
+        public static SkillArchiveResult TooManyFiles()
+        {
+            return new(SkillArchiveFailure.TooManyFiles, new(StringComparer.OrdinalIgnoreCase));
+        }
+
+        public static SkillArchiveResult UnsafePath()
+        {
+            return new(SkillArchiveFailure.UnsafePath, new(StringComparer.OrdinalIgnoreCase));
+        }
+
+        public static SkillArchiveResult DuplicatePath()
+        {
+            return new(SkillArchiveFailure.DuplicatePath, new(StringComparer.OrdinalIgnoreCase));
         }
 
         public static SkillArchiveResult Unreadable()
         {
-            return new(SkillArchiveFailure.Unreadable, new(StringComparer.OrdinalIgnoreCase), 0);
+            return new(SkillArchiveFailure.Unreadable, new(StringComparer.OrdinalIgnoreCase));
         }
     }
 
     /// <summary>
-    /// Extracts SKILL.md and its same-directory sibling files from a zipball archive.
-    /// Only direct files sharing SKILL.md's directory are returned; nested paths are counted as skipped.
+    /// Whether a path can be stored as a skill file: relative, forward-slash separated,
+    /// with no empty, current, or parent segments, no characters Windows forbids in a name,
+    /// no reserved Windows device names, and at most 255 characters.
+    /// </summary>
+    /// <param name="path">The relative path to check.</param>
+    public static bool IsSafeRelativeFilePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Length > MaxFilePathLength)
+            return false;
+
+        if (path[0] == '/' || path[^1] == '/' || path.Any(char.IsControl)
+            || path.IndexOfAny(WindowsInvalidPathChars) >= 0)
+            return false;
+
+        return path.Split('/').All(IsSafePathSegment);
+    }
+
+    private static bool IsSafePathSegment(string segment)
+    {
+        if (segment.Length == 0 || segment is "." or ".." || segment[^1] is '.' or ' ')
+            return false;
+
+        return !ReservedWindowsNames.Contains(segment.Split('.')[0].TrimEnd(' '));
+    }
+
+    /// <summary>
+    /// Extracts SKILL.md and every file under its directory from a zipball archive,
+    /// keeping each file's path relative to that directory.
     /// </summary>
     /// <param name="zipBytes">The downloaded zipball bytes.</param>
     /// <param name="subPath">The requested subfolder within the repo.</param>
@@ -247,7 +300,6 @@ public static class SkillRegistryHelpers
         }
 
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var skippedNested = 0;
         var totalBytes = 0L;
         try
         {
@@ -274,15 +326,24 @@ public static class SkillRegistryHelpers
                 if (fileName.Equals(".gitattributes", StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                if (dir != skillDir)
-                {
-                    if (IsUnderDirectory(dir, skillDir))
-                        skippedNested++;
+                var isInSkillDirectory = dir == skillDir
+                    || (skillDir.Length == 0 ? dir.Length > 0 : IsUnderDirectory(dir, skillDir));
+                if (!isInSkillDirectory)
                     continue;
+
+                var filePath = skillDir.Length == 0 ? relative : relative[(skillDir.Length + 1)..];
+                if (!IsSafeRelativeFilePath(filePath))
+                    return SkillArchiveResult.UnsafePath();
+
+                if (files.ContainsKey(filePath))
+                {
+                    if (files.Keys.Contains(filePath, StringComparer.Ordinal))
+                        continue;
+                    return SkillArchiveResult.DuplicatePath();
                 }
 
-                if (files.Count >= 50)
-                    continue;
+                if (files.Count >= MaxSkillFiles)
+                    return SkillArchiveResult.TooManyFiles();
 
                 var content = await ReadEntryTextAsync(entry, MaxEntryBytes, cancellationToken);
                 if (content is null)
@@ -292,7 +353,7 @@ public static class SkillRegistryHelpers
                 if (totalBytes > MaxTotalBytes)
                     return SkillArchiveResult.TooLarge();
 
-                files.TryAdd(fileName, content);
+                files.Add(filePath, content);
             }
         }
         catch (OperationCanceledException)
@@ -307,7 +368,7 @@ public static class SkillRegistryHelpers
         if (!files.ContainsKey("SKILL.md"))
             return SkillArchiveResult.NotFound();
 
-        return new(SkillArchiveFailure.None, files, skippedNested);
+        return new(SkillArchiveFailure.None, files);
     }
 
     private static List<(string Dir, string FileName)> ListArchiveEntries(

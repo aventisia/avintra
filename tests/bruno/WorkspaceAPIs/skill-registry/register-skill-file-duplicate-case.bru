@@ -1,0 +1,29 @@
+meta {
+  name: Register skill file rejects a case-only duplicate
+  type: http
+  seq: 31
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{IMPORTED_DOCX_SKILL_ID}}/files
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "fileName": "skill.md",
+    "content": "# Duplicate"
+  }
+}
+
+tests {
+  test("rejects a path that differs from an existing file only by case", function () {
+    expect(res.status).to.equal(409);
+    expect(res.getBody()).to.contain("already exists");
+  });
+}
