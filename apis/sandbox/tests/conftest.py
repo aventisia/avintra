@@ -40,13 +40,17 @@ class FakeRuntime:
         self.states: dict[str, ContainerState] = {}
         self.fail_create = False
         self.killed: list[str] = []
+        self.cleared: list[str] = []
+        self.fail_clear = False
         self.files: dict[tuple[str, str], bytes] = {}
         self.hang = False
+        self.created = 0
 
     async def create(self, session_key):
         if self.fail_create:
             raise SandboxUnavailable("docker down")
-        container_id = f"c{len(self.containers) + 1:011d}" + "0" * 52
+        self.created += 1
+        container_id = f"c{self.created:011d}" + "0" * 52
         self.containers[container_id] = {"session_key": session_key}
         return container_id
 
@@ -75,6 +79,13 @@ class FakeRuntime:
 
     async def kill_code_processes(self, container_id):
         self.killed.append(container_id)
+
+    async def clear_workspace(self, container_id):
+        if self.fail_clear:
+            raise SandboxUnavailable("could not clear the workspace")
+        self.cleared.append(container_id)
+        for key in [key for key in self.files if key[0] == container_id]:
+            del self.files[key]
 
     async def write_file(self, container_id, path, data):
         self.files[(container_id, path)] = data

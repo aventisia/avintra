@@ -35,7 +35,6 @@ from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
 )
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import resolve_tools
-from app.features.langgraph.providers.anthropic_provider import HOME_CHAT_ACTION
 from app.features.langgraph.providers.web_search import (
     WEB_SEARCH_INSTRUCTION,
     web_search_enabled,
@@ -334,7 +333,7 @@ def _create_dynamic_model_node(
             skill_prompt=skill_prompt,
             max_short_term_turns=current_request.max_short_term_turns,
             stream=not structured,
-            reply_fallback=_is_text_chat(current_request),
+            reply_fallback=sandbox_offered(current_request),
         )(state)
 
     return model_node_factory
@@ -460,15 +459,6 @@ def _build_denied_retry_instruction(
         + ", ".join(retry_names)
         + ". They have now asked for that action again. Call the tool again; "
         "the user will be asked to approve it."
-    )
-
-
-def _is_text_chat(llm_request: LLMRequest) -> bool:
-    return (
-        llm_request.action == HOME_CHAT_ACTION
-        and not llm_request.is_voice_agent
-        and not llm_request.is_chat_agent
-        and llm_request.channel == "chat"
     )
 
 

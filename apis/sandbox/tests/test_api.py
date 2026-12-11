@@ -37,10 +37,12 @@ async def test_create_exec_destroy_round_trip(client):
     created = await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
     assert created.status_code == 200 and created.json()["created"] is True
     assert created.json()["previous_end"] is None
-    ran = await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "print('hi')"}, headers=AUTH)
+    workspace_id = created.json()["workspace_id"]
+    ran = await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "print('hi')", "workspace_id": workspace_id}, headers=AUTH)
     assert ran.status_code == 200 and ran.json()["stdout"] == "hi\n"
     assert (await client.delete(f"/v1/sessions/{KEY_A}", headers=AUTH)).json() == {"destroyed": True}
-    assert (await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "1"}, headers=AUTH)).status_code == 404
+    gone = await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "1", "workspace_id": workspace_id}, headers=AUTH)
+    assert gone.status_code == 404
 
 
 async def test_limit_and_unavailable_map_to_status_codes(client):
@@ -53,18 +55,19 @@ async def test_limit_and_unavailable_map_to_status_codes(client):
 
 
 async def test_oversized_code_is_refused(client):
-    await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
-    response = await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "x" * 300_000}, headers=AUTH)
+    workspace_id = (await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)).json()["workspace_id"]
+    response = await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "x" * 300_000, "workspace_id": workspace_id}, headers=AUTH)
     assert response.status_code == 413
 
 
 async def test_file_round_trip_and_bad_base64(client):
-    await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
+    workspace_id = (await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)).json()["workspace_id"]
     data = base64.b64encode(b"hello").decode()
-    assert (await client.put(f"/v1/sessions/{KEY_A}/files", json={"path": "inputs/a.txt", "data_b64": data}, headers=AUTH)).status_code == 200
-    read = await client.get(f"/v1/sessions/{KEY_A}/files", params={"path": "inputs/a.txt"}, headers=AUTH)
+    written = await client.put(f"/v1/sessions/{KEY_A}/files", json={"path": "inputs/a.txt", "data_b64": data, "workspace_id": workspace_id}, headers=AUTH)
+    assert written.status_code == 200
+    read = await client.get(f"/v1/sessions/{KEY_A}/files", params={"path": "inputs/a.txt", "workspace_id": workspace_id}, headers=AUTH)
     assert read.content == b"hello"
-    bad = await client.put(f"/v1/sessions/{KEY_A}/files", json={"path": "inputs/a.txt", "data_b64": "***"}, headers=AUTH)
+    bad = await client.put(f"/v1/sessions/{KEY_A}/files", json={"path": "inputs/a.txt", "data_b64": "***", "workspace_id": workspace_id}, headers=AUTH)
     assert bad.status_code == 400
 
 
@@ -73,27 +76,52 @@ async def test_healthz_needs_no_token_and_reports_runtime(client):
     assert response.status_code == 200 and response.json()["runtime"] == "runsc"
 
 
+SECOND_CHAT = {"context": {**BODY["context"], "conversation_id": "d"}}
+
+
 async def test_a_user_busy_refusal_has_its_own_code(client):
     manager = client._transport.app.state.manager
     await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
     async with manager.sessions[KEY_A].lock:
-        refused = await client.put(f"/v1/sessions/{'b' * 64}", json={"context": {**BODY["context"], "conversation_id": "d"}}, headers=AUTH)
+        refused = await client.put(f"/v1/sessions/{KEY_A}", json=SECOND_CHAT, headers=AUTH)
     assert refused.status_code == 429 and refused.json()["code"] == "user_busy"
 
 
-async def test_create_says_why_the_previous_sandbox_for_the_chat_went_away(client):
+async def test_switching_chats_gives_a_new_workspace_and_the_old_one_is_refused(client):
+    first = (await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)).json()
+    second = (await client.put(f"/v1/sessions/{KEY_A}", json=SECOND_CHAT, headers=AUTH)).json()
+    assert second["created"] is True and second["sandbox_id"] == first["sandbox_id"]
+    assert second["workspace_id"] != first["workspace_id"]
+    stale_run = await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "1", "workspace_id": first["workspace_id"]}, headers=AUTH)
+    stale_write = await client.put(f"/v1/sessions/{KEY_A}/files", json={"path": "a", "data_b64": "", "workspace_id": first["workspace_id"]}, headers=AUTH)
+    stale_read = await client.get(f"/v1/sessions/{KEY_A}/files", params={"path": "a", "workspace_id": first["workspace_id"]}, headers=AUTH)
+    assert {stale_run.status_code, stale_write.status_code, stale_read.status_code} == {404}
+    assert stale_run.json()["code"] == "no_such_sandbox"
+    current = await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "1", "workspace_id": second["workspace_id"]}, headers=AUTH)
+    assert current.status_code == 200
+
+
+async def test_the_workspace_is_required_to_run_code_or_touch_files(client):
     await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
-    await client.put(f"/v1/sessions/{'b' * 64}", json={"context": {**BODY["context"], "conversation_id": "d"}}, headers=AUTH)
+    assert (await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "1"}, headers=AUTH)).status_code == 422
+    assert (await client.put(f"/v1/sessions/{KEY_A}/files", json={"path": "a", "data_b64": ""}, headers=AUTH)).status_code == 422
+    assert (await client.get(f"/v1/sessions/{KEY_A}/files", params={"path": "a"}, headers=AUTH)).status_code == 422
+    assert (await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "1", "workspace_id": ""}, headers=AUTH)).status_code == 422
+
+
+async def test_create_says_why_the_earlier_workspace_of_the_chat_went_away(client):
+    await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
+    await client.put(f"/v1/sessions/{KEY_A}", json=SECOND_CHAT, headers=AUTH)
     again = await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
-    assert again.json()["created"] is True and again.json()["previous_end"] == "replaced"
+    assert again.json()["created"] is True and again.json()["previous_end"] == "switched"
 
 
-async def test_create_keeps_saying_why_the_sandbox_was_replaced_until_it_runs_code(client):
+async def test_create_keeps_saying_why_the_workspace_was_cleared_until_it_runs_code(client):
     await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
-    await client.put(f"/v1/sessions/{'b' * 64}", json={"context": {**BODY["context"], "conversation_id": "d"}}, headers=AUTH)
-    await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
+    await client.put(f"/v1/sessions/{KEY_A}", json=SECOND_CHAT, headers=AUTH)
+    first = (await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)).json()
     second = await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
-    assert second.json()["created"] is False and second.json()["previous_end"] == "replaced"
-    await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "print(1)"}, headers=AUTH)
+    assert second.json()["created"] is False and second.json()["previous_end"] == "switched"
+    await client.post(f"/v1/sessions/{KEY_A}/exec", json={"code": "print(1)", "workspace_id": first["workspace_id"]}, headers=AUTH)
     third = await client.put(f"/v1/sessions/{KEY_A}", json=BODY, headers=AUTH)
     assert third.json()["created"] is False and third.json()["previous_end"] is None

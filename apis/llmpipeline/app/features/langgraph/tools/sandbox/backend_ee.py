@@ -46,7 +46,7 @@ class SandboxSpec:
 @dataclass(frozen=True)
 class SandboxRef:
     session_key: str
-    sandbox_id: str
+    workspace_id: str
     created: bool
     previous_end: str | None = None
 

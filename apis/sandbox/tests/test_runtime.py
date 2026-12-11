@@ -1,8 +1,9 @@
+import subprocess
 from types import SimpleNamespace
 
 import pytest
 
-from app.docker_runtime_ee import PYTHON_BOOTSTRAP, CappedBuffer, DockerRuntime
+from app.docker_runtime_ee import CLEAR_WORKSPACE_SCRIPT, PYTHON_BOOTSTRAP, CappedBuffer, DockerRuntime
 from app.errors_ee import FileTooLarge, PathNotAllowed, SandboxUnavailable
 from tests.conftest import exec_output, make_settings
 
@@ -58,6 +59,39 @@ async def test_run_python_kills_nothing_when_the_output_fits():
     runtime = ScriptedRuntime([exec_output(), exec_output(stdout=b"3\n")])
     await runtime.run_python("cid", "print(3)", 30, 1)
     assert len(runtime.calls) == 2
+
+
+async def test_clear_workspace_stops_the_code_before_it_wipes():
+    runtime = ScriptedRuntime([exec_output(), exec_output()])
+    await runtime.clear_workspace("cid")
+    kill, wipe = runtime.calls
+    assert kill["command"] == ["sh", "-c", "kill -9 -1"]
+    assert wipe["command"] == ["sh", "-c", CLEAR_WORKSPACE_SCRIPT]
+
+
+async def test_clear_workspace_fails_when_the_wipe_fails():
+    runtime = ScriptedRuntime([exec_output(), exec_output(exit_code=1)])
+    with pytest.raises(SandboxUnavailable):
+        await runtime.clear_workspace("cid")
+
+
+def test_the_wipe_script_empties_workspace_tmp_and_shared_memory_including_installed_packages(tmp_path):
+    workspace, scratch, shared = tmp_path / "box" / "workspace", tmp_path / "scratch", tmp_path / "shm"
+    for folder in ("inputs", "outputs/nested", ".run", ".cache", ".pylib/pandas"):
+        (workspace / folder).mkdir(parents=True)
+    (scratch / "mpl").mkdir(parents=True)
+    shared.mkdir()
+    for name in ("inputs/a.csv", "outputs/nested/b.png", ".run/1.py", ".cache/x", ".hidden", "plain.txt", ".pylib/pandas/mod.py"):
+        (workspace / name).write_text("data")
+    (scratch / "mpl" / "font.cache").write_text("data")
+    (shared / "psm_segment").write_text("data")
+    script = CLEAR_WORKSPACE_SCRIPT.replace("find /tmp /dev/shm ", f"find {scratch} {shared} ").replace("/workspace", str(workspace))
+    assert " /tmp " not in script and "/dev/shm" not in script
+    done = subprocess.run(["sh", "-c", script], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert workspace.is_dir() and list(workspace.iterdir()) == []
+    assert list(scratch.iterdir()) == [] and scratch.is_dir()
+    assert list(shared.iterdir()) == [] and shared.is_dir()
 
 
 async def test_run_python_fails_when_the_code_cannot_be_placed():

@@ -35,8 +35,8 @@ LARGE_RESULT_CHARS = 20_000
 PREVIEW_CHARS = 600
 PROCESS_LIMIT_MARKER = re.compile(r"BlockingIOError|Resource temporarily unavailable|can't start new thread")
 PREVIOUS_END_NOTES = {
-    "replaced": "Your earlier sandbox for this chat was removed to make room for another of the user's chats.",
-    "reaped": "Your earlier sandbox for this chat was removed after a period of inactivity.",
+    "switched": "The files from your earlier runs in this chat were cleared when the user used the sandbox in another of their chats.",
+    "reaped": "Your earlier sandbox for this chat was removed after a period of time.",
 }
 DEFAULT_PREVIOUS_END_NOTE = "Your earlier sandbox for this chat stopped working and was replaced."
 
@@ -58,8 +58,9 @@ async def run_python(code: str, timeout_seconds: int = DEFAULT_TIMEOUT_S) -> dic
     matplotlib, seaborn, openpyxl, xlsxwriter, python-docx, python-pptx, pypdf, reportlab, pillow,
     beautifulsoup4, lxml. The network is closed except PyPI: pip install works only when this server
     allows it, and nothing else can be downloaded. Work in /workspace (or /tmp); files may be removed
-    after a period of inactivity. Print what you want to see: stdout and stderr come back, truncated
-    when long, and a run that prints more than about 64 KB is stopped, so summarise or write to a file.
+    after a period of time or when the user uses the sandbox in another of their chats. Print what you
+    want to see: stdout and stderr come back, truncated when long, and a run that prints more than
+    about 64 KB is stopped, so summarise or write to a file.
 
     Args:
         code: The complete Python program to run.
@@ -132,7 +133,7 @@ async def run_python_call(
             )
     except SandboxUserBusy:
         return (
-            "The code sandbox is busy running code for another of this user's chats, and each user can "
+            "The code sandbox is busy running other code for this user, and each user can "
             "run one at a time. Tell the user to try again once that run finishes, and carry on without running code.",
             True,
         )
@@ -145,7 +146,11 @@ async def run_python_call(
     except CodeTooLarge:
         return "The program is too large to run. Send a shorter one.", True
     except SandboxGone:
-        return "The sandbox was reset while the code was starting. Run the code again.", True
+        return (
+            "The sandbox was reset, or taken over by another of the user's chats, while the code was starting. "
+            "Run the code again once; if it fails again, tell the user and carry on without it.",
+            True,
+        )
     except SandboxUnavailable:
         logger.warning("code sandbox unavailable")
         return (
@@ -183,7 +188,7 @@ def _describe(result: ExecResult, outcomes, previous_end: str | None = None) -> 
     if previous_end:
         notes.append(
             f"{PREVIOUS_END_NOTES.get(previous_end, DEFAULT_PREVIOUS_END_NOTE)} This run started in a new "
-            "sandbox, so files from earlier runs are gone."
+            "workspace, so files from earlier runs are gone."
         )
     if result.timed_out:
         notes.append("The run hit its time limit and was stopped.")
