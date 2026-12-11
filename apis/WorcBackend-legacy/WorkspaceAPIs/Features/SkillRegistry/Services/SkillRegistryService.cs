@@ -536,23 +536,16 @@ public class SkillRegistryService : ISkillRegistryService
             await _unitOfWork.SkillRepo.InsertAsync(newSkill);
 
             var now = DateTimeOffset.UtcNow;
-            foreach (var (fileName, content) in fetch.Files)
+            foreach (var (filePath, content) in fetch.Files)
             {
-                var safeFileName = Path.GetFileName(fileName);
-                if (string.IsNullOrWhiteSpace(safeFileName) || safeFileName != fileName || safeFileName.Length > 255)
-                {
-                    serviceResponse.Message = "A GitHub file name is not supported for import";
-                    return serviceResponse;
-                }
-
                 await _unitOfWork.SkillFileRepo.InsertAsync(new SkillFile
                 {
                     Id = Guid.NewGuid(),
                     TenantId = _currentTenantService.CurrentTenantId,
                     SkillId = newSkill.Id,
-                    FileName = safeFileName,
+                    FileName = filePath,
                     Content = content,
-                    FileType = InferImportedFileType(safeFileName),
+                    FileType = InferImportedFileType(filePath),
                     CreatedByUserId = _userId,
                     LastModifiedByUserId = _userId,
                     CreatedOn = now,
@@ -586,12 +579,7 @@ public class SkillRegistryService : ISkillRegistryService
             resultDto.AccessLevel = ResourceAccessTypeEnum.Personal;
             resultDto.FileCount = fetch.Files.Count;
 
-            serviceResponse.Update(
-                fetch.SkippedNested > 0
-                    ? $"Skill imported successfully ({fetch.SkippedNested} file(s) in subfolders were skipped)"
-                    : "Skill imported successfully",
-                201,
-                resultDto);
+            serviceResponse.Update("Skill imported successfully", 201, resultDto);
         }
         catch (Exception ex)
         {
@@ -650,16 +638,13 @@ public class SkillRegistryService : ISkillRegistryService
 
             var suggestedName = SanitizeSuggestedSkillName(parsed.Value.Name, fallback);
             serviceResponse.Update(
-                fetch.SkippedNested > 0
-                    ? $"Found {fetch.Files.Count} file(s) ({fetch.SkippedNested} in subfolders will be skipped)"
-                    : $"Found {fetch.Files.Count} file(s) in this skill",
+                $"Found {fetch.Files.Count} file(s) in this skill",
                 200,
                 new SkillGitHubPreviewDto
                 {
                     Name = suggestedName,
                     Description = parsed.Value.Description?.Trim() ?? string.Empty,
                     FileCount = fetch.Files.Count,
-                    SkippedNested = fetch.SkippedNested,
                 });
         }
         catch (Exception ex)
@@ -1222,11 +1207,11 @@ public class SkillRegistryService : ISkillRegistryService
             .ToDictionaryAsync(x => x.SkillId, x => x.Count);
     }
 
-    private sealed record GitHubFetchResult(bool Succeeded, Dictionary<string, string> Files, int SkippedNested, string Error)
+    private sealed record GitHubFetchResult(bool Succeeded, Dictionary<string, string> Files, string Error)
     {
         public static GitHubFetchResult Fail(string error)
         {
-            return new(false, new(StringComparer.OrdinalIgnoreCase), 0, error);
+            return new(false, new(StringComparer.OrdinalIgnoreCase), error);
         }
     }
 
@@ -1281,7 +1266,7 @@ public class SkillRegistryService : ISkillRegistryService
                 return GitHubFetchResult.Fail("SKILL.md from this GitHub URL is empty");
             }
 
-            return new(true, new(StringComparer.OrdinalIgnoreCase) { ["SKILL.md"] = content }, 0, string.Empty);
+            return new(true, new(StringComparer.OrdinalIgnoreCase) { ["SKILL.md"] = content }, string.Empty);
         }
 
         var branches = location.Branch is not null ? new[] { location.Branch } : new[] { "main", "master" };
@@ -1340,6 +1325,18 @@ public class SkillRegistryService : ISkillRegistryService
             {
                 return GitHubFetchResult.Fail("Imported skill files are too large (max 1 MB per file, 5 MB total)");
             }
+            if (extracted.Failure == SkillRegistryHelpers.SkillArchiveFailure.TooManyFiles)
+            {
+                return GitHubFetchResult.Fail($"The skill folder contains too many files (max {SkillRegistryHelpers.MaxSkillFiles})");
+            }
+            if (extracted.Failure == SkillRegistryHelpers.SkillArchiveFailure.UnsafePath)
+            {
+                return GitHubFetchResult.Fail("The skill folder contains a file path that is not supported for import");
+            }
+            if (extracted.Failure == SkillRegistryHelpers.SkillArchiveFailure.DuplicatePath)
+            {
+                return GitHubFetchResult.Fail("The skill folder contains file paths that differ only by case");
+            }
             if (extracted.Failure != SkillRegistryHelpers.SkillArchiveFailure.None)
             {
                 if (extracted.Failure == SkillRegistryHelpers.SkillArchiveFailure.NotFound)
@@ -1350,7 +1347,7 @@ public class SkillRegistryService : ISkillRegistryService
                 return GitHubFetchResult.Fail("Could not read the GitHub repository archive. Try again.");
             }
 
-            return new(true, extracted.Files, extracted.SkippedNested, string.Empty);
+            return new(true, extracted.Files, string.Empty);
         }
 
         if (skillNotFound)

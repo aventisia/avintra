@@ -19,9 +19,4 @@ public class SkillGitHubPreviewDto
     /// Gets or sets the number of files that would be imported.
     /// </summary>
     public int FileCount { get; set; }
-
-    /// <summary>
-    /// Gets or sets the number of nested files that would be skipped.
-    /// </summary>
-    public int SkippedNested { get; set; }
 }

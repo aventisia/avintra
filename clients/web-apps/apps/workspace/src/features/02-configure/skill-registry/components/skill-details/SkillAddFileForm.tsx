@@ -1,6 +1,7 @@
 import { Form } from "@avplatform/ui/form";
 import { IconTile } from "@avplatform/ui/icon-tile";
 import { toast } from "@avplatform/ui/sonner";
+import { getMutationErrorMessage } from "@avplatform/ui/utils";
 import { FilePlusIcon } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -63,7 +64,7 @@ export const SkillAddFileForm = ({
           markCompleted(fileItem.id);
           successCount++;
         } catch (error) {
-          markFailed(fileItem.id, (error as Error).message);
+          markFailed(fileItem.id, getMutationErrorMessage(error));
           failureCount++;
           console.error("Error processing file:", fileItem.file.name, error);
         }
@@ -91,7 +92,7 @@ export const SkillAddFileForm = ({
       }
     },
     onError: (error) => {
-      toast.error((error as Error).message || "Failed to upload files");
+      toast.error(getMutationErrorMessage(error));
     },
   });
 
