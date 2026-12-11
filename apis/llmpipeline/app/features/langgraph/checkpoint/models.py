@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -88,6 +88,13 @@ class Conversation(WorkspaceBase, _BaseEntityMixin):
         String(50),
         nullable=False,
         default="chat",
+    )
+    voice_source: Mapped[str] = mapped_column(
+        "VoiceSource",
+        String(50),
+        nullable=False,
+        default="Studio",
+        server_default=text("'Studio'"),
     )
     flow_version_id: Mapped[uuid.UUID] = mapped_column(
         "FlowVersionId",

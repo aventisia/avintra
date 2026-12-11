@@ -1,0 +1,42 @@
+meta {
+  name: Starts from an allowed origin
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/widget/sessions
+  body: json
+  auth: none
+}
+
+headers {
+  X-API-KEY: {{WIDGET_API_KEY}}
+  X-TENANT-ID: {{WIDGET_TENANT_ID}}
+  X-Widget-Origin: {{WIDGET_ALLOWED_ORIGIN}}
+}
+
+body:json {
+  {
+      "variables": {}
+  }
+}
+
+script:post-response {
+  test("starts an anonymous session for the key's agent", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+    expect(data.conversationId).to.be.a("string").and.not.equal("");
+    expect(data.roomName).to.be.a("string").and.not.equal("");
+    expect(data.clientToken).to.be.a("string").and.not.equal("");
+    expect(data.mode).to.equal("live");
+
+    bru.setGlobalEnvVar("WIDGET_CONVERSATION_ID", data.conversationId);
+  });
+}
+
+docs {
+  > The widget page sends the embedding page's origin in `X-Widget-Origin` because
+  > the iframe's own `Origin` header names the Workspace host. A 200 here creates a
+  > real voice conversation; `03` ends it.
+}

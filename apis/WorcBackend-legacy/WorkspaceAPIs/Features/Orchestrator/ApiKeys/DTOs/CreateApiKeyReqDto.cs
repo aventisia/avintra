@@ -20,4 +20,14 @@ public class CreateApiKeyReqDto
     /// Gets or sets the optional permissions associated with the API key.
     /// </summary>
     public ApiKeyPermissions? Permissions { get; set; }
+
+    /// <summary>
+    /// Gets or sets the VoiceAgent flow a widget key is scoped to.
+    /// </summary>
+    public Guid? FlowId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the browser origins allowed to start a widget session.
+    /// </summary>
+    public List<string> AllowedOrigins { get; set; } = new();
 }

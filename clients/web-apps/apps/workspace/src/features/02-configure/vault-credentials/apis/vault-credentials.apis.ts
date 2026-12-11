@@ -71,6 +71,18 @@ export const getTenantVaultCredentials = () => {
 };
 
 /**
+ * Retrieves vault credentials in the current space, optionally of one type, as select options.
+ */
+export const getSelectableVaultCredentialOptions = (type?: string, valueById = false) => {
+  return axiosInstance
+    .get<IHttpResponse<ISelectOption[]>>(`${baseAPIURL}/option-to-select`, {
+      params: { type, valueById },
+      headers: getSpaceHeaders(),
+    })
+    .then((res) => res.data);
+};
+
+/**
  * Retrieves tenant-level vault credentials, optionally of one type, as select options; admin only.
  */
 export const getSelectableTenantVaultCredentialOptions = (type?: string) => {

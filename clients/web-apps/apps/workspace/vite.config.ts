@@ -11,6 +11,14 @@ export default defineConfig(({ mode }): UserConfig => {
     base: "/workspace/",
     define: { "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion) },
     server: resolveDevServerOptions(env, 3002),
+    build: {
+      rollupOptions: {
+        input: {
+          main: path.resolve(__dirname, "index.html"),
+          "voice-widget": path.resolve(__dirname, "voice-widget.html"),
+        },
+      },
+    },
     resolve: {
       alias: [
         { find: "@/react-toolkit", replacement: path.resolve(__dirname, "./react-toolkit") },

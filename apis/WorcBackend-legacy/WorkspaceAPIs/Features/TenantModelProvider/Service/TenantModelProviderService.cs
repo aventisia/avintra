@@ -125,10 +125,13 @@ public class TenantModelProviderService : ITenantModelProviderService
             Message = "Failed to retrieve enabled models. Please try again later."
         };
 
+        // IMPORTANT NOTE: an anonymous voice channel has no request JWT, so the tenant is
+        // set on the scoped service after this instance is built; use the live value.
+        var tenantId = _currentTenantService.CurrentTenantId;
         try
         {
             var providers = await _unitOfWork.TenantModelProviderRepo
-                .GetByConditionAsync(w => w.TenantId == _tenantId
+                .GetByConditionAsync(w => w.TenantId == tenantId
                     && !w.IsDisabled
                     && (providerType == null || w.ProviderType == providerType))
                 .AsNoTracking()
@@ -154,7 +157,7 @@ public class TenantModelProviderService : ITenantModelProviderService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error occurred while retrieving enabled models for tenant {TenantId}.", _tenantId);
+            _logger.LogError(ex, "Error occurred while retrieving enabled models for tenant {TenantId}.", tenantId);
         }
 
         return serviceResponse;

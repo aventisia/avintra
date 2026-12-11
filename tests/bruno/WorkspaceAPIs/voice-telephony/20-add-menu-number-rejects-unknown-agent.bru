@@ -1,0 +1,44 @@
+meta {
+  name: Menu number rejects an unknown agent
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/numbers
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "phoneNumber": "+14155550123",
+      "flowId": null,
+      "menuOptions": [
+          {
+              "digits": "1",
+              "flowId": "aaaaaaaa-0000-0000-0000-000000000001"
+          },
+          {
+              "digits": "2",
+              "flowId": "aaaaaaaa-0000-0000-0000-000000000002"
+          }
+      ]
+  }
+}
+
+script:post-response {
+  test("refuses a menu option that is not a published agent", function() {
+    expect(res.getStatus()).to.equal(422);
+    expect(res.getBody()).to.include("not a published voice agent");
+  });
+}
+
+docs {
+  > The second option is never reached because the first unknown flow fails
+  > validation before the Twilio ownership lookup.
+}

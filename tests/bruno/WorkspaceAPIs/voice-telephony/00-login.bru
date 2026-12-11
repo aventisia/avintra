@@ -1,0 +1,35 @@
+meta {
+  name: Login as the tenant admin
+  type: http
+  seq: 0
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+      "email": "{{TA_EMAIL}}",
+      "pwd": "{{TA_PWD}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody()?.data?.accessToken) {
+      const token = res.getBody().data.accessToken;
+      bru.setGlobalEnvVar("TELEPHONY_ACCESS_TOKEN", token);
+
+      const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64").toString("utf8"));
+      if (payload.tntid) {
+          bru.setGlobalEnvVar("TELEPHONY_TENANT_ID", payload.tntid);
+      }
+  }
+}
+
+docs {
+  > Logs in a TA-role user and keeps the token in `TELEPHONY_ACCESS_TOKEN`. A user
+  > with 2FA enabled returns no access token here.
+}

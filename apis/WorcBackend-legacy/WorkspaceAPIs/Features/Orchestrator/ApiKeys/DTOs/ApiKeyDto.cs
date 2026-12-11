@@ -43,6 +43,16 @@ public class ApiKeyDto
     public ApiKeyPermissions? Permissions { get; set; }
 
     /// <summary>
+    /// Gets or sets the VoiceAgent flow a widget key is scoped to.
+    /// </summary>
+    public Guid? FlowId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the browser origins allowed to start a widget session.
+    /// </summary>
+    public List<string> AllowedOrigins { get; set; } = new();
+
+    /// <summary>
     /// Gets or sets the full name of the user who created the API key.
     /// </summary>
     public string? CreatedBy { get; set; }

@@ -1,0 +1,37 @@
+meta {
+  name: Login as the API key manager
+  type: http
+  seq: 0
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+      "email": "{{OM_EMAIL}}",
+      "pwd": "{{OM_PWD}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody()?.data?.accessToken) {
+      const token = res.getBody().data.accessToken;
+      bru.setGlobalEnvVar("WIDGET_ACCESS_TOKEN", token);
+
+      const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64").toString("utf8"));
+      if (payload.tntid) {
+          bru.setGlobalEnvVar("WIDGET_TENANT_ID", payload.tntid);
+      }
+  }
+}
+
+docs {
+  > Logs in an OM-role user, which API-key management requires. The access token
+  > is kept in `WIDGET_ACCESS_TOKEN` and its `tntid` claim in `WIDGET_TENANT_ID`,
+  > so the widget request can send `X-TENANT-ID`. A user with 2FA enabled returns
+  > no access token here; use a user without 2FA for this folder.
+}

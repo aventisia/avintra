@@ -1,0 +1,37 @@
+meta {
+  name: Rejects an unknown variable
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/widget/sessions
+  body: json
+  auth: none
+}
+
+headers {
+  X-API-KEY: {{WIDGET_API_KEY}}
+  X-TENANT-ID: {{WIDGET_TENANT_ID}}
+  X-Widget-Origin: {{WIDGET_ALLOWED_ORIGIN}}
+}
+
+body:json {
+  {
+      "variables": {
+          "brunoUnknownVariable": "1"
+      }
+  }
+}
+
+script:post-response {
+  test("refuses a variable the agent did not declare", function() {
+    expect(res.getStatus()).to.equal(422);
+    expect(res.getBody()).to.include("brunoUnknownVariable");
+  });
+}
+
+docs {
+  > The published agent must not declare `brunoUnknownVariable`. Replace the name
+  > with a value it does not have if this agent happens to use that one.
+}

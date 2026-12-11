@@ -1,0 +1,21 @@
+meta {
+  name: Unknown number ID is not found
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/numbers/11111111-2222-3333-4444-555555555555
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("does not expose a number outside the tenant", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+}

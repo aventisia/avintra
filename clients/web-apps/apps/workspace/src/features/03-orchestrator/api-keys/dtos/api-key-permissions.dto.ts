@@ -17,4 +17,7 @@ export interface ApiKeyPermissions {
 
   /** Allow synchronous execution of published agents via API using this key. */
   cloudExecution: boolean;
+
+  /** Allow an embedded widget to start anonymous voice sessions with this key. */
+  widgetSession: boolean;
 }

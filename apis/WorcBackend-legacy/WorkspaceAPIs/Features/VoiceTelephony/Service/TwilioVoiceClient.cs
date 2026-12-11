@@ -14,6 +14,9 @@ public sealed record TwilioHumanLeg(string CallSid);
 /// <summary>The dialed and presenting numbers recorded on one human leg.</summary>
 public sealed record TwilioHumanLegDetail(string To, string From, string Status);
 
+/// <summary>The Twilio number matching one E.164 number.</summary>
+public sealed record TwilioPhoneNumber(string Sid);
+
 /// <summary>
 /// Places and cancels the escalation human leg through Twilio. The REST client is built
 /// per call from the tenant's vault credential so no shared static credential is ever used.
@@ -40,6 +43,27 @@ public interface ITwilioVoiceClient
     Task<bool> HangupAsync(
         TwilioAccount account,
         string callSid,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Reads the tenant's Twilio number, or null when the account does not own it.</summary>
+    Task<TwilioPhoneNumber?> GetPhoneNumberAsync(
+        TwilioAccount account,
+        string phoneNumber,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Points one Twilio number's inbound voice webhook at the given URL.</summary>
+    Task<bool> SetIncomingNumberVoiceUrlAsync(
+        TwilioAccount account,
+        string phoneNumber,
+        string voiceUrl,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Places one outbound call whose answer URL starts the voice session.</summary>
+    Task<TwilioHumanLeg> CreateOutboundCallAsync(
+        TwilioAccount account,
+        string to,
+        string from,
+        string answerUrl,
         CancellationToken cancellationToken = default);
 }
 
@@ -122,6 +146,97 @@ public sealed class TwilioVoiceClient : ITwilioVoiceClient
         {
             return false;
         }
+    }
+
+    /// <inheritdoc />
+    public async Task<TwilioPhoneNumber?> GetPhoneNumberAsync(
+        TwilioAccount account,
+        string phoneNumber,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var client = new TwilioRestClient(account.AccountSid, account.AuthToken);
+            var numbers = await AwaitWithCancellationAsync(
+                IncomingPhoneNumberResource.ReadAsync(
+                    new ReadIncomingPhoneNumberOptions
+                    {
+                        PhoneNumber = new PhoneNumber(phoneNumber),
+                    },
+                    client),
+                cancellationToken);
+            var number = numbers.FirstOrDefault();
+            return number?.Sid is { } sid && number.Capabilities is { Voice: true }
+                ? new TwilioPhoneNumber(sid)
+                : null;
+        }
+        catch (Exception exception) when (exception is ApiException or HttpRequestException)
+        {
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> SetIncomingNumberVoiceUrlAsync(
+        TwilioAccount account,
+        string phoneNumber,
+        string voiceUrl,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var client = new TwilioRestClient(account.AccountSid, account.AuthToken);
+            var numbers = await AwaitWithCancellationAsync(
+                IncomingPhoneNumberResource.ReadAsync(
+                    new ReadIncomingPhoneNumberOptions
+                    {
+                        PhoneNumber = new PhoneNumber(phoneNumber),
+                    },
+                    client),
+                cancellationToken);
+            var number = numbers.FirstOrDefault();
+            if (number is null || number.Capabilities is not { Voice: true })
+                return false;
+
+            await AwaitWithCancellationAsync(
+                IncomingPhoneNumberResource.UpdateAsync(
+                    new UpdateIncomingPhoneNumberOptions(number.Sid)
+                    {
+                        VoiceUrl = new Uri(voiceUrl),
+                        VoiceMethod = Twilio.Http.HttpMethod.Post,
+                    },
+                    client),
+                cancellationToken);
+            return true;
+        }
+        catch (Exception exception) when (exception is ApiException or HttpRequestException)
+        {
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<TwilioHumanLeg> CreateOutboundCallAsync(
+        TwilioAccount account,
+        string to,
+        string from,
+        string answerUrl,
+        CancellationToken cancellationToken = default)
+    {
+        var client = new TwilioRestClient(account.AccountSid, account.AuthToken);
+        var options = new CreateCallOptions(
+            to: new PhoneNumber(to),
+            from: new PhoneNumber(from))
+        {
+            Url = new Uri(answerUrl),
+            Method = Twilio.Http.HttpMethod.Post,
+            Timeout = 30,
+        };
+
+        var call = await AwaitWithCancellationAsync(
+            CallResource.CreateAsync(options, client),
+            cancellationToken);
+        return new TwilioHumanLeg(call.Sid);
     }
 
     // IMPORTANT NOTE: the Twilio SDK has no cancellation overload; racing the request keeps

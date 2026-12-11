@@ -18,7 +18,9 @@ import type { ApiKeyDto } from "../../dtos/api-key.dto";
 import type { UpdateApiKeyDto } from "../../dtos/update-api-key.dto";
 import { useApiKeyMutations } from "../../hooks/useApiKeyMutations.hook";
 import { useDefineApiKeyForm } from "../../hooks/useDefineApiKeyForm.hook";
+import { normalizeWidgetOrigins } from "../../utils/api-key-widget-scope.util";
 import { FeatureAccessSection } from "./FeatureAccessSection";
+import { WidgetScopeSection } from "./WidgetScopeSection";
 
 interface ApiKeyCrudFormProps {
   rowId: string;
@@ -87,12 +89,19 @@ export const ApiKeyCrudForm = ({ rowId, crudAction }: ApiKeyCrudFormProps) => {
 
   const onSubmit = form.handleSubmit(async (formData) => {
     const expiresAt = formData.expiresAt ? formData.expiresAt.toISOString() : null;
+    const widgetEnabled = formData.permissions?.widgetSession === true;
+    const flowId = widgetEnabled ? formData.flowId : null;
+    const allowedOrigins = widgetEnabled
+      ? (normalizeWidgetOrigins(formData.allowedOrigins) ?? [])
+      : [];
 
     if (isCreate) {
       const response = await createApiKeyMutation({
         name: formData.name,
         expiresAt,
         permissions: formData.permissions ?? null,
+        flowId,
+        allowedOrigins,
       });
       if (response.data?.plainApiKey) {
         onCloseConfirmed();
@@ -104,6 +113,8 @@ export const ApiKeyCrudForm = ({ rowId, crudAction }: ApiKeyCrudFormProps) => {
         name: formData.name,
         expiresAt,
         permissions: formData.permissions ?? null,
+        flowId,
+        allowedOrigins,
         isRevoked: formData.isRevoked,
       });
     }
@@ -116,6 +127,8 @@ export const ApiKeyCrudForm = ({ rowId, crudAction }: ApiKeyCrudFormProps) => {
       <DateTimePickerField {...expiresAtProps} />
 
       <FeatureAccessSection />
+
+      <WidgetScopeSection />
 
       {!isCreate && <SwitchField {...isRevokedProps} />}
 

@@ -25,9 +25,11 @@ public static class VoiceAgentSettingsFactory
         string? agentName,
         JsonObject nodeConfig,
         string tenantContainer,
-        IReadOnlyList<VoiceManagerAgentSettingsDto>? managerChain = null)
+        string tenantSipDomain,
+        IReadOnlyList<VoiceManagerAgentSettingsDto>? managerChain = null,
+        IReadOnlyDictionary<string, string>? variableOverrides = null)
     {
-        var variables = ReadVariables(nodeConfig);
+        var variables = ReadVariables(nodeConfig, variableOverrides);
         var persona = ReadPersona(nodeConfig, variables);
         var firstSpeaker = NormalizeFirstSpeaker(GetString(nodeConfig, VoiceAgentGraphHelpers.FirstSpeakerKey));
         var introduction = string.Equals(firstSpeaker, "ai", StringComparison.Ordinal)
@@ -64,17 +66,16 @@ public static class VoiceAgentSettingsFactory
             Pronunciations = ReadPronunciations(nodeConfig),
             SoundEffects = ReadSoundEffects(nodeConfig),
             ManagerChain = managerChain?.ToList() ?? [],
-            Escalation = ReadEscalation(nodeConfig),
+            Escalation = ReadEscalation(nodeConfig, tenantSipDomain),
             Redaction = ReadRedaction(nodeConfig),
         };
     }
 
     // IMPORTANT NOTE: the worker never reads a telephony block; each SIP destination
     // carries its resolved URI, and the credential name stays in WorkspaceAPIs.
-    private static VoiceEscalationSettingsDto ReadEscalation(JsonObject nodeConfig)
+    private static VoiceEscalationSettingsDto ReadEscalation(JsonObject nodeConfig, string tenantSipDomain)
     {
         var config = VoiceEscalationRules.Read(nodeConfig);
-        var telephony = VoiceTelephonyConfig.Read(nodeConfig);
         return new VoiceEscalationSettingsDto
         {
             Enabled = config.Enabled,
@@ -85,14 +86,14 @@ public static class VoiceAgentSettingsFactory
                 Label = rule.Label,
                 Condition = rule.Condition,
                 Phone = ReadPhoneDestination(rule.Destination),
-                Sip = ReadSipDestination(rule.Destination, telephony),
+                Sip = ReadSipDestination(rule.Destination, tenantSipDomain),
                 FallbackDestination = rule.FallbackDestination is null
                     ? null
                     : new VoiceEscalationDestinationSettingsDto
                     {
                         Type = rule.FallbackDestination.Type,
                         Phone = ReadPhoneDestination(rule.FallbackDestination),
-                        Sip = ReadSipDestination(rule.FallbackDestination, telephony),
+                        Sip = ReadSipDestination(rule.FallbackDestination, tenantSipDomain),
                     },
             }).ToList(),
             Fallback = config.Fallback,
@@ -108,22 +109,23 @@ public static class VoiceAgentSettingsFactory
 
     private static VoiceSipDestinationSettingsDto? ReadSipDestination(
         VoiceEscalationDestinationConfig destination,
-        VoiceTelephonyConfig telephony)
+        string tenantSipDomain)
     {
         if (!string.Equals(destination.Type, "sip", StringComparison.OrdinalIgnoreCase))
             return null;
 
         var domain = string.IsNullOrWhiteSpace(destination.SipDomain)
-            ? telephony.SipDomain
+            ? tenantSipDomain
             : destination.SipDomain.Trim();
 
-        if (!SipDestinationHelper.TryComposeCallTo(
-                destination.SipTargetType,
-                destination.SipTargetValue,
-                domain,
-                out var sipCallTo,
-                out _))
-            return null;
+        // IMPORTANT NOTE: a SIP target with no resolvable domain still travels so the
+        // worker reports sip_not_configured instead of silently dropping the rule.
+        SipDestinationHelper.TryComposeCallTo(
+            destination.SipTargetType,
+            destination.SipTargetValue,
+            domain,
+            out var sipCallTo,
+            out _);
 
         return new VoiceSipDestinationSettingsDto
         {
@@ -196,7 +198,9 @@ public static class VoiceAgentSettingsFactory
         return string.Join("\n\n", sections);
     }
 
-    private static Dictionary<string, string> ReadVariables(JsonObject nodeConfig)
+    private static Dictionary<string, string> ReadVariables(
+        JsonObject nodeConfig,
+        IReadOnlyDictionary<string, string>? overrides = null)
     {
         var variables = new Dictionary<string, string>(StringComparer.Ordinal);
         if (GetBool(nodeConfig, VoiceAgentGraphHelpers.VariablesEnabledKey) == false)
@@ -210,6 +214,17 @@ public static class VoiceAgentSettingsFactory
         {
             if (pair.Value is not null)
                 variables[pair.Key] = GetStringValue(pair.Value) ?? string.Empty;
+        }
+
+        if (overrides is not null)
+        {
+            // IMPORTANT NOTE: only declared variables are overlaid, so a host value can
+            // never add a placeholder the agent did not configure.
+            foreach (var pair in overrides)
+            {
+                if (variables.ContainsKey(pair.Key) && pair.Value is not null)
+                    variables[pair.Key] = pair.Value;
+            }
         }
 
         return variables;

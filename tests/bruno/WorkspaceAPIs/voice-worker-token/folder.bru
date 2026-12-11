@@ -9,7 +9,9 @@ docs {
   The voice worker's token is accepted only on the endpoints the worker calls
   (settings, usage, credentials) and refused everywhere else. Pass a worker
   token minted by llmpipeline's `issue_worker_token` for a real user with
-  `--env-var VOICE_WORKER_TOKEN=<token>`; never commit one. WorkspaceAPIs also
+  `--env-var VOICE_WORKER_TOKEN=<token>`; never commit one. Mint it with
+  `mode=live`, since the settings endpoint answers a worker only for the mode
+  its dispatcher bound it to. WorkspaceAPIs also
   requires the token's conversation to belong to a live call (Active, or ended
   within the last 5 minutes), so mint it for a conversation created just before the
   run. Pass a token for a conversation that ended longer ago as

@@ -1,0 +1,35 @@
+meta {
+  name: Create a key without the widget permission
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/api-keys
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{WIDGET_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "name": "bruno-voice-widget-machine-{{$randomInt}}",
+      "permissions": {
+          "machineAuth": true,
+          "webhookTrigger": false,
+          "createQueueWorkItem": false,
+          "cloudExecution": false,
+          "widgetSession": false
+      }
+  }
+}
+
+script:post-response {
+  test("creates a machine key without the widget permission", function() {
+    expect(res.getStatus()).to.equal(200);
+    bru.setGlobalEnvVar("WIDGET_MACHINE_KEY", res.getBody()?.data?.plainApiKey);
+  });
+}

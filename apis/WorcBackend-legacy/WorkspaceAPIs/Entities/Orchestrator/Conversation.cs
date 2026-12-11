@@ -28,6 +28,11 @@ public class Conversation : BaseEntity, IMustHaveTenant
     public ConversationChannelEnum Channel { get; set; } = ConversationChannelEnum.Chat;
 
     /// <summary>
+    /// Gets or sets the public channel that started a voice conversation.
+    /// </summary>
+    public ConversationVoiceSourceEnum VoiceSource { get; set; } = ConversationVoiceSourceEnum.Studio;
+
+    /// <summary>
     /// Gets or sets the history title of a landing conversation, taken from its first message. Max-200.
     /// Null until the first landing turn is sent.
     /// </summary>

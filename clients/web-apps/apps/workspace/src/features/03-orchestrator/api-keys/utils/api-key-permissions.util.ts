@@ -10,6 +10,7 @@ export const buildDefaultPermissions = (): ApiKeyPermissions => {
     webhookTrigger: false,
     createQueueWorkItem: false,
     cloudExecution: false,
+    widgetSession: false,
   };
 };
 
@@ -28,6 +29,7 @@ export const normalizePermissions = (
     webhookTrigger: Boolean(permissions.webhookTrigger),
     createQueueWorkItem: Boolean(permissions.createQueueWorkItem),
     cloudExecution: Boolean(permissions.cloudExecution),
+    widgetSession: Boolean(permissions.widgetSession),
   };
 };
 
