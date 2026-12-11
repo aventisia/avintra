@@ -14,14 +14,14 @@ from app.features.litellm.core.credentials import is_byok, resolve_platform_api_
 from app.features.langgraph.providers.web_search import web_search_enabled
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
-_REASONING_MODEL_PREFIXES = ("o1", "o3", "o4", "gpt-5")
+_REASONING_MODEL_PREFIXES = ("o1", "o3", "o4", "gpt-5", "gpt-6")
 
 
 def _supports_reasoning_effort(model_name: str) -> bool:
     """
     Return True when the model is known to accept ``reasoning_effort``.
 
-    Only OpenAI reasoning families (o-series and gpt-5*) support the
+    Only OpenAI reasoning families (o-series, gpt-5* and gpt-6*) support the
     parameter. Sending it to any other model (e.g. gpt-4o-mini) makes the
     provider reject the whole request with a 400.
     """
@@ -130,7 +130,7 @@ def create_openai_model(
 
     # Create OpenAI model instance.
     # Tool binding and structured output are applied later inside LangGraph nodes.
-    # For reasoning models (o1/o3/o4/gpt-5) we pass `reasoning_effort` (when set)
+    # For reasoning models (o1/o3/o4/gpt-5/gpt-6) we pass `reasoning_effort` (when set)
     # so the model emits reasoning content that can be streamed live. Some
     # providers expect it via `extra_body` rather than as a top-level ChatOpenAI
     # arg, so we set it on extra_body to be safe across OpenAI-compatible
