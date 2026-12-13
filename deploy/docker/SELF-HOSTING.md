@@ -67,7 +67,7 @@ sudo docker info --format '{{.LoggingDriver}} {{.LiveRestoreEnabled}}'   # print
 
 ### Step 2: Create the user and folders
 
-Avintra lives in `/opt/avintra` and runs as a user named `deploy`. Uploaded files, default skills, integration definitions and downloads are kept in `/var/www/avintra`. To use another folder, also change `AVINTRA_FILES_ROOT` in `/opt/avintra/.env` (step 4).
+Avintra lives in `/opt/avintra` and runs as a user named `deploy`. Uploaded files, integration definitions and downloads are kept in `/var/www/avintra`. To use another folder, also change `AVINTRA_FILES_ROOT` in `/opt/avintra/.env` (step 4).
 
 ```sh
 sudo useradd --create-home --shell /bin/bash deploy

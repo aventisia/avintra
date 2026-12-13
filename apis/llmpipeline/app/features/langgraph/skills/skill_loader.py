@@ -539,17 +539,18 @@ async def load_custom_skills(
     )
     skills = result.unique().scalars().all()
 
-    selected_skill_names: set[str] = set()
+    custom_names: set[str] = set()
+    custom_configs: list[SkillConfig] = []
     for skill in skills:
         normalized_name = skill.name.casefold()
-        if normalized_name in selected_skill_names:
+        if normalized_name in custom_names:
             continue
-        selected_skill_names.add(normalized_name)
+        custom_names.add(normalized_name)
         config = _build_custom_skill_config(skill)
         if config is None:
             continue
 
-        loaded.append(config)
+        custom_configs.append(config)
         logger.debug(
             "Loaded custom skill %s for tenant %s",
             config.name,
@@ -563,18 +564,18 @@ async def load_custom_skills(
         select(Skill)
         .where(Skill.type == "Platform")
         .where((Skill.is_global.is_(True)) | (Skill.tenant_id == tenant_uuid))
-        .where(func.lower(Skill.env_type) == normalized_env)
         .where(Skill.is_active.is_(True))
         .where(Skill.is_disabled.is_(False))
         .where(~Skill.id.in_(disabled_skill_ids))
         .order_by(Skill.name.asc(), Skill.id.asc())
         .options(selectinload(Skill.files))
     )
+    library_names: set[str] = set()
     for skill in library_result.unique().scalars().all():
-        # A tenant custom skill with the same name wins over the library row.
-        if skill.name.casefold() in selected_skill_names:
+        normalized_name = skill.name.casefold()
+        if normalized_name in library_names:
             continue
-        selected_skill_names.add(skill.name.casefold())
+        library_names.add(normalized_name)
         config = _build_custom_skill_config(skill)
         if config is None:
             continue
@@ -585,6 +586,11 @@ async def load_custom_skills(
             config.name,
             tenant_id,
         )
+
+    # IMPORTANT NOTE: a library skill wins over a custom skill of the same name, so a member's private skill text never reaches a turn that picked the library skill.
+    loaded.extend(
+        config for config in custom_configs if config.name.casefold() not in library_names
+    )
 
     registry.replace_tenant_skills(tenant_id, loaded)
 
