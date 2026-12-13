@@ -43,6 +43,7 @@ OPENAI_API_HOST = "api.openai.com"
 # streams; the batch endpoint has no incremental transcripts.
 GEMINI_STREAMING_STT_MODEL = "gemini-3.5-transcribe-live"
 GEMINI_STREAMING_STT_MODELS = ("gemini-3.5-transcribe", GEMINI_STREAMING_STT_MODEL)
+GEMINI_LIVE_API_VERSION = "v1beta"
 API_VERSION_SUFFIXES = ("/v1beta", "/v1beta1", "/v1alpha", "/v1")
 STREAMING_STT_PROVIDER_LABELS = {
     "elevenlabs": "ElevenLabs",
@@ -138,21 +139,27 @@ def _build_streaming_stt(request: STTRequest, user: User) -> stt.STT | None:
 def _build_gemini_streaming_stt(
     request: STTRequest, api_key: str, api_base: str | None
 ) -> stt.STT:
-    options: dict = {"api_key": api_key, "model": GEMINI_STREAMING_STT_MODEL}
+    # IMPORTANT NOTE: google-genai defaults an API-key client to v1 and a base
+    # URL with a trailing slash, but Live transcription is served on v1beta and
+    # the doubled slash breaks the websocket path, so both are pinned here.
+    base = (api_base or settings.GEMINI_API_URL).rstrip("/")
+    for suffix in API_VERSION_SUFFIXES:
+        if base.endswith(suffix):
+            base = base[: -len(suffix)]
+            break
+    options: dict = {
+        "api_key": api_key,
+        "model": GEMINI_STREAMING_STT_MODEL,
+        "http_options": {
+            "base_url": base,
+            "api_version": GEMINI_LIVE_API_VERSION,
+        },
+    }
     if request.language:
         options["language"] = request.language
     else:
         # An empty list means "detect the language", as on the batch path.
         options["language_codes"] = []
-    if api_base:
-        # IMPORTANT NOTE: the GenAI client appends the API version itself; a
-        # vault URL that already carries /v1beta would be doubled otherwise.
-        base = api_base.rstrip("/")
-        for suffix in API_VERSION_SUFFIXES:
-            if base.endswith(suffix):
-                base = base[: -len(suffix)]
-                break
-        options["http_options"] = {"base_url": base}
     return GoogleGeminiSTT(**options)
 
 

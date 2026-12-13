@@ -444,7 +444,20 @@ def test_gemini_streaming_builds_the_live_transcription_adapter(monkeypatch):
     assert adapter._opts.language == "en-US"
     assert adapter._opts.language_codes == []
     # IMPORTANT NOTE: the client appends /v1beta itself; the vault base carries it.
-    assert adapter._http_options == {"base_url": "https://generativelanguage.googleapis.com"}
+    assert adapter._http_options == {
+        "base_url": "https://generativelanguage.googleapis.com",
+        "api_version": "v1beta",
+    }
+
+
+def test_gemini_streaming_pins_the_live_api_version(monkeypatch):
+    _patch_credentials(monkeypatch, {"api_key": "gemini-key"})
+    request = build_stt_request(_claims(), _gemini_settings())
+
+    adapter = build_stt(request=request, user=build_user(_claims()), vad=object())
+
+    assert adapter._http_options["api_version"] == "v1beta"
+    assert adapter._http_options["base_url"].endswith("generativelanguage.googleapis.com")
 
 
 def test_gemini_streaming_transcribes_in_the_requested_language(monkeypatch):
