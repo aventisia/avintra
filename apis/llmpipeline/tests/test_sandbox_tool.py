@@ -182,13 +182,12 @@ def _plan(monkeypatch, request, configured):
     return seen, result["metadata"]["selected_tool_names"]
 
 
-def test_planner_may_pick_the_sandbox_only_for_an_offered_request(commercial, monkeypatch):
+def test_home_chat_binds_the_sandbox_without_the_planner_and_temp_chat_does_not(commercial, monkeypatch):
     seen, selected = _plan(monkeypatch, _request(), ["email_send"])
-    assert seen["allowed_tool_names"] == ["email_send", "run_python"]
-    assert selected == ["run_python", "email_send"]
+    assert seen == {}
+    assert selected == ["email_send", "run_python"]
 
     seen, selected = _plan(monkeypatch, _request(is_temp_chat=True), ["email_send"])
-    assert seen["allowed_tool_names"] == ["email_send"]
     assert selected == ["email_send"]
 
 
