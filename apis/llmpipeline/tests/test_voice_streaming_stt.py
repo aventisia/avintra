@@ -17,6 +17,7 @@ import asyncio
 import pytest
 from livekit.agents import metrics, stt
 from livekit.plugins import elevenlabs, openai
+from livekit.plugins.google.beta import GeminiSTT
 
 from app.features.litellm.core.credentials import CredentialResolution
 from voice_agent import stt_adapter, usage
@@ -395,3 +396,84 @@ def test_openai_streamed_seconds_without_a_credit_service_post_nothing(monkeypat
 
     assert posted == []
     assert recorder._audio_seconds == 0.0
+
+
+def _gemini_settings(model: str = "gemini-3.5-transcribe", **stt_overrides) -> dict:
+    return _settings(
+        model=model,
+        **{"provider": "googlegemini", "credentialName": None, **stt_overrides},
+    )
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "gemini-3.5-transcribe",
+        "gemini-3.5-transcribe-live",
+        "GEMINI-3.5-TRANSCRIBE",
+    ],
+)
+def test_gemini_transcribe_models_stream(model):
+    request = build_stt_request(_claims(), _gemini_settings(model=model))
+
+    assert uses_streaming_stt(request) is True
+
+
+@pytest.mark.parametrize(
+    "model", ["gemini-3-pro-preview", "gemini-3.8-flash-tts", "scribe_v2_realtime"]
+)
+def test_other_gemini_models_keep_the_batch_path(model):
+    request = build_stt_request(_claims(), _gemini_settings(model=model))
+
+    assert uses_streaming_stt(request) is False
+
+
+def test_gemini_streaming_builds_the_live_transcription_adapter(monkeypatch):
+    _patch_credentials(
+        monkeypatch,
+        {"api_key": "gemini-key", "api_base": "https://generativelanguage.googleapis.com/v1beta"},
+    )
+    request = build_stt_request(_claims(), _gemini_settings())
+
+    adapter = build_stt(request=request, user=build_user(_claims()), vad=object())
+
+    assert isinstance(adapter, GeminiSTT)
+    assert adapter.model == "gemini-3.5-transcribe-live"
+    assert adapter.capabilities.streaming is True
+    assert adapter.capabilities.interim_results is True
+    assert adapter._opts.language == "en-US"
+    assert adapter._opts.language_codes == []
+    # IMPORTANT NOTE: the client appends /v1beta itself; the vault base carries it.
+    assert adapter._http_options == {"base_url": "https://generativelanguage.googleapis.com"}
+
+
+def test_gemini_streaming_transcribes_in_the_requested_language(monkeypatch):
+    _patch_credentials(monkeypatch, {"api_key": "gemini-key"})
+    request = build_stt_request(_claims(), _gemini_settings()).model_copy(
+        update={"language": "hi-IN"}
+    )
+
+    adapter = build_stt(request=request, user=build_user(_claims()), vad=object())
+
+    assert adapter._opts.language == "hi-IN"
+    assert adapter._opts.language_codes is None
+
+
+def test_a_missing_gemini_key_is_a_credential_configuration_error(monkeypatch):
+    _patch_credentials(monkeypatch, {})
+    request = build_stt_request(_claims(), _gemini_settings())
+
+    with pytest.raises(STTConfigurationError) as raised:
+        build_stt(request=request, user=build_user(_claims()), vad=object())
+
+    assert raised.value.code == ERROR_CODE_CREDENTIALS_UNAVAILABLE
+    assert "Google Gemini" in str(raised.value)
+
+
+def test_gemini_streaming_is_a_streaming_adapter(monkeypatch):
+    _patch_credentials(monkeypatch, {"api_key": "gemini-key"})
+    request = build_stt_request(_claims(), _gemini_settings())
+
+    adapter = build_stt(request=request, user=build_user(_claims()), vad=object())
+
+    assert is_streaming_adapter(adapter) is True

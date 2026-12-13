@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import re
 import time
 from collections.abc import AsyncIterator
@@ -46,13 +47,22 @@ from .tts_base import BaseTextToSpeechProvider
 STREAM_OUTPUT_FORMAT = "pcm_24000"
 OPENAI_STREAM_OUTPUT_FORMAT = "pcm"
 STREAMING_PROVIDERS = frozenset({"elevenlabs", "openai"})
+# IMPORTANT NOTE: only the 3.8 Gemini TTS models take the headerless L16
+# response format; the earlier models answer an encoded container.
+GEMINI_STREAM_MODELS = ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts")
+GEMINI_API_VERSION_SUFFIXES = ("/v1beta", "/v1alpha", "/v1")
 ENCODED_AUDIO_SIGNATURES = (b"ID3", b"RIFF", b"OggS", b"fLaC")
 
 
-def supports_streaming(provider: str) -> bool:
+def supports_streaming(provider: str, model: str | None = None) -> bool:
     """True when the provider can stream raw PCM for a voice sentence."""
 
-    return normalize_provider(provider) in STREAMING_PROVIDERS
+    provider = normalize_provider(provider)
+    if provider == "gemini":
+        return model is not None and any(
+            family in model for family in GEMINI_STREAM_MODELS
+        )
+    return provider in STREAMING_PROVIDERS
 
 
 class _StreamCall(NamedTuple):
@@ -60,6 +70,7 @@ class _StreamCall(NamedTuple):
     headers: dict[str, str]
     params: dict[str, str]
     payload: dict
+    sse: bool = False
 
 
 def _elevenlabs_stream_call(tts_request: TTSRequest, kwargs: dict, api_key: str) -> _StreamCall:
@@ -97,10 +108,84 @@ def _openai_stream_call(tts_request: TTSRequest, kwargs: dict, api_key: str) -> 
     )
 
 
+def _gemini_stream_call(tts_request: TTSRequest, kwargs: dict, api_key: str) -> _StreamCall:
+    base = (kwargs.get("api_base") or settings.GEMINI_API_URL).rstrip("/")
+    # IMPORTANT NOTE: a vault URL may omit the API version, and the v1 endpoint
+    # rejects speechConfig, so the request always targets v1beta.
+    for suffix in GEMINI_API_VERSION_SUFFIXES:
+        if base.endswith(suffix):
+            base = base[: -len(suffix)]
+            break
+    voice = canonical_voice("gemini", tts_request.voice_id or "") or "Kore"
+    return _StreamCall(
+        url=f"{base}/v1beta/models/{tts_request.model}:streamGenerateContent",
+        headers={"x-goog-api-key": api_key},
+        params={"alt": "sse"},
+        payload={
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "text": apply_pronunciations(
+                                tts_request.input, tts_request.pronunciations
+                            )
+                        }
+                    ],
+                }
+            ],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {"voiceName": voice}
+                    }
+                },
+                "response_format": {"audio": {"mime_type": "AUDIO_L16"}},
+            },
+        },
+        sse=True,
+    )
+
+
 _STREAM_CALLS = {
     "elevenlabs": _elevenlabs_stream_call,
     "openai": _openai_stream_call,
+    "gemini": _gemini_stream_call,
 }
+
+
+async def _gemini_pcm(response: httpx.Response) -> AsyncIterator[bytes]:
+    """Yield the raw PCM inside Gemini's server-sent events.
+
+    Each event carries one base64 inline-audio part; the request asks for L16 so
+    the parts are headerless 24 kHz mono s16le samples, matching the voice
+    worker's emitter.
+    """
+
+    async for line in response.aiter_lines():
+        if not line.startswith("data:"):
+            continue
+        payload = line[len("data:") :].strip()
+        if not payload or payload == "[DONE]":
+            continue
+        try:
+            event = json.loads(payload)
+        except json.JSONDecodeError:
+            continue
+        if error := event.get("error"):
+            raise ValueError(error.get("message") or "The Gemini stream reported an error.")
+        for candidate in event.get("candidates") or []:
+            content = candidate.get("content") or {}
+            for part in content.get("parts") or []:
+                inline = part.get("inlineData") or {}
+                encoded = inline.get("data")
+                if not encoded:
+                    continue
+                mime = inline.get("mimeType") or ""
+                if mime and not mime.startswith("audio/"):
+                    continue
+                yield base64.b64decode(encoded)
 
 
 def canonical_voice(provider: str, voice: str) -> str:
@@ -176,7 +261,7 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
         try:
             if not is_byok(request.credential_name):
                 await self._check_platform_credits(request, user)
-            if supports_streaming(request.provider):
+            if supports_streaming(request.provider, request.model):
                 await self._credentials_for_stream(request, user)
         except Exception as exc:
             logger.warning(f"[LLM-TTS] warm-up skipped | error={type(exc).__name__}")
@@ -238,17 +323,20 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
     async def stream_synthesize(
         self, tts_request: TTSRequest, user: User
     ) -> AsyncIterator[bytes]:
-        """Stream raw 24 kHz mono s16le PCM from ElevenLabs or OpenAI.
+        """Stream raw 24 kHz mono s16le PCM from ElevenLabs, OpenAI or Gemini 3.8.
 
         Billing starts with the first audio chunk, so a provider failure before
         audio never bills a request the caller's fallback will re-run, and the
         post runs in the background so the chunk reaches the caller first.
         """
         tts_request.provider = normalize_provider(tts_request.provider)
-        if not supports_streaming(tts_request.provider):
+        if not supports_streaming(tts_request.provider, tts_request.model):
             raise HTTPException(
                 status_code=400,
-                detail="Streaming text-to-speech is only supported for ElevenLabs and OpenAI.",
+                detail=(
+                    "Streaming text-to-speech is supported for ElevenLabs, OpenAI "
+                    "and the Gemini 3.8 TTS models."
+                ),
             )
         validate_provider(tts_request.provider, tts_request.credential_name)
         validate_model(tts_request.provider, tts_request.model, tts_request.credential_name)
@@ -273,7 +361,8 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
                 timeout=httpx.Timeout(30.0, connect=5.0),
             ) as response:
                 response.raise_for_status()
-                async for chunk in response.aiter_bytes():
+                chunks = _gemini_pcm(response) if call.sse else response.aiter_bytes()
+                async for chunk in chunks:
                     if not billed:
                         # IMPORTANT NOTE: an OpenAI-compatible server may ignore the
                         # PCM format; playing its MP3 or WAV bytes as samples would be
