@@ -585,10 +585,161 @@ def test_stream_bills_once_on_the_first_chunk(monkeypatch):
     assert usage[0][2] == len("Call the API.")
 
 
-def test_supports_streaming_for_elevenlabs_and_openai():
+def _gemini_stream_request(**overrides) -> TTSRequest:
+    fields = {
+        "provider": "googlegemini",
+        "model": "gemini-3.8-flash-tts",
+        "credential_name": None,
+        "input": "Call the API.",
+        "voice_id": "zephyr",
+        "speed": 1.0,
+        "pronunciations": [PronunciationEntry(term="API", pronunciation="A P I")],
+    }
+    fields.update(overrides)
+    return TTSRequest(**fields)
+
+
+def _collect_gemini_stream(monkeypatch, handler, usage: list | None = None):
+    # IMPORTANT NOTE: the curated platform model map has no Gemini TTS entries,
+    # so the streaming call is exercised without the platform-model gate.
+    monkeypatch.setattr(tts_provider, "validate_model", lambda *args, **kwargs: None)
+    monkeypatch.setattr(tts_provider, "check_sufficient_credits", lambda *args: None)
+    monkeypatch.setattr(
+        tts_provider,
+        "post_credit_usage",
+        lambda *args: usage.append(args) if usage is not None else None,
+    )
+    monkeypatch.setattr(
+        tts_provider,
+        "resolve_credentials",
+        lambda provider, credential_name, user: CredentialResolution(
+            kwargs={"api_key": "gem-key"},
+            uses_platform_credentials=True,
+        ),
+    )
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(tts_provider, "async_httpx_client", lambda: client)
+
+    async def scenario():
+        try:
+            provider = LiteLLMTTSProvider()
+            chunks = [
+                chunk
+                async for chunk in provider.stream_synthesize(
+                    _gemini_stream_request(), _user()
+                )
+            ]
+            await drain_usage_posts(5)
+            return chunks
+        finally:
+            await client.aclose()
+
+    return asyncio.run(scenario())
+
+
+def _gemini_sse(data: bytes) -> bytes:
+    event = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {
+                            "inlineData": {
+                                "mimeType": "audio/L16;codec=pcm;rate=24000",
+                                "data": base64.b64encode(data).decode(),
+                            }
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+    return f"data: {json.dumps(event)}\r\n\r\n".encode()
+
+
+def test_gemini_stream_builds_the_sse_url_and_l16_request(monkeypatch):
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["params"] = dict(request.url.params)
+        captured["key"] = request.headers["x-goog-api-key"]
+        captured["json"] = json.loads(request.content)
+        return httpx.Response(200, content=_gemini_sse(b"\x00\x01\x02\x03"))
+
+    chunks = _collect_gemini_stream(monkeypatch, handler)
+
+    assert b"".join(chunks) == b"\x00\x01\x02\x03"
+    assert captured["url"].startswith(
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.8-flash-tts:streamGenerateContent"
+    )
+    assert captured["params"] == {"alt": "sse"}
+    assert captured["key"] == "gem-key"
+    assert captured["json"]["contents"][0]["parts"][0]["text"] == "Call the A P I."
+    config = captured["json"]["generationConfig"]
+    assert config["responseModalities"] == ["AUDIO"]
+    assert config["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"] == {
+        "voiceName": "Zephyr"
+    }
+    assert config["response_format"] == {"audio": {"mime_type": "AUDIO_L16"}}
+
+
+def test_gemini_stream_adds_the_api_version_to_a_vault_base():
+    call = tts_provider._gemini_stream_call(
+        _gemini_stream_request(),
+        {"api_base": "https://generativelanguage.googleapis.com"},
+        "gem-key",
+    )
+
+    assert call.url.startswith(
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.8-flash-tts:streamGenerateContent"
+    )
+
+
+def test_gemini_stream_ignores_events_without_audio(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = b'data: {"candidates":[{"content":{"parts":[{"text":"hi"}]}}]}\r\n\r\n'
+        return httpx.Response(200, content=body + _gemini_sse(b"\x00\x02"))
+
+    chunks = _collect_gemini_stream(monkeypatch, handler)
+
+    assert b"".join(chunks) == b"\x00\x02"
+
+
+def test_gemini_stream_raises_on_an_error_event(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = b'data: {"error":{"message":"quota exceeded"}}\r\n\r\n'
+        return httpx.Response(200, content=body)
+
+    with pytest.raises(HTTPException) as error:
+        _collect_gemini_stream(monkeypatch, handler)
+
+    assert "quota exceeded" in error.value.detail
+
+
+def test_gemini_stream_bills_once_on_the_first_chunk(monkeypatch):
+    usage: list[tuple] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=_gemini_sse(b"\x00\x01") + _gemini_sse(b"\x00\x02"))
+
+    _collect_gemini_stream(monkeypatch, handler, usage=usage)
+
+    assert len(usage) == 1
+    assert usage[0][1] == "gemini"
+    assert usage[0][2] == "service"
+    assert usage[0][3] == len("Call the API.")
+
+
+def test_supports_streaming_for_elevenlabs_openai_and_gemini_38():
     assert supports_streaming("elevenlabs") is True
     assert supports_streaming(" ElevenLabs ") is True
     assert supports_streaming("openai") is True
+    assert supports_streaming("googlegemini", "gemini-3.8-flash-tts") is True
+    assert supports_streaming("gemini", "gemini-3.8-flash-lite-tts") is True
+    assert supports_streaming("googlegemini", "gemini-3.1-flash-tts-preview") is False
     assert supports_streaming("googlegemini") is False
 
 

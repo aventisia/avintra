@@ -33,17 +33,20 @@ the call starts.
 ## Pipeline latency
 
 `stt_adapter.py` selects `elevenlabs.STT(model="scribe_v2_realtime")` for that
-model and `openai.STT(use_realtime=True)` for the caller's own OpenAI key on
-`gpt-4o-transcribe` or `gpt-4o-mini-transcribe`, resolving the key through the
-shared credential path. Both stream interim `transcript.interim` captions and
-keep VAD turn detection. Every other model keeps `StreamAdapter(LiteLLMSTT)`,
-including `whisper-1`, the diarize model, platform-keyed OpenAI, and an OpenAI
-credential whose API base is not `api.openai.com`, since only that host is known
-to serve the realtime transcription websocket. The language is the request's
-language when set and detected otherwise, as on the batch path. Streaming STT
-seconds are metered from `STTMetrics`; the batch path meters itself inside the
-LiteLLM STT provider, so the two never double-count. A model with no credit
-service type (every OpenAI STT model today) records no usage on either path. `preemptiveGeneration` in the resolved settings enables
+model, `openai.STT(use_realtime=True)` for the caller's own OpenAI key on
+`gpt-4o-transcribe` or `gpt-4o-mini-transcribe`, and
+`google.beta.GeminiSTT(model="gemini-3.5-transcribe-live")` for a Gemini
+transcribe model (the catalog's batch `gemini-3.5-transcribe` name is mapped to
+the Live variant), resolving each key through the shared credential path. All
+three stream interim `transcript.interim` captions and keep VAD turn detection.
+Every other model keeps `StreamAdapter(LiteLLMSTT)`, including `whisper-1`, the
+diarize model, platform-keyed OpenAI, and an OpenAI credential whose API base is
+not `api.openai.com`, since only that host is known to serve the realtime
+transcription websocket. The language is the request's language when set and
+detected otherwise, as on the batch path. Streaming STT seconds are metered from
+`STTMetrics`; the batch path meters itself inside the LiteLLM STT provider, so
+the two never double-count. A model with no credit service type (every OpenAI
+and Gemini STT model today) records no usage on either path. `preemptiveGeneration` in the resolved settings enables
 LiveKit's preemptive LLM and TTS generation for pipeline agents only; realtime ignores it.
 While a consent answer is pending it stays off, and it turns back on once consent
 resolves. End-of-turn waits depend on the STT mode (0.3 s VAD silence and
@@ -51,12 +54,14 @@ endpointing delay for streaming, 0.4 s for batch) and are overridable with the
 `VOICE_VAD_MIN_SILENCE_SECONDS_*` and `VOICE_ENDPOINTING_MIN_DELAY_SECONDS_*`
 variables.
 
-For ElevenLabs, `tts_adapter.py` streams each finished sentence from the session's
-own `LiteLLMTTSProvider` and pushes 24 kHz mono 16-bit PCM frames as they arrive;
-there is no HTTP hop through `APP_BASE_URL`. Every other provider keeps the
-non-streaming LiteLLM call. A stream that fails before its first frame falls back
-to that non-streaming call for the same sentence; a failure after audio has
-started stops the sentence without replaying it.
+For ElevenLabs, OpenAI and the Gemini 3.8 TTS models, `tts_adapter.py` streams
+each finished sentence from the session's own `LiteLLMTTSProvider` and pushes
+24 kHz mono 16-bit PCM frames as they arrive; there is no HTTP hop through
+`APP_BASE_URL`. Gemini answers server-sent events whose `inlineData` parts are
+base64 L16 PCM. Every other provider keeps the non-streaming LiteLLM call. A
+stream that fails before its first frame falls back to that non-streaming call
+for the same sentence; a failure after audio has started stops the sentence
+without replaying it.
 
 One provider serves the whole call. When the call starts, `warm()` runs the credit
 check and credential lookup in the background, and `VoiceChatBridge.start_warm_up`
@@ -109,9 +114,9 @@ in `litellm_service` and realtime setup runs through `asyncio.to_thread` so the
 vault HTTP call never blocks the event loop. The TTS credit preflight runs once
 per provider instance (one voice call or one HTTP request); usage still posts for
 every sentence. Batch STT (`StreamAdapter` over `LiteLLMSTT`) is provider-bound
-after VAD end and measured 1.8-3.5 s locally; `scribe_v2_realtime` and the
-OpenAI `gpt-4o` transcribe models on the caller's own key are the low-latency
-options.
+after VAD end and measured 1.8-3.5 s locally; `scribe_v2_realtime`, the
+OpenAI `gpt-4o` transcribe models on the caller's own key, and the Gemini
+transcribe models are the low-latency options.
 
 Knowledge-base retrieval normally sits between the final transcript and the first
 LLM token. With streaming STT the interim transcript arrives while the caller is

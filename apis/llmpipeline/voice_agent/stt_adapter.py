@@ -1,9 +1,10 @@
 """In-process speech-to-text for one LiveKit voice session.
 
 Silero VAD still decides where each utterance ends. ``scribe_v2_realtime`` runs
-through the ElevenLabs LiveKit plugin and the OpenAI ``gpt-4o`` transcribe models
-through the OpenAI plugin's realtime transcription, so interim transcripts and
-the turn final arrive over one websocket; every other model keeps LiveKit's
+through the ElevenLabs LiveKit plugin, the OpenAI ``gpt-4o`` transcribe models
+through the OpenAI plugin's realtime transcription, and the Gemini transcribe
+models through the Google plugin's Live transcription, so interim transcripts
+and the turn final arrive over one websocket; every other model keeps LiveKit's
 ``StreamAdapter`` over the non-streaming LiteLLM adapter, so the worker never
 loops back through the public ``/stt/transcribe`` endpoint.
 """
@@ -21,11 +22,13 @@ from livekit import rtc
 from livekit.agents import stt, utils, vad as vad_module
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN, APIConnectOptions, NotGivenOr
 from livekit.plugins import elevenlabs, openai
+from livekit.plugins.google.beta import GeminiSTT as GoogleGeminiSTT
 
 from app.core.config import settings
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.litellm.core.credentials import is_byok, resolve_credentials
+from app.features.litellm.core.provider_registry import normalize_provider
 from app.features.litellm.core.schemas import STTRequest, STTResponse
 from app.features.litellm.stt.litellm_stt_provider import LiteLLMSTTProvider
 
@@ -36,7 +39,16 @@ from .metadata import VoiceJobClaims
 STREAMING_STT_MODEL = "scribe_v2_realtime"
 OPENAI_STREAMING_STT_MODELS = ("gpt-4o-transcribe", "gpt-4o-mini-transcribe")
 OPENAI_API_HOST = "api.openai.com"
-STREAMING_STT_PROVIDER_LABELS = {"elevenlabs": "ElevenLabs", "openai": "OpenAI"}
+# IMPORTANT NOTE: the catalog lists the batch name, but only the Live variant
+# streams; the batch endpoint has no incremental transcripts.
+GEMINI_STREAMING_STT_MODEL = "gemini-3.5-transcribe-live"
+GEMINI_STREAMING_STT_MODELS = ("gemini-3.5-transcribe", GEMINI_STREAMING_STT_MODEL)
+API_VERSION_SUFFIXES = ("/v1beta", "/v1beta1", "/v1alpha", "/v1")
+STREAMING_STT_PROVIDER_LABELS = {
+    "elevenlabs": "ElevenLabs",
+    "openai": "OpenAI",
+    "gemini": "Google Gemini",
+}
 
 Transcribe = Callable[[STTRequest, User], Awaitable[STTResponse]]
 
@@ -50,12 +62,14 @@ class STTConfigurationError(Exception):
 
 
 def uses_streaming_stt(request: STTRequest) -> bool:
-    """True for ElevenLabs' realtime Scribe model and the caller's own OpenAI gpt-4o transcribe key."""
+    """True for a realtime ElevenLabs or Gemini model, or the caller's own OpenAI gpt-4o transcribe key."""
 
-    provider = request.provider.strip().lower()
+    provider = normalize_provider(request.provider)
     model = request.model.strip().lower()
     if provider == "elevenlabs":
         return model == STREAMING_STT_MODEL
+    if provider == "gemini":
+        return model in GEMINI_STREAMING_STT_MODELS
     # IMPORTANT NOTE: the platform catalog has no OpenAI STT models, so only a
     # caller's own key reaches OpenAI realtime transcription; whisper-1 and the
     # diarize model have no realtime streaming and keep the batch path.
@@ -70,7 +84,7 @@ def uses_streaming_stt(request: STTRequest) -> bool:
 def is_streaming_adapter(pipeline_stt: object) -> bool:
     """True when the built STT streams its own interim and final transcripts."""
 
-    return isinstance(pipeline_stt, (elevenlabs.STT, openai.STT))
+    return isinstance(pipeline_stt, (elevenlabs.STT, openai.STT, GoogleGeminiSTT))
 
 
 def build_stt(
@@ -93,7 +107,7 @@ def build_stt(
 
 
 def _build_streaming_stt(request: STTRequest, user: User) -> stt.STT | None:
-    provider = request.provider.strip().lower()
+    provider = normalize_provider(request.provider)
     try:
         credentials = resolve_credentials(
             request.provider,
@@ -114,9 +128,32 @@ def _build_streaming_stt(request: STTRequest, user: User) -> stt.STT | None:
         )
 
     api_base = credentials.kwargs.get("api_base")
+    if provider == "gemini":
+        return _build_gemini_streaming_stt(request, api_key, api_base)
     if provider == "openai":
         return _build_openai_streaming_stt(request, api_key, api_base)
     return _build_elevenlabs_streaming_stt(api_key, api_base)
+
+
+def _build_gemini_streaming_stt(
+    request: STTRequest, api_key: str, api_base: str | None
+) -> stt.STT:
+    options: dict = {"api_key": api_key, "model": GEMINI_STREAMING_STT_MODEL}
+    if request.language:
+        options["language"] = request.language
+    else:
+        # An empty list means "detect the language", as on the batch path.
+        options["language_codes"] = []
+    if api_base:
+        # IMPORTANT NOTE: the GenAI client appends the API version itself; a
+        # vault URL that already carries /v1beta would be doubled otherwise.
+        base = api_base.rstrip("/")
+        for suffix in API_VERSION_SUFFIXES:
+            if base.endswith(suffix):
+                base = base[: -len(suffix)]
+                break
+        options["http_options"] = {"base_url": base}
+    return GoogleGeminiSTT(**options)
 
 
 def _build_elevenlabs_streaming_stt(api_key: str, api_base: str | None) -> stt.STT:
