@@ -90,6 +90,7 @@ jobs:
     if: github.ref == 'refs/heads/uat'
     runs-on: ubuntu-latest
     environment: uat
+    timeout-minutes: 60
     steps:
       - name: Run deploy.sh on the server
         env:
@@ -100,7 +101,7 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes "deploy@$HOST" "$GITHUB_SHA"
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=4 "deploy@$HOST" "$GITHUB_SHA"
 
   # IMPORTANT NOTE: a version tag points at a commit whose images were built before the tag existed, so this job rebuilds
   # the frontend to carry the release version and only retags the other sha- images.
