@@ -11,18 +11,35 @@ loops back through the public ``/stt/transcribe`` endpoint.
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import contextlib
 import io
 import time
 import wave
-from typing import Awaitable, Callable
+from dataclasses import replace
+from typing import Any, AsyncIterable, Awaitable, Callable
 from urllib.parse import urlparse
 
+from google import genai
+from google.genai import types
+from google.genai.errors import APIError as GoogleAPIError
 from livekit import rtc
-from livekit.agents import stt, utils, vad as vad_module
+from livekit.agents import (
+    APIConnectionError,
+    APIStatusError,
+    LanguageCode,
+    stt,
+    utils,
+    vad as vad_module,
+)
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS, NOT_GIVEN, APIConnectOptions, NotGivenOr
+from livekit.agents.utils import is_given
 from livekit.plugins import elevenlabs, openai
 from livekit.plugins.google.beta import GeminiSTT as GoogleGeminiSTT
+from livekit.plugins.google.beta.gemini_stt import FINALIZE_TIMEOUT as GEMINI_FINALIZE_TIMEOUT
+from livekit.plugins.google.beta.gemini_stt import RecognizeStream as GoogleGeminiRecognizeStream
+from livekit.plugins.google.beta.gemini_stt import _is_session_duration_close
 
 from app.core.config import settings
 from app.core.logger import logger
@@ -44,6 +61,7 @@ OPENAI_API_HOST = "api.openai.com"
 GEMINI_STREAMING_STT_MODEL = "gemini-3.5-transcribe-live"
 GEMINI_STREAMING_STT_MODELS = ("gemini-3.5-transcribe", GEMINI_STREAMING_STT_MODEL)
 GEMINI_LIVE_API_VERSION = "v1beta"
+GEMINI_ACTIVITY_FINALIZE_TIMEOUT = 2.0
 API_VERSION_SUFFIXES = ("/v1beta", "/v1beta1", "/v1alpha", "/v1")
 STREAMING_STT_PROVIDER_LABELS = {
     "elevenlabs": "ElevenLabs",
@@ -136,6 +154,177 @@ def _build_streaming_stt(request: STTRequest, user: User) -> stt.STT | None:
     return _build_elevenlabs_streaming_stt(api_key, api_base)
 
 
+class _GeminiManualVADSTT(GoogleGeminiSTT):
+    """Gemini Live transcription whose turn boundaries come from the caller VAD."""
+
+    def stream(
+        self,
+        *,
+        language: NotGivenOr[str] = NOT_GIVEN,
+        conn_options: APIConnectOptions = DEFAULT_API_CONNECT_OPTIONS,
+    ) -> _GeminiManualVADStream:
+        opts = self._opts
+        if is_given(language):
+            opts = replace(opts, language=LanguageCode(language))
+        return _GeminiManualVADStream(
+            stt=self,
+            opts=opts,
+            conn_options=conn_options,
+            api_key=self._api_key,
+            credentials=self._credentials,
+            credentials_path=self._credentials_path,
+            http_options=self._http_options,
+        )
+
+
+class _GeminiManualVADStream(GoogleGeminiRecognizeStream):
+    """Live transcription stream that reports one turn per caller VAD segment.
+
+    The plugin ignores LiveKit's flush, so the provider ends turns on its own
+    silence timer; that timer merges a caller's next prompt into the previous
+    turn or misses it entirely. Manual activities put the turn boundary on the
+    VAD that already gates the pipeline.
+    """
+
+    async def _run(self) -> None:
+        try:
+            client = genai.Client(api_key=self._api_key, http_options=self._http_options)
+            finalized = asyncio.Event()
+            async with client.aio.live.connect(
+                model=self._opts.model, config=_gemini_live_config(self._opts)
+            ) as session:
+                send_task = asyncio.create_task(self._send_loop(session, finalized))
+                receive_task = asyncio.create_task(
+                    self._receive_loop(_FinalizedSession(session, finalized))
+                )
+                tasks = [send_task, receive_task]
+                try:
+                    await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                    # IMPORTANT NOTE: the final transcript lands after the audio
+                    # stream ends, so teardown waits briefly for it.
+                    if send_task.done() and not receive_task.done():
+                        await asyncio.wait([receive_task], timeout=GEMINI_FINALIZE_TIMEOUT)
+                finally:
+                    await utils.aio.cancel_and_wait(*tasks)
+                for task in tasks:
+                    if not task.cancelled():
+                        task.result()
+        # IMPORTANT NOTE: the stream's retry policy only sees LiveKit errors, so
+        # provider failures are wrapped the same way as in the plugin's stream.
+        except GoogleAPIError as error:
+            log = logger.debug if _is_session_duration_close(error) else logger.warning
+            log(
+                "Gemini STT request failed",
+                extra={"error_type": type(error).__name__, "lk.pii.error": str(error)},
+            )
+            raise APIStatusError(
+                message=f"Gemini STT request failed ({type(error).__name__})",
+                status_code=getattr(error, "code", -1),
+                body=None,
+            ) from None
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            log = logger.debug if _is_session_duration_close(error) else logger.warning
+            log(
+                "Gemini STT connection failed",
+                extra={"error_type": type(error).__name__, "lk.pii.error": str(error)},
+            )
+            raise APIConnectionError(
+                f"Gemini STT connection failed ({type(error).__name__})"
+            ) from None
+
+    async def _send_loop(self, session: Any, finalized: asyncio.Event) -> None:
+        await _forward_audio_with_activity(
+            self._input_ch,
+            session,
+            sample_rate=self._opts.sample_rate,
+            flush_sentinel=self._FlushSentinel,
+            finalized=finalized,
+        )
+        with contextlib.suppress(Exception):
+            await session.send_realtime_input(audio_stream_end=True)
+
+
+class _FinalizedSession:
+    """Session proxy that flags the event once the provider has finalized a turn."""
+
+    def __init__(self, session: Any, finalized: asyncio.Event) -> None:
+        self._session = session
+        self._finalized = finalized
+
+    def receive(self):
+        async def iterate():
+            async for message in self._session.receive():
+                content = getattr(message, "server_content", None)
+                if content is not None and (
+                    content.input_transcription is not None
+                    or getattr(content, "generation_complete", False)
+                    or getattr(content, "turn_complete", False)
+                ):
+                    self._finalized.set()
+                yield message
+
+        return iterate()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._session, name)
+
+
+async def _forward_audio_with_activity(
+    frames: AsyncIterable[Any],
+    session: Any,
+    *,
+    sample_rate: int,
+    flush_sentinel: type,
+    finalized: asyncio.Event,
+) -> None:
+    """Send audio inside a manual activity that every caller VAD flush closes."""
+
+    in_activity = False
+    async for data in frames:
+        if isinstance(data, rtc.AudioFrame):
+            pcm_data = data.data.tobytes()
+            if not pcm_data:
+                continue
+            if not in_activity:
+                await session.send_realtime_input(activity_start=types.ActivityStart())
+                in_activity = True
+            await session.send_realtime_input(
+                audio=types.Blob(data=pcm_data, mime_type=f"audio/pcm;rate={sample_rate}")
+            )
+        elif isinstance(data, flush_sentinel) and in_activity:
+            finalized.clear()
+            await session.send_realtime_input(activity_end=types.ActivityEnd())
+            in_activity = False
+            # IMPORTANT NOTE: the provider drops the finalized transcript of an
+            # activity whose successor starts before that transcript arrives, so
+            # hold the next activity until this turn closes (or the fallback).
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(finalized.wait(), timeout=GEMINI_ACTIVITY_FINALIZE_TIMEOUT)
+    if in_activity:
+        with contextlib.suppress(Exception):
+            await session.send_realtime_input(activity_end=types.ActivityEnd())
+
+
+def _gemini_live_config(opts: Any) -> types.LiveConnectConfig:
+    """Transcription config with the provider's own VAD turned off."""
+
+    language_codes = opts.language_codes
+    if language_codes is None and opts.language:
+        language_codes = [str(opts.language)]
+    return types.LiveConnectConfig(
+        response_modalities=["TEXT"],
+        realtime_input_config=types.RealtimeInputConfig(
+            automatic_activity_detection=types.AutomaticActivityDetection(disabled=True)
+        ),
+        input_audio_transcription=types.AudioTranscriptionConfig(
+            language_codes=language_codes or [],
+            custom_vocabulary=opts.custom_vocabulary or None,
+        ),
+    )
+
+
 def _build_gemini_streaming_stt(
     request: STTRequest, api_key: str, api_base: str | None
 ) -> stt.STT:
@@ -160,7 +349,7 @@ def _build_gemini_streaming_stt(
     else:
         # An empty list means "detect the language", as on the batch path.
         options["language_codes"] = []
-    return GoogleGeminiSTT(**options)
+    return _GeminiManualVADSTT(**options)
 
 
 def _build_elevenlabs_streaming_stt(api_key: str, api_base: str | None) -> stt.STT:
