@@ -193,7 +193,7 @@ def test_two_chats_of_one_person_share_a_sandbox_but_never_each_others_files(cli
             "            pass\n"
             "    return False\n"
             "print(os.path.exists('/workspace/outputs/one.txt'), os.path.exists('/tmp/scratch-one'),"
-            " os.path.exists('/dev/shm/shared-one'), running(b'sleep'))\n"
+            " os.path.exists('/dev/shm/shared-one'), running(b'sleep\\x00600'))\n"
         )
         assert seen["stdout"].strip() == "False False False False"
         assert second.read("outputs/one.txt").status_code in (400, 404)
