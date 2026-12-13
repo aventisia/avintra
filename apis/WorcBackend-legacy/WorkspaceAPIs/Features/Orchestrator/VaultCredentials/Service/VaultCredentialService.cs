@@ -1348,13 +1348,14 @@ public class VaultCredentialService : IVaultCredentialService
     }
 
     /// <summary>Mirrors a stored vault credential to the Corsair sidecar.</summary>
-    public async Task<bool> SyncCredentialToCorsairAsync(Guid vaultCredentialId)
+    public async Task<bool> SyncCredentialToCorsairAsync(Guid vaultCredentialId, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var vaultCredential = await _unitOfWork.VaultCredentialRepo
             .GetByConditionAsync(w => w.Id == vaultCredentialId)
             .IgnoreQueryFilters()
             .Include(i => i.EncryptedKeyValues)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (vaultCredential == null)
         {
@@ -1366,8 +1367,8 @@ public class VaultCredentialService : IVaultCredentialService
             .GroupBy(kv => kv.Name)
             .ToDictionary(group => group.Key, group => group.First().Value);
 
-        var apiKeyMirrored = await MirrorCredentialToCorsairAsync(vaultCredential, encryptedValues);
-        var oauthMirrored = await MirrorOAuthCredentialToCorsairAsync(vaultCredential, encryptedValues);
+        var apiKeyMirrored = await MirrorCredentialToCorsairAsync(vaultCredential, encryptedValues, cancellationToken);
+        var oauthMirrored = await MirrorOAuthCredentialToCorsairAsync(vaultCredential, encryptedValues, cancellationToken);
         return apiKeyMirrored && oauthMirrored;
     }
 
@@ -4270,7 +4271,10 @@ public class VaultCredentialService : IVaultCredentialService
     /// <c>false</c> result as a failure so it never persists an unusable Production clone.
     /// </summary>
     /// <returns><c>true</c> when nothing needed mirroring or every attempted mirror succeeded.</returns>
-    private async Task<bool> MirrorCredentialToCorsairAsync(VaultCredential vaultCredential, Dictionary<string, string> encryptedValues)
+    private async Task<bool> MirrorCredentialToCorsairAsync(
+        VaultCredential vaultCredential,
+        Dictionary<string, string> encryptedValues,
+        CancellationToken cancellationToken = default)
     {
         var plugin = MapVaultCredentialTypeToCorsairPlugin(vaultCredential.Type);
         var plugins = _corsairConfigRepository.GetPluginIdsForVaultCredentialType(vaultCredential.Type.ToString());
@@ -4313,7 +4317,7 @@ public class VaultCredentialService : IVaultCredentialService
                 continue;
             }
 
-            if (!await _corsairSidecarService.MirrorCredentialAsync(vaultCredential.Id, pluginId, credentials))
+            if (!await _corsairSidecarService.MirrorCredentialAsync(vaultCredential.Id, pluginId, credentials, cancellationToken))
             {
                 allMirrored = false;
             }
@@ -4366,7 +4370,10 @@ public class VaultCredentialService : IVaultCredentialService
     /// treats a <c>false</c> result as a failure so it never persists an unusable Production clone.
     /// </summary>
     /// <returns><c>true</c> when nothing needed mirroring or the integration keys were stored.</returns>
-    private async Task<bool> MirrorOAuthCredentialToCorsairAsync(VaultCredential vaultCredential, Dictionary<string, string> encryptedValues)
+    private async Task<bool> MirrorOAuthCredentialToCorsairAsync(
+        VaultCredential vaultCredential,
+        Dictionary<string, string> encryptedValues,
+        CancellationToken cancellationToken = default)
     {
         var plugin = MapVaultCredentialTypeToCorsairOAuthPlugin(vaultCredential.Type);
         if (string.IsNullOrWhiteSpace(plugin))
@@ -4414,7 +4421,8 @@ public class VaultCredentialService : IVaultCredentialService
             pluginInstance,
             clientId,
             clientSecret,
-            redirectUrl);
+            redirectUrl,
+            cancellationToken);
     }
 
     /// <summary>

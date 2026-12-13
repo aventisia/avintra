@@ -86,4 +86,9 @@ public class UnitOfWork : IUnitOfWork
     {
         return _workspaceDbContext.Database.AcquireAdvisoryLockAsync(resourceKey);
     }
+
+    public Task<bool> TryAcquireAdvisoryLockAsync(string resourceKey, CancellationToken cancellationToken)
+    {
+        return _workspaceDbContext.Database.TryAcquireAdvisoryLockAsync(resourceKey, cancellationToken);
+    }
 }

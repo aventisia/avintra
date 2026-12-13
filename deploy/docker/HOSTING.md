@@ -455,7 +455,7 @@ In the browser: sign in, open Workspace and Studio, chat with an agent, query a 
 ## Deploy production
 
 1. GitHub → **Actions → Deploy production → Run workflow** on `main`; pick `avweb01` or `avweb02`.
-2. Target: a full `main` SHA or a version like `1.4.0`; empty deploys the latest `main`.
+2. Target: a full `main` SHA or a version like `1.4.0`; empty deploys the latest `main`. A SHA deploy shows the newest release tag in the Workspace sidebar, which may be older than the code; only a version deploy shows its own version.
 3. A reviewer of the environment approves.
 
 Or: `gh workflow run deploy-production.yml --repo aventisia/avintra --ref main -f server=avweb01 -f target=<sha or version>`.

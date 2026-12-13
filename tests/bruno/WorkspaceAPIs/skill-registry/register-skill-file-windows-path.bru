@@ -1,0 +1,29 @@
+meta {
+  name: Register skill file rejects a Windows drive path
+  type: http
+  seq: 27
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{IMPORTED_DOCX_SKILL_ID}}/files
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "fileName": "C:/evil.md",
+    "content": "# Escape"
+  }
+}
+
+tests {
+  test("rejects a drive-qualified path without registering a file", function () {
+    expect(res.status).to.equal(400);
+    expect(res.getBody()).to.contain("Invalid file path");
+  });
+}

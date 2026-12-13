@@ -1,17 +1,20 @@
 import { LoadingSpinner } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
 import { FlowTypesEnum } from "@avplatform/ui/enums";
-import { useShowAlertHandler } from "@avplatform/ui/hooks";
 import { toast } from "@avplatform/ui/sonner";
 import { Tooltip } from "@avplatform/ui/tooltip";
 import { deepParse } from "@avplatform/ui/utils";
 import { RocketIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Edge, Node, Viewport } from "@xyflow/react";
+import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 
 import { FlowActionType } from "@/features/collaboration/dtos/collaboration-dtos";
-import { broadcastFlowActionEvent } from "@/features/collaboration/hooks/useCollaboration";
+import {
+  broadcastFlowActionEvent,
+  releasePublishActionIfActive,
+} from "@/features/collaboration/hooks/useCollaboration";
 import { useDirtyNodeConfigGuard } from "@/features/dynamic-config-panel/hooks/useDirtyNodeConfigGuard";
 import { formatPendingSections, useVoicePendingChecks } from "@/features/voice-builder";
 
@@ -23,6 +26,7 @@ import {
   validateVoiceAgentConversation,
   validateVoiceAgentGraph,
 } from "../react-flow/utils/voice-agent-graph.util";
+import { PublishFlowCard } from "./components/PublishFlowCard";
 
 const parseFlowObject = (reactFlowObject: string) =>
   deepParse(reactFlowObject) as unknown as {
@@ -45,12 +49,20 @@ const PublishFlow = () => {
 
   const { mutate: publish, isPending, publishLocked } = usePublishFlowMutation();
   const { saveData } = useSaveFlow();
-  const { showCustomAlertDialog } = useShowAlertHandler();
   const guardDirtyNodeConfig = useDirtyNodeConfigGuard();
+  const [isPublishCardOpen, setIsPublishCardOpen] = useState(false);
+
+  useEffect(() => () => releasePublishActionIfActive(), []);
+
+  const closePublishCard = () => {
+    setIsPublishCardOpen(false);
+    releasePublishActionIfActive();
+  };
 
   const voicePendingChecks = useVoicePendingChecks();
 
   const flowData = getCachedFlow();
+  const flowTypeLabel = flowData?.type?.replace(/([a-z])([A-Z])/g, "$1 $2");
   const voiceBlocker =
     flowData?.type === FlowTypesEnum.VoiceAgent &&
     !flowData.isPublished &&
@@ -63,18 +75,13 @@ const PublishFlow = () => {
           .join(" ")
       : null;
   const isDisabled =
-    !flowData || flowData.isPublished || isPending || publishLocked || !!voiceBlocker;
-
-  const handlePublish = () => {
-    if (!flowId || !versionId) return;
-
-    publish({
-      flowId,
-      id: versionId,
-      isPublished: true,
-      type: getCachedFlow()?.type,
-    });
-  };
+    !flowData ||
+    !versionId ||
+    flowData.isPublished ||
+    isPending ||
+    isPublishCardOpen ||
+    publishLocked ||
+    !!voiceBlocker;
 
   const handlePublishClick = async () => {
     try {
@@ -110,17 +117,9 @@ const PublishFlow = () => {
       }
     }
 
-    const type = currentFlowData.type?.replace(/([a-z])([A-Z])/g, "$1 $2");
-
     // Notify collaborators that publishing is in progress so they cannot publish concurrently.
     broadcastFlowActionEvent(FlowActionType.Publish);
-    showCustomAlertDialog({
-      confirmActionFn: handlePublish,
-      confirmBtnText: "Publish",
-      title: `Publish ${type ?? ""}`,
-      description: `Are you sure you want to publish the ${type?.toLowerCase() ?? "flow"}?`,
-      isDestructive: false,
-    });
+    setIsPublishCardOpen(true);
   };
 
   const publishButton = (
@@ -140,17 +139,39 @@ const PublishFlow = () => {
     </Button>
   );
 
-  if (!voiceBlocker) return publishButton;
+  const publishCard = (
+    <PublishFlowCard
+      isOpen={isPublishCardOpen}
+      onClose={closePublishCard}
+      flowId={flowId ?? ""}
+      flowVersionId={versionId ?? ""}
+      flowType={flowData?.type}
+      flowTypeLabel={flowTypeLabel}
+      publish={publish}
+    />
+  );
+
+  if (!voiceBlocker) {
+    return (
+      <>
+        {publishButton}
+        {publishCard}
+      </>
+    );
+  }
 
   return (
-    <Tooltip content={voiceBlocker} side="left">
-      <span
-        tabIndex={0}
-        className="inline-flex rounded-md focus-visible:shadow-focus focus-visible:outline-none"
-      >
-        {publishButton}
-      </span>
-    </Tooltip>
+    <>
+      <Tooltip content={voiceBlocker} side="left">
+        <span
+          tabIndex={0}
+          className="inline-flex rounded-md focus-visible:shadow-focus focus-visible:outline-none"
+        >
+          {publishButton}
+        </span>
+      </Tooltip>
+      {publishCard}
+    </>
   );
 };
 

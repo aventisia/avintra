@@ -18,8 +18,20 @@ public class FlowBuilderService : IFlowBuilderService
     private readonly IResourceFlowAccessService _resourceFlowAccessService;
     private readonly ITenantModelProviderService _tenantModelProviderService;
     private readonly IPlatformToolTenantService _platformToolTenantService;
+    private readonly IPublishProgressService _publishProgressService;
     private readonly Guid _userId;
     private readonly string _userHolderId;
+    private static readonly TimeSpan PublishLockWait = TimeSpan.FromSeconds(15);
+
+    private static readonly (string Name, string ReferenceKey)[] PublishResourceGroups =
+    {
+        ("Tools", "tools"),
+        ("Queues", "queues"),
+        ("Skills", "skills"),
+        ("Key stores", "configStores"),
+        ("Knowledge bases", "knowledgeBases"),
+        ("Credentials", "credentials"),
+    };
 
     public FlowBuilderService(
         ILogger<FlowBuilderService> logger,
@@ -34,7 +46,8 @@ public class FlowBuilderService : IFlowBuilderService
         IVaultCredentialService vaultCredentialService,
         IResourceFlowAccessService resourceFlowAccessService,
         ITenantModelProviderService tenantModelProviderService,
-        IPlatformToolTenantService platformToolTenantService)
+        IPlatformToolTenantService platformToolTenantService,
+        IPublishProgressService publishProgressService)
     {
         // Set _userId
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -56,6 +69,7 @@ public class FlowBuilderService : IFlowBuilderService
         _resourceFlowAccessService = resourceFlowAccessService;
         _tenantModelProviderService = tenantModelProviderService;
         _platformToolTenantService = platformToolTenantService;
+        _publishProgressService = publishProgressService;
     }
 
     // Fetch the parent flow details of given parent flow version id
@@ -259,7 +273,7 @@ public class FlowBuilderService : IFlowBuilderService
     }
 
     // Publishes a flow version based on the specified type (Agent, ChatAgent, VoiceAgent).
-    public async Task<ServiceResponse<bool>> PublishFlowVersionAsync(PublishFlowVersionDto publishFlowVersionDto)
+    public async Task<ServiceResponse<bool>> PublishFlowVersionAsync(PublishFlowVersionDto publishFlowVersionDto, CancellationToken cancellationToken)
     {
         var serviceResponse = new ServiceResponse<bool>
         {
@@ -422,22 +436,46 @@ public class FlowBuilderService : IFlowBuilderService
                     publishFlowVersionDto.Adapt(flowVersion);
 
                     // Collect references and clone any missing Production resources as one atomic
-                    // unit: if cloning fails, the whole publish rolls back and surfaces as an error
-                    // instead of leaving a half-published agent.
+                    // unit: if cloning or a Production access check fails, the whole publish rolls
+                    // back and surfaces as an error instead of leaving a half-published agent. The
+                    // Corsair mirror runs after this transaction commits so an external call never
+                    // holds it open; the published flag is set only after the mirror succeeds.
+                    var credentialsToMirror = new List<VaultCredential>();
+                    Dictionary<string, List<string>> references = null!;
+
                     await _unitOfWork.ExecuteInTransactionAsync(async () =>
                     {
-                        // Collect and store the referenced resource names (credentials, queues, KBs, tools, skills)
-                        flowVersion.ResourceReferences = await CollectResourceReferencesAsync(
-                            flowVersion.ReactFlowObject,
-                            flowVersion.FlowId,
-                            flowVersion.Flow.Name);
+                        await RunPublishPhaseAsync(flowVersion.Id, "collect", null, cancellationToken, async () =>
+                        {
+                            references = await CollectResourceReferencesAsync(flowVersion.ReactFlowObject);
+                        });
 
-                        // Mark the flow version as published
+                        await EnsurePublishResourcesAsync(
+                            flowVersion.Id,
+                            references,
+                            flowVersion.FlowId,
+                            flowVersion.Flow.Name,
+                            credentialsToMirror,
+                            cancellationToken);
+
+                        // The published flag and the reference snapshot are written only after the
+                        // Corsair mirror succeeds, so a failed publish never exposes a new snapshot.
+                    });
+
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    await RunPublishPhaseAsync(flowVersion.Id, "finalize", null, cancellationToken, async () =>
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        await MirrorProdCredentialsAsync(credentialsToMirror, cancellationToken);
+                        // A client that gave up at its timeout must never be told "not published"
+                        // while the server is still about to mark the version published.
+                        cancellationToken.ThrowIfCancellationRequested();
+
+                        flowVersion.ResourceReferences = System.Text.Json.JsonSerializer.Serialize(references);
                         flowVersion.IsPublished = true;
                         flowVersion.LastModifiedByUserId = _userId;
                         flowVersion.LastModifiedOn = DateTimeOffset.UtcNow;
-
-                        // Persist the version together with every cloned Production resource.
                         _unitOfWork.FlowVersionRepo.Update(flowVersion);
                         await _unitOfWork.SaveAsync();
                     });
@@ -447,7 +485,8 @@ public class FlowBuilderService : IFlowBuilderService
                         ? $"{publishType} is already published. Production resources were re-verified."
                         : $"{publishType} published successfully.";
 
-                    // Notify the Orchestrator Manager(s) of the tenant that an agent is ready for use
+                    // Notify the Orchestrator Manager(s) of the tenant that an agent is ready for use.
+                    // The publish is already committed, so a notification failure must not report it as failed.
                     if (!wasAlreadyPublished &&
                         (
                             publishFlowVersionDto.Type == PublishTypesEnum.Agent ||
@@ -455,10 +494,20 @@ public class FlowBuilderService : IFlowBuilderService
                             publishFlowVersionDto.Type == PublishTypesEnum.VoiceAgent)
                         )
                     {
-                        await _notificationEventService.NotifyAgentPublishedAsync(
-                            flowVersion.Flow.TenantId,
-                            flowVersion.Flow.Id,
-                            flowVersion.Flow.Name);
+                        try
+                        {
+                            await _notificationEventService.NotifyAgentPublishedAsync(
+                                flowVersion.Flow.TenantId,
+                                flowVersion.Flow.Id,
+                                flowVersion.Flow.Name);
+                        }
+                        catch (Exception notificationException)
+                        {
+                            _logger.LogError(
+                                notificationException,
+                                "Failed to notify Orchestrator Managers that flow {FlowId} was published.",
+                                flowVersion.Flow.Id);
+                        }
                     }
                     break;
 
@@ -478,14 +527,24 @@ public class FlowBuilderService : IFlowBuilderService
             _logger.LogWarning(ex, "Publish blocked by flow access restriction for flow version {FlowVersionId}.", publishFlowVersionDto.Id);
             serviceResponse.Update(ex.Message, 403, false);
         }
+        catch (OperationCanceledException)
+        {
+            // The browser closed the request, so nobody receives this response; keep the log quiet.
+            _logger.LogDebug("Publish of flow version {FlowVersionId} was cancelled by the caller.", publishFlowVersionDto.Id);
+            serviceResponse.Update(
+                "The publish was cancelled. The flow was not published; retrying is safe.",
+                499,
+                false);
+        }
         catch (Exception ex)
         {
-            // Fail loudly: the transaction has already rolled back any partial Production clones,
-            // so report a clear failure instead of silently leaving a half-published agent.
+            // Fail loudly: the clone transaction has rolled back, or (after it committed) the
+            // version was never marked published, so retrying is always safe.
             _logger.LogError(ex, "Failed to publish flow version {FlowVersionId}.", publishFlowVersionDto.Id);
-            serviceResponse.Data = false;
-            serviceResponse.StatusCode = 500;
-            serviceResponse.Message = "Failed to publish the flow version. No changes were applied; please resolve the reported resource error and try again.";
+            serviceResponse.Update(
+                $"{GetPublishFailureDetail(ex)} The flow was not published; retrying is safe.",
+                500,
+                false);
         }
 
         return serviceResponse;
@@ -633,51 +692,190 @@ public class FlowBuilderService : IFlowBuilderService
     /// <summary>
     /// Parses the flow's ReactFlowObject and collects the referenced resource NAMES keyed by
     /// resource type. All supported resource types are always present; unreferenced types hold
-    /// an empty array. This powers publish-time Prod find-or-clone resolution and Prod agent-access enforcement.
+    /// an empty array. Legacy credential GUID values are normalized to names here.
     /// </summary>
-    private async Task<string?> CollectResourceReferencesAsync(string? reactFlowObject, Guid publishingFlowId, string flowName)
+    private async Task<Dictionary<string, List<string>>> CollectResourceReferencesAsync(string? reactFlowObject)
     {
-        Dictionary<string, List<string>> references;
+        var references = ResourceFlowAccessHelpers.CollectReferencedResourceNames(ReactFlowHelper.Parse(reactFlowObject));
+
+        // Validate credential references: resolve any legacy GUID values to their actual
+        // credential names and drop references that no longer resolve in the current env.
+        await ValidateCredentialReferencesAsync(references["credentials"]);
+
+        return references;
+    }
+
+    /// <summary>
+    /// Runs the publish-time Dev access checks, Production clone pass, and Production access
+    /// checks for every resource group, reporting each phase for the Studio timeline. The clone
+    /// pass runs inside the caller's transaction; it never calls the Corsair sidecar.
+    /// </summary>
+    private async Task EnsurePublishResourcesAsync(
+        Guid flowVersionId,
+        Dictionary<string, List<string>> references,
+        Guid publishingFlowId,
+        string flowName,
+        List<VaultCredential> credentialsToMirror,
+        CancellationToken cancellationToken)
+    {
+        var activeGroups = PublishResourceGroups
+            .Where(group => references[group.ReferenceKey].Count > 0)
+            .Select(group => group.Name)
+            .ToList();
+
+        // IMPORTANT NOTE: the plan event is metadata for the Studio timeline, not a phase; it
+        // lets the card hide the resource groups this flow does not reference.
+        await _publishProgressService.ReportAsync(
+            _userId, flowVersionId, "plan", null, "passed", groups: activeGroups);
+
+        Task RunGroupPhase(string phase, string group, string referenceKey, Func<Task> action)
+            => references[referenceKey].Count == 0
+                ? Task.CompletedTask
+                : RunPublishPhaseAsync(flowVersionId, phase, group, cancellationToken, action, activeGroups);
+
+        await RunGroupPhase("dev-access", "Tools", "tools",
+            () => ValidateFlowToolAccessAsync(publishingFlowId, references["tools"], flowName));
+        await RunGroupPhase("dev-access", "Queues", "queues",
+            () => ValidateFlowQueueAccessAsync(publishingFlowId, references["queues"], flowName));
+        await RunGroupPhase("dev-access", "Skills", "skills",
+            () => ValidateFlowSkillAccessAsync(publishingFlowId, references["skills"], flowName));
+        await RunGroupPhase("dev-access", "Key stores", "configStores",
+            () => ValidateFlowConfigStoreAccessAsync(publishingFlowId, references["configStores"], flowName));
+        await RunGroupPhase("dev-access", "Knowledge bases", "knowledgeBases",
+            () => ValidateFlowKnowledgeBaseAccessAsync(publishingFlowId, references["knowledgeBases"], flowName));
+        await RunGroupPhase("dev-access", "Credentials", "credentials",
+            () => ValidateFlowVaultCredentialAccessAsync(publishingFlowId, references["credentials"], flowName));
+
+        // IMPORTANT NOTE: serialize the clone pass per tenant before taking any clone lock, so two
+        // publishes cannot acquire the same resource locks in opposite order and deadlock.
+        await AcquirePublishLockAsync(cancellationToken);
+
+        // Ensure PROD clones exist for every referenced resource so the published agent can
+        // resolve them in the Production environment. Missing resources are created with
+        // EnvType = Prod and their names are retained in the ResourceReferences JSON.
+        await RunGroupPhase("clone", "Credentials", "credentials", async () =>
+        {
+            var missing = await EnsureProdVaultCredentialsAsync(references["credentials"], credentialsToMirror);
+            ThrowIfMissing("credential", missing);
+        });
+        await RunGroupPhase("clone", "Queues", "queues", async () =>
+        {
+            var missing = await EnsureProdQueuesAsync(references["queues"]);
+            ThrowIfMissing("queue", missing);
+        });
+        await RunGroupPhase("clone", "Tools", "tools", async () =>
+        {
+            var missing = await EnsureProdToolsAsync(references["tools"]);
+            ThrowIfMissing("tool", missing);
+        });
+        await RunGroupPhase("clone", "Knowledge bases", "knowledgeBases", async () =>
+        {
+            var missing = await EnsureProdKnowledgeBasesAsync(references["knowledgeBases"], credentialsToMirror);
+            ThrowIfMissing("knowledge base", missing);
+        });
+        await RunGroupPhase("clone", "Skills", "skills", async () =>
+        {
+            var missing = await EnsureProdSkillsAsync(references["skills"]);
+            ThrowIfMissing("skill", missing);
+        });
+        await RunGroupPhase("clone", "Key stores", "configStores", async () =>
+        {
+            var missing = await EnsureProdConfigStoresAsync(references["configStores"]);
+            ThrowIfMissing("key store", missing);
+        });
+
+        // IMPORTANT NOTE: Prod keeps its own restriction flag and OM-set rows, so a Dev-open
+        // resource can still be restricted in Prod. Validate Prod after the clones exist,
+        // otherwise publish succeeds and the published run fails with the run-time denial.
+        await RunGroupPhase("prod-access", "Tools", "tools",
+            () => ValidateProdFlowToolAccessAsync(publishingFlowId, references["tools"], flowName));
+        await RunGroupPhase("prod-access", "Queues", "queues",
+            () => ValidateProdFlowQueueAccessAsync(publishingFlowId, references["queues"], flowName));
+        await RunGroupPhase("prod-access", "Skills", "skills",
+            () => ValidateProdFlowSkillAccessAsync(publishingFlowId, references["skills"], flowName));
+        await RunGroupPhase("prod-access", "Key stores", "configStores",
+            () => ValidateProdFlowConfigStoreAccessAsync(publishingFlowId, references["configStores"], flowName));
+        await RunGroupPhase("prod-access", "Knowledge bases", "knowledgeBases",
+            () => ValidateProdFlowKnowledgeBaseAccessAsync(publishingFlowId, references["knowledgeBases"], flowName));
+        await RunGroupPhase("prod-access", "Credentials", "credentials",
+            () => ValidateProdFlowVaultCredentialAccessAsync(publishingFlowId, references["credentials"], flowName));
+    }
+
+    /// <summary>
+    /// Reports a publish phase around the work it observes. Progress events are informational:
+    /// a failure is still thrown so the publish response and transaction stay authoritative.
+    /// </summary>
+    private async Task RunPublishPhaseAsync(
+        Guid flowVersionId,
+        string phase,
+        string? group,
+        CancellationToken cancellationToken,
+        Func<Task> action,
+        IReadOnlyList<string>? groups = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await _publishProgressService.ReportAsync(_userId, flowVersionId, phase, group, "running", groups: groups);
 
         try
         {
-            references = ResourceFlowAccessHelpers.CollectReferencedResourceNames(ReactFlowHelper.Parse(reactFlowObject));
-
-            // Validate credential references: resolve any legacy GUID values to their actual
-            // credential names and drop references that no longer resolve in the current env.
-            await ValidateCredentialReferencesAsync(references["credentials"]);
-
-            await ValidateFlowToolAccessAsync(publishingFlowId, references["tools"], flowName);
-            await ValidateFlowQueueAccessAsync(publishingFlowId, references["queues"], flowName);
-            await ValidateFlowSkillAccessAsync(publishingFlowId, references["skills"], flowName);
-            await ValidateFlowConfigStoreAccessAsync(publishingFlowId, references["configStores"], flowName);
-            await ValidateFlowKnowledgeBaseAccessAsync(publishingFlowId, references["knowledgeBases"], flowName);
-            await ValidateFlowVaultCredentialAccessAsync(publishingFlowId, references["credentials"], flowName);
-
-            // Ensure PROD clones exist for every referenced resource so the published agent can
-            // resolve them in the Production environment. Missing resources are created with
-            // EnvType = Prod and their names are retained in the ResourceReferences JSON.
-            await EnsureProdClonesAsync(references);
-
-            // IMPORTANT NOTE: Prod keeps its own restriction flag and OM-set rows, so a Dev-open
-            // resource can still be restricted in Prod. Validate Prod after the clones exist,
-            // otherwise publish succeeds and the published run fails with the run-time denial.
-            await ValidateProdFlowToolAccessAsync(publishingFlowId, references["tools"], flowName);
-            await ValidateProdFlowQueueAccessAsync(publishingFlowId, references["queues"], flowName);
-            await ValidateProdFlowSkillAccessAsync(publishingFlowId, references["skills"], flowName);
-            await ValidateProdFlowConfigStoreAccessAsync(publishingFlowId, references["configStores"], flowName);
-            await ValidateProdFlowKnowledgeBaseAccessAsync(publishingFlowId, references["knowledgeBases"], flowName);
-            await ValidateProdFlowVaultCredentialAccessAsync(publishingFlowId, references["credentials"], flowName);
+            await action();
+            await _publishProgressService.ReportAsync(_userId, flowVersionId, phase, group, "passed", groups: groups);
         }
-        catch (Exception ex) when (ex is not ResourceFlowAccessDeniedException)
+        catch (Exception ex)
         {
-            // Log and rethrow: a failed clone/validation must abort publish (the caller wraps this
-            // pass in a transaction), never publish an agent whose Prod resources are missing.
-            _logger.LogError(ex, "Failed to collect resource references while publishing.");
+            await _publishProgressService.ReportAsync(_userId, flowVersionId, phase, group, "failed", GetPublishFailureDetail(ex), groups);
             throw;
         }
+    }
 
-        return System.Text.Json.JsonSerializer.Serialize(references);
+    private static string GetPublishFailureDetail(Exception ex)
+    {
+        // IMPORTANT NOTE: only messages written for the user may reach the browser or the progress
+        // channel; an unexpected EF/JSON exception can expose internal type or column detail.
+        if (ex is ResourceFlowAccessDeniedException ||
+            ex.Message.StartsWith("Cannot publish:", StringComparison.Ordinal))
+        {
+            return ex.Message;
+        }
+
+        return "The publish failed. See the server logs for details.";
+    }
+
+    private void ThrowIfMissing(string resourceLabel, List<string> missing)
+    {
+        if (missing.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Cannot publish: the following {resourceLabel}(s) were not found in the {_currentTenantService.CurrentEnvType} environment: {string.Join(", ", missing)}.");
+        }
+    }
+
+    /// <summary>
+    /// Mirrors every referenced Production credential to the Corsair sidecar after the clone
+    /// transaction commits, retrying so a transient sidecar failure cannot leave a published
+    /// agent with an unmirrored credential.
+    /// </summary>
+    private async Task MirrorProdCredentialsAsync(List<VaultCredential> credentials, CancellationToken cancellationToken)
+    {
+        foreach (var credential in credentials.DistinctBy(w => w.Id))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var mirrored = false;
+            for (var attempt = 1; attempt <= 3 && !mirrored; attempt++)
+            {
+                mirrored = await _vaultCredentialService.SyncCredentialToCorsairAsync(credential.Id, cancellationToken);
+                if (!mirrored && attempt < 3)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(attempt), cancellationToken);
+                }
+            }
+
+            if (!mirrored)
+            {
+                throw new InvalidOperationException(
+                    $"Cannot publish: failed to mirror credential '{credential.Name}' to the Corsair sidecar for the {ConfigureEnvironmentType.Prod} environment.");
+            }
+        }
     }
 
     /// <summary>
@@ -738,28 +936,6 @@ public class FlowBuilderService : IFlowBuilderService
     }
 
     /// <summary>
-    /// Ensures a Production (EnvType = Prod) clone exists for every referenced resource. The source
-    /// is the current request environment; the target is always Prod. Existing Prod records are
-    /// repaired (files, vectors, link rows) rather than duplicated. Throws when a referenced source
-    /// is missing so publish fails instead of silently producing a broken agent.
-    /// </summary>
-    private async Task EnsureProdClonesAsync(Dictionary<string, List<string>> references)
-    {
-        var missing = new List<string>();
-
-        missing.AddRange(await EnsureProdVaultCredentialsAsync(references["credentials"]));
-        missing.AddRange(await EnsureProdQueuesAsync(references["queues"]));
-        missing.AddRange(await EnsureProdToolsAsync(references["tools"]));
-        missing.AddRange(await EnsureProdKnowledgeBasesAsync(references["knowledgeBases"]));
-        missing.AddRange(await EnsureProdSkillsAsync(references["skills"]));
-        missing.AddRange(await EnsureProdConfigStoresAsync(references["configStores"]));
-
-        if (missing.Count > 0)
-            throw new InvalidOperationException(
-                $"Cannot publish: the following referenced resource(s) were not found in the {_currentTenantService.CurrentEnvType} environment: {string.Join(", ", missing)}.");
-    }
-
-    /// <summary>
     /// Resolves each tool name to the Dev tool a publish would use, preferring the current space,
     /// then the Central space, then any other space. Names without a custom tool are absent.
     /// </summary>
@@ -782,7 +958,7 @@ public class FlowBuilderService : IFlowBuilderService
             .ToListAsync();
 
         return candidates
-            .GroupBy(w => w.Name)
+            .GroupBy(w => w.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedTool(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -837,7 +1013,7 @@ public class FlowBuilderService : IFlowBuilderService
             .ToListAsync();
 
         return candidates
-            .GroupBy(w => w.Name)
+            .GroupBy(w => w.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedQueue(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -888,7 +1064,7 @@ public class FlowBuilderService : IFlowBuilderService
             .ToListAsync();
 
         return candidates
-            .GroupBy(w => w.Name)
+            .GroupBy(w => w.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedSkill(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -939,7 +1115,7 @@ public class FlowBuilderService : IFlowBuilderService
             .ToListAsync();
 
         return candidates
-            .GroupBy(w => w.Name)
+            .GroupBy(w => w.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedKnowledgeBase(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -993,7 +1169,7 @@ public class FlowBuilderService : IFlowBuilderService
             .ToListAsync();
 
         return candidates
-            .GroupBy(w => w.Name)
+            .GroupBy(w => w.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedCredential(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -1053,7 +1229,7 @@ public class FlowBuilderService : IFlowBuilderService
             .ToListAsync();
 
         return candidates
-            .GroupBy(w => w.Name)
+            .GroupBy(w => w.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedConfigStore(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -1103,7 +1279,7 @@ public class FlowBuilderService : IFlowBuilderService
             .ToListAsync();
 
         return candidates
-            .GroupBy(w => w.Name)
+            .GroupBy(w => w.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedTool(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -1152,7 +1328,7 @@ public class FlowBuilderService : IFlowBuilderService
             .ToListAsync();
 
         return candidates
-            .GroupBy(w => w.Name)
+            .GroupBy(w => w.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedQueue(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -1202,7 +1378,7 @@ public class FlowBuilderService : IFlowBuilderService
             .ToListAsync();
 
         return candidates
-            .GroupBy(w => w.Name)
+            .GroupBy(w => w.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedSkill(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -1251,7 +1427,7 @@ public class FlowBuilderService : IFlowBuilderService
             .ToListAsync();
 
         return candidates
-            .GroupBy(w => w.Name)
+            .GroupBy(w => w.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedKnowledgeBase(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -1300,7 +1476,7 @@ public class FlowBuilderService : IFlowBuilderService
             .ToListAsync();
 
         return candidates
-            .GroupBy(w => w.Name)
+            .GroupBy(w => w.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedCredential(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -1349,7 +1525,7 @@ public class FlowBuilderService : IFlowBuilderService
             .ToListAsync();
 
         return candidates
-            .GroupBy(w => w.Name)
+            .GroupBy(w => w.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => ResourceFlowAccessHelpers.PickResolvedConfigStore(g, targetSpaceId)!, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -1382,273 +1558,235 @@ public class FlowBuilderService : IFlowBuilderService
     }
 
     /// <summary>
-    /// Finds or creates the Production clone of a vault credential, including its encrypted
-    /// key-value pairs. Returns the Production vault credential ID. A Dev credential GUID is never written
-    /// onto a Production record: a missing source or failed clone fails the publish.
+    /// Finds or creates the Production clone for each supplied Dev credential in one batched pass,
+    /// copying encrypted key-value pairs and access rows. Mirrors are deferred to the finalize
+    /// phase so no external call runs inside the publish transaction.
     /// </summary>
-    private async Task<Guid?> ResolveProdCredentialIdAsync(Guid? sourceCredentialId)
+    private async Task<Dictionary<Guid, VaultCredential>> EnsureProdCredentialClonesAsync(
+        IReadOnlyCollection<VaultCredential> devCredentials,
+        List<VaultCredential> credentialsToMirror)
     {
-        if (sourceCredentialId is null || sourceCredentialId == Guid.Empty)
-            return null;
+        var result = new Dictionary<Guid, VaultCredential>();
+        var distinctDevCredentials = devCredentials
+            .GroupBy(w => w.Id)
+            .Select(g => g.First())
+            .ToList();
+        if (distinctDevCredentials.Count == 0)
+        {
+            return result;
+        }
 
-        var sourceSecret = await _unitOfWork.VaultCredentialRepo
-            .GetByConditionAsync(w => w.Id == sourceCredentialId && w.EnvType == _currentTenantService.CurrentEnvType)
-            .FirstOrDefaultAsync();
-        if (sourceSecret == null)
-            throw new InvalidOperationException(
-                $"Cannot publish: credential '{sourceCredentialId}' referenced by a knowledge base was not found in the {_currentTenantService.CurrentEnvType} environment.");
+        foreach (var devCredential in distinctDevCredentials)
+        {
+            await AcquireProdCloneLockAsync("credential", devCredential.Name, devCredential.SpaceId);
+        }
 
-        await AcquireProdCloneLockAsync("credential", sourceSecret.Name);
-        var prodSecret = await _unitOfWork.VaultCredentialRepo
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var normalizedNames = distinctDevCredentials
+            .Select(w => w.Name.ToLowerInvariant())
+            .Distinct()
+            .ToList();
+        var prodCandidates = await _unitOfWork.VaultCredentialRepo
             .GetByConditionAsync(w =>
-                w.Name == sourceSecret.Name &&
-                w.TenantId == _currentTenantService.CurrentTenantId &&
-                w.EnvType == ConfigureEnvironmentType.Prod &&
-                w.SpaceId == sourceSecret.SpaceId)
+                normalizedNames.Contains(w.Name.ToLower()) &&
+                w.TenantId == tenantId &&
+                w.EnvType == ConfigureEnvironmentType.Prod)
             .IgnoreQueryFilters()
-            .FirstOrDefaultAsync();
-        if (prodSecret != null)
-        {
-            await EnsureProdCredentialMirroredAsync(prodSecret);
-
-            var pendingFlowAccesses = new List<ResourceFlowAccess>();
-            var pendingUserAccesses = new List<ResourceUserAccess>();
-            var hasProdCredentialChanges = await StageProdCredentialAccessSyncAsync(sourceSecret, prodSecret, pendingFlowAccesses);
-            await StageProdResourceUserAccessSyncAsync(sourceSecret.Id, prodSecret.Id, ResourceTypeEnum.VaultCredential, pendingUserAccesses);
-            if (pendingFlowAccesses.Count > 0)
-            {
-                await _unitOfWork.ResourceFlowAccessRepo.InsertAsync(pendingFlowAccesses);
-            }
-            if (pendingUserAccesses.Count > 0)
-            {
-                await _unitOfWork.ResourceUserAccessRepo.InsertAsync(pendingUserAccesses);
-            }
-
-            if (pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0 || hasProdCredentialChanges)
-            {
-                await _unitOfWork.SaveAsync();
-            }
-
-            return prodSecret.Id;
-        }
-
-        var clone = await CloneVaultCredentialToProdAsync(sourceSecret);
-        var clonePendingFlowAccesses = new List<ResourceFlowAccess>();
-        var clonePendingUserAccesses = new List<ResourceUserAccess>();
-        await StageProdCredentialAccessSyncAsync(sourceSecret, clone, clonePendingFlowAccesses);
-        await StageProdResourceUserAccessSyncAsync(sourceSecret.Id, clone.Id, ResourceTypeEnum.VaultCredential, clonePendingUserAccesses);
-        if (clonePendingFlowAccesses.Count > 0)
-        {
-            await _unitOfWork.ResourceFlowAccessRepo.InsertAsync(clonePendingFlowAccesses);
-        }
-        if (clonePendingUserAccesses.Count > 0)
-        {
-            await _unitOfWork.ResourceUserAccessRepo.InsertAsync(clonePendingUserAccesses);
-        }
-        if (clonePendingFlowAccesses.Count > 0 || clonePendingUserAccesses.Count > 0)
-        {
-            await _unitOfWork.SaveAsync();
-        }
-
-        return clone.Id;
-    }
-
-    /// <summary>
-    /// Clones a source vault credential into a new Production record, copying its encrypted key-value
-    /// pairs, inheriting its space, and assigning ownership to the current user.
-    /// </summary>
-    private async Task<VaultCredential> CloneVaultCredentialToProdAsync(VaultCredential devSecret)
-    {
-        var clone = new VaultCredential
-        {
-            Name = devSecret.Name,
-            Type = devSecret.Type,
-            Description = devSecret.Description,
-            Data = devSecret.Data,
-            UsageCount = 0,
-            IsTenantWideAccess = devSecret.IsTenantWideAccess,
-            IsResourceAccessRestricted = devSecret.IsResourceAccessRestricted,
-            SpaceId = devSecret.SpaceId,
-            EnvType = ConfigureEnvironmentType.Prod,
-            CreatedByUserId = _userId,
-            LastModifiedByUserId = _userId,
-        };
-        await _unitOfWork.VaultCredentialRepo.InsertAsync(clone);
-        await _unitOfWork.SaveAsync();
-
-        var devKeyValues = await _unitOfWork.EncryptedKeyValueRepo
-            .GetByConditionAsync(kv => kv.VaultCredentialId == devSecret.Id)
             .ToListAsync();
-        foreach (var kv in devKeyValues)
-        {
-            await _unitOfWork.EncryptedKeyValueRepo.InsertAsync(new EncryptedKeyValue
-            {
-                Name = kv.Name,
-                Value = kv.Value,
-                VaultCredentialId = clone.Id,
-            });
-        }
-        await _unitOfWork.SaveAsync();
 
-        await AssignOwnerOrThrowAsync(clone.Id, ResourceTypeEnum.VaultCredential);
+        var devIds = distinctDevCredentials.Select(w => w.Id).ToList();
+        var devKeyValues = await _unitOfWork.EncryptedKeyValueRepo
+            .GetByConditionAsync(kv => devIds.Contains(kv.VaultCredentialId))
+            .ToListAsync();
+        var devFlowAccess = await LoadFlowAccessByResourceAsync(ResourceTypeEnum.VaultCredential, devIds);
+        var devUserAccess = await LoadUserAccessByResourceAsync(ResourceTypeEnum.VaultCredential, devIds);
+        var existingProdIds = prodCandidates.Select(w => w.Id).ToList();
+        var prodFlowAccess = await LoadFlowAccessByResourceAsync(ResourceTypeEnum.VaultCredential, existingProdIds);
+        var prodUserAccess = await LoadUserAccessByResourceAsync(ResourceTypeEnum.VaultCredential, existingProdIds, ignoreQueryFilters: true);
 
-        // Corsair keys connections by the vault credential Id, so mirroring the clone is what makes the
-        // Production credential usable by platform tool calls.
-        await EnsureProdCredentialMirroredAsync(clone);
-        return clone;
-    }
-
-    private async Task<List<string>> EnsureProdVaultCredentialsAsync(List<string> names)
-    {
-        var missing = new List<string>();
+        var newClones = new List<VaultCredential>();
+        var newKeyValues = new List<EncryptedKeyValue>();
         var pendingFlowAccesses = new List<ResourceFlowAccess>();
         var pendingUserAccesses = new List<ResourceUserAccess>();
-        var hasProdCredentialChanges = false;
-        var tenantId = _currentTenantService.CurrentTenantId;
-        var devCredentials = await ResolveDevVaultCredentialsAsync(names);
 
-        foreach (var name in names)
+        foreach (var devSecret in distinctDevCredentials)
         {
-            await AcquireProdCloneLockAsync("credential", name);
-            if (!devCredentials.TryGetValue(name, out var devSecret))
-            {
-                missing.Add($"credential '{name}'");
-                continue;
-            }
-
-            var prodSecret = await _unitOfWork.VaultCredentialRepo
-                .GetByConditionAsync(w =>
-                    w.Name == devSecret.Name &&
-                    w.TenantId == tenantId &&
-                    w.EnvType == ConfigureEnvironmentType.Prod &&
-                    w.SpaceId == devSecret.SpaceId)
-                .IgnoreQueryFilters()
-                .FirstOrDefaultAsync();
+            var prodSecret = prodCandidates.FirstOrDefault(w =>
+                string.Equals(w.Name, devSecret.Name, StringComparison.OrdinalIgnoreCase) &&
+                w.SpaceId == devSecret.SpaceId);
 
             if (prodSecret == null)
             {
-                prodSecret = await CloneVaultCredentialToProdAsync(devSecret);
+                prodSecret = new VaultCredential
+                {
+                    Id = Guid.NewGuid(),
+                    Name = devSecret.Name,
+                    Type = devSecret.Type,
+                    Description = devSecret.Description,
+                    Data = devSecret.Data,
+                    UsageCount = 0,
+                    IsTenantWideAccess = devSecret.IsTenantWideAccess,
+                    IsResourceAccessRestricted = devSecret.IsResourceAccessRestricted,
+                    SpaceId = devSecret.SpaceId,
+                    EnvType = ConfigureEnvironmentType.Prod,
+                    CreatedByUserId = _userId,
+                    LastModifiedByUserId = _userId,
+                };
+                newClones.Add(prodSecret);
+
+                newKeyValues.AddRange(devKeyValues
+                    .Where(kv => kv.VaultCredentialId == devSecret.Id)
+                    .Select(kv => new EncryptedKeyValue
+                    {
+                        Name = kv.Name,
+                        Value = kv.Value,
+                        VaultCredentialId = prodSecret.Id,
+                    }));
+
+                StageCloneOwner(prodSecret.Id, ResourceTypeEnum.VaultCredential, pendingUserAccesses);
             }
-            else
-            {
-                // Repair a Production clone that was created before Corsair mirroring existed.
-                await EnsureProdCredentialMirroredAsync(prodSecret);
-            }
+
+            credentialsToMirror.Add(prodSecret);
 
             // IMPORTANT NOTE: Sync is add-only: a restriction is never lifted from Dev, and Prod rows set directly by an OM are kept.
-            if (await StageProdCredentialAccessSyncAsync(devSecret, prodSecret, pendingFlowAccesses))
+            if (devSecret.IsResourceAccessRestricted && !prodSecret.IsResourceAccessRestricted)
             {
-                hasProdCredentialChanges = true;
+                prodSecret.IsResourceAccessRestricted = true;
+                if (!newClones.Contains(prodSecret))
+                {
+                    _unitOfWork.VaultCredentialRepo.Update(prodSecret);
+                }
             }
 
-            await StageProdResourceUserAccessSyncAsync(devSecret.Id, prodSecret.Id, ResourceTypeEnum.VaultCredential, pendingUserAccesses);
+            StageFlowAccessSync(
+                devSecret.Id,
+                prodSecret.Id,
+                ResourceTypeEnum.VaultCredential,
+                devFlowAccess,
+                prodFlowAccess,
+                pendingFlowAccesses);
+            StageUserAccessSync(
+                devSecret.Id,
+                prodSecret.Id,
+                ResourceTypeEnum.VaultCredential,
+                devUserAccess,
+                prodUserAccess,
+                pendingUserAccesses);
+
+            result[devSecret.Id] = prodSecret;
         }
 
+        if (newClones.Count > 0)
+        {
+            await _unitOfWork.VaultCredentialRepo.InsertAsync(newClones);
+        }
+        if (newKeyValues.Count > 0)
+        {
+            await _unitOfWork.EncryptedKeyValueRepo.InsertAsync(newKeyValues);
+        }
         if (pendingFlowAccesses.Count > 0)
         {
             await _unitOfWork.ResourceFlowAccessRepo.InsertAsync(pendingFlowAccesses);
         }
-
         if (pendingUserAccesses.Count > 0)
         {
             await _unitOfWork.ResourceUserAccessRepo.InsertAsync(pendingUserAccesses);
         }
-
-        if (pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0 || hasProdCredentialChanges)
+        if (newClones.Count > 0 || newKeyValues.Count > 0 || pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0)
         {
             await _unitOfWork.SaveAsync();
         }
 
-        return missing;
+        return result;
     }
 
-    private async Task<bool> StageProdCredentialAccessSyncAsync(VaultCredential sourceSecret, VaultCredential prodSecret, List<ResourceFlowAccess> pendingFlowAccesses)
+    private async Task<List<string>> EnsureProdVaultCredentialsAsync(
+        List<string> names,
+        List<VaultCredential> credentialsToMirror)
     {
-        // IMPORTANT NOTE: Sync is add-only: a restriction is never lifted from Dev, and Prod rows set directly by an OM are kept.
-        var hasProdCredentialChanges = false;
-        if (sourceSecret.IsResourceAccessRestricted && !prodSecret.IsResourceAccessRestricted)
+        var missing = new List<string>();
+        var distinctNames = names
+            .Where(w => !string.IsNullOrWhiteSpace(w))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (distinctNames.Count == 0)
         {
-            prodSecret.IsResourceAccessRestricted = true;
-            _unitOfWork.VaultCredentialRepo.Update(prodSecret);
-            hasProdCredentialChanges = true;
+            return missing;
         }
 
-        await EnsureProdVaultCredentialFlowAccessAsync(sourceSecret.Id, prodSecret.Id, pendingFlowAccesses);
-        return hasProdCredentialChanges;
-    }
-
-    private async Task EnsureProdVaultCredentialFlowAccessAsync(Guid devCredentialId, Guid prodCredentialId, List<ResourceFlowAccess> pendingFlowAccesses)
-    {
-        var sourceFlowAccesses = await _unitOfWork.ResourceFlowAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == ResourceTypeEnum.VaultCredential && w.ResourceId == devCredentialId)
-            .ToListAsync();
-
-        if (sourceFlowAccesses.Count == 0)
-            return;
-
-        var existing = await _unitOfWork.ResourceFlowAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == ResourceTypeEnum.VaultCredential && w.ResourceId == prodCredentialId)
-            .ToListAsync();
-
-        var existingFlowIds = existing.Select(w => w.FlowId).ToHashSet();
-        pendingFlowAccesses.AddRange(sourceFlowAccesses
-            .Where(w => !existingFlowIds.Contains(w.FlowId) && !pendingFlowAccesses.Any(p => p.ResourceId == prodCredentialId && p.FlowId == w.FlowId))
-            .Select(w => new ResourceFlowAccess
+        var devCredentials = await ResolveDevVaultCredentialsAsync(distinctNames);
+        var devSecrets = new List<VaultCredential>();
+        foreach (var name in distinctNames)
+        {
+            if (devCredentials.TryGetValue(name, out var devSecret))
             {
-                TenantId = w.TenantId,
-                ResourceType = ResourceTypeEnum.VaultCredential,
-                ResourceId = prodCredentialId,
-                FlowId = w.FlowId,
-                CreatedByUserId = _userId
-            }));
-    }
-
-    /// <summary>
-    /// Mirrors a Production credential to the Corsair sidecar. Corsair keys connections by the App
-    /// Secret Id, so a Production clone that is not mirrored fails at runtime when a platform tool
-    /// is invoked. Publishing fails when the mirror cannot be created, so a broken clone is never
-    /// persisted.
-    /// </summary>
-    private async Task EnsureProdCredentialMirroredAsync(VaultCredential prodSecret)
-    {
-        if (!await _vaultCredentialService.SyncCredentialToCorsairAsync(prodSecret.Id))
-        {
-            throw new InvalidOperationException(
-                $"Cannot publish: failed to mirror credential '{prodSecret.Name}' to the Corsair sidecar for the {ConfigureEnvironmentType.Prod} environment.");
+                devSecrets.Add(devSecret);
+            }
+            else
+            {
+                missing.Add($"credential '{name}'");
+            }
         }
+
+        await EnsureProdCredentialClonesAsync(devSecrets, credentialsToMirror);
+        return missing;
     }
 
     private async Task<List<string>> EnsureProdQueuesAsync(List<string> names)
     {
         var missing = new List<string>();
+        var distinctNames = names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (distinctNames.Count == 0)
+        {
+            return missing;
+        }
+
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var devQueues = await ResolveDevQueuesAsync(distinctNames);
+        foreach (var devQueue in devQueues.Values)
+        {
+            await AcquireProdCloneLockAsync("queue", devQueue.Name, devQueue.SpaceId);
+        }
+
+        var normalizedNames = distinctNames.Select(w => w.ToLowerInvariant()).ToList();
+        var prodQueues = await _unitOfWork.QueueRepo
+            .GetByConditionAsync(w =>
+                normalizedNames.Contains(w.Name.ToLower()) &&
+                w.TenantId == tenantId &&
+                w.EnvType == ConfigureEnvironmentType.Prod)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+
+        var devQueueIds = devQueues.Values.Select(w => w.Id).Distinct().ToList();
+        var prodQueueIds = prodQueues.Select(w => w.Id).ToList();
+        var devQueueUsers = await LoadQueueUsersAsync(devQueueIds);
+        var prodQueueUsers = await LoadQueueUsersAsync(prodQueueIds);
+        var devFlowAccess = await LoadFlowAccessByResourceAsync(ResourceTypeEnum.Queue, devQueueIds);
+        var prodFlowAccess = await LoadFlowAccessByResourceAsync(ResourceTypeEnum.Queue, prodQueueIds);
+        var devUserAccess = await LoadUserAccessByResourceAsync(ResourceTypeEnum.Queue, devQueueIds);
+        var prodUserAccess = await LoadUserAccessByResourceAsync(ResourceTypeEnum.Queue, prodQueueIds, ignoreQueryFilters: true);
+
+        var newQueues = new List<Queue>();
+        var pendingQueueUsers = new List<QueueUser>();
         var pendingFlowAccesses = new List<ResourceFlowAccess>();
         var pendingUserAccesses = new List<ResourceUserAccess>();
-        var pendingQueueUsers = new List<QueueUser>();
-        var hasProdQueueChanges = false;
-        var tenantId = _currentTenantService.CurrentTenantId;
-        var devQueues = await ResolveDevQueuesAsync(names);
-        foreach (var name in names)
+
+        foreach (var name in distinctNames)
         {
-            await AcquireProdCloneLockAsync("queue", name);
             if (!devQueues.TryGetValue(name, out var devQueue))
             {
                 missing.Add($"queue '{name}'");
                 continue;
             }
 
-            var prodQueue = await _unitOfWork.QueueRepo
-                .GetByConditionAsync(w =>
-                    w.Name == devQueue.Name &&
-                    w.TenantId == tenantId &&
-                    w.EnvType == ConfigureEnvironmentType.Prod &&
-                    w.SpaceId == devQueue.SpaceId)
-                .IgnoreQueryFilters()
-                .FirstOrDefaultAsync();
-
+            var prodQueue = prodQueues.FirstOrDefault(w =>
+                string.Equals(w.Name, devQueue.Name, StringComparison.OrdinalIgnoreCase) &&
+                w.SpaceId == devQueue.SpaceId);
             if (prodQueue == null)
             {
                 prodQueue = new Queue
                 {
+                    Id = Guid.NewGuid(),
                     Name = devQueue.Name,
                     Type = devQueue.Type,
                     ProcessingMode = devQueue.ProcessingMode,
@@ -1670,41 +1808,50 @@ public class FlowBuilderService : IFlowBuilderService
                     CreatedByUserId = _userId,
                     LastModifiedByUserId = _userId
                 };
-                await _unitOfWork.QueueRepo.InsertAsync(prodQueue);
-                await _unitOfWork.SaveAsync();
-                await AssignOwnerOrThrowAsync(prodQueue.Id, ResourceTypeEnum.Queue);
+                newQueues.Add(prodQueue);
+                StageCloneOwner(prodQueue.Id, ResourceTypeEnum.Queue, pendingUserAccesses);
             }
-
-            await StageProdQueueUsersAsync(devQueue, prodQueue, pendingQueueUsers);
-            await StageProdResourceUserAccessSyncAsync(devQueue.Id, prodQueue.Id, ResourceTypeEnum.Queue, pendingUserAccesses);
-
             // IMPORTANT NOTE: Sync is add-only: a restriction is never lifted from Dev, and Prod rows set directly by an OM are kept.
-            if (devQueue.IsResourceAccessRestricted && !prodQueue.IsResourceAccessRestricted)
+            else if (devQueue.IsResourceAccessRestricted && !prodQueue.IsResourceAccessRestricted)
             {
                 prodQueue.IsResourceAccessRestricted = true;
                 _unitOfWork.QueueRepo.Update(prodQueue);
-                hasProdQueueChanges = true;
             }
 
-            await EnsureProdQueueFlowAccessAsync(devQueue.Id, prodQueue.Id, pendingFlowAccesses);
+            StageFlowAccessSync(
+                devQueue.Id,
+                prodQueue.Id,
+                ResourceTypeEnum.Queue,
+                devFlowAccess,
+                prodFlowAccess,
+                pendingFlowAccesses);
+            StageUserAccessSync(
+                devQueue.Id,
+                prodQueue.Id,
+                ResourceTypeEnum.Queue,
+                devUserAccess,
+                prodUserAccess,
+                pendingUserAccesses);
+            StageQueueUsers(devQueue.Id, prodQueue.Id, devQueueUsers, prodQueueUsers, pendingQueueUsers);
         }
 
+        if (newQueues.Count > 0)
+        {
+            await _unitOfWork.QueueRepo.InsertAsync(newQueues);
+        }
         if (pendingFlowAccesses.Count > 0)
         {
             await _unitOfWork.ResourceFlowAccessRepo.InsertAsync(pendingFlowAccesses);
         }
-
         if (pendingUserAccesses.Count > 0)
         {
             await _unitOfWork.ResourceUserAccessRepo.InsertAsync(pendingUserAccesses);
         }
-
         if (pendingQueueUsers.Count > 0)
         {
             await _unitOfWork.QueueUserRepo.InsertAsync(pendingQueueUsers);
         }
-
-        if (pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0 || pendingQueueUsers.Count > 0 || hasProdQueueChanges)
+        if (newQueues.Count > 0 || pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0 || pendingQueueUsers.Count > 0)
         {
             await _unitOfWork.SaveAsync();
         }
@@ -1712,22 +1859,44 @@ public class FlowBuilderService : IFlowBuilderService
         return missing;
     }
 
-    private async Task StageProdQueueUsersAsync(Queue devQueue, Queue prodQueue, List<QueueUser> pendingQueueUsers)
+    private async Task<Dictionary<Guid, List<QueueUser>>> LoadQueueUsersAsync(IReadOnlyCollection<Guid> queueIds)
     {
-        var sourceUsers = devQueue.QueueUsers?.ToList() ?? new List<QueueUser>();
-        if (sourceUsers.Count == 0)
-            return;
+        var ids = queueIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, List<QueueUser>>();
+        }
 
-        var existingUserIds = await _unitOfWork.QueueUserRepo
-            .GetByConditionAsync(qu => qu.QueueId == prodQueue.Id)
-            .Select(qu => qu.UserId)
+        var rows = await _unitOfWork.QueueUserRepo
+            .GetByConditionAsync(qu => ids.Contains(qu.QueueId))
             .ToListAsync();
+        return rows
+            .GroupBy(qu => qu.QueueId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+    }
+
+    private void StageQueueUsers(
+        Guid devQueueId,
+        Guid prodQueueId,
+        IReadOnlyDictionary<Guid, List<QueueUser>> sourceByQueueId,
+        IReadOnlyDictionary<Guid, List<QueueUser>> existingByQueueId,
+        List<QueueUser> pendingQueueUsers)
+    {
+        if (!sourceByQueueId.TryGetValue(devQueueId, out var sourceUsers) || sourceUsers.Count == 0)
+        {
+            return;
+        }
+
+        var existingUserIds = existingByQueueId.TryGetValue(prodQueueId, out var existing)
+            ? existing.Select(qu => qu.UserId).ToHashSet()
+            : new HashSet<Guid>();
 
         pendingQueueUsers.AddRange(sourceUsers
-            .Where(qu => !existingUserIds.Contains(qu.UserId) && !pendingQueueUsers.Any(p => p.QueueId == prodQueue.Id && p.UserId == qu.UserId))
+            .Where(qu => !existingUserIds.Contains(qu.UserId) &&
+                         !pendingQueueUsers.Any(p => p.QueueId == prodQueueId && p.UserId == qu.UserId))
             .Select(qu => new QueueUser
             {
-                QueueId = prodQueue.Id,
+                QueueId = prodQueueId,
                 UserId = qu.UserId,
                 AccessType = qu.AccessType,
                 TenantId = qu.TenantId,
@@ -1736,99 +1905,95 @@ public class FlowBuilderService : IFlowBuilderService
             }));
     }
 
-    private async Task EnsureProdQueueFlowAccessAsync(Guid devQueueId, Guid prodQueueId, List<ResourceFlowAccess> pendingFlowAccesses)
-    {
-        var sourceFlowAccesses = await _unitOfWork.ResourceFlowAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == ResourceTypeEnum.Queue && w.ResourceId == devQueueId)
-            .ToListAsync();
-
-        if (sourceFlowAccesses.Count == 0)
-            return;
-
-        var existing = await _unitOfWork.ResourceFlowAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == ResourceTypeEnum.Queue && w.ResourceId == prodQueueId)
-            .ToListAsync();
-
-        var existingFlowIds = existing.Select(w => w.FlowId).ToHashSet();
-        pendingFlowAccesses.AddRange(sourceFlowAccesses
-            .Where(w => !existingFlowIds.Contains(w.FlowId) && !pendingFlowAccesses.Any(p => p.ResourceId == prodQueueId && p.FlowId == w.FlowId))
-            .Select(w => new ResourceFlowAccess
-            {
-                TenantId = w.TenantId,
-                ResourceType = ResourceTypeEnum.Queue,
-                ResourceId = prodQueueId,
-                FlowId = w.FlowId,
-                CreatedByUserId = _userId
-            }));
-    }
-
     private async Task<List<string>> EnsureProdToolsAsync(List<string> names)
     {
         var missing = new List<string>();
-        var tenantId = _currentTenantService.CurrentTenantId;
-        if (names.Count > 0)
+        var distinctNames = names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (distinctNames.Count == 0)
         {
-            await _platformToolTenantService.EnsureCurrentTenantMaterializedAsync();
+            return missing;
         }
 
-        var devTools = await ResolveDevToolsAsync(names);
-        var enabledLibraryToolIds = names.Count > 0
-            ? await _platformToolTenantService.GetEnabledToolIdsAsync()
-            : new HashSet<Guid>();
+        await _platformToolTenantService.EnsureCurrentTenantMaterializedAsync();
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var devTools = await ResolveDevToolsAsync(distinctNames);
+        foreach (var devTool in devTools.Values)
+        {
+            await AcquireProdCloneLockAsync("tool", devTool.Name, devTool.SpaceId);
+        }
+
+        var normalizedNames = distinctNames.Select(w => w.ToLowerInvariant()).ToList();
+        var prodTools = await _unitOfWork.ToolRepo
+            .GetByConditionAsync(w =>
+                normalizedNames.Contains(w.Name.ToLower()) &&
+                w.Type == ComponentTypeEnum.Custom &&
+                w.TenantId == tenantId &&
+                w.EnvType == ConfigureEnvironmentType.Prod)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+
+        var unresolvedNames = distinctNames
+            .Where(name => !devTools.TryGetValue(name, out var devTool) || devTool == null)
+            .ToList();
+        var platformToolNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var libraryToolNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (unresolvedNames.Count > 0)
+        {
+            var trimmedUnresolvedNames = unresolvedNames.Select(w => w.Trim().ToLowerInvariant()).ToList();
+            platformToolNames.UnionWith(await _unitOfWork.ToolRepo
+                .GetByConditionAsync(w =>
+                    trimmedUnresolvedNames.Contains(w.Name.ToLower()) &&
+                    w.Type == ComponentTypeEnum.Platform &&
+                    w.TenantId == Guid.Empty &&
+                    w.SpaceId == null)
+                .IgnoreQueryFilters()
+                .Select(w => w.Name)
+                .ToListAsync());
+
+            var enabledLibraryToolIds = await _platformToolTenantService.GetEnabledToolIdsAsync();
+            libraryToolNames.UnionWith(await _unitOfWork.PlatformToolRepo
+                .GetByConditionAsync(w =>
+                    trimmedUnresolvedNames.Contains(w.Name.ToLower()) &&
+                    !w.IsDisabled &&
+                    enabledLibraryToolIds.Contains(w.Id))
+                .Select(w => w.Name)
+                .ToListAsync());
+        }
+
+        var devToolIds = devTools.Values.Where(w => w != null).Select(w => w!.Id).Distinct().ToList();
+        var prodToolIds = prodTools.Select(w => w.Id).ToList();
+        var devFlowAccess = await LoadFlowAccessByResourceAsync(ResourceTypeEnum.Tool, devToolIds);
+        var prodFlowAccess = await LoadFlowAccessByResourceAsync(ResourceTypeEnum.Tool, prodToolIds);
+        var devUserAccess = await LoadUserAccessByResourceAsync(ResourceTypeEnum.Tool, devToolIds);
+        var prodUserAccess = await LoadUserAccessByResourceAsync(ResourceTypeEnum.Tool, prodToolIds, ignoreQueryFilters: true);
+
+        var newTools = new List<Tool>();
         var pendingFlowAccesses = new List<ResourceFlowAccess>();
         var pendingUserAccesses = new List<ResourceUserAccess>();
-        var hasProdToolChanges = false;
 
-        foreach (var name in names)
+        foreach (var name in distinctNames)
         {
-            var normalizedName = name.ToLowerInvariant();
-            devTools.TryGetValue(name, out var devTool);
-
-            if (devTool == null)
+            if (!devTools.TryGetValue(name, out var devTool) || devTool == null)
             {
                 // IMPORTANT NOTE: platform's default tools are tenant-agnostic (TenantId = Guid.Empty,
                 // SpaceId = null) and available in every environment, so they never need a Production clone.
-                var platformToolExists = await _unitOfWork.ToolRepo
-                    .GetByConditionAsync(w =>
-                        w.Name.ToLower() == normalizedName &&
-                        w.Type == ComponentTypeEnum.Platform &&
-                        w.TenantId == Guid.Empty &&
-                        w.SpaceId == null)
-                    .IgnoreQueryFilters()
-                    .AnyAsync();
-                if (platformToolExists)
+                if (platformToolNames.Contains(name.Trim()) || libraryToolNames.Contains(name.Trim()))
+                {
                     continue;
-
-                var namePattern = ToolNameMatchHelpers.ToExactMatchPattern(name.Trim());
-                var libraryToolId = await _unitOfWork.PlatformToolRepo
-                    .GetByConditionAsync(w =>
-                        EF.Functions.ILike(w.Name, namePattern) &&
-                        !w.IsDisabled &&
-                        enabledLibraryToolIds.Contains(w.Id))
-                    .Select(w => (Guid?)w.Id)
-                    .FirstOrDefaultAsync();
-                if (libraryToolId.HasValue)
-                    continue;
+                }
 
                 missing.Add($"tool '{name}'");
                 continue;
             }
 
-            await AcquireProdCloneLockAsync("tool", name);
-
-            var prodTool = await _unitOfWork.ToolRepo
-                .GetByConditionAsync(w =>
-                    w.Name == devTool.Name &&
-                    w.Type == ComponentTypeEnum.Custom &&
-                    w.TenantId == tenantId &&
-                    w.EnvType == ConfigureEnvironmentType.Prod &&
-                    w.SpaceId == devTool.SpaceId)
-                .IgnoreQueryFilters()
-                .FirstOrDefaultAsync();
+            var prodTool = prodTools.FirstOrDefault(w =>
+                string.Equals(w.Name, devTool.Name, StringComparison.OrdinalIgnoreCase) &&
+                w.SpaceId == devTool.SpaceId);
             if (prodTool == null)
             {
                 prodTool = new Tool
                 {
+                    Id = Guid.NewGuid(),
                     Name = devTool.Name,
                     Description = devTool.Description,
                     Type = devTool.Type,
@@ -1847,34 +2012,45 @@ public class FlowBuilderService : IFlowBuilderService
                     CreatedByUserId = _userId,
                     LastModifiedByUserId = _userId,
                 };
-                await _unitOfWork.ToolRepo.InsertAsync(prodTool);
-                await _unitOfWork.SaveAsync();
-                await AssignOwnerOrThrowAsync(prodTool.Id, ResourceTypeEnum.Tool);
+                newTools.Add(prodTool);
+                StageCloneOwner(prodTool.Id, ResourceTypeEnum.Tool, pendingUserAccesses);
             }
-
             // IMPORTANT NOTE: Sync is add-only: a restriction is never lifted from Dev, and Prod rows set directly by an OM are kept.
-            if (devTool.IsResourceAccessRestricted && !prodTool.IsResourceAccessRestricted)
+            else if (devTool.IsResourceAccessRestricted && !prodTool.IsResourceAccessRestricted)
             {
                 prodTool.IsResourceAccessRestricted = true;
                 _unitOfWork.ToolRepo.Update(prodTool);
-                hasProdToolChanges = true;
             }
 
-            await EnsureProdToolFlowAccessAsync(devTool.Id, prodTool.Id, pendingFlowAccesses);
-            await StageProdResourceUserAccessSyncAsync(devTool.Id, prodTool.Id, ResourceTypeEnum.Tool, pendingUserAccesses);
+            StageFlowAccessSync(
+                devTool.Id,
+                prodTool.Id,
+                ResourceTypeEnum.Tool,
+                devFlowAccess,
+                prodFlowAccess,
+                pendingFlowAccesses);
+            StageUserAccessSync(
+                devTool.Id,
+                prodTool.Id,
+                ResourceTypeEnum.Tool,
+                devUserAccess,
+                prodUserAccess,
+                pendingUserAccesses);
         }
 
+        if (newTools.Count > 0)
+        {
+            await _unitOfWork.ToolRepo.InsertAsync(newTools);
+        }
         if (pendingFlowAccesses.Count > 0)
         {
             await _unitOfWork.ResourceFlowAccessRepo.InsertAsync(pendingFlowAccesses);
         }
-
         if (pendingUserAccesses.Count > 0)
         {
             await _unitOfWork.ResourceUserAccessRepo.InsertAsync(pendingUserAccesses);
         }
-
-        if (pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0 || hasProdToolChanges)
+        if (newTools.Count > 0 || pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0)
         {
             await _unitOfWork.SaveAsync();
         }
@@ -1882,43 +2058,68 @@ public class FlowBuilderService : IFlowBuilderService
         return missing;
     }
 
-    private async Task EnsureProdToolFlowAccessAsync(Guid devToolId, Guid prodToolId, List<ResourceFlowAccess> pendingFlowAccesses)
-    {
-        var sourceFlowAccesses = await _unitOfWork.ResourceFlowAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == ResourceTypeEnum.Tool && w.ResourceId == devToolId)
-            .ToListAsync();
-
-        if (sourceFlowAccesses.Count == 0)
-            return;
-
-        var existing = await _unitOfWork.ResourceFlowAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == ResourceTypeEnum.Tool && w.ResourceId == prodToolId)
-            .ToListAsync();
-
-        var existingFlowIds = existing.Select(w => w.FlowId).ToHashSet();
-        pendingFlowAccesses.AddRange(sourceFlowAccesses
-            .Where(w => !existingFlowIds.Contains(w.FlowId) && !pendingFlowAccesses.Any(p => p.ResourceId == prodToolId && p.FlowId == w.FlowId))
-            .Select(w => new ResourceFlowAccess
-            {
-                TenantId = w.TenantId,
-                ResourceType = ResourceTypeEnum.Tool,
-                ResourceId = prodToolId,
-                FlowId = w.FlowId,
-                CreatedByUserId = _userId
-            }));
-    }
-
-    private async Task<List<string>> EnsureProdKnowledgeBasesAsync(List<string> names)
+    private async Task<List<string>> EnsureProdKnowledgeBasesAsync(
+        List<string> names,
+        List<VaultCredential> credentialsToMirror)
     {
         var missing = new List<string>();
+        var distinctNames = names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (distinctNames.Count == 0)
+        {
+            return missing;
+        }
+
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var devKnowledgeBases = await ResolveDevKnowledgeBasesAsync(distinctNames);
+        foreach (var devKnowledgeBase in devKnowledgeBases.Values)
+        {
+            await AcquireProdCloneLockAsync("knowledge-base", devKnowledgeBase.Name, devKnowledgeBase.SpaceId);
+        }
+
+        var normalizedNames = distinctNames.Select(w => w.ToLowerInvariant()).ToList();
+        var prodKnowledgeBases = await _unitOfWork.KnowledgeBaseRepo
+            .GetByConditionAsync(w =>
+                normalizedNames.Contains(w.Name.ToLower()) &&
+                w.TenantId == tenantId &&
+                w.EnvType == ConfigureEnvironmentType.Prod)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+
+        var devKnowledgeBaseIds = devKnowledgeBases.Values.Select(w => w.Id).Distinct().ToList();
+        var prodKnowledgeBaseIds = prodKnowledgeBases.Select(w => w.Id).ToList();
+        var devFlowAccess = await LoadFlowAccessByResourceAsync(ResourceTypeEnum.KnowledgeBase, devKnowledgeBaseIds);
+        var prodFlowAccess = await LoadFlowAccessByResourceAsync(ResourceTypeEnum.KnowledgeBase, prodKnowledgeBaseIds);
+        var devUserAccess = await LoadUserAccessByResourceAsync(ResourceTypeEnum.KnowledgeBase, devKnowledgeBaseIds);
+        var prodUserAccess = await LoadUserAccessByResourceAsync(ResourceTypeEnum.KnowledgeBase, prodKnowledgeBaseIds, ignoreQueryFilters: true);
+        var prodFileNames = await LoadKnowledgeBaseFileNamesAsync(prodKnowledgeBaseIds);
+
+        var newKnowledgeBases = new List<KnowledgeBase>();
+        var pendingFiles = new List<KnowledgeBaseFile>();
+        var pendingVectors = new List<VectorStore>();
         var pendingFlowAccesses = new List<ResourceFlowAccess>();
         var pendingUserAccesses = new List<ResourceUserAccess>();
-        var hasProdKnowledgeBaseChanges = false;
-        var tenantId = _currentTenantService.CurrentTenantId;
-        var devKnowledgeBases = await ResolveDevKnowledgeBasesAsync(names);
-        foreach (var name in names)
+
+        var knowledgeBasesToCreate = distinctNames
+            .Where(devKnowledgeBases.ContainsKey)
+            .Select(name => devKnowledgeBases[name])
+            .Where(devKb => !prodKnowledgeBases.Any(prodKb =>
+                string.Equals(prodKb.Name, devKb.Name, StringComparison.OrdinalIgnoreCase) &&
+                prodKb.SpaceId == devKb.SpaceId))
+            .ToList();
+        var credentialIdsToClone = knowledgeBasesToCreate
+            .SelectMany(devKb => new[] { devKb.EmbeddingCredentialId, devKb.StoreCredentialId })
+            .Where(credentialId => credentialId.HasValue && credentialId.Value != Guid.Empty)
+            .Select(credentialId => credentialId!.Value)
+            .Distinct()
+            .ToList();
+        var prodCredentialIds = await ResolveProdCredentialIdMapAsync(credentialIdsToClone, credentialsToMirror);
+        // IMPORTANT NOTE: mirror the credentials the Production KB actually references, not the
+        // current Dev mapping, so a retry after a mirror failure still mirrors an existing clone's
+        // credential even when the Dev credential changed in between.
+        var prodKnowledgeBaseCredentialIds = new HashSet<Guid>();
+
+        foreach (var name in distinctNames)
         {
-            await AcquireProdCloneLockAsync("knowledge-base", name);
             if (!devKnowledgeBases.TryGetValue(name, out var devKb))
             {
                 missing.Add($"knowledge base '{name}'");
@@ -1932,27 +2133,21 @@ public class FlowBuilderService : IFlowBuilderService
                 throw new InvalidOperationException(
                     $"Cannot publish: knowledge base '{devKb.Name}' uses the '{devKb.VectorStore}' vector store, whose vectors cannot be copied to Production. Switch it to pgvector or remove it from the flow.");
 
-            var prodKb = await _unitOfWork.KnowledgeBaseRepo
-                .GetByConditionAsync(w =>
-                    w.Name == devKb.Name &&
-                    w.TenantId == tenantId &&
-                    w.EnvType == ConfigureEnvironmentType.Prod &&
-                    w.SpaceId == devKb.SpaceId)
-                .IgnoreQueryFilters()
-                .FirstOrDefaultAsync();
-
-            // Create the Production header when missing; otherwise repair its files/vectors below.
+            var prodKb = prodKnowledgeBases.FirstOrDefault(w =>
+                string.Equals(w.Name, devKb.Name, StringComparison.OrdinalIgnoreCase) &&
+                w.SpaceId == devKb.SpaceId);
             if (prodKb == null)
             {
                 prodKb = new KnowledgeBase
                 {
+                    Id = Guid.NewGuid(),
                     Name = devKb.Name,
                     Description = devKb.Description,
                     VectorStore = devKb.VectorStore,
                     EmbeddingProvider = devKb.EmbeddingProvider,
                     EmbeddingModel = devKb.EmbeddingModel,
-                    EmbeddingCredentialId = await ResolveProdCredentialIdAsync(devKb.EmbeddingCredentialId),
-                    StoreCredentialId = await ResolveProdCredentialIdAsync(devKb.StoreCredentialId),
+                    EmbeddingCredentialId = ResolveMappedProdCredentialId(devKb.EmbeddingCredentialId, prodCredentialIds),
+                    StoreCredentialId = ResolveMappedProdCredentialId(devKb.StoreCredentialId, prodCredentialIds),
                     CollectionName = devKb.CollectionName,
                     VectorStoreConfig = devKb.VectorStoreConfig,
                     IsTenantWideAccess = devKb.IsTenantWideAccess,
@@ -1962,89 +2157,117 @@ public class FlowBuilderService : IFlowBuilderService
                     CreatedByUserId = _userId,
                     LastModifiedByUserId = _userId,
                 };
-                await _unitOfWork.KnowledgeBaseRepo.InsertAsync(prodKb);
-                await _unitOfWork.SaveAsync();
-                await AssignOwnerOrThrowAsync(prodKb.Id, ResourceTypeEnum.KnowledgeBase);
+                newKnowledgeBases.Add(prodKb);
+                StageCloneOwner(prodKb.Id, ResourceTypeEnum.KnowledgeBase, pendingUserAccesses);
             }
-
             // IMPORTANT NOTE: Sync is add-only: a restriction is never lifted from Dev, and Prod rows set directly by an OM are kept.
-            if (devKb.IsResourceAccessRestricted && !prodKb.IsResourceAccessRestricted)
+            else if (devKb.IsResourceAccessRestricted && !prodKb.IsResourceAccessRestricted)
             {
                 prodKb.IsResourceAccessRestricted = true;
                 _unitOfWork.KnowledgeBaseRepo.Update(prodKb);
-                hasProdKnowledgeBaseChanges = true;
             }
 
-            await EnsureProdKnowledgeBaseFlowAccessAsync(devKb.Id, prodKb.Id, pendingFlowAccesses);
-            await StageProdResourceUserAccessSyncAsync(devKb.Id, prodKb.Id, ResourceTypeEnum.KnowledgeBase, pendingUserAccesses);
+            if (prodKb.EmbeddingCredentialId is { } embeddingCredentialId && embeddingCredentialId != Guid.Empty)
+            {
+                prodKnowledgeBaseCredentialIds.Add(embeddingCredentialId);
+            }
+            if (prodKb.StoreCredentialId is { } storeCredentialId && storeCredentialId != Guid.Empty)
+            {
+                prodKnowledgeBaseCredentialIds.Add(storeCredentialId);
+            }
 
-            // Mirror file metadata and vectors so the Production KB is usable (idempotent repair).
-            await EnsureProdKnowledgeBaseFilesAsync(devKb, prodKb);
-            await EnsureProdKnowledgeBaseVectorsAsync(devKb, prodKb);
+            StageFlowAccessSync(
+                devKb.Id,
+                prodKb.Id,
+                ResourceTypeEnum.KnowledgeBase,
+                devFlowAccess,
+                prodFlowAccess,
+                pendingFlowAccesses);
+            StageUserAccessSync(
+                devKb.Id,
+                prodKb.Id,
+                ResourceTypeEnum.KnowledgeBase,
+                devUserAccess,
+                prodUserAccess,
+                pendingUserAccesses);
+            StageKnowledgeBaseFiles(devKb, prodKb, prodFileNames, pendingFiles);
+            await StageProdKnowledgeBaseVectorsAsync(devKb, prodKb, pendingVectors);
         }
 
+        if (newKnowledgeBases.Count > 0)
+        {
+            await _unitOfWork.KnowledgeBaseRepo.InsertAsync(newKnowledgeBases);
+        }
+        if (pendingFiles.Count > 0)
+        {
+            await _unitOfWork.KnowledgeBaseFileRepo.InsertAsync(pendingFiles);
+        }
+        if (pendingVectors.Count > 0)
+        {
+            await _unitOfWork.VectorStoreRepo.InsertAsync(pendingVectors);
+        }
         if (pendingFlowAccesses.Count > 0)
         {
             await _unitOfWork.ResourceFlowAccessRepo.InsertAsync(pendingFlowAccesses);
         }
-
         if (pendingUserAccesses.Count > 0)
         {
             await _unitOfWork.ResourceUserAccessRepo.InsertAsync(pendingUserAccesses);
         }
-
-        if (pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0 || hasProdKnowledgeBaseChanges)
+        if (newKnowledgeBases.Count > 0 || pendingFiles.Count > 0 || pendingVectors.Count > 0 ||
+            pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0)
         {
             await _unitOfWork.SaveAsync();
         }
 
+        await AddProdKnowledgeBaseCredentialsToMirrorAsync(prodKnowledgeBaseCredentialIds, credentialsToMirror);
+
         return missing;
     }
 
-    private async Task EnsureProdKnowledgeBaseFlowAccessAsync(Guid devKnowledgeBaseId, Guid prodKnowledgeBaseId, List<ResourceFlowAccess> pendingFlowAccesses)
+    private async Task<Dictionary<Guid, HashSet<string>>> LoadKnowledgeBaseFileNamesAsync(IReadOnlyCollection<Guid> knowledgeBaseIds)
     {
-        var sourceFlowAccesses = await _unitOfWork.ResourceFlowAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == ResourceTypeEnum.KnowledgeBase && w.ResourceId == devKnowledgeBaseId)
+        var ids = knowledgeBaseIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, HashSet<string>>();
+        }
+
+        var rows = await _unitOfWork.KnowledgeBaseFileRepo
+            .GetByConditionAsync(f => ids.Contains(f.KnowledgeBaseId))
+            .Select(f => new { f.KnowledgeBaseId, f.FileName })
             .ToListAsync();
-
-        if (sourceFlowAccesses.Count == 0)
-            return;
-
-        var existing = await _unitOfWork.ResourceFlowAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == ResourceTypeEnum.KnowledgeBase && w.ResourceId == prodKnowledgeBaseId)
-            .ToListAsync();
-
-        var existingFlowIds = existing.Select(w => w.FlowId).ToHashSet();
-        pendingFlowAccesses.AddRange(sourceFlowAccesses
-            .Where(w => !existingFlowIds.Contains(w.FlowId) && !pendingFlowAccesses.Any(p => p.ResourceId == prodKnowledgeBaseId && p.FlowId == w.FlowId))
-            .Select(w => new ResourceFlowAccess
-            {
-                TenantId = w.TenantId,
-                ResourceType = ResourceTypeEnum.KnowledgeBase,
-                ResourceId = prodKnowledgeBaseId,
-                FlowId = w.FlowId,
-                CreatedByUserId = _userId
-            }));
+        return rows
+            .GroupBy(f => f.KnowledgeBaseId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(f => f.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>
     /// Copies the source knowledge base's file metadata onto its Production twin. File content is
     /// never stored, so only metadata/status is mirrored; names already present are skipped.
     /// </summary>
-    private async Task EnsureProdKnowledgeBaseFilesAsync(KnowledgeBase devKb, KnowledgeBase prodKb)
+    private void StageKnowledgeBaseFiles(
+        KnowledgeBase devKb,
+        KnowledgeBase prodKb,
+        IReadOnlyDictionary<Guid, HashSet<string>> existingFileNames,
+        List<KnowledgeBaseFile> pendingFiles)
     {
         var sourceFiles = devKb.Files?.ToList() ?? new List<KnowledgeBaseFile>();
         if (sourceFiles.Count == 0)
+        {
             return;
+        }
 
-        var existingNames = await _unitOfWork.KnowledgeBaseFileRepo
-            .GetByConditionAsync(f => f.KnowledgeBaseId == prodKb.Id)
-            .Select(f => f.FileName)
-            .ToListAsync();
-        var existing = existingNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existing = existingFileNames.TryGetValue(prodKb.Id, out var names)
+            ? names
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var newFiles = sourceFiles
-            .Where(f => !existing.Contains(f.FileName))
+        pendingFiles.AddRange(sourceFiles
+            .Where(f => !existing.Contains(f.FileName) &&
+                        !pendingFiles.Any(p => p.KnowledgeBaseId == prodKb.Id &&
+                                               string.Equals(p.FileName, f.FileName, StringComparison.OrdinalIgnoreCase)))
             .Select(f => new KnowledgeBaseFile
             {
                 TenantId = f.TenantId,
@@ -2059,14 +2282,7 @@ public class FlowBuilderService : IFlowBuilderService
                 VectorizationErrorMessage = f.VectorizationErrorMessage,
                 CreatedByUserId = _userId,
                 LastModifiedByUserId = _userId,
-            })
-            .ToList();
-
-        if (newFiles.Count == 0)
-            return;
-
-        await _unitOfWork.KnowledgeBaseFileRepo.InsertAsync(newFiles);
-        await _unitOfWork.SaveAsync();
+            }));
     }
 
     /// <summary>
@@ -2075,34 +2291,35 @@ public class FlowBuilderService : IFlowBuilderService
     /// the source file content is discarded, so the rows are physically duplicated with
     /// Metadata.env_type rewritten to "prod".
     /// </summary>
-    private async Task EnsureProdKnowledgeBaseVectorsAsync(KnowledgeBase devKb, KnowledgeBase prodKb)
+    private async Task StageProdKnowledgeBaseVectorsAsync(
+        KnowledgeBase devKb,
+        KnowledgeBase prodKb,
+        List<VectorStore> pendingVectors)
     {
-        var sourceVectors = await _unitOfWork.VectorStoreRepo
-            .GetByConditionAsync(vs => vs.Metadata != null)
-            .ToListAsync();
-
+        var sourceVectors = await LoadVectorsForKnowledgeBaseAsync(devKb.Name);
         var devEnv = _currentTenantService.CurrentEnvType.ToString().ToLowerInvariant();
         var devVectors = sourceVectors
-            .Where(vs => VectorStoreMetadataHelpers.IsForKnowledgeBase(vs, devKb.Name) &&
-                         string.Equals(VectorStoreMetadataHelpers.GetEnvType(vs), devEnv, StringComparison.OrdinalIgnoreCase))
+            .Where(vs => string.Equals(VectorStoreMetadataHelpers.GetEnvType(vs), devEnv, StringComparison.OrdinalIgnoreCase))
             .ToList();
         if (devVectors.Count == 0)
+        {
             return;
+        }
 
         // Skip vectors already mirrored into Prod so republishing stays idempotent.
         var prodKeys = sourceVectors
-            .Where(vs => VectorStoreMetadataHelpers.IsForKnowledgeBase(vs, prodKb.Name) &&
-                         string.Equals(VectorStoreMetadataHelpers.GetEnvType(vs), "prod", StringComparison.OrdinalIgnoreCase))
+            .Where(vs => string.Equals(VectorStoreMetadataHelpers.GetEnvType(vs), "prod", StringComparison.OrdinalIgnoreCase))
             .Select(BuildVectorKey)
             .ToHashSet(StringComparer.Ordinal);
 
-        var newVectors = new List<VectorStore>();
         foreach (var vector in devVectors)
         {
             if (prodKeys.Contains(BuildVectorKey(vector)))
+            {
                 continue;
+            }
 
-            newVectors.Add(new VectorStore
+            pendingVectors.Add(new VectorStore
             {
                 Id = Guid.NewGuid(),
                 TenantId = vector.TenantId,
@@ -2111,12 +2328,103 @@ public class FlowBuilderService : IFlowBuilderService
                 Metadata = CloneMetadataWithEnvType(vector.Metadata, "prod"),
             });
         }
+    }
 
-        if (newVectors.Count == 0)
+    private async Task<List<VectorStore>> LoadVectorsForKnowledgeBaseAsync(string knowledgeBaseName)
+    {
+        var normalizedName = knowledgeBaseName.ToLowerInvariant();
+        var vectors = await _unitOfWork.VectorStoreRepo
+            .GetByConditionAsync(vs =>
+                vs.Metadata != null &&
+                vs.Metadata.RootElement.GetProperty("kb_name").GetString() != null &&
+                vs.Metadata.RootElement.GetProperty("kb_name").GetString()!.ToLower() == normalizedName)
+            .ToListAsync();
+
+        // IMPORTANT NOTE: keep the in-memory comparison so publish matches vectors exactly like the
+        // rest of the vector helpers, whatever collation the JSON extraction uses.
+        return vectors
+            .Where(vs => VectorStoreMetadataHelpers.IsForKnowledgeBase(vs, knowledgeBaseName))
+            .ToList();
+    }
+
+    private async Task<Dictionary<Guid, Guid>> ResolveProdCredentialIdMapAsync(
+        IReadOnlyCollection<Guid> sourceCredentialIds,
+        List<VaultCredential> credentialsToMirror)
+    {
+        var result = new Dictionary<Guid, Guid>();
+        var ids = sourceCredentialIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return result;
+        }
+
+        var devCredentials = await _unitOfWork.VaultCredentialRepo
+            .GetByConditionAsync(w =>
+                ids.Contains(w.Id) &&
+                w.TenantId == _currentTenantService.CurrentTenantId &&
+                w.EnvType == _currentTenantService.CurrentEnvType)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+        var resolvedIds = devCredentials.Select(w => w.Id).ToHashSet();
+        var missingId = ids.FirstOrDefault(id => !resolvedIds.Contains(id));
+        if (missingId != Guid.Empty)
+        {
+            throw new InvalidOperationException(
+                $"Cannot publish: credential '{missingId}' referenced by a knowledge base was not found in the {_currentTenantService.CurrentEnvType} environment.");
+        }
+
+        var prodCredentials = await EnsureProdCredentialClonesAsync(devCredentials, credentialsToMirror);
+        foreach (var (devCredentialId, prodCredential) in prodCredentials)
+        {
+            result[devCredentialId] = prodCredential.Id;
+        }
+
+        return result;
+    }
+
+    private static Guid? ResolveMappedProdCredentialId(Guid? sourceCredentialId, IReadOnlyDictionary<Guid, Guid> prodCredentialIds)
+    {
+        if (sourceCredentialId is null || sourceCredentialId == Guid.Empty)
+        {
+            return null;
+        }
+
+        if (!prodCredentialIds.TryGetValue(sourceCredentialId.Value, out var prodCredentialId))
+        {
+            throw new InvalidOperationException(
+                $"Cannot publish: the Production clone for credential '{sourceCredentialId}' was not created.");
+        }
+
+        return prodCredentialId;
+    }
+
+    private async Task AddProdKnowledgeBaseCredentialsToMirrorAsync(
+        IReadOnlyCollection<Guid> prodCredentialIds,
+        List<VaultCredential> credentialsToMirror)
+    {
+        var ids = prodCredentialIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
             return;
+        }
 
-        await _unitOfWork.VectorStoreRepo.InsertAsync(newVectors);
-        await _unitOfWork.SaveAsync();
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var credentials = await _unitOfWork.VaultCredentialRepo
+            .GetByConditionAsync(w =>
+                ids.Contains(w.Id) &&
+                w.TenantId == tenantId &&
+                w.EnvType == ConfigureEnvironmentType.Prod)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+        var resolvedIds = credentials.Select(w => w.Id).ToHashSet();
+        var missingId = ids.FirstOrDefault(id => !resolvedIds.Contains(id));
+        if (missingId != Guid.Empty)
+        {
+            throw new InvalidOperationException(
+                $"Cannot publish: credential '{missingId}' referenced by a Production knowledge base was not found in the {ConfigureEnvironmentType.Prod} environment.");
+        }
+
+        credentialsToMirror.AddRange(credentials);
     }
 
     // Identifies a vector within a knowledge base: document name + chunk content.
@@ -2145,65 +2453,85 @@ public class FlowBuilderService : IFlowBuilderService
     private async Task<List<string>> EnsureProdSkillsAsync(List<string> names)
     {
         var missing = new List<string>();
+        var distinctNames = names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (distinctNames.Count == 0)
+        {
+            return missing;
+        }
+
         var tenantId = _currentTenantService.CurrentTenantId;
-        var envType = _currentTenantService.CurrentEnvType;
-        var targetSpaceId = _currentTenantService.CurrentSpaceId == Guid.Empty
-            ? (Guid?)null
-            : _currentTenantService.CurrentSpaceId;
+        var devSkills = await ResolveDevSkillsAsync(distinctNames);
+        foreach (var devSkill in devSkills.Values)
+        {
+            await AcquireProdCloneLockAsync("skill", devSkill.Name, devSkill.SpaceId);
+        }
+
+        var normalizedNames = distinctNames.Select(w => w.ToLowerInvariant()).ToList();
+        var prodSkills = await _unitOfWork.SkillRepo
+            .GetByConditionAsync(w =>
+                normalizedNames.Contains(w.Name.ToLower()) &&
+                w.Type == ComponentTypeEnum.Custom &&
+                w.TenantId == tenantId &&
+                w.EnvType == ConfigureEnvironmentType.Prod)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+
+        var unresolvedNames = distinctNames
+            .Where(name => !devSkills.TryGetValue(name, out var devSkill) || devSkill == null)
+            .ToList();
+        var platformSkillNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (unresolvedNames.Count > 0)
+        {
+            var normalizedUnresolvedNames = unresolvedNames.Select(w => w.ToLowerInvariant()).ToList();
+            platformSkillNames.UnionWith(await _unitOfWork.SkillRepo
+                .GetByConditionAsync(w =>
+                    normalizedUnresolvedNames.Contains(w.Name.ToLower()) &&
+                    w.Type == ComponentTypeEnum.Platform)
+                .IgnoreQueryFilters()
+                .Select(w => w.Name)
+                .ToListAsync());
+        }
+
+        var devSkillIds = devSkills.Values.Where(w => w != null).Select(w => w!.Id).Distinct().ToList();
+        var prodSkillIds = prodSkills.Select(w => w.Id).ToList();
+        var devSkillFiles = await LoadSkillFilesAsync(devSkillIds);
+        var prodSkillFiles = await LoadSkillFilesAsync(prodSkillIds);
+        var devFlowAccess = await LoadFlowAccessByResourceAsync(ResourceTypeEnum.Skill, devSkillIds);
+        var prodFlowAccess = await LoadFlowAccessByResourceAsync(ResourceTypeEnum.Skill, prodSkillIds);
+        var devUserAccess = await LoadUserAccessByResourceAsync(ResourceTypeEnum.Skill, devSkillIds);
+        var prodUserAccess = await LoadUserAccessByResourceAsync(ResourceTypeEnum.Skill, prodSkillIds, ignoreQueryFilters: true);
+
+        var newSkills = new List<Skill>();
+        var pendingFiles = new List<SkillFile>();
         var pendingFlowAccesses = new List<ResourceFlowAccess>();
         var pendingUserAccesses = new List<ResourceUserAccess>();
-        var hasProdSkillChanges = false;
 
-        foreach (var name in names)
+        foreach (var name in distinctNames)
         {
-            var normalizedName = name.ToLowerInvariant();
-            var devSkillCandidates = await _unitOfWork.SkillRepo
-                .GetByConditionAsync(w =>
-                    w.Name.ToLower() == normalizedName &&
-                    w.Type == ComponentTypeEnum.Custom &&
-                    w.TenantId == tenantId &&
-                    w.EnvType == envType)
-                .IgnoreQueryFilters()
-                .Include(i => i.Files)
-                .OrderBy(w => w.CreatedOn)
-                .ThenBy(w => w.Id)
-                .ToListAsync();
-
-            var devSkill = ResourceFlowAccessHelpers.PickResolvedSkill(devSkillCandidates, targetSpaceId);
-
-            if (devSkill == null)
+            if (!devSkills.TryGetValue(name, out var devSkill) || devSkill == null)
             {
-                var platformSkillExists = await _unitOfWork.SkillRepo
-                    .GetByConditionAsync(w => w.Name.ToLower() == normalizedName && w.Type == ComponentTypeEnum.Platform)
-                    .IgnoreQueryFilters()
-                    .AnyAsync();
-                if (platformSkillExists)
+                if (platformSkillNames.Contains(name))
+                {
                     continue;
+                }
 
                 missing.Add($"skill '{name}'");
                 continue;
             }
 
             if (devSkill.IsGlobal)
+            {
                 continue;
+            }
 
-            await AcquireProdCloneLockAsync("skill", name);
-
-            var prodSkill = await _unitOfWork.SkillRepo
-                .GetByConditionAsync(w =>
-                    w.Name == devSkill.Name &&
-                    w.Type == ComponentTypeEnum.Custom &&
-                    w.TenantId == tenantId &&
-                    w.EnvType == ConfigureEnvironmentType.Prod &&
-                    w.SpaceId == devSkill.SpaceId)
-                .IgnoreQueryFilters()
-                .FirstOrDefaultAsync();
-
-            // Create the Production skill when missing; otherwise repair its files below.
+            var prodSkill = prodSkills.FirstOrDefault(w =>
+                string.Equals(w.Name, devSkill.Name, StringComparison.OrdinalIgnoreCase) &&
+                w.SpaceId == devSkill.SpaceId);
             if (prodSkill == null)
             {
                 prodSkill = new Skill
                 {
+                    Id = Guid.NewGuid(),
                     Name = devSkill.Name,
                     Description = devSkill.Description,
                     Type = devSkill.Type,
@@ -2216,36 +2544,50 @@ public class FlowBuilderService : IFlowBuilderService
                     CreatedByUserId = _userId,
                     LastModifiedByUserId = _userId,
                 };
-                await _unitOfWork.SkillRepo.InsertAsync(prodSkill);
-                await _unitOfWork.SaveAsync();
-                await AssignOwnerOrThrowAsync(prodSkill.Id, ResourceTypeEnum.Skill);
+                newSkills.Add(prodSkill);
+                StageCloneOwner(prodSkill.Id, ResourceTypeEnum.Skill, pendingUserAccesses);
             }
-
             // IMPORTANT NOTE: Sync is add-only: a restriction is never lifted from Dev, and Prod rows set directly by an OM are kept.
-            if (devSkill.IsResourceAccessRestricted && !prodSkill.IsResourceAccessRestricted)
+            else if (devSkill.IsResourceAccessRestricted && !prodSkill.IsResourceAccessRestricted)
             {
                 prodSkill.IsResourceAccessRestricted = true;
                 _unitOfWork.SkillRepo.Update(prodSkill);
-                hasProdSkillChanges = true;
             }
 
-            await EnsureProdSkillFlowAccessAsync(devSkill.Id, prodSkill.Id, pendingFlowAccesses);
-            await StageProdResourceUserAccessSyncAsync(devSkill.Id, prodSkill.Id, ResourceTypeEnum.Skill, pendingUserAccesses);
-
-            await EnsureProdSkillFilesAsync(devSkill, prodSkill);
+            StageFlowAccessSync(
+                devSkill.Id,
+                prodSkill.Id,
+                ResourceTypeEnum.Skill,
+                devFlowAccess,
+                prodFlowAccess,
+                pendingFlowAccesses);
+            StageUserAccessSync(
+                devSkill.Id,
+                prodSkill.Id,
+                ResourceTypeEnum.Skill,
+                devUserAccess,
+                prodUserAccess,
+                pendingUserAccesses);
+            StageSkillFiles(devSkill.Id, prodSkill.Id, devSkillFiles, prodSkillFiles, pendingFiles);
         }
 
+        if (newSkills.Count > 0)
+        {
+            await _unitOfWork.SkillRepo.InsertAsync(newSkills);
+        }
+        if (pendingFiles.Count > 0)
+        {
+            await _unitOfWork.SkillFileRepo.InsertAsync(pendingFiles);
+        }
         if (pendingFlowAccesses.Count > 0)
         {
             await _unitOfWork.ResourceFlowAccessRepo.InsertAsync(pendingFlowAccesses);
         }
-
         if (pendingUserAccesses.Count > 0)
         {
             await _unitOfWork.ResourceUserAccessRepo.InsertAsync(pendingUserAccesses);
         }
-
-        if (pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0 || hasProdSkillChanges)
+        if (newSkills.Count > 0 || pendingFiles.Count > 0 || pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0)
         {
             await _unitOfWork.SaveAsync();
         }
@@ -2253,99 +2595,110 @@ public class FlowBuilderService : IFlowBuilderService
         return missing;
     }
 
-    private async Task EnsureProdSkillFlowAccessAsync(Guid devSkillId, Guid prodSkillId, List<ResourceFlowAccess> pendingFlowAccesses)
+    private async Task<Dictionary<Guid, List<SkillFile>>> LoadSkillFilesAsync(IReadOnlyCollection<Guid> skillIds)
     {
-        var sourceFlowAccesses = await _unitOfWork.ResourceFlowAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == ResourceTypeEnum.Skill && w.ResourceId == devSkillId)
+        var ids = skillIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, List<SkillFile>>();
+        }
+
+        var rows = await _unitOfWork.SkillFileRepo
+            .GetByConditionAsync(f => ids.Contains(f.SkillId))
             .ToListAsync();
-
-        if (sourceFlowAccesses.Count == 0)
-            return;
-
-        var existing = await _unitOfWork.ResourceFlowAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == ResourceTypeEnum.Skill && w.ResourceId == prodSkillId)
-            .ToListAsync();
-
-        var existingFlowIds = existing.Select(w => w.FlowId).ToHashSet();
-        pendingFlowAccesses.AddRange(sourceFlowAccesses
-            .Where(w => !existingFlowIds.Contains(w.FlowId) && !pendingFlowAccesses.Any(p => p.ResourceId == prodSkillId && p.FlowId == w.FlowId))
-            .Select(w => new ResourceFlowAccess
-            {
-                TenantId = w.TenantId,
-                ResourceType = ResourceTypeEnum.Skill,
-                ResourceId = prodSkillId,
-                FlowId = w.FlowId,
-                CreatedByUserId = _userId
-            }));
+        return rows
+            .GroupBy(f => f.SkillId)
+            .ToDictionary(g => g.Key, g => g.ToList());
     }
 
     /// <summary>
     /// Copies the source skill's files onto its Production twin, skipping file names already present.
     /// </summary>
-    private async Task EnsureProdSkillFilesAsync(Skill devSkill, Skill prodSkill)
+    private void StageSkillFiles(
+        Guid devSkillId,
+        Guid prodSkillId,
+        IReadOnlyDictionary<Guid, List<SkillFile>> sourceFilesBySkillId,
+        IReadOnlyDictionary<Guid, List<SkillFile>> existingFilesBySkillId,
+        List<SkillFile> pendingFiles)
     {
-        var sourceFiles = devSkill.Files?.ToList() ?? new List<SkillFile>();
-        if (sourceFiles.Count == 0)
+        if (!sourceFilesBySkillId.TryGetValue(devSkillId, out var sourceFiles) || sourceFiles.Count == 0)
+        {
             return;
+        }
 
-        var existingNames = await _unitOfWork.SkillFileRepo
-            .GetByConditionAsync(f => f.SkillId == prodSkill.Id)
-            .Select(f => f.FileName)
-            .ToListAsync();
-        var existing = existingNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var existing = existingFilesBySkillId.TryGetValue(prodSkillId, out var existingFiles)
+            ? existingFiles.Select(f => f.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var newFiles = sourceFiles
-            .Where(f => !existing.Contains(f.FileName))
+        pendingFiles.AddRange(sourceFiles
+            .Where(f => !existing.Contains(f.FileName) &&
+                        !pendingFiles.Any(p => p.SkillId == prodSkillId &&
+                                               string.Equals(p.FileName, f.FileName, StringComparison.OrdinalIgnoreCase)))
             .Select(f => new SkillFile
             {
                 TenantId = f.TenantId,
                 SpaceId = f.SpaceId,
-                SkillId = prodSkill.Id,
+                SkillId = prodSkillId,
                 FileName = f.FileName,
                 Content = f.Content,
                 FileType = f.FileType,
                 CreatedByUserId = _userId,
                 LastModifiedByUserId = _userId,
-            })
-            .ToList();
-
-        if (newFiles.Count == 0)
-            return;
-
-        await _unitOfWork.SkillFileRepo.InsertAsync(newFiles);
-        await _unitOfWork.SaveAsync();
+            }));
     }
 
     private async Task<List<string>> EnsureProdConfigStoresAsync(List<string> names)
     {
         var missing = new List<string>();
+        var distinctNames = names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (distinctNames.Count == 0)
+        {
+            return missing;
+        }
+
+        var tenantId = _currentTenantService.CurrentTenantId;
+        var devConfigStores = await ResolveDevConfigStoresAsync(distinctNames);
+        foreach (var devConfigStore in devConfigStores.Values)
+        {
+            await AcquireProdCloneLockAsync("config-store", devConfigStore.Name, devConfigStore.SpaceId);
+        }
+
+        var normalizedNames = distinctNames.Select(w => w.ToLowerInvariant()).ToList();
+        var prodConfigStores = await _unitOfWork.ConfigStoreRepo
+            .GetByConditionAsync(w =>
+                normalizedNames.Contains(w.Name.ToLower()) &&
+                w.TenantId == tenantId &&
+                w.EnvType == ConfigureEnvironmentType.Prod)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+
+        var devConfigStoreIds = devConfigStores.Values.Select(w => w.Id).Distinct().ToList();
+        var prodConfigStoreIds = prodConfigStores.Select(w => w.Id).ToList();
+        var devFlowAccess = await LoadFlowAccessByResourceAsync(ResourceTypeEnum.ConfigStore, devConfigStoreIds);
+        var prodFlowAccess = await LoadFlowAccessByResourceAsync(ResourceTypeEnum.ConfigStore, prodConfigStoreIds);
+        var devUserAccess = await LoadUserAccessByResourceAsync(ResourceTypeEnum.ConfigStore, devConfigStoreIds);
+        var prodUserAccess = await LoadUserAccessByResourceAsync(ResourceTypeEnum.ConfigStore, prodConfigStoreIds, ignoreQueryFilters: true);
+
+        var newConfigStores = new List<ConfigStore>();
         var pendingFlowAccesses = new List<ResourceFlowAccess>();
         var pendingUserAccesses = new List<ResourceUserAccess>();
-        var hasProdConfigStoreChanges = false;
-        var tenantId = _currentTenantService.CurrentTenantId;
-        var devConfigStores = await ResolveDevConfigStoresAsync(names);
-        foreach (var name in names)
+
+        foreach (var name in distinctNames)
         {
-            await AcquireProdCloneLockAsync("config-store", name);
             if (!devConfigStores.TryGetValue(name, out var devConfigStore))
             {
                 missing.Add($"key store '{name}'");
                 continue;
             }
 
-            var prodConfigStore = await _unitOfWork.ConfigStoreRepo
-                .GetByConditionAsync(w =>
-                    w.Name == devConfigStore.Name &&
-                    w.TenantId == tenantId &&
-                    w.EnvType == ConfigureEnvironmentType.Prod &&
-                    w.SpaceId == devConfigStore.SpaceId)
-                .IgnoreQueryFilters()
-                .FirstOrDefaultAsync();
-
+            var prodConfigStore = prodConfigStores.FirstOrDefault(w =>
+                string.Equals(w.Name, devConfigStore.Name, StringComparison.OrdinalIgnoreCase) &&
+                w.SpaceId == devConfigStore.SpaceId);
             if (prodConfigStore == null)
             {
                 prodConfigStore = new ConfigStore
                 {
+                    Id = Guid.NewGuid(),
                     Name = devConfigStore.Name,
                     Description = devConfigStore.Description,
                     Type = devConfigStore.Type,
@@ -2359,34 +2712,45 @@ public class FlowBuilderService : IFlowBuilderService
                     CreatedByUserId = _userId,
                     LastModifiedByUserId = _userId,
                 };
-                await _unitOfWork.ConfigStoreRepo.InsertAsync(prodConfigStore);
-                await _unitOfWork.SaveAsync();
-                await AssignOwnerOrThrowAsync(prodConfigStore.Id, ResourceTypeEnum.ConfigStore);
+                newConfigStores.Add(prodConfigStore);
+                StageCloneOwner(prodConfigStore.Id, ResourceTypeEnum.ConfigStore, pendingUserAccesses);
             }
-
             // IMPORTANT NOTE: Sync is add-only: a restriction is never lifted from Dev, and Prod rows set directly by an OM are kept.
-            if (devConfigStore.IsResourceAccessRestricted && !prodConfigStore.IsResourceAccessRestricted)
+            else if (devConfigStore.IsResourceAccessRestricted && !prodConfigStore.IsResourceAccessRestricted)
             {
                 prodConfigStore.IsResourceAccessRestricted = true;
                 _unitOfWork.ConfigStoreRepo.Update(prodConfigStore);
-                hasProdConfigStoreChanges = true;
             }
 
-            await EnsureProdConfigStoreFlowAccessAsync(devConfigStore.Id, prodConfigStore.Id, pendingFlowAccesses);
-            await StageProdResourceUserAccessSyncAsync(devConfigStore.Id, prodConfigStore.Id, ResourceTypeEnum.ConfigStore, pendingUserAccesses);
+            StageFlowAccessSync(
+                devConfigStore.Id,
+                prodConfigStore.Id,
+                ResourceTypeEnum.ConfigStore,
+                devFlowAccess,
+                prodFlowAccess,
+                pendingFlowAccesses);
+            StageUserAccessSync(
+                devConfigStore.Id,
+                prodConfigStore.Id,
+                ResourceTypeEnum.ConfigStore,
+                devUserAccess,
+                prodUserAccess,
+                pendingUserAccesses);
         }
 
+        if (newConfigStores.Count > 0)
+        {
+            await _unitOfWork.ConfigStoreRepo.InsertAsync(newConfigStores);
+        }
         if (pendingFlowAccesses.Count > 0)
         {
             await _unitOfWork.ResourceFlowAccessRepo.InsertAsync(pendingFlowAccesses);
         }
-
         if (pendingUserAccesses.Count > 0)
         {
             await _unitOfWork.ResourceUserAccessRepo.InsertAsync(pendingUserAccesses);
         }
-
-        if (pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0 || hasProdConfigStoreChanges)
+        if (newConfigStores.Count > 0 || pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0)
         {
             await _unitOfWork.SaveAsync();
         }
@@ -2394,56 +2758,100 @@ public class FlowBuilderService : IFlowBuilderService
         return missing;
     }
 
-    private async Task EnsureProdConfigStoreFlowAccessAsync(Guid devConfigStoreId, Guid prodConfigStoreId, List<ResourceFlowAccess> pendingFlowAccesses)
+    // Copies the Dev resource's people-sharing rows onto its Prod clone. Add-only: existing
+    // Prod rows are kept, and Dev access levels are never used to change them.
+    private async Task<Dictionary<Guid, List<ResourceFlowAccess>>> LoadFlowAccessByResourceAsync(
+        ResourceTypeEnum resourceType,
+        IReadOnlyCollection<Guid> resourceIds)
     {
-        var sourceFlowAccesses = await _unitOfWork.ResourceFlowAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == ResourceTypeEnum.ConfigStore && w.ResourceId == devConfigStoreId)
-            .ToListAsync();
+        var ids = resourceIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, List<ResourceFlowAccess>>();
+        }
 
-        if (sourceFlowAccesses.Count == 0)
+        var rows = await _unitOfWork.ResourceFlowAccessRepo
+            .GetByConditionAsync(w => w.ResourceType == resourceType && ids.Contains(w.ResourceId))
+            .ToListAsync();
+        return rows
+            .GroupBy(w => w.ResourceId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+    }
+
+    private async Task<Dictionary<Guid, List<ResourceUserAccess>>> LoadUserAccessByResourceAsync(
+        ResourceTypeEnum resourceType,
+        IReadOnlyCollection<Guid> resourceIds,
+        bool ignoreQueryFilters = false)
+    {
+        var ids = resourceIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, List<ResourceUserAccess>>();
+        }
+
+        var query = _unitOfWork.ResourceUserAccessRepo
+            .GetByConditionAsync(w => w.ResourceType == resourceType && ids.Contains(w.ResourceId));
+        if (ignoreQueryFilters)
+        {
+            query = query.IgnoreQueryFilters();
+        }
+
+        var rows = await query.ToListAsync();
+        return rows
+            .GroupBy(w => w.ResourceId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+    }
+
+    private void StageFlowAccessSync(
+        Guid devResourceId,
+        Guid prodResourceId,
+        ResourceTypeEnum resourceType,
+        IReadOnlyDictionary<Guid, List<ResourceFlowAccess>> sourceByResourceId,
+        IReadOnlyDictionary<Guid, List<ResourceFlowAccess>> existingByResourceId,
+        List<ResourceFlowAccess> pendingFlowAccesses)
+    {
+        if (!sourceByResourceId.TryGetValue(devResourceId, out var sourceFlowAccesses) || sourceFlowAccesses.Count == 0)
+        {
             return;
+        }
 
-        var existing = await _unitOfWork.ResourceFlowAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == ResourceTypeEnum.ConfigStore && w.ResourceId == prodConfigStoreId)
-            .ToListAsync();
+        var existingFlowIds = existingByResourceId.TryGetValue(prodResourceId, out var existing)
+            ? existing.Select(w => w.FlowId).ToHashSet()
+            : new HashSet<Guid>();
 
-        var existingFlowIds = existing.Select(w => w.FlowId).ToHashSet();
         pendingFlowAccesses.AddRange(sourceFlowAccesses
-            .Where(w => !existingFlowIds.Contains(w.FlowId) && !pendingFlowAccesses.Any(p => p.ResourceId == prodConfigStoreId && p.FlowId == w.FlowId))
+            .Where(w => !existingFlowIds.Contains(w.FlowId) &&
+                        !pendingFlowAccesses.Any(p => p.ResourceId == prodResourceId && p.FlowId == w.FlowId))
             .Select(w => new ResourceFlowAccess
             {
                 TenantId = w.TenantId,
-                ResourceType = ResourceTypeEnum.ConfigStore,
-                ResourceId = prodConfigStoreId,
+                ResourceType = resourceType,
+                ResourceId = prodResourceId,
                 FlowId = w.FlowId,
                 CreatedByUserId = _userId
             }));
     }
 
-    // Copies the Dev resource's people-sharing rows onto its Prod clone. Add-only: existing
-    // Prod rows are kept, and Dev access levels are never used to change them.
-    private async Task StageProdResourceUserAccessSyncAsync(
+    private void StageUserAccessSync(
         Guid devResourceId,
         Guid prodResourceId,
         ResourceTypeEnum resourceType,
+        IReadOnlyDictionary<Guid, List<ResourceUserAccess>> sourceByResourceId,
+        IReadOnlyDictionary<Guid, List<ResourceUserAccess>> existingByResourceId,
         List<ResourceUserAccess> pendingUserAccesses)
     {
-        var sourceAccesses = await _unitOfWork.ResourceUserAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == resourceType && w.ResourceId == devResourceId)
-            .ToListAsync();
-
-        if (sourceAccesses.Count == 0)
+        if (!sourceByResourceId.TryGetValue(devResourceId, out var sourceAccesses) || sourceAccesses.Count == 0)
+        {
             return;
+        }
 
-        var existingUserIds = await _unitOfWork.ResourceUserAccessRepo
-            .GetByConditionAsync(w => w.ResourceType == resourceType && w.ResourceId == prodResourceId)
-            .IgnoreQueryFilters()
-            .Select(w => w.UserId)
-            .ToListAsync();
+        var existingUserIds = existingByResourceId.TryGetValue(prodResourceId, out var existing)
+            ? existing.Select(w => w.UserId).ToHashSet()
+            : new HashSet<Guid>();
 
         pendingUserAccesses.AddRange(sourceAccesses
             .Where(w => !existingUserIds.Contains(w.UserId) &&
-                        !pendingUserAccesses.Any(p => p.ResourceType == resourceType && p.ResourceId == prodResourceId && p.UserId == w.UserId))
+                        !pendingUserAccesses.Any(p => p.ResourceId == prodResourceId && p.UserId == w.UserId))
             .Select(w => new ResourceUserAccess
             {
                 TenantId = w.TenantId,
@@ -2457,25 +2865,44 @@ public class FlowBuilderService : IFlowBuilderService
             }));
     }
 
-    /// <summary>
-    /// Assigns ownership to a newly cloned resource and aborts publishing when the share cannot be
-    /// persisted. The caller's transaction then rolls back the resource clone as well.
-    /// </summary>
-    private async Task AssignOwnerOrThrowAsync(Guid resourceId, ResourceTypeEnum resourceType)
+    private void StageCloneOwner(Guid resourceId, ResourceTypeEnum resourceType, List<ResourceUserAccess> pendingUserAccesses)
     {
-        if (!await _resourceUserAccessService.AssignOwnerAsync(_userId, resourceId, resourceType))
+        pendingUserAccesses.Add(new ResourceUserAccess
         {
-            throw new InvalidOperationException(
-                $"Cannot publish: failed to assign ownership for the cloned {resourceType} '{resourceId}'.");
+            TenantId = _currentTenantService.CurrentTenantId,
+            ResourceType = resourceType,
+            ResourceId = resourceId,
+            UserId = _userId,
+            AccessLevel = ResourceAccessTypeEnum.Owner
+        });
+    }
+
+    private async Task AcquirePublishLockAsync(CancellationToken cancellationToken)
+    {
+        var lockKey = BuildProdCloneLockKey("publish", "tenant", null);
+        var deadline = DateTimeOffset.UtcNow.Add(PublishLockWait);
+        while (!await _unitOfWork.TryAcquireAdvisoryLockAsync(lockKey, cancellationToken))
+        {
+            if (DateTimeOffset.UtcNow >= deadline)
+            {
+                throw new InvalidOperationException(
+                    "Cannot publish: another publish is already running for this workspace. Try again in a moment.");
+            }
+
+            await Task.Delay(250, cancellationToken);
         }
     }
 
-    private Task AcquireProdCloneLockAsync(string resourceType, string name)
+    private Task AcquireProdCloneLockAsync(string resourceType, string name, Guid? sourceSpaceId)
     {
-        var space = _currentTenantService.CurrentSpaceId == Guid.Empty
-            ? "central"
-            : _currentTenantService.CurrentSpaceId.ToString("N");
-        var key = $"prod-clone:{_currentTenantService.CurrentTenantId:N}:{space}:{resourceType}:{name.Trim().ToUpperInvariant()}";
-        return _unitOfWork.AcquireAdvisoryLockAsync(key);
+        return _unitOfWork.AcquireAdvisoryLockAsync(BuildProdCloneLockKey(resourceType, name, sourceSpaceId));
+    }
+
+    private string BuildProdCloneLockKey(string resourceType, string name, Guid? sourceSpaceId)
+    {
+        // IMPORTANT NOTE: lock on the source resource's space, not the request space, so two spaces
+        // that reference the same Central resource take the same lock.
+        var space = sourceSpaceId.HasValue ? sourceSpaceId.Value.ToString("N") : "central";
+        return $"prod-clone:{_currentTenantService.CurrentTenantId:N}:{space}:{resourceType}:{name.Trim().ToUpperInvariant()}";
     }
 }

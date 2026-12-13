@@ -1,0 +1,38 @@
+meta {
+  name: Register a nested skill file
+  type: http
+  seq: 29
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{IMPORTED_DOCX_SKILL_ID}}/files
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "fileName": "scripts/manually-added.py",
+    "content": "# manually added nested file"
+  }
+}
+
+tests {
+  test("registers a relative nested path", function () {
+    expect(res.status).to.equal(201);
+    expect(res.body.data.fileName).to.equal("scripts/manually-added.py");
+  });
+}
+
+script:post-response {
+  if(res.getStatus() == 201){
+      bru.setGlobalEnvVar(
+          "NESTED_SKILL_FILE_ID",
+          res.getBody().data.id
+      );
+  }
+}
