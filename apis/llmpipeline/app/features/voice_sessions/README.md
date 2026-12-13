@@ -588,8 +588,9 @@ Batch and streaming are both `engineMode=pipeline`: batch uses any non-realtime
 STT model through LiveKit's `StreamAdapter`, streaming uses `elevenlabs` with
 `scribe_v2_realtime`, `openai` with `gpt-4o-transcribe` or
 `gpt-4o-mini-transcribe` on the caller's own key, or `gemini` with a
-`gemini-3.5-transcribe` model (mapped to the Live variant), all via the
-streaming plugins. Realtime is `engineMode=realtime` with
+`gemini-3.5-transcribe` model (mapped to the Live variant, with each caller VAD
+segment sent as a Live activity because the provider's own VAD merges turns),
+all via the streaming plugins. Realtime is `engineMode=realtime` with
 `VOICE_REALTIME_TURN_DETECTION` set to the profile under test (unset means
 `server_300`). Record the baseline with `preemptiveGeneration=true`, the shipping
 value for new agents. A pipeline row with it off is a comparison run, not the
