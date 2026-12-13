@@ -19,6 +19,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from app.core.config import settings
 from app.core.database import get_db_session_context
 from app.core.logger import logger
+from app.core.turn_trace import mark_turn_stage
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.services.chat_service import ChatService, chat_service
 from app.features.langgraph.services.conversation_service import (
@@ -45,6 +46,7 @@ from .metadata import VoiceJobClaims
 from .stt_adapter import build_user
 
 WARM_UP_TRANSCRIPT = "warm-up"
+VOICE_REASONING_EFFORT = "low"
 VOICE_FALLBACK_APOLOGY = "Sorry, I could not finish that answer. Please try again."
 VOICE_APPROVAL_APOLOGY = (
     "Sorry, I cannot run that action in this call. Please try a different request."
@@ -110,7 +112,7 @@ def build_voice_llm_request(
         conversation_id=claims.conversation_id,
         temperature=llm.get("temperature", 1),
         top_p=llm.get("topP", 1),
-        reasoning_effort=llm.get("reasoningEffort"),
+        reasoning_effort=VOICE_REASONING_EFFORT,
         credential_name=llm.get("credentialName") or None,
         max_output_tokens=llm.get("maxOutputTokens"),
         kb_names=kb_names,
@@ -549,6 +551,7 @@ class VoiceChatBridge:
 
         try:
             await self._wait_for_warm_up()
+            mark_turn_stage("warm_up_done")
             request = build_voice_llm_request(
                 self._claims,
                 self._agent_settings,
@@ -559,10 +562,12 @@ class VoiceChatBridge:
                 if context is None:
                     context = await self._retrieve_kb(request, self._user)
                 inject_kb_context(request, context)
+            mark_turn_stage("request_built")
 
             async with get_db_session_context(
                 settings.POSTGRESQL_WORKSPACE_DB_NAME,
             ) as session:
+                mark_turn_stage("db_session_open")
                 async for chunk in self._service.stream_normalized(
                     request,
                     self._user,

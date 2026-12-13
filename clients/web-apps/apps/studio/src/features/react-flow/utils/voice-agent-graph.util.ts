@@ -13,6 +13,9 @@ export const VOICE_AGENT_NODE_NAME = "CreateVoiceAIAgent";
 /** Default first-speaker value; the Voice AI waits for the caller. */
 export const VOICE_AGENT_DEFAULT_FIRST_SPEAKER = "human";
 
+/** Default reasoning effort of a pipeline Voice AI; low keeps the first spoken word fast. */
+export const VOICE_AGENT_DEFAULT_REASONING_EFFORT = "low";
+
 /** React Flow graph plus variables associated with a VoiceAgent. */
 type VoiceAgentGraph = {
   /** Voice AI and model support nodes. */
@@ -49,7 +52,7 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
         temperature: 1,
         top_p: 1,
         max_output_tokens: null,
-        reasoning_effort: "medium",
+        reasoning_effort: VOICE_AGENT_DEFAULT_REASONING_EFFORT,
       },
     },
     {

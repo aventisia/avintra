@@ -1,7 +1,11 @@
 import type { Edge, Node } from "@xyflow/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { VOICE_AGENT_NODE_NAME, normalizeVoiceAgentGraph } from "../voice-agent-graph.util";
+import {
+  VOICE_AGENT_NODE_NAME,
+  createVoiceAgentGraph,
+  normalizeVoiceAgentGraph,
+} from "../voice-agent-graph.util";
 
 const SHARED_KEY = "__VoiceConfig__TextToSpeech";
 const PIPELINE_KEY = "__VoiceConfig__PipelineVoice";
@@ -72,5 +76,26 @@ describe("normalizeVoiceAgentGraph voice config migration", () => {
 
     expect(readValue(voiceNode, PIPELINE_KEY)).toEqual({ language: "en", voice: "", speed: 1 });
     expect(readValue(voiceNode, REALTIME_KEY)).toEqual({ language: "en", voice: "", speed: 1 });
+  });
+});
+
+describe("createVoiceAgentGraph model defaults", () => {
+  beforeEach(() => {
+    vi.stubGlobal("window", { crypto: globalThis.crypto });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("starts the pipeline model at low reasoning effort and leaves realtime at medium", () => {
+    const voiceNode = createVoiceAgentGraph().nodes[0];
+
+    expect(readValue(voiceNode, "__ModelConfig__Voice")).toMatchObject({
+      reasoning_effort: "low",
+    });
+    expect(readValue(voiceNode, "__ModelConfig__RealtimeVoice")).toMatchObject({
+      reasoning_effort: "medium",
+    });
   });
 });

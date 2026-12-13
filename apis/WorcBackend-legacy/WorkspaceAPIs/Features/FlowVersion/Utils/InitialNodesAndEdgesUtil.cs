@@ -240,7 +240,7 @@ public static class InitialNodesAndEdgesUtil
                     temperature = 1,
                     top_p = 1,
                     max_output_tokens = (int?)null,
-                    reasoning_effort = "medium"
+                    reasoning_effort = "low"
                 }
             },
             new

@@ -14,8 +14,14 @@ import { DCPFieldSchemaType } from "../../types/dcp-field-schema-type";
 import { RenderField } from "../RenderField";
 import { GroupedFieldsWrapper } from "./GroupedFieldsWrapper";
 import { VoiceFeatureCard, VoiceFeatureStatusBadge } from "./VoiceFeatureCard";
+import { VoicePronunciationField, toPronunciationRows } from "./VoicePronunciationField";
 import { VoiceVariablesField } from "./VoiceVariablesField";
 import { VoiceWebhookField } from "./VoiceWebhookField";
+import {
+  PRONUNCIATION_FIELD_NAME,
+  PRONUNCIATION_TOGGLE_NAME,
+  usePronunciationProviderNote,
+} from "./voice-pronunciation.hook";
 
 const VOICE_FEATURES_CATEGORY = "Features";
 
@@ -111,6 +117,7 @@ export const VoiceFeaturesTab = () => {
   );
 
   const { watch } = useFormContext();
+  const pronunciationNote = usePronunciationProviderNote();
 
   if (!nodeName || nodeName !== VOICE_AGENT_NODE_NAME || featuresFields.length === 0) return null;
 
@@ -119,6 +126,8 @@ export const VoiceFeaturesTab = () => {
   const webhookEnabled = watch(TOGGLE_NAMES.transcriptWebhook) === true;
 
   const sfxEnabled = watch(TOGGLE_NAMES.sfx) === true;
+  const pronunciationEnabled = watch(PRONUNCIATION_TOGGLE_NAME) === true;
+  const pronunciationTermCount = toPronunciationRows(watch(PRONUNCIATION_FIELD_NAME)).rows.length;
 
   const variablesValue = watch("__Variables__Voice");
   const escalationDestination = watch("__EscalationDestination__Voice");
@@ -138,6 +147,7 @@ export const VoiceFeaturesTab = () => {
   const escalationToggle = fieldByName.get(TOGGLE_NAMES.escalation);
   const webhookToggle = fieldByName.get(TOGGLE_NAMES.transcriptWebhook);
   const sfxToggle = fieldByName.get(TOGGLE_NAMES.sfx);
+  const pronunciationToggle = fieldByName.get(PRONUNCIATION_TOGGLE_NAME);
 
   const renderConfigField = (name: string, disabled = false) => {
     const field = fieldByName.get(name);
@@ -283,6 +293,27 @@ export const VoiceFeaturesTab = () => {
           Thinking sound, volume, and chance controls are not available yet. Sounds play in the
           browser only.
         </p>
+      </VoiceFeatureCard>
+
+      <VoiceFeatureCard
+        title="Pronunciation"
+        description="Names, acronyms and jargon, spoken the way you want them."
+        toggleName={PRONUNCIATION_TOGGLE_NAME}
+        toggleDescription={pronunciationToggle?.description}
+        fieldNames={[PRONUNCIATION_FIELD_NAME, PRONUNCIATION_TOGGLE_NAME]}
+        badge={
+          <VoiceFeatureStatusBadge
+            enabled={pronunciationEnabled}
+            configured={pronunciationTermCount > 0}
+          />
+        }
+      >
+        <VoicePronunciationField
+          name={PRONUNCIATION_FIELD_NAME}
+          disabled={!pronunciationEnabled}
+          size="sm"
+        />
+        {pronunciationNote && <p className="text-2xs text-muted-foreground">{pronunciationNote}</p>}
       </VoiceFeatureCard>
 
       <VoiceFeatureCard

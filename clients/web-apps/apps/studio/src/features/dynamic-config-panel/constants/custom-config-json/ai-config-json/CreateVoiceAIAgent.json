@@ -369,7 +369,7 @@
       "description": "Use the pronunciation list below when the voice speaks. Turn this off to keep the list but speak the original text.",
       "defaultValue": false,
       "required": false,
-      "category": "Pronunciation"
+      "category": "Features"
     },
     {
       "direction": "Input",
@@ -379,7 +379,7 @@
       "description": "Speak terms, names, and acronyms with an intended pronunciation. Add a term and how it should be spoken, for example term API spoken as A P I. Matching is case-insensitive and uses the longest term first. Applies to pipeline speech synthesis and realtime speech.",
       "defaultValue": [],
       "required": false,
-      "category": "Pronunciation"
+      "category": "Features"
     },
     {
       "direction": "Input",

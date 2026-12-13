@@ -11,7 +11,13 @@ import wave
 
 from livekit import rtc
 
-from voice_agent.benchmark import load_prompt, peak_level, summarize, summarize_turn_split
+from voice_agent.benchmark import (
+    gate_failures,
+    load_prompt,
+    peak_level,
+    summarize,
+    summarize_turn_split,
+)
 
 
 def test_load_prompt_splits_a_wav_into_20ms_chunks(tmp_path):
@@ -58,3 +64,47 @@ def test_turn_split_reports_first_turn_apart_from_warm_turns():
     assert "| 800 / 800 / 800 / 800 / 800 | 600 / 700 / 700 / 650 / 700 |" in (
         summarize_turn_split(rows)
     )
+
+
+def _rows(*values: int | None) -> list[dict]:
+    return [
+        {"turn": index, "first_audio_ms": value} for index, value in enumerate(values, 1)
+    ]
+
+
+def test_gate_passes_when_both_percentiles_are_within_budget():
+    rows = _rows(*[800] * 9, 1000)
+
+    assert gate_failures(rows, max_p50_ms=900, max_p95_ms=1100) == []
+
+
+def test_gate_names_each_percentile_that_is_over_budget():
+    rows = _rows(*[1000] * 9, 1500)
+
+    assert gate_failures(rows, max_p50_ms=900, max_p95_ms=1100) == [
+        "p50 1000 ms is over the 900 ms budget",
+        "p95 1500 ms is over the 1100 ms budget",
+    ]
+
+
+def test_gate_only_checks_the_budgets_that_were_given():
+    rows = _rows(*[1000] * 10)
+
+    assert gate_failures(rows, max_p50_ms=None, max_p95_ms=1100) == []
+    assert gate_failures(rows, max_p50_ms=900, max_p95_ms=None) == [
+        "p50 1000 ms is over the 900 ms budget"
+    ]
+
+
+def test_gate_fails_instead_of_passing_vacuously_on_a_short_sample():
+    assert gate_failures(_rows(*[500] * 9), max_p50_ms=900, max_p95_ms=900) == [
+        "9 measured turns; the gate needs at least 10"
+    ]
+
+
+def test_gate_fails_when_a_turn_got_no_agent_audio():
+    rows = _rows(*[500] * 10, None)
+
+    assert gate_failures(rows, max_p50_ms=900, max_p95_ms=900) == [
+        "1 of 11 turns got no agent audio"
+    ]

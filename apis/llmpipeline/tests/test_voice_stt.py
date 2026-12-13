@@ -152,10 +152,12 @@ def test_speech_is_transcribed_as_one_final_event_with_one_wav_utterance():
 class _TimingEvents:
     def __init__(self) -> None:
         self.durations: list[int] = []
+        self.details: list[dict[str, int]] = []
         self.empty_transcripts = 0
 
-    def stt_final(self, duration_ms: int) -> None:
+    def stt_final(self, duration_ms: int, **detail: int) -> None:
         self.durations.append(duration_ms)
+        self.details.append(detail)
 
     def empty_transcript(self) -> None:
         self.empty_transcripts += 1
@@ -177,6 +179,11 @@ def test_final_utterance_records_the_stt_duration_before_the_turn_starts():
     assert len(events.durations) == 1
     assert events.durations[0] >= 0
     assert events.empty_transcripts == 0
+    [detail] = events.details
+    assert detail["audio_ms"] == 100
+    assert detail["sample_rate"] == 16000
+    assert detail["payload_kb"] >= 1
+    assert detail["encode_ms"] >= 0
 
 
 def test_empty_vad_buffer_does_not_call_the_provider_or_emit_a_transcript():

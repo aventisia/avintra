@@ -296,6 +296,7 @@ class LiteLLMTTSSynthesizeStream(tts.SynthesizeStream):
         if frames and self._session_events is not None:
             self._session_events.tts_synthesis_started(self._turn_id, at=started_at)
             self._session_events.tts_first_frame(self._turn_id)
+            self._session_events.tts_path(self._turn_id, streamed=False)
         for frame in frames:
             output_emitter.push_frame(frame)
             if not self._first_audio_sent and self._session_events is not None:
@@ -335,6 +336,7 @@ class LiteLLMTTSSynthesizeStream(tts.SynthesizeStream):
                             emitted = True
                             if self._session_events is not None:
                                 self._session_events.tts_first_frame(self._turn_id)
+                                self._session_events.tts_path(self._turn_id, streamed=True)
                         output_emitter.push_frame(frame)
                         if not self._first_audio_sent and self._session_events is not None:
                             self._first_audio_sent = True
