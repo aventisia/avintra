@@ -139,3 +139,53 @@ def test_a_spoken_reply_cut_off_by_the_caller_still_counts_as_interrupted():
     timings = _turn_timings(published)
     assert [timing["interrupted"] for timing in timings] == [True, False]
     assert [timing["voice_turn_timing"]["turn_index"] for timing in timings] == [1, 2]
+
+
+def test_the_turn_timing_reports_the_engine_stage_marks_the_stt_payload_and_the_tts_path():
+    published: list[dict] = []
+    events = VoiceSessionEvents("c", publish=published.append)
+
+    events.user_state("speaking")
+    spoken_until = time.perf_counter()
+    events.user_state("listening", at=spoken_until)
+    events.stt_final(900, encode_ms=12, payload_kb=96, audio_ms=3000, sample_rate=16000)
+    events.caller_transcript("hello")
+    turn_id = events.begin_turn()
+    started_at = time.perf_counter()
+    events.record_llm_marks(
+        turn_id,
+        {"warm_up_done": started_at + 0.005, "model_first_chunk": started_at + 0.7},
+    )
+    events.assistant_delta(turn_id, "Hi.")
+    events.tts_path(turn_id, streamed=True)
+    events.state("speaking")
+    events.tts_first_audio(turn_id)
+    events.finish_turn(turn_id, persist=False)
+
+    [timing] = _turn_timings(published)
+    report = timing["voice_turn_timing"]
+    assert report["stt_detail"] == {
+        "encode_ms": 12,
+        "payload_kb": 96,
+        "audio_ms": 3000,
+        "sample_rate": 16000,
+    }
+    assert set(report["llm_marks_ms"]) == {"warm_up_done", "model_first_chunk"}
+    assert report["llm_marks_ms"]["model_first_chunk"] >= 690
+    assert report["tts_streamed"] is True
+
+
+def test_a_turn_without_stage_marks_adds_no_breakdown_keys():
+    published: list[dict] = []
+    events = VoiceSessionEvents("c", publish=published.append)
+
+    events.caller_transcript("hello")
+    turn_id = events.begin_turn()
+    events.assistant_delta(turn_id, "Hi.")
+    events.finish_turn(turn_id, persist=False)
+
+    [timing] = _turn_timings(published)
+    report = timing["voice_turn_timing"]
+    assert "stt_detail" not in report
+    assert "llm_marks_ms" not in report
+    assert "tts_streamed" not in report

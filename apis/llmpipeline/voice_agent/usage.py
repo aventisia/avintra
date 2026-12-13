@@ -206,8 +206,11 @@ class StreamingSTTUsageRecorder:
             return
 
         service = get_credit_service_type(request.provider, request.model, "service")
+        # IMPORTANT NOTE: a model without a credit service type records nothing,
+        # like the batch STT provider; raising here would retry the same seconds
+        # on every flush.
         if not service:
-            raise ValueError(f"Unsupported model for credit usage: {request.model}")
+            return None
 
         entry = build_byok_entry(
             service,

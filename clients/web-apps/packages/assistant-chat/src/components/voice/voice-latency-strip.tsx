@@ -1,15 +1,17 @@
 import { cn } from "@avplatform/ui/lib";
 import { Tooltip } from "@avplatform/ui/tooltip";
+import {
+  type VoiceTurnStage,
+  type VoiceTurnStageKey,
+  getPipelineTurnStages,
+  isRealtimeVoiceTurn,
+} from "@avplatform/voice-client";
 
 import type { VoiceTurnLatency } from "../../types/voice-call.type";
 
 const PIPELINE_TARGET_MS = 1100;
 const REALTIME_TARGET_MS = 950;
 const END_TO_END_SLOW_MS = 1500;
-
-// IMPORTANT NOTE: only pipeline turns report an STT duration, so a null one
-// marks a realtime turn.
-const isRealtimeTurn = (latency: VoiceTurnLatency) => latency.speechToTextMs === null;
 
 const claimTone = (ms: number, targetMs: number) =>
   ms <= targetMs ? "text-ok" : ms <= END_TO_END_SLOW_MS ? "text-warn" : "text-bad";
@@ -23,8 +25,43 @@ type LatencyRow = {
   description: string;
 };
 
-const getRows = (latency: VoiceTurnLatency, targetMs: number, heardMs: number | null) =>
-  [
+const STAGE_COPY: Record<VoiceTurnStageKey, { label: string; description: string }> = {
+  silence: {
+    label: "Silence wait",
+    description:
+      "From the caller going quiet until the final speech-to-text call began: the silence and end-of-turn wait.",
+  },
+  endpointing: {
+    label: "Endpointing",
+    description:
+      "From the caller going quiet to the final transcript, including the speech-to-text service's finishing time.",
+  },
+  stt: {
+    label: "STT",
+    description: "Time the speech-to-text service took for the caller's final transcript.",
+  },
+  firstToken: {
+    label: "First token",
+    description: "From the final transcript to the language model's first token.",
+  },
+  firstAudio: {
+    label: "TTS",
+    description: "From the language model's first token to the first synthesized audio.",
+  },
+};
+
+const getStageRows = (stages: VoiceTurnStage[]): LatencyRow[] =>
+  stages.map(({ key, ms }) => ({
+    label: STAGE_COPY[key].label,
+    value: ms,
+    description: `${STAGE_COPY[key].description} The stages add up to Caller → speaking.`,
+  }));
+
+const getBreakdownRows = (latency: VoiceTurnLatency): LatencyRow[] => {
+  const stages = isRealtimeVoiceTurn(latency) ? null : getPipelineTurnStages(latency);
+  if (stages) return getStageRows(stages);
+
+  return [
     {
       label: "STT",
       value: latency.speechToTextMs,
@@ -33,12 +70,13 @@ const getRows = (latency: VoiceTurnLatency, targetMs: number, heardMs: number | 
     {
       label: "Endpointing",
       value: latency.endpointingMs,
-      description: "From the caller going quiet to the final transcript.",
+      description:
+        "From the caller going quiet to the final transcript. Includes the speech-to-text time.",
     },
     {
       label: "First token",
       value: latency.firstTokenMs,
-      description: "From the request to the language model to its first token.",
+      description: "From the final transcript to the language model's first token.",
     },
     {
       label: "TTFT",
@@ -48,19 +86,25 @@ const getRows = (latency: VoiceTurnLatency, targetMs: number, heardMs: number | 
     {
       label: "First audio",
       value: latency.firstAudioMs,
-      description: isRealtimeTurn(latency)
+      description: isRealtimeVoiceTurn(latency)
         ? "From the caller going quiet to the realtime model's first audio."
-        : "From the request to the language model to the first synthesized audio.",
+        : "From the final transcript to the first synthesized audio. Includes the first token.",
     },
     {
       label: "Response",
       value: latency.durationMs,
       description: "Length of the realtime model's full reply.",
     },
+  ];
+};
+
+const getRows = (latency: VoiceTurnLatency, targetMs: number, heardMs: number | null) =>
+  [
+    ...getBreakdownRows(latency),
     {
       label: "Caller → speaking",
       value: latency.callerToSpeakingMs,
-      description: `Measured on the server: the caller going quiet to the agent's first audio. Target ${targetMs} ms.`,
+      description: `Measured on the server: the caller going quiet to the agent's first audio frame handed to the call, before network delivery and the browser's buffering. Target ${targetMs} ms.`,
     },
     {
       label: "Heard",
@@ -77,15 +121,16 @@ export type VoiceLatencyStripProps = {
 };
 
 /**
- * Per-turn timing by stage. Only caller-to-first-audio is scored, against
- * 950 ms realtime / 1100 ms pipeline: the browser figure when known, else the server's.
+ * Per-turn timing by stage; a pipeline turn's stages add up to caller-to-speaking. Only
+ * caller-to-first-audio is scored, against 950 ms realtime / 1100 ms pipeline: the browser
+ * figure when known, else the server's.
  */
 export const VoiceLatencyStrip = ({
   latency,
   heardMs = null,
   className,
 }: VoiceLatencyStripProps) => {
-  const targetMs = isRealtimeTurn(latency) ? REALTIME_TARGET_MS : PIPELINE_TARGET_MS;
+  const targetMs = isRealtimeVoiceTurn(latency) ? REALTIME_TARGET_MS : PIPELINE_TARGET_MS;
   const scoredLabel = heardMs === null ? "Caller → speaking" : "Heard";
   const rows = getRows(latency, targetMs, heardMs).filter(
     (row): row is LatencyRow & { value: number } => row.value !== null,

@@ -12,6 +12,7 @@ from app.core.database import dispose_all_db_engines
 from app.features.extract_file_text.extract_file_text_routes import router as extract_file_text_router
 from app.dependencies.authorize import authorize
 from app.features.llm_providers.llm_providers_routes import router as llm_router
+from app.features.litellm.core.background_usage import drain_usage_posts
 from app.features.litellm.router import router as llm_v2_router
 from app.features.langgraph.graphs.langraph_routes import router as langgraph_router
 from app.features.vector_stores.vector_stores_routes import router as vector_stores_router
@@ -23,6 +24,8 @@ from app.features.custom_tools.routes import router as custom_tools_router
 from app.features.voice_sessions.router import router as voice_sessions_router
 from app.features.voice_sessions.reconciler import start_reconciler, stop_reconciler
 from app.core.logger import logger
+
+USAGE_DRAIN_TIMEOUT_SECONDS = 10.0
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -57,6 +60,7 @@ async def lifespan(_: FastAPI):
                 await stop_reconciler(reconciler)
             except Exception:
                 logger.exception("[voice-reconciler] failed to stop cleanly.")
+        await drain_usage_posts(USAGE_DRAIN_TIMEOUT_SECONDS)
         await dispose_all_db_engines()
 
 

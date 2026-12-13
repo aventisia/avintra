@@ -93,7 +93,7 @@ from .stt_adapter import (
     build_stt,
     build_stt_request,
     build_user,
-    uses_streaming_stt,
+    is_streaming_adapter,
 )
 from .tool_bridge import KNOWLEDGE_SYSTEM_INSTRUCTION, RealtimeToolBridge
 from .tts_adapter import LiteLLMTTS, build_tts_request
@@ -1250,7 +1250,7 @@ async def run_pipeline_session(session: VoiceSession) -> None:
         session.close_code = error.code
         session.mark_closed("error", error=True)
         return
-    streaming = uses_streaming_stt(request)
+    streaming = is_streaming_adapter(pipeline_stt)
     if streaming:
         session.stt_usage = StreamingSTTUsageRecorder(claims, request)
     vad_silence, min_delay = turn_end_waits(streaming)

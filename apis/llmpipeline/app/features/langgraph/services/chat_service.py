@@ -15,6 +15,7 @@ from langgraph.types import Command
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logger import logger
+from app.core.turn_trace import mark_turn_stage
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.checkpoint.memory import graph_memory
 from app.features.langgraph.graphs.graph_factory import build_chat_graph
@@ -52,6 +53,7 @@ from app.features.langgraph.tools.tool_resolver import (
     register_configured_custom_tools,
     resolve_configured_platform_tools,
 )
+from app.features.litellm.core.background_usage import post_in_background
 from app.features.litellm.core.credit_utils import agent_has_fixed_credits
 from app.features.litellm.core.credentials import is_byok
 from app.features.llm_providers.llm_providers_schemas import (
@@ -455,11 +457,13 @@ class ChatService:
         else:
             if db_session is not None:
                 await self._load_turn_tools(request, user, db_session)
+            mark_turn_stage("tools_loaded")
 
             graph = self._graph(
                 request=request,
                 user=user,
             )
+            mark_turn_stage("graph_ready")
             config = self._thread_config(conversation_id)
 
             if (
@@ -510,6 +514,7 @@ class ChatService:
                 config=config,
                 db_session=db_session,
             )
+            mark_turn_stage("input_prepared")
 
             if not request.is_temp_chat and db_session is not None and request_messages:
                 await self.conversation_service.save_message(
@@ -527,6 +532,7 @@ class ChatService:
                 # a discarded attempt or barge-in must leave nothing behind.
                 if not request.is_voice_agent:
                     await db_session.commit()
+            mark_turn_stage("user_saved")
 
             graph_input = {
                 "messages": messages,
@@ -569,6 +575,9 @@ class ChatService:
             data = event.get("data", {})
             event_metadata = event.get("metadata", {})
             node_name = event_metadata.get("langgraph_node")
+            mark_turn_stage("graph_first_event")
+            if event_type == "on_chat_model_start" and node_name != "agent_selector":
+                mark_turn_stage("model_started")
 
             # Token-level deltas from the chat model.
             if event_type == "on_chat_model_stream":
@@ -577,6 +586,7 @@ class ChatService:
                 # text, so they stay out of the stream and the buffer.
                 if node_name == "agent_selector":
                     continue
+                mark_turn_stage("model_first_chunk")
                 chunk = data.get("chunk")
                 if chunk is not None:
                     cited_numbers = web_sources.add(chunk)
@@ -1747,6 +1757,36 @@ class ChatService:
         ).get("reasoning", 0)
 
         if self.credit_usage_service:
+            self._dispatch_usage(request, response, jwt, space_id)
+
+        return response
+
+    def _dispatch_usage(
+        self,
+        request: LLMRequest,
+        response: LLMResponse,
+        jwt: str,
+        space_id: str | None,
+    ) -> None:
+        usage_response = response.model_copy()
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            self._record_usage(request, usage_response, jwt, space_id)
+            return
+
+        # IMPORTANT NOTE: both usage posts are blocking HTTP calls and this runs
+        # on the voice event loop, so they go to a thread after the reply is built.
+        post_in_background(self._record_usage, request, usage_response, jwt, space_id)
+
+    def _record_usage(
+        self,
+        request: LLMRequest,
+        response: LLMResponse,
+        jwt: str,
+        space_id: str | None,
+    ) -> None:
+        try:
             if is_byok(request.credential_name):
                 self.credit_usage_service.post_byok_usage(
                     request=request,
@@ -1761,8 +1801,11 @@ class ChatService:
                     jwt=jwt,
                     space_id=space_id,
                 )
-
-        return response
+        except Exception:
+            logger.exception(
+                "Failed to record usage for conversation_id=%s",
+                request.conversation_id,
+            )
 
     def _normalize_chat_agent_output(
         self,
