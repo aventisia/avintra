@@ -1,6 +1,14 @@
 const INLINE_SKILL_PATTERN = /(?:^|\s)\/([A-Za-z0-9][A-Za-z0-9_-]*)/g;
 
-export const INLINE_SKILL_RESERVED: readonly string[] = ["new", "files"];
+export const INLINE_SKILL_RESERVED: readonly string[] = [
+  "new",
+  "files",
+  "table",
+  "chart",
+  "page",
+  "diagram",
+  "doc",
+];
 
 export const INLINE_SKILL_MAX_COUNT = 20;
 

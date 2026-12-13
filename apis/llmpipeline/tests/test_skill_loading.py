@@ -5,7 +5,12 @@ Run from ``apis/llmpipeline``:
     ./venv/bin/python -m pytest tests/test_skill_loading.py -q
 """
 
+import asyncio
+from types import SimpleNamespace
+from uuid import uuid4
+
 from app.features.langgraph.schemas.skill_schema import SkillConfig
+from app.features.langgraph.skills import skill_loader
 from app.features.langgraph.skills.skill_loader import (
     build_skill_prompt,
     expand_required_skill_names,
@@ -93,3 +98,138 @@ def test_reload_drops_skills_no_longer_active():
     )
     registry.replace_tenant_skills("tenant-a", [])
     assert registry.get_for_tenant("old", "tenant-a") is None
+
+
+def _custom_skill(name: str, content: str) -> SimpleNamespace:
+    tenant_id = uuid4()
+    return SimpleNamespace(
+        id=uuid4(),
+        tenant_id=tenant_id,
+        name=name,
+        description="",
+        is_active=True,
+        files=[
+            SimpleNamespace(
+                id=uuid4(),
+                file_name="SKILL.md",
+                file_type="Markdown",
+                content=content,
+            )
+        ],
+    )
+
+
+def test_string_license_front_matter_builds_a_config():
+    config = skill_loader._build_custom_skill_config(
+        _custom_skill(
+            "licensed",
+            "---\nname: licensed\ndescription: d\nlicense: MIT\n---\nbody",
+        )
+    )
+
+    assert config is not None
+    assert config.name == "licensed"
+    assert config.description == "d"
+    assert config.license.name == "MIT"
+
+
+def test_front_matter_scalar_lists_are_normalized():
+    config = skill_loader._build_custom_skill_config(
+        _custom_skill(
+            "child",
+            "---\nname: child\ndescription: d\ntags: ui\n"
+            "providers: anthropic\nrequires: parent\n---\n",
+        )
+    )
+
+    assert config is not None
+    assert config.metadata["tags"] == ["ui"]
+    assert config.metadata["providers"] == ["anthropic"]
+    assert config.metadata["requires"] == ["parent"]
+
+
+class _FakeScalarResult:
+    def __init__(self, items):
+        self._items = items
+
+    def unique(self):
+        return self
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return self._items
+
+
+class _FakeSkillSession:
+    def __init__(self, custom, library):
+        self._results = [
+            _FakeScalarResult(custom),
+            _FakeScalarResult(library),
+        ]
+
+    async def execute(self, _statement):
+        return self._results.pop(0)
+
+
+def test_loader_keeps_a_library_skill_with_a_string_license():
+    licensed = _custom_skill(
+        "licensed",
+        "---\nname: licensed\ndescription: d\nlicense: MIT\n---\nbody",
+    )
+    registry = SkillRegistry()
+
+    loaded = asyncio.run(
+        skill_loader.load_custom_skills(
+            registry,
+            _FakeSkillSession([], [licensed]),
+            str(licensed.tenant_id),
+            env_type="dev",
+        )
+    )
+
+    assert [config.name for config in loaded] == ["licensed"]
+
+    resolved = resolve_skill_configs(
+        registry,
+        ["licensed"],
+        tenant_id=str(licensed.tenant_id),
+        tenant_only=True,
+    )
+    assert [config.name for config in resolved] == ["licensed"]
+    prompt = build_skill_prompt(resolved)
+    assert prompt is not None
+    assert "- licensed:" in prompt
+    assert "body" in prompt
+
+
+def test_loader_skips_a_skill_that_fails_to_build(monkeypatch):
+    good = _custom_skill("good", "")
+    bad = _custom_skill("bad", "")
+
+    def build(skill):
+        if skill.name == "bad":
+            raise ValueError("bad front-matter")
+        return SkillConfig(name=skill.name, description="d")
+
+    monkeypatch.setattr(skill_loader, "_build_custom_skill_config", build)
+    registry = SkillRegistry()
+
+    loaded = asyncio.run(
+        skill_loader.load_custom_skills(
+            registry,
+            _FakeSkillSession([], [bad, good]),
+            str(good.tenant_id),
+            env_type="dev",
+        )
+    )
+
+    assert [config.name for config in loaded] == ["good"]
+    resolved = resolve_skill_configs(
+        registry,
+        ["good", "bad"],
+        tenant_id=str(good.tenant_id),
+        tenant_only=True,
+    )
+    assert [config.name for config in resolved] == ["good"]
