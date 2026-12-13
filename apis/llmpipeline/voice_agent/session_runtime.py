@@ -1270,7 +1270,7 @@ async def run_pipeline_session(session: VoiceSession) -> None:
     bridge.start_warm_up()
     stream_tts = (
         tts_provider.stream_synthesize
-        if supports_streaming(tts_request.provider)
+        if supports_streaming(tts_request.provider, tts_request.model)
         else None
     )
     session.agent_session = AgentSession(
