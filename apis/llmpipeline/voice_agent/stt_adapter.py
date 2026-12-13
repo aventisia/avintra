@@ -157,6 +157,14 @@ def _build_streaming_stt(request: STTRequest, user: User) -> stt.STT | None:
 class _GeminiManualVADSTT(GoogleGeminiSTT):
     """Gemini Live transcription whose turn boundaries come from the caller VAD."""
 
+    def __init__(self, **options: Any) -> None:
+        super().__init__(**options)
+        # IMPORTANT NOTE: LiveKit only flushes a stream whose STT declares manual
+        # flush capability, and that flush is the activity boundary this stream
+        # turns into a transcript, so without it the provider's own silence timer
+        # decides the turns.
+        self._capabilities.manual_flush = True
+
     def stream(
         self,
         *,

@@ -504,6 +504,7 @@ def test_gemini_streaming_leaves_turn_ends_to_the_caller_vad(monkeypatch):
     assert config.response_modalities == ["TEXT"]
     assert config.realtime_input_config.automatic_activity_detection.disabled is True
     assert config.input_audio_transcription.language_codes == []
+    assert adapter.capabilities.manual_flush is True
 
 
 class _FakeSession:
