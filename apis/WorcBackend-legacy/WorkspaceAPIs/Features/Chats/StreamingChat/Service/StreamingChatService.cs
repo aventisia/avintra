@@ -1257,6 +1257,7 @@ public class StreamingChatService : IStreamingChatService
                         !disabledSkills.Any(ts => ts.SkillId == w.Id)
                     ) ||
                     (
+                        w.Type != ComponentTypeEnum.Platform &&
                         w.TenantId == currentTenantId &&
                         (currentSpaceId == Guid.Empty ? w.SpaceId == null : w.SpaceId == currentSpaceId) &&
                         w.EnvType == _currentTenantService.CurrentEnvType &&

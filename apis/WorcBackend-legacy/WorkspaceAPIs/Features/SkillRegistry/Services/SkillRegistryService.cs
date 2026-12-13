@@ -339,6 +339,7 @@ public class SkillRegistryService : ISkillRegistryService
                     ))
                 .Include(i => i.CreatedByUser)
                 .Include(i => i.LastModifiedByUser)
+                .OrderBy(i => i.Type == ComponentTypeEnum.Platform ? 0 : 1)
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
 
@@ -506,6 +507,7 @@ public class SkillRegistryService : ISkillRegistryService
             // and set audit fields.
             var newSkill = skillDto.Adapt<Skill>();
             newSkill.Type = isLibrarySkill ? ComponentTypeEnum.Platform : ComponentTypeEnum.Custom;
+            newSkill.IsGlobal = isLibrarySkill && skillDto.IsGlobal;
             newSkill.EnvType = _currentTenantService.CurrentEnvType;
             newSkill.CreatedByUserId = _userId;
             newSkill.LastModifiedByUserId = _userId;
@@ -514,6 +516,7 @@ public class SkillRegistryService : ISkillRegistryService
             if (newSkill.Type == ComponentTypeEnum.Platform)
             {
                 newSkill.SpaceId = null;
+                newSkill.IsTenantWideAccess = false;
             }
 
 
@@ -924,7 +927,7 @@ public class SkillRegistryService : ISkillRegistryService
                 existingSkill.Id,
                 ResourceTypeEnum.Skill,
                 existingSkill.CreatedByUserId,
-                existingSkill.IsTenantWideAccess,
+                existingSkill.IsTenantWideAccess && existingSkill.Type != ComponentTypeEnum.Platform,
                 new[]
                 {
                     ResourceAccessTypeEnum.Owner,
@@ -933,7 +936,7 @@ public class SkillRegistryService : ISkillRegistryService
             );
 
             // Return forbidden when user lacks update permission.
-            if (!canEdit)
+            if (!canEdit || LacksLibraryWriteRole(existingSkill))
             {
                 _logger.LogWarning("User {UserId} attempted unauthorized skill update {SkillId}", _userId, existingSkill.Id);
                 serviceResponse.Message = "You do not have access to update this skill";
@@ -952,7 +955,8 @@ public class SkillRegistryService : ISkillRegistryService
                 existingSkill.Description = skillDto.Description;
             }
 
-            if (existingSkill.IsTenantWideAccess != skillDto.IsTenantWideAccess)
+            if (existingSkill.Type != ComponentTypeEnum.Platform &&
+                existingSkill.IsTenantWideAccess != skillDto.IsTenantWideAccess)
             {
                 existingSkill.IsTenantWideAccess = skillDto.IsTenantWideAccess;
             }
@@ -1073,7 +1077,7 @@ public class SkillRegistryService : ISkillRegistryService
             );
 
             // Return forbidden when user lacks delete permission.
-            if (!canDelete)
+            if (!canDelete || LacksLibraryWriteRole(skill))
             {
                 _logger.LogWarning("User {UserId} attempted unauthorized skill deletion {SkillId}", _userId, skill.Id);
                 serviceResponse.Message = "You do not have access to delete this skill";
@@ -1173,7 +1177,7 @@ public class SkillRegistryService : ISkillRegistryService
                 );
 
                 // Return forbidden if any skill cannot be deleted by the user.
-                if (!canDelete)
+                if (!canDelete || LacksLibraryWriteRole(skill))
                 {
                     _logger.LogWarning("User {UserId} attempted unauthorized bulk skill deletion", _userId);
                     serviceResponse.Message = "You do not have access to delete one or more skills";
@@ -1419,6 +1423,7 @@ public class SkillRegistryService : ISkillRegistryService
                             !disabledSkills.Any(ts => ts.SkillId == w.Id)
                         ) ||
                         (
+                            w.Type != ComponentTypeEnum.Platform &&
                             w.TenantId == currentTenantId &&
                             (currentSpaceId == Guid.Empty ? w.SpaceId == null : w.SpaceId == currentSpaceId) &&
                             w.EnvType == _currentTenantService.CurrentEnvType &&
@@ -1455,6 +1460,21 @@ public class SkillRegistryService : ISkillRegistryService
         }
 
         return serviceResponse;
+    }
+
+    private bool LacksLibraryWriteRole(Skill skill)
+    {
+        if (skill.Type != ComponentTypeEnum.Platform)
+        {
+            return false;
+        }
+
+        var isSuperAdmin = _userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString());
+        return skill.IsGlobal
+            ? !isSuperAdmin
+            : !(isSuperAdmin ||
+                _userManagementGuardService.HasRole(CustomRolesEnum.TA.ToString()) ||
+                _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()));
     }
 
     /// <summary>
