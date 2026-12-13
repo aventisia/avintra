@@ -33,7 +33,7 @@ function readLatestReleaseTag(): string {
       .trim()
       .replace(/^v/, "");
   } catch {
-    // IMPORTANT NOTE: Docker builds copy no .git, so the footer then shows no version.
+    // IMPORTANT NOTE: Docker builds hold no .git, so CI passes VITE_APP_VERSION (web.Dockerfile); without it the footer shows no version.
     return "";
   }
 }

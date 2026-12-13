@@ -26,4 +26,4 @@ Build from the project root:
 docker build --platform linux/amd64 -f deploy/docker/web.Dockerfile --target edge -t aventisia/avintra-edge:<tag> .
 ```
 
-The web-app lockfile carries only x64 native binaries, so the build targets `linux/amd64`; on Apple Silicon it runs under emulation and is slow.
+The web-app lockfile carries only x64 native binaries, so the build targets `linux/amd64`; on Apple Silicon it runs under emulation and is slow. Pass `--build-arg APP_VERSION=<X.Y.Z>` (the newest `vX.Y.Z` tag without its `v`) to show the release version in the Workspace sidebar; the build context holds no `.git`.

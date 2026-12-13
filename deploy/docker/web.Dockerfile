@@ -6,6 +6,9 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 
 FROM deps AS build-frontend
 ARG BUILD_MODE=production
+# IMPORTANT NOTE: the build context holds no .git, so vite.config.ts cannot read a release tag; CI passes the version instead.
+ARG APP_VERSION=
+ENV VITE_APP_VERSION=${APP_VERSION}
 RUN npx turbo run build --filter=accounts --filter=workspace --filter=studio -- --mode=${BUILD_MODE}
 
 FROM deps AS build-global-admin
