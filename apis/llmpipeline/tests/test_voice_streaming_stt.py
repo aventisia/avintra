@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from livekit import rtc
 from livekit.agents import metrics, stt
 from livekit.plugins import elevenlabs, openai
 from livekit.plugins.google.beta import GeminiSTT
@@ -490,3 +491,106 @@ def test_gemini_streaming_is_a_streaming_adapter(monkeypatch):
     adapter = build_stt(request=request, user=build_user(_claims()), vad=object())
 
     assert is_streaming_adapter(adapter) is True
+
+
+def test_gemini_streaming_leaves_turn_ends_to_the_caller_vad(monkeypatch):
+    _patch_credentials(monkeypatch, {"api_key": "gemini-key"})
+    request = build_stt_request(_claims(), _gemini_settings())
+    adapter = build_stt(request=request, user=build_user(_claims()), vad=object())
+
+    assert isinstance(adapter, stt_adapter._GeminiManualVADSTT)
+    config = stt_adapter._gemini_live_config(adapter._opts)
+
+    assert config.response_modalities == ["TEXT"]
+    assert config.realtime_input_config.automatic_activity_detection.disabled is True
+    assert config.input_audio_transcription.language_codes == []
+
+
+class _FakeSession:
+    def __init__(self, finalized: asyncio.Event | None = None) -> None:
+        self.calls: list[dict] = []
+        self._finalized = finalized
+
+    async def send_realtime_input(self, **kwargs) -> None:
+        self.calls.append(kwargs)
+        if self._finalized is not None and "activity_end" in kwargs:
+            self._finalized.set()
+
+
+class _FakeFrames:
+    def __init__(self, items: list) -> None:
+        self._items = items
+
+    def __aiter__(self):
+        async def iterate():
+            for item in self._items:
+                yield item
+
+        return iterate()
+
+
+class _FakeFlush:
+    pass
+
+
+def test_gemini_streaming_splits_turns_at_each_vad_flush():
+    frame = rtc.AudioFrame.create(16000, 1, 320)
+    finalized = asyncio.Event()
+    session = _FakeSession(finalized)
+
+    asyncio.run(
+        stt_adapter._forward_audio_with_activity(
+            _FakeFrames([frame, _FakeFlush(), frame, _FakeFlush()]),
+            session,
+            sample_rate=16000,
+            flush_sentinel=_FakeFlush,
+            finalized=finalized,
+        )
+    )
+
+    assert [next(iter(call)) for call in session.calls] == [
+        "activity_start",
+        "audio",
+        "activity_end",
+        "activity_start",
+        "audio",
+        "activity_end",
+    ]
+    assert session.calls[1]["audio"].mime_type == "audio/pcm;rate=16000"
+
+
+def test_gemini_streaming_holds_the_next_activity_until_the_final_arrives():
+    frame = rtc.AudioFrame.create(16000, 1, 320)
+    finalized = asyncio.Event()
+    session = _FakeSession()
+
+    def kinds():
+        return [next(iter(call)) for call in session.calls]
+
+    async def run():
+        task = asyncio.create_task(
+            stt_adapter._forward_audio_with_activity(
+                _FakeFrames([frame, _FakeFlush(), frame]),
+                session,
+                sample_rate=16000,
+                flush_sentinel=_FakeFlush,
+                finalized=finalized,
+            )
+        )
+        await asyncio.sleep(0.01)
+
+        assert kinds() == ["activity_start", "audio", "activity_end"]
+
+        finalized.set()
+        await task
+
+    asyncio.run(run())
+
+    assert kinds() == [
+        "activity_start",
+        "audio",
+        "activity_end",
+        "activity_start",
+        "audio",
+        "activity_end",
+    ]

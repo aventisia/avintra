@@ -39,6 +39,10 @@ model, `openai.STT(use_realtime=True)` for the caller's own OpenAI key on
 transcribe model (the catalog's batch `gemini-3.5-transcribe` name is mapped to
 the Live variant), resolving each key through the shared credential path. All
 three stream interim `transcript.interim` captions and keep VAD turn detection.
+The Gemini stream disables the provider's own VAD and marks each caller VAD
+segment as a Live activity, because the provider's silence timer otherwise
+merges a caller's next prompt into the previous turn or drops it; each activity
+finalizes about 0.3 s after the VAD end.
 Every other model keeps `StreamAdapter(LiteLLMSTT)`, including `whisper-1`, the
 diarize model, platform-keyed OpenAI, and an OpenAI credential whose API base is
 not `api.openai.com`, since only that host is known to serve the realtime
