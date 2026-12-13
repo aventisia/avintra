@@ -212,6 +212,16 @@ def load_platform_skills(
     return loaded
 
 
+def _string_list(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple, set)):
+        return [str(item) for item in value if isinstance(item, (str, int, float))]
+    return []
+
+
 def _build_custom_skill_config(skill: Skill) -> SkillConfig | None:
     """
     Build a ``SkillConfig`` from a database ``Skill`` row.
@@ -242,6 +252,7 @@ def _build_custom_skill_config(skill: Skill) -> SkillConfig | None:
 
     tags: list[str] = []
     providers: list[str] = []
+    requires: list[str] = []
     license_block: dict[str, Any] = {}
     references: list[dict[str, Any]] = []
     frontmatter_name = ""
@@ -255,11 +266,22 @@ def _build_custom_skill_config(skill: Skill) -> SkillConfig | None:
                 if len(parts) >= 3:
                     parsed = yaml.safe_load(parts[1]) or {}
                     if isinstance(parsed, dict):
-                        frontmatter_name = parsed.get("name") or ""
-                        frontmatter_description = parsed.get("description") or ""
-                        tags = parsed.get("tags") or []
-                        providers = parsed.get("providers") or []
-                        license_block = parsed.get("license") or {}
+                        raw_name = parsed.get("name")
+                        raw_description = parsed.get("description")
+                        frontmatter_name = raw_name if isinstance(raw_name, str) else ""
+                        frontmatter_description = (
+                            raw_description
+                            if isinstance(raw_description, str)
+                            else ""
+                        )
+                        tags = _string_list(parsed.get("tags"))
+                        providers = _string_list(parsed.get("providers"))
+                        requires = _string_list(parsed.get("requires"))
+                        raw_license = parsed.get("license")
+                        if isinstance(raw_license, str):
+                            license_block = {"name": raw_license}
+                        elif isinstance(raw_license, dict):
+                            license_block = raw_license
                         references = parsed.get("references") or []
         except Exception as exc:
             logger.warning(
@@ -271,6 +293,7 @@ def _build_custom_skill_config(skill: Skill) -> SkillConfig | None:
 
     metadata["tags"] = tags
     metadata["providers"] = providers
+    metadata["requires"] = requires
 
     # Include decoded file contents in metadata so the runtime can inject
     # SKILL.md instructions and supporting scripts into the agent prompt.
@@ -287,16 +310,16 @@ def _build_custom_skill_config(skill: Skill) -> SkillConfig | None:
     from app.features.langgraph.schemas.skill_schema import SkillLicense, SkillReference
 
     license_obj = SkillLicense(
-        name=license_block.get("name", ""),
-        url=license_block.get("url", ""),
-        terms=license_block.get("terms", ""),
+        name=str(license_block.get("name") or ""),
+        url=str(license_block.get("url") or ""),
+        terms=str(license_block.get("terms") or ""),
     )
 
     reference_objs = [
         SkillReference(
-            title=ref.get("title", ""),
-            url=ref.get("url", ""),
-            type=ref.get("type", ""),
+            title=str(ref.get("title") or ""),
+            url=str(ref.get("url") or ""),
+            type=str(ref.get("type") or ""),
         )
         for ref in references
         if isinstance(ref, dict)
@@ -546,7 +569,16 @@ async def load_custom_skills(
         if normalized_name in custom_names:
             continue
         custom_names.add(normalized_name)
-        config = _build_custom_skill_config(skill)
+        try:
+            config = _build_custom_skill_config(skill)
+        except Exception as exc:
+            logger.warning(
+                "Failed to build custom skill %s (%s): %s",
+                skill.name,
+                skill.id,
+                exc,
+            )
+            continue
         if config is None:
             continue
 
@@ -576,7 +608,16 @@ async def load_custom_skills(
         if normalized_name in library_names:
             continue
         library_names.add(normalized_name)
-        config = _build_custom_skill_config(skill)
+        try:
+            config = _build_custom_skill_config(skill)
+        except Exception as exc:
+            logger.warning(
+                "Failed to build library skill %s (%s): %s",
+                skill.name,
+                skill.id,
+                exc,
+            )
+            continue
         if config is None:
             continue
 
