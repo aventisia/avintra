@@ -10,13 +10,15 @@ public class SkillRegistryFileService : ISkillRegistryFileService
     private readonly Guid _userId;
     private readonly ICurrentTenantService _currentTenantService;
     private readonly IResourceUserAccessService _resourceUserAccessService;
+    private readonly IUserManagementGuardService _userManagementGuardService;
 
     public SkillRegistryFileService(
         ILogger<SkillRegistryFileService> logger,
         IUnitOfWork unitOfWork,
         IHttpContextAccessor httpContextAccessor,
         ICurrentTenantService currentTenantService,
-        IResourceUserAccessService resourceUserAccessService)
+        IResourceUserAccessService resourceUserAccessService,
+        IUserManagementGuardService userManagementGuardService)
     {
         // Extract current user ID from JWT claim; fallback to empty Guid when missing.
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -24,6 +26,34 @@ public class SkillRegistryFileService : ISkillRegistryFileService
         _unitOfWork = unitOfWork;
         _currentTenantService = currentTenantService;
         _resourceUserAccessService = resourceUserAccessService;
+        _userManagementGuardService = userManagementGuardService;
+    }
+
+    private bool LacksLibraryWriteRole(Skill skill)
+    {
+        if (skill.Type != ComponentTypeEnum.Platform)
+        {
+            return false;
+        }
+
+        var isSuperAdmin = _userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString());
+        return skill.IsGlobal
+            ? !isSuperAdmin
+            : !(isSuperAdmin ||
+                _userManagementGuardService.HasRole(CustomRolesEnum.TA.ToString()) ||
+                _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()));
+    }
+
+    private bool IsCustomSkillOutsideCallerScope(Skill skill)
+    {
+        if (skill.Type == ComponentTypeEnum.Platform)
+        {
+            return false;
+        }
+
+        var currentSpaceId = _currentTenantService.CurrentSpaceId;
+        return skill.TenantId != _currentTenantService.CurrentTenantId ||
+               (currentSpaceId == Guid.Empty ? skill.SpaceId != null : skill.SpaceId != currentSpaceId);
     }
 
     /// <summary>
@@ -43,8 +73,12 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 return serviceResponse;
             }
 
-            // Retrieve the skill and verify access (bypass global tenant/space filters
-            // so platform/global skills seeded with Guid.Empty tenant remain visible).
+            // Retrieve the skill and verify access.
+            // IMPORTANT NOTE: platform rows are tenant-scoped by convention: a
+            // global (SA) row is visible to every tenant, a tenant (TA) row only
+            // to its own tenant. Tenant-disabled rows hide their files entirely
+            // so a disabled library skill cannot be read back through this path.
+            var currentTenantIdForFiles = _currentTenantService.CurrentTenantId;
             var skill = await _unitOfWork.SkillRepo
                 .GetByConditionAsync(w => w.Id == skillId)
                 .IgnoreQueryFilters()
@@ -58,8 +92,33 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 return serviceResponse;
             }
 
-            // Platform skills are viewable by all users, so skip the access check.
-            // For other skill types, verify the current user has view access.
+            if ((skill.Type == ComponentTypeEnum.Platform &&
+                !(skill.IsGlobal || skill.TenantId == currentTenantIdForFiles)) ||
+                IsCustomSkillOutsideCallerScope(skill))
+            {
+                serviceResponse.Message = "Skill not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            if (skill.Type == ComponentTypeEnum.Platform)
+            {
+                var isTenantDisabledForFiles = await _unitOfWork.TenantSkillRepo
+                    .GetByConditionAsync(w => w.TenantId == currentTenantIdForFiles && w.SkillId == skill.Id)
+                    .IgnoreQueryFilters()
+                    .AnyAsync();
+
+                if (isTenantDisabledForFiles)
+                {
+                    serviceResponse.Message = "Skill not found";
+                    serviceResponse.StatusCode = 404;
+                    return serviceResponse;
+                }
+            }
+
+            // Platform skills visible to the tenant are viewable by all its users,
+            // so skip the access check. For other skill types, verify the current
+            // user has view access.
             if (skill.Type != ComponentTypeEnum.Platform)
             {
                 var (canView, _) = await _resourceUserAccessService.GetResourceAccessAsync(
@@ -128,8 +187,12 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 return serviceResponse;
             }
 
-            // Retrieve the skill and verify access (bypass global tenant/space filters
-            // so platform/global skills seeded with Guid.Empty tenant remain visible).
+            // Retrieve the skill and verify access.
+            // IMPORTANT NOTE: platform rows are tenant-scoped by convention: a
+            // global (SA) row is visible to every tenant, a tenant (TA) row only
+            // to its own tenant. Tenant-disabled rows hide their files entirely
+            // so a disabled library skill cannot be read back through this path.
+            var currentTenantIdForFile = _currentTenantService.CurrentTenantId;
             var skill = await _unitOfWork.SkillRepo
                 .GetByConditionAsync(w => w.Id == skillId)
                 .IgnoreQueryFilters()
@@ -142,8 +205,31 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 return serviceResponse;
             }
 
-            // Platform skills are viewable by all users, so skip the access check.
-            // For other skill types, verify the current user has view access.
+            if ((skill.Type == ComponentTypeEnum.Platform &&
+                !(skill.IsGlobal || skill.TenantId == currentTenantIdForFile)) ||
+                IsCustomSkillOutsideCallerScope(skill))
+            {
+                serviceResponse.Message = "Skill not found";
+                return serviceResponse;
+            }
+
+            if (skill.Type == ComponentTypeEnum.Platform)
+            {
+                var isTenantDisabledForFile = await _unitOfWork.TenantSkillRepo
+                    .GetByConditionAsync(w => w.TenantId == currentTenantIdForFile && w.SkillId == skill.Id)
+                    .IgnoreQueryFilters()
+                    .AnyAsync();
+
+                if (isTenantDisabledForFile)
+                {
+                    serviceResponse.Message = "Skill not found";
+                    return serviceResponse;
+                }
+            }
+
+            // Platform skills visible to the tenant are viewable by all its users,
+            // so skip the access check. For other skill types, verify the current
+            // user has view access.
             if (skill.Type != ComponentTypeEnum.Platform)
             {
                 var (canView, _) = await _resourceUserAccessService.GetResourceAccessAsync(
@@ -243,8 +329,11 @@ public class SkillRegistryFileService : ISkillRegistryFileService
             }
 
             // Retrieve the skill and verify edit access.
+            // IMPORTANT NOTE: platform rows are tenant-scoped by convention, so bypass the tenant/space filter and check visibility explicitly.
+            var currentTenantIdForRegister = _currentTenantService.CurrentTenantId;
             var skill = await _unitOfWork.SkillRepo
                 .GetByConditionAsync(w => w.Id == skillId)
+                .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
 
             // Return 404 when skill does not exist.
@@ -252,6 +341,30 @@ public class SkillRegistryFileService : ISkillRegistryFileService
             {
                 serviceResponse.Message = "Skill not found";
                 return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: a library row is visible only when global or owned by the caller tenant.
+            if ((skill.Type == ComponentTypeEnum.Platform &&
+                !(skill.IsGlobal || skill.TenantId == currentTenantIdForRegister)) ||
+                IsCustomSkillOutsideCallerScope(skill))
+            {
+                serviceResponse.Message = "Skill not found";
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: a tenant-disabled library skill hides its files, so writes through this path read as missing.
+            if (skill.Type == ComponentTypeEnum.Platform)
+            {
+                var isTenantDisabledForRegister = await _unitOfWork.TenantSkillRepo
+                    .GetByConditionAsync(w => w.TenantId == currentTenantIdForRegister && w.SkillId == skill.Id)
+                    .IgnoreQueryFilters()
+                    .AnyAsync();
+
+                if (isTenantDisabledForRegister)
+                {
+                    serviceResponse.Message = "Skill not found";
+                    return serviceResponse;
+                }
             }
 
             // Prevent writing a child file to a PROD skill even if the request environment was spoofed.
@@ -267,7 +380,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 skill.Id,
                 ResourceTypeEnum.Skill,
                 skill.CreatedByUserId,
-                skill.IsTenantWideAccess,
+                skill.IsTenantWideAccess && skill.Type != ComponentTypeEnum.Platform,
                 new[]
                 {
                     ResourceAccessTypeEnum.Owner,
@@ -276,7 +389,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
             );
 
             // Return forbidden when user lacks edit permission.
-            if (!canEdit)
+            if (!canEdit || LacksLibraryWriteRole(skill))
             {
                 serviceResponse.Message = "You do not have permission to add files to this skill";
                 return serviceResponse;
@@ -285,6 +398,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
             // Enforce unique file name within the skill.
             var duplicate = await _unitOfWork.SkillFileRepo
                 .GetByConditionAsync(w => w.SkillId == skillId && w.FileName == safeFileName)
+                .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
 
             if (duplicate != null)
@@ -357,8 +471,11 @@ public class SkillRegistryFileService : ISkillRegistryFileService
             }
 
             // Retrieve the skill and verify edit access.
+            // IMPORTANT NOTE: platform rows are tenant-scoped by convention, so bypass the tenant/space filter and check visibility explicitly.
+            var currentTenantIdForDeleteFile = _currentTenantService.CurrentTenantId;
             var skill = await _unitOfWork.SkillRepo
                 .GetByConditionAsync(w => w.Id == skillId)
+                .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
 
             // Return 404 when skill does not exist.
@@ -367,6 +484,32 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 serviceResponse.Message = "Skill not found";
                 serviceResponse.StatusCode = 404;
                 return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: a library row is visible only when global or owned by the caller tenant.
+            if ((skill.Type == ComponentTypeEnum.Platform &&
+                !(skill.IsGlobal || skill.TenantId == currentTenantIdForDeleteFile)) ||
+                IsCustomSkillOutsideCallerScope(skill))
+            {
+                serviceResponse.Message = "Skill not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: a tenant-disabled library skill hides its files, so writes through this path read as missing.
+            if (skill.Type == ComponentTypeEnum.Platform)
+            {
+                var isTenantDisabledForDeleteFile = await _unitOfWork.TenantSkillRepo
+                    .GetByConditionAsync(w => w.TenantId == currentTenantIdForDeleteFile && w.SkillId == skill.Id)
+                    .IgnoreQueryFilters()
+                    .AnyAsync();
+
+                if (isTenantDisabledForDeleteFile)
+                {
+                    serviceResponse.Message = "Skill not found";
+                    serviceResponse.StatusCode = 404;
+                    return serviceResponse;
+                }
             }
 
             // Prevent deleting child files from a PROD skill.
@@ -382,7 +525,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 skill.Id,
                 ResourceTypeEnum.Skill,
                 skill.CreatedByUserId,
-                skill.IsTenantWideAccess,
+                skill.IsTenantWideAccess && skill.Type != ComponentTypeEnum.Platform,
                 new[]
                 {
                     ResourceAccessTypeEnum.Owner,
@@ -391,7 +534,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
             );
 
             // Return forbidden when user lacks edit permission.
-            if (!canEdit)
+            if (!canEdit || LacksLibraryWriteRole(skill))
             {
                 serviceResponse.Message = "You do not have permission to delete files from this skill";
                 return serviceResponse;
@@ -400,6 +543,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
             // Load the specific file linked to the skill.
             var skillFile = await _unitOfWork.SkillFileRepo
                 .GetByConditionAsync(w => w.Id == fileId && w.SkillId == skillId)
+                .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
 
             // Return 404 when file does not exist under the skill.
@@ -441,8 +585,12 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 return serviceResponse;
             }
 
-            // Retrieve the skill with its files and verify access (bypass global
-            // tenant/space filters so platform/global skills remain accessible).
+            // Retrieve the skill with its files and verify access.
+            // IMPORTANT NOTE: platform rows are tenant-scoped by convention: a
+            // global (SA) row is visible to every tenant, a tenant (TA) row only
+            // to its own tenant. Tenant-disabled rows hide their files entirely
+            // so a disabled library skill cannot be downloaded through this path.
+            var currentTenantIdForZip = _currentTenantService.CurrentTenantId;
             var skill = await _unitOfWork.SkillRepo
                 .GetByConditionAsync(w => w.Id == skillId)
                 .Include(i => i.Files)
@@ -458,8 +606,33 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 return serviceResponse;
             }
 
-            // Platform skills are downloadable by all users, so skip the access check.
-            // For other skill types, verify the current user has view access.
+            if ((skill.Type == ComponentTypeEnum.Platform &&
+                !(skill.IsGlobal || skill.TenantId == currentTenantIdForZip)) ||
+                IsCustomSkillOutsideCallerScope(skill))
+            {
+                serviceResponse.Message = "Skill not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            if (skill.Type == ComponentTypeEnum.Platform)
+            {
+                var isTenantDisabledForZip = await _unitOfWork.TenantSkillRepo
+                    .GetByConditionAsync(w => w.TenantId == currentTenantIdForZip && w.SkillId == skill.Id)
+                    .IgnoreQueryFilters()
+                    .AnyAsync();
+
+                if (isTenantDisabledForZip)
+                {
+                    serviceResponse.Message = "Skill not found";
+                    serviceResponse.StatusCode = 404;
+                    return serviceResponse;
+                }
+            }
+
+            // Platform skills visible to the tenant are downloadable by all its
+            // users, so skip the access check. For other skill types, verify the
+            // current user has view access.
             if (skill.Type != ComponentTypeEnum.Platform)
             {
                 var (canView, _) = await _resourceUserAccessService.GetResourceAccessAsync(

@@ -19,7 +19,7 @@ export interface SkillTableDto {
   description?: string;
 
   /**
-   * Component type of the skill. Always Custom for user-created skills.
+   * Component type of the skill: Custom for user skills, Platform for library skills.
    */
   type: ComponentTypeEnum;
 
@@ -77,4 +77,9 @@ export interface SkillTableDto {
    * Active and available for use.
    */
   isActive?: boolean;
+
+  /**
+   * Disabled for the current tenant via tenant opt-out.
+   */
+  isTenantDisabled?: boolean;
 }

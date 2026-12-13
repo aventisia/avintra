@@ -241,6 +241,78 @@ public static class ChatAgentGraphHelpers
             ReadStringProperty(config, "model"));
     }
 
+    /// <summary>
+    /// Reads the skill names configured on the Chat AI node's conversation
+    /// skills input. Returns an empty list when the graph or its skills config is unreadable.
+    /// </summary>
+    public static List<string> GetChatAgentSkills(string? reactFlowObject)
+    {
+        var flow = TryParseFlow(reactFlowObject);
+        var chatNode = flow?.Nodes?.FirstOrDefault(node =>
+            string.Equals(node.Type, "aiNode", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(node.Data?.Name, ChatAgentNodeName, StringComparison.OrdinalIgnoreCase));
+
+        var input = chatNode?.Data?.Inputs?.FirstOrDefault(item =>
+            string.Equals(item.Key, "__SkillsConfig__Conversation", StringComparison.OrdinalIgnoreCase) &&
+            item.Value is not null)
+            ?? chatNode?.Data?.Inputs?.FirstOrDefault(item =>
+                string.Equals(item.Key, "__SkillsConfig__", StringComparison.OrdinalIgnoreCase) &&
+                item.Value is not null);
+
+        if (input?.Value is null)
+            return [];
+
+        System.Text.Json.JsonElement config;
+        try
+        {
+            config = input.Value is System.Text.Json.JsonElement element
+                ? element
+                : System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
+                    System.Text.Json.JsonSerializer.Serialize(input.Value));
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return [];
+        }
+        catch (NotSupportedException)
+        {
+            return [];
+        }
+
+        if (config.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            try
+            {
+                var inner = config.GetString();
+                if (string.IsNullOrWhiteSpace(inner))
+                    return [];
+                config = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(inner);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return [];
+            }
+            catch (NotSupportedException)
+            {
+                return [];
+            }
+        }
+
+        if (config.ValueKind != System.Text.Json.JsonValueKind.Object)
+            return [];
+
+        if (!config.TryGetProperty("skills", out var skills) || skills.ValueKind != System.Text.Json.JsonValueKind.Array)
+            return [];
+
+        return skills.EnumerateArray()
+            .Where(item => item.ValueKind == System.Text.Json.JsonValueKind.String)
+            .Select(item => item.GetString()!)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+    }
+
     private static string? ReadStringProperty(System.Text.Json.JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) &&
         value.ValueKind == System.Text.Json.JsonValueKind.String

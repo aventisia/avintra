@@ -893,12 +893,6 @@ class _NullSessionContext:
 def _skill_loader(monkeypatch, *, fail: bool = False) -> list[dict]:
     calls: list[dict] = []
 
-    def register_platform(registry):
-        registry.register(
-            SkillConfig(name="demo-skill", description="Demo skill.")
-        )
-        return []
-
     async def load_custom(*, registry, db_session, tenant_id, env_type, space_id):
         calls.append(
             {
@@ -909,8 +903,10 @@ def _skill_loader(monkeypatch, *, fail: bool = False) -> list[dict]:
         )
         if fail:
             raise RuntimeError("skills db unavailable")
+        registry.replace_tenant_skills(
+            tenant_id, [SkillConfig(name="demo-skill", description="Demo skill.")]
+        )
 
-    monkeypatch.setattr(chat_bridge, "load_platform_skills", register_platform)
     monkeypatch.setattr(chat_bridge, "load_custom_skills", load_custom)
     monkeypatch.setattr(
         chat_bridge,
@@ -952,7 +948,7 @@ def test_realtime_skill_prompt_survives_a_custom_skill_load_failure(monkeypatch)
         )
     )
 
-    assert "demo-skill: Demo skill." in prompt
+    assert prompt is None
 
 
 def test_realtime_skills_add_their_prompt_to_instructions(

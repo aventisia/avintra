@@ -113,6 +113,12 @@ class Skill(TenantScopedMixin, SkillRegistryBase, _BaseEntityMixin):
         nullable=False,
         default=False,
     )
+    type: Mapped[str] = mapped_column(
+        "Type",
+        String(20),
+        nullable=False,
+        default="Custom",
+    )
     is_active: Mapped[bool] = mapped_column(
         "IsActive",
         Boolean,
@@ -192,4 +198,42 @@ class SkillFile(TenantScopedMixin, SkillRegistryBase, _BaseEntityMixin):
 
     skill: Mapped["Skill"] = relationship(
         back_populates="files",
+    )
+
+
+class TenantSkill(SkillRegistryBase):
+    """A tenant opt-out of a platform library skill (row presence = disabled).
+
+    Rows are tenant-scoped: (tenant_id, skill_id) is unique so a tenant can
+    opt out of a library skill at most once. Presence of a row means the
+    library skill is hidden for that tenant; absence means it stays visible.
+    """
+
+    __tablename__ = "ai_TenantSkills"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "TenantId",
+            "SkillId",
+            name="uq_tenantskill_tenant_skill",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        "Id",
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        "TenantId",
+        UUID(as_uuid=True),
+        nullable=False,
+        index=True,
+    )
+    skill_id: Mapped[uuid.UUID] = mapped_column(
+        "SkillId",
+        UUID(as_uuid=True),
+        ForeignKey("ai_Skills.Id", ondelete="CASCADE"),
+        nullable=False,
     )

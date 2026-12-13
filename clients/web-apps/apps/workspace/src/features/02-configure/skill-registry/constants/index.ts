@@ -19,6 +19,31 @@ const DETAIL_DATA_QUERY_KEY = ["skill-details"];
  */
 const TABLE_HEADING = "Skills";
 
+/**
+ * The heading for the tenant skills library table.
+ */
+const TENANT_TABLE_HEADING = "Tenant skills library";
+
+/**
+ * The heading for the platform skills library table.
+ */
+const PLATFORM_TABLE_HEADING = "Platform skills library";
+
+const SCOPE_HEADINGS = {
+  space: TABLE_HEADING,
+  tenant: TENANT_TABLE_HEADING,
+  platform: PLATFORM_TABLE_HEADING,
+} as const;
+
+/**
+ * Detail-page base paths per skill scope, used for row navigation.
+ */
+const SKILL_SCOPE_BASE_PATHS = {
+  space: "/configure/skill-registry",
+  tenant: "/tenant/skills-library",
+  platform: "/sa/skills-library",
+} as const;
+
 const TABLE_KEY = "skill";
 const DETAIL_TABLE_KEY = "skill-details";
 
@@ -42,6 +67,17 @@ const SKILL_FILES_INITIAL_STATE: InitialTableState = {
 };
 
 /**
+ * Dialog entity keys per skill scope. The global CRUD dialog renders outside
+ * the page's scope provider, so each scope registers its own entity whose
+ * content wrapper provides the scope locally (mirrors vault credentials).
+ */
+const SKILL_DIALOG_ENTITIES = {
+  space: "skill",
+  tenant: "tenantSkill",
+  platform: "platformSkill",
+} as const;
+
+/**
  * Key used for the query param in tables tab.
  */
 const TABLE_TAB_QUERY_PARAM = "tab";
@@ -52,6 +88,15 @@ const TABLE_TAB_QUERY_PARAM = "tab";
 const TABLE_VIEW_TABS = [
   { label: "All", value: "all" },
   { label: "Library", value: "platform", icon: BooksIcon },
+] as QueryTabItem[];
+
+/**
+ * Tabs for the tenant skills library: the tenant admin's own skills versus
+ * the platform-provided skills, so the two sources stay distinguishable.
+ */
+const TENANT_VIEW_TABS = [
+  { label: "Tenant", value: "tenant" },
+  { label: "Platform", value: "platform", icon: BooksIcon },
 ] as QueryTabItem[];
 
 const getDialogHeadingDescription = (crudAction: DialogCrudAction) => {
@@ -71,14 +116,20 @@ export {
   DATA_QUERY_KEY,
   DETAIL_DATA_QUERY_KEY,
   getDialogHeadingDescription,
+  PLATFORM_TABLE_HEADING,
+  SCOPE_HEADINGS,
+  SKILL_DIALOG_ENTITIES,
   SKILL_FILES_INITIAL_STATE,
   SKILL_FILES_PAGE_SIZE_OPTIONS,
   SKILL_FILES_ROW_LABELS,
   SKILL_INITIAL_STATE,
   SKILL_PAGE_SIZE_OPTIONS,
+  SKILL_SCOPE_BASE_PATHS,
   TABLE_HEADING,
   TABLE_KEY,
   DETAIL_TABLE_KEY,
   TABLE_TAB_QUERY_PARAM,
   TABLE_VIEW_TABS,
+  TENANT_TABLE_HEADING,
+  TENANT_VIEW_TABS,
 };

@@ -16,13 +16,18 @@ import ResourceUserAccessDialog from "@/features/resource-user-access/components
 import { ResourceAccessTypeEnum } from "@/features/resource-user-access/enums/resource-access-type-enum";
 
 import {
+  SCOPE_HEADINGS,
+  SKILL_DIALOG_ENTITIES,
   SKILL_INITIAL_STATE,
   SKILL_PAGE_SIZE_OPTIONS,
-  TABLE_HEADING,
+  SKILL_SCOPE_BASE_PATHS,
   TABLE_KEY,
   TABLE_TAB_QUERY_PARAM,
   TABLE_VIEW_TABS,
+  TENANT_VIEW_TABS,
 } from "../constants";
+import { useSkillScope } from "../contexts/skill-scope.context";
+import { ComponentTypeEnum } from "../enums/component-type.enum";
 import { useFetchSkills } from "../hooks/useFetchSkills.hook";
 import { useTableTab } from "../hooks/useTableTab.hook";
 import { SkillTableColumns } from "./SkillTableColumns";
@@ -36,13 +41,31 @@ const PAGINATION_PROPS = {
 
 /**
  * Renders a list of skills.
+ *
+ * The space scope keeps the All/Library tabs: All manages personal and shared
+ * custom skills, Library browses the effective catalog read-only. The tenant
+ * scope keeps Tenant/Platform tabs partitioning tenant-added and
+ * platform-provided rows, and curates tenant rows with the per-tenant toggle.
+ * The platform scope curates global library skills. Reachability is scope-based
+ * (sidebar), so this component carries no role branches.
  */
 export const SkillTable = () => {
-  // Set the document title
-  useDocumentTitle(TABLE_HEADING);
+  const scope = useSkillScope();
+  const heading = SCOPE_HEADINGS[scope];
 
-  // Get the active tab and the query key used to invalidate the merged skills list
-  const { isPlatformTab, isReadOnly, queryKey } = useTableTab();
+  // Set the document title
+  useDocumentTitle(heading);
+
+  // Get the active view and the query key used to invalidate the skills list
+  const { isLibraryView, activeTab, queryKey } = useTableTab();
+
+  // Library creation lives on the scoped curation pages; the space scope only
+  // creates personal custom skills from the All tab. The tenant scope creates
+  // tenant rows, so the Platform tab (globals only) offers no Add button.
+  const canCreate =
+    scope === "platform" ||
+    (scope === "tenant" && (activeTab ?? "tenant") !== "platform") ||
+    (scope === "space" && !isLibraryView);
 
   // Fetch skills data
   const { data } = useFetchSkills();
@@ -53,9 +76,11 @@ export const SkillTable = () => {
     columns: SkillTableColumns(),
     getRowId: (skill) => skill.id ?? "",
     initialState: SKILL_INITIAL_STATE,
-    persistKey: TABLE_KEY,
-    searchColumns: ["name"],
+    persistKey: `${TABLE_KEY}-${scope}`,
+    searchColumns: ["name", "description"],
   });
+
+  const detailsBasePath = SKILL_SCOPE_BASE_PATHS[scope];
 
   // Return the rendered card list.
   return (
@@ -65,23 +90,39 @@ export const SkillTable = () => {
           {/* Page heading and tabs */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <TableCNHeading heading={TABLE_HEADING} />
-              <QueryTabs tabs={TABLE_VIEW_TABS} key={TABLE_TAB_QUERY_PARAM} />
+              <TableCNHeading heading={heading} />
+              {scope === "space" ? (
+                <QueryTabs tabs={TABLE_VIEW_TABS} key={TABLE_TAB_QUERY_PARAM} />
+              ) : scope === "tenant" ? (
+                <QueryTabs tabs={TENANT_VIEW_TABS} key={TABLE_TAB_QUERY_PARAM} />
+              ) : null}
             </div>
             <div className="flex items-center gap-2">
-              {!isReadOnly && <CrudCreateButton buttonText="Add" entity="skill" />}
+              {canCreate ? (
+                <CrudCreateButton buttonText="Add" entity={SKILL_DIALOG_ENTITIES[scope]} />
+              ) : null}
             </div>
           </div>
           {/* Search for the card list */}
-          <TableCNToolbar table={table} searchPlaceholder="Search..." withViewOptions={false} />
+          <TableCNToolbar
+            table={table}
+            searchPlaceholder="Search skills..."
+            withViewOptions={false}
+          />
           {/* TableCN with only rows and custom design */}
           {table.getRowModel().rows?.length > 0 ? (
-            <div className="grid grid-cols-3 gap-3 rounded-lg border bg-surface px-2.5 py-3">
+            <div className="grid grid-cols-1 gap-3 rounded-lg border bg-surface px-2.5 py-3 sm:grid-cols-2 xl:grid-cols-3">
               {table.getRowModel().rows.map((row) => (
+                // Carry the library tab into details so the back link returns
+                // to the tab the row was opened from.
                 <NavLink
                   key={row.id}
-                  to={`/configure/skill-registry/${row.original.id}?skill=${row.getValue("name")}${
-                    isPlatformTab ? `&${TABLE_TAB_QUERY_PARAM}=platform` : ""
+                  to={`${detailsBasePath}/${row.original.id}?skill=${row.getValue("name")}${
+                    isLibraryView
+                      ? `&${TABLE_TAB_QUERY_PARAM}=${
+                          scope === "tenant" ? (activeTab ?? "tenant") : "platform"
+                        }`
+                      : ""
                   }`}
                 >
                   <div className="flex flex-col cursor-pointer h-36 justify-between rounded-lg border bg-surface p-2.5 transition-colors hover:border-line-strong">
@@ -96,6 +137,31 @@ export const SkillTable = () => {
                               {row.original.accessLevel?.replace(/([A-Z])/g, " $1")}
                             </span>
                           )}
+                          {row.original.isGlobal === true ? (
+                            <span className="bg-sunken border border-line px-1 text-2xs leading-none h-[1.4rem] flex items-center justify-center text-ink-2 rounded-sm">
+                              Global
+                            </span>
+                          ) : row.original.type === ComponentTypeEnum.Platform ? (
+                            <span className="bg-sunken border border-line px-1 text-2xs leading-none h-[1.4rem] flex items-center justify-center text-ink-2 rounded-sm">
+                              Tenant
+                            </span>
+                          ) : null}
+                          {isLibraryView && row.original.isActive ? (
+                            <span
+                              aria-label="Enabled"
+                              className="bg-sunken border border-line px-1 text-2xs leading-none h-[1.4rem] flex items-center justify-center text-ink-2 rounded-sm"
+                            >
+                              Enabled
+                            </span>
+                          ) : null}
+                          {row.original.isActive === false ? (
+                            <span
+                              aria-label="Disabled"
+                              className="bg-sunken border border-line px-1 text-2xs leading-none h-[1.4rem] flex items-center justify-center text-ink-2 rounded-sm"
+                            >
+                              Disabled
+                            </span>
+                          ) : null}
                         </div>
                         {/* Action trigger */}
                         <SkillRowActions
@@ -106,7 +172,12 @@ export const SkillTable = () => {
                             row.original.isResourceAccessRestricted || false
                           }
                           name={row.original.name}
-                          isPlatformSkill={isPlatformTab}
+                          isLibraryRow={isLibraryView}
+                          isGlobal={row.original.isGlobal || false}
+                          allowToggle={scope === "tenant"}
+                          allowGlobalToggle={scope === "platform"}
+                          detailsBasePath={detailsBasePath}
+                          isEnabled={row.original.isActive ?? true}
                         />
                       </div>
                       <span className="text-xs text-muted-foreground line-clamp-3">
@@ -115,7 +186,10 @@ export const SkillTable = () => {
                     </div>
                     <div className="border-t py-2.5 h-7 w-full">
                       <p className="text-xs text-muted-foreground">
-                        Created on {formatDate(row.getValue("createdOn"))}
+                        Created on {formatDate(row.getValue("createdOn"))} ·{" "}
+                        {row.original.fileCount
+                          ? `${row.original.fileCount} file${row.original.fileCount === 1 ? "" : "s"}`
+                          : "No files yet"}
                       </p>
                     </div>
                   </div>
@@ -126,7 +200,7 @@ export const SkillTable = () => {
             <EmptyState
               className="rounded-lg border bg-surface py-8"
               primaryMessage="No skill found"
-              secondaryMessage={isReadOnly ? undefined : "Please add a new skill."}
+              secondaryMessage={canCreate ? "Please add a new skill." : undefined}
             />
           )}
           {/* Card list pagination */}

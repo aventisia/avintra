@@ -1,0 +1,30 @@
+meta {
+  name: Get selectable skill options
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/skills-to-select
+  body: none
+  auth: none
+}
+
+tests {
+  test("returns active, non-disabled options visible to the member", function () {
+    expect(res.status).to.equal(200);
+    expect(Array.isArray(res.body.data)).to.equal(true);
+  });
+
+  test("every option carries a name value and label", function () {
+    res.body.data.forEach(function (option) {
+      expect(option.value).to.be.a("string").and.not.empty;
+      expect(option.label).to.be.a("string").and.not.empty;
+    });
+  });
+
+  test("no name appears twice (platform/custom collisions collapse)", function () {
+    const values = res.body.data.map(function (option) { return option.value; });
+    expect(new Set(values).size).to.equal(values.length);
+  });
+}

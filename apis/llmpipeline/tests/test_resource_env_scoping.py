@@ -238,12 +238,56 @@ class TestLoadCustomSkillsFromDb:
             )
         )
         assert loaded == []
-        assert len(session.statements) == 1
-        sql = _sql(session.statements[0])
-        assert '"EnvType"' in sql and "lower" in sql
-        assert "'prod'" in sql
-        assert '"CreatedOn"' in sql
-        assert "CASE" in sql
+        assert len(session.statements) == 2
+        custom_sql, library_sql = (_sql(statement) for statement in session.statements)
+        assert '"EnvType"' in custom_sql and "lower" in custom_sql
+        assert "'prod'" in custom_sql
+        assert '"CreatedOn"' in custom_sql
+        assert "CASE" in custom_sql
+        assert "'Platform'" in library_sql
+        assert 'lower("ai_Skills"."EnvType")' not in library_sql
+        assert "NOT IN" in library_sql
+
+    def test_library_skill_wins_over_same_named_custom_skill(self):
+        tenant_id = uuid4()
+
+        def _row(skill_type: str, description: str) -> Skill:
+            return Skill(
+                id=uuid4(),
+                tenant_id=tenant_id,
+                name="Brand-Voice",
+                description=description,
+                type=skill_type,
+                env_type="Dev",
+                is_active=True,
+                is_disabled=False,
+                is_global=False,
+                files=[],
+            )
+
+        class _SequencedSession:
+            def __init__(self, batches):
+                self.batches = list(batches)
+
+            async def execute(self, statement):
+                return _FakeResult(self.batches.pop(0))
+
+        session = _SequencedSession(
+            [
+                [_row("Custom", "private text")],
+                [_row("Platform", "library text")],
+            ]
+        )
+        registry = SkillRegistry()
+        loaded = asyncio.run(
+            load_custom_skills(
+                registry=registry,
+                db_session=session,
+                tenant_id=str(tenant_id),
+                env_type="Prod",
+            )
+        )
+        assert [config.description for config in loaded] == ["library text"]
 
     def test_invalid_tenant_id_skips_query(self):
         session = _FakeSession()

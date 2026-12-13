@@ -34,4 +34,9 @@ public class AssistChatAgentDto
     /// Gets or sets the default actions configured for the chat agent.
     /// </summary>
     public List<string> DefaultActions { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the skill names configured on the Chat AI node.
+    /// </summary>
+    public List<string> Skills { get; set; } = [];
 }
