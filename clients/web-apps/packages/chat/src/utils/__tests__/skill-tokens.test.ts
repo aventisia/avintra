@@ -10,6 +10,9 @@ describe("skill tokens", () => {
     expect(extractInlineSkillNames("/bullet-response tell me")).toEqual(["bullet-response"]);
     expect(extractInlineSkillNames("/new start")).toBeUndefined();
     expect(extractInlineSkillNames("/files start")).toBeUndefined();
+    for (const command of ["table", "chart", "page", "diagram", "doc"]) {
+      expect(extractInlineSkillNames(`/${command} start`)).toBeUndefined();
+    }
     expect(extractInlineSkillNames("/a /b task")).toEqual(["a", "b"]);
   });
 

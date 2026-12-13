@@ -1,7 +1,16 @@
 import { INLINE_SKILL_RESERVED } from "@avplatform/assistant-chat/skill-tokens";
 import { type ChatCommand } from "@avplatform/chat";
 import { useUserSessionStore } from "@avplatform/ui/stores";
-import { FolderOpenIcon, LightningIcon, NotePencilIcon } from "@phosphor-icons/react";
+import {
+  ChartBarIcon,
+  FileTextIcon,
+  FolderOpenIcon,
+  GraphIcon,
+  LayoutIcon,
+  LightningIcon,
+  NotePencilIcon,
+  TableIcon,
+} from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
@@ -12,7 +21,7 @@ import { useEnvironmentStore } from "@/stores/environment-store";
 
 const HOME_CHAT_SKILL_OPTIONS_QUERY_KEY = ["home-chat-skill-options"] as const;
 
-/** The `/` commands offered in the Home composer: live skills first, then navigation. */
+/** The `/` commands offered in the Home composer: live skills, prompt starters, then navigation. */
 export const useHomeChatCommands = (input?: {
   /** When set, only these agent-configured skills are offered. */
   agentSkills?: readonly string[];
@@ -43,6 +52,40 @@ export const useHomeChatCommands = (input?: {
           icon: LightningIcon,
           prompt: `/${option.value} `,
         })),
+      ...(input?.isAgentChat
+        ? []
+        : [
+            {
+              id: "table",
+              description: "Make a CSV table",
+              icon: TableIcon,
+              prompt: "Make a CSV table of ",
+            },
+            {
+              id: "chart",
+              description: "Draw a chart",
+              icon: ChartBarIcon,
+              prompt: "Draw a chart of ",
+            },
+            {
+              id: "page",
+              description: "Build an HTML page",
+              icon: LayoutIcon,
+              prompt: "Build an HTML page that ",
+            },
+            {
+              id: "diagram",
+              description: "Draw an SVG diagram",
+              icon: GraphIcon,
+              prompt: "Draw an SVG diagram of ",
+            },
+            {
+              id: "doc",
+              description: "Write a Markdown document",
+              icon: FileTextIcon,
+              prompt: "Write a Markdown document about ",
+            },
+          ]),
       {
         id: "new",
         description: "Start a new chat",
