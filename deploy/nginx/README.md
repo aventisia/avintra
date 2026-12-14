@@ -14,6 +14,7 @@ This directory holds the Nginx configuration for the `edge` image, which serves 
 
 - `APP_BASE_URL` (required): public host name, for example `avintra.your-domain.com`.
 - `ENABLE_RAZORPAY` (optional): `true` adds Razorpay to the content security policy.
+- `AZURE_BLOB_HOST` (optional): the storage account host, for example `myaccount.blob.core.windows.net`, added to the content security policy so call recordings play. Without it the browser blocks them.
 - Certificates: mount `ssl-bundle.crt` and `ssl.key` into `/etc/ssl/avplatform/`.
 - Upstreams: the container must reach `accounts-apis:4000`, `workspace-apis:4001` and `llmpipeline-apis:4003` by those names, the backend's default service URLs (`deploy/docker/compose.yml` gives its services these aliases). `/livekit/` proxies to `livekit:7880`, resolved per request, so the edge also starts without a bundled LiveKit server.
 - Files: mount the shared files folder at `/var/www/aventisia.com/files` for downloads.

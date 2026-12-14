@@ -9,6 +9,7 @@ latest caller transcript and consumes the normalized frames as speech.
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -344,6 +345,30 @@ def _normalize_transcript(text: str) -> str:
     return " ".join((text or "").lower().split())
 
 
+def _spoken_words(text: str) -> str:
+    return " ".join(re.findall(r"\w+", (text or "").lower()))
+
+
+def merge_unanswered(unanswered: str, transcript: str) -> str:
+    """Join caller speech that never got a reply with the newest utterance.
+
+    A cancelled reply on a partial transcript (preemptive generation) carries
+    words the final transcript repeats, so those are not joined twice.
+    """
+
+    unanswered = unanswered.strip()
+    transcript = transcript.strip()
+    if not unanswered:
+        return transcript
+    if not transcript:
+        return unanswered
+    carried = _spoken_words(unanswered)
+    latest = _spoken_words(transcript)
+    if latest == carried or latest.startswith(f"{carried} "):
+        return transcript
+    return f"{unanswered} {transcript}"
+
+
 def prefetch_matches(interim: str, final: str) -> bool:
     """Whether ``final`` is the prefetched interim plus a short suffix.
 
@@ -514,6 +539,7 @@ class VoiceChatBridge:
             retrieve_kb=self._retrieve_kb,
         )
         self._warm_up_task: asyncio.Task[None] | None = None
+        self._unanswered = ""
 
     def start_warm_up(self) -> None:
         """Build the chat graph in the background so the first turn finds it cached."""
@@ -587,7 +613,7 @@ class VoiceChatBridge:
     ) -> AsyncIterator[VoiceTurnFrame]:
         """Stream one caller turn, always ending with exactly one ``done`` frame."""
 
-        transcript = transcript.strip()
+        transcript = merge_unanswered(self._unanswered, transcript)
         if not transcript:
             yield VoiceTurnFrame(kind="delta", text=VOICE_FALLBACK_APOLOGY)
             yield VoiceTurnFrame(kind="done", payload=False)
@@ -702,6 +728,7 @@ class VoiceChatBridge:
                     )
                     yield VoiceTurnFrame(kind="delta", text=VOICE_FALLBACK_APOLOGY)
 
+        self._unanswered = ""
         if not spoken and not self._suppress_reply():
             yield VoiceTurnFrame(kind="delta", text=VOICE_FALLBACK_APOLOGY)
         yield VoiceTurnFrame(kind="done", payload=persisted)
@@ -716,12 +743,17 @@ class VoiceChatBridge:
         rolls back; this writes the part of the reply that reached the caller
         instead of leaving a caller message with no reply. The checkpoint is
         always dropped because it may still hold the discarded caller turn.
+        A turn cut off before the caller heard anything has nothing to attach
+        to, so its words wait and join the next turn instead of being lost.
         """
 
         self._service.discard_voice_checkpoint(self._claims.conversation_id)
-        transcript = transcript.strip()
+        transcript = merge_unanswered(self._unanswered, transcript)
         reply = reply.strip()
-        if not transcript or not reply:
+        if not transcript:
+            return
+        if not reply:
+            self._unanswered = transcript
             return
 
         request = build_voice_llm_request(
@@ -747,3 +779,4 @@ class VoiceChatBridge:
                 message=AIMessage(content=reply),
             )
             await session.commit()
+        self._unanswered = ""
