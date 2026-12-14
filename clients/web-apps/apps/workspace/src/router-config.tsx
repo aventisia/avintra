@@ -58,6 +58,7 @@ import { TenantVaultCredentialsPage } from "./pages/05-tenant-admin/TenantVaultC
 import { UsersPage } from "./pages/05-tenant-admin/UsersPage";
 import { CreditPlansPage } from "./pages/06-super-admin/CreditPlansPage";
 import { PlatformSkillsLibraryPage } from "./pages/06-super-admin/PlatformSkillsLibraryPage.ee";
+import { PlatformToolsLibraryPage } from "./pages/06-super-admin/PlatformToolsLibraryPage.ee";
 import { PlatformVaultCredentialsPage } from "./pages/06-super-admin/PlatformVaultCredentialsPage.ee";
 import { PublicTemplatesApprovalPage } from "./pages/06-super-admin/PublicTemplatesApprovalPage";
 import { SaNotificationsPage } from "./pages/06-super-admin/SaNotificationsPage";
@@ -406,6 +407,10 @@ const routerConfig: RouteObject[] = [
           {
             path: "credentials",
             element: <PlatformVaultCredentialsPage />,
+          },
+          {
+            path: "tools-library",
+            element: <PlatformToolsLibraryPage />,
           },
           {
             path: "skills-library",

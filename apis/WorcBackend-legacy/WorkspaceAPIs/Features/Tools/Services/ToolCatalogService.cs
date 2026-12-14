@@ -134,7 +134,7 @@ public class ToolCatalogService : IToolCatalogService
             }
 
             var platformTool = await _unitOfWork.PlatformToolRepo
-                .GetByConditionAsync(w => w.Id == toolId && !w.IsDisabled)
+                .GetByConditionAsync(w => w.Id == toolId && !w.IsDisabled && w.IsActive)
                 .FirstOrDefaultAsync();
 
             if (platformTool is null || !await _platformToolTenantService.IsEnabledAsync(toolId))
@@ -243,7 +243,7 @@ public class ToolCatalogService : IToolCatalogService
             var enabledToolIds = await _platformToolTenantService.GetEnabledToolIdsAsync();
 
             var platformTools = await _unitOfWork.PlatformToolRepo
-                .GetAllAsync()
+                .GetByConditionAsync(w => w.IsActive)
                 .OrderBy(o => o.Name)
                 .ToListAsync();
 
@@ -253,6 +253,42 @@ public class ToolCatalogService : IToolCatalogService
                     enabledToolIds.Contains(tool.Id),
                     includeSchema: false)
                 )
+                .OrderByDescending(o => o.IsPopular)
+                .ToList();
+
+            return serviceResponse.Update(
+                "Platform tools retrieved successfully.",
+                200,
+                mappedTools);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to fetch platform tools.");
+        }
+
+        return serviceResponse;
+    }
+
+    public async Task<ServiceResponse<IEnumerable<ToolDto>>> GetGlobalPlatformToolsAsync()
+    {
+        var serviceResponse = ServiceResponse<IEnumerable<ToolDto>>.Create(
+            "Failed to fetch platform tools.",
+            500);
+
+        try
+        {
+            var enabledToolIds = await _platformToolTenantService.GetEnabledToolIdsAsync();
+
+            var platformTools = await _unitOfWork.PlatformToolRepo
+                .GetAllAsync()
+                .OrderBy(o => o.Name)
+                .ToListAsync();
+
+            var mappedTools = platformTools
+                .Select(tool => ToolsHelpers.ToToolDto(
+                    tool,
+                    enabledToolIds.Contains(tool.Id),
+                    includeSchema: false))
                 .OrderByDescending(o => o.IsPopular)
                 .ToList();
 
@@ -290,7 +326,7 @@ public class ToolCatalogService : IToolCatalogService
 
         var toolIds = enabledToolIds.ToList();
         return await _unitOfWork.PlatformToolRepo
-            .GetByConditionAsync(w => toolIds.Contains(w.Id) && !w.IsDisabled)
+            .GetByConditionAsync(w => toolIds.Contains(w.Id) && !w.IsDisabled && w.IsActive)
             .OrderBy(o => o.Name)
             .ToListAsync();
     }

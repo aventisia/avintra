@@ -24,4 +24,9 @@ public interface IToolCatalogService
     /// Gets all platform's default tools available to the current tenant.
     /// </summary>
     Task<ServiceResponse<IEnumerable<ToolDto>>> GetPlatformToolsAsync();
+
+    /// <summary>
+    /// Gets every library tool with its platform-wide on/off state, for the super admin.
+    /// </summary>
+    Task<ServiceResponse<IEnumerable<ToolDto>>> GetGlobalPlatformToolsAsync();
 }

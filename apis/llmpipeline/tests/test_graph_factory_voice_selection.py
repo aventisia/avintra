@@ -15,7 +15,11 @@ from app.features.langgraph.services.tool_skill_selector import (
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from app.features.langgraph.tools.tool_registry import ToolRegistry
-from app.features.llm_providers.llm_providers_schemas import LLMRequest
+from app.features.llm_providers.llm_providers_schemas import (
+    LLMRequest,
+    ToolAction,
+    ToolConfig,
+)
 
 
 def _request(input_text: str, *, voice: bool) -> LLMRequest:
@@ -328,6 +332,91 @@ def test_agent_turn_canonicalizes_forced_skill_to_configured_casing(monkeypatch)
     assert calls
     # Forced name canonicalized to the configured casing.
     assert resolved == [["billing-FAQ"]]
+
+
+def test_landing_turn_runs_the_planner_when_connectors_are_configured(monkeypatch):
+    calls, result = _select(
+        monkeypatch,
+        LLMRequest(
+            provider="openai",
+            model="gpt-4o",
+            input="summarise my unread mail",
+            action="LandingChat",
+        ),
+        ToolSkillSelectionResponse(tool_names=["email_send"], skill_names=[]),
+    )
+
+    assert calls
+    assert calls[0]["allowed_tool_names"] == ["email_send", "email_delete"]
+    assert calls[0]["allowed_skill_names"] == []
+    assert result["metadata"]["selected_tool_names"] == ["email_send"]
+
+
+def test_landing_mentioned_connector_binds_even_when_the_planner_misses_it(monkeypatch):
+    request = LLMRequest(
+        provider="openai",
+        model="gpt-4o",
+        input="@email summarise my inbox",
+        action="LandingChat",
+        tool_config=[
+            ToolConfig(
+                tool="email",
+                credential_id="credential-1",
+                mentioned=True,
+                actions=[
+                    ToolAction(action="send", approval="human"),
+                    ToolAction(action="delete", approval="human"),
+                ],
+            )
+        ],
+    )
+
+    calls, result = _select(
+        monkeypatch,
+        request,
+        ToolSkillSelectionResponse(tool_names=[], skill_names=[]),
+    )
+
+    assert calls
+    assert result["metadata"]["selected_tool_names"] == ["email_send", "email_delete"]
+
+
+def test_landing_connector_turn_keeps_navigate_bound_without_a_planner_pick(monkeypatch):
+    calls = []
+
+    async def fake_selection(**kwargs):
+        calls.append(kwargs)
+        return ToolSkillSelectionResponse(tool_names=[], skill_names=[])
+
+    monkeypatch.setattr(graph_factory, "select_tools_and_skills", fake_selection)
+
+    user = User(
+        user_id=uuid4(),
+        username="u",
+        roles=["r"],
+        tenant_id=uuid4(),
+        access_token="x",
+    )
+    request = LLMRequest(
+        provider="openai",
+        model="gpt-4o",
+        input="hello",
+        action="LandingChat",
+    )
+    selector = graph_factory._create_agent_selector_node(
+        model=None,
+        tool_registry=ToolRegistry(),
+        skill_registry=SkillRegistry(),
+        request=request,
+        user=user,
+        explicit_tool_names=["workspace_navigate", "email_send"],
+    )
+    result = asyncio.run(
+        selector({"metadata": {"request": request, "user": user}, "messages": []})
+    )
+
+    assert calls
+    assert result["metadata"]["selected_tool_names"] == ["workspace_navigate"]
 
 
 def test_landing_turn_intersects_request_with_explicit_skills(monkeypatch):

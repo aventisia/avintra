@@ -39,6 +39,7 @@ from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
 from app.features.langgraph.tools.sandbox.skill_script_tool_ee import (
     RUN_SKILL_SCRIPT_TOOL_NAME,
 )
+from app.features.langgraph.tools.tool_config_utils import field, iter_tool_config_entries
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import resolve_tools
 from app.features.langgraph.providers.web_search import (
@@ -211,6 +212,14 @@ def _create_agent_selector_node(
             selector_user = user
         tenant_id = str(selector_user.tenant_id)
 
+        # Landing turns only bind connector tools the planner picked; navigation
+        # and sandbox tools stay bound without a planning call.
+        landing_always_bound_tools = {
+            RUN_PYTHON_TOOL_NAME.casefold(),
+            RUN_SKILL_SCRIPT_TOOL_NAME.casefold(),
+            "workspace_navigate",
+        }
+
         # Explicitly configured tools (via "Configure Tools") are the only tools
         # the agent may call. Chat turns are NOT force-bound: the ReAct planner
         # decides per-message which configured actions are relevant (Path B), so
@@ -235,7 +244,43 @@ def _create_agent_selector_node(
             selected_tool_names = configured_tool_names
             planned_skill_names = list(explicit_skill_names or [])
         elif getattr(current_request, "action", None) == "LandingChat":
-            selected_tool_names = configured_tool_names
+            # Home chat runs the planner only when connector tools are configured:
+            # a planless turn keeps today's behaviour, and a planned connector
+            # turn only binds the actions the planner flagged as relevant.
+            connector_tool_names = [
+                name
+                for name in configured_tool_names
+                if name.casefold() not in landing_always_bound_tools
+            ]
+            if connector_tool_names:
+                selection = await select_tools_and_skills(
+                    request=current_request,
+                    user=selector_user,
+                    tool_registry=tool_registry,
+                    skill_registry=skill_registry,
+                    tenant_id=tenant_id,
+                    allowed_skill_names=[],
+                    allowed_tool_names=connector_tool_names,
+                    conversation_messages=state.get("messages"),
+                )
+                selected_connectors = {
+                    name.casefold() for name in selection.tool_names
+                }
+                mentioned_connectors = {
+                    name
+                    for config in (current_request.tool_config or [])
+                    if field(config, "mentioned", False)
+                    for name, _ in iter_tool_config_entries([config])
+                }
+                selected_tool_names = [
+                    name
+                    for name in configured_tool_names
+                    if name.casefold() in landing_always_bound_tools
+                    or name.casefold() in selected_connectors
+                    or name in mentioned_connectors
+                ]
+            else:
+                selected_tool_names = configured_tool_names
             # Intersect the turn's requested skills with the server-configured
             # explicit skills (case-insensitive) so a forged request cannot
             # bind an unconfigured skill. Canonicalize to configured casing.

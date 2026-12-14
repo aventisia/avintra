@@ -157,6 +157,7 @@ public class VaultCredentialService : IVaultCredentialService
             var existingVaultCredential = await _unitOfWork.VaultCredentialRepo
                 .GetByConditionAsync(w =>
                     w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Scope != VaultCredentialScopeEnum.User &&
                     w.Name.ToLower() == vaultCredentialName.ToLower() &&
                     (w.EnvType == _currentTenantService.CurrentEnvType || w.EnvType == ConfigureEnvironmentType.Any)
                 )
@@ -390,6 +391,7 @@ public class VaultCredentialService : IVaultCredentialService
             var existingSecret = await _unitOfWork.VaultCredentialRepo
                 .GetByConditionAsync(w =>
                     w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Scope != VaultCredentialScopeEnum.User &&
                     w.Name.ToLower() == vaultCredentialDto.Name.ToLower() &&
                     (isTenantScope || w.EnvType == _currentTenantService.CurrentEnvType || w.EnvType == ConfigureEnvironmentType.Any)
                 )
@@ -523,9 +525,10 @@ public class VaultCredentialService : IVaultCredentialService
                     .IgnoreQueryFilters()
                 : _unitOfWork.VaultCredentialRepo
                     .GetByConditionAsync(w =>
-                        string.IsNullOrEmpty(vaultCredentialDto.Name)
+                        w.Scope != VaultCredentialScopeEnum.User &&
+                        (string.IsNullOrEmpty(vaultCredentialDto.Name)
                             ? w.Id == vaultCredentialDto.Id
-                            : w.Name.ToLower() == vaultCredentialDto.Name.ToLower() && w.EnvType == _currentTenantService.CurrentEnvType
+                            : w.Name.ToLower() == vaultCredentialDto.Name.ToLower() && w.EnvType == _currentTenantService.CurrentEnvType)
                     );
 
             var existingVaultCredential = await existingVaultCredentialQuery
@@ -583,6 +586,7 @@ public class VaultCredentialService : IVaultCredentialService
             var duplicateSecret = await _unitOfWork.VaultCredentialRepo
                 .GetByConditionAsync(w =>
                     w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Scope != VaultCredentialScopeEnum.User &&
                     w.Name.ToLower() == vaultCredentialDto.Name.ToLower() &&
                     (isTenantScope || w.EnvType == _currentTenantService.CurrentEnvType || w.EnvType == ConfigureEnvironmentType.Any) &&
                     w.Id != vaultCredentialDto.Id)
@@ -740,7 +744,12 @@ public class VaultCredentialService : IVaultCredentialService
 
             serviceResponse.Data = existingVaultCredential.Adapt<VaultCredentialDto>();
 
-            if (MapVaultCredentialTypeToCorsairOAuthPlugin(existingVaultCredential.Type) is not null)
+            if (isTenantScope)
+            {
+                await ReMirrorDependentPersonalCredentialsAsync(existingVaultCredential);
+            }
+
+            if (!isTenantScope && MapVaultCredentialTypeToCorsairOAuthPlugin(existingVaultCredential.Type) is not null)
             {
                 var link = await _corsairSidecarService.CreateConnectLinkAsync(existingVaultCredential.Id, MapVaultCredentialTypeToCorsairPluginInstance(existingVaultCredential.Type, existingVaultCredential.Id)!);
                 if (link != null)
@@ -969,6 +978,23 @@ public class VaultCredentialService : IVaultCredentialService
                 .Include(i => i.EncryptedKeyValues)
                 .SingleOrDefaultAsync();
 
+            if (vaultCredential is null)
+            {
+                // IMPORTANT NOTE: personal connectors are outside every space and
+                // environment; only their owner may decrypt one, and only by its id.
+                vaultCredential = await _unitOfWork.VaultCredentialRepo
+                    .GetByConditionAsync(w =>
+                        w.Id == vaultCredentialId &&
+                        w.TenantId == _currentTenantService.CurrentTenantId &&
+                        w.Scope == VaultCredentialScopeEnum.User &&
+                        w.CreatedByUserId == _userId &&
+                        !w.IsDisabled)
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Include(i => i.EncryptedKeyValues)
+                    .SingleOrDefaultAsync();
+            }
+
             if (vaultCredential == null)
             {
                 _logger.LogWarning("No credential found with ID: {VaultCredentialId}", vaultCredentialId);
@@ -976,19 +1002,23 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse;
             }
 
-            var (canView, accessLevel) = await _resourceUserAccessService.GetResourceAccessAsync(
-                _userId,
-                vaultCredential.Id,
-                ResourceTypeEnum.VaultCredential,
-                vaultCredential.CreatedByUserId,
-                vaultCredential.IsTenantWideAccess,
-                new[]
-                {
-                    ResourceAccessTypeEnum.Owner,
-                    ResourceAccessTypeEnum.View,
-                    ResourceAccessTypeEnum.Edit,
-                }
-            );
+            var isOwnPersonalCredential = vaultCredential.Scope == VaultCredentialScopeEnum.User &&
+                                          vaultCredential.CreatedByUserId == _userId;
+            var (canView, accessLevel) = isOwnPersonalCredential
+                ? (true, ResourceAccessTypeEnum.Owner)
+                : await _resourceUserAccessService.GetResourceAccessAsync(
+                    _userId,
+                    vaultCredential.Id,
+                    ResourceTypeEnum.VaultCredential,
+                    vaultCredential.CreatedByUserId,
+                    vaultCredential.IsTenantWideAccess,
+                    new[]
+                    {
+                        ResourceAccessTypeEnum.Owner,
+                        ResourceAccessTypeEnum.View,
+                        ResourceAccessTypeEnum.Edit,
+                    }
+                );
 
             if (!canView)
             {
@@ -1073,18 +1103,18 @@ public class VaultCredentialService : IVaultCredentialService
             var (canView, accessLevel) = vaultCredential.Scope == VaultCredentialScopeEnum.Tenant
                 ? (true, ResourceAccessTypeEnum.View)
                 : await _resourceUserAccessService.GetResourceAccessAsync(
-                _userId,
-                vaultCredential.Id,
-                ResourceTypeEnum.VaultCredential,
-                vaultCredential.CreatedByUserId,
-                vaultCredential.IsTenantWideAccess,
-                new[]
-                {
-                    ResourceAccessTypeEnum.Owner,
-                    ResourceAccessTypeEnum.View,
-                    ResourceAccessTypeEnum.Edit,
-                }
-            );
+                    _userId,
+                    vaultCredential.Id,
+                    ResourceTypeEnum.VaultCredential,
+                    vaultCredential.CreatedByUserId,
+                    vaultCredential.IsTenantWideAccess,
+                    new[]
+                    {
+                        ResourceAccessTypeEnum.Owner,
+                        ResourceAccessTypeEnum.View,
+                        ResourceAccessTypeEnum.Edit,
+                    }
+                );
 
             if (!canView)
             {
@@ -1177,6 +1207,7 @@ public class VaultCredentialService : IVaultCredentialService
             var isTaken = await _unitOfWork.VaultCredentialRepo
                 .GetByConditionAsync(w =>
                     w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Scope == VaultCredentialScopeEnum.Tenant &&
                     w.Name.ToLower() == name.ToLower())
                 .IgnoreQueryFilters()
                 .AnyAsync();
@@ -1224,6 +1255,15 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse.Update(GetProviderBlockedDeleteMessage(vaultCredential.Name, usingProviders), 400);
             }
 
+            if (MapVaultCredentialTypeToCorsairOAuthPlugin(vaultCredential.Type) is not null)
+            {
+                var dependents = await GetPersonalCredentialsForTypeAsync(vaultCredential.Type);
+                foreach (var dependent in dependents)
+                {
+                    await UnmirrorCredentialFromCorsairAsync(dependent.Id, dependent.Type);
+                }
+            }
+
             _unitOfWork.VaultCredentialRepo.Delete(vaultCredential);
 
             if (!await _unitOfWork.SaveAsync())
@@ -1239,6 +1279,399 @@ public class VaultCredentialService : IVaultCredentialService
         }
 
         return serviceResponse;
+    }
+
+    public async Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectablePersonalVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type)
+    {
+        var serviceResponse = ServiceResponse<IEnumerable<SelectOption>>.Create(
+            "Failed to fetch credentials list.",
+            500);
+
+        try
+        {
+            if (type is null)
+            {
+                return serviceResponse.Update("A credential type is required.", 400);
+            }
+
+            var accessibleCredentialIds = await _resourceUserAccessService.GetAccessibleResourceIdsAsync(
+                _userId,
+                ResourceTypeEnum.VaultCredential,
+                ResourceAccessTypeEnum.Owner,
+                ResourceAccessTypeEnum.View,
+                ResourceAccessTypeEnum.Edit);
+            var spaceId = _currentTenantService.CurrentSpaceId == Guid.Empty
+                ? (Guid?)null
+                : _currentTenantService.CurrentSpaceId;
+            var envType = _currentTenantService.CurrentEnvType;
+
+            var credentials = await _unitOfWork.VaultCredentialRepo
+                .GetByConditionAsync(w =>
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Type == type &&
+                    !w.IsDisabled &&
+                    ((w.Scope == VaultCredentialScopeEnum.User && w.CreatedByUserId == _userId) ||
+                     (w.Scope == VaultCredentialScopeEnum.Space &&
+                      w.EnvType == envType &&
+                      w.SpaceId == spaceId &&
+                      (w.IsTenantWideAccess || w.CreatedByUserId == _userId || accessibleCredentialIds.Contains(w.Id)))))
+                .IgnoreQueryFilters()
+                .OrderBy(w => w.Name)
+                .ToListAsync();
+
+            return serviceResponse.Update(
+                "Credentials list fetched successfully.",
+                200,
+                credentials.Select(w => new SelectOption
+                {
+                    Label = w.Name,
+                    Value = w.Id.ToString(),
+                    Description = w.Scope == VaultCredentialScopeEnum.User ? "Personal" : null,
+                }));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error occurred while fetching selectable personal credentials.");
+        }
+
+        return serviceResponse;
+    }
+
+    public async Task<ServiceResponse<PersonalVaultCredentialDto>> CreatePersonalVaultCredentialAsync(
+        PersonalVaultCredentialDto personalVaultCredentialDto)
+    {
+        var serviceResponse = ServiceResponse<PersonalVaultCredentialDto>.Create(
+            "Failed to create credential.",
+            500);
+
+        try
+        {
+            var name = personalVaultCredentialDto.Name?.Trim();
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return serviceResponse.Update("Credential name is required.", 400);
+            }
+
+            if (IsModelProviderType(personalVaultCredentialDto.Type))
+            {
+                return serviceResponse.Update("Personal credentials support connectors only.", 400);
+            }
+
+            var oauthPlugin = MapVaultCredentialTypeToCorsairOAuthPlugin(personalVaultCredentialDto.Type);
+            var apiKeyPlugin = WorkspaceAPIs.Features.Corsair.CorsairPluginResolver.ResolveApiKeyPlugin(
+                personalVaultCredentialDto.Type,
+                _corsairConfigRepository);
+            if (personalVaultCredentialDto.Data is not null && oauthPlugin is not null && apiKeyPlugin is null)
+            {
+                return serviceResponse.Update(
+                    "This provider connects through the tenant OAuth app, not a key.",
+                    400);
+            }
+
+            var isKeyBased = personalVaultCredentialDto.Data is not null || oauthPlugin is null;
+
+            VaultCredential? tenantApp = null;
+            VaultCredentialValidationResult? validateData = null;
+            if (isKeyBased)
+            {
+                if (personalVaultCredentialDto.Data is null)
+                {
+                    return serviceResponse.Update("Credential data is required.", 400);
+                }
+
+                validateData = ValidateData(personalVaultCredentialDto.Type, personalVaultCredentialDto.Data);
+                if (string.IsNullOrEmpty(validateData.SanitizedDataJson))
+                {
+                    return serviceResponse.Update(validateData.Remark, 400);
+                }
+            }
+            else
+            {
+                tenantApp = await GetTenantOAuthAppAsync(personalVaultCredentialDto.Type);
+                if (tenantApp is null)
+                {
+                    return serviceResponse.Update($"Ask your admin to set up {personalVaultCredentialDto.Type}.", 400);
+                }
+            }
+
+            var duplicate = await _unitOfWork.VaultCredentialRepo
+                .GetByConditionAsync(w =>
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Scope == VaultCredentialScopeEnum.User &&
+                    w.CreatedByUserId == _userId &&
+                    w.Name.ToLower() == name.ToLower())
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+            if (duplicate is not null)
+            {
+                return serviceResponse.Update($"A credential named '{name}' already exists.", 409);
+            }
+
+            var credential = new VaultCredential
+            {
+                Id = Guid.NewGuid(),
+                Name = name,
+                Type = personalVaultCredentialDto.Type,
+                Data = validateData?.SanitizedDataJson ?? "{}",
+                Scope = VaultCredentialScopeEnum.User,
+                EnvType = ConfigureEnvironmentType.Any,
+                SpaceId = null,
+                IsTenantWideAccess = false,
+                IsResourceAccessRestricted = true,
+                CreatedByUserId = _userId,
+                LastModifiedByUserId = _userId,
+            };
+            await _unitOfWork.VaultCredentialRepo.InsertAsync(credential);
+            if (!await _unitOfWork.SaveAsync())
+            {
+                return serviceResponse;
+            }
+
+            personalVaultCredentialDto.Id = credential.Id;
+
+            if (validateData is not null)
+            {
+                foreach (var kv in validateData.EncryptedValues)
+                {
+                    await _unitOfWork.EncryptedKeyValueRepo.InsertAsync(new EncryptedKeyValue
+                    {
+                        Name = kv.Key,
+                        Value = kv.Value,
+                        VaultCredentialId = credential.Id,
+                    });
+                }
+
+                await _unitOfWork.SaveAsync();
+                await MirrorCredentialToCorsairAsync(credential, validateData.EncryptedValues);
+            }
+            else
+            {
+                await MirrorTenantOAuthAppToPersonalAsync(tenantApp!, credential);
+                var pluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(credential.Type, credential.Id);
+                var link = string.IsNullOrWhiteSpace(pluginInstance)
+                    ? null
+                    : await _corsairSidecarService.CreateConnectLinkAsync(credential.Id, pluginInstance);
+                if (link is not null)
+                {
+                    personalVaultCredentialDto.OAuthConnectUrl = link.ConnectUrl;
+                }
+            }
+
+            return serviceResponse.Update("Credential created successfully.", 200, personalVaultCredentialDto);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error occurred while creating personal credential.");
+        }
+
+        return serviceResponse;
+    }
+
+    public async Task<ServiceResponse<CorsairConnectLink>> CreatePersonalOAuthConnectLinkAsync(Guid vaultCredentialId)
+    {
+        var serviceResponse = ServiceResponse<CorsairConnectLink>.Create(
+            "Failed to create OAuth connect link.",
+            500);
+
+        try
+        {
+            var credential = await GetOwnedPersonalCredentialAsync(vaultCredentialId);
+            if (credential is null)
+            {
+                return serviceResponse.Update("Credential not found.", 404);
+            }
+
+            var pluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(credential.Type, credential.Id);
+            if (string.IsNullOrWhiteSpace(pluginInstance))
+            {
+                return serviceResponse.Update("This credential type does not support OAuth connect.", 400);
+            }
+
+            var tenantApp = await GetTenantOAuthAppAsync(credential.Type);
+            if (tenantApp is null)
+            {
+                return serviceResponse.Update($"Ask your admin to set up {credential.Type}.", 400);
+            }
+
+            await MirrorTenantOAuthAppToPersonalAsync(tenantApp, credential);
+            var link = await _corsairSidecarService.CreateConnectLinkAsync(credential.Id, pluginInstance);
+            if (link is null)
+            {
+                return serviceResponse;
+            }
+
+            return serviceResponse.Update("OAuth connect link created successfully.", 200, link);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error occurred while creating a personal OAuth connect link.");
+        }
+
+        return serviceResponse;
+    }
+
+    public async Task<ServiceResponse<CorsairConnectionStatus>> GetPersonalOAuthConnectionStatusAsync(Guid vaultCredentialId)
+    {
+        var serviceResponse = ServiceResponse<CorsairConnectionStatus>.Create(
+            "Failed to get OAuth connection status.",
+            500);
+
+        try
+        {
+            var credential = await GetOwnedPersonalCredentialAsync(vaultCredentialId);
+            if (credential is null)
+            {
+                return serviceResponse.Update("Credential not found.", 404);
+            }
+
+            var pluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(credential.Type, credential.Id);
+            if (string.IsNullOrWhiteSpace(pluginInstance))
+            {
+                return serviceResponse.Update("This credential type does not support OAuth connect.", 400);
+            }
+
+            var status = await _corsairSidecarService.GetScopedConnectionStatusAsync(credential.Id, pluginInstance);
+            return status is null
+                ? serviceResponse
+                : serviceResponse.Update("OAuth connection status retrieved successfully.", 200, status);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error occurred while getting personal OAuth connection status.");
+        }
+
+        return serviceResponse;
+    }
+
+    public async Task<ServiceResponse<bool>> DeletePersonalVaultCredentialAsync(Guid vaultCredentialId)
+    {
+        var serviceResponse = ServiceResponse<bool>.Create("Failed to delete credential.", 500);
+
+        try
+        {
+            var credential = await _unitOfWork.VaultCredentialRepo
+                .GetByConditionAsync(w =>
+                    w.Id == vaultCredentialId &&
+                    w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.Scope == VaultCredentialScopeEnum.User)
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+            if (credential is null)
+            {
+                return serviceResponse.Update("Credential not found.", 404);
+            }
+
+            var isOwner = credential.CreatedByUserId == _userId;
+            var isAdmin = _userManagementGuardService.HasRole(CustomRolesEnum.TA.ToString()) ||
+                          _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()) ||
+                          _userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString());
+            if (!isOwner && !isAdmin)
+            {
+                return serviceResponse.Update("Credential not found.", 404);
+            }
+
+            _unitOfWork.VaultCredentialRepo.Delete(credential);
+            if (!await _unitOfWork.SaveAsync())
+            {
+                return serviceResponse;
+            }
+
+            await UnmirrorCredentialFromCorsairAsync(credential.Id, credential.Type);
+            return serviceResponse.Update("Credential deleted.", 200, true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error occurred while deleting personal credential {VaultCredentialId}.", vaultCredentialId);
+        }
+
+        return serviceResponse;
+    }
+
+    private async Task<VaultCredential?> GetOwnedPersonalCredentialAsync(Guid vaultCredentialId) =>
+        await _unitOfWork.VaultCredentialRepo
+            .GetByConditionAsync(w =>
+                w.Id == vaultCredentialId &&
+                w.TenantId == _currentTenantService.CurrentTenantId &&
+                w.Scope == VaultCredentialScopeEnum.User &&
+                w.CreatedByUserId == _userId &&
+                !w.IsDisabled)
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync();
+
+    private async Task<VaultCredential?> GetTenantOAuthAppAsync(VaultCredentialTypesEnum type) =>
+        await _unitOfWork.VaultCredentialRepo
+            .GetByConditionAsync(w =>
+                w.TenantId == _currentTenantService.CurrentTenantId &&
+                w.Scope == VaultCredentialScopeEnum.Tenant &&
+                w.Type == type &&
+                !w.IsDisabled)
+            .IgnoreQueryFilters()
+            .OrderBy(w => w.CreatedOn)
+            .FirstOrDefaultAsync();
+
+    private async Task<List<VaultCredential>> GetPersonalCredentialsForTypeAsync(VaultCredentialTypesEnum type) =>
+        await _unitOfWork.VaultCredentialRepo
+            .GetByConditionAsync(w =>
+                w.TenantId == _currentTenantService.CurrentTenantId &&
+                w.Scope == VaultCredentialScopeEnum.User &&
+                w.Type == type)
+            .IgnoreQueryFilters()
+            .ToListAsync();
+
+    private async Task<bool> MirrorTenantOAuthAppToPersonalAsync(VaultCredential tenantApp, VaultCredential personalCredential)
+    {
+        var pluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(personalCredential.Type, personalCredential.Id);
+        if (string.IsNullOrWhiteSpace(pluginInstance))
+        {
+            return true;
+        }
+
+        var appEncryptedValues = await _unitOfWork.EncryptedKeyValueRepo
+            .GetByConditionAsync(w => w.VaultCredentialId == tenantApp.Id)
+            .ToListAsync();
+        var decryptedValues = appEncryptedValues.ToDictionary(
+            kv => kv.Name,
+            kv => _encryptionService.DecryptString(kv.Value));
+
+        var clientSecret = decryptedValues.GetValueOrDefault("ClientSecret");
+        var clientId = GetFirstCredentialValue(decryptedValues, "ClientID", "ClientId", "my_client_id")
+            ?? GetSanitized(tenantApp.Data, "ClientID")
+            ?? GetSanitized(tenantApp.Data, "ClientId")
+            ?? GetSanitized(tenantApp.Data, "my_client_id");
+        var redirectUrl = _environmentConfig.CorsairRedirectUri;
+        if (string.IsNullOrWhiteSpace(clientId) ||
+            string.IsNullOrWhiteSpace(clientSecret) ||
+            string.IsNullOrWhiteSpace(redirectUrl))
+        {
+            return true;
+        }
+
+        return await _corsairSidecarService.StoreIntegrationKeysAsync(
+            personalCredential.Id,
+            pluginInstance,
+            clientId,
+            clientSecret,
+            redirectUrl);
+    }
+
+    private async Task ReMirrorDependentPersonalCredentialsAsync(VaultCredential tenantApp)
+    {
+        if (MapVaultCredentialTypeToCorsairOAuthPlugin(tenantApp.Type) is null)
+        {
+            return;
+        }
+
+        foreach (var dependent in await GetPersonalCredentialsForTypeAsync(tenantApp.Type))
+        {
+            await MirrorTenantOAuthAppToPersonalAsync(tenantApp, dependent);
+        }
+    }
+
+    private static bool IsModelProviderType(VaultCredentialTypesEnum type)
+    {
+        var typeName = type.ToString();
+        return typeName.Equals(nameof(VaultCredentialTypesEnum.GoogleGemini), StringComparison.OrdinalIgnoreCase) ||
+            Enum.GetNames<LLMProviderTypesEnum>().Any(name => name.Equals(typeName, StringComparison.OrdinalIgnoreCase));
     }
 
     private IQueryable<VaultCredential> GetTenantScopeQuery()
@@ -1269,11 +1702,10 @@ public class VaultCredentialService : IVaultCredentialService
 
     private bool IsAllowedTenantCredentialType(VaultCredentialTypesEnum type)
     {
-        var typeName = type.ToString();
-        var isModelType = typeName.Equals(nameof(VaultCredentialTypesEnum.GoogleGemini), StringComparison.OrdinalIgnoreCase) ||
-            Enum.GetNames<LLMProviderTypesEnum>().Any(name => name.Equals(typeName, StringComparison.OrdinalIgnoreCase));
-
-        return isModelType && MapVaultCredentialTypeToCorsairOAuthPlugin(type) is null;
+        var oauthPlugin = MapVaultCredentialTypeToCorsairOAuthPlugin(type);
+        return IsModelProviderType(type)
+            ? oauthPlugin is null
+            : oauthPlugin is not null;
     }
 
     public ServiceResponse<VaultCredentialValidationResult> ValidatePlatformModelCredential(VaultCredentialTypesEnum type, object data)
@@ -1802,6 +2234,10 @@ public class VaultCredentialService : IVaultCredentialService
                                 credentials.Parameters[key] = string.Empty;
                             }
                         }
+                        sanitizedDataJson = System.Text.Json.JsonSerializer.Serialize(credentials, jsonOptions);
+                    }
+                    else if (credentials?.Type == ToolAuthenticationTypeEnum.None)
+                    {
                         sanitizedDataJson = System.Text.Json.JsonSerializer.Serialize(credentials, jsonOptions);
                     }
                     else

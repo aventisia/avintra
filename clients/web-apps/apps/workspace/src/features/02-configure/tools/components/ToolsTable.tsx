@@ -31,6 +31,7 @@ import { ToolIcon } from "./ToolIcon";
 import { ToolPill } from "./ToolPill";
 import { toolsTableColumns } from "./ToolsTableColumns";
 import { ToolsTableSkeleton } from "./ToolsTableSkeleton";
+import { ConnectorsPanel } from "./connectors/ConnectorsPanel";
 import { ToolRowActions } from "./tool-row-actions/ToolRowActions";
 
 const PAGINATION_PROPS = {
@@ -44,7 +45,7 @@ const PAGINATION_PROPS = {
 export const ToolsTable = () => {
   useDocumentTitle(TABLE_HEADING);
 
-  const { isPlatformTab, isReadOnly, queryKey } = useTableTab();
+  const { isPlatformTab, isConnectorsTab, isReadOnly, queryKey } = useTableTab();
   const { data, isLoading } = useFetchTools();
 
   // Create a TableCN table; page, size, and sorting live in the URL
@@ -61,7 +62,17 @@ export const ToolsTable = () => {
 
   return (
     <>
-      {isLoading || !data ? (
+      {isConnectorsTab ? (
+        <div className="space-y-4 pb-4 pt-[17px]">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <TableCNHeading heading={TABLE_HEADING} />
+              <QueryTabs tabs={[...TABLE_VIEW_TABS]} key={TABLE_TAB_QUERY_PARAM} />
+            </div>
+          </div>
+          <ConnectorsPanel />
+        </div>
+      ) : isLoading || !data ? (
         <ToolsTableSkeleton />
       ) : (
         <div className="space-y-4 pb-4 pt-[17px]">
@@ -71,9 +82,11 @@ export const ToolsTable = () => {
               <TableCNHeading heading={TABLE_HEADING} />
               <QueryTabs tabs={[...TABLE_VIEW_TABS]} key={TABLE_TAB_QUERY_PARAM} />
             </div>
-            <div className="flex items-center gap-2">
-              {!isReadOnly && <CrudCreateButton buttonText="Add" entity="tool" />}
-            </div>
+            {!isReadOnly && !isConnectorsTab && (
+              <div className="flex items-center gap-2">
+                <CrudCreateButton buttonText="Add" entity="tool" />
+              </div>
+            )}
           </div>
           {/* Search for the card list */}
           <TableCNToolbar

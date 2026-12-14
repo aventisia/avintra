@@ -1,0 +1,27 @@
+meta {
+  name: A plain user cannot switch a library tool off platform-wide
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/tools/{{CONNECTOR_PLATFORM_TOOL_ID}}/global-state
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "isEnabled": false
+  }
+}
+
+script:post-response {
+  test("the super-admin kill switch is role-gated", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}

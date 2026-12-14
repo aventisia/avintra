@@ -14,7 +14,8 @@ import { useTableTab } from "./useTableTab.hook";
  * Fetches tools for the active tab.
  *
  * The default ("all") view merges the current-space (personal) and shared-with-user
- * lists into one table; the platform default tab shows platform tools.
+ * lists into one table; the platform default tab shows platform tools; the
+ * connectors tab does not load tools here because it reads its own catalog.
  */
 export const useFetchTools = () => {
   const { currentSpace } = useCurrentSpaceStore(
@@ -26,18 +27,18 @@ export const useFetchTools = () => {
   const env = useEnvironmentStore((state) => state.env);
   const space = currentSpace?.id ?? "";
 
-  const { isPlatformTab } = useTableTab();
+  const { isPlatformTab, isConnectorsTab } = useTableTab();
 
   const personalQuery = useQuery({
     queryKey: [...DATA_QUERY_KEY, space, env],
     queryFn: getPersonalTools,
-    enabled: !isPlatformTab,
+    enabled: !isPlatformTab && !isConnectorsTab,
   });
 
   const sharedQuery = useQuery({
     queryKey: [...DATA_QUERY_KEY, "SHARED", space, env],
     queryFn: getSharedTools,
-    enabled: !isPlatformTab,
+    enabled: !isPlatformTab && !isConnectorsTab,
   });
 
   const platformQuery = useQuery({

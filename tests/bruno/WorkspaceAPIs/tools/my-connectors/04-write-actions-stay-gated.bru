@@ -1,0 +1,32 @@
+meta {
+  name: Keep a read action and gate a write action
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tools/my-connectors/{{USER_TOOL_ID}}/actions
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:pre-request {
+  req.setBody(bru.getVar("CONNECTOR_ACTIONS_JSON"));
+}
+
+script:post-response {
+  const body = res.getBody() || {};
+
+  test("the server refuses to let a write action run automatically", function() {
+    expect(res.getStatus()).to.equal(200);
+    const actions = body.data?.actions ?? [];
+    expect(actions.length).to.be.above(0);
+    actions.forEach((action) => {
+      if (!action.isReadOnly) expect(action.approval).to.equal("human");
+    });
+  });
+}

@@ -1,0 +1,27 @@
+meta {
+  name: Forged catalog ids are refused
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/tools/my-connectors
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "platformToolId": "00000000-0000-0000-0000-000000000001"
+  }
+}
+
+script:post-response {
+  test("an id the user cannot use never reaches the catalog", function() {
+    expect([400, 404]).to.include(res.getStatus());
+  });
+}

@@ -17,6 +17,8 @@ export type {
 export type { ChatStarterGroup } from "./components/ChatStarters";
 export { ChatThread } from "./components/ChatThread";
 export type { ChatCommand } from "./components/ChatCommandMenu";
+export { ChatConnectorsMenu } from "./components/ChatConnectorsMenu";
+export type { ChatConnectorItem } from "./components/ChatConnectorsMenu";
 export type { ChatMention } from "./components/ChatMentionMenu";
 export { ChatSkillToken } from "./components/ChatSkillToken";
 export type { ChatThreadProps } from "./components/ChatThread";

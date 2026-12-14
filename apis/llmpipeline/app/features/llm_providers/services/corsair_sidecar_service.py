@@ -25,9 +25,17 @@ from app.features.llm_providers.llm_providers_schemas import LLMRequest, ToolCon
 class CorsairSidecarServiceError(Exception):
     """Raised when a Corsair sidecar call cannot be completed."""
 
-    def __init__(self, message: str, response_body: Any = None):
+    def __init__(
+        self,
+        message: str,
+        response_body: Any = None,
+        credential_id: str | None = None,
+        credential_scope: str | None = None,
+    ):
         super().__init__(message)
         self.response_body = response_body
+        self.credential_id = credential_id
+        self.credential_scope = credential_scope
 
 
 def is_corsair_tool(tool_name: str) -> bool:
@@ -209,6 +217,9 @@ def _resolve_corsair_credential_id(
         return None
 
     plugin, _ = parse_corsair_tool_name(tool_name)
+    # IMPORTANT NOTE: Home chat resolves the credential server-side and always sends
+    # credential_id; a by-name fallback there would let a forged name pick a credential.
+    allow_name_fallback = getattr(llm_request, "action", None) != "LandingChat"
 
     for config in llm_request.tool_config:
         if isinstance(config, dict):
@@ -218,17 +229,41 @@ def _resolve_corsair_credential_id(
             if credential_id:
                 return credential_id
             credential_name = config.get("credential_name")
-            if credential_name:
+            if credential_name and allow_name_fallback:
                 return _resolve_credential_id_by_name(credential_name, user)
         elif isinstance(config, ToolConfig):
             if config.tool.lower() != plugin.lower():
                 continue
             if config.credential_id:
                 return config.credential_id
-            if config.credential_name:
+            if config.credential_name and allow_name_fallback:
                 return _resolve_credential_id_by_name(config.credential_name, user)
 
     return None
+
+
+def _resolve_corsair_credential_personal(
+    tool_name: str,
+    llm_request: LLMRequest,
+) -> bool:
+    """Return whether the tool's configured credential belongs to one user."""
+
+    if not llm_request.tool_config:
+        return False
+
+    plugin, _ = parse_corsair_tool_name(tool_name)
+    for config in llm_request.tool_config:
+        if isinstance(config, dict):
+            if config.get("tool", "").lower() != plugin.lower():
+                continue
+            if config.get("credential_id") or config.get("credential_name"):
+                return bool(config.get("credential_personal"))
+        elif isinstance(config, ToolConfig):
+            if config.tool.lower() != plugin.lower():
+                continue
+            if config.credential_id or config.credential_name:
+                return bool(config.credential_personal)
+    return False
 
 
 def _resolve_credential_id_by_name(
@@ -328,6 +363,9 @@ async def invoke_corsair_tool(
             f"No credential configured for Corsair tool {tool_name}. "
             "Re-save the credential in the vault credential to mirror it to the Corsair sidecar."
         )
+    credential_scope = (
+        "User" if _resolve_corsair_credential_personal(tool_name, llm_request) else None
+    )
 
     endpoint = f"{base_url}/api/corsair/invoke"
     payload = {
@@ -379,6 +417,8 @@ async def invoke_corsair_tool(
         raise CorsairSidecarServiceError(
             f"Corsair sidecar error for {tool_name}: {message}",
             response_body=body,
+            credential_id=credential_id,
+            credential_scope=credential_scope,
         )
     except httpx.RequestError as exc:
         logger.exception("Corsair sidecar request error for %s", tool_name)

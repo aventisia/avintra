@@ -951,6 +951,70 @@ def _load_tools(tool: SimpleNamespace, monkeypatch) -> list:
     )
 
 
+def test_loader_uses_the_connector_credential_override(monkeypatch):
+    captured = {}
+    tool = _custom_tool(True, [{"operationId": "getWeather", "method": "GET", "path": "/weather", "isVerified": True}])
+
+    def fake_build(*, tool_record, operation, credential_name=None, credential_id=None, **kwargs):
+        captured["credential_name"] = credential_name
+        captured["credential_id"] = credential_id
+        return operation.operation_id
+
+    monkeypatch.setattr(
+        "app.features.custom_tools.custom_tool_loader._build_langchain_tool",
+        fake_build,
+    )
+    asyncio.run(
+        load_custom_tools(
+            session=_FakeSession([tool]),
+            tenant_id=uuid4(),
+            tool_names=["weather"],
+            env_type="dev",
+            credential_overrides={"weather": ("personal-id", "personal-weather")},
+        )
+    )
+
+    assert captured["credential_id"] == "personal-id"
+    assert captured["credential_name"] == "personal-weather"
+
+
+def test_execute_operation_prefers_the_credential_id(monkeypatch):
+    called = {}
+
+    async def fail_by_id(*args, **kwargs):
+        called["by_id"] = args
+        raise ValueError("credential id lookup failed")
+
+    async def fail_by_name(*args, **kwargs):
+        called["by_name"] = args
+        raise ValueError("credential name lookup failed")
+
+    monkeypatch.setattr(
+        f"{_EXECUTOR_MODULE}.fetch_decrypted_vault_credential_by_id", fail_by_id
+    )
+    monkeypatch.setattr(
+        f"{_EXECUTOR_MODULE}.fetch_decrypted_vault_credential", fail_by_name
+    )
+
+    result = asyncio.run(
+        execute_operation(
+            base_url="http://api.example.test",
+            operation=ToolOperation(operation_id="op", method="GET", path="/things"),
+            parameters={},
+            authentication_type="Bearer",
+            credential_name="shadow-name",
+            credential_id="server-id",
+            workspace_api="http://workspace.example.test",
+            access_token="token",
+        )
+    )
+
+    assert set(called) == {"by_id"}
+    assert called["by_id"][1] == "server-id"
+    assert result["success"] is False
+    assert "credential id lookup failed" in result["body"]
+
+
 def test_loader_blocks_unverified_operation(monkeypatch):
     operations = [
         {"operationId": "getWeather", "method": "GET", "path": "/weather", "isVerified": False}

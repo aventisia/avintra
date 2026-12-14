@@ -57,6 +57,11 @@ export interface ToolDto {
   isActive: boolean;
 
   /**
+   * Whether a library tool is switched on platform-wide by the super admin.
+   */
+  isGlobalActive?: boolean;
+
+  /**
    * Indicates whether the tool has passed playground verification.
    */
   isVerified: boolean;

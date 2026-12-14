@@ -188,3 +188,49 @@ only through platform-level integrations, such as the platform-credits fallback 
   cannot silently delete platform credentials.
 - Rollback: delete the rows and revert the Accounts migration `AddPlatformVaultCredentials`; tenant, space and
   environment credentials are untouched.
+
+## User-scope personal credentials
+
+A third `Scope` value, `User`, backs Home chat connectors. Invariants:
+
+- `SpaceId == null`, `EnvType == Any`, never tenant-wide, owner is
+  `CreatedByUserId`.
+- The `WorkspaceDbContext` query filter matches `Scope == Space` only, so no
+  space list or picker sees one through the normal filter. Personal rows are
+  never resolved by name: the shared by-name decrypt deliberately excludes
+  `Scope == User`, so a flow config cannot name one and run it with the
+  runner's connection. They are reachable only through
+  `PersonalVaultCredentialController` or the by-id decrypt route, which adds the
+  caller's own `User` row explicitly for connector execution; tenant and
+  platform routes filter on their own scope. Code that must see personal rows
+  uses `IgnoreQueryFilters()` and filters on `Scope == User`.
+- Uniqueness: `(TenantId, CreatedByUserId, Name)` among User rows, through the
+  filtered index `IX_vault_Credentials_TenantId_CreatedByUserId_Name_UserScope`.
+  `IsVaultCredentialNameAvailableAsync` and the space/tenant checks skip User rows.
+- Only the owner reads or uses one; admins can revoke (delete) but not read or use
+  one. `VaultCredentialController` never lists them.
+- Endpoints on `PersonalVaultCredentialController` (`vault-credential/personal`,
+  any authenticated role, owner-only): `GET selectable?type=`, `POST`, `POST
+  {id}/connect-link`, `GET {id}/oauth-status`, `DELETE {id}`.
+- A key-based personal credential validates and encrypts like a space credential
+  and mirrors to Corsair through its own connection id. An OAuth personal
+  credential copies the client id and secret of the tenant OAuth app of the same
+  type into its own per-credential plugin instance and asks for consent.
+
+## Tenant OAuth apps
+
+A tenant OAuth app is a `Scope == Tenant` credential of a Corsair OAuth type
+(`CorsairPluginResolver.ResolveOAuthPlugin`, for example Gmail, Google Drive,
+Outlook). It stores the tenant's client id and secret; it is not a connection.
+
+- `IsAllowedTenantCredentialType` accepts model provider types and Corsair OAuth
+  types.
+- Creating the app does not start consent. Each user starts consent from Tools → My
+  connectors, which creates a `User` credential and mirrors the app's client
+  id/secret under that credential's plugin instance
+  (`<plugin>__<credentialId>`).
+- Updating the app re-mirrors every dependent personal credential, so a rotated
+  secret keeps existing connections working without a reconnect.
+- Deleting the app unmirrors the dependents; their owners see Reconnect once an app
+  of that type is set up again. Deleting a dependent's credential removes its
+  Corsair instance.

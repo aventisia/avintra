@@ -76,6 +76,12 @@ public class StreamingChatRequestDto
 
     /// <summary>Landing chat only: skill names picked for this turn; validated server-side.</summary>
     public List<string>? SkillNames { get; set; }
+
+    /// <summary>Landing chat only: connector catalog entries switched on for this turn; re-validated server-side.</summary>
+    public List<Guid>? ConnectorIds { get; set; }
+
+    /// <summary>Landing chat only: connector catalog entries mentioned with @; re-validated server-side.</summary>
+    public List<Guid>? MentionedConnectorIds { get; set; }
 }
 
 /// <summary>A Workspace page the landing chat can send the user to.</summary>

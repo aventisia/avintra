@@ -6,7 +6,7 @@ import {
 import { type Icon } from "@phosphor-icons/react";
 import { useMemo } from "react";
 
-/** A file offered while the composer contains `@`. */
+/** A target offered while the composer contains `@`. */
 export type ChatMention = {
   /** Stable id of the mention target. */
   id: string;
@@ -14,6 +14,8 @@ export type ChatMention = {
   label: string;
   description: string;
   icon: Icon;
+  /** Files are attached; a connector name only forces that tool for the turn. */
+  kind?: "file" | "tool";
 };
 
 /** Inserts a picked file as readable `@name` text instead of the default `:file[name]{name=id}` directive. */

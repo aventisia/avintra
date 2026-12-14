@@ -21,6 +21,7 @@ async def load_custom_tools(
     env_type: str = "dev",
     space_id: str | UUID | None = None,
     claimed_roots: set[str] | None = None,
+    credential_overrides: dict[str, tuple[str | None, str | None]] | None = None,
 ) -> list[dict]:
     """
     Load the tenant's active custom tools for an environment.
@@ -95,6 +96,10 @@ async def load_custom_tools(
             continue
 
         backfill_is_verified = tool.is_verified and not _has_operation_verification_flags(raw_operations)
+        override = (credential_overrides or {}).get(normalized_name)
+        override_id, override_name = (
+            override if isinstance(override, tuple) else (None, override)
+        )
         for operation in operations:
             if not operation.is_verified and not backfill_is_verified:
                 continue
@@ -106,6 +111,9 @@ async def load_custom_tools(
                     workspace_api=workspace_api,
                     access_token=access_token,
                     env_type=normalized_env,
+                    credential_id=override_id,
+                    credential_name=override_name or tool.credential_name,
+                    space_id=str(normalized_space_id) if normalized_space_id else None,
                 )
             )
 
@@ -140,6 +148,9 @@ def _build_langchain_tool(
     workspace_api: str | None = None,
     access_token: str | None = None,
     env_type: str = "dev",
+    credential_name: str | None = None,
+    credential_id: str | None = None,
+    space_id: str | None = None,
 ):
 
     @tool
@@ -150,11 +161,13 @@ def _build_langchain_tool(
             operation=operation,
             parameters=kwargs,
             authentication_type=tool_record.authentication_type,
-            credential_name=tool_record.credential_name,
+            credential_name=credential_name,
+            credential_id=credential_id,
             follow_redirects=tool_record.follow_redirects,
             workspace_api=workspace_api,
             access_token=access_token,
             env_type=env_type,
+            space_id=space_id,
         )
 
     invoke.name = f"{tool_record.name}_{operation.operation_id}"

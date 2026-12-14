@@ -1,0 +1,32 @@
+meta {
+  name: Landing approval refuses an unknown conversation
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chats/stream/approvals
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "conversationId": "00000000-0000-0000-0000-000000000003",
+    "isTempChat": false,
+    "decisions": []
+  }
+}
+
+script:post-response {
+  const text = res.getBody() || "";
+
+  test("a landing resume without a flow proves conversation ownership first", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(String(text)).to.include("Conversation not found.");
+  });
+}

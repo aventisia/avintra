@@ -1,0 +1,45 @@
+meta {
+  name: Add a library tool to my connectors
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/tools/my-connectors
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "platformToolId": "{{CONNECTOR_PLATFORM_TOOL_ID}}"
+  }
+}
+
+script:post-response {
+  const connector = res.getBody()?.data;
+
+  test("adds the tool and returns its default actions", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(connector).to.have.property("userToolId");
+    expect(connector.isAdded).to.equal(true);
+    expect(connector.actions).to.be.an("array");
+    connector.actions.forEach((action) => {
+      expect(action).to.have.property("action");
+      expect(["auto", "human"]).to.include(action.approval);
+      if (!action.isReadOnly) expect(action.approval).to.equal("human");
+    });
+  });
+
+  if (connector?.userToolId) {
+    bru.setVar("USER_TOOL_ID", connector.userToolId);
+    bru.setVar(
+      "CONNECTOR_ACTIONS_JSON",
+      JSON.stringify({ actions: (connector.actions || []).map((action) => ({ action: action.action, approval: "auto" })) }),
+    );
+  }
+}

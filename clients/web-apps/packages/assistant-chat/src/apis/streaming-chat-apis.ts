@@ -32,6 +32,10 @@ export interface StreamingChatRequestDto {
   keepUserTurns?: number;
   /** Skill names picked via `/skill` for this turn; validated server-side. */
   skillNames?: string[];
+  /** Connector catalog entries switched on for this turn; validated server-side. */
+  connectorIds?: string[];
+  /** Connector catalog entries named with `@tool`, forced for this turn. */
+  mentionedConnectorIds?: string[];
 }
 
 /** A Workspace page the landing chat can send the user to. */
@@ -53,9 +57,8 @@ export interface ApprovalDecisionDto {
  * WorkspaceAPIs StreamingChatApprovalRequestDto.
  */
 export interface StreamingChatApprovalRequestDto {
-  flowVersionId: string;
+  /** Server resolves the owning flow from the conversation; never trust the browser. */
   conversationId: string;
-  isTempChat?: boolean;
   decisions: ApprovalDecisionDto[];
 }
 

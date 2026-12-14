@@ -8,6 +8,7 @@ public class ToolsController : BaseApiController
     private readonly IToolService _toolService;
     private readonly IToolCatalogService _toolCatalogService;
     private readonly IToolVerificationService _toolVerificationService;
+    private readonly IUserToolService _userToolService;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ToolsController"/> class.
@@ -15,11 +16,13 @@ public class ToolsController : BaseApiController
     public ToolsController(
         IToolService toolService,
         IToolCatalogService toolCatalogService,
-        IToolVerificationService toolVerificationService)
+        IToolVerificationService toolVerificationService,
+        IUserToolService userToolService)
     {
         _toolService = toolService;
         _toolCatalogService = toolCatalogService;
         _toolVerificationService = toolVerificationService;
+        _userToolService = userToolService;
     }
 
     /// <summary>
@@ -165,11 +168,81 @@ public class ToolsController : BaseApiController
     }
 
     /// <summary>
+    /// Enables or disables a library tool for every tenant.
+    /// </summary>
+    [HttpPost("{toolId}/global-state")]
+    [Authorize(Roles = "SA")]
+    public async Task<ActionResult<ServiceResponse<ToolDto>>> SetToolGlobalState(Guid toolId, [FromBody] SetToolEnabledStateRequest request)
+    {
+        if (request.IsEnabled is null)
+        {
+            return ResultHelper(ServiceResponse<ToolDto>.Create("The isEnabled field is required.", 400));
+        }
+
+        return ResultHelper(await _toolService.SetToolGlobalStateAsync(toolId, request.IsEnabled.Value));
+    }
+
+    /// <summary>
     /// Retrieves all platform tools.
     /// </summary>
     [HttpGet("platform")]
     public async Task<ActionResult<ServiceResponse<IEnumerable<ToolDto>>>> GetPlatformTools()
     {
         return ResultHelper(await _toolCatalogService.GetPlatformToolsAsync());
+    }
+
+    /// <summary>
+    /// Retrieves every library tool with its platform-wide on/off state.
+    /// </summary>
+    [HttpGet("platform/global")]
+    [Authorize(Roles = "SA")]
+    public async Task<ActionResult<ServiceResponse<IEnumerable<ToolDto>>>> GetGlobalPlatformTools()
+    {
+        return ResultHelper(await _toolCatalogService.GetGlobalPlatformToolsAsync());
+    }
+
+    /// <summary>
+    /// Retrieves the tools the current user can add to their connector catalog.
+    /// </summary>
+    [HttpGet("my-connectors")]
+    public async Task<ActionResult<ServiceResponse<IEnumerable<ConnectorToolDto>>>> GetConnectors([FromQuery] bool addedOnly = false)
+    {
+        return ResultHelper(await _userToolService.GetConnectorsAsync(addedOnly));
+    }
+
+    /// <summary>
+    /// Adds a tool to the current user's connector catalog.
+    /// </summary>
+    [HttpPost("my-connectors")]
+    public async Task<ActionResult<ServiceResponse<ConnectorToolDto>>> InsertConnector([FromBody] AddConnectorDto addConnectorDto)
+    {
+        return ResultHelper(await _userToolService.AddConnectorAsync(addConnectorDto));
+    }
+
+    /// <summary>
+    /// Removes a tool from the current user's connector catalog.
+    /// </summary>
+    [HttpDelete("my-connectors/{userToolId}")]
+    public async Task<ActionResult<ServiceResponse<bool>>> DeleteConnector(Guid userToolId)
+    {
+        return ResultHelper(await _userToolService.RemoveConnectorAsync(userToolId));
+    }
+
+    /// <summary>
+    /// Updates the actions and approval modes of a connector.
+    /// </summary>
+    [HttpPut("my-connectors/{userToolId}/actions")]
+    public async Task<ActionResult<ServiceResponse<ConnectorToolDto>>> UpdateConnectorActions(Guid userToolId, [FromBody] UpdateConnectorActionsDto updateConnectorActionsDto)
+    {
+        return ResultHelper(await _userToolService.UpdateConnectorActionsAsync(userToolId, updateConnectorActionsDto));
+    }
+
+    /// <summary>
+    /// Attaches an existing vault credential to a connector.
+    /// </summary>
+    [HttpPut("my-connectors/{userToolId}/credential")]
+    public async Task<ActionResult<ServiceResponse<ConnectorToolDto>>> AttachConnectorCredential(Guid userToolId, [FromBody] AttachConnectorCredentialDto attachConnectorCredentialDto)
+    {
+        return ResultHelper(await _userToolService.AttachConnectorCredentialAsync(userToolId, attachConnectorCredentialDto));
     }
 }

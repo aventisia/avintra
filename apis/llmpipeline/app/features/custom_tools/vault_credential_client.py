@@ -19,15 +19,42 @@ async def fetch_decrypted_vault_credential(
     credential_name: str,
     access_token: str | None = None,
     env_type: str = "dev",
+    space_id: str | None = None,
 ) -> dict:
     """Fetch a decrypted credential by its unique NAME from the Workspace API."""
     url = (
-        f"{workspace_api.rstrip('/')}/api/app-secret/decrypted-data/by-name/"
+        f"{workspace_api.rstrip('/')}/api/vault-credential/decrypted-data/by-name/"
         f"{quote(credential_name, safe='')}"
     )
+    return await _fetch_decrypted_credential(url, access_token, env_type, space_id)
+
+
+async def fetch_decrypted_vault_credential_by_id(
+    workspace_api: str,
+    credential_id: str,
+    access_token: str | None = None,
+    env_type: str = "dev",
+    space_id: str | None = None,
+) -> dict:
+    """Fetch a decrypted credential by its ID; the caller's access is re-checked."""
+    url = (
+        f"{workspace_api.rstrip('/')}/api/vault-credential/decrypted-data/"
+        f"{quote(credential_id, safe='')}"
+    )
+    return await _fetch_decrypted_credential(url, access_token, env_type, space_id)
+
+
+async def _fetch_decrypted_credential(
+    url: str,
+    access_token: str | None,
+    env_type: str,
+    space_id: str | None,
+) -> dict:
     headers = {"X-Env-Type": env_type}
+    if space_id:
+        headers["X-Space-Id"] = space_id
     if access_token:
-        headers["Authorization"] = access_token
+        headers["Authorization"] = f"Bearer {access_token}"
 
     async with httpx.AsyncClient(
         verify=settings.SSL_VERIFY, timeout=_CREDENTIAL_TIMEOUT_SECONDS

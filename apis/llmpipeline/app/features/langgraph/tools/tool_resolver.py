@@ -112,6 +112,26 @@ async def register_configured_custom_tools(
         return set()
 
     claimed_roots: set[str] = set()
+    # IMPORTANT NOTE: only the Home chat catalog, whose entries the Workspace
+    # API builds server-side, may repoint a custom tool's credential. A shared
+    # agent flow must keep the tenant-configured credential: otherwise its
+    # author could run the tool with the runner's own credential.
+    credential_overrides = (
+        {
+            (field(config, "tool", "") or "").strip().casefold(): (
+                field(config, "credential_id", ""),
+                field(config, "credential_name", ""),
+            )
+            for config in (request.tool_config or [])
+            if explicit_tool_source(config) != TOOL_SOURCE_PLATFORM
+            and (
+                field(config, "credential_id", "")
+                or field(config, "credential_name", "")
+            )
+        }
+        if request.action == "LandingChat"
+        else {}
+    )
 
     try:
         custom_tools = await load_custom_tools(
@@ -123,6 +143,7 @@ async def register_configured_custom_tools(
             env_type=user.env_type,
             space_id=user.space_id,
             claimed_roots=claimed_roots,
+            credential_overrides=credential_overrides,
         )
         registry.register_many(custom_tools)
         if custom_tools:

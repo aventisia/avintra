@@ -1,6 +1,7 @@
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import { type ChatModelSelection } from "@avplatform/assistant-chat";
 import {
+  ChatConnectorsMenu,
   type ChatEffort,
   ChatEffortPicker,
   ChatModelPicker,
@@ -37,6 +38,7 @@ import {
 import { type AssistChatAgentDto } from "../dtos/assist-chat-agent.dto";
 import { useHomeChatAgent } from "../hooks/useHomeChatAgent.hook";
 import { useHomeChatCommands } from "../hooks/useHomeChatCommands.hook";
+import { useHomeChatConnectors } from "../hooks/useHomeChatConnectors.hook";
 import { useHomeChatDestinations } from "../hooks/useHomeChatDestinations.hook";
 import { useHomeChatFiles } from "../hooks/useHomeChatFiles.hook";
 import { useHomeChatMentions } from "../hooks/useHomeChatMentions.hook";
@@ -255,7 +257,15 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     ];
   }, [isAgentChat, agent]);
   const starters = isAgentRoute ? agentStarters : genericStarters;
-  const mentions = useHomeChatMentions();
+  const fileMentions = useHomeChatMentions();
+  const {
+    connectors,
+    mentions: connectorMentions,
+    getConnectorTurn,
+    reconnect,
+    isLoading: areConnectorsLoading,
+  } = useHomeChatConnectors();
+  const mentions = isAgentChat ? fileMentions : [...connectorMentions, ...fileMentions];
   const mentionsRef = useRef(mentions);
   mentionsRef.current = mentions;
   const navigate = useNavigate();
@@ -329,6 +339,7 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
         label: `${section} › ${label}`,
       })),
     getMentions: () => mentionsRef.current,
+    getConnectorTurn,
     onReplyComplete: files.refreshAfterReply,
     onSuggestions: setSuggestions,
   });
@@ -427,6 +438,7 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
             files={files.handlers}
             commands={commands}
             mentions={mentions}
+            onReconnect={reconnect}
             draftKey={
               props.isTemporary
                 ? undefined
@@ -478,6 +490,7 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
                   {selectedModel?.supportsWebSearch && (
                     <ChatWebSearchToggle value={webSearch} onChange={toggleWebSearch} />
                   )}
+                  <ChatConnectorsMenu connectors={connectors} isLoading={areConnectorsLoading} />
                 </div>
               ) : (
                 areModelsLoaded && !hasUsableModel && <HomeChatNoModelNotice />

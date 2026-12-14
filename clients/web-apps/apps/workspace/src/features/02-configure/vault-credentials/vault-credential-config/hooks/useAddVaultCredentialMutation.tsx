@@ -35,7 +35,15 @@ export const useAddVaultCredentialMutation = () => {
         className: "sonner-toaster-sm",
       });
 
-      const isOAuth = isOAuthCredentialType(payload?.type);
+      // IMPORTANT NOTE: a tenant-scope OAuth credential is the app every user
+      // connects through, not a connection of its own; consent starts later.
+      const isOAuth = scope !== "tenant" && isOAuthCredentialType(payload?.type);
+      if (scope === "tenant" && isOAuthCredentialType(payload?.type)) {
+        toast.info(
+          "OAuth app saved. Users can now connect their own accounts from Tools → My connectors.",
+          { className: "sonner-toaster-sm" },
+        );
+      }
 
       const response = httpResponse as typeof httpResponse & {
         oauthConnectUrl?: string;

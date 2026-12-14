@@ -67,6 +67,32 @@ from app.features.llm_providers.llm_providers_utils import (
 )
 
 
+def _reconnect_credential_id(message: Any) -> str | None:
+    """Return the credential a reconnect_required tool result points at."""
+
+    reconnect = (getattr(message, "additional_kwargs", None) or {}).get(
+        "worc_reconnect"
+    )
+    return reconnect.get("credential_id") if isinstance(reconnect, dict) else None
+
+
+def _reconnect_credential_scope(message: Any) -> str | None:
+    """Return the scope of the credential a reconnect marker points at."""
+
+    reconnect = (getattr(message, "additional_kwargs", None) or {}).get(
+        "worc_reconnect"
+    )
+    return reconnect.get("scope") if isinstance(reconnect, dict) else None
+
+
+def _tool_status(message: Any) -> str:
+    """Surface a reconnect marker instead of the transport-level error status."""
+
+    if _reconnect_credential_id(message):
+        return "reconnect_required"
+    return getattr(message, "status", "success")
+
+
 class ChatService:
     """Execute and stream LangGraph chat requests."""
 
@@ -698,7 +724,9 @@ class ChatService:
                             "name": event.get("name") or meta.get("name", ""),
                             "args": meta.get("args", {}),
                             "content": getattr(output, "content", ""),
-                            "status": getattr(output, "status", "success"),
+                            "status": _tool_status(output),
+                            "credential_id": _reconnect_credential_id(output),
+                            "credential_scope": _reconnect_credential_scope(output),
                         },
                         type="tool_call",
                         conversation_id=conversation_id,
@@ -749,8 +777,12 @@ class ChatService:
                                     or "",
                                     "args": meta.get("args", {}),
                                     "content": getattr(message, "content", ""),
-                                    "status": getattr(
-                                        message, "status", "success"
+                                    "status": _tool_status(message),
+                                    "credential_id": _reconnect_credential_id(
+                                        message
+                                    ),
+                                    "credential_scope": _reconnect_credential_scope(
+                                        message
                                     ),
                                 },
                                 type="tool_call",

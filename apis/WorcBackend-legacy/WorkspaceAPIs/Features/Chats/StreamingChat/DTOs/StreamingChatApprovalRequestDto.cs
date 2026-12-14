@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 namespace WorkspaceAPIs.Features.Chats.StreamingChat.DTOs;
 
 /// <summary>
@@ -8,20 +6,9 @@ namespace WorkspaceAPIs.Features.Chats.StreamingChat.DTOs;
 /// </summary>
 public class StreamingChatApprovalRequestDto
 {
-    /// <summary>Flow version that owns the Chat AI node configuration.</summary>
-    [RequiredGuid]
-    public Guid FlowVersionId { get; set; }
-
     /// <summary>Conversation with the paused turn being resumed.</summary>
     [RequiredGuid]
     public Guid ConversationId { get; set; }
-
-    /// <summary>
-    /// When true, the conversation is kept in-memory only (Studio test panel).
-    /// Must match the value used for the original streaming request.
-    /// </summary>
-    [JsonPropertyName("isTempChat")]
-    public bool IsTempChat { get; set; }
 
     /// <summary>User decisions for the pending tool calls.</summary>
     public List<ApprovalDecisionItem>? Decisions { get; set; }

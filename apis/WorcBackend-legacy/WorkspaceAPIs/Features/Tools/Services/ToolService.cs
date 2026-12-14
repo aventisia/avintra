@@ -909,7 +909,7 @@ public class ToolService : IToolService
                 return serviceResponse.Update("Tool not found.", 404);
             }
 
-            if (platformTool.IsDisabled)
+            if (platformTool.IsDisabled || !platformTool.IsActive)
             {
                 return serviceResponse.Update("Library tool is disabled.", 400);
             }
@@ -959,6 +959,51 @@ public class ToolService : IToolService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to set enabled state for library tool {ToolId}.", toolId);
+        }
+
+        return serviceResponse;
+    }
+
+    public async Task<ServiceResponse<ToolDto>> SetToolGlobalStateAsync(Guid toolId, bool isEnabled)
+    {
+        var serviceResponse = ServiceResponse<ToolDto>.Create(
+            $"Failed to {(isEnabled ? "enable" : "disable")} global library tool.",
+            500);
+
+        try
+        {
+            var platformTool = await _unitOfWork.PlatformToolRepo
+                .GetByConditionAsync(w => w.Id == toolId)
+                .FirstOrDefaultAsync();
+
+            if (platformTool == null)
+            {
+                return serviceResponse.Update("Tool not found.", 404);
+            }
+
+            if (platformTool.IsDisabled)
+            {
+                return serviceResponse.Update("Library tool is disabled.", 400);
+            }
+
+            platformTool.IsActive = isEnabled;
+            _unitOfWork.PlatformToolRepo.Update(platformTool);
+
+            if (!await _unitOfWork.SaveAsync())
+            {
+                _logger.LogError("Failed to set global state for library tool {ToolId}.", toolId);
+                return serviceResponse;
+            }
+
+            var enabled = await _platformToolTenantService.IsEnabledAsync(toolId);
+            return serviceResponse.Update(
+                $"Library tool {(isEnabled ? "enabled" : "disabled")} globally.",
+                200,
+                ToolsHelpers.ToToolDto(platformTool, enabled));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to set global state for library tool {ToolId}.", toolId);
         }
 
         return serviceResponse;

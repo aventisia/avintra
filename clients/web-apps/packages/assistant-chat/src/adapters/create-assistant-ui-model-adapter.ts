@@ -58,6 +58,10 @@ export type CreateAssistantUIModelAdapterParams = {
    * server keeps; less than it holds means a regenerate or edit replaces the rest.
    */
   getKeepUserTurns?: (priorUserTurns: number) => number | undefined;
+  /** Connector entries to send for this turn, read on every send from the message. */
+  getConnectorTurn?: (
+    text: string,
+  ) => { connectorIds: string[]; mentionedConnectorIds: string[] } | undefined;
 };
 
 /** The model picked for a turn. Credentials are resolved server-side. */
@@ -195,6 +199,7 @@ export const createAssistantUIModelAdapter = ({
   getModelSelection,
   getDestinations,
   getKeepUserTurns,
+  getConnectorTurn,
 }: CreateAssistantUIModelAdapterParams): ChatModelAdapter => {
   // Last conversation id observed in a frame. Temporary chats never allocate
   // one client-side, so this is the only handle that can resume their approvals.
@@ -373,9 +378,7 @@ export const createAssistantUIModelAdapter = ({
               holdOpen(
                 streamApprovalDecisions(
                   {
-                    flowVersionId: turnFlowVersionId ?? "",
                     conversationId: conversationId ?? "",
-                    isTempChat,
                     decisions: approvalDecisions,
                   },
                   stopOnlySignal(options.abortSignal),
@@ -386,6 +389,7 @@ export const createAssistantUIModelAdapter = ({
           );
         } else {
           const modelSelection = getModelSelection?.();
+          const connectorTurn = getConnectorTurn?.(userInputText);
           yield* processFrames(
             releaseAtDone(
               holdOpen(
@@ -407,6 +411,8 @@ export const createAssistantUIModelAdapter = ({
                       options.messages.filter((message) => message.role === "user").length - 1,
                     ),
                     skillNames: extractInlineSkillNames(userInputText),
+                    connectorIds: connectorTurn?.connectorIds,
+                    mentionedConnectorIds: connectorTurn?.mentionedConnectorIds,
                   },
                   stopOnlySignal(options.abortSignal),
                   getExtraHeaders?.(),
