@@ -363,6 +363,8 @@ async def invoke_corsair_tool(
             or body.get("message")
             or f"Sidecar returned HTTP {exc.response.status_code}"
         ) if isinstance(body, dict) else f"Sidecar returned HTTP {exc.response.status_code}"
+        if isinstance(body, dict) and body.get("details"):
+            message = f"{message}: {body['details']}"
         if isinstance(body, dict) and body.get("needsConnect"):
             message = (
                 f"{message}. The credential is not mirrored to Corsair; "
