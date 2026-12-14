@@ -61,8 +61,11 @@ def _build_args_model(
     for key, prop in properties.items():
         field_type = _json_property_type(prop)
         if key not in required:
-            field_type = Optional[field_type]
-            fields[key] = (field_type, None)
+            if isinstance(field_type, tuple):
+                base, info = field_type
+                fields[key] = (Optional[base], Field(default=None, description=info.description))
+            else:
+                fields[key] = (Optional[field_type], None)
         else:
             if isinstance(field_type, tuple):
                 fields[key] = field_type
