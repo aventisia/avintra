@@ -33,7 +33,10 @@ def test_voice_user_message_is_not_committed_before_the_reply():
     async def delete_thread(thread_id: str) -> None:
         deleted_threads.append(thread_id)
 
-    conversation_service = MagicMock(save_message=AsyncMock())
+    conversation_service = MagicMock(
+        save_message=AsyncMock(),
+        load_pending_handover=AsyncMock(return_value=None),
+    )
     service = ChatService(ToolRegistry(), SkillRegistry(), conversation_service=conversation_service)
     service.discard_voice_checkpoint("c1")
     request = LLMRequest(

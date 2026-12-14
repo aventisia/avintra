@@ -14,6 +14,7 @@ from app.features.langgraph.services.conversation_service import conversation_se
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 from .chat_bridge import build_voice_llm_request
+from .handover import agent_identity
 from .metadata import VoiceJobClaims
 from .realtime_adapters import normalize_realtime_provider
 from .stt_adapter import build_user
@@ -173,11 +174,17 @@ class VoiceRealtimeTranscriptWriter:
         ] = asyncio.Queue()
         self._persisted_ids: set[str] = set()
         self._task: asyncio.Task[None] | None = None
+        self._pending_handover: dict | None = None
 
     def set_agent_settings(self, agent_settings: dict) -> None:
         """Attribute items added from now on to the agent that produced them."""
 
         self._agent_settings = agent_settings
+
+    def set_pending_handover(self, handover: dict | None) -> None:
+        """Record the handover the manager's first assistant row belongs to."""
+
+        self._pending_handover = handover
 
     def start(self) -> None:
         if self._task is None:
@@ -203,7 +210,7 @@ class VoiceRealtimeTranscriptWriter:
         )
         if message_id:
             message.id = message_id
-        metadata = {"voice_turn_timing": timing} if timing else None
+        metadata = self._row_metadata(role, timing)
         self._queue.put_nowait((message, metadata, self._agent_settings))
 
     def add_tool_call(self, tool_call: dict) -> None:
@@ -220,10 +227,22 @@ class VoiceRealtimeTranscriptWriter:
             name=str(tool_call.get("name") or ""),
         )
         metadata = {
+            **(self._row_metadata("tool", None) or {}),
             "status": tool_call.get("status"),
             "duration_ms": tool_call.get("duration_ms"),
         }
         self._queue.put_nowait((message, metadata, self._agent_settings))
+
+    def _row_metadata(self, role: str, timing: dict | None) -> dict | None:
+        metadata: dict = {}
+        if role in ("assistant", "tool"):
+            metadata["agent"] = agent_identity(self._agent_settings)
+        if timing:
+            metadata["voice_turn_timing"] = timing
+        if role == "assistant" and self._pending_handover is not None:
+            metadata["voice_handover"] = self._pending_handover
+            self._pending_handover = None
+        return metadata or None
 
     async def aclose(self) -> None:
         if self._task is None:

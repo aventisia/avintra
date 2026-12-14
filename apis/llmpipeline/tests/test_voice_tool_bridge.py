@@ -554,27 +554,30 @@ class TestRealtimeToolBridge:
         bridge = RealtimeToolBridge(_claims(), _agent_settings(), _Events())
         assert asyncio.run(bridge.build()) == []
 
-        delegated: list[str] = []
+        delegated: list[tuple[str, str]] = []
 
-        async def on_delegate(reason: str) -> str:
-            delegated.append(reason)
-            return "handover done"
+        async def on_delegate(target_id: str, reason: str) -> str:
+            delegated.append((target_id, reason))
+            return "handover confirmation required"
 
         bridge = RealtimeToolBridge(
             _claims(),
             _agent_settings(),
             _Events(),
             on_delegate=on_delegate,
+            delegate_candidates=[{"id": "flow-manager", "name": "Billing Manager"}],
         )
         [function_tool] = asyncio.run(bridge.build())
 
         content = asyncio.run(
-            function_tool({"reason": "billing dispute"})
+            function_tool(
+                {"reason": "billing dispute", "target_agent_id": "flow-manager"}
+            )
         )
 
         assert function_tool.info.name == "delegate_to_manager"
-        assert delegated == ["billing dispute"]
-        assert content == "handover done"
+        assert delegated == [("flow-manager", "billing dispute")]
+        assert content == "handover confirmation required"
 
     def test_realtime_agent_without_a_chat_provider_still_builds(self, monkeypatch):
         _patch_tool_context(monkeypatch)

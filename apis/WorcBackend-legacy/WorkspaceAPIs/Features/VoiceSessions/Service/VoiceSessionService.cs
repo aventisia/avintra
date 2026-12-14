@@ -553,6 +553,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
             ExpiresIn = session.ExpiresIn,
             ConversationId = session.ConversationId,
             AgentName = session.AgentName,
+            Agent = VoiceAgentSettingsFactory.CreateIdentity(settings, 0),
             Mode = session.Mode,
             NoiseCancellation = settings.NoiseCancellation,
             ToolCallCueUrl = settings.SoundEffects?.ToolCallCueUrl,

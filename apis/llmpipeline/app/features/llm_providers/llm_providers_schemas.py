@@ -53,8 +53,15 @@ class LLMRequest(LegacyByokWarningModel):
     introduction_text: Optional[str] = None   # Voice agent introduction already delivered to the caller (context only)
     voice_system_prompt: Optional[str] = None   # Voice agent persona (goal/role/instructions) composed by the workspace API
     manager_agent: Optional[dict] = None   # Voice agent delegation contract: {"target": str, "context": dict}
-    manager_chain: Optional[List[dict]] = None   # Resolved published managers, nearest first
+    manager_chain: Optional[List[dict]] = None   # Resolved manager registry, in configuration order
+    handover_targets: Optional[List[dict]] = None   # Handover candidates for the active agent: identity dicts
+    handover_pending: Optional[dict] = None   # Outstanding handover request this turn answers
+    agent_metadata: Optional[dict] = None   # Speaking agent identity for persisted rows: {id, name, versionId, role, depth}
+    handover_metadata: Optional[dict] = None   # Live handover description for this turn: {requestId, from, to, reason}
+    handover_row_metadata: Optional[dict] = None   # Handover divider persisted once on the manager's first assistant row
+    defer_handover: Optional[bool] = False   # True when the live voice adapter runs the manager turn after this stream
     persist_user_message: Optional[bool] = True   # False when the turn's user message is already stored
+    turn_instruction: Optional[str] = None   # Voice-only instruction for a synthetic kickoff turn that has no caller message
     pronunciations: Optional[List[dict]] = None  # Voice agent term/pronunciation alias list passed to the TTS layer
     sfx: Optional[dict] = None  # Voice agent sound-effect passthrough: {"enabled": bool, "tool_call_cue_url": str, "ambience_url": str}
     generate_followup_messages: Optional[bool] = False  # Indicates whether follow-up messages should be generated for requests originating from a dynamic action or workflow.

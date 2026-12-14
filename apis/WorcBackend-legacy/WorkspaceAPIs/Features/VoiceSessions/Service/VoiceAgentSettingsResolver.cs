@@ -336,39 +336,23 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
         bool ignoreSpaceScope,
         CancellationToken cancellationToken)
     {
-        var chain = new List<VoiceManagerAgentSettingsDto>();
-        var visited = new HashSet<Guid> { flowId };
-        var target = VoiceAgentManagerChainHelpers.GetManagerTarget(nodeConfig);
+        var registry = await VoiceAgentManagerChainHelpers.LoadManagerRegistryAsync(
+            _unitOfWork,
+            _resourceUserAccessService,
+            flowId,
+            nodeConfig,
+            userId,
+            tenantId,
+            ignoreSpaceScope,
+            cancellationToken);
 
-        while (chain.Count < 2 && Guid.TryParse(target, out var managerFlowId))
-        {
-            if (!visited.Add(managerFlowId))
-                break;
-
-            var level = await VoiceAgentManagerChainHelpers.LoadManagerLevelAsync(
-                _unitOfWork,
-                _resourceUserAccessService,
-                userId,
-                tenantId,
-                managerFlowId,
-                ignoreSpaceScope,
-                cancellationToken);
-
-            if (level.Status != VoiceManagerLevelStatus.Ok
-                || level.Version is null
-                || level.NodeConfig is null)
-                break;
-
-            chain.Add(VoiceAgentSettingsFactory.CreateManager(
-                level.Version.Id,
+        return registry.Levels
+            .Select(level => VoiceAgentSettingsFactory.CreateManager(
+                level.Version!.Id,
                 level.Version.FlowId,
                 level.Version.Flow.Name,
-                level.NodeConfig));
-
-            target = VoiceAgentManagerChainHelpers.GetManagerTarget(level.NodeConfig);
-        }
-
-        return chain;
+                level.NodeConfig!))
+            .ToList();
     }
 
     private Task<bool> HasNewerPublishedVersionAsync(

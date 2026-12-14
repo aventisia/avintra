@@ -118,6 +118,30 @@ public sealed class VoiceAgentSettingsDto
     public VoiceRedactionSettings Redaction { get; init; } = new();
 }
 
+/// <summary>The identity of the agent that produced one voice response.</summary>
+public sealed class VoiceAgentIdentityDto
+{
+    /// <summary>The agent's stable flow identifier.</summary>
+    [JsonPropertyName("id")]
+    public Guid Id { get; init; }
+
+    /// <summary>The human-readable agent name.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>The published flow version that owns the agent settings.</summary>
+    [JsonPropertyName("versionId")]
+    public Guid VersionId { get; init; }
+
+    /// <summary>The agent role: primary or manager.</summary>
+    [JsonPropertyName("role")]
+    public string Role { get; init; } = "primary";
+
+    /// <summary>The delegation depth: 0 for the primary, 1 to 5 for a manager.</summary>
+    [JsonPropertyName("depth")]
+    public int Depth { get; init; }
+}
+
 /// <summary>One published manager agent in the delegation chain.</summary>
 public sealed class VoiceManagerAgentSettingsDto
 {
@@ -132,6 +156,30 @@ public sealed class VoiceManagerAgentSettingsDto
     /// <summary>The human-readable manager agent name.</summary>
     [JsonPropertyName("agentName")]
     public string AgentName { get; init; } = string.Empty;
+
+    /// <summary>The manager's engine mode, or null when it answers with the primary's engine.</summary>
+    [JsonPropertyName("engineMode")]
+    public string? EngineMode { get; init; }
+
+    /// <summary>The manager's language-model configuration, or null when it answers with the primary's.</summary>
+    [JsonPropertyName("llm")]
+    public VoiceModelSettingsDto? Llm { get; init; }
+
+    /// <summary>The manager's speech-to-text configuration, or null when it answers with the primary's.</summary>
+    [JsonPropertyName("stt")]
+    public VoiceModelSettingsDto? Stt { get; init; }
+
+    /// <summary>The manager's text-to-speech configuration, or null when it answers with the primary's.</summary>
+    [JsonPropertyName("tts")]
+    public VoiceModelSettingsDto? Tts { get; init; }
+
+    /// <summary>The manager's realtime configuration, or null when it answers with the primary's.</summary>
+    [JsonPropertyName("realtime")]
+    public VoiceModelSettingsDto? Realtime { get; init; }
+
+    /// <summary>The manager's pipeline voice settings, or null when it answers with the primary's.</summary>
+    [JsonPropertyName("ttsVoice")]
+    public VoiceOutputSettingsDto? TtsVoice { get; init; }
 
     /// <summary>The resolved manager persona and system prompt.</summary>
     [JsonPropertyName("persona")]

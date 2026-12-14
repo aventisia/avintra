@@ -54,10 +54,12 @@ export function groupConversationMessages(
     const decisions: Record<string, string> = {};
     const fallbackText: string[] = [];
     let feedback: unknown;
+    let agent: unknown;
 
     for (const message of group) {
       const metadata = metadataOf(message);
       feedback ??= metadata.feedback;
+      if (metadata.agent && typeof metadata.agent === "object") agent = metadata.agent;
       if (metadata[TRANSCRIPT_KEY] === true) {
         if (Array.isArray(metadata.frames)) {
           frames.push(...(metadata.frames as NormalizedChatFrame[]));
@@ -81,10 +83,12 @@ export function groupConversationMessages(
       id: first.id ?? `assistant-${result.length}`,
       role: "assistant",
       status: { type: "complete", reason: "unknown" },
-      metadata:
-        feedback === "positive" || feedback === "negative"
+      metadata: {
+        ...(feedback === "positive" || feedback === "negative"
           ? { submittedFeedback: { type: feedback } }
-          : {},
+          : {}),
+        ...(agent ? { custom: { agent } } : {}),
+      },
       content,
       createdAt: toDate(first, result.length),
     } as ThreadMessageLike);

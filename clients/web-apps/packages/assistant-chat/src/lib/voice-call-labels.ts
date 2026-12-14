@@ -2,6 +2,7 @@ import type {
   VoiceCallState,
   VoiceConsentDecision,
   VoiceEscalationState,
+  VoiceHandoverState,
 } from "../types/voice-call.type";
 
 export const VOICE_CALL_STATE_LABELS: Record<VoiceCallState, string> = {
@@ -36,5 +37,18 @@ export const formatVoiceEscalationStatus = (escalation: VoiceEscalationState): s
       return `Connected to ${who}`;
     case "failed":
       return `Handoff to ${who} failed`;
+  }
+};
+
+/** One line describing the live manager handover. */
+export const formatVoiceHandoverStatus = (handover: VoiceHandoverState): string => {
+  const to = handover.to.name || "the manager";
+  switch (handover.phase) {
+    case "started":
+      return `Handing over to ${to}…`;
+    case "completed":
+      return `${to} is now handling this call.`;
+    case "failed":
+      return `Could not hand over to ${to}.`;
   }
 };

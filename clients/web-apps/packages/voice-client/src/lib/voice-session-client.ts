@@ -74,6 +74,8 @@ export const createVoiceCallSnapshot = (): VoiceCallSnapshot => ({
   consents: {},
   toolCallCueUrl: null,
   escalation: null,
+  activeAgent: null,
+  handover: null,
 });
 
 export type VoiceSessionClientOptions = {
@@ -188,6 +190,7 @@ export class VoiceSessionClient {
     this._update({
       conversationId: session.conversationId,
       toolCallCueUrl: session.toolCallCueUrl || null,
+      activeAgent: session.agent ?? null,
     });
     this._captureOptions = captureOptionsFor(session.noiseCancellation ?? "none");
     this._latency = this._measureLatency

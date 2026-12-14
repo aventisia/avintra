@@ -152,6 +152,136 @@ describe("toVoiceConversationTurns", () => {
       },
     ]);
   });
+
+  it("labels each assistant turn from its stored identity", () => {
+    const primary = {
+      id: "flow-primary",
+      name: "Support Agent",
+      versionId: "version-primary",
+      role: "primary",
+      depth: 0,
+    };
+    const manager = {
+      id: "flow-manager",
+      name: "Billing Manager",
+      versionId: "version-manager",
+      role: "manager",
+      depth: 1,
+    };
+
+    const turns = toVoiceConversationTurns([
+      message("m1", ConversationMessageSenderEnum.Assistant, "hi", "2026-11-19T10:00:00.000Z", {
+        agent: primary,
+      }),
+      message(
+        "m2",
+        ConversationMessageSenderEnum.Assistant,
+        "refunded",
+        "2026-11-19T10:00:02.000Z",
+        {
+          agent: manager,
+        },
+      ),
+    ]);
+
+    expect(turns[0].agent).toEqual(primary);
+    expect(turns[1].agent).toEqual(manager);
+  });
+
+  it("leaves old rows without identity to the static agent name", () => {
+    const turns = toVoiceConversationTurns([
+      message("m1", ConversationMessageSenderEnum.Assistant, "hi", "2026-11-19T10:00:00.000Z"),
+    ]);
+
+    expect(turns[0].agent).toBeUndefined();
+  });
+
+  it("rebuilds a realtime handover divider from the manager row", () => {
+    const handover = {
+      requestId: "request-1",
+      from: {
+        id: "flow-primary",
+        name: "Support Agent",
+        versionId: "v1",
+        role: "primary",
+        depth: 0,
+      },
+      to: {
+        id: "flow-manager",
+        name: "Billing Manager",
+        versionId: "v2",
+        role: "manager",
+        depth: 1,
+      },
+      reason: "billing dispute",
+    };
+
+    const turns = toVoiceConversationTurns([
+      message(
+        "m1",
+        ConversationMessageSenderEnum.Assistant,
+        "I can help.",
+        "2026-11-19T10:00:00.000Z",
+        {
+          voice_handover: handover,
+        },
+      ),
+    ]);
+
+    expect(turns[0].handover).toEqual({
+      requestId: "request-1",
+      phase: "completed",
+      from: handover.from,
+      to: handover.to,
+      reason: "billing dispute",
+    });
+  });
+
+  it("rebuilds a pipeline handover divider from the transcript frames", () => {
+    const from = {
+      id: "flow-primary",
+      name: "Support Agent",
+      versionId: "v1",
+      role: "primary",
+      depth: 0,
+    };
+    const to = {
+      id: "flow-manager",
+      name: "Billing Manager",
+      versionId: "v2",
+      role: "manager",
+      depth: 1,
+    };
+
+    const turns = toVoiceConversationTurns([
+      message(
+        "m1",
+        ConversationMessageSenderEnum.Assistant,
+        "handing over",
+        "2026-11-19T10:00:00.000Z",
+      ),
+      message("m2", ConversationMessageSenderEnum.Assistant, "", "2026-11-19T10:00:01.000Z", {
+        ui_transcript: true,
+        frames: [
+          {
+            type: "handover",
+            output: { requestId: "request-1", from, to, reason: "billing dispute" },
+          },
+        ],
+      }),
+      message(
+        "m3",
+        ConversationMessageSenderEnum.Assistant,
+        "refunded",
+        "2026-11-19T10:00:02.000Z",
+      ),
+    ]);
+
+    expect(turns).toHaveLength(3);
+    expect(turns[1].handover?.to.name).toBe("Billing Manager");
+    expect(turns[1].text).toBe("");
+    expect(turns[2].text).toBe("refunded");
+  });
 });
 
 describe("toActiveTurnId", () => {
