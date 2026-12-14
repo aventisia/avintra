@@ -21,6 +21,7 @@ export const VOICE_FIELDS = {
   role: "__Role__Voice",
   instructions: "__Instructions__Voice",
   managerAgent: "__ManagerAgent__Voice",
+  managerAgents: "__ManagerAgents__Voice",
   escalationEnabled: "__EscalationEnabled__Voice",
   escalationRules: "__EscalationRules__Voice",
   escalationDestination: "__EscalationDestination__Voice",

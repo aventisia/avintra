@@ -229,6 +229,7 @@ public static class InitialNodesAndEdgesUtil
             new { Key = "__Role__Voice", Value = (object?)"" },
             new { Key = "__Instructions__Voice", Value = (object?)"" },
             new { Key = "__ManagerAgent__Voice", Value = (object?)"" },
+            new { Key = "__ManagerAgents__Voice", Value = (object?)Array.Empty<string>() },
             new
             {
                 Key = "__ModelConfig__Voice",

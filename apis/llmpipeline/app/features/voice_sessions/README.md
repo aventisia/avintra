@@ -44,6 +44,16 @@ WorkspaceAPIs ── settings + conversation row ──> WorkspaceDb
   gateway in `app/features/voice_telephony` joins the phone audio to the room as
   the caller, so tools, knowledge, memory, and metering run unchanged.
 
+A VoiceAgent may configure up to two manager agents. Every handover, in either
+direction, asks the caller first and switches only on a clear yes; unclear
+answers are asked again at most twice, and a request expires after 15 minutes. A
+handover swaps the persona, tools, knowledge base, skills, memory, variables,
+pronunciations, and optionally the engine, provider, model, credential, and voice
+without restarting the room, recording, or consent. Every assistant event and
+persisted row carries the active `{ id, name, versionId, role, depth }` identity,
+and history dividers come from the turn that handed over. The switch matrix,
+identity contract, and failure behavior live in `voice_agent/README.md`.
+
 ## Starting a session
 
 1. The caller opens `POST /api/assist/voice/sessions` with

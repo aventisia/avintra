@@ -44,6 +44,7 @@ from app.features.llm_providers.llm_providers_schemas import (
 )
 
 from .escalation.models import TRANSFER_TOOL_NAME, parse_settings
+from .handover import agent_identity
 from .metadata import VoiceJobClaims
 from .stt_adapter import build_user
 
@@ -78,6 +79,8 @@ def build_voice_llm_request(
     *,
     context_block: str | None = None,
     persist_user_message: bool = True,
+    turn_instruction: str | None = None,
+    handover_targets: list[dict] | None = None,
 ) -> LLMRequest:
     """Build this turn's request from the resolved S2 settings."""
 
@@ -92,6 +95,7 @@ def build_voice_llm_request(
     manager_chain = agent_settings.get("managerChain") or None
     flow_id = agent_settings.get("flowId") or claims.flow_id
     flow_version_id = agent_settings.get("flowVersionId") or claims.flow_version_id
+    agent = agent_identity(agent_settings)
 
     return LLMRequest(
         provider=llm.get("provider") or "",
@@ -107,7 +111,12 @@ def build_voice_llm_request(
         introduction_text=agent_settings.get("introduction"),
         voice_system_prompt=system_prompt,
         manager_chain=manager_chain,
+        handover_targets=handover_targets,
+        agent_metadata=agent,
+        handover_row_metadata=agent_settings.get("handoverRowMetadata"),
+        defer_handover=True,
         persist_user_message=persist_user_message,
+        turn_instruction=turn_instruction,
         pronunciations=_pronunciations(agent_settings.get("pronunciations") or []),
         sfx=_sound_effects(agent_settings.get("soundEffects")),
         stream=True,
@@ -509,11 +518,13 @@ class VoiceChatBridge:
         retrieve_kb: RetrieveKnowledgeBase | None = None,
         context_block: str | None = None,
         persist_user_message: bool = True,
+        handover_targets: list[dict] | None = None,
         suppress_reply: Callable[[], bool] | None = None,
         release_suppression: Callable[[], None] | None = None,
     ) -> None:
         self._claims = claims
         self._agent_settings = agent_settings
+        self._handover_targets = list(handover_targets or [])
         self._user = build_user(claims)
         self._service = service or chat_service
         self._retrieve_kb = retrieve_kb or retrieve_kb_context
@@ -598,6 +609,7 @@ class VoiceChatBridge:
         transcript: str,
         *,
         persist_user_message: bool | None = None,
+        turn_instruction: str | None = None,
     ) -> AsyncIterator[VoiceTurnFrame]:
         """Stream one caller turn, always ending with exactly one ``done`` frame."""
 
@@ -626,7 +638,12 @@ class VoiceChatBridge:
                     if persist_user_message is None
                     else persist_user_message
                 ),
+                turn_instruction=turn_instruction,
+                handover_targets=self._handover_targets or None,
             )
+            # IMPORTANT NOTE: the divider belongs to the manager's first assistant
+            # row only, so it is consumed by this turn's request.
+            self._agent_settings.pop("handoverRowMetadata", None)
             self._context_block_sent = True
             if request.kb_names:
                 context = await self._prefetched_context(transcript)

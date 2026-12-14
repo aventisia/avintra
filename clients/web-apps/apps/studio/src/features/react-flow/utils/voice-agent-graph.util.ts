@@ -43,6 +43,7 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
     { key: "__Role__Voice", value: "" },
     { key: "__Instructions__Voice", value: "" },
     { key: "__ManagerAgent__Voice", value: "" },
+    { key: "__ManagerAgents__Voice", value: [] },
     {
       key: "__ModelConfig__Voice",
       value: {

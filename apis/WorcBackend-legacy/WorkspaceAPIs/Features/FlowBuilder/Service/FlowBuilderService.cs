@@ -405,15 +405,25 @@ public class FlowBuilderService : IFlowBuilderService
                 if (VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(parsedVoiceFlow) is string voiceWebhookError)
                     return serviceResponse.Update(voiceWebhookError, 400);
 
-                if (VoiceAgentGraphHelpers.GetManagerAgentTarget(parsedVoiceFlow) is string managerTarget)
+                var managerNodeConfig = VoiceAgentGraphHelpers.GetVoiceAgentNodeConfig(parsedVoiceFlow) ?? new JsonObject();
+                var managerTargets = VoiceAgentManagerChainHelpers.GetManagerTargets(managerNodeConfig);
+                if (managerTargets.Count > 0)
                 {
-                    if (!Guid.TryParse(managerTarget, out _))
+                    var usesLegacyTarget = !managerNodeConfig.ContainsKey(
+                        VoiceAgentGraphHelpers.ManagerAgentsKey);
+                    if (usesLegacyTarget
+                        && managerTargets.Count == 1
+                        && !Guid.TryParse(managerTargets[0], out _))
                     {
                         _logger.LogWarning(
                             "Voice agent flow {FlowId} has a legacy free-text manager target; delegation is disabled.",
                             flowVersion.FlowId);
                     }
-                    else if (await ValidateVoiceAgentManagerChainAsync(flowVersion.FlowId, flowVersion.TenantId, managerTarget)
+                    else if (await ValidateVoiceAgentManagerRegistryAsync(
+                                 flowVersion.FlowId,
+                                 flowVersion.TenantId,
+                                 managerNodeConfig,
+                                 enabledModelOptions)
                              is string voiceManagerError)
                     {
                         return serviceResponse.Update(voiceManagerError, 400);
@@ -569,58 +579,41 @@ public class FlowBuilderService : IFlowBuilderService
         return serviceResponse;
     }
 
-    // IMPORTANT NOTE: the publish check walks the same two-level chain the runtime
-    // resolves, so a cycle or a stale/draft manager is caught before callers see it.
-    private async Task<string?> ValidateVoiceAgentManagerChainAsync(Guid flowId, Guid tenantId, string target)
+    // IMPORTANT NOTE: the publish check loads the same flat registry the runtime
+    // resolves, so a duplicate, self-reference, stale, or draft manager is caught
+    // before callers see it.
+    private async Task<string?> ValidateVoiceAgentManagerRegistryAsync(
+        Guid flowId,
+        Guid tenantId,
+        JsonObject nodeConfig,
+        IEnumerable<(string Provider, string Model, string? Capability)> enabledModels)
     {
-        var visited = new HashSet<Guid> { flowId };
-        var currentTarget = target;
+        var registry = await VoiceAgentManagerChainHelpers.LoadManagerRegistryAsync(
+            _unitOfWork,
+            _resourceUserAccessService,
+            flowId,
+            nodeConfig,
+            _userId,
+            tenantId);
 
-        for (var depth = 1; depth <= 2; depth++)
+        return registry.Status switch
         {
-            if (!Guid.TryParse(currentTarget, out var managerFlowId))
-                return "Voice agent manager must reference a published voice agent.";
-
-            if (!visited.Add(managerFlowId))
-                return "Voice agent manager chain contains a cycle. A manager cannot delegate back to an agent already in the chain.";
-
-            var level = await VoiceAgentManagerChainHelpers.LoadManagerLevelAsync(
-                _unitOfWork,
-                _resourceUserAccessService,
-                _userId,
-                tenantId,
-                managerFlowId);
-
-            if (level.Status == VoiceManagerLevelStatus.NoAccess)
-                return "You do not have access to the selected manager voice agent.";
-
-            if (level.Status == VoiceManagerLevelStatus.NoVoiceNode)
-                return "The selected manager voice agent has no Voice AI node.";
-
-            if (level.Status != VoiceManagerLevelStatus.Ok)
-                return $"Voice agent manager '{managerFlowId}' must be a published voice agent.";
-
-            var nextTarget = VoiceAgentManagerChainHelpers.GetManagerTarget(level.NodeConfig!);
-            if (nextTarget is null)
-                return null;
-
-            if (!Guid.TryParse(nextTarget, out var nextFlowId))
-            {
-                _logger.LogWarning(
-                    "Voice agent manager flow {FlowId} has a legacy free-text manager target; delegation is disabled.",
-                    managerFlowId);
-                return null;
-            }
-
-            if (visited.Contains(nextFlowId))
-            {
-                return "Voice agent manager chain contains a cycle. A manager cannot delegate back to an agent already in the chain.";
-            }
-
-            currentTarget = nextTarget;
-        }
-
-        return "Voice agents support at most two manager levels.";
+            VoiceManagerRegistryStatus.Ok =>
+                VoiceAgentManagerChainHelpers.ValidateManagerLevels(registry.Levels, enabledModels),
+            VoiceManagerRegistryStatus.TooMany =>
+                "Voice agents support at most five manager agents.",
+            VoiceManagerRegistryStatus.Duplicate =>
+                "The same manager voice agent is selected more than once.",
+            VoiceManagerRegistryStatus.Self =>
+                "A voice agent cannot select itself as a manager.",
+            VoiceManagerRegistryStatus.InvalidTarget =>
+                "Every manager must reference a published voice agent.",
+            VoiceManagerRegistryStatus.NoAccess =>
+                "You do not have access to one of the selected manager voice agents.",
+            VoiceManagerRegistryStatus.NoVoiceNode =>
+                "One of the selected manager voice agents has no Voice AI node.",
+            _ => $"Voice agent manager '{registry.FailedTarget}' must be a published voice agent.",
+        };
     }
 
     // Saves the flow version nodes, edges, and viewport in the background when the user makes changes. 

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using ExecutorLibrary.Models;
 using WorkspaceAPIs.Features.VoiceSessions.DTOs;
@@ -53,6 +54,150 @@ public static class VoiceAgentSettingsFactoryHarness
 
             AssertEqual("human", settings.FirstSpeaker);
             AssertEqual(null, settings.Introduction);
+        });
+
+        failures += Run("Identity reports the primary and manager depth", () =>
+        {
+            var flowId = Guid.NewGuid();
+            var versionId = Guid.NewGuid();
+            var settings = Create(versionId, flowId, "Reception", Parse("{}"));
+
+            var primary = VoiceAgentSettingsFactory.CreateIdentity(settings, 0);
+            var manager = VoiceAgentSettingsFactory.CreateIdentity(settings, 1);
+
+            AssertEqual(flowId, primary.Id);
+            AssertEqual("Reception", primary.Name);
+            AssertEqual(versionId, primary.VersionId);
+            AssertEqual("primary", primary.Role);
+            AssertEqual(0, primary.Depth);
+            AssertEqual("manager", manager.Role);
+            AssertEqual(1, manager.Depth);
+        });
+
+        failures += Run("Effective manager keeps the primary engine and takes the manager answer surface", () =>
+        {
+            var primary = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Support Agent",
+                Parse("""
+                {
+                  "__EngineMode__Voice": "realtime",
+                  "__FirstSpeaker__Voice": "ai",
+                  "__Introduction__Voice": "Hello.",
+                  "__Goal__Voice": "Support.",
+                  "__ToolsConfig__Voice": [{ "tool": "support", "actions": [{ "action": "ticket" }] }],
+                  "__KbConfig__Voice": { "knowledgeBase": ["support-kb"], "numberOfChunks": 5 },
+                  "__SkillsConfig__Voice": { "skills": ["support-skill"] },
+                  "__MemoryConfig__Voice": { "maxDataStored": 4 },
+                  "__Variables__Voice": { "plan": "free" }
+                }
+                """),
+                "voice-tenant");
+            var manager = VoiceAgentSettingsFactory.CreateManager(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Billing Manager",
+                Parse("""
+                {
+                  "__Goal__Voice": "Billing.",
+                  "__ToolsConfig__Voice": [{ "tool": "billing", "actions": [{ "action": "refund" }] }],
+                  "__KbConfig__Voice": { "knowledgeBase": ["billing-kb"], "numberOfChunks": 3 },
+                  "__SkillsConfig__Voice": { "skills": ["billing-skill"] },
+                  "__MemoryConfig__Voice": { "maxDataStored": 6 },
+                  "__Variables__Voice": { "plan": "pro" },
+                  "__PronunciationEnabled__Voice": true,
+                  "__Pronunciation__Voice": [{ "term": "ACME", "pronunciation": "ack-me" }]
+                }
+                """));
+
+            var effective = VoiceAgentSettingsFactory.CreateEffective(primary, manager);
+
+            AssertEqual(null, manager.EngineMode);
+            AssertEqual(null, manager.Llm);
+            AssertEqual(null, manager.Realtime);
+            AssertEqual(manager.FlowId, effective.FlowId);
+            AssertEqual(manager.FlowVersionId, effective.FlowVersionId);
+            AssertEqual("Billing Manager", effective.AgentName);
+            AssertEqual("realtime", effective.EngineMode);
+            AssertEqual("ai", effective.FirstSpeaker);
+            AssertEqual(null, effective.Introduction);
+            AssertEqual("voice-tenant", effective.TenantContainer);
+            AssertEqual("Billing.", effective.Persona.Goal);
+            AssertEqual("billing", effective.Tools[0].Tool);
+            AssertEqual("billing-kb", effective.KnowledgeBase.Names[0]);
+            AssertEqual(3, effective.KnowledgeBase.TopK);
+            AssertEqual("billing-skill", effective.Skills[0]);
+            AssertEqual(6, effective.Memory.MaxShortTermTurns);
+            AssertEqual("pro", effective.Variables["plan"]);
+            AssertEqual("ACME", effective.Pronunciations[0].Term);
+            AssertEqual(primary.Llm.Provider, effective.Llm.Provider);
+            AssertEqual(primary.Realtime.Model, effective.Realtime.Model);
+        });
+
+        failures += Run("Manager engine fields come from the manager's published node", () =>
+        {
+            var primary = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Support Agent",
+                Parse("""
+                {
+                  "__EngineMode__Voice": "pipeline",
+                  "__ModelConfig__Voice": { "provider": "openai", "model": "gpt-4o-mini" },
+                  "__ModelConfig__SpeechToText": { "provider": "elevenlabs", "model": "scribe_v2" },
+                  "__ModelConfig__TextToSpeech": { "provider": "elevenlabs", "model": "eleven_flash_v2" },
+                  "__VoiceConfig__TextToSpeech": { "voice": "primary-voice", "language": "en", "speed": 1 }
+                }
+                """),
+                "voice-tenant");
+            var manager = VoiceAgentSettingsFactory.CreateManager(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Realtime Manager",
+                Parse("""
+                {
+                  "__EngineMode__Voice": "realtime",
+                  "__ModelConfig__RealtimeVoice": { "provider": "openai", "model": "gpt-realtime", "credential_name": "byok" },
+                  "__VoiceConfig__TextToSpeech": { "voice": "manager-voice", "language": "ms", "speed": 1.2 }
+                }
+                """));
+
+            AssertEqual("realtime", manager.EngineMode);
+            AssertEqual("gpt-realtime", manager.Realtime?.Model);
+            AssertEqual("byok", manager.Realtime?.CredentialName);
+            AssertEqual("manager-voice", manager.TtsVoice?.Voice);
+            AssertEqual(null, manager.Llm);
+
+            var effective = VoiceAgentSettingsFactory.CreateEffective(primary, manager);
+
+            AssertEqual("realtime", effective.EngineMode);
+            AssertEqual("gpt-realtime", effective.Realtime.Model);
+            AssertEqual("manager-voice", effective.TtsVoice.Voice);
+            AssertEqual("gpt-4o-mini", effective.Llm.Model);
+        });
+
+        failures += Run("Persisted identity is read from metadata.agent", () =>
+        {
+            AssertEqual(null, VoiceAgentIdentityHelpers.ReadDepth(null));
+            AssertEqual(null, VoiceAgentIdentityHelpers.ReadDepth(
+                JsonDocument.Parse("""{ "name": "no agent" }""")));
+            AssertEqual(null, VoiceAgentIdentityHelpers.ReadDepth(
+                JsonDocument.Parse("""{ "agent": { "depth": "1" } }""")));
+            AssertEqual(null, VoiceAgentIdentityHelpers.ReadDepth(
+                JsonDocument.Parse("""{ "agent": { "depth": 6 } }""")));
+            AssertEqual(0, VoiceAgentIdentityHelpers.ReadDepth(
+                JsonDocument.Parse("""{ "agent": { "depth": 0 } }""")));
+            AssertEqual(1, VoiceAgentIdentityHelpers.ReadDepth(
+                JsonDocument.Parse("""{ "agent": { "depth": 1 } }""")));
+            AssertEqual(5, VoiceAgentIdentityHelpers.ReadDepth(
+                JsonDocument.Parse("""{ "agent": { "depth": 5 } }""")));
+
+            AssertEqual(null, VoiceAgentIdentityHelpers.ReadAgentId(null));
+            AssertEqual(null, VoiceAgentIdentityHelpers.ReadAgentId(
+                JsonDocument.Parse("""{ "agent": { "id": "  " } }""")));
+            AssertEqual("flow-manager", VoiceAgentIdentityHelpers.ReadAgentId(
+                JsonDocument.Parse("""{ "agent": { "id": " flow-manager " } }""")));
         });
 
         failures += Run("Variables resolve unless explicitly disabled", () =>

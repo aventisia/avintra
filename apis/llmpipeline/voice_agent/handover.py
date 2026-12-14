@@ -2,9 +2,10 @@
 
 The primary agent keeps the conversation until its model calls
 ``delegate_to_manager``. The handover then swaps the persona, tools, knowledge
-base, and context to the configured published manager, so the same call and
-transcript continue under the manager. A two-level chain allows one manager to
-delegate once more; a failure speaks a fallback and keeps the current agent.
+base, and context to one published manager, or back to the primary, so the same
+call and transcript continue under the active agent. The chain is flat: up to
+five managers are selected on the root agent, and a failure speaks a fallback
+and keeps the current agent.
 """
 
 from __future__ import annotations
@@ -19,20 +20,28 @@ from app.core.config import settings
 from app.core.database import get_db_session_context
 from app.core.logger import logger
 from app.features.langgraph.services.conversation_service import conversation_service
+from app.features.langgraph.services.handover_confirmation import (
+    HANDOVER_ALREADY_PENDING,
+    MAX_MANAGER_TARGETS,
+    PendingHandover,
+    confirmation_instruction,
+    delegate_description,
+    fallback_confirmation_question,
+    new_pending_handover,
+)
 
 from .metadata import VoiceJobClaims
 
 DELEGATE_TOOL_NAME = "delegate_to_manager"
-MAX_MANAGER_DEPTH = 2
+MAX_MANAGER_DEPTH = MAX_MANAGER_TARGETS
 HANDOVER_CONTEXT_MAX_TURNS = 20
 HANDOVER_CONTEXT_MAX_CHARS = 4000
 HANDOVER_FALLBACK_APOLOGY = (
     "Sorry, I could not bring in the manager. I will keep helping you here."
 )
 DELEGATE_TOOL_DESCRIPTION = (
-    "Hand the caller to the configured manager agent. Call this only when the "
-    "caller needs the manager's expertise or asks for a human-like specialist. "
-    "Pass the reason the caller needs the manager."
+    "Ask the caller for permission to hand over to one of the available "
+    "agents. Never claim the handover already happened."
 )
 DELEGATE_TOOL_SCHEMA = {
     "name": DELEGATE_TOOL_NAME,
@@ -42,8 +51,12 @@ DELEGATE_TOOL_SCHEMA = {
         "properties": {
             "reason": {
                 "type": "string",
-                "description": "Why the caller needs the manager agent.",
-            }
+                "description": "Why the caller needs the other agent.",
+            },
+            "target_agent_id": {
+                "type": "string",
+                "description": "One of the available agent ids.",
+            },
         },
         "required": ["reason"],
     },
@@ -52,20 +65,87 @@ DELEGATE_ACCEPTED = (
     "Handover complete. You are now the manager agent. Answer the caller's "
     "request in one turn and do not mention this handover."
 )
+HANDOVER_RETURN_ACCEPTED = (
+    "Handover complete. You are now the primary agent again. Answer the "
+    "caller's request in one turn and do not mention this handover."
+)
 DELEGATE_UNAVAILABLE = (
     "No further manager agent is available. Answer the caller yourself."
 )
 _CONTEXT_HEAD_BUDGET = 1200
 _CONTEXT_TRUNCATION_MARKER = "\n…[earlier conversation omitted]…\n"
 
-DelegateHandler = Callable[[str], Awaitable[str]]
+DelegateHandler = Callable[[str, str], Awaitable[str]]
+
+AGENT_ROLE_PRIMARY = "primary"
+AGENT_ROLE_MANAGER = "manager"
+AGENT_IDENTITY_KEYS = ("id", "name", "versionId", "role", "depth")
+
+
+def agent_identity(settings: dict) -> dict[str, Any]:
+    """Return the flat identity of one resolved agent settings object.
+
+    New payloads carry the flat ``agentId``/``agentVersionId``/``agentRole``/
+    ``agentDepth`` keys, so a merged manager and the primary read the same way.
+    Older payloads fall back to the flow-level values and the primary role.
+    """
+
+    role = str(settings.get("agentRole") or AGENT_ROLE_PRIMARY)
+    depth = settings.get("agentDepth")
+    return {
+        "id": str(settings.get("agentId") or settings.get("flowId") or ""),
+        "name": str(settings.get("agentName") or ""),
+        "versionId": str(
+            settings.get("agentVersionId") or settings.get("flowVersionId") or ""
+        ),
+        "role": role if role in (AGENT_ROLE_PRIMARY, AGENT_ROLE_MANAGER) else AGENT_ROLE_PRIMARY,
+        "depth": depth if isinstance(depth, int) and 0 <= depth <= MAX_MANAGER_DEPTH else 0,
+    }
 
 
 def manager_chain(agent_settings: dict) -> list[dict]:
-    """Return the resolved manager chain, nearest manager first."""
+    """Return the resolved manager registry, in configuration order."""
 
     chain = agent_settings.get("managerChain") or []
-    return [entry for entry in chain if isinstance(entry, dict)][:MAX_MANAGER_DEPTH]
+    return [entry for entry in chain if isinstance(entry, dict)][:MAX_MANAGER_TARGETS]
+
+
+def handover_candidates(
+    agent_settings: dict,
+    primary_settings: dict,
+) -> list[dict[str, Any]]:
+    """Return the targets a resolved agent settings block may delegate to."""
+
+    identity = agent_identity(agent_settings)
+    active_id = str(identity.get("id") or "")
+    candidates: list[dict[str, Any]] = []
+    for index, manager in enumerate(manager_chain(agent_settings)):
+        candidate = agent_identity(
+            {
+                **agent_settings,
+                **manager,
+                # IMPORTANT NOTE: a manager entry may carry only flow keys, while
+                # the outer settings already hold an agentId; the manager must not
+                # inherit the current agent's identity.
+                "agentId": manager.get("agentId")
+                or manager.get("flowId")
+                or agent_settings.get("agentId"),
+                "agentVersionId": manager.get("agentVersionId")
+                or manager.get("flowVersionId")
+                or agent_settings.get("agentVersionId"),
+                "agentRole": AGENT_ROLE_MANAGER,
+                "agentDepth": index + 1,
+            }
+        )
+        if str(candidate.get("id") or "") != active_id:
+            candidates.append(candidate)
+    if identity["role"] == AGENT_ROLE_MANAGER:
+        primary = agent_identity(primary_settings)
+        primary["role"] = AGENT_ROLE_PRIMARY
+        primary["depth"] = 0
+        if str(primary.get("id") or "") != active_id:
+            candidates.append(primary)
+    return candidates
 
 
 def persona_prompt(settings: dict) -> str:
@@ -182,34 +262,83 @@ def realtime_history(chat_ctx: llm.ChatContext) -> list[tuple[str, str]]:
     return history
 
 
-def build_delegate_tool(on_delegate: DelegateHandler) -> llm.Tool:
+def build_delegate_tool(
+    candidates: list[dict[str, Any]],
+    on_delegate: DelegateHandler,
+) -> llm.Tool:
     """Expose ``delegate_to_manager`` to a realtime model."""
+
+    schema = {
+        **DELEGATE_TOOL_SCHEMA,
+        "description": delegate_description(candidates),
+    }
 
     async def invoke(raw_arguments: dict[str, Any]) -> str:
         reason = str(raw_arguments.get("reason") or "").strip()
-        return await on_delegate(reason)
+        target_id = str(raw_arguments.get("target_agent_id") or "").strip()
+        return await on_delegate(target_id, reason)
 
-    return llm.function_tool(invoke, raw_schema=DELEGATE_TOOL_SCHEMA)
+    return llm.function_tool(invoke, raw_schema=schema)
 
 
 class ManagerHandover:
-    """Track which agent in the chain owns the call and how deep it may delegate."""
+    """Track which agent in the registry owns the call and which may take it next."""
 
     def __init__(self, claims: VoiceJobClaims, agent_settings: dict) -> None:
         self.claims = claims
         self.primary = agent_settings
-        self._chain = manager_chain(agent_settings)
-        self._index = 0
+        self._managers = manager_chain(agent_settings)
+        self._active_id = self._settings_id(agent_settings)
+        self.pending: PendingHandover | None = None
+
+    @staticmethod
+    def _settings_id(settings: dict) -> str:
+        return str(settings.get("agentId") or settings.get("flowId") or "")
+
+    @property
+    def primary_id(self) -> str:
+        return self._settings_id(self.primary)
+
+    def _manager_index(self, manager: dict) -> int | None:
+        wanted = self._settings_id(manager)
+        for index, entry in enumerate(self._managers):
+            if self._settings_id(entry) == wanted:
+                return index
+        return None
+
+    def _manager_by_id(self, agent_id: str) -> dict | None:
+        wanted = str(agent_id or "").strip()
+        for manager in self._managers:
+            if self._settings_id(manager) == wanted:
+                return manager
+        return None
+
+    @property
+    def active_manager(self) -> dict | None:
+        return self._manager_by_id(self._active_id)
 
     @property
     def available(self) -> bool:
         """Whether the active agent may delegate to another manager."""
 
-        return self._index < len(self._chain) and self._index < MAX_MANAGER_DEPTH
+        return any(
+            candidate.get("role") == AGENT_ROLE_MANAGER
+            for candidate in self.candidates()
+        )
+
+    @property
+    def has_targets(self) -> bool:
+        """Whether the active agent has any agent to ask the caller about."""
+
+        return bool(self.candidates())
 
     @property
     def active_index(self) -> int:
-        return self._index
+        manager = self.active_manager
+        if manager is None:
+            return 0
+        index = self._manager_index(manager)
+        return 0 if index is None else index + 1
 
     @property
     def active_name(self) -> str:
@@ -217,19 +346,125 @@ class ManagerHandover:
 
     @property
     def active_settings(self) -> dict:
-        if self._index == 0:
+        manager = self.active_manager
+        if manager is None:
             return self.primary
-        return self._chain[self._index - 1]
+        return self.manager_settings(manager)
+
+    @property
+    def active_identity(self) -> dict[str, Any]:
+        """The identity of the agent that owns the call now."""
+
+        manager = self.active_manager
+        if manager is not None:
+            return self._manager_identity(manager)
+        identity = agent_identity(self.primary)
+        identity["role"] = AGENT_ROLE_PRIMARY
+        identity["depth"] = 0
+        return identity
+
+    @property
+    def primary_identity(self) -> dict[str, Any]:
+        identity = agent_identity(self.primary)
+        identity["role"] = AGENT_ROLE_PRIMARY
+        identity["depth"] = 0
+        return identity
+
+    @property
+    def next_identity(self) -> dict[str, Any] | None:
+        """The first agent the next delegate request reaches."""
+
+        candidates = self.candidates()
+        return candidates[0] if candidates else None
+
+    def _manager_identity(self, manager: dict, depth: int | None = None) -> dict[str, Any]:
+        # IMPORTANT NOTE: a manager entry may carry only flow keys, while the
+        # primary already holds an agentId; the manager must not inherit it.
+        index = self._manager_index(manager)
+        return agent_identity(
+            {
+                **self.primary,
+                **manager,
+                "agentId": manager.get("agentId")
+                or manager.get("flowId")
+                or self.primary.get("agentId"),
+                "agentVersionId": manager.get("agentVersionId")
+                or manager.get("flowVersionId")
+                or self.primary.get("agentVersionId"),
+                "agentRole": AGENT_ROLE_MANAGER,
+                "agentDepth": depth if depth is not None else (index or 0) + 1,
+            }
+        )
 
     @property
     def next_settings(self) -> dict | None:
-        if not self.available:
+        identity = self.next_identity
+        if identity is None:
             return None
-        return self._chain[self._index]
+        if identity.get("role") == AGENT_ROLE_PRIMARY:
+            return self.primary_settings()
+        manager = self._manager_by_id(str(identity.get("id") or ""))
+        return self.manager_settings(manager) if manager is not None else None
+
+    def candidates_for(self, settings: dict) -> list[dict[str, Any]]:
+        """Return every agent one specific agent may hand over to."""
+
+        active_id = self._settings_id(settings)
+        candidates: list[dict[str, Any]] = [
+            self._manager_identity(manager)
+            for manager in self._managers
+            if self._settings_id(manager) != active_id
+        ]
+        if active_id != self.primary_id:
+            candidates.append(self.primary_identity)
+        return candidates
+
+    def candidates(self) -> list[dict[str, Any]]:
+        """Return the identities the caller may be asked about right now."""
+
+        return self.candidates_for(self.active_settings)
+
+    def resolve_target(
+        self, target_id: str
+    ) -> tuple[dict, dict[str, Any]] | None:
+        """Return the settings and identity for one selectable target."""
+
+        wanted = str(target_id or "").strip()
+        if not wanted:
+            return None
+        for candidate in self.candidates():
+            if str(candidate.get("id") or "") != wanted:
+                continue
+            if candidate.get("role") == AGENT_ROLE_PRIMARY:
+                return self.primary_settings(), candidate
+            manager = self._manager_by_id(wanted)
+            if manager is None:
+                return None
+            return self.manager_settings(manager), candidate
+        return None
+
+    def primary_settings(self) -> dict:
+        """Return the primary settings with every manager as its candidate."""
+
+        merged = dict(self.primary)
+        merged.update(
+            {
+                "agentId": self.primary.get("agentId") or self.primary.get("flowId"),
+                "agentVersionId": self.primary.get("agentVersionId")
+                or self.primary.get("flowVersionId"),
+                "agentName": self.primary.get("agentName") or "",
+                "agentRole": AGENT_ROLE_PRIMARY,
+                "agentDepth": 0,
+                "managerChain": self._managers[:MAX_MANAGER_TARGETS],
+            }
+        )
+        return merged
 
     def manager_settings(self, manager: dict) -> dict:
         """Merge a manager's delegation settings onto the call's engine settings."""
 
+        index = self._manager_index(manager)
+        depth = (index or 0) + 1
         merged = dict(self.primary)
         merged.update(
             {
@@ -237,6 +472,19 @@ class ManagerHandover:
                 "flowVersionId": manager.get("flowVersionId")
                 or self.primary.get("flowVersionId"),
                 "agentName": manager.get("agentName") or self.primary.get("agentName") or "",
+                "agentId": manager.get("flowId") or self.primary.get("flowId"),
+                "agentVersionId": manager.get("flowVersionId")
+                or self.primary.get("flowVersionId"),
+                "agentRole": AGENT_ROLE_MANAGER,
+                "agentDepth": depth,
+                # Older payloads carry no manager engine keys; those keep the
+                # primary's engine and only switch the answer surface.
+                "engineMode": manager.get("engineMode") or self.primary.get("engineMode"),
+                "llm": manager.get("llm") or self.primary.get("llm"),
+                "stt": manager.get("stt") or self.primary.get("stt"),
+                "tts": manager.get("tts") or self.primary.get("tts"),
+                "realtime": manager.get("realtime") or self.primary.get("realtime"),
+                "ttsVoice": manager.get("ttsVoice") or self.primary.get("ttsVoice"),
                 "persona": manager.get("persona") or {},
                 "spokenStyleGuidance": manager.get("spokenStyleGuidance")
                 or self.primary.get("spokenStyleGuidance"),
@@ -246,17 +494,32 @@ class ManagerHandover:
                 "memory": manager.get("memory") or {},
                 "variables": manager.get("variables") or {},
                 "pronunciations": manager.get("pronunciations") or [],
-                "managerChain": self._chain[self._index + 1 :],
+                "managerChain": [
+                    entry
+                    for entry in self._managers
+                    if self._settings_id(entry) != self._settings_id(manager)
+                ],
             }
         )
         return merged
 
-    def advance(self) -> None:
-        """Make the next manager the active agent after a successful handover."""
+    def activate(self, identity: dict[str, Any]) -> None:
+        """Make the confirmed target the active agent."""
 
-        if not self.available:
-            return
-        self._index += 1
+        wanted = str(identity.get("id") or "")
+        if wanted == self.primary_id or self._manager_by_id(wanted) is not None:
+            self._active_id = wanted
+        else:
+            self._active_id = self.primary_id
+        self.pending = None
+
+    def advance(self) -> None:
+        """Make the first remaining manager the active agent."""
+
+        for candidate in self.candidates():
+            if candidate.get("role") == AGENT_ROLE_MANAGER:
+                self.activate(candidate)
+                return
 
 
 def _message_text(message: BaseMessage) -> str:

@@ -1,11 +1,14 @@
 import type { VoiceCallSnapshot } from "@avplatform/voice-client";
 
 export type {
+  VoiceAgentIdentity,
+  VoiceAgentRole,
   VoiceCallSnapshot,
   VoiceCallState,
   VoiceCaptionTurn,
   VoiceConsentDecision,
   VoiceEscalationState,
+  VoiceHandoverState,
   VoiceSessionError,
   VoiceToolCall,
   VoiceTurnLatency,

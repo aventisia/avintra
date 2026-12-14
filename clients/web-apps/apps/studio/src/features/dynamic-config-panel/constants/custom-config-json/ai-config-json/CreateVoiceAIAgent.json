@@ -90,6 +90,16 @@
     },
     {
       "direction": "Input",
+      "type": "string-array",
+      "name": "__ManagerAgents__Voice",
+      "label": "Manager Agents",
+      "description": "Ordered published Voice Agent flow ids this agent can hand work over to.",
+      "defaultValue": [],
+      "required": false,
+      "category": "Conversation"
+    },
+    {
+      "direction": "Input",
       "type": "select",
       "name": "__EngineMode__Voice",
       "label": "Engine Mode",
