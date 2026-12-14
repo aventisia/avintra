@@ -340,6 +340,9 @@ def _session(handover: ManagerHandover) -> VoiceSession:
     session.handover_switching = False
     session.handover_gate_task = None
     session.handover_reask_task = None
+    session.handover_answer_text = None
+    session.handover_interim_task = None
+    session.events = SimpleNamespace(resume_listening=lambda: None)
     session.prepared: list[dict] = []
     session.scheduled: list = []
     session.reasks: list[str] = []
