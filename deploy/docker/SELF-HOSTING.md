@@ -122,7 +122,7 @@ Then set any of the optional sections below that you need, and save: in nano, `C
 
 - **Database:** already set up for PostgreSQL running on this server. Change it only to use your own (see below).
 - **Secrets:** the settings that read `GENERATE_ON_FIRST_DEPLOY` (the sign-in key, the encryption keys, the database password and the voice-call keys) get random values the first time you run the deploy script in step 7. The one exception: if you are moving an existing Avintra installation's data to this server, replace them with that installation's values first, or the data cannot be read.
-- **Optional features:** uncomment the lines in the template for email (`SMTP_*`, for invitations and password resets), sign-in with Google, GitHub or Microsoft (`GOOGLE_OAUTH_*`, `GITHUB_OAUTH_*`, `MICROSOFT_SSO_*`; register `https://avintra.example.com/accounts/sso-redirect` as the redirect URL in each OAuth app), and Qdrant as an extra vector store (`QDRANT_URL`, `QDRANT_API_KEY`; knowledge bases use PostgreSQL by default).
+- **Optional features:** uncomment the lines in the template for email (`SMTP_*`, for invitations and password resets), sign-in with Google, GitHub or Microsoft (`GOOGLE_OAUTH_*`, `GITHUB_OAUTH_*`, `MICROSOFT_SSO_*`; register `https://avintra.example.com/accounts/sso-redirect` as the redirect URL in each OAuth app), and Qdrant as an extra vector store (`QDRANT_URL`, `QDRANT_API_KEY`; knowledge bases use PostgreSQL by default). Tenant Twilio settings for voice calls are entered in Workspace; the template's `VOICE_*` lines override the callback URLs, the worker token lifetime, and the hourly widget and phone call limits.
 
 #### Use your own PostgreSQL (optional)
 
@@ -279,6 +279,23 @@ server {
     location /workspace/api/   { proxy_pass http://127.0.0.1:4001/api/; }
     location /llmpipeline/api/ { proxy_pass http://127.0.0.1:4003/api/; }
 
+    # Twilio Media Streams: one WebSocket per escalation leg, for the call's length.
+    location /llmpipeline/api/v2/voice/telephony/ {
+        proxy_pass http://127.0.0.1:4003/api/v2/voice/telephony/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Port $server_port;
+        proxy_buffering off;
+        proxy_read_timeout 86400s;
+        proxy_send_timeout 86400s;
+    }
+
     # Voice calls: a long-lived WebSocket.
     location /livekit/ {
         proxy_pass http://127.0.0.1:7880/;
@@ -291,6 +308,13 @@ server {
 
     # The chat preview sends its own stricter headers, so the ones above must not apply.
     location = /workspace/chat-preview.html {
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        proxy_pass http://127.0.0.1:8080;
+    }
+
+    # The voice widget is embedded in customer pages; the frontend container sends its
+    # own widget headers, and this location's add_header keeps the host's frame policy off it.
+    location = /workspace/voice-widget.html {
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
         proxy_pass http://127.0.0.1:8080;
     }
