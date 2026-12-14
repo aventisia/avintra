@@ -127,4 +127,7 @@ def create_openrouter_model(
         stream_usage=True,
         api_key=resolved_api_key,
         base_url=resolved_base_url,
+        reasoning={"effort": llm_request.reasoning_effort}
+        if llm_request.is_voice_agent and llm_request.reasoning_effort
+        else None,
     )
