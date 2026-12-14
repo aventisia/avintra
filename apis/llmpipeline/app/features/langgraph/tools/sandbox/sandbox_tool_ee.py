@@ -11,6 +11,7 @@ from app.core.config import is_community_deployment, settings
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.providers.anthropic_provider import HOME_CHAT_ACTION
+from app.features.langgraph.tools.sandbox.artifact_restore_ee import MAX_REPORTED_SKIPPED, RestoreReport, restore_chat_files
 from app.features.langgraph.tools.sandbox.artifact_upload_ee import save_produced_files
 from app.features.langgraph.tools.sandbox.attachment_staging_ee import INPUTS_DIR, Attachment, stage_attachments
 from app.features.langgraph.tools.sandbox.backend_ee import (
@@ -57,8 +58,10 @@ async def run_python(code: str, timeout_seconds: int = DEFAULT_TIMEOUT_S) -> dic
     pasting their content into the code. Installed: pandas, numpy, scipy, scikit-learn, statsmodels,
     matplotlib, seaborn, openpyxl, xlsxwriter, python-docx, python-pptx, pypdf, reportlab, pillow,
     beautifulsoup4, lxml. The network is closed except PyPI: pip install works only when this server
-    allows it, and nothing else can be downloaded. Work in /workspace (or /tmp); files may be removed
-    after a period of time or when the user uses the sandbox in another of their chats. Print what you
+    allows it, and nothing else can be downloaded. Work in /workspace (or /tmp). The sandbox is removed after
+    a few minutes idle and when the user uses it in another of their chats. Then the files you saved to
+    /workspace/outputs/ in this chat (allowed file types, up to 10 MB each) are copied back under their own names
+    before your next run, and the run result says which; other working files and installed packages are lost. Print what you
     want to see: stdout and stderr come back, truncated when long, and a run that prints more than
     about 64 KB is stopped, so summarise or write to a file.
 
@@ -125,6 +128,7 @@ async def run_python_call(
     try:
         spec = SandboxSpec(str(user.tenant_id), str(user.user_id), request.conversation_id)
         ref = await backend.create(spec)
+        restore = await restore_chat_files(backend, ref, user, request.conversation_id)
         if files:
             try:
                 for path, data in files.items():
@@ -166,7 +170,7 @@ async def run_python_call(
             "Tell the user and carry on without running code.",
             True,
         )
-    return _describe(result, outcomes, ref.previous_end), False
+    return _describe(result, outcomes, ref.previous_end, restore), False
 
 
 def _clamp_timeout(value) -> int:
@@ -181,7 +185,9 @@ def _clip(text: str, truncated: bool) -> str:
     return text[:MAX_STREAM_CHARS] + "\n[output truncated]"
 
 
-def _describe(result: ExecResult, outcomes, previous_end: str | None = None) -> str:
+def _describe(
+    result: ExecResult, outcomes, previous_end: str | None = None, restore: RestoreReport | None = None
+) -> str:
     report = {
         "exit_code": result.exit_code,
         "stdout": _clip(result.stdout, result.stdout_truncated),
@@ -194,10 +200,12 @@ def _describe(result: ExecResult, outcomes, previous_end: str | None = None) -> 
         report["files_not_saved"] = dropped
     notes = []
     if previous_end:
+        kept = " except the chat files restored below" if restore and restore.restored else ""
         notes.append(
             f"{PREVIOUS_END_NOTES.get(previous_end, DEFAULT_PREVIOUS_END_NOTE)} This run started in a new "
-            "workspace, so files from earlier runs are gone."
+            f"workspace, so working files from earlier runs are gone{kept}."
         )
+    notes.extend(_restore_notes(restore))
     if result.timed_out:
         notes.append("The run hit its time limit and was stopped.")
     if result.oom_killed:
@@ -214,6 +222,31 @@ def _describe(result: ExecResult, outcomes, previous_end: str | None = None) -> 
     if notes:
         report["notes"] = notes
     return json.dumps(report)
+
+
+def _restore_notes(restore: RestoreReport | None) -> list[str]:
+    if restore is None:
+        return []
+    notes = []
+    if restore.restored:
+        notes.append(
+            "Files from this chat were restored into /workspace/outputs/ under their own names: "
+            f"{', '.join(restore.restored)}. Open and change them there; a file you change is saved as a new version, "
+            "and one you leave alone is not saved again."
+        )
+    if restore.skipped:
+        shown = restore.skipped[:MAX_REPORTED_SKIPPED]
+        listed = "; ".join(f"{name} ({reason})" for name, reason in shown)
+        more = len(restore.skipped) - len(shown)
+        notes.append(
+            f"These earlier chat files were not restored: {listed}{f'; and {more} more' if more > 0 else ''}."
+        )
+    if restore.unreachable:
+        notes.append(
+            "Earlier chat files could not be restored right now (the chat's files could not be read or copied). "
+            "Files you made in earlier runs may be missing; recreate what you need or tell the user."
+        )
+    return notes
 
 
 async def save_connector_result(
