@@ -37,6 +37,11 @@ the configured formats. A SIP rule may name its own domain; otherwise the
 tenant domain is used, and when the tenant has no SIP domain the rule must carry
 one.
 
+A Twilio trial account plays its own "Press any key to continue" announcement
+before any TwiML from this API. It is not a `<Say>` or `<Gather>` this code
+returns, and it stops only when the account is upgraded; no webhook or TwiML
+change removes it.
+
 `VOICE_TELEPHONY_PUBLIC_BASE_URL` is the public origin Twilio calls back to,
 including the nginx API prefix, e.g. `https://avintra.example.com/workspace/api`.
 Unset derives it from `APP_BASE_URL`. `VOICE_TELEPHONY_STREAM_URL` is the full
@@ -74,7 +79,7 @@ version.
 An inbound call resolves the tenant and routing mode from the dialed number.
 The owner of the anonymous conversation is the flow creator when that account
 still exists, otherwise the number's creator; with neither the call fails with
-409. The caller joins as `caller-{conversationId}`. The caller-side gateway in
+409. The caller joins as `user-{ownerUserId}`. The caller-side gateway in
 llmpipeline publishes the phone audio as that caller, so the agent, tools,
 knowledge base, memory, and metering run exactly as for a browser call. The menu
 phase runs before a session exists: it creates no conversation and consumes no
