@@ -10,7 +10,7 @@ const { phoneNumberZodSchema, telephonySettingZodSchema } =
 describe("telephonySettingZodSchema", () => {
   it("accepts an E.164 caller ID, SIP domain, and from number", () => {
     const result = telephonySettingZodSchema.safeParse({
-      twilioCredentialId: "11111111-1111-1111-1111-111111111111",
+      twilioCredentialName: "MY_Twillio",
       callerIdNumber: "+14155550123",
       sipDomain: "example.pstn.twilio.com",
       sipFromNumber: "+14155550124",
@@ -21,7 +21,7 @@ describe("telephonySettingZodSchema", () => {
 
   it("accepts empty optional values", () => {
     const result = telephonySettingZodSchema.safeParse({
-      twilioCredentialId: "11111111-1111-1111-1111-111111111111",
+      twilioCredentialName: "MY_Twillio",
       callerIdNumber: "",
       sipDomain: "",
       sipFromNumber: "",
@@ -32,7 +32,7 @@ describe("telephonySettingZodSchema", () => {
 
   it("rejects a caller ID that is not E.164", () => {
     const result = telephonySettingZodSchema.safeParse({
-      twilioCredentialId: "11111111-1111-1111-1111-111111111111",
+      twilioCredentialName: "MY_Twillio",
       callerIdNumber: "415-555-0123",
       sipDomain: "",
       sipFromNumber: "",
@@ -43,7 +43,7 @@ describe("telephonySettingZodSchema", () => {
 
   it("rejects a SIP domain that is not a hostname", () => {
     const result = telephonySettingZodSchema.safeParse({
-      twilioCredentialId: "11111111-1111-1111-1111-111111111111",
+      twilioCredentialName: "MY_Twillio",
       callerIdNumber: "",
       sipDomain: "not a domain",
       sipFromNumber: "",
@@ -52,9 +52,20 @@ describe("telephonySettingZodSchema", () => {
     expect(result.success).toBe(false);
   });
 
-  it("rejects a credential that is not a vault credential ID", () => {
+  it("rejects a missing credential name", () => {
     const result = telephonySettingZodSchema.safeParse({
-      twilioCredentialId: "tenant-twilio",
+      twilioCredentialName: "",
+      callerIdNumber: "",
+      sipDomain: "",
+      sipFromNumber: "",
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects a whitespace-only credential name", () => {
+    const result = telephonySettingZodSchema.safeParse({
+      twilioCredentialName: "   ",
       callerIdNumber: "",
       sipDomain: "",
       sipFromNumber: "",
