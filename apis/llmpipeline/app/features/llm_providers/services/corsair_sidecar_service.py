@@ -178,7 +178,12 @@ def _corsair_kind_to_json_schema(value: Any) -> Any:
     if kind == "boolean":
         return {"type": "boolean"}
 
-    # Fallback for unknown kinds.
+    if kind == "unknown":
+        return {
+            "description": "Any JSON value: send an object or array as real JSON, not as a quoted string.",
+        }
+
+    # Fallback for unrecognised kinds.
     return {"type": "string"}
 
 
