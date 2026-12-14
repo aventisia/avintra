@@ -415,6 +415,37 @@ def test_gate_reports_the_introduction_once():
     assert calls == [True]
 
 
+def test_gate_leaves_the_resolved_reply_to_an_owner_that_speaks_it():
+    service = _service(verdicts=[_verdict(GRANTED), _verdict(DECLINED)])
+    spoken: list[str] = []
+
+    def deliver(text: str) -> bool:
+        spoken.append(text)
+        return True
+
+    gate = ConsentGate(service, introduction="I am Ava.")
+    gate.deliver_resolved_reply = deliver
+
+    assert asyncio.run(gate.handle_turn("yes")) is None
+    assert spoken == ["I am Ava."]
+
+
+def test_gate_still_returns_the_reply_when_the_owner_declines_it():
+    service = _service(verdicts=[_verdict(GRANTED)])
+    gate = ConsentGate(service, introduction="I am Ava.")
+    gate.deliver_resolved_reply = lambda _text: False
+
+    assert asyncio.run(gate.handle_turn("yes")) == "I am Ava."
+
+
+def test_gate_never_hands_a_reask_to_the_owner():
+    service = _service(verdicts=[_verdict()], max_attempts=2)
+    gate = ConsentGate(service, introduction="I am Ava.")
+    gate.deliver_resolved_reply = lambda _text: pytest.fail("reask is not resolved")
+
+    assert asyncio.run(gate.handle_turn("hmm")) == REASK
+
+
 def test_gate_never_announces_the_recording_decision():
     grant_service = _service(verdicts=[_verdict(GRANTED)])
     decline_service = _service(verdicts=[_verdict(DECLINED)])
