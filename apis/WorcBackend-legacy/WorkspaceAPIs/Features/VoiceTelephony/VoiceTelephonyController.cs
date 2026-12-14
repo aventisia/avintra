@@ -32,10 +32,10 @@ public class VoiceTelephonyController : BaseApiController
     [HttpPut("settings")]
     [Authorize(Roles = "TA")]
     public async Task<ActionResult<ServiceResponse<TenantTelephonySettingDto>>> UpdateTenantTelephonySetting(
-        [FromBody] TenantTelephonySettingDto tenantTelephonySettingDto)
+        [FromBody] UpdateTenantTelephonySettingDto updateTenantTelephonySettingDto)
     {
         return ResultHelper(await _voiceTelephonyService.UpdateTenantTelephonySettingAsync(
-            tenantTelephonySettingDto,
+            updateTenantTelephonySettingDto,
             HttpContext.RequestAborted));
     }
 

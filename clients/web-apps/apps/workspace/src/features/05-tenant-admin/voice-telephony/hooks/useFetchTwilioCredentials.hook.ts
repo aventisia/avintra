@@ -6,7 +6,7 @@ import { useCurrentSpaceStore } from "@/stores/current-space-store";
 import { useEnvironmentStore } from "@/stores/environment-store";
 
 /**
- * Fetches the current space's Twilio vault credentials as select options keyed by credential ID.
+ * Fetches the current space's Twilio vault credentials as select options keyed by credential name.
  */
 export const useFetchTwilioCredentials = () => {
   const { currentSpace } = useCurrentSpaceStore(
@@ -18,7 +18,7 @@ export const useFetchTwilioCredentials = () => {
 
   const { data, isLoading } = useQuery({
     queryKey: ["spaceTwilioCredentials", currentSpace?.id, env],
-    queryFn: () => getSelectableVaultCredentialOptions("Twilio", true),
+    queryFn: () => getSelectableVaultCredentialOptions("Twilio"),
   });
 
   return { credentials: data?.data ?? [], isLoading };

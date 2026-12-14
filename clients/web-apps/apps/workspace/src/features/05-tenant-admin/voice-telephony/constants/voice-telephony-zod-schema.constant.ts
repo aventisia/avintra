@@ -28,11 +28,10 @@ const optionalE164 = (label: string) =>
  * Zod schema for the tenant-wide Twilio telephony setting.
  */
 export const telephonySettingZodSchema = z.object({
-  twilioCredentialId: z
+  twilioCredentialName: z
     .string()
     .trim()
-    .min(1, { message: reqError("Twilio credential") })
-    .uuid({ message: "Twilio credential must be a valid vault credential ID." }),
+    .min(1, { message: reqError("Twilio credential") }),
   callerIdNumber: optionalE164("Caller ID"),
   sipDomain: z
     .string()

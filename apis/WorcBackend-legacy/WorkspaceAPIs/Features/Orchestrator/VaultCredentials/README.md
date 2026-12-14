@@ -12,7 +12,7 @@ page; the persisted record is a vault credential.
 | `GET` | `list` | Personal credentials for the current user. |
 | `GET` | `list/shared` | Credentials shared with the current user. |
 | `POST` | `is-available` | Name-availability check for create/rename. |
-| `GET` | `option-to-select` | Credential options for dropdowns; `valueById=true` returns credential IDs as values. |
+| `GET` | `option-to-select` | Credential options for dropdowns. |
 | `GET` | `{vaultCredentialId}` | Credential metadata by id. |
 | `GET` | `by-name/{vaultCredentialName}` | Credential metadata by name. |
 | `POST` | `` | Create. |

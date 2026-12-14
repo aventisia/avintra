@@ -10,7 +10,33 @@ public sealed class TenantTelephonySettingDto
     [JsonPropertyName("twilioCredentialId")]
     public Guid TwilioCredentialId { get; init; }
 
-    /// <summary>The resolved credential name for display; ignored on update.</summary>
+    /// <summary>The resolved credential name for display.</summary>
+    [JsonPropertyName("twilioCredentialName")]
+    public string TwilioCredentialName { get; init; } = string.Empty;
+
+    /// <summary>The E.164 caller ID presented on phone calls. Max-20.</summary>
+    [StringLength(20)]
+    [JsonPropertyName("callerIdNumber")]
+    public string CallerIdNumber { get; init; } = string.Empty;
+
+    /// <summary>The default Twilio SIP domain for SIP escalation. Max-200.</summary>
+    [StringLength(200)]
+    [JsonPropertyName("sipDomain")]
+    public string SipDomain { get; init; } = string.Empty;
+
+    /// <summary>The E.164 number presented as From on SIP calls. Max-20.</summary>
+    [StringLength(20)]
+    [JsonPropertyName("sipFromNumber")]
+    public string SipFromNumber { get; init; } = string.Empty;
+}
+
+/// <summary>
+/// Request to update the tenant-wide Twilio telephony setting.
+/// </summary>
+public sealed class UpdateTenantTelephonySettingDto
+{
+    /// <summary>The Twilio vault credential name holding the Account SID and Auth Token.</summary>
+    [Required]
     [JsonPropertyName("twilioCredentialName")]
     public string TwilioCredentialName { get; init; } = string.Empty;
 
