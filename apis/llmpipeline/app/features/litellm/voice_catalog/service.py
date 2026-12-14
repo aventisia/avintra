@@ -257,10 +257,16 @@ def _realtime_chat_model(
     )
 
 
+def _elevenlabs_base(api_base: str) -> str:
+    # IMPORTANT NOTE: a vault URL may omit /v1, which ElevenLabs answers with 404.
+    base = api_base.rstrip("/")
+    return base if base.endswith("/v1") else f"{base}/v1"
+
+
 async def _fetch_elevenlabs(path: str, api_base: str, api_key: str):
     async with httpx.AsyncClient(timeout=_ELEVENLABS_TIMEOUT_SECONDS) as client:
         response = await client.get(
-            f"{api_base.rstrip('/')}{path}",
+            f"{_elevenlabs_base(api_base)}{path}",
             headers={"xi-api-key": api_key},
         )
         response.raise_for_status()

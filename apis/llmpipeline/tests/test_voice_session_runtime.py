@@ -265,3 +265,40 @@ def test_the_provider_session_closes_and_bills_before_the_recording_work(
     assert calls.index("agent_session") < calls.index("stop")
     assert calls.index("stt_usage") < calls.index("stop")
     assert calls.index("stop") < calls.index("upload") < calls.index("finalize")
+
+
+def test_the_opening_is_spoken_only_after_the_recorder_starts():
+    spoken: list[str] = []
+
+    async def scenario():
+        session = _pipeline_session()
+        session.agent_session.say = lambda text, **_kwargs: spoken.append(text)
+        session.consent = SimpleNamespace(audio_granted=True)
+        recorder_started = asyncio.Event()
+
+        async def start_recorder():
+            await recorder_started.wait()
+            return {"audio"}
+
+        session.consent_resolution_task = asyncio.create_task(start_recorder())
+
+        assert session.speak_after_recording_starts("I am Ava.") is True
+        await asyncio.sleep(0)
+        assert spoken == []
+
+        recorder_started.set()
+        await session.opening_speech_task
+        return session
+
+    session = asyncio.run(scenario())
+
+    assert spoken == ["I am Ava."]
+    assert session.pending_assistant_text == "I am Ava."
+
+
+def test_the_opening_stays_in_the_turn_without_a_recording():
+    session = _pipeline_session()
+    session.consent = SimpleNamespace(audio_granted=False)
+    session.consent_resolution_task = SimpleNamespace()
+
+    assert session.speak_after_recording_starts("I am Ava.") is False

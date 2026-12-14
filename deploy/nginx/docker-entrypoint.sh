@@ -23,12 +23,20 @@ else
     CSP_CONNECT_SRC=""
 fi
 
+# Call recordings play from the storage account's SAS links, so media-src must name its host
+if [ -n "$AZURE_BLOB_HOST" ]; then
+    CSP_MEDIA_SRC=" https://$AZURE_BLOB_HOST"
+else
+    CSP_MEDIA_SRC=""
+fi
+
 # Replace placeholders in config files
 sed -i "s|\${APP_BASE_URL}|$APP_BASE_URL|g" /etc/nginx/conf.d/avintra.app.conf
 sed -i "s|\${APP_BASE_URL}|$APP_BASE_URL|g" /etc/nginx/snippets/common_headers.conf
 sed -i "s|\${CSP_SCRIPT_SRC}|$CSP_SCRIPT_SRC|g" /etc/nginx/snippets/common_headers.conf
 sed -i "s|\${CSP_FRAME_SRC}|$CSP_FRAME_SRC|g" /etc/nginx/snippets/common_headers.conf
 sed -i "s|\${CSP_CONNECT_SRC}|$CSP_CONNECT_SRC|g" /etc/nginx/snippets/common_headers.conf
+sed -i "s|\${CSP_MEDIA_SRC}|$CSP_MEDIA_SRC|g" /etc/nginx/snippets/common_headers.conf
 
 # Execute the default nginx entrypoint
 exec /docker-entrypoint.sh "$@"
