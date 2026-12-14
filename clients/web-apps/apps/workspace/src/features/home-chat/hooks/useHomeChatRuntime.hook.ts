@@ -89,6 +89,9 @@ export const useHomeChatRuntime = ({
   const sendBlockedNoticeRef = useRef(sendBlockedNotice);
   sendBlockedNoticeRef.current = sendBlockedNotice;
 
+  const getConnectorTurnRef = useRef(getConnectorTurn);
+  getConnectorTurnRef.current = getConnectorTurn;
+
   const queryClient = useQueryClient();
   const isHistoryFreshRef = useRef(false);
   // The server titles and reorders the chat as the turn starts, so the history refreshes on the first reply frame and again once the turn ends.
@@ -132,7 +135,7 @@ export const useHomeChatRuntime = ({
           getExtraHeaders: getSpaceHeaders,
           getModelSelection,
           getDestinations,
-          getConnectorTurn,
+          getConnectorTurn: (text) => getConnectorTurnRef.current?.(text),
           getKeepUserTurns: isTemporary ? undefined : getKeepUserTurns,
           onReplyStart: () => refreshHistory(true),
           onTextComplete: onReplyComplete,
