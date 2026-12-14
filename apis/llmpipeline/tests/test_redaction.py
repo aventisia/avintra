@@ -812,3 +812,11 @@ def test_tool_call_metadata_is_not_regex_redacted_before_the_batcher():
         assert record.message_metadata["tool_calls"][0]["id"] == "call_1"
 
     asyncio.run(run())
+
+
+def test_detector_prompt_covers_values_dictated_in_pieces():
+    from app.features.redaction.ai_detector import _system_prompt
+
+    prompt = _system_prompt(("phone",))
+
+    assert "split across several short records" in prompt
