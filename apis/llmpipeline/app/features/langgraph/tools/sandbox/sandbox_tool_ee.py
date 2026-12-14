@@ -109,6 +109,7 @@ async def run_python_call(
     args: dict,
     backend: SandboxBackend | None = None,
     attachments: Sequence[Attachment] = (),
+    files: dict[str, bytes] | None = None,
 ) -> tuple[str, bool]:
     # IMPORTANT NOTE: re-checked here, not only when the tool is offered, so a model that names the tool
     # on a request that was never offered it (voice, agents, Community) still gets nothing.
@@ -124,6 +125,13 @@ async def run_python_call(
     try:
         spec = SandboxSpec(str(user.tenant_id), str(user.user_id), request.conversation_id)
         ref = await backend.create(spec)
+        if files:
+            try:
+                for path, data in files.items():
+                    await backend.write_file(ref, path, data)
+            except SandboxError:
+                logger.warning("could not copy a skill script into the sandbox")
+                return "The skill's script could not be copied into the sandbox.", True
         await stage_attachments(backend, ref, attachments)
         result = await backend.exec(ref, code, timeout_s)
         outcomes = []

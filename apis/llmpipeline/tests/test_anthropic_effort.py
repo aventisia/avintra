@@ -102,7 +102,13 @@ def test_changing_effort_mid_conversation_rebuilds_the_graph():
     from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
     service = ChatService(ToolRegistry(), SkillRegistry(), conversation_service=None)
-    user = SimpleNamespace(access_token="jwt", env_type=None, tenant_id=None, space_id=None)
+    user = SimpleNamespace(
+        access_token="jwt",
+        env_type=None,
+        tenant_id=None,
+        user_id=None,
+        space_id=None,
+    )
 
     def request(effort: str | None) -> LLMRequest:
         return LLMRequest(

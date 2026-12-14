@@ -112,7 +112,14 @@ def create_tool_node(tools: list[BaseTool], request: LLMRequest | None = None):
         # Endpoint-seeded live request; the build-time request is the fallback
         # (checkpoint round-trips deserialize the live one to a dict).
         current_request = restore_request(metadata, request)
-        executor = ToolExecutor(tools, current_request, user, messages)
+        executor = ToolExecutor(
+            tools,
+            current_request,
+            user,
+            messages,
+            selected_skills=metadata.get("selected_skills"),
+            script_skill_names=metadata.get("script_skill_names"),
+        )
 
         # IMPORTANT NOTE: Interactive chat turns pause for human approval
         # before executing ANY call in the batch (auto + human together), so a

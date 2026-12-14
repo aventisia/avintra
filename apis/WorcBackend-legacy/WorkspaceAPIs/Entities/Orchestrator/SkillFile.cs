@@ -41,6 +41,22 @@ public class SkillFile : BaseEntity, IMustHaveTenant
     public string? FileType { get; set; }
 
     /// <summary>
+    /// Gets or sets whether chat may run this file as a skill script.
+    /// </summary>
+    public bool IsRunnable { get; set; }
+
+    /// <summary>
+    /// Gets or sets the comma-separated packages the script needs. Max-500 characters.
+    /// </summary>
+    [MaxLength(500)]
+    public string? RunnablePackages { get; set; }
+
+    /// <summary>
+    /// Gets or sets the script's timeout in seconds.
+    /// </summary>
+    public int? RunnableTimeoutSeconds { get; set; }
+
+    /// <summary>
     /// Navigation property to the parent skill.
     /// </summary>
     [ForeignKey("SkillId")]

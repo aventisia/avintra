@@ -68,6 +68,7 @@ async def resolve_and_inject_skill_context(llm_request: LLMRequest, user: User) 
                 tenant_id=tenant_id,
                 env_type=user.env_type,
                 space_id=user.space_id,
+                user_id=str(user.user_id),
             )
 
         # IMPORTANT NOTE: no platform filesystem fallback. Names that are not

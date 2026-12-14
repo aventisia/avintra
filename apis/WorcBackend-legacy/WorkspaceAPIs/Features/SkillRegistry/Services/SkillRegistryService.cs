@@ -1279,6 +1279,9 @@ public class SkillRegistryService : ISkillRegistryService
                     FileName = file.FileName,
                     Content = file.Content,
                     FileType = file.FileType,
+                    IsRunnable = file.IsRunnable,
+                    RunnablePackages = file.RunnablePackages,
+                    RunnableTimeoutSeconds = file.RunnableTimeoutSeconds,
                     CreatedBy = file.CreatedByUser != null
                         ? file.CreatedByUser.FirstName + " " + file.CreatedByUser.LastName
                         : null,
