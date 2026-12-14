@@ -95,6 +95,7 @@ Also uncomment and set:
 
 - **Razorpay:** `RAZORPAY_ENABLED=true` plus `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (test keys on UAT, live on production).
 - **AI, email, sign-in:** `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, other provider keys, `QDRANT_URL`, `QDRANT_API_KEY`, `SMTP_*`, `GOOGLE_OAUTH_*`, `GITHUB_OAUTH_*`, `MICROSOFT_SSO_*` (redirect URL `https://<app host>/accounts/sso-redirect`).
+- **Voice telephony** (optional): tenant Twilio settings are entered in Workspace. The template's `VOICE_*` lines override the Twilio callback URLs, the worker token lifetime, and the hourly widget and phone call limits; leave them commented to use the defaults.
 - **Database**, one of:
   - Container (new UAT or test, no data to keep): keep the template's `COMPOSE_PROFILES=db` and `POSTGRESQL_HOST=postgres`.
   - PostgreSQL on another server (production): empty `COMPOSE_PROFILES`, set `POSTGRESQL_HOST` to its address, `_PORT`, `_USERNAME`, `_PASSWORD`. Needs pgvector, a `pg_hba.conf` entry for `172.16.0.0/12`, and a user that can create databases.
@@ -296,6 +297,23 @@ server {
     location /workspace/api/   { proxy_pass http://127.0.0.1:4001/api/; }
     location /llmpipeline/api/ { proxy_pass http://127.0.0.1:4003/api/; }
 
+    # Twilio Media Streams: one WebSocket per escalation leg, for the call's length.
+    location /llmpipeline/api/v2/voice/telephony/ {
+        proxy_pass http://127.0.0.1:4003/api/v2/voice/telephony/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Port $server_port;
+        proxy_buffering off;
+        proxy_read_timeout 86400s;
+        proxy_send_timeout 86400s;
+    }
+
     location /livekit/ {
         proxy_pass http://127.0.0.1:7880/;
         proxy_buffering off;
@@ -309,6 +327,14 @@ server {
 
     # The chat preview sends its own sandbox headers; its add_header keeps the host's off it.
     location = /workspace/chat-preview.html {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_hide_header Strict-Transport-Security;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    }
+
+    # The voice widget is embedded in customer pages; the frontend container sends its
+    # own widget headers, and this location's add_header keeps the host's frame policy off it.
+    location = /workspace/voice-widget.html {
         proxy_pass http://127.0.0.1:8080;
         proxy_hide_header Strict-Transport-Security;
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;

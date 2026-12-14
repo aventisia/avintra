@@ -27,6 +27,7 @@ RUN npx turbo run build --filter=global-admin -- --mode=${BUILD_MODE}
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS frontend
 COPY deploy/docker/nginx/frontend.conf /etc/nginx/conf.d/default.conf
 COPY deploy/nginx/common_chat_preview_headers.conf /etc/nginx/snippets/
+COPY deploy/nginx/common_widget_headers.conf /etc/nginx/snippets/
 COPY --from=build-frontend /src/clients/web-apps/apps/accounts/dist/ /usr/share/nginx/html/accounts/
 COPY --from=build-frontend /src/clients/web-apps/apps/workspace/dist/ /usr/share/nginx/html/workspace/
 COPY --from=build-frontend /src/clients/web-apps/apps/studio/dist/ /usr/share/nginx/html/studio/
@@ -39,7 +40,7 @@ FROM nginx:1.27-alpine AS edge
 RUN rm /etc/nginx/conf.d/default.conf
 COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
 COPY deploy/nginx/common_map.conf /etc/nginx/conf.d/
-COPY deploy/nginx/common_api_config.conf deploy/nginx/common_headers.conf deploy/nginx/common_ssl.conf deploy/nginx/common_chat_preview_headers.conf /etc/nginx/snippets/
+COPY deploy/nginx/common_api_config.conf deploy/nginx/common_headers.conf deploy/nginx/common_ssl.conf deploy/nginx/common_chat_preview_headers.conf deploy/nginx/common_widget_headers.conf /etc/nginx/snippets/
 COPY deploy/nginx/sites-available/avintra.app.conf /etc/nginx/conf.d/
 COPY deploy/nginx/404.html deploy/nginx/502.html /usr/share/nginx/html/
 COPY --from=build-frontend /src/clients/web-apps/apps/accounts/dist/ /usr/share/nginx/html/accounts/
