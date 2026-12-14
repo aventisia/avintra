@@ -25,6 +25,8 @@ global using WorkspaceAPIs.Jobs;
 global using WorkspaceAPIs.Hubs;
 global using WorkspaceAPIs.Attributes;
 
+global using WorkspaceAPIs.Features.SkillRegistry;
+
 global using WorkspaceAPIs.Features.CloudConnectors;
 global using WorkspaceAPIs.Features.CloudConnectors.M365;
 global using WorkspaceAPIs.Features.CloudConnectors.M365.Excel;

@@ -1,0 +1,86 @@
+meta {
+  name: Mark a skill file runnable as super admin
+  type: http
+  seq: 35
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{RUNNABLE_SA_SKILL_ID}}/files/{{RUNNABLE_SA_FILE_ID}}/runnable
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{RUNNABLE_SA_TOKEN}}
+}
+
+body:json {
+  {
+    "isRunnable": true,
+    "runnableTimeoutSeconds": 60
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("SA_EMAIL"), pwd: bru.getEnvVar("SA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("SA login failed; set SA_EMAIL and SA_PWD");
+  }
+
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `runnable-sa-${Date.now()}`,
+      description: "Skill script runnable check",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the SA skill: " + JSON.stringify(skill?.data));
+  }
+
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "report.py", content: "print('report')", fileType: "Python" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register the script file: " + JSON.stringify(file?.data));
+  }
+
+  bru.setVar("RUNNABLE_SA_SKILL_ID", skillId);
+  bru.setVar("RUNNABLE_SA_FILE_ID", fileId);
+  bru.setVar("RUNNABLE_SA_TOKEN", token);
+}
+
+assert {
+  res.status: eq 200
+  res.body.data.isRunnable: eq true
+  res.body.data.runnableTimeoutSeconds: eq 60
+}
+
+tests {
+  test("a super admin marks the saved script runnable", function () {
+    expect(res.getBody().data.isRunnable).to.equal(true);
+  });
+}
+
+docs {
+  > A super admin marks a Python file runnable without packages. The request
+  > creates its own skill and script as the SA, then marks that script runnable.
+}

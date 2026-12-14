@@ -275,9 +275,23 @@ def _service() -> ChatService:
 
 
 def _key(conv: str, tools: tuple = ()):
-    # Mirrors the cache key tuple: (provider, model, conversation_id,
-    # tool_key, skill_key, is_temp_chat, reasoning_effort).
-    return ("openai", "gpt-4o-mini", conv, tuple(sorted(tools)), ("__agent_select__",), False, None)
+    # Mirrors the cache key tuple: scope fields first, then (provider, model,
+    # conversation_id, tool_key, skill_key, is_temp_chat, reasoning_effort,
+    # web_search).
+    return (
+        "tenant",
+        "user",
+        "",
+        "dev",
+        "openai",
+        "gpt-4o-mini",
+        conv,
+        tuple(sorted(tools)),
+        ("__agent_select__",),
+        False,
+        None,
+        None,
+    )
 
 
 class TestGraphCache:
@@ -306,8 +320,8 @@ class TestGraphCache:
         svc._graph_cache_limit = 3
         keys = [_key(f"conv{i}") for i in range(4)]
         for k in keys:
-            svc._graphs[k] = f"g-{k[2]}"
-            svc._conversation_graph_key[k[2]] = k
+            svc._graphs[k] = f"g-{k[6]}"
+            svc._conversation_graph_key[k[6]] = k
         # conv0 is oldest but holds a live approval pause.
         svc._pending_approval_conversations.add("conv0")
         svc._evict_graph_cache()

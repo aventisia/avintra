@@ -111,6 +111,8 @@ class ChatService:
         start_time = time.perf_counter()
         langgraph_response = self._create_initial_response(request)
 
+        await self._assert_conversation_owner(request, user, db_session)
+
         if db_session is not None:
             await self._load_turn_tools(request, user, db_session)
 
@@ -185,6 +187,8 @@ class ChatService:
 
         start_time = time.perf_counter()
         langgraph_response = self._create_initial_response(request)
+
+        await self._assert_conversation_owner(request, user, db_session)
 
         if db_session is not None:
             await self._load_turn_tools(request, user, db_session)
@@ -421,6 +425,7 @@ class ChatService:
         langgraph_response = self._create_initial_response(request)
         conversation_id = request.conversation_id or str(uuid4())
         request.conversation_id = conversation_id
+        await self._assert_conversation_owner(request, user, db_session)
 
         if resume_decisions is None and self._unresolvable_manager_target(request):
             for chunk in self._voice_manager_fallback_frames(request, conversation_id):
@@ -1105,6 +1110,7 @@ class ChatService:
         callers must not run a turn for the same conversation until it returns.
         """
 
+        await self._assert_conversation_owner(request, user, db_session)
         await self._load_turn_tools(request, user, db_session)
         await asyncio.to_thread(self._graph, request, user)
 
@@ -1170,6 +1176,7 @@ class ChatService:
                 tenant_id=str(user.tenant_id),
                 env_type=user.env_type,
                 space_id=user.space_id,
+                user_id=str(user.user_id),
             )
         except Exception as exc:
             logger.warning(
@@ -1189,6 +1196,37 @@ class ChatService:
                 "thread_id": conversation_id,
             }
         }
+
+    async def _assert_conversation_owner(
+        self,
+        request: LLMRequest,
+        user: User,
+        db_session: AsyncSession | None,
+    ) -> None:
+        """Refuse a persisted conversation id that belongs to another person.
+
+        A conversation id is a capability: shared chats expose it without
+        granting the reader the right to continue the thread. The pipeline is
+        called by the workspace API, voice bridge, and agent traffic, so the
+        check lives here rather than in one route. A missing row is allowed
+        because the first turn creates it. A temp chat with a new id has no
+        row; one that reuses an existing id is still checked because the
+        in-memory checkpoint is keyed by that id.
+        """
+
+        conversation_id = request.conversation_id
+        if (
+            not isinstance(db_session, AsyncSession)
+            or not conversation_id
+            or self.conversation_service is None
+        ):
+            return
+
+        await self.conversation_service.ensure_conversation_access(
+            db_session,
+            conversation_id,
+            user,
+        )
 
     async def _prepare_input(
         self,
@@ -1362,6 +1400,10 @@ class ChatService:
             skill_config_key = ("__agent_select__",)
 
         cache_key = (
+            str(getattr(user, "tenant_id", "") or ""),
+            str(getattr(user, "user_id", "") or ""),
+            str(getattr(user, "space_id", "") or ""),
+            getattr(user, "env_type", None) or "dev",
             request.provider.strip().lower(),
             request.model,
             request.conversation_id,
@@ -1413,7 +1455,7 @@ class ChatService:
         while len(self._graphs) > self._graph_cache_limit:
             evicted = False
             for key in list(self._graphs.keys()):
-                conversation_id = key[2]
+                conversation_id = key[6]
                 if conversation_id in self._pending_approval_conversations:
                     continue
                 self._graphs.pop(key)

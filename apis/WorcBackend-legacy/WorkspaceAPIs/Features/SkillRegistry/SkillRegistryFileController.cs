@@ -37,6 +37,15 @@ public class SkillRegistryFileController : BaseApiController
         return ResultHelper(await _skillRegistryFileService.RegisterSkillFileAsync(skillId, registerSkillFileDto));
     }
 
+    /// <summary>
+    /// Marks a skill file runnable or not, with the packages and timeout it needs.
+    /// </summary>
+    [HttpPut("{skillId}/files/{fileId}/runnable")]
+    public async Task<ActionResult<ServiceResponse<SkillFileDto>>> UpdateSkillFileRunnable(Guid skillId, Guid fileId, [FromBody] UpdateSkillFileRunnableDto updateSkillFileRunnableDto)
+    {
+        return ResultHelper(await _skillRegistryFileService.UpdateSkillFileRunnableAsync(skillId, fileId, updateSkillFileRunnableDto));
+    }
+
     // Deletes a specific file from a skill.
     [HttpDelete("{skillId}/files/{fileId}")]
     public async Task<ActionResult<ServiceResponse<bool>>> DeleteSkillFile(Guid skillId, Guid fileId)

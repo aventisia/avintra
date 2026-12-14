@@ -1,0 +1,84 @@
+meta {
+  name: Mark a skill file runnable rejects a timeout over the limit
+  type: http
+  seq: 36
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{RUNNABLE_TIMEOUT_SKILL_ID}}/files/{{RUNNABLE_TIMEOUT_FILE_ID}}/runnable
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{RUNNABLE_TIMEOUT_TOKEN}}
+}
+
+body:json {
+  {
+    "isRunnable": true,
+    "runnableTimeoutSeconds": 121
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `runnable-timeout-${Date.now()}`,
+      description: "Skill script timeout check",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the skill: " + JSON.stringify(skill?.data));
+  }
+
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "report.py", content: "print('report')", fileType: "Python" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register the script file: " + JSON.stringify(file?.data));
+  }
+
+  bru.setVar("RUNNABLE_TIMEOUT_SKILL_ID", skillId);
+  bru.setVar("RUNNABLE_TIMEOUT_FILE_ID", fileId);
+  bru.setVar("RUNNABLE_TIMEOUT_TOKEN", token);
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("a timeout above the sandbox limit is refused", function () {
+    expect(res.getBody().message).to.include("between 1 and");
+    expect(res.getBody().message).to.include("120");
+  });
+}
+
+docs {
+  > The saved timeout must stay within the chat sandbox's time limit.
+}

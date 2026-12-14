@@ -2503,6 +2503,7 @@ public class FlowBuilderService : IFlowBuilderService
 
         var newSkills = new List<Skill>();
         var pendingFiles = new List<SkillFile>();
+        var hasSkillFileChanges = false;
         var pendingFlowAccesses = new List<ResourceFlowAccess>();
         var pendingUserAccesses = new List<ResourceUserAccess>();
 
@@ -2568,7 +2569,7 @@ public class FlowBuilderService : IFlowBuilderService
                 devUserAccess,
                 prodUserAccess,
                 pendingUserAccesses);
-            StageSkillFiles(devSkill.Id, prodSkill.Id, devSkillFiles, prodSkillFiles, pendingFiles);
+            hasSkillFileChanges |= StageSkillFiles(devSkill.Id, prodSkill.Id, devSkillFiles, prodSkillFiles, pendingFiles);
         }
 
         if (newSkills.Count > 0)
@@ -2587,7 +2588,7 @@ public class FlowBuilderService : IFlowBuilderService
         {
             await _unitOfWork.ResourceUserAccessRepo.InsertAsync(pendingUserAccesses);
         }
-        if (newSkills.Count > 0 || pendingFiles.Count > 0 || pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0)
+        if (newSkills.Count > 0 || pendingFiles.Count > 0 || hasSkillFileChanges || pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0)
         {
             await _unitOfWork.SaveAsync();
         }
@@ -2612,9 +2613,9 @@ public class FlowBuilderService : IFlowBuilderService
     }
 
     /// <summary>
-    /// Copies the source skill's files onto its Production twin, skipping file names already present.
+    /// Copies the source skill's files onto its Production twin, adding new names and syncing the runnable marker on existing ones.
     /// </summary>
-    private void StageSkillFiles(
+    private bool StageSkillFiles(
         Guid devSkillId,
         Guid prodSkillId,
         IReadOnlyDictionary<Guid, List<SkillFile>> sourceFilesBySkillId,
@@ -2623,28 +2624,62 @@ public class FlowBuilderService : IFlowBuilderService
     {
         if (!sourceFilesBySkillId.TryGetValue(devSkillId, out var sourceFiles) || sourceFiles.Count == 0)
         {
-            return;
+            return false;
         }
 
         var existing = existingFilesBySkillId.TryGetValue(prodSkillId, out var existingFiles)
-            ? existingFiles.Select(f => f.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            ? existingFiles
+                .GroupBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, SkillFile>(StringComparer.OrdinalIgnoreCase);
 
-        pendingFiles.AddRange(sourceFiles
-            .Where(f => !existing.Contains(f.FileName) &&
-                        !pendingFiles.Any(p => p.SkillId == prodSkillId &&
-                                               string.Equals(p.FileName, f.FileName, StringComparison.OrdinalIgnoreCase)))
-            .Select(f => new SkillFile
+        var hasRunnableChanges = false;
+
+        foreach (var sourceFile in sourceFiles)
+        {
+            if (existing.TryGetValue(sourceFile.FileName, out var prodFile))
             {
-                TenantId = f.TenantId,
-                SpaceId = f.SpaceId,
+                if (prodFile.IsRunnable == sourceFile.IsRunnable &&
+                    prodFile.RunnablePackages == sourceFile.RunnablePackages &&
+                    prodFile.RunnableTimeoutSeconds == sourceFile.RunnableTimeoutSeconds)
+                {
+                    continue;
+                }
+
+                // IMPORTANT NOTE: Prod skill files cannot be edited, so publishing is the only writer of the runnable marker there.
+                prodFile.IsRunnable = sourceFile.IsRunnable;
+                prodFile.RunnablePackages = sourceFile.RunnablePackages;
+                prodFile.RunnableTimeoutSeconds = sourceFile.RunnableTimeoutSeconds;
+                prodFile.LastModifiedByUserId = _userId;
+                prodFile.LastModifiedOn = DateTimeOffset.UtcNow;
+                _unitOfWork.SkillFileRepo.Update(prodFile);
+                hasRunnableChanges = true;
+                continue;
+            }
+
+            if (pendingFiles.Any(p => p.SkillId == prodSkillId &&
+                                      string.Equals(p.FileName, sourceFile.FileName, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            pendingFiles.Add(new SkillFile
+            {
+                TenantId = sourceFile.TenantId,
+                SpaceId = sourceFile.SpaceId,
                 SkillId = prodSkillId,
-                FileName = f.FileName,
-                Content = f.Content,
-                FileType = f.FileType,
+                FileName = sourceFile.FileName,
+                Content = sourceFile.Content,
+                FileType = sourceFile.FileType,
+                IsRunnable = sourceFile.IsRunnable,
+                RunnablePackages = sourceFile.RunnablePackages,
+                RunnableTimeoutSeconds = sourceFile.RunnableTimeoutSeconds,
                 CreatedByUserId = _userId,
                 LastModifiedByUserId = _userId,
-            }));
+            });
+        }
+
+        return hasRunnableChanges;
     }
 
     private async Task<List<string>> EnsureProdConfigStoresAsync(List<string> names)

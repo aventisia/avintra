@@ -1,0 +1,93 @@
+meta {
+  name: Mark a skill file runnable as tenant admin
+  type: http
+  seq: 30
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{RUNNABLE_SKILL_ID}}/files/{{RUNNABLE_FILE_ID}}/runnable
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{RUNNABLE_TA_TOKEN}}
+}
+
+body:json {
+  {
+    "isRunnable": true,
+    "runnablePackages": "openpyxl, python-docx",
+    "runnableTimeoutSeconds": 90
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `runnable-ta-${Date.now()}`,
+      description: "Skill script runnable check",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the TA skill: " + JSON.stringify(skill?.data));
+  }
+
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "report.py", content: "print('report')", fileType: "Python" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register the script file: " + JSON.stringify(file?.data));
+  }
+
+  bru.setVar("RUNNABLE_SKILL_ID", skillId);
+  bru.setVar("RUNNABLE_FILE_ID", fileId);
+  bru.setVar("RUNNABLE_TA_TOKEN", token);
+}
+
+assert {
+  res.status: eq 200
+  res.body.data.isRunnable: eq true
+  res.body.data.runnablePackages: eq "openpyxl, python-docx"
+  res.body.data.runnableTimeoutSeconds: eq 90
+}
+
+tests {
+  test("a tenant admin marks the saved script runnable with its needs", function () {
+    const data = res.getBody().data;
+    expect(data.fileName).to.equal("report.py");
+    expect(data.isRunnable).to.equal(true);
+    expect(data.runnablePackages).to.equal("openpyxl, python-docx");
+    expect(data.runnableTimeoutSeconds).to.equal(90);
+  });
+}
+
+docs {
+  > A tenant admin marks a Python file runnable, with the packages and timeout it
+  > needs. Super admins and orchestration managers pass the same gate. The request
+  > creates its own skill and script as the TA, then marks that script runnable.
+}

@@ -2,6 +2,7 @@
 export const columnVisibilityState = {
   fileName: true,
   fileType: true,
+  isRunnable: true,
   createdBy: true,
   createdOn: true,
 };

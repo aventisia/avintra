@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { readSandboxFileNames, readSandboxRun } from "../sandbox-run.util";
+import {
+  isSandboxToolName,
+  readSandboxFileNames,
+  readSandboxRun,
+  readSkillScriptRun,
+} from "../sandbox-run.util";
 
 describe("readSandboxRun", () => {
   it("shows the program as written, not as JSON", () => {
@@ -57,5 +62,36 @@ describe("readSandboxFileNames", () => {
   it("is empty while the run has no result or a plain-text one", () => {
     expect(readSandboxFileNames(undefined)).toEqual([]);
     expect(readSandboxFileNames("The code sandbox is busy")).toEqual([]);
+  });
+});
+
+describe("readSkillScriptRun", () => {
+  it("names the skill, the script and its inputs", () => {
+    expect(
+      readSkillScriptRun({
+        skill_name: "report-builder",
+        file_name: "report.py",
+        inputs: { month: "May" },
+      }),
+    ).toBe('Skill: report-builder\nScript: report.py\nInputs: {"month":"May"}');
+  });
+
+  it("names a call without inputs", () => {
+    expect(readSkillScriptRun({ skill_name: "report-builder", file_name: "report.py" })).toBe(
+      "Skill: report-builder\nScript: report.py",
+    );
+  });
+
+  it("is empty when the call names no script", () => {
+    expect(readSkillScriptRun({})).toBeNull();
+    expect(readSkillScriptRun({ skill_name: "report-builder" })).toBeNull();
+  });
+});
+
+describe("isSandboxToolName", () => {
+  it("accepts both tools that run code and their files", () => {
+    expect(isSandboxToolName("run_python")).toBe(true);
+    expect(isSandboxToolName("run_skill_script")).toBe(true);
+    expect(isSandboxToolName("web_search")).toBe(false);
   });
 });

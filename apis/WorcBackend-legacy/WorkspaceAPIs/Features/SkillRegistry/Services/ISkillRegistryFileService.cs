@@ -29,6 +29,15 @@ public interface ISkillRegistryFileService
     Task<ServiceResponse<SkillFileDto>> RegisterSkillFileAsync(Guid skillId, RegisterSkillFileDto registerSkillFileDto);
 
     /// <summary>
+    /// Marks a skill file runnable or not, with the packages and timeout it needs.
+    /// </summary>
+    /// <param name="skillId">The ID of the skill.</param>
+    /// <param name="fileId">The ID of the file.</param>
+    /// <param name="updateSkillFileRunnableDto">The runnable marker and needs.</param>
+    /// <returns>The task result contains the service response with the updated skill file.</returns>
+    Task<ServiceResponse<SkillFileDto>> UpdateSkillFileRunnableAsync(Guid skillId, Guid fileId, UpdateSkillFileRunnableDto updateSkillFileRunnableDto);
+
+    /// <summary>
     /// Deletes a file from a skill.
     /// </summary>
     /// <param name="skillId">The ID of the skill.</param>

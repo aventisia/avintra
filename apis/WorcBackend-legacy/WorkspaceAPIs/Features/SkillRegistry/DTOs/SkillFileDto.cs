@@ -36,6 +36,22 @@ public class SkillFileDto
     public string? FileType { get; set; }
 
     /// <summary>
+    /// Gets or sets whether chat may run this file as a skill script.
+    /// </summary>
+    public bool IsRunnable { get; set; }
+
+    /// <summary>
+    /// Gets or sets the comma-separated packages the script needs. Max-500 characters.
+    /// </summary>
+    [StringLength(500)]
+    public string? RunnablePackages { get; set; }
+
+    /// <summary>
+    /// Gets or sets the script's timeout in seconds.
+    /// </summary>
+    public int? RunnableTimeoutSeconds { get; set; }
+
+    /// <summary>
     /// Gets or sets the username of the user who created the skill file record.
     /// </summary>
     public string? CreatedBy { get; set; }
@@ -68,6 +84,28 @@ public class RegisterSkillFileDto
     /// </summary>
     [StringLength(50)]
     public string? FileType { get; set; }
+}
+
+/// <summary>
+/// Represents a payload to mark a skill file runnable and state what it needs.
+/// </summary>
+public class UpdateSkillFileRunnableDto
+{
+    /// <summary>
+    /// Gets or sets whether chat may run this file as a skill script.
+    /// </summary>
+    public bool IsRunnable { get; set; }
+
+    /// <summary>
+    /// Gets or sets the comma-separated packages the script needs. Max-500 characters.
+    /// </summary>
+    [StringLength(500)]
+    public string? RunnablePackages { get; set; }
+
+    /// <summary>
+    /// Gets or sets the script's timeout in seconds.
+    /// </summary>
+    public int? RunnableTimeoutSeconds { get; set; }
 }
 
 /// <summary>

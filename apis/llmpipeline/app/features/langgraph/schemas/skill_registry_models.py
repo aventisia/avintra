@@ -20,7 +20,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -189,6 +189,24 @@ class SkillFile(TenantScopedMixin, SkillRegistryBase, _BaseEntityMixin):
         nullable=True,
         default=None,
     )
+    is_runnable: Mapped[bool] = mapped_column(
+        "IsRunnable",
+        Boolean,
+        nullable=False,
+        default=False,
+    )
+    runnable_packages: Mapped[Optional[str]] = mapped_column(
+        "RunnablePackages",
+        String(500),
+        nullable=True,
+        default=None,
+    )
+    runnable_timeout_seconds: Mapped[Optional[int]] = mapped_column(
+        "RunnableTimeoutSeconds",
+        Integer,
+        nullable=True,
+        default=None,
+    )
     created_on: Mapped[datetime] = mapped_column(
         "CreatedOn",
         DateTime(timezone=True),
@@ -236,4 +254,48 @@ class TenantSkill(SkillRegistryBase):
         UUID(as_uuid=True),
         ForeignKey("ai_Skills.Id", ondelete="CASCADE"),
         nullable=False,
+    )
+
+
+class ResourceUserAccess(SkillRegistryBase):
+    """A per-user share of a resource, mirrored from the Workspace DB.
+
+    Skill scripts run only for the people who may use the skill, so the loader
+    reads the same owner/view/edit shares the Workspace picker uses.
+    """
+
+    __tablename__ = "user_ResourceUserAccess"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        "Id",
+        UUID(as_uuid=True),
+        primary_key=True,
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        "TenantId",
+        UUID(as_uuid=True),
+        nullable=False,
+        index=True,
+    )
+    resource_type: Mapped[str] = mapped_column(
+        "ResourceType",
+        String(50),
+        nullable=False,
+    )
+    resource_id: Mapped[uuid.UUID] = mapped_column(
+        "ResourceId",
+        UUID(as_uuid=True),
+        nullable=False,
+        index=True,
+    )
+    access_level: Mapped[str] = mapped_column(
+        "AccessLevel",
+        String(50),
+        nullable=False,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        "UserId",
+        UUID(as_uuid=True),
+        nullable=False,
+        index=True,
     )
