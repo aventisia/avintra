@@ -4,6 +4,7 @@ import { axiosInstance } from "@/react-toolkit/lib/axios-instance";
 import { getConfigHeaders as getSpaceHeaders } from "@/utils/space-headers";
 
 import { SkillFileDto } from "../dtos/skill-file.dto";
+import { UpdateSkillFileRunnableDto } from "../dtos/update-skill-file-runnable.dto";
 
 export const baseAPIURL: string = `${import.meta.env.VITE_WORKSPACE_API_PATH}/skill-registry`;
 
@@ -30,6 +31,21 @@ export const getSkillFiles = (skillId: string) => {
 export const registerSkillFile = (skillId: string, dto: RegisterSkillFileDto) => {
   return axiosInstance
     .post<IHttpResponse<SkillFileDto>>(`${baseAPIURL}/${skillId}/files`, dto, {
+      headers: getSpaceHeaders(),
+    })
+    .then((res) => res.data);
+};
+
+/**
+ * Marks a skill file runnable or not, with the packages and timeout it needs.
+ */
+export const updateSkillFileRunnable = (
+  skillId: string,
+  fileId: string,
+  dto: UpdateSkillFileRunnableDto,
+) => {
+  return axiosInstance
+    .put<IHttpResponse<SkillFileDto>>(`${baseAPIURL}/${skillId}/files/${fileId}/runnable`, dto, {
       headers: getSpaceHeaders(),
     })
     .then((res) => res.data);

@@ -893,12 +893,15 @@ class _NullSessionContext:
 def _skill_loader(monkeypatch, *, fail: bool = False) -> list[dict]:
     calls: list[dict] = []
 
-    async def load_custom(*, registry, db_session, tenant_id, env_type, space_id):
+    async def load_custom(
+        *, registry, db_session, tenant_id, env_type, space_id, user_id
+    ):
         calls.append(
             {
                 "tenant_id": tenant_id,
                 "env_type": env_type,
                 "space_id": space_id,
+                "user_id": user_id,
             }
         )
         if fail:
@@ -934,6 +937,7 @@ def test_realtime_skill_prompt_resolves_configured_skills(monkeypatch, mode):
             "tenant_id": str(TENANT_ID),
             "env_type": "dev",
             "space_id": "space-1",
+            "user_id": str(USER_ID),
         }
     ]
 

@@ -134,7 +134,7 @@ export const SkillFilesTable = () => {
         </div>
       ) : (
         // Show a table-shaped placeholder while fetching the skill files data
-        <TableCNSkeleton columnCount={5} withViewOptions={false} />
+        <TableCNSkeleton columnCount={6} withViewOptions={false} />
       )}
     </>
   );

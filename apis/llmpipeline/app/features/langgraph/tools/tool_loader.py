@@ -6,6 +6,7 @@ from app.features.langgraph.tools.slack.slack_tools import slack_list_channels, 
 from app.features.langgraph.tools.calendar.calendar_tools import calendar_create_event, calendar_list_events
 from app.features.langgraph.tools.outlook.outlook_tools import outlook_send_email
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import run_python
+from app.features.langgraph.tools.sandbox.skill_script_tool_ee import run_skill_script
 from app.features.langgraph.tools.workspace.workspace_tools import workspace_navigate
 
 
@@ -35,6 +36,8 @@ def load_platform_tools(
 
         - run_python: Runs Python in the Commercial chat code sandbox (offered per request).
 
+        - run_skill_script: Runs a runnable skill script in the same sandbox (offered per request).
+
     Args:
         registry:
             ToolRegistry instance responsible for storing and retrieving
@@ -61,3 +64,4 @@ def load_platform_tools(
     )
     if settings.SANDBOX_ENABLED and not is_community_deployment():
         registry.register(run_python)
+        registry.register(run_skill_script)

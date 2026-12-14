@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.features.auth.authenticated_user import User
@@ -257,7 +258,9 @@ def test_voice_request_without_flow_version_never_records_the_parent_flow():
 
 def test_existing_conversation_channel_is_not_overwritten():
     async def run() -> None:
-        existing = SimpleNamespace(channel="chat")
+        existing = SimpleNamespace(
+            channel="chat", tenant_id=TENANT_ID, user_id=USER_ID
+        )
         result = MagicMock()
         result.scalar_one_or_none.return_value = existing
         session = AsyncMock()
@@ -275,6 +278,33 @@ def test_existing_conversation_channel_is_not_overwritten():
 
         assert existing.channel == "chat"
         session.add.assert_not_called()
+
+    asyncio.run(run())
+
+
+def test_existing_conversation_owned_by_another_person_is_not_appended_to():
+    async def run() -> None:
+        existing = SimpleNamespace(
+            channel="chat", tenant_id=TENANT_ID, user_id=uuid4()
+        )
+        result = MagicMock()
+        result.scalar_one_or_none.return_value = existing
+        session = AsyncMock()
+        session.execute.return_value = result
+
+        with pytest.raises(PermissionError):
+            await ensure_conversation(
+                session=session,
+                tenant_id=TENANT_ID,
+                user_id=USER_ID,
+                conversation_id=CONVERSATION_ID,
+                flow_version_id=FLOW_VERSION_ID,
+                channel="chat",
+                audit_user_id=USER_ID,
+            )
+
+        session.add.assert_not_called()
+        session.flush.assert_not_awaited()
 
     asyncio.run(run())
 
