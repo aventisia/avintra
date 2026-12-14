@@ -178,7 +178,12 @@ def _corsair_kind_to_json_schema(value: Any) -> Any:
     if kind == "boolean":
         return {"type": "boolean"}
 
-    # Fallback for unknown kinds.
+    if kind == "unknown":
+        return {
+            "description": "Any JSON value: send an object or array as real JSON, not as a quoted string.",
+        }
+
+    # Fallback for unrecognised kinds.
     return {"type": "string"}
 
 
@@ -363,6 +368,8 @@ async def invoke_corsair_tool(
             or body.get("message")
             or f"Sidecar returned HTTP {exc.response.status_code}"
         ) if isinstance(body, dict) else f"Sidecar returned HTTP {exc.response.status_code}"
+        if isinstance(body, dict) and body.get("details"):
+            message = f"{message}: {body['details']}"
         if isinstance(body, dict) and body.get("needsConnect"):
             message = (
                 f"{message}. The credential is not mirrored to Corsair; "
