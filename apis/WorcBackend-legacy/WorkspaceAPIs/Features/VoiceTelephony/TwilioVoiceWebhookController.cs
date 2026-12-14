@@ -181,10 +181,11 @@ public class TwilioVoiceWebhookController : ControllerBase
         if (!await IsSignedByTwilioAsync(telephonyToken.TenantId))
             return PlainTextError(403, "Twilio signature is invalid.");
 
+        var callStatusText = (callStatus ?? string.Empty).ReplaceLineEndings(string.Empty);
         _logger.LogInformation(
-            "Twilio transfer status {CallStatus} for token ending {TokenSuffix}.",
-            callStatus,
-            transferToken.Length > 6 ? transferToken[^6..] : transferToken);
+            "Twilio transfer status {CallStatus} for transfer {TransferId}.",
+            callStatusText,
+            telephonyToken.TransferId);
         return Ok();
     }
 
