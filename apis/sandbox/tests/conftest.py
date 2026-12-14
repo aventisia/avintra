@@ -19,7 +19,7 @@ def make_settings(**overrides) -> Settings:
         image="avintra-sandbox:test",
         runtime="runsc",
         max_live=2,
-        idle_ttl_s=600,
+        idle_ttl_s=180,
         max_lifetime_s=14400,
         cgroup_parent="avintra-sandbox.slice",
         network="none",

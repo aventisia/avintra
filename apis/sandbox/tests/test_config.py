@@ -20,6 +20,11 @@ def test_empty_cgroup_parent_is_kept_and_unset_gets_the_default():
     assert load_settings({"ENV": "local", "SANDBOX_API_TOKEN": TOKEN}).cgroup_parent == "avintra-sandbox.slice"
 
 
+def test_idle_time_defaults_to_three_minutes_and_stays_a_setting():
+    assert load_settings({"ENV": "local", "SANDBOX_API_TOKEN": TOKEN}).idle_ttl_s == 180
+    assert load_settings({"ENV": "local", "SANDBOX_API_TOKEN": TOKEN, "SANDBOX_IDLE_TTL_S": "900"}).idle_ttl_s == 900
+
+
 def test_production_refuses_runc():
     with pytest.raises(ConfigError):
         load_settings({"ENV": "production", "SANDBOX_API_TOKEN": TOKEN, "SANDBOX_RUNTIME": "runc"})
