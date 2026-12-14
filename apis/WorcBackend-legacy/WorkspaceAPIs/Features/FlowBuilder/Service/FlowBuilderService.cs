@@ -392,11 +392,43 @@ public class FlowBuilderService : IFlowBuilderService
                 if (VoiceAgentGraphHelpers.ValidateVoiceAgentModelsEnabled(parsedVoiceFlow, enabledModelOptions) is string voiceModelError)
                     return serviceResponse.Update(voiceModelError, 400);
 
-                if (VoiceAgentGraphHelpers.ValidateVoiceAgentEscalation(parsedVoiceFlow) is string voiceEscalationError)
+                var tenantSipDomain = await _unitOfWork.TenantTelephonySettingRepo
+                    .GetByConditionAsync(existing => existing.TenantId == flowVersion.Flow.TenantId)
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Select(existing => existing.SipDomain)
+                    .FirstOrDefaultAsync();
+
+                if (VoiceAgentGraphHelpers.ValidateVoiceAgentEscalation(parsedVoiceFlow, tenantSipDomain) is string voiceEscalationError)
                     return serviceResponse.Update(voiceEscalationError, 400);
 
                 if (VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(parsedVoiceFlow) is string voiceWebhookError)
                     return serviceResponse.Update(voiceWebhookError, 400);
+
+                var managerNodeConfig = VoiceAgentGraphHelpers.GetVoiceAgentNodeConfig(parsedVoiceFlow) ?? new JsonObject();
+                var managerTargets = VoiceAgentManagerChainHelpers.GetManagerTargets(managerNodeConfig);
+                if (managerTargets.Count > 0)
+                {
+                    var usesLegacyTarget = !managerNodeConfig.ContainsKey(
+                        VoiceAgentGraphHelpers.ManagerAgentsKey);
+                    if (usesLegacyTarget
+                        && managerTargets.Count == 1
+                        && !Guid.TryParse(managerTargets[0], out _))
+                    {
+                        _logger.LogWarning(
+                            "Voice agent flow {FlowId} has a legacy free-text manager target; delegation is disabled.",
+                            flowVersion.FlowId);
+                    }
+                    else if (await ValidateVoiceAgentManagerRegistryAsync(
+                                 flowVersion.FlowId,
+                                 flowVersion.TenantId,
+                                 managerNodeConfig,
+                                 enabledModelOptions)
+                             is string voiceManagerError)
+                    {
+                        return serviceResponse.Update(voiceManagerError, 400);
+                    }
+                }
             }
 
             // TODO: Bug When there is a call block or call agent node exists then parsed flow is empty
@@ -548,6 +580,43 @@ public class FlowBuilderService : IFlowBuilderService
         }
 
         return serviceResponse;
+    }
+
+    // IMPORTANT NOTE: the publish check loads the same flat registry the runtime
+    // resolves, so a duplicate, self-reference, stale, or draft manager is caught
+    // before callers see it.
+    private async Task<string?> ValidateVoiceAgentManagerRegistryAsync(
+        Guid flowId,
+        Guid tenantId,
+        JsonObject nodeConfig,
+        IEnumerable<(string Provider, string Model, string? Capability)> enabledModels)
+    {
+        var registry = await VoiceAgentManagerChainHelpers.LoadManagerRegistryAsync(
+            _unitOfWork,
+            _resourceUserAccessService,
+            flowId,
+            nodeConfig,
+            _userId,
+            tenantId);
+
+        return registry.Status switch
+        {
+            VoiceManagerRegistryStatus.Ok =>
+                VoiceAgentManagerChainHelpers.ValidateManagerLevels(registry.Levels, enabledModels),
+            VoiceManagerRegistryStatus.TooMany =>
+                "Voice agents support at most five manager agents.",
+            VoiceManagerRegistryStatus.Duplicate =>
+                "The same manager voice agent is selected more than once.",
+            VoiceManagerRegistryStatus.Self =>
+                "A voice agent cannot select itself as a manager.",
+            VoiceManagerRegistryStatus.InvalidTarget =>
+                "Every manager must reference a published voice agent.",
+            VoiceManagerRegistryStatus.NoAccess =>
+                "You do not have access to one of the selected manager voice agents.",
+            VoiceManagerRegistryStatus.NoVoiceNode =>
+                "One of the selected manager voice agents has no Voice AI node.",
+            _ => $"Voice agent manager '{registry.FailedTarget}' must be a published voice agent.",
+        };
     }
 
     // Saves the flow version nodes, edges, and viewport in the background when the user makes changes. 

@@ -8,6 +8,8 @@ tools. The engine is the single owner of history and tool execution.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
 from uuid import uuid4
 
 from livekit.agents import llm
@@ -21,9 +23,10 @@ from livekit.agents.types import (
 from app.core.logger import logger
 from app.core.turn_trace import begin_turn_trace
 
-from .chat_bridge import VOICE_FALLBACK_APOLOGY, VoiceChatBridge
+from .chat_bridge import VOICE_FALLBACK_APOLOGY, VoiceChatBridge, VoiceTurnFrame
 from .consent import ConsentGate
 from .events import VoiceSessionEvents, error_code_for_source
+from .handover import HANDOVER_FALLBACK_APOLOGY, ManagerHandover
 
 
 def latest_user_text(chat_ctx: llm.ChatContext) -> str:
@@ -46,6 +49,9 @@ class VoiceEngineLLM(llm.LLM):
         provider: str,
         events: VoiceSessionEvents | None = None,
         gate: ConsentGate | None = None,
+        handover: ManagerHandover | None = None,
+        handover_runner: Any | None = None,
+        on_bridge: Callable[[VoiceChatBridge], Awaitable[None] | None] | None = None,
     ) -> None:
         super().__init__()
         self._bridge = bridge
@@ -53,6 +59,11 @@ class VoiceEngineLLM(llm.LLM):
         self._provider = provider
         self._session_events = events
         self._gate = gate
+        self._handover = handover
+        self._handover_runner = handover_runner
+        self._on_bridge = on_bridge
+        self._skip_user_persist = False
+        self._kickoff_instruction: str | None = None
 
     @property
     def model(self) -> str:
@@ -61,6 +72,59 @@ class VoiceEngineLLM(llm.LLM):
     @property
     def provider(self) -> str:
         return self._provider
+
+    @property
+    def bridge(self) -> VoiceChatBridge:
+        return self._bridge
+
+    @property
+    def handover(self) -> ManagerHandover | None:
+        return self._handover
+
+    def set_handover_runner(self, runner: Any) -> None:
+        """Let the session own the manager turn and engine switch."""
+
+        self._handover_runner = runner
+
+    def skip_next_user_persist(self) -> None:
+        """Skip the user row on the next turn, whose caller message is stored."""
+
+        self._skip_user_persist = True
+
+    def set_kickoff_instruction(self, instruction: str) -> None:
+        """Give the next synthetic turn its instruction instead of a caller message."""
+
+        self._kickoff_instruction = instruction
+
+    async def set_bridge(
+        self,
+        bridge: VoiceChatBridge,
+        *,
+        model: str | None = None,
+        provider: str | None = None,
+    ) -> None:
+        """Continue the call with another agent's bridge."""
+
+        previous, self._bridge = self._bridge, bridge
+        if model is not None:
+            self._model = model
+        if provider is not None:
+            self._provider = provider
+        await previous.aclose()
+        if self._on_bridge is not None:
+            result = self._on_bridge(bridge)
+            if asyncio.iscoroutine(result):
+                await result
+
+    def _take_persist_override(self) -> bool | None:
+        if not self._skip_user_persist:
+            return None
+        self._skip_user_persist = False
+        return False
+
+    def _take_kickoff_instruction(self) -> str | None:
+        instruction, self._kickoff_instruction = self._kickoff_instruction, None
+        return instruction
 
     def chat(
         self,
@@ -80,6 +144,8 @@ class VoiceEngineLLM(llm.LLM):
             bridge=self._bridge,
             events=self._session_events,
             gate=self._gate,
+            persist_user_message=self._take_persist_override(),
+            kickoff_instruction=self._take_kickoff_instruction(),
         )
 
 
@@ -96,10 +162,15 @@ class VoiceEngineLLMStream(llm.LLMStream):
         bridge: VoiceChatBridge,
         events: VoiceSessionEvents | None,
         gate: ConsentGate | None = None,
+        persist_user_message: bool | None = None,
+        kickoff_instruction: str | None = None,
     ) -> None:
+        self._engine = llm_
         self._bridge = bridge
         self._session_events = events
         self._gate = gate
+        self._persist_user_message = persist_user_message
+        self._kickoff_instruction = kickoff_instruction
         self._chunk_id = f"voice-{uuid4().hex}"
         self._sent_role = False
         super().__init__(
@@ -128,7 +199,7 @@ class VoiceEngineLLMStream(llm.LLMStream):
         marks = begin_turn_trace()
 
         try:
-            async for frame in self._bridge.stream_turn(transcript):
+            async for frame in self._turn_frames(transcript):
                 if frame.kind == "delta" and frame.text:
                     if not sent_text and self._session_events is not None and turn_id is not None:
                         self._session_events.record_llm_marks(turn_id, marks)
@@ -194,6 +265,45 @@ class VoiceEngineLLMStream(llm.LLMStream):
             raise
         except Exception:
             pass  # logged by the done callback
+
+    async def _turn_frames(self, transcript: str) -> AsyncIterator[VoiceTurnFrame]:
+        """Stream the current agent's turn, then the manager that takes over."""
+
+        handover = self._engine.handover
+        runner = self._engine._handover_runner
+        bridge = self._bridge
+        handover_payload: dict | None = None
+
+        options: dict[str, Any] = {}
+        if self._persist_user_message is not None:
+            options["persist_user_message"] = self._persist_user_message
+        if self._kickoff_instruction is not None:
+            options["turn_instruction"] = self._kickoff_instruction
+        frames = bridge.stream_turn(transcript, **options)
+        async for frame in frames:
+            if frame.kind == "handover":
+                handover_payload = frame.payload or {}
+                continue
+            if handover_payload is not None:
+                # IMPORTANT NOTE: the primary must stay silent after delegating;
+                # only its terminal done still marks the turn as persisted.
+                if frame.kind == "done":
+                    yield frame
+                continue
+            yield frame
+
+        if handover_payload is None:
+            return
+
+        if handover is None or runner is None:
+            yield VoiceTurnFrame(kind="delta", text=HANDOVER_FALLBACK_APOLOGY)
+            return
+
+        async for frame in runner.run(
+            payload=handover_payload,
+            transcript=transcript,
+        ):
+            yield frame
 
     def _send(self, text: str) -> None:
         self._event_ch.send_nowait(

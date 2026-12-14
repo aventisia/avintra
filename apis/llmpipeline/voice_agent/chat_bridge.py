@@ -42,6 +42,8 @@ from app.features.llm_providers.llm_providers_schemas import (
     ToolConfig,
 )
 
+from .escalation.models import TRANSFER_TOOL_NAME, parse_settings
+from .handover import agent_identity
 from .metadata import VoiceJobClaims
 from .stt_adapter import build_user
 
@@ -73,6 +75,11 @@ def build_voice_llm_request(
     claims: VoiceJobClaims,
     agent_settings: dict,
     transcript: str,
+    *,
+    context_block: str | None = None,
+    persist_user_message: bool = True,
+    turn_instruction: str | None = None,
+    handover_targets: list[dict] | None = None,
 ) -> LLMRequest:
     """Build this turn's request from the resolved S2 settings."""
 
@@ -81,31 +88,34 @@ def build_voice_llm_request(
     memory = agent_settings.get("memory") or {}
     agent_name = agent_settings.get("agentName") or ""
     system_prompt = voice_system_prompt(agent_settings)
+    if context_block:
+        system_prompt = f"{system_prompt}\n\n{context_block}".strip()
     kb_names = knowledge_base.get("names") or None
-    manager_target = (agent_settings.get("managerAgentTarget") or "").strip()
-
-    manager_agent = None
-    if manager_target:
-        manager_agent = {
-            "target": manager_target,
-            "context": {
-                "current_turn_summary": transcript,
-                "voice_system_prompt": system_prompt,
-                "conversation_id": claims.conversation_id,
-            },
-        }
+    manager_chain = agent_settings.get("managerChain") or None
+    flow_id = agent_settings.get("flowId") or claims.flow_id
+    flow_version_id = agent_settings.get("flowVersionId") or claims.flow_version_id
+    agent = agent_identity(agent_settings)
 
     return LLMRequest(
         provider=llm.get("provider") or "",
         model=llm.get("model") or "",
         input=transcript,
-        tool_config=_tool_config(agent_settings.get("tools") or []),
+        tool_config=_tool_config(
+            agent_settings.get("tools") or [],
+            escalation_active=parse_settings(agent_settings.get("escalation")).active,
+        ),
         is_chat_agent=True,
         is_voice_agent=True,
         first_speaker=agent_settings.get("firstSpeaker") or "human",
         introduction_text=agent_settings.get("introduction"),
         voice_system_prompt=system_prompt,
-        manager_agent=manager_agent,
+        manager_chain=manager_chain,
+        handover_targets=handover_targets,
+        agent_metadata=agent,
+        handover_row_metadata=agent_settings.get("handoverRowMetadata"),
+        defer_handover=True,
+        persist_user_message=persist_user_message,
+        turn_instruction=turn_instruction,
         pronunciations=_pronunciations(agent_settings.get("pronunciations") or []),
         sfx=_sound_effects(agent_settings.get("soundEffects")),
         stream=True,
@@ -121,10 +131,10 @@ def build_voice_llm_request(
         skill_names=agent_settings.get("skills") or None,
         max_short_term_turns=memory.get("maxShortTermTurns"),
         redaction=agent_settings.get("redaction"),
-        flow_version_id=str(claims.flow_version_id),
+        flow_version_id=str(flow_version_id),
         channel="voice",
         ref_type="Agent",
-        ref_id=str(claims.flow_id),
+        ref_id=str(flow_id),
         ref_name=agent_name,
         action="AgentExecution",
     )
@@ -266,7 +276,11 @@ def realtime_chat_items(
     return items[user_indices[-max_short_term_turns]:]
 
 
-def _tool_config(tools: list[dict]) -> list[ToolConfig] | None:
+def _tool_config(
+    tools: list[dict],
+    *,
+    escalation_active: bool = False,
+) -> list[ToolConfig] | None:
     configs: list[ToolConfig] = []
     for tool in tools:
         name = (tool.get("tool") or "").strip()
@@ -289,6 +303,14 @@ def _tool_config(tools: list[dict]) -> list[ToolConfig] | None:
                 tool=name,
                 credential_name=tool.get("credentialName") or None,
                 actions=actions,
+            )
+        )
+    if escalation_active:
+        configs.append(
+            ToolConfig(
+                tool=TRANSFER_TOOL_NAME,
+                actions=[],
+                source="custom",
             )
         )
     return configs or None
@@ -469,12 +491,23 @@ class VoiceChatBridge:
         *,
         service: ChatService | None = None,
         retrieve_kb: RetrieveKnowledgeBase | None = None,
+        context_block: str | None = None,
+        persist_user_message: bool = True,
+        handover_targets: list[dict] | None = None,
+        suppress_reply: Callable[[], bool] | None = None,
+        release_suppression: Callable[[], None] | None = None,
     ) -> None:
         self._claims = claims
         self._agent_settings = agent_settings
+        self._handover_targets = list(handover_targets or [])
         self._user = build_user(claims)
         self._service = service or chat_service
         self._retrieve_kb = retrieve_kb or retrieve_kb_context
+        self._context_block = context_block
+        self._context_block_sent = False
+        self._persist_user_message = persist_user_message
+        self._suppress_reply = suppress_reply or (lambda: False)
+        self._release_suppression = release_suppression or (lambda: None)
         self._knowledge = KnowledgePrefetcher(
             claims,
             agent_settings,
@@ -516,6 +549,14 @@ class VoiceChatBridge:
             await asyncio.shield(self._warm_up_task)
 
     @property
+    def claims(self) -> VoiceJobClaims:
+        return self._claims
+
+    @property
+    def agent_settings(self) -> dict:
+        return self._agent_settings
+
+    @property
     def knowledge_prefetcher(self) -> KnowledgePrefetcher:
         return self._knowledge
 
@@ -537,7 +578,13 @@ class VoiceChatBridge:
             await asyncio.gather(self._warm_up_task, return_exceptions=True)
         await self._knowledge.aclose()
 
-    async def stream_turn(self, transcript: str) -> AsyncIterator[VoiceTurnFrame]:
+    async def stream_turn(
+        self,
+        transcript: str,
+        *,
+        persist_user_message: bool | None = None,
+        turn_instruction: str | None = None,
+    ) -> AsyncIterator[VoiceTurnFrame]:
         """Stream one caller turn, always ending with exactly one ``done`` frame."""
 
         transcript = transcript.strip()
@@ -557,7 +604,21 @@ class VoiceChatBridge:
                 self._claims,
                 self._agent_settings,
                 transcript,
+                context_block=(
+                    self._context_block if not self._context_block_sent else None
+                ),
+                persist_user_message=(
+                    self._persist_user_message
+                    if persist_user_message is None
+                    else persist_user_message
+                ),
+                turn_instruction=turn_instruction,
+                handover_targets=self._handover_targets or None,
             )
+            # IMPORTANT NOTE: the divider belongs to the manager's first assistant
+            # row only, so it is consumed by this turn's request.
+            self._agent_settings.pop("handoverRowMetadata", None)
+            self._context_block_sent = True
             if request.kb_names:
                 context = await self._prefetched_context(transcript)
                 if context is None:
@@ -579,10 +640,14 @@ class VoiceChatBridge:
 
                     if chunk_type == "delta":
                         if isinstance(output, str) and output and not approval_pending:
+                            if self._suppress_reply():
+                                continue
                             spoken = True
                             yield VoiceTurnFrame(kind="delta", text=output)
                     elif chunk_type == "tool_call":
                         yield VoiceTurnFrame(kind="tool_call", payload=output)
+                    elif chunk_type == "handover":
+                        yield VoiceTurnFrame(kind="handover", payload=output)
                     elif chunk_type == "followup":
                         yield VoiceTurnFrame(kind="followup", payload=output)
                     elif chunk_type == "error":
@@ -614,8 +679,9 @@ class VoiceChatBridge:
                             and isinstance(output, str)
                             and output
                         ):
-                            spoken = True
-                            yield VoiceTurnFrame(kind="delta", text=output)
+                            if not self._suppress_reply():
+                                spoken = True
+                                yield VoiceTurnFrame(kind="delta", text=output)
 
                 if not request.is_temp_chat:
                     await session.commit()
@@ -628,16 +694,20 @@ class VoiceChatBridge:
             )
             self._service.discard_voice_checkpoint(self._claims.conversation_id)
             if not spoken:
-                spoken = True
-                yield VoiceTurnFrame(
-                    kind="error",
-                    text="The chat engine could not complete this turn.",
-                )
-                yield VoiceTurnFrame(kind="delta", text=VOICE_FALLBACK_APOLOGY)
+                if not self._suppress_reply():
+                    spoken = True
+                    yield VoiceTurnFrame(
+                        kind="error",
+                        text="The chat engine could not complete this turn.",
+                    )
+                    yield VoiceTurnFrame(kind="delta", text=VOICE_FALLBACK_APOLOGY)
 
-        if not spoken:
+        if not spoken and not self._suppress_reply():
             yield VoiceTurnFrame(kind="delta", text=VOICE_FALLBACK_APOLOGY)
         yield VoiceTurnFrame(kind="done", payload=persisted)
+        # IMPORTANT NOTE: the next caller turn speaks again unless a human is
+        # connected; a connected transfer keeps suppressing through `_connected`.
+        self._release_suppression()
 
     async def interrupt_turn(self, transcript: str, reply: str) -> None:
         """Record a cut-off voice turn and make the next attempt reload history.

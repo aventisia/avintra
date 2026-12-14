@@ -3,8 +3,36 @@ import { formatTimeOfDay } from "@avplatform/ui/utils";
 import { CircleNotchIcon, SparkleIcon, WrenchIcon } from "@phosphor-icons/react";
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 
-import type { VoiceCaptionTurn, VoiceToolCall } from "../../types/voice-call.type";
+import type {
+  VoiceCaptionTurn,
+  VoiceHandoverState,
+  VoiceToolCall,
+} from "../../types/voice-call.type";
 import { VoiceLatencyStrip } from "./voice-latency-strip";
+
+const VoiceHandoverDivider = ({ handover }: { handover: VoiceHandoverState }) => {
+  const from = handover.from.name || "the previous agent";
+  const to = handover.to.name || "the manager";
+  const text =
+    handover.phase === "started"
+      ? `Handing over from ${from} to ${to}…`
+      : handover.phase === "completed"
+        ? `${from} handed over to ${to}`
+        : `Handover to ${to} failed; ${from} continues`;
+
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-2 text-2xs uppercase tracking-wide",
+        handover.phase === "failed" ? "text-danger-text" : "text-muted-foreground",
+      )}
+    >
+      <span aria-hidden="true" className="h-px flex-1 bg-line" />
+      <span role={handover.phase === "failed" ? "alert" : "status"}>{text}</span>
+      <span aria-hidden="true" className="h-px flex-1 bg-line" />
+    </div>
+  );
+};
 
 const VoiceToolChip = ({ tool }: { tool: VoiceToolCall }) => (
   <span className="inline-flex h-6 items-center gap-1.5 rounded-sm border border-line bg-sunken px-2 font-mono text-[11.5px] text-ink-2">
@@ -97,6 +125,11 @@ export const VoiceCaptions = memo(function VoiceCaptions({
     <div className={cn("flex flex-col gap-4", className)}>
       {turns.map((turn) => {
         const isActive = turn.id === activeTurnId;
+        const handoverOnly =
+          turn.handover !== undefined &&
+          !turn.text &&
+          !turn.toolCalls?.length &&
+          !turn.skillCalls?.length;
         return (
           <div
             key={turn.id}
@@ -106,46 +139,51 @@ export const VoiceCaptions = memo(function VoiceCaptions({
               isActive && "-mx-2 rounded-md bg-sunken px-2 py-1.5",
             )}
           >
-            <div className="flex items-baseline gap-2">
-              <span
-                className={cn(
-                  "text-label uppercase",
-                  turn.speaker === "agent" ? "text-primary-text" : "text-muted-foreground",
-                )}
-              >
-                {turn.speaker === "agent" ? agentName : callerName}
-              </span>
-              {turn.createdAt ? <VoiceTurnTime createdAt={turn.createdAt} /> : null}
-            </div>
+            {turn.handover ? <VoiceHandoverDivider handover={turn.handover} /> : null}
+            {handoverOnly ? null : (
+              <>
+                <div className="flex items-baseline gap-2">
+                  <span
+                    className={cn(
+                      "text-label uppercase",
+                      turn.speaker === "agent" ? "text-primary-text" : "text-muted-foreground",
+                    )}
+                  >
+                    {turn.speaker === "agent" ? turn.agent?.name || agentName : callerName}
+                  </span>
+                  {turn.createdAt ? <VoiceTurnTime createdAt={turn.createdAt} /> : null}
+                </div>
 
-            {turn.skillCalls?.length ? (
-              <div className="flex flex-wrap gap-1.5">
-                {turn.skillCalls.map((skill, index) => (
-                  <VoiceSkillChip key={`${skill}-${index}`} name={skill} />
-                ))}
-              </div>
-            ) : null}
+                {turn.skillCalls?.length ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {turn.skillCalls.map((skill, index) => (
+                      <VoiceSkillChip key={`${skill}-${index}`} name={skill} />
+                    ))}
+                  </div>
+                ) : null}
 
-            {turn.toolCalls?.length ? (
-              <div className="flex flex-wrap gap-1.5">
-                {turn.toolCalls.map((tool, index) => (
-                  <VoiceToolChip key={`${tool.name}-${index}`} tool={tool} />
-                ))}
-              </div>
-            ) : null}
+                {turn.toolCalls?.length ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {turn.toolCalls.map((tool, index) => (
+                      <VoiceToolChip key={`${tool.name}-${index}`} tool={tool} />
+                    ))}
+                  </div>
+                ) : null}
 
-            {turn.text ? (
-              <p
-                className={cn(
-                  size === "lg" ? "text-[17px]/7 sm:text-[19px]/8" : "text-body",
-                  turn.isInterim ? "italic text-muted-foreground" : "text-ink",
-                )}
-              >
-                {turn.text}
-              </p>
-            ) : null}
+                {turn.text ? (
+                  <p
+                    className={cn(
+                      size === "lg" ? "text-[17px]/7 sm:text-[19px]/8" : "text-body",
+                      turn.isInterim ? "italic text-muted-foreground" : "text-ink",
+                    )}
+                  >
+                    {turn.text}
+                  </p>
+                ) : null}
 
-            {showLatency && turn.latency ? <VoiceLatencyStrip latency={turn.latency} /> : null}
+                {showLatency && turn.latency ? <VoiceLatencyStrip latency={turn.latency} /> : null}
+              </>
+            )}
           </div>
         );
       })}

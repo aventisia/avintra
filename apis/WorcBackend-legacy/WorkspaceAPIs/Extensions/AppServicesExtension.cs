@@ -13,7 +13,9 @@ using WorkspaceAPIs.Features.CloudConnectors.VectorStore;
 using WorkspaceAPIs.Features.CloudConnectors.VectorStore.PgVector;
 using WorkspaceAPIs.Features.Chats.StreamingChat.Service;
 using WorkspaceAPIs.Features.Corsair;
+using WorkspaceAPIs.Features.VoiceTelephony.Service;
 using WorkspaceAPIs.Features.VoiceSessions.Service;
+using WorkspaceAPIs.Features.VoiceWidget.Service;
 
 namespace WorkspaceAPIs.Extensions;
 
@@ -184,6 +186,10 @@ public static class AppServicesExtension
         services.AddScoped<IVoiceAgentSettingsResolver, VoiceAgentSettingsResolver>();
         services.AddScoped<IVoiceSessionService, VoiceSessionService>();
         services.AddScoped<IVoiceWorkerCallGuard, VoiceWorkerCallGuard>();
+        services.AddScoped<IVoiceTelephonyService, VoiceTelephonyService>();
+        services.AddScoped<ITwilioVoiceClient, TwilioVoiceClient>();
+        services.AddSingleton<IVoiceCallRateLimiter, VoiceCallRateLimiter>();
+        services.AddScoped<IVoiceWidgetService, VoiceWidgetService>();
         services.AddScoped<IAdminConversationService, AdminConversationService>();
         services.AddScoped<IKnowledgeBaseService, KnowledgeBaseService>();
         services.AddScoped<IKnowledgeBaseFileService, KnowledgeBaseFileService>();

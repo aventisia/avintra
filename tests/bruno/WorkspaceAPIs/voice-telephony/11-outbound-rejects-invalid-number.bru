@@ -1,0 +1,29 @@
+meta {
+  name: Outbound call validates the number
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/calls
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "flowId": "{{VOICE_WIDGET_FLOW_ID}}",
+      "toNumber": "4155550123"
+  }
+}
+
+script:post-response {
+  test("refuses a number that is not E.164 before dialing", function() {
+    expect(res.getStatus()).to.equal(422);
+    expect(res.getBody()).to.include("E.164");
+  });
+}

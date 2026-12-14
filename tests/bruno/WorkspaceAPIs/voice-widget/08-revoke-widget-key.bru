@@ -1,0 +1,26 @@
+meta {
+  name: Reject a revoked key
+  type: http
+  seq: 8
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/api-keys/{{WIDGET_API_KEY_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{WIDGET_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("revokes the key used by the allowed-origin request", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > Deletes the widget key created by `01`. Run `09` right after this request to
+  > prove the revoked key is refused.
+}

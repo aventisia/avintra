@@ -29,6 +29,10 @@ public sealed class VoiceSessionDto
     [JsonPropertyName("agentName")]
     public string AgentName { get; init; } = string.Empty;
 
+    /// <summary>The identity of the agent that starts the call.</summary>
+    [JsonPropertyName("agent")]
+    public VoiceAgentIdentityDto? Agent { get; init; }
+
     /// <summary>The session mode the caller requested.</summary>
     [JsonPropertyName("mode")]
     public string Mode { get; init; } = "live";

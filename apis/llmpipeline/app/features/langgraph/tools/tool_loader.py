@@ -8,6 +8,7 @@ from app.features.langgraph.tools.outlook.outlook_tools import outlook_send_emai
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import run_python
 from app.features.langgraph.tools.sandbox.skill_script_tool_ee import run_skill_script
 from app.features.langgraph.tools.workspace.workspace_tools import workspace_navigate
+from app.features.langgraph.tools.voice_handover_tool import delegate_to_manager
 
 
 def load_platform_tools(
@@ -38,6 +39,8 @@ def load_platform_tools(
 
         - run_skill_script: Runs a runnable skill script in the same sandbox (offered per request).
 
+        - delegate_to_manager: Hands the call to the configured manager agent.
+
     Args:
         registry:
             ToolRegistry instance responsible for storing and retrieving
@@ -60,8 +63,10 @@ def load_platform_tools(
             calendar_list_events,
             outlook_send_email,
             workspace_navigate,
+            delegate_to_manager,
         ]
     )
+
     if settings.SANDBOX_ENABLED and not is_community_deployment():
         registry.register(run_python)
         registry.register(run_skill_script)

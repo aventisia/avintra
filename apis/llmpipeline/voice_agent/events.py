@@ -137,6 +137,7 @@ class _Turn:
     persisted: bool = False
     spoken: bool = False
     parts: list[str] = field(default_factory=list)
+    agent: dict[str, Any] | None = None
 
 
 class VoiceSessionEvents:
@@ -156,6 +157,7 @@ class VoiceSessionEvents:
         self._engine = engine
         self._started_at = time.perf_counter()
         self._state: str | None = None
+        self._agent: dict[str, Any] | None = None
         self._turn: _Turn | None = None
         self._next_turn_id = 0
         self._next_caller_turn_index = 0
@@ -191,6 +193,72 @@ class VoiceSessionEvents:
             purpose=purpose,
             decision=decision,
             method=method,
+        )
+
+    def set_agent(self, agent: dict[str, Any] | None) -> None:
+        """Record the identity of the agent that answers from now on."""
+
+        self._agent = dict(agent) if agent else None
+        turn = self._turn
+        # IMPORTANT NOTE: a handover can land after the turn opened but before any
+        # text, so rewrite that turn instead of crediting the manager's first
+        # reply to the primary.
+        if (
+            turn is not None
+            and turn.first_delta_at is None
+            and not turn.parts
+            and self._agent is not None
+        ):
+            turn.agent = dict(self._agent)
+
+    def agent_state(self, reason: str) -> None:
+        """Publish the identity of the agent that owns the call now."""
+
+        if self._agent is None:
+            return
+        self._emit("agent.state", agent=dict(self._agent), reason=reason)
+
+    def handover_started(
+        self,
+        request_id: str,
+        from_agent: dict[str, Any],
+        to_agent: dict[str, Any],
+        reason: str,
+    ) -> None:
+        self._emit(
+            "handover.started",
+            requestId=request_id,
+            **{"from": dict(from_agent), "to": dict(to_agent)},
+            reason=reason,
+        )
+
+    def handover_completed(
+        self,
+        request_id: str,
+        from_agent: dict[str, Any],
+        to_agent: dict[str, Any],
+    ) -> None:
+        self._emit(
+            "handover.completed",
+            requestId=request_id,
+            **{"from": dict(from_agent), "to": dict(to_agent)},
+        )
+
+    def handover_failed(
+        self,
+        request_id: str,
+        from_agent: dict[str, Any],
+        to_agent: dict[str, Any],
+        *,
+        code: str,
+        message: str,
+    ) -> None:
+        self._emit(
+            "handover.failed",
+            requestId=request_id,
+            **{"from": dict(from_agent), "to": dict(to_agent)},
+            code=code,
+            message=message,
         )
 
     def connection_timing(self, timing: dict[str, int | None]) -> None:
@@ -293,7 +361,13 @@ class VoiceSessionEvents:
         text = self._transcript_text(text)
         if not text:
             return
-        self._emit("transcript.final", role="assistant", text=text, turnId=turn_id)
+        self._emit(
+            "transcript.final",
+            role="assistant",
+            text=text,
+            turnId=turn_id,
+            agent=dict(self._agent) if self._agent else None,
+        )
 
     def realtime_response_timing(
         self,
@@ -381,6 +455,7 @@ class VoiceSessionEvents:
             caller_final_at=self._caller_final_at,
             stt_final_at=self._speech_end_at,
             llm_started_at=time.perf_counter(),
+            agent=dict(self._agent) if self._agent else None,
         )
         self._speech_end_at = None
         self._stt_ms = None
@@ -467,6 +542,7 @@ class VoiceSessionEvents:
                 role="assistant",
                 text=text,
                 turnId=turn.id,
+                agent=turn.agent,
             )
         if text and self.assistant_speech is not None:
             self.assistant_speech(text, False)
@@ -532,6 +608,84 @@ class VoiceSessionEvents:
         if not name:
             return
         self._emit("skill.call", skill=name, turnId=turn_id)
+
+    def escalation_dialing(
+        self,
+        rule_id: str,
+        destination_type: str,
+        *,
+        label: str,
+        fallback: bool,
+        reason: str | None = None,
+    ) -> None:
+        """A human leg is being dialed for the selected rule."""
+
+        self._emit(
+            "escalation.dialing",
+            ruleId=rule_id,
+            destinationType=destination_type,
+            label=label,
+            fallback=fallback,
+            reason=reason,
+        )
+
+    def escalation_simulated(
+        self,
+        rule_id: str,
+        destination_type: str,
+        *,
+        label: str,
+        fallback_chain: list[str],
+        reason: str | None = None,
+    ) -> None:
+        """A test call would have escalated, but nothing was dialed."""
+
+        self._emit(
+            "escalation.simulated",
+            ruleId=rule_id,
+            destinationType=destination_type,
+            label=label,
+            fallbackChain=fallback_chain,
+            reason=reason,
+        )
+
+    def escalation_connected(
+        self,
+        rule_id: str,
+        destination_type: str,
+        *,
+        label: str,
+        fallback: bool,
+    ) -> None:
+        """The human joined the caller room for the selected rule."""
+
+        self._emit(
+            "escalation.connected",
+            ruleId=rule_id,
+            destinationType=destination_type,
+            label=label,
+            fallback=fallback,
+        )
+
+    def escalation_failed(
+        self,
+        rule_id: str,
+        destination_type: str,
+        *,
+        label: str,
+        fallback: bool,
+        reason: str,
+    ) -> None:
+        """One destination attempt failed; the fallback chain continues."""
+
+        self._emit(
+            "escalation.failed",
+            ruleId=rule_id,
+            destinationType=destination_type,
+            label=label,
+            fallback=fallback,
+            reason=reason,
+        )
 
     def error(
         self,

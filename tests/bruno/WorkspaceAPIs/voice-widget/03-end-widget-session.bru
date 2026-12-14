@@ -1,0 +1,27 @@
+meta {
+  name: End the widget session
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/sessions/{{WIDGET_CONVERSATION_ID}}/end
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{WIDGET_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("releases the anonymous session", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > The widget has no anonymous end endpoint, so this releases the conversation as
+  > its owner (the key's creator). The worker also closes it on disconnect, but the
+  > explicit end frees the tenant's concurrent-call cap immediately.
+}

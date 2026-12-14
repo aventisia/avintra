@@ -1,0 +1,34 @@
+meta {
+  name: Voice widget channel
+  seq: 20
+}
+
+docs {
+  # Voice widget channel (#621 Phase 3)
+
+  Proves the anonymous widget session contract end to end: an agent-scoped key,
+  the origin allowlist, the widget permission, key revocation, variable
+  validation, unpublished agents, and the per-key rate limit.
+
+  ## Preconditions
+
+  - Run against a stack with a published VoiceAgent flow.
+  - Set the Bruno global environment values below (or the matching `tests/bruno/.env` keys):
+    - `VOICE_WIDGET_FLOW_ID` - flow id of a published VoiceAgent.
+    - `WIDGET_ALLOWED_ORIGIN` - bare origin allowed to embed the widget, e.g. `https://shop.example.com`.
+    - `OM_EMAIL` / `OM_PWD` - a Workspace user with the OM role (API-key management).
+    - `VOICE_WIDGET_DRAFT_FLOW_ID` - optional, a VoiceAgent flow with no published version.
+  - Widget session creation needs LiveKit and llmpipeline; a 5xx on the allowed-origin
+    request means the local stack is down, not that the key was rejected.
+
+  Requests run in sequence. `02` starts one real widget session and `03` ends it so
+  the tenant's concurrent-call cap is released. `08` revokes the key created by `01`.
+
+  ## Rate limit
+
+  Set `VOICE_WIDGET_SESSIONS_PER_KEY_PER_HOUR=1` on WorkspaceAPIs, restart it, set
+  `WIDGET_RATE_LIMIT_ENFORCED=1` in the environment, then run `12`-`14`: `12`
+  creates a fresh key, `13` consumes its single allowed start, and `14` returns
+  429. Without the override all three tests skip, because a start would create a
+  real call.
+}

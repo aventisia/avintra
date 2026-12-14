@@ -1,0 +1,28 @@
+meta {
+  name: Outbound call validates the agent
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/calls
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "flowId": "aaaaaaaa-0000-0000-0000-000000000001",
+      "toNumber": "+14155550123"
+  }
+}
+
+script:post-response {
+  test("refuses an unpublished or unknown agent before dialing", function() {
+    expect(res.getStatus()).to.equal(422);
+  });
+}

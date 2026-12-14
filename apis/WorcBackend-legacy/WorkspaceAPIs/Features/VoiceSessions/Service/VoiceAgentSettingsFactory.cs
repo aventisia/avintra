@@ -1,5 +1,6 @@
 using System.Globalization;
 using WorkspaceAPIs.Features.VoiceSessions.DTOs;
+using WorkspaceAPIs.Features.VoiceTelephony;
 
 namespace WorkspaceAPIs.Features.VoiceSessions.Service;
 
@@ -23,13 +24,14 @@ public static class VoiceAgentSettingsFactory
         Guid flowId,
         string? agentName,
         JsonObject nodeConfig,
-        string tenantContainer)
+        string tenantContainer,
+        string tenantSipDomain,
+        IReadOnlyList<VoiceManagerAgentSettingsDto>? managerChain = null,
+        IReadOnlyDictionary<string, string>? variableOverrides = null)
     {
-        var variables = ReadVariables(nodeConfig);
+        var variables = ReadVariables(nodeConfig, variableOverrides);
+        var persona = ReadPersona(nodeConfig, variables);
         var firstSpeaker = NormalizeFirstSpeaker(GetString(nodeConfig, VoiceAgentGraphHelpers.FirstSpeakerKey));
-        var goal = ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.GoalKey), variables);
-        var role = ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.RoleKey), variables);
-        var instructions = ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.InstructionsKey), variables);
         var introduction = string.Equals(firstSpeaker, "ai", StringComparison.Ordinal)
             ? ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.IntroductionKey), variables)
             : null;
@@ -54,13 +56,7 @@ public static class VoiceAgentSettingsFactory
             Tts = ReadModel(GetObject(nodeConfig, VoiceAgentGraphHelpers.PipelineTextToSpeechKey)),
             Realtime = ReadModel(GetObject(nodeConfig, VoiceAgentGraphHelpers.RealtimeVoiceKey)),
             TtsVoice = ReadOutput(GetObject(nodeConfig, VoiceAgentGraphHelpers.PipelineVoiceKey)),
-            Persona = new VoicePersonaSettingsDto
-            {
-                Goal = goal,
-                Role = role,
-                Instructions = instructions,
-                SystemPrompt = ComposeSystemPrompt(goal, role, instructions),
-            },
+            Persona = persona,
             SpokenStyleGuidance = SpokenStyleGuidance,
             Tools = ReadTools(GetArray(nodeConfig, VoiceAgentGraphHelpers.ToolsConfigKey)),
             KnowledgeBase = ReadKnowledgeBase(GetObject(nodeConfig, VoiceAgentGraphHelpers.KnowledgeBaseConfigKey)),
@@ -69,8 +65,185 @@ public static class VoiceAgentSettingsFactory
             Variables = variables,
             Pronunciations = ReadPronunciations(nodeConfig),
             SoundEffects = ReadSoundEffects(nodeConfig),
-            ManagerAgentTarget = GetString(nodeConfig, VoiceAgentGraphHelpers.ManagerAgentKey),
+            ManagerChain = managerChain?.ToList() ?? [],
+            Escalation = ReadEscalation(nodeConfig, tenantSipDomain),
             Redaction = ReadRedaction(nodeConfig),
+        };
+    }
+
+    // IMPORTANT NOTE: the worker never reads a telephony block; each SIP destination
+    // carries its resolved URI, and the credential name stays in WorkspaceAPIs.
+    private static VoiceEscalationSettingsDto ReadEscalation(JsonObject nodeConfig, string tenantSipDomain)
+    {
+        var config = VoiceEscalationRules.Read(nodeConfig);
+        return new VoiceEscalationSettingsDto
+        {
+            Enabled = config.Enabled,
+            Rules = config.Rules.Select(rule => new VoiceEscalationRuleSettingsDto
+            {
+                Id = rule.Id,
+                Type = rule.Destination.Type,
+                Label = rule.Label,
+                Condition = rule.Condition,
+                Phone = ReadPhoneDestination(rule.Destination),
+                Sip = ReadSipDestination(rule.Destination, tenantSipDomain),
+                FallbackDestination = rule.FallbackDestination is null
+                    ? null
+                    : new VoiceEscalationDestinationSettingsDto
+                    {
+                        Type = rule.FallbackDestination.Type,
+                        Phone = ReadPhoneDestination(rule.FallbackDestination),
+                        Sip = ReadSipDestination(rule.FallbackDestination, tenantSipDomain),
+                    },
+            }).ToList(),
+            Fallback = config.Fallback,
+            FallbackMessage = config.FallbackMessage,
+        };
+    }
+
+    private static VoicePhoneDestinationSettingsDto? ReadPhoneDestination(
+        VoiceEscalationDestinationConfig destination) =>
+        string.Equals(destination.Type, "phone", StringComparison.OrdinalIgnoreCase)
+            ? new VoicePhoneDestinationSettingsDto { Number = destination.Number ?? string.Empty }
+            : null;
+
+    private static VoiceSipDestinationSettingsDto? ReadSipDestination(
+        VoiceEscalationDestinationConfig destination,
+        string tenantSipDomain)
+    {
+        if (!string.Equals(destination.Type, "sip", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var domain = string.IsNullOrWhiteSpace(destination.SipDomain)
+            ? tenantSipDomain
+            : destination.SipDomain.Trim();
+
+        // IMPORTANT NOTE: a SIP target with no resolvable domain still travels so the
+        // worker reports sip_not_configured instead of silently dropping the rule.
+        SipDestinationHelper.TryComposeCallTo(
+            destination.SipTargetType,
+            destination.SipTargetValue,
+            domain,
+            out var sipCallTo,
+            out _);
+
+        return new VoiceSipDestinationSettingsDto
+        {
+            SipCallTo = sipCallTo,
+            Dtmf = string.IsNullOrWhiteSpace(destination.Dtmf) ? null : destination.Dtmf,
+        };
+    }
+
+    /// <summary>
+    /// Creates one manager's delegation settings from its published Voice AI node configuration.
+    /// </summary>
+    public static VoiceManagerAgentSettingsDto CreateManager(
+        Guid flowVersionId,
+        Guid flowId,
+        string? agentName,
+        JsonObject nodeConfig)
+    {
+        var variables = ReadVariables(nodeConfig);
+
+        return new VoiceManagerAgentSettingsDto
+        {
+            FlowVersionId = flowVersionId,
+            FlowId = flowId,
+            AgentName = agentName ?? string.Empty,
+            EngineMode = ReadManagerEngineMode(nodeConfig),
+            Llm = ReadManagerModel(nodeConfig, VoiceAgentGraphHelpers.PipelineLlmKey),
+            Stt = ReadManagerModel(nodeConfig, VoiceAgentGraphHelpers.PipelineSpeechToTextKey),
+            Tts = ReadManagerModel(nodeConfig, VoiceAgentGraphHelpers.PipelineTextToSpeechKey),
+            Realtime = ReadManagerModel(nodeConfig, VoiceAgentGraphHelpers.RealtimeVoiceKey),
+            TtsVoice = ReadManagerOutput(nodeConfig, VoiceAgentGraphHelpers.PipelineVoiceKey),
+            Persona = ReadPersona(nodeConfig, variables),
+            SpokenStyleGuidance = SpokenStyleGuidance,
+            Tools = ReadTools(GetArray(nodeConfig, VoiceAgentGraphHelpers.ToolsConfigKey)),
+            KnowledgeBase = ReadKnowledgeBase(GetObject(nodeConfig, VoiceAgentGraphHelpers.KnowledgeBaseConfigKey)),
+            Skills = ReadStringArray(GetObject(nodeConfig, VoiceAgentGraphHelpers.SkillsConfigKey), "skills"),
+            Memory = ReadMemory(GetObject(nodeConfig, VoiceAgentGraphHelpers.MemoryConfigKey)),
+            Variables = variables,
+            Pronunciations = ReadPronunciations(nodeConfig),
+        };
+    }
+
+    /// <summary>
+    /// Overlays one manager's identity, engine, and answer surface on the primary
+    /// agent's call-scoped settings. A manager entry without engine keys keeps the
+    /// primary's engine for backward compatibility.
+    /// </summary>
+    public static VoiceAgentSettingsDto CreateEffective(
+        VoiceAgentSettingsDto primary,
+        VoiceManagerAgentSettingsDto manager)
+    {
+        return new VoiceAgentSettingsDto
+        {
+            FlowVersionId = manager.FlowVersionId,
+            FlowId = manager.FlowId,
+            AgentName = manager.AgentName,
+            EngineMode = manager.EngineMode ?? primary.EngineMode,
+            PreemptiveGeneration = primary.PreemptiveGeneration,
+            CallRecording = primary.CallRecording,
+            CallRecordingConsentRequired = primary.CallRecordingConsentRequired,
+            TenantContainer = primary.TenantContainer,
+            NoiseCancellation = primary.NoiseCancellation,
+            FirstSpeaker = primary.FirstSpeaker,
+            Introduction = null,
+            Llm = manager.Llm ?? primary.Llm,
+            Stt = manager.Stt ?? primary.Stt,
+            Tts = manager.Tts ?? primary.Tts,
+            Realtime = manager.Realtime ?? primary.Realtime,
+            TtsVoice = manager.TtsVoice ?? primary.TtsVoice,
+            Persona = manager.Persona,
+            SpokenStyleGuidance = manager.SpokenStyleGuidance,
+            Tools = manager.Tools,
+            KnowledgeBase = manager.KnowledgeBase,
+            Skills = manager.Skills,
+            Memory = manager.Memory,
+            Variables = manager.Variables,
+            Pronunciations = manager.Pronunciations,
+            SoundEffects = primary.SoundEffects,
+            Escalation = primary.Escalation,
+            Redaction = primary.Redaction,
+        };
+    }
+
+    private static string? ReadManagerEngineMode(JsonObject nodeConfig)
+    {
+        var value = GetString(nodeConfig, VoiceAgentGraphHelpers.EngineModeKey);
+        return string.IsNullOrWhiteSpace(value) ? null : NormalizeEngineMode(value);
+    }
+
+    private static VoiceModelSettingsDto? ReadManagerModel(JsonObject nodeConfig, string key) =>
+        GetObject(nodeConfig, key) is null ? null : ReadModel(GetObject(nodeConfig, key));
+
+    private static VoiceOutputSettingsDto? ReadManagerOutput(JsonObject nodeConfig, string key) =>
+        GetObject(nodeConfig, key) is null ? null : ReadOutput(GetObject(nodeConfig, key));
+
+    /// <summary>Builds the identity of one resolved agent at its delegation depth.</summary>
+    public static VoiceAgentIdentityDto CreateIdentity(VoiceAgentSettingsDto settings, int depth) => new()
+    {
+        Id = settings.FlowId,
+        Name = settings.AgentName,
+        VersionId = settings.FlowVersionId,
+        Role = depth == 0 ? "primary" : "manager",
+        Depth = depth,
+    };
+
+    private static VoicePersonaSettingsDto ReadPersona(
+        JsonObject nodeConfig,
+        IReadOnlyDictionary<string, string> variables)
+    {
+        var goal = ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.GoalKey), variables);
+        var role = ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.RoleKey), variables);
+        var instructions = ResolveVariables(nodeConfig, GetString(nodeConfig, VoiceAgentGraphHelpers.InstructionsKey), variables);
+
+        return new VoicePersonaSettingsDto
+        {
+            Goal = goal,
+            Role = role,
+            Instructions = instructions,
+            SystemPrompt = ComposeSystemPrompt(goal, role, instructions),
         };
     }
 
@@ -94,7 +267,9 @@ public static class VoiceAgentSettingsFactory
         return string.Join("\n\n", sections);
     }
 
-    private static Dictionary<string, string> ReadVariables(JsonObject nodeConfig)
+    private static Dictionary<string, string> ReadVariables(
+        JsonObject nodeConfig,
+        IReadOnlyDictionary<string, string>? overrides = null)
     {
         var variables = new Dictionary<string, string>(StringComparer.Ordinal);
         if (GetBool(nodeConfig, VoiceAgentGraphHelpers.VariablesEnabledKey) == false)
@@ -108,6 +283,17 @@ public static class VoiceAgentSettingsFactory
         {
             if (pair.Value is not null)
                 variables[pair.Key] = GetStringValue(pair.Value) ?? string.Empty;
+        }
+
+        if (overrides is not null)
+        {
+            // IMPORTANT NOTE: only declared variables are overlaid, so a host value can
+            // never add a placeholder the agent did not configure.
+            foreach (var pair in overrides)
+            {
+                if (variables.ContainsKey(pair.Key) && pair.Value is not null)
+                    variables[pair.Key] = pair.Value;
+            }
         }
 
         return variables;

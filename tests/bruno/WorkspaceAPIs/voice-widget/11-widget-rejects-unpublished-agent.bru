@@ -1,0 +1,38 @@
+meta {
+  name: Rejects an agent with no published version
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/widget/sessions
+  body: json
+  auth: none
+}
+
+headers {
+  X-API-KEY: {{WIDGET_DRAFT_KEY}}
+  X-TENANT-ID: {{WIDGET_TENANT_ID}}
+  X-Widget-Origin: {{WIDGET_ALLOWED_ORIGIN}}
+}
+
+body:json {
+  {
+      "variables": {}
+  }
+}
+
+script:post-response {
+  const draftFlowId = bru.getGlobalEnvVar("VOICE_WIDGET_DRAFT_FLOW_ID");
+
+  test("refuses a widget agent that was never published", function() {
+    if (!draftFlowId) return;
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody()).to.include("published");
+  });
+}
+
+docs {
+  > Drafts never reach a widget visitor: the service resolves the latest published
+  > version only. Requires `VOICE_WIDGET_DRAFT_FLOW_ID` and `10`.
+}

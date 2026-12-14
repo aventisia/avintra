@@ -43,6 +43,7 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
     { key: "__Role__Voice", value: "" },
     { key: "__Instructions__Voice", value: "" },
     { key: "__ManagerAgent__Voice", value: "" },
+    { key: "__ManagerAgents__Voice", value: [] },
     {
       key: "__ModelConfig__Voice",
       value: {
@@ -140,9 +141,11 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
     { key: "__PronunciationEnabled__Voice", value: false },
     { key: "__Pronunciation__Voice", value: [] },
     { key: "__EscalationEnabled__Voice", value: false },
+    { key: "__EscalationRules__Voice", value: [] },
     { key: "__EscalationDestination__Voice", value: "" },
     { key: "__EscalationCondition__Voice", value: "" },
     { key: "__EscalationFallback__Voice", value: "reprompt" },
+    { key: "__EscalationFallbackMessage__Voice", value: "" },
     { key: "__TranscriptWebhookEnabled__Voice", value: false },
     { key: "__TranscriptWebhookUrl__Voice", value: "" },
     { key: "__TranscriptWebhookSecret__Voice", value: "" },
@@ -216,6 +219,7 @@ const VOICE_FEATURE_TOGGLE_INFERENCE: Record<string, (inputs: NodeInputType[]) =
   __PronunciationEnabled__Voice: (inputs) =>
     hasArrayEntries(readInputValue(inputs, "__Pronunciation__Voice")),
   __EscalationEnabled__Voice: (inputs) =>
+    hasArrayEntries(readInputValue(inputs, "__EscalationRules__Voice")) ||
     isNonBlankString(readInputValue(inputs, "__EscalationDestination__Voice")) ||
     isNonBlankString(readInputValue(inputs, "__EscalationCondition__Voice")),
   __TranscriptWebhookEnabled__Voice: (inputs) =>

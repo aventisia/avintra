@@ -34,6 +34,9 @@ const createSnapshot = (patch: Partial<VoiceCallSnapshot> = {}): VoiceCallSnapsh
   isReconnecting: false,
   consents: {},
   toolCallCueUrl: null,
+  escalation: null,
+  activeAgent: null,
+  handover: null,
   ...patch,
 });
 
@@ -100,6 +103,98 @@ describe("parseVoiceEvent", () => {
       method: "voice",
       timestamp: 1,
     });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.dialing",
+        ruleId: "rule-1",
+        destinationType: "phone",
+        label: "Billing",
+        fallback: false,
+        reason: "Caller asked for a person",
+      }),
+    ).toEqual({
+      type: "escalation.dialing",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-1",
+      destinationType: "phone",
+      label: "Billing",
+      fallback: false,
+      reason: "Caller asked for a person",
+      timestamp: 1,
+    });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.simulated",
+        ruleId: "rule-2",
+        destinationType: "sip",
+        label: "Support",
+        fallbackChain: ["sip", "phone", "reprompt"],
+      }),
+    ).toEqual({
+      type: "escalation.simulated",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-2",
+      destinationType: "sip",
+      label: "Support",
+      fallbackChain: ["sip", "phone", "reprompt"],
+      timestamp: 1,
+    });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.connected",
+        ruleId: "rule-1",
+        destinationType: "phone",
+        label: "Billing",
+        fallback: true,
+      }),
+    ).toMatchObject({ type: "escalation.connected", fallback: true });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.failed",
+        ruleId: "rule-1",
+        destinationType: "phone",
+        label: "Billing",
+        fallback: false,
+        reason: "timeout",
+      }),
+    ).toMatchObject({ type: "escalation.failed", reason: "timeout" });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.dialing",
+        ruleId: "rule-1",
+        destinationType: "carrier-pigeon",
+        label: "Billing",
+        fallback: false,
+      }),
+    ).toBeNull();
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.dialing",
+        ruleId: "rule-1",
+        destinationType: "SIP",
+        fallback: false,
+      }),
+    ).toMatchObject({ destinationType: "sip", label: "" });
+    expect(
+      parse({
+        ...basePayload,
+        type: "escalation.dialing",
+        destinationType: "phone",
+        label: "Billing",
+        fallback: false,
+      }),
+    ).toBeNull();
 
     expect(
       parse({ ...basePayload, type: "tool.call", tool: { name: "search" }, turnId: 2 }),
@@ -929,6 +1024,71 @@ describe("applyVoiceEvent", () => {
 
     expect(afterAgent.turns.map((turn) => turn.speaker)).toEqual(["caller", "agent"]);
   });
+
+  it("tracks the latest escalation attempt", () => {
+    const simulated = applyVoiceEvent(activeSnapshot(), {
+      type: "escalation.simulated",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-2",
+      destinationType: "sip",
+      label: "Support",
+      fallbackChain: ["sip", "phone", "reprompt"],
+    });
+
+    expect(simulated.escalation).toEqual({
+      phase: "simulated",
+      ruleId: "rule-2",
+      destinationType: "sip",
+      label: "Support",
+      fallback: false,
+      fallbackChain: ["sip", "phone", "reprompt"],
+    });
+
+    const failed = applyVoiceEvent(simulated, {
+      type: "escalation.failed",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-2",
+      destinationType: "sip",
+      label: "Support",
+      fallback: true,
+      reason: "sip_rejected",
+    });
+
+    expect(failed.escalation).toMatchObject({
+      phase: "failed",
+      fallback: true,
+      reason: "sip_rejected",
+    });
+
+    const connected = applyVoiceEvent(failed, {
+      type: "escalation.connected",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-2",
+      destinationType: "sip",
+      label: "Support",
+      fallback: true,
+    });
+
+    expect(connected.escalation).toMatchObject({ phase: "connected", fallback: true });
+  });
+
+  it("keeps the escalation state when the call ends", () => {
+    const dialing = applyVoiceEvent(activeSnapshot(), {
+      type: "escalation.dialing",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-1",
+      destinationType: "phone",
+      label: "Billing",
+      fallback: false,
+    });
+    const ended = applyVoiceEvent(dialing, {
+      type: "session.closed",
+      conversationId: CONVERSATION_ID,
+      code: 1000,
+    });
+
+    expect(ended.escalation).toEqual(dialing.escalation);
+  });
 });
 
 describe("applyVoiceEvent error lifetime", () => {
@@ -1069,5 +1229,194 @@ describe("attachHeardMs", () => {
     const turns = [caller, { ...reply, heardMs: 500 }];
 
     expect(attachHeardMs(activeSnapshot({ turns }), 640)).toBeNull();
+  });
+});
+
+const PRIMARY_AGENT = {
+  id: "flow-primary",
+  name: "Support Agent",
+  versionId: "version-primary",
+  role: "primary" as const,
+  depth: 0,
+};
+
+const MANAGER_AGENT = {
+  id: "flow-manager",
+  name: "Billing Manager",
+  versionId: "version-manager",
+  role: "manager" as const,
+  depth: 1,
+};
+
+describe("agent identity and handover", () => {
+  it("decodes agent and handover events", () => {
+    expect(
+      parse({ ...basePayload, type: "agent.state", agent: PRIMARY_AGENT, reason: "session_start" }),
+    ).toEqual({
+      type: "agent.state",
+      conversationId: CONVERSATION_ID,
+      agent: PRIMARY_AGENT,
+      reason: "session_start",
+      timestamp: 1,
+    });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "handover.started",
+        requestId: "request-1",
+        from: PRIMARY_AGENT,
+        to: MANAGER_AGENT,
+        reason: "billing dispute",
+      }),
+    ).toEqual({
+      type: "handover.started",
+      conversationId: CONVERSATION_ID,
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+      reason: "billing dispute",
+      timestamp: 1,
+    });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "handover.completed",
+        requestId: "request-1",
+        from: PRIMARY_AGENT,
+        to: MANAGER_AGENT,
+      }),
+    ).toEqual({
+      type: "handover.completed",
+      conversationId: CONVERSATION_ID,
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+      timestamp: 1,
+    });
+
+    expect(
+      parse({
+        ...basePayload,
+        type: "handover.failed",
+        requestId: "request-1",
+        from: PRIMARY_AGENT,
+        to: MANAGER_AGENT,
+        code: "manager_unavailable",
+        message: "The manager agent could not be reached.",
+      }),
+    ).toEqual({
+      type: "handover.failed",
+      conversationId: CONVERSATION_ID,
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+      code: "manager_unavailable",
+      message: "The manager agent could not be reached.",
+      timestamp: 1,
+    });
+  });
+
+  it("drops a handover without both identities", () => {
+    expect(
+      parse({
+        ...basePayload,
+        type: "handover.started",
+        requestId: "request-1",
+        from: PRIMARY_AGENT,
+        reason: "missing target",
+      }),
+    ).toBeNull();
+  });
+
+  it("tracks the active agent and stamps the assistant turn", () => {
+    const tracking = applyVoiceEvent(activeSnapshot(), {
+      type: "agent.state",
+      conversationId: CONVERSATION_ID,
+      agent: PRIMARY_AGENT,
+      reason: "session_start",
+    });
+    const replied = applyVoiceEvent(tracking, {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "assistant",
+      text: "How can I help?",
+      turnId: 1,
+      agent: PRIMARY_AGENT,
+    });
+
+    expect(replied.activeAgent).toEqual(PRIMARY_AGENT);
+    expect(replied.turns.at(-1)?.agent).toEqual(PRIMARY_AGENT);
+  });
+
+  it("keeps the static fallback for a turn without identity", () => {
+    const replied = applyVoiceEvent(activeSnapshot(), {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "assistant",
+      text: "How can I help?",
+      turnId: 1,
+    });
+
+    expect(replied.turns.at(-1)?.agent).toBeUndefined();
+  });
+
+  it("shows a divider and switches the active agent on completion", () => {
+    const started = applyVoiceEvent(activeSnapshot(), {
+      type: "handover.started",
+      conversationId: CONVERSATION_ID,
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+      reason: "billing dispute",
+    });
+    const completed = applyVoiceEvent(started, {
+      type: "handover.completed",
+      conversationId: CONVERSATION_ID,
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+    });
+
+    expect(started.handover?.phase).toBe("started");
+    expect(completed.activeAgent).toEqual(MANAGER_AGENT);
+    expect(completed.turns.at(-1)?.handover?.phase).toBe("completed");
+  });
+
+  it("clears the banner once the manager answers", () => {
+    const completed = applyVoiceEvent(activeSnapshot(), {
+      type: "handover.completed",
+      conversationId: CONVERSATION_ID,
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+    });
+    const replied = applyVoiceEvent(completed, {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "assistant",
+      text: "I can refund that.",
+      agent: MANAGER_AGENT,
+    });
+
+    expect(replied.handover).toBeNull();
+    expect(replied.turns.at(-1)?.text).toBe("I can refund that.");
+    expect(replied.turns.at(-1)?.agent).toEqual(MANAGER_AGENT);
+  });
+
+  it("keeps the current agent when the handover fails", () => {
+    const failed = applyVoiceEvent(activeSnapshot({ activeAgent: PRIMARY_AGENT }), {
+      type: "handover.failed",
+      conversationId: CONVERSATION_ID,
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+      code: "manager_unavailable",
+      message: "The manager agent could not be reached.",
+    });
+
+    expect(failed.activeAgent).toEqual(PRIMARY_AGENT);
+    expect(failed.handover?.phase).toBe("failed");
   });
 });

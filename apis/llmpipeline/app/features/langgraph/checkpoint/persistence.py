@@ -272,6 +272,7 @@ async def save_transcript(
     content: str,
     frames: list[dict[str, Any]],
     decisions: dict[str, str] | None = None,
+    metadata: dict[str, Any] | None = None,
     redaction: dict[str, Any] | None = None,
     redaction_env_type: str = "dev",
 ) -> None:
@@ -292,16 +293,20 @@ async def save_transcript(
         return
 
     content = content or ""
-    metadata: dict[str, Any] = {"ui_transcript": True, "frames": frames}
+    transcript_metadata: dict[str, Any] = {
+        "ui_transcript": True,
+        "frames": frames,
+        **(metadata or {}),
+    }
     if decisions:
-        metadata["decisions"] = decisions
+        transcript_metadata["decisions"] = decisions
     pending = pending_redaction(
         redaction,
         role="assistant",
         env_type=redaction_env_type,
     )
     if pending is not None:
-        metadata["redaction"] = pending
+        transcript_metadata["redaction"] = pending
 
     session.add(
         ConversationMessage(
@@ -310,7 +315,7 @@ async def save_transcript(
             conversation_id=conversation_uuid,
             role="assistant",
             content=content,
-            message_metadata=metadata,
+            message_metadata=transcript_metadata,
             created_on=datetime.now(timezone.utc),
         )
     )

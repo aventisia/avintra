@@ -23,6 +23,10 @@ from app.features.langgraph.tools.sandbox.skill_script_tool_ee import (
     RUN_SKILL_SCRIPT_TOOL_NAME,
 )
 from app.features.langgraph.tools.tool_registry import ToolRegistry
+from app.features.langgraph.tools.voice_handover_tool import (
+    VOICE_DELEGATE_TOOL_NAME,
+    build_request_delegate_tool,
+)
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 from app.features.llm_providers.services.corsair_sidecar_service import is_corsair_tool
 from app.features.platform_tools.loader import (
@@ -240,6 +244,12 @@ async def resolve_tools(
             RUN_SKILL_SCRIPT_TOOL_NAME,
         }:
             continue
+        if name == VOICE_DELEGATE_TOOL_NAME and llm_request is not None:
+            if llm_request.is_voice_agent and (
+                llm_request.manager_chain or llm_request.handover_targets
+            ):
+                tools.append(build_request_delegate_tool(llm_request))
+                continue
         registered = tool_registry.get(name)
         if registered is not None:
             tools.append(registered)

@@ -6,9 +6,9 @@ the saved graph is the only source of runtime settings.
 ## Layout and gating
 
 `VoiceBuilderForm` binds the node config form to the voice node and shows its
-settings in tabs: Prompt, Engine, Context, Tools, Pronunciation, and Privacy
-(`VOICE_BUILDER_SECTION_META`). A tab that fails a required readiness check
-carries a dot.
+settings in tabs: Prompt, Engine, Context, Tools, Pronunciation, Handover, and
+Privacy (`VOICE_BUILDER_SECTION_META`). A tab that fails a required readiness
+check carries a dot.
 
 Publish (`PublishFlow`) and the test console (`VoiceTestConsole`) both read
 `useVoicePendingChecks`. While the builder form is mounted it publishes its live
@@ -118,6 +118,26 @@ The redaction mode and the recording replacement are no longer configurable:
 every agent masks detected values and silences the matching recording audio.
 Values saved earlier for either setting are ignored and fall back to those
 defaults.
+
+## Handover
+
+The Handover tab edits `__ManagerAgents__Voice`, a list of up to five published
+Voice agent flows. The add field and each selected row read the published agents
+from the agent `published` API once per space, keep the published, unarchived
+Voice agents other than the current flow, and filter that list by the typed name,
+ignoring case; a selected row can be changed in place or removed. On save the first id is
+mirrored into `__ManagerAgent__Voice` for older readers, and an older flow that
+only has that legacy key appears as a one-item list. The manager list is optional,
+so it adds no readiness check.
+
+Every selected manager is a peer: any agent in the list can hand over to any
+other agent or back to the primary. Depth is assigned by the backend when the
+registry loads, with the primary at 0 and managers at 1–5. A manager answers with
+its own published engine, provider, model, credential, voice, persona, tools,
+knowledge base, skills, memory, variables, and pronunciations; a manager saved
+before engine switching exists keeps the primary's engine. Both the live call and
+history label every assistant turn with the active agent's name and draw a
+divider at the handover.
 
 ## Shared settings
 

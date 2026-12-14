@@ -9,7 +9,12 @@ import {
 } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
-import { VOICE_CALL_STATE_LABELS, VOICE_CONSENT_LABELS } from "../../lib/voice-call-labels";
+import {
+  VOICE_CALL_STATE_LABELS,
+  VOICE_CONSENT_LABELS,
+  formatVoiceEscalationStatus,
+  formatVoiceHandoverStatus,
+} from "../../lib/voice-call-labels";
 import { createVoiceSfx } from "../../lib/voice-sfx";
 import type { VoiceCallController, VoiceCaptionTurn } from "../../types/voice-call.type";
 import { VoiceCaptions } from "./voice-captions";
@@ -34,7 +39,9 @@ const findLastTimedTurn = (turns: VoiceCaptionTurn[]) =>
 
 const findLastFinalCaption = (turns: VoiceCaptionTurn[], agentName: string) => {
   const turn = [...turns].reverse().find((candidate) => !candidate.isInterim && candidate.text);
-  return turn ? `${turn.speaker === "agent" ? agentName : "You"}: ${turn.text}` : "";
+  if (!turn) return "";
+  if (turn.speaker !== "agent") return `You: ${turn.text}`;
+  return `${turn.agent?.name || agentName}: ${turn.text}`;
 };
 
 /** Moves focus to Mute when a call starts and back to Start when it ends, unless focus is elsewhere. */
@@ -113,6 +120,7 @@ export const VoiceCallView = ({
   const lastTimedTurn = findLastTimedTurn(call.turns);
   const audioConsent = call.consents.audio_recording;
   const lastFinalCaption = findLastFinalCaption(call.turns, agentName);
+  const activeAgentName = call.activeAgent?.name || agentName;
   const shownStatusLabel =
     statusLabel ??
     (call.isReconnecting
@@ -166,6 +174,23 @@ export const VoiceCallView = ({
               </span>
             )}
           </div>
+          {call.isActive && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-sunken px-2.5 py-0.5 text-hint text-ink-2">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-live" />
+              Speaking with {activeAgentName}
+            </span>
+          )}
+          {call.handover && (
+            <p
+              role={call.handover.phase === "failed" ? "alert" : "status"}
+              className={cn(
+                "max-w-sm text-center text-hint",
+                call.handover.phase === "failed" ? "text-danger-text" : "text-muted-foreground",
+              )}
+            >
+              {formatVoiceHandoverStatus(call.handover)}
+            </p>
+          )}
         </div>
 
         {call.error && (
@@ -178,6 +203,18 @@ export const VoiceCallView = ({
           >
             {call.error.message}
           </div>
+        )}
+
+        {call.escalation && showDiagnostics && (
+          <p
+            role="status"
+            className={cn(
+              "rounded-lg border border-line bg-sunken px-3 py-2 text-hint text-ink",
+              isFull ? "mt-3" : "mx-4 mt-3",
+            )}
+          >
+            {formatVoiceEscalationStatus(call.escalation)}
+          </p>
         )}
 
         <div className={cn("min-h-0 flex-1 overflow-y-auto", isFull ? "py-4" : "px-4 py-4")}>

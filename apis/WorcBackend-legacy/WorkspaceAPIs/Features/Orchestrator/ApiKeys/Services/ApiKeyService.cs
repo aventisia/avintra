@@ -2,6 +2,8 @@ namespace WorkspaceAPIs.Services;
 
 public class ApiKeyService : IApiKeyService
 {
+    private const int MaxWidgetOrigins = 20;
+
     private readonly ILogger<ApiKeyService> _logger;
     private readonly IUnitOfWork _unitOfWork;
     private readonly WorkspaceInternalDbContext _internalDbContext;
@@ -105,6 +107,17 @@ public class ApiKeyService : IApiKeyService
                 return serviceResponse.Update("API key name already exists.", 409);
             }
 
+            var widgetError = await ValidateWidgetScopeAsync(
+                createApiKeyReqDto.Permissions,
+                createApiKeyReqDto.FlowId,
+                createApiKeyReqDto.AllowedOrigins);
+            if (widgetError is not null)
+            {
+                return serviceResponse.Update(widgetError, 422);
+            }
+
+            ApiKeyHelpers.TryNormalizeOrigins(createApiKeyReqDto.AllowedOrigins, out var normalizedOrigins);
+
             // Generate a secure API key scoped to the current tenant.
             var plainApiKey = ApiKeyHelpers.GenerateApiKey();
             var keyHash = ApiKeyHelpers.HashApiKey(plainApiKey);
@@ -114,6 +127,12 @@ public class ApiKeyService : IApiKeyService
             apiKey.KeyPrefix = ApiKeyHelpers.BuildKeyPrefix(plainApiKey);
             apiKey.CreatedByUserId = GetCurrentUserId();
             apiKey.LastModifiedByUserId = GetCurrentUserId();
+            apiKey.FlowId = createApiKeyReqDto.Permissions?.WidgetSession == true
+                ? createApiKeyReqDto.FlowId
+                : null;
+            apiKey.AllowedOrigins = createApiKeyReqDto.Permissions?.WidgetSession == true
+                ? normalizedOrigins
+                : new List<string>();
 
             await _unitOfWork.ApiKeyRepo.InsertAsync(apiKey);
             if (!await _unitOfWork.SaveAsync())
@@ -180,8 +199,25 @@ public class ApiKeyService : IApiKeyService
                 return serviceResponse.Update("API key name already exists.", 409);
             }
 
+            var widgetError = await ValidateWidgetScopeAsync(
+                updateApiKeyDto.Permissions,
+                updateApiKeyDto.FlowId,
+                updateApiKeyDto.AllowedOrigins);
+            if (widgetError is not null)
+            {
+                return serviceResponse.Update(widgetError, 422);
+            }
+
+            ApiKeyHelpers.TryNormalizeOrigins(updateApiKeyDto.AllowedOrigins, out var normalizedOrigins);
+
             apiKey = updateApiKeyDto.Adapt(apiKey);
             apiKey.LastModifiedByUserId = GetCurrentUserId();
+            apiKey.FlowId = updateApiKeyDto.Permissions?.WidgetSession == true
+                ? updateApiKeyDto.FlowId
+                : null;
+            apiKey.AllowedOrigins = updateApiKeyDto.Permissions?.WidgetSession == true
+                ? normalizedOrigins
+                : new List<string>();
 
             _unitOfWork.ApiKeyRepo.Update(apiKey);
             if (!await _unitOfWork.SaveAsync())
@@ -265,5 +301,51 @@ public class ApiKeyService : IApiKeyService
         }
 
         return serviceResponse;
+    }
+
+    private async Task<string?> ValidateWidgetScopeAsync(
+        ApiKeyPermissions? permissions,
+        Guid? flowId,
+        List<string> allowedOrigins)
+    {
+        if (permissions?.WidgetSession != true)
+        {
+            return flowId.HasValue || allowedOrigins.Count > 0
+                ? "Widget flow and origins require the widget session permission."
+                : null;
+        }
+
+        if (!flowId.HasValue)
+        {
+            return "A widget key must be scoped to a VoiceAgent flow.";
+        }
+
+        if (allowedOrigins.Count == 0)
+        {
+            return "A widget key must allow at least one origin.";
+        }
+
+        if (allowedOrigins.Count > MaxWidgetOrigins)
+        {
+            return $"A widget key can allow at most {MaxWidgetOrigins} origins.";
+        }
+
+        if (!ApiKeyHelpers.TryNormalizeOrigins(allowedOrigins, out _))
+        {
+            return "Widget origins must be bare http or https origins.";
+        }
+
+        var flowExists = await _unitOfWork.FlowRepo
+            .GetByConditionAsync(f => f.Id == flowId.Value && f.Type == FlowTypesEnum.VoiceAgent)
+            .AnyAsync();
+        if (!flowExists)
+        {
+            return "The widget flow was not found.";
+        }
+
+        var isPublished = await _unitOfWork.FlowVersionRepo
+            .GetByConditionAsync(v => v.FlowId == flowId.Value && v.IsPublished && !v.IsArchived)
+            .AnyAsync();
+        return isPublished ? null : "The widget flow has no published version.";
     }
 }

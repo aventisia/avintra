@@ -1,9 +1,15 @@
 import type {
+  VoiceAgentIdentity,
+  VoiceAgentRole,
   VoiceCallSnapshot,
   VoiceCallState,
   VoiceCaptionTurn,
   VoiceConsentDecision,
   VoiceConsentPurpose,
+  VoiceEscalationDestinationType,
+  VoiceEscalationPhase,
+  VoiceEscalationState,
+  VoiceHandoverState,
   VoiceServerEvent,
   VoiceToolCall,
   VoiceTurnLatency,
@@ -16,6 +22,11 @@ const CALLER_TURN_PREFIX = "caller";
 const AGENT_TURN_PREFIX = "turn";
 const FALLBACK_TOOL_NAME = "Tool";
 const FALLBACK_SKILL_NAME = "Skill";
+
+const ESCALATION_DESTINATION_TYPES: ReadonlySet<string> = new Set<VoiceEscalationDestinationType>([
+  "phone",
+  "sip",
+]);
 
 const CONSENT_PURPOSES: ReadonlySet<string> = new Set<VoiceConsentPurpose>(["audio_recording"]);
 
@@ -56,6 +67,78 @@ const toVoiceTurnTiming = (value: unknown): VoiceTurnTiming | undefined => {
   };
 };
 
+const toStringList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+
+const toAgentRole = (value: unknown): VoiceAgentRole | null => {
+  const role = toString(value)?.toLowerCase();
+  return role === "primary" || role === "manager" ? role : null;
+};
+
+const toAgentIdentity = (value: unknown): VoiceAgentIdentity | undefined => {
+  if (!isRecord(value)) return undefined;
+  const id = toString(value.id);
+  const role = toAgentRole(value.role);
+  const depth = toNumber(value.depth);
+  if (id === undefined || role === null || depth === undefined) return undefined;
+  return {
+    id,
+    name: toString(value.name) ?? "",
+    versionId: toString(value.versionId) ?? "",
+    role,
+    depth,
+  };
+};
+
+const readHandoverIdentities = (
+  payload: Record<string, unknown>,
+): { requestId: string; from: VoiceAgentIdentity; to: VoiceAgentIdentity } | null => {
+  const requestId = toString(payload.requestId);
+  const from = toAgentIdentity(payload.from);
+  const to = toAgentIdentity(payload.to);
+  if (requestId === undefined || from === undefined || to === undefined) return null;
+  return { requestId, from, to };
+};
+
+const toEscalationDestinationType = (value: unknown): VoiceEscalationDestinationType | null => {
+  const type = toString(value)?.toLowerCase();
+  return type && ESCALATION_DESTINATION_TYPES.has(type)
+    ? (type as VoiceEscalationDestinationType)
+    : null;
+};
+
+const readEscalationAttempt = (payload: Record<string, unknown>) => {
+  const ruleId = toString(payload.ruleId);
+  const destinationType = toEscalationDestinationType(payload.destinationType);
+  if (ruleId === undefined || destinationType === null) return null;
+  return {
+    ruleId,
+    destinationType,
+    label: toString(payload.label) ?? "",
+    fallback: payload.fallback === true,
+  };
+};
+
+const toEscalationState = (
+  phase: VoiceEscalationPhase,
+  event: {
+    ruleId: string;
+    destinationType: VoiceEscalationDestinationType;
+    label: string;
+    reason?: string;
+  },
+  fallback = false,
+  fallbackChain: string[] = [],
+): VoiceEscalationState => ({
+  phase,
+  ruleId: event.ruleId,
+  destinationType: event.destinationType,
+  label: event.label,
+  fallback,
+  fallbackChain,
+  ...(event.reason !== undefined ? { reason: event.reason } : {}),
+});
+
 /**
  * Decodes one `avintra.voice` data packet. Malformed payloads, unknown event
  * types, and other topics return `null` so callers can ignore them.
@@ -88,7 +171,49 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
       const role = payload.role;
       const text = toString(payload.text);
       if ((role !== "user" && role !== "assistant") || text === undefined) return null;
-      return { type, conversationId, role, text, turnId: toNumber(payload.turnId), timestamp };
+      return {
+        type,
+        conversationId,
+        role,
+        text,
+        turnId: toNumber(payload.turnId),
+        agent: toAgentIdentity(payload.agent),
+        timestamp,
+      };
+    }
+    case "agent.state": {
+      const agent = toAgentIdentity(payload.agent);
+      const reason = payload.reason;
+      if (!agent || (reason !== "session_start" && reason !== "handover")) return null;
+      return { type, conversationId, agent, reason, timestamp };
+    }
+    case "handover.started": {
+      const identities = readHandoverIdentities(payload);
+      if (!identities) return null;
+      return {
+        type,
+        conversationId,
+        ...identities,
+        reason: toString(payload.reason) ?? "",
+        timestamp,
+      };
+    }
+    case "handover.completed": {
+      const identities = readHandoverIdentities(payload);
+      if (!identities) return null;
+      return { type, conversationId, ...identities, timestamp };
+    }
+    case "handover.failed": {
+      const identities = readHandoverIdentities(payload);
+      if (!identities) return null;
+      return {
+        type,
+        conversationId,
+        ...identities,
+        code: toString(payload.code) ?? "handover_failed",
+        message: toString(payload.message) ?? "The handover could not be completed.",
+        timestamp,
+      };
     }
     case "transcript.interim": {
       const text = toString(payload.text);
@@ -112,6 +237,47 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
         purpose: purpose as VoiceConsentPurpose,
         decision: decision as VoiceConsentDecision,
         method: toString(payload.method) ?? "voice",
+        timestamp,
+      };
+    }
+    case "escalation.dialing": {
+      const attempt = readEscalationAttempt(payload);
+      if (!attempt) return null;
+      return {
+        type,
+        conversationId,
+        ...attempt,
+        reason: toString(payload.reason),
+        timestamp,
+      };
+    }
+    case "escalation.simulated": {
+      const attempt = readEscalationAttempt(payload);
+      if (!attempt) return null;
+      return {
+        type,
+        conversationId,
+        ruleId: attempt.ruleId,
+        destinationType: attempt.destinationType,
+        label: attempt.label,
+        fallbackChain: toStringList(payload.fallbackChain),
+        reason: toString(payload.reason),
+        timestamp,
+      };
+    }
+    case "escalation.connected": {
+      const attempt = readEscalationAttempt(payload);
+      if (!attempt) return null;
+      return { type, conversationId, ...attempt, timestamp };
+    }
+    case "escalation.failed": {
+      const attempt = readEscalationAttempt(payload);
+      if (!attempt) return null;
+      return {
+        type,
+        conversationId,
+        ...attempt,
+        reason: toString(payload.reason) ?? "escalation_failed",
         timestamp,
       };
     }
@@ -440,25 +606,29 @@ const appendTranscript = (snapshot: VoiceCallSnapshot, event: VoiceServerEvent) 
   const placeholderIndex =
     matchingIndex === -1 && lastIndex !== -1 && !snapshot.turns[lastIndex].text ? lastIndex : -1;
   const index = matchingIndex !== -1 ? matchingIndex : placeholderIndex;
+  const handover = event.agent ? null : snapshot.handover;
 
   if (index === -1) {
     const agentTurn: VoiceCaptionTurn = {
       id: id ?? nextTurnId(snapshot.turns, AGENT_TURN_PREFIX),
       speaker: "agent",
       text,
+      agent: event.agent,
       ...withCreatedAt(event.timestamp),
     };
-    return { ...snapshot, turns: [...snapshot.turns, agentTurn] };
+    return { ...snapshot, handover, turns: [...snapshot.turns, agentTurn] };
   }
 
   const turn = snapshot.turns[index];
   const createdAt = turn.createdAt ?? toCreatedAt(event.timestamp);
   return {
     ...snapshot,
+    handover,
     turns: replaceTurn(snapshot.turns, index, {
       ...turn,
       id: id ?? turn.id,
       text,
+      agent: event.agent ?? turn.agent,
       ...(createdAt ? { createdAt } : {}),
       toolCalls: turn.toolCalls?.map((toolCall) => ({ ...toolCall, isRunning: false })),
     }),
@@ -582,6 +752,55 @@ export const applyVoiceEvent = (
     }
     case "transcript.final":
       return appendTranscript(snapshot, event);
+    case "agent.state":
+      return { ...snapshot, activeAgent: event.agent };
+    case "handover.started":
+      return {
+        ...snapshot,
+        handover: {
+          requestId: event.requestId,
+          phase: "started",
+          from: event.from,
+          to: event.to,
+          reason: event.reason,
+        },
+      };
+    case "handover.completed": {
+      const handover: VoiceHandoverState = {
+        requestId: event.requestId,
+        phase: "completed",
+        from: event.from,
+        to: event.to,
+      };
+      const createdAt = toCreatedAt(event.timestamp);
+      return {
+        ...snapshot,
+        activeAgent: event.to,
+        handover,
+        turns: [
+          ...snapshot.turns,
+          {
+            id: nextTurnId(snapshot.turns, "handover"),
+            speaker: "agent",
+            text: "",
+            handover,
+            ...(createdAt ? { createdAt } : {}),
+          },
+        ],
+      };
+    }
+    case "handover.failed":
+      return {
+        ...snapshot,
+        handover: {
+          requestId: event.requestId,
+          phase: "failed",
+          from: event.from,
+          to: event.to,
+          code: event.code,
+          message: event.message,
+        },
+      };
     case "consent.state":
       return {
         ...snapshot,
@@ -598,6 +817,26 @@ export const applyVoiceEvent = (
       return appendSkillCall(snapshot, event.skill, event.turnId, event.timestamp);
     case "timing":
       return appendLatency(snapshot, event);
+    case "escalation.dialing":
+      return {
+        ...snapshot,
+        escalation: toEscalationState("dialing", event, event.fallback),
+      };
+    case "escalation.simulated":
+      return {
+        ...snapshot,
+        escalation: toEscalationState("simulated", event, false, event.fallbackChain),
+      };
+    case "escalation.connected":
+      return {
+        ...snapshot,
+        escalation: toEscalationState("connected", event, event.fallback),
+      };
+    case "escalation.failed":
+      return {
+        ...snapshot,
+        escalation: toEscalationState("failed", event, event.fallback),
+      };
     case "error":
       return {
         ...snapshot,

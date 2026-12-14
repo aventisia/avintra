@@ -105,13 +105,201 @@ public sealed class VoiceAgentSettingsDto
     [JsonPropertyName("soundEffects")]
     public VoiceSoundEffectsSettingsDto? SoundEffects { get; init; }
 
-    /// <summary>The optional manager-agent reference retained for compatibility.</summary>
-    [JsonPropertyName("managerAgentTarget")]
-    public string? ManagerAgentTarget { get; init; }
+    /// <summary>The resolved manager chain, nearest manager first.</summary>
+    [JsonPropertyName("managerChain")]
+    public List<VoiceManagerAgentSettingsDto> ManagerChain { get; init; } = [];
+
+    /// <summary>The escalation rules and spoken fallback, already migrated and resolved.</summary>
+    [JsonPropertyName("escalation")]
+    public VoiceEscalationSettingsDto Escalation { get; init; } = new();
 
     /// <summary>The personal-data policy applied to voice transcripts and webhook payloads.</summary>
     [JsonPropertyName("redaction")]
     public VoiceRedactionSettings Redaction { get; init; } = new();
+}
+
+/// <summary>The identity of the agent that produced one voice response.</summary>
+public sealed class VoiceAgentIdentityDto
+{
+    /// <summary>The agent's stable flow identifier.</summary>
+    [JsonPropertyName("id")]
+    public Guid Id { get; init; }
+
+    /// <summary>The human-readable agent name.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>The published flow version that owns the agent settings.</summary>
+    [JsonPropertyName("versionId")]
+    public Guid VersionId { get; init; }
+
+    /// <summary>The agent role: primary or manager.</summary>
+    [JsonPropertyName("role")]
+    public string Role { get; init; } = "primary";
+
+    /// <summary>The delegation depth: 0 for the primary, 1 to 5 for a manager.</summary>
+    [JsonPropertyName("depth")]
+    public int Depth { get; init; }
+}
+
+/// <summary>One published manager agent in the delegation chain.</summary>
+public sealed class VoiceManagerAgentSettingsDto
+{
+    /// <summary>The published flow version that owns the manager settings.</summary>
+    [JsonPropertyName("flowVersionId")]
+    public Guid FlowVersionId { get; init; }
+
+    /// <summary>The manager's parent flow identifier.</summary>
+    [JsonPropertyName("flowId")]
+    public Guid FlowId { get; init; }
+
+    /// <summary>The human-readable manager agent name.</summary>
+    [JsonPropertyName("agentName")]
+    public string AgentName { get; init; } = string.Empty;
+
+    /// <summary>The manager's engine mode, or null when it answers with the primary's engine.</summary>
+    [JsonPropertyName("engineMode")]
+    public string? EngineMode { get; init; }
+
+    /// <summary>The manager's language-model configuration, or null when it answers with the primary's.</summary>
+    [JsonPropertyName("llm")]
+    public VoiceModelSettingsDto? Llm { get; init; }
+
+    /// <summary>The manager's speech-to-text configuration, or null when it answers with the primary's.</summary>
+    [JsonPropertyName("stt")]
+    public VoiceModelSettingsDto? Stt { get; init; }
+
+    /// <summary>The manager's text-to-speech configuration, or null when it answers with the primary's.</summary>
+    [JsonPropertyName("tts")]
+    public VoiceModelSettingsDto? Tts { get; init; }
+
+    /// <summary>The manager's realtime configuration, or null when it answers with the primary's.</summary>
+    [JsonPropertyName("realtime")]
+    public VoiceModelSettingsDto? Realtime { get; init; }
+
+    /// <summary>The manager's pipeline voice settings, or null when it answers with the primary's.</summary>
+    [JsonPropertyName("ttsVoice")]
+    public VoiceOutputSettingsDto? TtsVoice { get; init; }
+
+    /// <summary>The resolved manager persona and system prompt.</summary>
+    [JsonPropertyName("persona")]
+    public VoicePersonaSettingsDto Persona { get; init; } = new();
+
+    /// <summary>The fixed spoken-style guidance included in the manager prompt.</summary>
+    [JsonPropertyName("spokenStyleGuidance")]
+    public string SpokenStyleGuidance { get; init; } = string.Empty;
+
+    /// <summary>The manager's configured tools and their allowed actions.</summary>
+    [JsonPropertyName("tools")]
+    public List<VoiceToolSettingsDto> Tools { get; init; } = [];
+
+    /// <summary>The manager's knowledge-base retrieval settings.</summary>
+    [JsonPropertyName("knowledgeBase")]
+    public VoiceKnowledgeBaseSettingsDto KnowledgeBase { get; init; } = new();
+
+    /// <summary>The manager's configured skill names.</summary>
+    [JsonPropertyName("skills")]
+    public List<string> Skills { get; init; } = [];
+
+    /// <summary>The manager's memory settings.</summary>
+    [JsonPropertyName("memory")]
+    public VoiceMemorySettingsDto Memory { get; init; } = new();
+
+    /// <summary>The manager's variable defaults.</summary>
+    [JsonPropertyName("variables")]
+    public Dictionary<string, string> Variables { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>The manager's pronunciation aliases.</summary>
+    [JsonPropertyName("pronunciations")]
+    public List<VoicePronunciationSettingsDto> Pronunciations { get; init; } = [];
+}
+
+/// <summary>The escalation configuration the worker sees, already migrated and resolved.</summary>
+public sealed class VoiceEscalationSettingsDto
+{
+    /// <summary>Whether escalation is enabled.</summary>
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; init; }
+
+    /// <summary>The rules in priority order.</summary>
+    [JsonPropertyName("rules")]
+    public List<VoiceEscalationRuleSettingsDto> Rules { get; init; } = [];
+
+    /// <summary>The spoken fallback: reprompt, message, or end.</summary>
+    [JsonPropertyName("fallback")]
+    public string Fallback { get; init; } = "reprompt";
+
+    /// <summary>The closing message used when the fallback is message.</summary>
+    [JsonPropertyName("fallbackMessage")]
+    public string? FallbackMessage { get; init; }
+}
+
+/// <summary>One escalation rule with its resolved destination.</summary>
+public sealed class VoiceEscalationRuleSettingsDto
+{
+    /// <summary>The stable rule identifier.</summary>
+    [JsonPropertyName("id")]
+    public string Id { get; init; } = string.Empty;
+
+    /// <summary>The destination type: phone or sip.</summary>
+    [JsonPropertyName("type")]
+    public string Type { get; init; } = string.Empty;
+
+    /// <summary>The rule label.</summary>
+    [JsonPropertyName("label")]
+    public string Label { get; init; } = string.Empty;
+
+    /// <summary>The natural-language condition the model matches.</summary>
+    [JsonPropertyName("condition")]
+    public string Condition { get; init; } = string.Empty;
+
+    /// <summary>The phone destination when the rule type is phone.</summary>
+    [JsonPropertyName("phone")]
+    public VoicePhoneDestinationSettingsDto? Phone { get; init; }
+
+    /// <summary>The SIP destination when the rule type is sip.</summary>
+    [JsonPropertyName("sip")]
+    public VoiceSipDestinationSettingsDto? Sip { get; init; }
+
+    /// <summary>The optional fallback destination, tried once when the primary fails.</summary>
+    [JsonPropertyName("fallbackDestination")]
+    public VoiceEscalationDestinationSettingsDto? FallbackDestination { get; init; }
+}
+
+/// <summary>One fallback destination, flat and one level deep.</summary>
+public sealed class VoiceEscalationDestinationSettingsDto
+{
+    /// <summary>The destination type: phone or sip.</summary>
+    [JsonPropertyName("type")]
+    public string Type { get; init; } = string.Empty;
+
+    /// <summary>The phone values when the type is phone.</summary>
+    [JsonPropertyName("phone")]
+    public VoicePhoneDestinationSettingsDto? Phone { get; init; }
+
+    /// <summary>The SIP values when the type is sip.</summary>
+    [JsonPropertyName("sip")]
+    public VoiceSipDestinationSettingsDto? Sip { get; init; }
+}
+
+/// <summary>A phone destination.</summary>
+public sealed class VoicePhoneDestinationSettingsDto
+{
+    /// <summary>The destination number in E.164 format.</summary>
+    [JsonPropertyName("number")]
+    public string Number { get; init; } = string.Empty;
+}
+
+/// <summary>A resolved SIP destination.</summary>
+public sealed class VoiceSipDestinationSettingsDto
+{
+    /// <summary>The SIP URI dialed by the worker.</summary>
+    [JsonPropertyName("sipCallTo")]
+    public string SipCallTo { get; init; } = string.Empty;
+
+    /// <summary>The optional DTMF sequence sent after answer.</summary>
+    [JsonPropertyName("dtmf")]
+    public string? Dtmf { get; init; }
 }
 
 /// <summary>Provider and model settings for one voice pipeline component.</summary>

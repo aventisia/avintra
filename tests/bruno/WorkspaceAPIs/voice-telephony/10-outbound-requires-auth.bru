@@ -1,0 +1,24 @@
+meta {
+  name: Outbound call requires a session
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/calls
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+      "flowId": "{{VOICE_WIDGET_FLOW_ID}}",
+      "toNumber": "+14155550123"
+  }
+}
+
+script:post-response {
+  test("refuses an anonymous outbound call", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

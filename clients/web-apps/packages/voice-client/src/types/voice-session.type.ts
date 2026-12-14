@@ -14,10 +14,34 @@ export type VoiceSessionResponse = {
   expiresIn: number;
   conversationId: string;
   agentName: string;
+  /** The agent that starts the call; absent on older servers. */
+  agent?: VoiceAgentIdentity | null;
   mode: VoiceSessionMode;
   noiseCancellation: VoiceNoiseCancellation;
   /** Tool-call cue to play while the agent runs a tool; absent or null when sound effects are off. */
   toolCallCueUrl?: string | null;
+};
+
+export type VoiceAgentRole = "primary" | "manager";
+
+/** The agent that produced one voice response. */
+export type VoiceAgentIdentity = {
+  id: string;
+  name: string;
+  versionId: string;
+  role: VoiceAgentRole;
+  depth: number;
+};
+
+/** Transient handover indicator for the active call. */
+export type VoiceHandoverState = {
+  requestId: string;
+  phase: "started" | "completed" | "failed";
+  from: VoiceAgentIdentity;
+  to: VoiceAgentIdentity;
+  reason?: string;
+  code?: string;
+  message?: string;
 };
 
 export type VoiceCallState =
@@ -46,6 +70,10 @@ export type VoiceCaptionTurn = {
   latency?: VoiceTurnLatency;
   /** Browser-measured caller speech end to first audible frame of this reply. */
   heardMs?: number;
+  /** The agent that spoke this turn; absent on turns from older workers. */
+  agent?: VoiceAgentIdentity;
+  /** Handover divider shown before the manager's first reply. */
+  handover?: VoiceHandoverState;
 };
 
 export type VoiceSessionError = { code: string; message: string; retryable: boolean };
@@ -57,6 +85,21 @@ export type VoiceConsentDecision =
 
 /** Latest server-authored consent state for one purpose. */
 export type VoiceConsentState = { decision: VoiceConsentDecision; method: string };
+
+export type VoiceEscalationDestinationType = "phone" | "sip";
+
+export type VoiceEscalationPhase = "dialing" | "simulated" | "connected" | "failed";
+
+/** Latest escalation attempt the worker reported for the current call. */
+export type VoiceEscalationState = {
+  phase: VoiceEscalationPhase;
+  ruleId: string;
+  destinationType: VoiceEscalationDestinationType;
+  label: string;
+  fallback: boolean;
+  fallbackChain: string[];
+  reason?: string;
+};
 
 export type VoiceCallSnapshot = {
   state: VoiceCallState;
@@ -71,6 +114,11 @@ export type VoiceCallSnapshot = {
   isReconnecting: boolean;
   consents: Partial<Record<VoiceConsentPurpose, VoiceConsentState>>;
   toolCallCueUrl: string | null;
+  escalation: VoiceEscalationState | null;
+  /** The agent that owns the call now; null until the server reports one. */
+  activeAgent: VoiceAgentIdentity | null;
+  /** Live handover banner; cleared once the manager's first turn starts. */
+  handover: VoiceHandoverState | null;
 };
 
 /** One turn's latency as published by the worker's `voice_turn_timing` payload. */
@@ -107,6 +155,42 @@ export type VoiceServerEvent =
       role: "user" | "assistant";
       text: string;
       turnId?: number;
+      /** The agent that produced an assistant turn. */
+      agent?: VoiceAgentIdentity;
+      timestamp?: number;
+    }
+  | {
+      type: "agent.state";
+      conversationId: string;
+      agent: VoiceAgentIdentity;
+      reason: "session_start" | "handover";
+      timestamp?: number;
+    }
+  | {
+      type: "handover.started";
+      conversationId: string;
+      requestId: string;
+      from: VoiceAgentIdentity;
+      to: VoiceAgentIdentity;
+      reason: string;
+      timestamp?: number;
+    }
+  | {
+      type: "handover.completed";
+      conversationId: string;
+      requestId: string;
+      from: VoiceAgentIdentity;
+      to: VoiceAgentIdentity;
+      timestamp?: number;
+    }
+  | {
+      type: "handover.failed";
+      conversationId: string;
+      requestId: string;
+      from: VoiceAgentIdentity;
+      to: VoiceAgentIdentity;
+      code: string;
+      message: string;
       timestamp?: number;
     }
   | {
@@ -115,6 +199,45 @@ export type VoiceServerEvent =
       purpose: VoiceConsentPurpose;
       decision: VoiceConsentDecision;
       method: string;
+      timestamp?: number;
+    }
+  | {
+      type: "escalation.dialing";
+      conversationId: string;
+      ruleId: string;
+      destinationType: VoiceEscalationDestinationType;
+      label: string;
+      fallback: boolean;
+      reason?: string;
+      timestamp?: number;
+    }
+  | {
+      type: "escalation.simulated";
+      conversationId: string;
+      ruleId: string;
+      destinationType: VoiceEscalationDestinationType;
+      label: string;
+      fallbackChain: string[];
+      reason?: string;
+      timestamp?: number;
+    }
+  | {
+      type: "escalation.connected";
+      conversationId: string;
+      ruleId: string;
+      destinationType: VoiceEscalationDestinationType;
+      label: string;
+      fallback: boolean;
+      timestamp?: number;
+    }
+  | {
+      type: "escalation.failed";
+      conversationId: string;
+      ruleId: string;
+      destinationType: VoiceEscalationDestinationType;
+      label: string;
+      fallback: boolean;
+      reason: string;
       timestamp?: number;
     }
   | {

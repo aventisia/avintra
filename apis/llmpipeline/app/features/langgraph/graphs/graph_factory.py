@@ -41,6 +41,9 @@ from app.features.langgraph.tools.sandbox.skill_script_tool_ee import (
 )
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import resolve_tools
+from app.features.langgraph.tools.voice_handover_tool import (
+    VOICE_DELEGATE_TOOL_NAME,
+)
 from app.features.langgraph.providers.web_search import (
     WEB_SEARCH_INSTRUCTION,
     web_search_enabled,
@@ -122,7 +125,8 @@ def build_chat_graph(
         },
     )
 
-    # Execute selected tools and return result back to model
+    # Execute selected tools and return the result to the model, so a delegate
+    # request can be spoken as a confirmation question.
     builder.add_node(
         "tools",
         _create_dynamic_tool_node(tool_registry, request),
@@ -253,6 +257,16 @@ def _create_agent_selector_node(
         configured_tool_names = list(explicit_tool_names or [])
         if sandbox_offered(current_request) and RUN_PYTHON_TOOL_NAME not in configured_tool_names:
             configured_tool_names.append(RUN_PYTHON_TOOL_NAME)
+        if current_request.is_voice_agent and (
+            current_request.manager_chain or current_request.handover_targets
+        ):
+            if VOICE_DELEGATE_TOOL_NAME not in configured_tool_names:
+                configured_tool_names.append(VOICE_DELEGATE_TOOL_NAME)
+        elif VOICE_DELEGATE_TOOL_NAME in configured_tool_names:
+            # IMPORTANT NOTE: the handover tool has no meaning outside a voice
+            # call with a selectable agent, and its completion chunk is only
+            # rendered by the voice channel.
+            configured_tool_names.remove(VOICE_DELEGATE_TOOL_NAME)
         configured_tool_set = set(configured_tool_names)
 
         if explicit_skill_names:

@@ -1,0 +1,45 @@
+meta {
+  name: Create a key for the rate-limit check
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/api-keys
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{WIDGET_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "name": "bruno-voice-widget-limit-{{$randomInt}}",
+      "permissions": {
+          "machineAuth": false,
+          "webhookTrigger": false,
+          "createQueueWorkItem": false,
+          "cloudExecution": false,
+          "widgetSession": true
+      },
+      "flowId": "{{VOICE_WIDGET_FLOW_ID}}",
+      "allowedOrigins": ["{{WIDGET_ALLOWED_ORIGIN}}"]
+  }
+}
+
+script:post-response {
+  const enforced = bru.getGlobalEnvVar("WIDGET_RATE_LIMIT_ENFORCED") === "1";
+
+  test("creates a fresh key for the rate-limit pair", function() {
+    if (!enforced) return;
+    expect(res.getStatus()).to.equal(200);
+    bru.setGlobalEnvVar("WIDGET_RATE_LIMIT_KEY", res.getBody()?.data?.plainApiKey);
+  });
+}
+
+docs {
+  > Run only with `VOICE_WIDGET_SESSIONS_PER_KEY_PER_HOUR=1` on WorkspaceAPIs and
+  > `WIDGET_RATE_LIMIT_ENFORCED=1` in the Bruno environment.
+}

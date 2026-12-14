@@ -1,0 +1,21 @@
+meta {
+  name: Tenant user cannot manage numbers
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/numbers
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_USER_TOKEN}}
+}
+
+script:post-response {
+  test("refuses number management to a non-admin", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}

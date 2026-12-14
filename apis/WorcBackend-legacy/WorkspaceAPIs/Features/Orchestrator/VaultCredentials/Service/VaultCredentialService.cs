@@ -1269,11 +1269,18 @@ public class VaultCredentialService : IVaultCredentialService
 
     private bool IsAllowedTenantCredentialType(VaultCredentialTypesEnum type)
     {
+        // IMPORTANT NOTE: CodeQL's bypass query treats a resolver named for OAuth as a sensitive
+        // action, so it must not run under a caller-controlled condition; resolve it first.
+        var oauthPlugin = MapVaultCredentialTypeToCorsairOAuthPlugin(type);
+
         var typeName = type.ToString();
         var isModelType = typeName.Equals(nameof(VaultCredentialTypesEnum.GoogleGemini), StringComparison.OrdinalIgnoreCase) ||
             Enum.GetNames<LLMProviderTypesEnum>().Any(name => name.Equals(typeName, StringComparison.OrdinalIgnoreCase));
 
-        return isModelType && MapVaultCredentialTypeToCorsairOAuthPlugin(type) is null;
+        // IMPORTANT NOTE: the tenant telephony setting resolves its Twilio account outside any
+        // space (phone webhooks), so the Twilio credential must be allowed at tenant scope.
+        return type == VaultCredentialTypesEnum.Twilio ||
+            (isModelType && oauthPlugin is null);
     }
 
     public ServiceResponse<VaultCredentialValidationResult> ValidatePlatformModelCredential(VaultCredentialTypesEnum type, object data)

@@ -229,6 +229,7 @@ public static class InitialNodesAndEdgesUtil
             new { Key = "__Role__Voice", Value = (object?)"" },
             new { Key = "__Instructions__Voice", Value = (object?)"" },
             new { Key = "__ManagerAgent__Voice", Value = (object?)"" },
+            new { Key = "__ManagerAgents__Voice", Value = (object?)Array.Empty<string>() },
             new
             {
                 Key = "__ModelConfig__Voice",
@@ -328,9 +329,11 @@ public static class InitialNodesAndEdgesUtil
             new { Key = "__PronunciationEnabled__Voice", Value = (object?)false },
             new { Key = "__Pronunciation__Voice", Value = (object?)Array.Empty<object>() },
             new { Key = "__EscalationEnabled__Voice", Value = (object?)false },
+            new { Key = "__EscalationRules__Voice", Value = (object?)Array.Empty<object>() },
             new { Key = "__EscalationDestination__Voice", Value = (object?)"" },
             new { Key = "__EscalationCondition__Voice", Value = (object?)"" },
             new { Key = "__EscalationFallback__Voice", Value = (object?)"reprompt" },
+            new { Key = "__EscalationFallbackMessage__Voice", Value = (object?)"" },
             new { Key = "__TranscriptWebhookEnabled__Voice", Value = (object?)false },
             new { Key = "__TranscriptWebhookUrl__Voice", Value = (object?)"" },
             new { Key = "__RedactionTranscriptEnabled__Voice", Value = (object?)true },

@@ -81,6 +81,15 @@ public interface IVoiceAgentSettingsResolver
     Task<VoiceAgentSettingsResolution> ResolveAsync(
         Guid flowVersionId,
         VoiceAgentSettingsMode mode,
+        IReadOnlyDictionary<string, string>? variableOverrides = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Resolves the published VoiceAgent version for one anonymous channel owner.</summary>
+    Task<VoiceAgentSettingsResolution> ResolveAnonymousAsync(
+        Guid tenantId,
+        Guid ownerUserId,
+        Guid flowVersionId,
+        IReadOnlyDictionary<string, string>? variableOverrides = null,
         CancellationToken cancellationToken = default);
 }
 
@@ -116,16 +125,56 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
     }
 
     /// <inheritdoc />
-    public async Task<VoiceAgentSettingsResolution> ResolveAsync(
+    public Task<VoiceAgentSettingsResolution> ResolveAsync(
         Guid flowVersionId,
         VoiceAgentSettingsMode mode,
-        CancellationToken cancellationToken = default)
+        IReadOnlyDictionary<string, string>? variableOverrides = null,
+        CancellationToken cancellationToken = default) =>
+        ResolveCoreAsync(
+            _currentTenantService.CurrentTenantId,
+            _userId,
+            flowVersionId,
+            mode,
+            requireAccess: true,
+            ignoreSpaceScope: false,
+            variableOverrides,
+            cancellationToken);
+
+    /// <inheritdoc />
+    public Task<VoiceAgentSettingsResolution> ResolveAnonymousAsync(
+        Guid tenantId,
+        Guid ownerUserId,
+        Guid flowVersionId,
+        IReadOnlyDictionary<string, string>? variableOverrides = null,
+        CancellationToken cancellationToken = default) =>
+        ResolveCoreAsync(
+            tenantId,
+            ownerUserId,
+            flowVersionId,
+            VoiceAgentSettingsMode.Live,
+            requireAccess: false,
+            ignoreSpaceScope: true,
+            variableOverrides,
+            cancellationToken);
+
+    private async Task<VoiceAgentSettingsResolution> ResolveCoreAsync(
+        Guid tenantId,
+        Guid userId,
+        Guid flowVersionId,
+        VoiceAgentSettingsMode mode,
+        bool requireAccess,
+        bool ignoreSpaceScope,
+        IReadOnlyDictionary<string, string>? variableOverrides,
+        CancellationToken cancellationToken)
     {
-        var flowVersion = await _unitOfWork.FlowVersionRepo
+        IQueryable<Entities.FlowVersion> flowVersionQuery = _unitOfWork.FlowVersionRepo
             .GetByConditionAsync(w =>
                 w.Id == flowVersionId &&
-                w.TenantId == _currentTenantService.CurrentTenantId)
-            .Include(w => w.Flow)
+                w.TenantId == tenantId)
+            .Include(w => w.Flow);
+        if (ignoreSpaceScope)
+            flowVersionQuery = flowVersionQuery.IgnoreQueryFilters();
+        var flowVersion = await flowVersionQuery
             .AsNoTracking()
             .SingleOrDefaultAsync(cancellationToken);
 
@@ -143,7 +192,10 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
                 "Voice agent is not published or is archived.");
         }
 
-        if (mode == VoiceAgentSettingsMode.Live && await HasNewerPublishedVersionAsync(flowVersion, cancellationToken))
+        if (mode == VoiceAgentSettingsMode.Live && await HasNewerPublishedVersionAsync(
+                flowVersion,
+                ignoreSpaceScope,
+                cancellationToken))
         {
             return VoiceAgentSettingsResolution.Failed(
                 VoiceAgentSettingsResolutionStatus.Unavailable,
@@ -159,21 +211,24 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
                     : "Published voice agents cannot be tested. Open a draft version.");
         }
 
-        var (hasAccess, _) = await _resourceUserAccessService.GetResourceAccessAsync(
-            _userId,
-            flowVersion.FlowId,
-            ResourceTypeEnum.Flow,
-            flowVersion.Flow.CreatedByUserId,
-            flowVersion.Flow.IsTenantWideAccess,
-            ResourceAccessTypeEnum.Owner,
-            ResourceAccessTypeEnum.Edit,
-            ResourceAccessTypeEnum.View);
-
-        if (!hasAccess)
+        if (requireAccess)
         {
-            return VoiceAgentSettingsResolution.Failed(
-                VoiceAgentSettingsResolutionStatus.Forbidden,
-                "You do not have access to this voice agent.");
+            var (hasAccess, _) = await _resourceUserAccessService.GetResourceAccessAsync(
+                userId,
+                flowVersion.FlowId,
+                ResourceTypeEnum.Flow,
+                flowVersion.Flow.CreatedByUserId,
+                flowVersion.Flow.IsTenantWideAccess,
+                ResourceAccessTypeEnum.Owner,
+                ResourceAccessTypeEnum.Edit,
+                ResourceAccessTypeEnum.View);
+
+            if (!hasAccess)
+            {
+                return VoiceAgentSettingsResolution.Failed(
+                    VoiceAgentSettingsResolutionStatus.Forbidden,
+                    "You do not have access to this voice agent.");
+            }
         }
 
         var parsedFlow = VoiceAgentGraphHelpers.TryParseFlow(flowVersion.ReactFlowObject);
@@ -190,6 +245,13 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
             return VoiceAgentSettingsResolution.Failed(
                 VoiceAgentSettingsResolutionStatus.NotFound,
                 "Voice agent configuration was not found.");
+        }
+
+        if (VoiceAgentGraphHelpers.ValidateVariableOverrides(nodeConfig, variableOverrides) is string variableError)
+        {
+            return VoiceAgentSettingsResolution.Failed(
+                VoiceAgentSettingsResolutionStatus.Invalid,
+                variableError);
         }
 
         if (VoiceAgentGraphHelpers.ValidateVoiceAgentGraph(parsedFlow) is string graphError)
@@ -226,26 +288,89 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
         var tenantContainer = callRecordingEnabled
             ? await VoiceRecordingHelpers.GetTenantContainerNameAsync(
                 _tenantDbContext,
-                _currentTenantService.CurrentTenantId)
+                tenantId)
             : null;
+
+        var managerChain = await ResolveManagerChainAsync(
+            flowVersion.FlowId,
+            nodeConfig,
+            userId,
+            tenantId,
+            ignoreSpaceScope,
+            cancellationToken);
+        var tenantSipDomain = await ResolveTenantSipDomainAsync(tenantId, ignoreSpaceScope, cancellationToken);
 
         return VoiceAgentSettingsResolution.Succeeded(VoiceAgentSettingsFactory.Create(
             flowVersion.Id,
             flowVersion.FlowId,
             flowVersion.Flow.Name,
             nodeConfig,
-            tenantContainer ?? string.Empty));
+            tenantContainer ?? string.Empty,
+            tenantSipDomain,
+            managerChain,
+            variableOverrides));
     }
 
-    private Task<bool> HasNewerPublishedVersionAsync(Entities.FlowVersion flowVersion, CancellationToken cancellationToken) =>
-        _unitOfWork.FlowVersionRepo
+    private async Task<string> ResolveTenantSipDomainAsync(
+        Guid tenantId,
+        bool ignoreSpaceScope,
+        CancellationToken cancellationToken)
+    {
+        var query = _unitOfWork.TenantTelephonySettingRepo
+            .GetByConditionAsync(existing => existing.TenantId == tenantId);
+        if (ignoreSpaceScope)
+            query = query.IgnoreQueryFilters();
+        var setting = await query
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+        return setting?.SipDomain?.Trim() ?? string.Empty;
+    }
+
+    // IMPORTANT NOTE: an unreadable target (legacy free text, archived manager, lost
+    // access) only disables delegation; it must never fail the call itself.
+    private async Task<List<VoiceManagerAgentSettingsDto>> ResolveManagerChainAsync(
+        Guid flowId,
+        JsonObject nodeConfig,
+        Guid userId,
+        Guid tenantId,
+        bool ignoreSpaceScope,
+        CancellationToken cancellationToken)
+    {
+        var registry = await VoiceAgentManagerChainHelpers.LoadManagerRegistryAsync(
+            _unitOfWork,
+            _resourceUserAccessService,
+            flowId,
+            nodeConfig,
+            userId,
+            tenantId,
+            ignoreSpaceScope,
+            cancellationToken);
+
+        return registry.Levels
+            .Select(level => VoiceAgentSettingsFactory.CreateManager(
+                level.Version!.Id,
+                level.Version.FlowId,
+                level.Version.Flow.Name,
+                level.NodeConfig!))
+            .ToList();
+    }
+
+    private Task<bool> HasNewerPublishedVersionAsync(
+        Entities.FlowVersion flowVersion,
+        bool ignoreSpaceScope,
+        CancellationToken cancellationToken)
+    {
+        var query = _unitOfWork.FlowVersionRepo
             .GetByConditionAsync(newer =>
                 newer.FlowId == flowVersion.FlowId &&
                 newer.TenantId == flowVersion.TenantId &&
                 newer.IsPublished &&
                 !newer.IsArchived &&
-                newer.VersionNumber > flowVersion.VersionNumber)
-            .AnyAsync(cancellationToken);
+                newer.VersionNumber > flowVersion.VersionNumber);
+        if (ignoreSpaceScope)
+            query = query.IgnoreQueryFilters();
+        return query.AnyAsync(cancellationToken);
+    }
 
     private async Task<string?> GetDisabledModelErrorAsync(ReactFlowDataModel parsedFlow)
     {

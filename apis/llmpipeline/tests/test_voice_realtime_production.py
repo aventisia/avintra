@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from livekit.agents import llm, metrics
 
 from voice_agent import chat_bridge, persistence, usage
+from voice_agent.handover import agent_identity
 from voice_agent.metadata import VoiceJobClaims
 from voice_agent.persistence import VoiceRealtimeTranscriptWriter
 from voice_agent.usage import RealtimeUsageRecorder
@@ -321,8 +322,15 @@ def test_live_writer_persists_items_in_order_and_attaches_timing(monkeypatch):
         ("AIMessage", "Hi.", "agent-1"),
     ]
     assert service.saved[0]["metadata"] is None
-    assert service.saved[1]["metadata"] == {"status": "success", "duration_ms": 42}
-    assert service.saved[2]["metadata"] == {"voice_turn_timing": TIMING}
+    assert service.saved[1]["metadata"] == {
+        "agent": agent_identity(_settings()),
+        "status": "success",
+        "duration_ms": 42,
+    }
+    assert service.saved[2]["metadata"] == {
+        "agent": agent_identity(_settings()),
+        "voice_turn_timing": TIMING,
+    }
     assert service.saved[0]["request"].channel == "voice"
     assert service.saved[0]["request"].is_temp_chat is False
     assert service.saved[0]["conversation_id"] == claims.conversation_id

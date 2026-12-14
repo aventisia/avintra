@@ -155,6 +155,20 @@ public static class EnvironmentConfigurationExtension
         // Voice session settings environment variables
         var MAX_ACTIVE_VOICE_SESSIONS_PER_USER = Environment.GetEnvironmentVariable("MAX_ACTIVE_VOICE_SESSIONS_PER_USER") ?? config["EnvironmentConfig:MaxActiveVoiceSessionsPerUser"] ?? "5";
         var MAX_ACTIVE_VOICE_SESSIONS_PER_TENANT = Environment.GetEnvironmentVariable("MAX_ACTIVE_VOICE_SESSIONS_PER_TENANT") ?? config["EnvironmentConfig:MaxActiveVoiceSessionsPerTenant"] ?? "25";
+        var configuredVoiceTelephonyBaseUrl = Environment.GetEnvironmentVariable("VOICE_TELEPHONY_PUBLIC_BASE_URL")
+            ?? config["EnvironmentConfig:VoiceTelephonyPublicBaseUrl"];
+        // IMPORTANT NOTE: the nginx workspace prefix is part of the public webhook URL,
+        // so it cannot be derived from AppBaseUrl alone.
+        var VOICE_TELEPHONY_PUBLIC_BASE_URL = ResolveVoiceTelephonyBaseUrl(configuredVoiceTelephonyBaseUrl, APP_BASE_URL);
+        var configuredVoiceTelephonyStreamUrl = Environment.GetEnvironmentVariable("VOICE_TELEPHONY_STREAM_URL")
+            ?? config["EnvironmentConfig:VoiceTelephonyStreamUrl"];
+        // IMPORTANT NOTE: Twilio rejects a media-stream URL that is not a websocket origin.
+        var VOICE_TELEPHONY_STREAM_URL = ResolveVoiceTelephonyStreamUrl(configuredVoiceTelephonyStreamUrl);
+
+        var VOICE_WIDGET_SESSIONS_PER_KEY_PER_HOUR = Environment.GetEnvironmentVariable("VOICE_WIDGET_SESSIONS_PER_KEY_PER_HOUR") ?? config["EnvironmentConfig:VoiceWidgetSessionsPerKeyPerHour"] ?? "30";
+        var VOICE_WIDGET_SESSIONS_PER_TENANT_PER_HOUR = Environment.GetEnvironmentVariable("VOICE_WIDGET_SESSIONS_PER_TENANT_PER_HOUR") ?? config["EnvironmentConfig:VoiceWidgetSessionsPerTenantPerHour"] ?? "120";
+        var VOICE_PHONE_CALLS_PER_TENANT_PER_HOUR = Environment.GetEnvironmentVariable("VOICE_PHONE_CALLS_PER_TENANT_PER_HOUR") ?? config["EnvironmentConfig:VoicePhoneCallsPerTenantPerHour"] ?? "60";
+        var VOICE_PHONE_CALLS_PER_USER_PER_HOUR = Environment.GetEnvironmentVariable("VOICE_PHONE_CALLS_PER_USER_PER_HOUR") ?? config["EnvironmentConfig:VoicePhoneCallsPerUserPerHour"] ?? "10";
 
         // Identity and security settings environment variables
         var MAX_ACTIVE_SESSION_ALLOWED = Environment.GetEnvironmentVariable("MAX_ACTIVE_SESSION_ALLOWED") ?? config["EnvironmentConfig:MaxActiveSessionAllowed"] ?? "50";
@@ -401,6 +415,12 @@ public static class EnvironmentConfigurationExtension
 
                     { "EnvironmentConfig:MaxActiveVoiceSessionsPerUser", MAX_ACTIVE_VOICE_SESSIONS_PER_USER },
                     { "EnvironmentConfig:MaxActiveVoiceSessionsPerTenant", MAX_ACTIVE_VOICE_SESSIONS_PER_TENANT },
+                    { "EnvironmentConfig:VoiceTelephonyPublicBaseUrl", VOICE_TELEPHONY_PUBLIC_BASE_URL },
+                    { "EnvironmentConfig:VoiceTelephonyStreamUrl", VOICE_TELEPHONY_STREAM_URL },
+                    { "EnvironmentConfig:VoiceWidgetSessionsPerKeyPerHour", VOICE_WIDGET_SESSIONS_PER_KEY_PER_HOUR },
+                    { "EnvironmentConfig:VoiceWidgetSessionsPerTenantPerHour", VOICE_WIDGET_SESSIONS_PER_TENANT_PER_HOUR },
+                    { "EnvironmentConfig:VoicePhoneCallsPerTenantPerHour", VOICE_PHONE_CALLS_PER_TENANT_PER_HOUR },
+                    { "EnvironmentConfig:VoicePhoneCallsPerUserPerHour", VOICE_PHONE_CALLS_PER_USER_PER_HOUR },
 
                     { "EnvironmentConfig:MaxActiveSessionAllowed", MAX_ACTIVE_SESSION_ALLOWED },
                     { "EnvironmentConfig:ObsoletePwdRetainLimit", OBSOLETE_PWD_RETAIN_LIMIT },
@@ -663,5 +683,30 @@ public static class EnvironmentConfigurationExtension
                 ex
             );
         }
+    }
+
+    private static string ResolveVoiceTelephonyBaseUrl(string? configured, string appBaseUrl)
+    {
+        var derived = $"https://{appBaseUrl.Trim().TrimEnd('/')}/workspace/api";
+        if (string.IsNullOrWhiteSpace(configured))
+            return derived;
+
+        var trimmed = configured.Trim().TrimEnd('/');
+        return Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
+            uri.Scheme == Uri.UriSchemeHttps
+                ? trimmed
+                : derived;
+    }
+
+    private static string ResolveVoiceTelephonyStreamUrl(string? configured)
+    {
+        if (string.IsNullOrWhiteSpace(configured))
+            return string.Empty;
+
+        var trimmed = configured.Trim();
+        return Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
+            uri.Scheme is "wss" or "ws"
+                ? trimmed
+                : string.Empty;
     }
 }

@@ -83,6 +83,8 @@ def build_dispatch_metadata(
         "space_id": user.space_id or "",
         "env_type": user.env_type,
         "worker_token": worker_token,
+        "voice_source": request.voice_source,
+        "variables": request.variables,
     }
     if dispatched_at_ms is not None:
         payload["dispatched_at_ms"] = dispatched_at_ms

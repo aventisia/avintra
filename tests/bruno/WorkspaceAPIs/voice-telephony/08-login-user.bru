@@ -1,0 +1,24 @@
+meta {
+  name: Login as a tenant user
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+      "email": "{{TU_EMAIL}}",
+      "pwd": "{{TU_PWD}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody()?.data?.accessToken) {
+      bru.setGlobalEnvVar("TELEPHONY_USER_TOKEN", res.getBody().data.accessToken);
+  }
+}

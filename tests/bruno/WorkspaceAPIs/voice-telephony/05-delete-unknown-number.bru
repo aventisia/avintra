@@ -1,0 +1,21 @@
+meta {
+  name: Delete unknown number
+  type: http
+  seq: 5
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/numbers/11111111-2222-3333-4444-555555555555
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("cannot delete a number the tenant does not own", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+}

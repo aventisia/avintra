@@ -1,0 +1,50 @@
+meta {
+  name: Create the widget API key
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/api-keys
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{WIDGET_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "name": "bruno-voice-widget-{{$randomInt}}",
+      "permissions": {
+          "machineAuth": false,
+          "webhookTrigger": false,
+          "createQueueWorkItem": false,
+          "cloudExecution": false,
+          "widgetSession": true
+      },
+      "flowId": "{{VOICE_WIDGET_FLOW_ID}}",
+      "allowedOrigins": ["{{WIDGET_ALLOWED_ORIGIN}}"]
+  }
+}
+
+script:post-response {
+  test("creates an agent-scoped widget key", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+    expect(data.plainApiKey).to.be.a("string").and.not.equal("");
+    expect(data.permissions.widgetSession).to.equal(true);
+    expect(data.flowId).to.equal(bru.getGlobalEnvVar("VOICE_WIDGET_FLOW_ID"));
+    expect(data.allowedOrigins).to.include(bru.getGlobalEnvVar("WIDGET_ALLOWED_ORIGIN"));
+
+    bru.setGlobalEnvVar("WIDGET_API_KEY", data.plainApiKey);
+    bru.setGlobalEnvVar("WIDGET_API_KEY_ID", data.id);
+  });
+}
+
+docs {
+  > Requires `VOICE_WIDGET_FLOW_ID` (published VoiceAgent) and `WIDGET_ALLOWED_ORIGIN`
+  > (bare http/https origin). The plain key is returned once and kept only in the
+  > Bruno global environment.
+}

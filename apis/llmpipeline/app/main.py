@@ -22,6 +22,7 @@ from app.features.tts_providers.tts_providers_routes import router as tts_router
 from app.features.stt_providers.stt_providers_routes import router as stt_router
 from app.features.custom_tools.routes import router as custom_tools_router
 from app.features.voice_sessions.router import router as voice_sessions_router
+from app.features.voice_telephony.router import router as voice_telephony_router
 from app.features.voice_sessions.reconciler import start_reconciler, stop_reconciler
 from app.core.logger import logger
 
@@ -96,6 +97,7 @@ app.include_router(tts_router, tags=["Text to Speech"])
 app.include_router(stt_router, tags=["Speech to Text"])
 app.include_router(custom_tools_router, tags=["Custom Tools"])
 app.include_router(voice_sessions_router, tags=["Voice Sessions"])
+app.include_router(voice_telephony_router, tags=["Voice Telephony"])
 
 app.add_middleware(
     CORSMiddleware,

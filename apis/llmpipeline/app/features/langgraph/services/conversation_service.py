@@ -1,11 +1,13 @@
 from typing import Any
 from uuid import UUID, uuid4
 
-from langchain_core.messages import BaseMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
+from app.features.langgraph.checkpoint.models import ConversationMessage
 from app.features.langgraph.checkpoint.persistence import (
     attach_voice_turn_timing as _attach_voice_turn_timing,
     ensure_conversation,
@@ -18,6 +20,11 @@ from app.features.langgraph.checkpoint.persistence import (
     update_conversation_status as _update_conversation_status,
 )
 from app.features.langgraph.graphs.message_builder import build_messages
+from app.features.langgraph.services.handover_confirmation import (
+    CONFIRMATION_REASK,
+    CONFIRMATION_TERMINAL,
+    PendingHandover,
+)
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 
@@ -27,6 +34,24 @@ def _flow_version_id(request: LLMRequest) -> str:
     # IMPORTANT NOTE: legacy chat requests send only the parent flow id, which voice
     # turns must never record as a version.
     return "" if request.is_voice_agent else (request.ref_id or "")
+
+
+def _with_agent_metadata(
+    metadata: dict[str, Any] | None,
+    request: LLMRequest,
+    *,
+    voice_handover: bool = False,
+) -> dict[str, Any] | None:
+    """Attach the speaking agent's identity to every persisted voice row."""
+
+    if not request.agent_metadata:
+        return metadata
+    merged = {**(metadata or {}), "agent": request.agent_metadata}
+    if voice_handover and request.handover_row_metadata:
+        # IMPORTANT NOTE: a realtime agent has no frame row, so its handover
+        # divider rides the first pipeline assistant row instead.
+        merged["voice_handover"] = request.handover_row_metadata
+    return merged
 
 
 class ConversationService:
@@ -74,6 +99,105 @@ class ConversationService:
                 conversation_id,
             )
             return []
+
+    async def load_pending_handover(
+        self,
+        db_session: AsyncSession,
+        conversation_id: str,
+    ) -> PendingHandover | None:
+        """Return the handover still waiting for the caller's answer, if any."""
+
+        try:
+            conversation_uuid = UUID(conversation_id)
+        except (TypeError, ValueError):
+            return None
+
+        try:
+            result = await db_session.execute(
+                select(ConversationMessage)
+                .where(ConversationMessage.conversation_id == conversation_uuid)
+                .order_by(ConversationMessage.created_on.desc())
+                .limit(40)
+            )
+        except Exception:
+            logger.exception(
+                "Failed to load pending handover. conversation_id=%s",
+                conversation_id,
+            )
+            return None
+
+        pending_data: dict[str, Any] | None = None
+        resolved: set[str] = set()
+        reasks: dict[str, int] = {}
+        for record in result.scalars().all():
+            metadata = record.message_metadata or {}
+            marker = metadata.get("handover_confirmation")
+            if isinstance(marker, dict):
+                request_id = str(marker.get("requestId") or "")
+                answer = str(marker.get("answer") or "")
+                if request_id:
+                    if answer in CONFIRMATION_TERMINAL:
+                        resolved.add(request_id)
+                    elif answer == CONFIRMATION_REASK:
+                        reasks[request_id] = reasks.get(request_id, 0) + 1
+            if pending_data is None:
+                candidate = metadata.get("pending_handover")
+                if isinstance(candidate, dict):
+                    pending_data = candidate
+
+        pending = PendingHandover.from_metadata(pending_data or {})
+        if pending is None or pending.request_id in resolved:
+            return None
+        pending.attempts = max(pending.attempts, reasks.get(pending.request_id, 0))
+        return pending
+
+    async def claim_pending_handover(
+        self,
+        db_session: AsyncSession,
+        conversation_id: str,
+        request_id: str,
+        metadata: dict[str, Any],
+    ) -> bool:
+        """Resolve one pending handover atomically so only one turn acts on it."""
+
+        try:
+            conversation_uuid = UUID(conversation_id)
+        except (TypeError, ValueError):
+            return False
+
+        try:
+            result = await db_session.execute(
+                select(ConversationMessage)
+                .where(
+                    ConversationMessage.conversation_id == conversation_uuid,
+                    ConversationMessage.message_metadata["pending_handover"][
+                        "requestId"
+                    ].astext
+                    == request_id,
+                    ConversationMessage.message_metadata[
+                        "handover_confirmation"
+                    ].is_(None),
+                )
+                .with_for_update()
+                .limit(1)
+            )
+            record = result.scalars().first()
+            if record is None:
+                return False
+            # IMPORTANT NOTE: the row lock plus this marker make the claim
+            # atomic; a concurrent retry re-reads, finds the marker, and loses.
+            record.message_metadata = {
+                **(record.message_metadata or {}),
+                "handover_confirmation": metadata,
+            }
+            await db_session.flush()
+            return True
+        except Exception:
+            logger.exception(
+                "Failed to claim pending handover. conversation_id=%s",
+                conversation_id,
+            )
+            return False
 
     async def truncate_history(
         self,
@@ -146,10 +270,22 @@ class ConversationService:
                 tenant_id=user.tenant_id,
                 conversation_id=conversation_id,
                 message=message,
-                metadata=metadata,
+                metadata=_with_agent_metadata(
+                    metadata,
+                    request,
+                    voice_handover=(
+                        isinstance(message, AIMessage)
+                        and bool((message.text or "").strip())
+                    ),
+                ),
                 redaction=request.redaction if request.is_voice_agent else None,
                 redaction_env_type=user.env_type,
             )
+            if isinstance(message, AIMessage) and request.handover_row_metadata:
+                if (message.text or "").strip():
+                    # IMPORTANT NOTE: only a visible assistant row may carry the
+                    # divider, so an empty tool-call row keeps it for the reply.
+                    request.handover_row_metadata = None
 
             if message_id is not None and persisted_ids is not None:
                 persisted_ids.add(message_id)
@@ -199,6 +335,7 @@ class ConversationService:
                 content=content,
                 frames=frames,
                 decisions=decisions,
+                metadata=_with_agent_metadata(None, request),
                 redaction=request.redaction if request.is_voice_agent else None,
                 redaction_env_type=user.env_type,
             )

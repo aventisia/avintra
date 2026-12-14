@@ -128,6 +128,36 @@ public class EnvironmentConfig
     public int MaxActiveVoiceSessionsPerUser { get; set; } = 5;
     public int MaxActiveVoiceSessionsPerTenant { get; set; } = 25;
 
+    /// <summary>
+    /// Public base URL that Twilio webhooks and the phone media gateway are reached at.
+    /// </summary>
+    public string VoiceTelephonyPublicBaseUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Full public WebSocket URL of the Twilio media gateway; unset derives it from the app base URL.
+    /// </summary>
+    public string VoiceTelephonyStreamUrl { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Widget session starts allowed per API key in one hour.
+    /// </summary>
+    public int VoiceWidgetSessionsPerKeyPerHour { get; set; } = 30;
+
+    /// <summary>
+    /// Widget session starts allowed per tenant in one hour.
+    /// </summary>
+    public int VoiceWidgetSessionsPerTenantPerHour { get; set; } = 120;
+
+    /// <summary>
+    /// Phone call starts allowed per tenant in one hour.
+    /// </summary>
+    public int VoicePhoneCallsPerTenantPerHour { get; set; } = 60;
+
+    /// <summary>
+    /// Phone call starts allowed per user (outbound) or caller number (inbound) in one hour.
+    /// </summary>
+    public int VoicePhoneCallsPerUserPerHour { get; set; } = 10;
+
     // Identity Configurations
     public int MaxActiveSessionAllowed { get; set; }
     public int ObsoletePwdRetainLimit { get; set; }

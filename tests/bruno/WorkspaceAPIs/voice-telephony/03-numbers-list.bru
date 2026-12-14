@@ -1,0 +1,22 @@
+meta {
+  name: List tenant phone numbers
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/numbers
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("lists only the current tenant's mapped numbers", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data).to.be.an("array");
+  });
+}

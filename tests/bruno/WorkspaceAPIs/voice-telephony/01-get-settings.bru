@@ -1,0 +1,29 @@
+meta {
+  name: Get the tenant telephony setting
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/settings
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("returns the tenant setting or null", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+    if (data) {
+      expect(data).to.have.property("twilioCredentialId");
+      expect(data).to.have.property("twilioCredentialName");
+      expect(data).to.have.property("callerIdNumber");
+      expect(data).to.have.property("sipDomain");
+      expect(data).to.have.property("sipFromNumber");
+    }
+  });
+}
