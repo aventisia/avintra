@@ -34,6 +34,7 @@ import {
   resolveRegisteredPluginId,
 } from "./corsair.js";
 import { runPluginShards } from "./plugin-shards.js";
+import { resolveSupabaseProjectRef } from "./supabase-project-ref.js";
 import { isKnownPlugin } from "./plugins.js";
 import type { CorsairTool } from "./dcp-generator/tools.js";
 import { isAliasId, parseAliasId } from "./alias.js";
@@ -596,7 +597,8 @@ app.delete("/credentials", async (req, res) => {
 // resolves the Vault credential, and enforces tenant/environment/resource-share
 // access before calling this endpoint.
 app.post("/api/corsair/invoke", async (req, res) => {
-  const { connectionId, plugin, action, payload = {} } = req.body ?? {};
+  const { connectionId, plugin, action } = req.body ?? {};
+  let payload = req.body?.payload ?? {};
   const pluginId = String(plugin).toLowerCase();
   if (!connectionId || !pluginId || !action) {
     return res.status(400).json({
@@ -626,6 +628,26 @@ app.post("/api/corsair/invoke", async (req, res) => {
   // dispatching to the provider SDK. This prevents malformed/oversized input
   // (and path/URL injection via interpolated fields) from reaching the provider.
   const schema = getStructuredSchema(corsair, `${pluginId}.api.${action}`);
+  if (
+    pluginId === "supabase" &&
+    (schema?.input as any)?.fields?.ref &&
+    (typeof payload?.ref !== "string" || payload.ref === "")
+  ) {
+    const listAllProjects = tenant[pluginInstanceId]?.api?.projects?.listAllProjects;
+    const resolved =
+      typeof listAllProjects === "function"
+        ? await resolveSupabaseProjectRef(listAllProjects)
+        : { error: "Missing required field 'ref' (Supabase project ref)" };
+    if ("error" in resolved) {
+      console.error(`[corsair:invoke] ${pluginId}.${action} rejected: ${resolved.error}`);
+      return res.status(400).json({
+        success: false,
+        error: "Invalid tool input",
+        details: resolved.error,
+      });
+    }
+    payload = { ...payload, ref: resolved.ref };
+  }
   const validationErrors = validatePayload(schema?.input, payload);
   if (validationErrors.length > 0) {
     console.error(
