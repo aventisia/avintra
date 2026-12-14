@@ -15,6 +15,7 @@ from app.features.langgraph.tools.sandbox.backend_ee import (
     SandboxRef,
     SandboxUnavailable,
 )
+from app.features.langgraph.tools.sandbox.workspace_memory_ee import remember
 
 INPUTS_DIR = "inputs"
 ATTACHMENT_BLOCK = re.compile(r'<attachment name="([^"]*)">\n([\s\S]*?)\n</attachment>')
@@ -53,10 +54,7 @@ async def stage_attachments(backend: SandboxBackend, ref: SandboxRef, attachment
     files = _plan(attachments)
     if not files:
         return
-    done = _staged.setdefault(ref.workspace_id, set())
-    _staged.move_to_end(ref.workspace_id)
-    while len(_staged) > REMEMBERED_SESSIONS:
-        _staged.popitem(last=False)
+    done = remember(_staged, ref.workspace_id, set(), REMEMBERED_SESSIONS)
     for file_name, text in files.items():
         marker = hashlib.sha256(f"{file_name}\0{text}".encode()).hexdigest()[:16]
         if marker in done:

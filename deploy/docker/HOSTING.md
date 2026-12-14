@@ -581,7 +581,7 @@ systemctl is-active avintra-sandbox-firewall
 
 ### Operate it
 
-- Sandboxes are removed after 10 minutes idle or 4 hours of life, and leftovers are removed at `sandbox-api` start.
+- Sandboxes are removed after 3 minutes idle or 4 hours of life, and leftovers are removed at `sandbox-api` start.
 - The audit log (one JSON line per run, failed runs included: time, tenant, user, conversation, code, exit code, files, error, and capped stdout and stderr with secrets masked by pattern) is the `avintra_sandbox-audit` volume, `audit-YYYY-MM-DD.jsonl`. Nothing prunes it yet. Read it with `docker compose exec sandbox-api sh -c 'tail -n 20 /logs/audit-*.jsonl'`.
 - The sandbox image is pulled at each deploy, so one older than 30 days without a deploy can be pruned by `docker image prune`; the next deploy pulls it again.
 - Turn it off: set `SANDBOX_ENABLED=false`, remove `sandbox` and `sandbox-egress` from the `COMPOSE_PROFILES` list (keep the others, such as `db`), then `docker compose up -d --remove-orphans` and `docker ps -a --filter label=avintra.sandbox=1` should list nothing.

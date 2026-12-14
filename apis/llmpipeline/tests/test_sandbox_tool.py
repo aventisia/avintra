@@ -22,7 +22,7 @@ from app.features.langgraph.nodes.tool_node import create_tool_node
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.features.langgraph.tools.sandbox import artifact_upload_ee, attachment_staging_ee, sandbox_tool_ee
+from app.features.langgraph.tools.sandbox import artifact_restore_ee, artifact_upload_ee, attachment_staging_ee, sandbox_tool_ee
 from app.features.langgraph.tools.sandbox.backend_ee import (
     CodeTooLarge,
     ExecResult,
@@ -45,11 +45,14 @@ from app.features.langgraph.tools.tool_resolver import resolve_tools
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 CONVERSATION_ID = str(uuid4())
+_REAL_ASYNC_CLIENT = httpx.AsyncClient
 
 
 @pytest.fixture(autouse=True)
-def no_staged_files():
+def no_staged_files(monkeypatch):
     attachment_staging_ee._staged.clear()
+    artifact_restore_ee._restored.clear()
+    _chat_files(monkeypatch, {})
 
 
 @pytest.fixture
@@ -357,6 +360,8 @@ def _artifact_client(monkeypatch, status=201):
     posted = []
 
     def handler(request):
+        if request.method == "GET":
+            return httpx.Response(404, json={})
         posted.append(request)
         return httpx.Response(status, json={})
 
@@ -459,7 +464,14 @@ def test_run_python_says_when_it_starts_in_a_new_workspace(commercial, previous_
     backend = FakeBackend(ref=SandboxRef("k" * 64, "abc123", True, previous_end))
     content, _ = asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend))
     note = json.loads(content)["notes"][0]
-    assert wording in note and "files from earlier runs are gone" in note
+    assert wording in note and note.endswith("working files from earlier runs are gone.")
+
+
+def test_run_python_points_to_the_restored_files_when_it_starts_in_a_new_workspace(commercial, monkeypatch):
+    _chat_files(monkeypatch, [_stored("a.csv")])
+    backend = FakeBackend(ref=SandboxRef("k" * 64, "abc123", True, "reaped"))
+    note = _run(backend)["notes"][0]
+    assert "gone except the chat files restored below" in note
 
 
 def test_run_python_stays_quiet_when_the_sandbox_replaced_nothing(commercial):
@@ -669,3 +681,222 @@ def test_the_tool_node_hands_the_conversation_to_the_executor(commercial):
         assert backend.written == {"inputs/sales.csv": b"a,b"}
     finally:
         sandbox_tool_ee.set_backend(None)
+
+
+def _stored(name, *, version=1, size=3, origin="Generated", created="2026-01-01T00:00:00Z", data=b"abc", artifact_id=None):
+    artifact_id = artifact_id or str(uuid4())
+    body = f"data:text/plain;base64,{base64.b64encode(data).decode()}"
+    return dict(id=artifact_id, name=name, versionNumber=version, sizeBytes=size, origin=origin, createdOn=created, blobPath=body)
+
+
+def _chat_files(monkeypatch, stored, list_status=200, fail=False, inline_in_list=False):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        if fail:
+            raise httpx.ConnectError("refused")
+        path = request.url.path
+        if "/list/" in path:
+            if list_status != 200:
+                return httpx.Response(list_status, json={})
+            return httpx.Response(200, json={"data": [item if inline_in_list else {**item, "blobPath": "blob"} for item in stored]})
+        item = next((i for i in stored if path.endswith(i["id"])), None)
+        return httpx.Response(200 if item else 404, json={"data": item})
+
+    chat_files = httpx.MockTransport(handler)
+    monkeypatch.setattr(
+        httpx, "AsyncClient",
+        lambda **kwargs: _REAL_ASYNC_CLIENT(**kwargs) if "transport" in kwargs else _REAL_ASYNC_CLIENT(transport=chat_files),
+    )
+    return requests
+
+
+def _run(backend, user=None):
+    content, _ = asyncio.run(sandbox_tool_ee.run_python_call(_request(), user or _user(), {"code": "1"}, backend))
+    return json.loads(content)
+
+
+def test_chat_files_are_restored_latest_version_only_under_their_own_names(commercial, monkeypatch):
+    requests = _chat_files(monkeypatch, [
+        _stored("chart.png", version=1, data=b"old"),
+        _stored("chart.png", version=2, size=3, data=b"new"),
+        _stored("sheet.csv", data=b"a,b"),
+        _stored("photo.png", origin="Uploaded"),
+    ])
+    backend = FakeBackend()
+    report = _run(backend)
+    assert backend.written == {"outputs/chart.png": b"new", "outputs/sheet.csv": b"a,b"}
+    assert any("restored" in note and "chart.png" in note and "sheet.csv" in note for note in report["notes"])
+    assert all(request.headers["authorization"] == "Bearer jwt" for request in requests)
+    assert all(CONVERSATION_ID in str(request.url) or "/list/" not in str(request.url) for request in requests)
+
+
+def test_a_workspace_is_restored_once_and_a_new_one_again(commercial, monkeypatch):
+    requests = _chat_files(monkeypatch, [_stored("a.csv")])
+    backend = FakeBackend()
+    _run(backend)
+    calls = len(requests)
+    _run(backend)
+    assert len(requests) == calls
+    backend.ref = SandboxRef("k" * 64, "other-workspace", True)
+    backend.written.clear()
+    _run(backend)
+    assert backend.written == {"outputs/a.csv": b"abc"}
+
+
+def test_a_chat_with_no_files_stays_quiet(commercial, monkeypatch):
+    _chat_files(monkeypatch, [], list_status=404)
+    report = _run(FakeBackend())
+    assert "notes" not in report
+
+
+def test_files_over_the_limits_are_skipped_and_named_and_the_run_still_happens(commercial, monkeypatch):
+    big = 10 * 1024 * 1024 + 1
+    stored = [_stored("huge.csv", size=big, created="2026-01-30T00:00:00Z")]
+    stored += [_stored(f"f{n:02}.txt", created=f"2026-01-{n + 1:02}T00:00:00Z") for n in range(21)]
+    _chat_files(monkeypatch, stored)
+    backend = FakeBackend()
+    report = _run(backend)
+    assert backend.executed and report["exit_code"] == 0
+    assert len(backend.written) == 20
+    skipped = next(note for note in report["notes"] if "not restored" in note)
+    assert "huge.csv (the file is larger than 10 MB)" in skipped and "f00.txt" in skipped
+
+
+def test_the_total_restored_size_is_capped(commercial, monkeypatch):
+    each = 9 * 1024 * 1024
+    _chat_files(monkeypatch, [
+        _stored(f"f{n:02}.txt", size=each, created=f"2026-01-{n + 1:02}T00:00:00Z", data=b"x" * 4) for n in range(13)
+    ])
+    backend = FakeBackend()
+    report = _run(backend)
+    assert len(backend.written) == 11
+    assert "100 MB" in next(note for note in report["notes"] if "not restored" in note)
+
+
+@pytest.mark.parametrize("name,written", [
+    ("../../etc/passwd", "outputs/.._.._etc_passwd"),
+    ("a/b.csv", "outputs/a_b.csv"),
+    ("x\u202egpj.exe", "outputs/x_gpj.exe"),
+])
+def test_names_from_storage_cannot_leave_the_outputs_folder(commercial, monkeypatch, name, written):
+    _chat_files(monkeypatch, [_stored(name)])
+    backend = FakeBackend()
+    _run(backend)
+    assert list(backend.written) == [written]
+
+
+@pytest.mark.parametrize("name", ["..", ".", "é" * 130])
+def test_a_name_that_cannot_be_made_safe_is_skipped(commercial, monkeypatch, name):
+    _chat_files(monkeypatch, [_stored(name)])
+    backend = FakeBackend()
+    report = _run(backend)
+    assert backend.written == {}
+    assert any("not restored" in note for note in report["notes"])
+
+
+def test_an_unreachable_workspace_api_still_runs_and_says_files_could_not_be_restored(commercial, monkeypatch):
+    _chat_files(monkeypatch, [], fail=True)
+    backend = FakeBackend()
+    report = _run(backend)
+    assert backend.executed and report["exit_code"] == 0
+    assert any("could not be restored" in note for note in report["notes"])
+
+
+def test_a_restore_that_timed_out_is_not_tried_again_in_the_same_workspace(commercial, monkeypatch):
+    requests = _chat_files(monkeypatch, [_stored("a.csv")])
+    monkeypatch.setattr(artifact_restore_ee, "RESTORE_DEADLINE_S", 0.05)
+
+    class Slow(FakeBackend):
+        async def write_file(self, ref, path, data):
+            await asyncio.sleep(1)
+
+    backend = Slow()
+    _run(backend)
+    calls = len(requests)
+    report = _run(backend)
+    assert len(requests) == calls and "notes" not in report
+
+
+def test_a_file_already_in_the_list_is_not_downloaded_again(commercial, monkeypatch):
+    requests = _chat_files(monkeypatch, [_stored("a.csv")], inline_in_list=True)
+    backend = FakeBackend()
+    _run(backend)
+    assert backend.written == {"outputs/a.csv": b"abc"}
+    assert all("/list/" in request.url.path for request in requests)
+
+
+def test_a_failed_restore_is_tried_again_on_the_next_run(commercial, monkeypatch):
+    _chat_files(monkeypatch, [], fail=True)
+    backend = FakeBackend()
+    _run(backend)
+    _chat_files(monkeypatch, [_stored("a.csv")])
+    _run(backend)
+    assert backend.written == {"outputs/a.csv": b"abc"}
+
+
+def test_a_sandbox_that_refuses_the_files_still_runs(commercial, monkeypatch):
+    _chat_files(monkeypatch, [_stored("a.csv")])
+
+    class Refusing(FakeBackend):
+        async def write_file(self, ref, path, data):
+            raise SandboxUnavailable("down")
+
+    backend = Refusing()
+    report = _run(backend)
+    assert backend.executed
+    assert any("could not be restored" in note for note in report["notes"])
+
+
+def test_an_unreadable_file_is_skipped_and_named(commercial, monkeypatch):
+    broken = _stored("bad.csv")
+    _chat_files(monkeypatch, [broken, _stored("ok.csv")])
+    original = artifact_restore_ee._download
+
+    async def download(client, user, artifact_id):
+        return None if str(artifact_id) == broken["id"] else await original(client, user, artifact_id)
+
+    monkeypatch.setattr(artifact_restore_ee, "_download", download)
+    backend = FakeBackend()
+    report = _run(backend)
+    assert list(backend.written) == ["outputs/ok.csv"]
+    assert any("bad.csv" in note for note in report["notes"])
+
+
+def test_a_skill_script_run_restores_too(commercial, monkeypatch):
+    _chat_files(monkeypatch, [_stored("a.csv")])
+    backend = FakeBackend()
+    asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend, files={"skills/x/run.py": b"1"}))
+    assert "outputs/a.csv" in backend.written and "skills/x/run.py" in backend.written
+
+
+def test_a_restore_needs_a_real_conversation_id(commercial, monkeypatch):
+    requests = _chat_files(monkeypatch, [_stored("a.csv")])
+    backend = FakeBackend()
+    content, _ = asyncio.run(
+        sandbox_tool_ee.run_python_call(_request(conversation_id="not-a-guid"), _user(), {"code": "1"}, backend)
+    )
+    assert requests == [] and backend.written == {}
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_another_persons_conversation_id_restores_nothing(commercial, monkeypatch, status):
+    _chat_files(monkeypatch, [_stored("secret.csv")], list_status=status)
+    backend = FakeBackend()
+    _run(backend)
+    assert backend.written == {}
+
+
+def test_a_restore_that_takes_too_long_is_cut_off_and_the_run_still_happens(commercial, monkeypatch):
+    _chat_files(monkeypatch, [_stored("a.csv")])
+    monkeypatch.setattr(artifact_restore_ee, "RESTORE_DEADLINE_S", 0.05)
+
+    class Slow(FakeBackend):
+        async def write_file(self, ref, path, data):
+            await asyncio.sleep(1)
+
+    backend = Slow()
+    report = _run(backend)
+    assert backend.executed
+    assert any("could not be restored" in note for note in report["notes"])
