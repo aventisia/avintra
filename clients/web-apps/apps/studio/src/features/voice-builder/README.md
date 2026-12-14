@@ -106,8 +106,8 @@ the order of the two switches never leaves a recording unredacted. Each path can
 still be turned off on its own. The configured AI model detects every
 configured category; publishing is blocked when redaction is on with categories
 but no model, so raw transcripts and recordings are never shipped. Transcript
-and voice redaction are on by default, seeded with email,
-phone, credit card, SSN, and IBAN. Categories are name-only; each row shows the
+and voice redaction are on by default with no categories; add the categories the
+agent should protect. Categories are name-only; each row shows the
 `[REDACTED:<name>]` label it writes, and an empty category list redacts nothing,
 even when a model is configured. Agents saved before the split toggles keep
 their old single switch and, when it was on with no categories, the legacy

@@ -35,7 +35,7 @@ from voice_agent.escalation.models import (
 )
 from voice_agent.escalation.rules import select_rule
 from voice_agent.escalation.telephony_client import TelephonyClient, TransferStart
-from voice_agent.escalation.twilio import TwilioTransferHandler
+from voice_agent.escalation.twilio import HUMAN_LEG_TIMEOUT_SECONDS, TwilioTransferHandler
 from voice_agent.metadata import VoiceJobClaims
 
 TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
@@ -242,6 +242,11 @@ def test_unresolved_sip_destination_reports_sip_not_configured() -> None:
 
     assert sip == TransferOutcome(False, "sip_not_configured", "sip")
     assert phone == TransferOutcome(False, "destination_missing", "phone")
+
+
+def test_human_leg_budget_covers_ringing_briefing_and_gather() -> None:
+    # 30 s ringing + spoken briefing + 15 s accept gather; the worker cannot see those phases.
+    assert HUMAN_LEG_TIMEOUT_SECONDS >= 75
 
 
 def test_transfer_times_out_and_cancels_the_human_leg(monkeypatch) -> None:
