@@ -17,7 +17,7 @@ import type {
   InsertTelephonyPhoneNumberDto,
   UpdateTelephonyPhoneNumberDto,
 } from "../dtos/telephony-phone-number.dto";
-import type { TenantTelephonySettingDto } from "../dtos/tenant-telephony-setting.dto";
+import type { UpdateTenantTelephonySettingDto } from "../dtos/update-tenant-telephony-setting.dto";
 
 /**
  * Exposes the tenant telephony settings and phone number mutations.
@@ -34,8 +34,8 @@ export const useVoiceTelephonyMutations = () => {
   };
 
   const updateSettings = useMutation({
-    mutationFn: (tenantTelephonySettingDto: TenantTelephonySettingDto) =>
-      updateTenantTelephonySetting(tenantTelephonySettingDto),
+    mutationFn: (updateTenantTelephonySettingDto: UpdateTenantTelephonySettingDto) =>
+      updateTenantTelephonySetting(updateTenantTelephonySettingDto),
     onSuccess: (response) => {
       showSuccess(response.message);
       void queryClient.invalidateQueries({ queryKey: TENANT_TELEPHONY_SETTING_QUERY_KEY });

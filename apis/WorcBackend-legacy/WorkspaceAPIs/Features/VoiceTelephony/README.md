@@ -15,19 +15,21 @@ One Twilio account serves every VoiceAgent in the tenant. It is stored in
 
 | Field | Meaning |
 | --- | --- |
-| `twilioCredentialId` | Vault credential of type `Twilio` holding the Account SID and Auth Token; tenant-scoped or from the current space. |
+| `twilioCredentialName` | Update request field: the credential name, resolved across the tenant in the current environment or at tenant scope. |
+| `twilioCredentialId` | Response only: the stored credential ID every webhook and call resolves. |
 | `callerIdNumber` | Shared E.164 From for outbound calls without a mapped number, and the From for phone escalation. |
 | `sipDomain` | Default Twilio SIP domain for SIP escalation rules. |
 | `sipFromNumber` | E.164 number presented as From on SIP calls. |
 
 The setting stores only the credential ID; the secret stays in the vault. Saving
-resolves the credential by ID within the tenant, requires a `Twilio` type, and
-reads the Account SID from the vault metadata plus the decrypted Auth Token. The
-credential may be tenant-scoped or belong to a space; phone webhooks resolve it
-by ID, so no space context is needed at call time. It must use Auth Token
-authentication, because Twilio webhook signature validation needs that token.
-The picker lists the current space's credentials through
-`vault-credential/option-to-select?type=Twilio&valueById=true`.
+trims the chosen credential name and resolves it across the tenant in the current
+environment or at tenant scope, ignoring space filters, requires a `Twilio` type,
+and reads the Account SID from the vault metadata plus
+the decrypted Auth Token. The credential may be tenant-scoped or belong to a
+space; phone webhooks resolve it by ID, so no space context is needed at call
+time. It must use Auth Token authentication, because Twilio webhook signature
+validation needs that token. The picker lists the current space's credentials
+through `vault-credential/option-to-select?type=Twilio`.
 
 Flow versions store none of these values. A missing setting fails at call time
 with `telephony_not_configured` or `sip_not_configured`; publish validation checks

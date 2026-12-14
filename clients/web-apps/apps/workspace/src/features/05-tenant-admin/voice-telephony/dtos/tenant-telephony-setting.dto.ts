@@ -5,7 +5,7 @@ export interface TenantTelephonySettingDto {
   /** The tenant vault credential of Twilio type holding the Account SID and Auth Token. */
   twilioCredentialId: string;
 
-  /** The resolved credential name for display; ignored on update. */
+  /** The resolved credential name for display. */
   twilioCredentialName: string;
 
   /** The E.164 caller ID presented on phone calls. Max 20. */
