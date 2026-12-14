@@ -54,7 +54,10 @@ def test_no_kwargs_for_unsupported_model():
 
 
 def _request_payload(
-    model: str, reasoning_effort: str | None, action: str = "LandingChat"
+    model: str,
+    reasoning_effort: str | None,
+    action: str = "LandingChat",
+    is_voice_agent: bool = False,
 ) -> dict:
     llm_request = SimpleNamespace(
         action=action,
@@ -64,6 +67,7 @@ def _request_payload(
         top_p=1.0,
         max_output_tokens=4096,
         reasoning_effort=reasoning_effort,
+        is_voice_agent=is_voice_agent,
     )
     user = SimpleNamespace(access_token="jwt", env_type=None, tenant_id=None, space_id=None)
     credential = {"data": {"ApiKey": "sk-test", "Url": "https://api.anthropic.com/v1"}}
@@ -87,6 +91,14 @@ def test_agent_request_keeps_its_stored_effort_off_claude():
     sent = _request_payload("anthropic/claude-opus-4-8", "medium", action="AgentExecution")
     assert "thinking" not in sent
     assert "output_config" not in sent
+
+
+def test_voice_agent_request_carries_its_effort():
+    sent = _request_payload(
+        "anthropic/claude-opus-4-8", "low", action="AgentExecution", is_voice_agent=True
+    )
+    assert sent["thinking"] == {"type": "adaptive"}
+    assert sent["output_config"] == {"effort": "low"}
 
 
 def test_request_without_effort_has_no_thinking():
