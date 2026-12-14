@@ -331,13 +331,7 @@ public static class InitialNodesAndEdgesUtil
             new { Key = "__TranscriptWebhookUrl__Voice", Value = (object?)"" },
             new { Key = "__RedactionTranscriptEnabled__Voice", Value = (object?)true },
             new { Key = "__RedactionRecordingEnabled__Voice", Value = (object?)true },
-            new
-            {
-                Key = "__RedactionCategories__Voice",
-                Value = (object?)VoiceRedactionSettings.LegacyCategories
-                    .Select(name => new { name })
-                    .ToArray(),
-            },
+            new { Key = "__RedactionCategories__Voice", Value = (object?)Array.Empty<object>() },
             new
             {
                 Key = "__ModelConfig__Redaction",

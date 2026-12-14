@@ -536,13 +536,7 @@
       "name": "__RedactionCategories__Voice",
       "label": "Redaction categories",
       "description": "Only these categories are redacted.",
-      "defaultValue": [
-        { "name": "email" },
-        { "name": "phone" },
-        { "name": "credit_card" },
-        { "name": "ssn" },
-        { "name": "iban" }
-      ],
+      "defaultValue": [],
       "required": false,
       "category": "Features"
     },

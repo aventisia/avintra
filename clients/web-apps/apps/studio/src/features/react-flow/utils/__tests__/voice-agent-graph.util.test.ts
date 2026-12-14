@@ -88,6 +88,12 @@ describe("createVoiceAgentGraph model defaults", () => {
     vi.unstubAllGlobals();
   });
 
+  it("starts with no redaction categories", () => {
+    const voiceNode = createVoiceAgentGraph().nodes[0];
+
+    expect(readValue(voiceNode, "__RedactionCategories__Voice")).toEqual([]);
+  });
+
   it("starts the pipeline model at low reasoning effort and leaves realtime at medium", () => {
     const voiceNode = createVoiceAgentGraph().nodes[0];
 
