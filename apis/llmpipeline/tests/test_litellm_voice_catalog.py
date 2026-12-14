@@ -448,3 +448,9 @@ def test_service_returns_provider_name_and_model_for_languages():
         ).voices[0],
         VoiceInfo,
     )
+
+
+def test_elevenlabs_catalog_requests_always_include_the_version_prefix():
+    assert service._elevenlabs_base("https://api.elevenlabs.io") == "https://api.elevenlabs.io/v1"
+    assert service._elevenlabs_base("https://api.elevenlabs.io/") == "https://api.elevenlabs.io/v1"
+    assert service._elevenlabs_base("https://api.elevenlabs.io/v1/") == "https://api.elevenlabs.io/v1"
