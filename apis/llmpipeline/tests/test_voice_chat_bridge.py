@@ -561,6 +561,84 @@ class TestFrameMapping:
         assert all(item["request"].is_voice_agent for item in saved)
         assert session.commits == 1
 
+    def test_turn_cut_off_before_any_reply_joins_the_next_turn(self, monkeypatch):
+        session = _FakeSession()
+        _patch_session(monkeypatch, session)
+        engine = _FakeEngine([_Chunk("delta", "Okay."), _Chunk("done", "")])
+        saved: list[dict] = []
+
+        class _ConversationService:
+            async def save_message(self, **kwargs):
+                saved.append(kwargs)
+
+        engine.conversation_service = _ConversationService()
+        bridge = VoiceChatBridge(
+            _claims(),
+            _agent_settings(),
+            service=engine,
+            retrieve_kb=_noop_kb,
+        )
+
+        asyncio.run(bridge.interrupt_turn("I am using my mobile number", ""))
+        asyncio.run(bridge.interrupt_turn("which is double nine", ""))
+        _collect(bridge.stream_turn("one two three"))
+        _collect(bridge.stream_turn("next question"))
+
+        assert saved == []
+        assert [request.input for request in engine.requests] == [
+            "I am using my mobile number which is double nine one two three",
+            "next question",
+        ]
+
+    def test_cut_off_turn_with_a_heard_reply_persists_the_carried_words(
+        self,
+        monkeypatch,
+    ):
+        session = _FakeSession()
+        _patch_session(monkeypatch, session)
+        engine = _FakeEngine()
+        saved: list[dict] = []
+
+        class _ConversationService:
+            async def save_message(self, **kwargs):
+                saved.append(kwargs)
+
+        engine.conversation_service = _ConversationService()
+        bridge = VoiceChatBridge(
+            _claims(),
+            _agent_settings(),
+            service=engine,
+            retrieve_kb=_noop_kb,
+        )
+
+        asyncio.run(bridge.interrupt_turn("my number is", ""))
+        asyncio.run(bridge.interrupt_turn("double nine", "Got it, so"))
+
+        assert [item["message"].content for item in saved] == [
+            "my number is double nine",
+            "Got it, so",
+        ]
+        assert bridge._unanswered == ""
+
+    def test_partial_transcript_that_the_final_extends_is_not_repeated(
+        self,
+        monkeypatch,
+    ):
+        session = _FakeSession()
+        _patch_session(monkeypatch, session)
+        engine = _FakeEngine([_Chunk("delta", "Okay."), _Chunk("done", "")])
+        bridge = VoiceChatBridge(
+            _claims(),
+            _agent_settings(),
+            service=engine,
+            retrieve_kb=_noop_kb,
+        )
+
+        asyncio.run(bridge.interrupt_turn("Can you check if Netflix", ""))
+        _collect(bridge.stream_turn("Can you check if Netflix is down, or not?"))
+
+        assert engine.requests[0].input == "Can you check if Netflix is down, or not?"
+
 
 # ---------------------------------------------------------------------------
 # Knowledge-base prefetch
