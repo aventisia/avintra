@@ -457,9 +457,6 @@ public class FlowBuilderService : IFlowBuilderService
                             flowVersion.Flow.Name,
                             credentialsToMirror,
                             cancellationToken);
-
-                        // The published flag and the reference snapshot are written only after the
-                        // Corsair mirror succeeds, so a failed publish never exposes a new snapshot.
                     });
 
                     cancellationToken.ThrowIfCancellationRequested();
@@ -1009,7 +1006,6 @@ public class FlowBuilderService : IFlowBuilderService
                 w.TenantId == tenantId &&
                 w.EnvType == envType)
             .IgnoreQueryFilters()
-            .Include(q => q.QueueUsers)
             .ToListAsync();
 
         return candidates
@@ -2796,8 +2792,6 @@ public class FlowBuilderService : IFlowBuilderService
         return missing;
     }
 
-    // Copies the Dev resource's people-sharing rows onto its Prod clone. Add-only: existing
-    // Prod rows are kept, and Dev access levels are never used to change them.
     private async Task<Dictionary<Guid, List<ResourceFlowAccess>>> LoadFlowAccessByResourceAsync(
         ResourceTypeEnum resourceType,
         IReadOnlyCollection<Guid> resourceIds)
