@@ -3,7 +3,8 @@ import { Form, InputField, SelectField } from "@avplatform/ui/form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect } from "react";
 import { useForm } from "react-hook-form";
-import { Link } from "react-router-dom";
+
+import { useCreateVaultCredential } from "@/features/02-configure/vault-credentials";
 
 import {
   type TelephonySettingFormValues,
@@ -14,7 +15,7 @@ import { useFetchTwilioCredentials } from "../hooks/useFetchTwilioCredentials.ho
 import { useVoiceTelephonyMutations } from "../hooks/useVoiceTelephonyMutations.hook";
 
 const EMPTY_SETTING: TelephonySettingFormValues = {
-  twilioCredentialId: "",
+  twilioCredentialName: "",
   callerIdNumber: "",
   sipDomain: "",
   sipFromNumber: "",
@@ -27,6 +28,7 @@ export const TelephonySettingsSection = () => {
   const { setting, isLoading, isError, refetch } = useFetchTenantTelephonySetting();
   const { credentials, isLoading: isLoadingCredentials } = useFetchTwilioCredentials();
   const { updateSettings, isUpdatingSettings } = useVoiceTelephonyMutations();
+  const { createVaultCredential } = useCreateVaultCredential();
 
   const form = useForm<TelephonySettingFormValues>({
     resolver: zodResolver(telephonySettingZodSchema),
@@ -36,22 +38,22 @@ export const TelephonySettingsSection = () => {
   useEffect(() => {
     if (!setting) return;
     form.reset({
-      twilioCredentialId: setting.twilioCredentialId,
+      twilioCredentialName: setting.twilioCredentialName,
       callerIdNumber: setting.callerIdNumber,
       sipDomain: setting.sipDomain,
       sipFromNumber: setting.sipFromNumber,
     });
   }, [setting, form]);
 
-  const selectedCredentialId = form.watch("twilioCredentialId");
-  const credentialOptions = credentials.some((option) => option.value === selectedCredentialId)
+  const selectedCredentialName = form.watch("twilioCredentialName");
+  const credentialOptions = credentials.some((option) => option.value === selectedCredentialName)
     ? credentials
     : [
-        ...(setting?.twilioCredentialId
+        ...(setting?.twilioCredentialName
           ? [
               {
-                value: setting.twilioCredentialId,
-                label: setting.twilioCredentialName || "Unresolved credential",
+                value: setting.twilioCredentialName,
+                label: setting.twilioCredentialName,
               },
             ]
           : []),
@@ -61,10 +63,7 @@ export const TelephonySettingsSection = () => {
   const submit = form.handleSubmit(async (values) => {
     try {
       await updateSettings({
-        twilioCredentialId: values.twilioCredentialId,
-        twilioCredentialName:
-          credentialOptions.find((option) => option.value === values.twilioCredentialId)?.label ??
-          "",
+        twilioCredentialName: values.twilioCredentialName.trim(),
         callerIdNumber: values.callerIdNumber.trim(),
         sipDomain: values.sipDomain.trim(),
         sipFromNumber: values.sipFromNumber.trim(),
@@ -96,7 +95,7 @@ export const TelephonySettingsSection = () => {
       <Form methods={form} onSubmit={submit} disabled={isUpdatingSettings} checkDirtyForm={false}>
         <div className="grid gap-3 md:grid-cols-2">
           <SelectField
-            name="twilioCredentialId"
+            name="twilioCredentialName"
             label="Twilio credential"
             isRequired
             selectOptions={credentialOptions}
@@ -128,9 +127,14 @@ export const TelephonySettingsSection = () => {
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-hint text-muted-foreground">
             Need a credential?{" "}
-            <Link to="/tenant/credentials" className="text-primary-text hover:underline">
+            <Button
+              type="button"
+              variant="link"
+              className="text-hint"
+              onClick={() => createVaultCredential("Twilio")}
+            >
               Add a Twilio credential
-            </Link>
+            </Button>
             .
           </p>
           <Button type="submit" disabled={isUpdatingSettings}>

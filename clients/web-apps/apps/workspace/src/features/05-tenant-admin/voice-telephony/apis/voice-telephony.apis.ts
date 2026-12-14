@@ -8,6 +8,7 @@ import type {
   UpdateTelephonyPhoneNumberDto,
 } from "../dtos/telephony-phone-number.dto";
 import type { TenantTelephonySettingDto } from "../dtos/tenant-telephony-setting.dto";
+import type { UpdateTenantTelephonySettingDto } from "../dtos/update-tenant-telephony-setting.dto";
 
 const baseAPIURL = `${import.meta.env.VITE_WORKSPACE_API_PATH}/assist/voice/telephony`;
 
@@ -24,12 +25,12 @@ export const getTenantTelephonySetting = () => {
  * Updates the tenant-wide Twilio telephony setting.
  */
 export const updateTenantTelephonySetting = (
-  tenantTelephonySettingDto: TenantTelephonySettingDto,
+  updateTenantTelephonySettingDto: UpdateTenantTelephonySettingDto,
 ) => {
   return axiosInstance
     .put<IHttpResponse<TenantTelephonySettingDto>>(
       `${baseAPIURL}/settings`,
-      tenantTelephonySettingDto,
+      updateTenantTelephonySettingDto,
     )
     .then((res) => res.data);
 };
