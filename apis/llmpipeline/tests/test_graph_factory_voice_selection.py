@@ -640,6 +640,29 @@ def test_voice_manager_turn_binds_the_handover_tool(monkeypatch):
     ]
 
 
+def test_a_last_manager_still_binds_the_handover_tool_to_return(monkeypatch):
+    request = _request("I need the primary agent", voice=True)
+    request.handover_targets = [
+        {
+            "id": "flow-primary",
+            "name": "Support Agent",
+            "versionId": "version-primary",
+            "role": "primary",
+            "depth": 0,
+        }
+    ]
+
+    calls, result = _select(
+        monkeypatch,
+        request,
+        ToolSkillSelectionResponse(tool_names=[], skill_names=[]),
+        tool_names=[],
+    )
+
+    assert calls == []
+    assert result["metadata"]["selected_tool_names"] == [VOICE_DELEGATE_TOOL_NAME]
+
+
 def test_chat_turn_strips_an_explicitly_configured_handover_tool(monkeypatch):
     request = _request("hand this over", voice=False)
 

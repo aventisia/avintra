@@ -90,6 +90,47 @@ const skillPart = (data: unknown): { name: string; source?: "typed" | "automatic
   };
 };
 
+type ChatAgentIdentity = { name?: unknown };
+
+type ChatHandoverData = {
+  phase?: string;
+  from?: ChatAgentIdentity | null;
+  to?: ChatAgentIdentity | null;
+};
+
+const agentName = (agent: ChatAgentIdentity | null | undefined) => String(agent?.name ?? "");
+
+const ChatAgentLabel = ({ agent }: { agent: unknown }) => {
+  const name = agentName(agent as ChatAgentIdentity | null);
+  if (!name) return null;
+  return (
+    <div className="mt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+      {name}
+    </div>
+  );
+};
+
+const ChatHandoverDivider = ({ handover }: { handover: ChatHandoverData }) => {
+  const from = agentName(handover.from) || "Agent";
+  const to = agentName(handover.to) || "manager";
+  const failed = handover.phase === "failed";
+  return (
+    <div
+      role={failed ? "alert" : "status"}
+      className={cn(
+        "my-2 flex items-center gap-2 text-2xs uppercase tracking-wide",
+        failed ? "text-danger-text" : "text-muted-foreground",
+      )}
+    >
+      <span aria-hidden="true" className="h-px flex-1 bg-line" />
+      <span>
+        {failed ? `Handover to ${to} failed; ${from} continues` : `${from} handed over to ${to}`}
+      </span>
+      <span aria-hidden="true" className="h-px flex-1 bg-line" />
+    </div>
+  );
+};
+
 const useHasText = () =>
   useAuiState((s) =>
     s.message.content.some((part) => part.type === "text" && part.text.trim() !== ""),
@@ -359,6 +400,12 @@ const EditComposer = () => (
 const AssistantMessage = ({ readOnly }: { readOnly?: boolean }) => {
   const isLast = useAuiState((s) => s.message.isLast);
   const hasText = useHasText();
+  const hasAgentPart = useAuiState((s) =>
+    s.message.content.some((part) => part.type === "data" && part.name === "agent"),
+  );
+  const fallbackAgent = useAuiState(
+    (s) => (s.message.metadata as { custom?: { agent?: unknown } }).custom?.agent ?? undefined,
+  );
   return (
     <MessagePrimitive.Root
       data-role="assistant"
@@ -368,6 +415,7 @@ const AssistantMessage = ({ readOnly }: { readOnly?: boolean }) => {
       )}
     >
       <div className="text-[14.5px] leading-7 text-ink">
+        {!hasAgentPart && fallbackAgent ? <ChatAgentLabel agent={fallbackAgent} /> : null}
         <MessagePrimitive.GroupedParts groupBy={groupActivity} indicator="empty">
           {({ part, children }) => {
             switch (part.type) {
@@ -384,6 +432,9 @@ const AssistantMessage = ({ readOnly }: { readOnly?: boolean }) => {
                 }
                 if (part.name === "sources")
                   return <ChatSources sources={part.data as ChatSource[]} />;
+                if (part.name === "agent") return <ChatAgentLabel agent={part.data} />;
+                if (part.name === "handover")
+                  return <ChatHandoverDivider handover={part.data as ChatHandoverData} />;
                 return null;
               case "tool-call":
                 if (part.toolName === NAVIGATE_TOOL_NAME)

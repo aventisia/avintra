@@ -18,6 +18,8 @@ export {
   type VoiceTurnStageKey,
 } from "./lib/voice-turn-stages.util";
 export type {
+  VoiceAgentIdentity,
+  VoiceAgentRole,
   VoiceAudioSource,
   VoiceCallSnapshot,
   VoiceCallState,
@@ -28,6 +30,7 @@ export type {
   VoiceEscalationDestinationType,
   VoiceEscalationPhase,
   VoiceEscalationState,
+  VoiceHandoverState,
   VoiceNoiseCancellation,
   VoiceServerEvent,
   VoiceSessionError,

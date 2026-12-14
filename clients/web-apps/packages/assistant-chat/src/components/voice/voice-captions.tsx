@@ -10,9 +10,37 @@ import {
 } from "@phosphor-icons/react";
 import { memo } from "react";
 
-import type { VoiceCaptionTurn, VoiceToolCall } from "../../types/voice-call.type";
+import type {
+  VoiceCaptionTurn,
+  VoiceHandoverState,
+  VoiceToolCall,
+} from "../../types/voice-call.type";
 import { VoiceDots } from "./voice-activity-marks";
 import { VoiceLatencyStrip } from "./voice-latency-strip";
+
+const VoiceHandoverDivider = ({ handover }: { handover: VoiceHandoverState }) => {
+  const from = handover.from.name || "the previous agent";
+  const to = handover.to.name || "the manager";
+  const text =
+    handover.phase === "started"
+      ? `Handing over from ${from} to ${to}…`
+      : handover.phase === "completed"
+        ? `${from} handed over to ${to}`
+        : `Handover to ${to} failed; ${from} continues`;
+
+  return (
+    <div
+      className={cn(
+        "flex w-full items-center gap-2 text-2xs uppercase tracking-wide",
+        handover.phase === "failed" ? "text-danger-text" : "text-muted-foreground",
+      )}
+    >
+      <span aria-hidden="true" className="h-px flex-1 bg-line" />
+      <span role={handover.phase === "failed" ? "alert" : "status"}>{text}</span>
+      <span aria-hidden="true" className="h-px flex-1 bg-line" />
+    </div>
+  );
+};
 
 const CHIP_CLASS =
   "inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] text-ink-2 ring-1 ring-inset";
@@ -105,6 +133,11 @@ export const VoiceCaptions = memo(function VoiceCaptions({
       {turns.map((turn) => {
         const isActive = turn.id === activeTurnId;
         const isAgent = turn.speaker === "agent";
+        const handoverOnly =
+          turn.handover !== undefined &&
+          !turn.text &&
+          !turn.toolCalls?.length &&
+          !turn.skillCalls?.length;
         return (
           <div
             key={turn.id}
@@ -116,66 +149,74 @@ export const VoiceCaptions = memo(function VoiceCaptions({
                 "-mx-2 rounded-xl bg-primary/[0.04] px-2 py-2 ring-1 ring-inset ring-primary/20",
             )}
           >
-            <IconTile
-              Icon={isAgent ? WaveformIcon : UserIcon}
-              size="sm"
-              tone={isAgent ? "primary" : "neutral"}
-              className="rounded-full"
-            />
+            {turn.handover ? <VoiceHandoverDivider handover={turn.handover} /> : null}
+            {handoverOnly ? null : (
+              <>
+                <IconTile
+                  Icon={isAgent ? WaveformIcon : UserIcon}
+                  size="sm"
+                  tone={isAgent ? "primary" : "neutral"}
+                  className="rounded-full"
+                />
 
-            <div
-              className={cn("flex min-w-0 max-w-[85%] flex-col gap-1.5", !isAgent && "items-end")}
-            >
-              <div className="flex h-7 items-center gap-2">
-                <span className="font-mono text-label uppercase text-muted-foreground">
-                  {isAgent ? agentName : callerName}
-                </span>
-                {turn.createdAt ? <VoiceTurnTime createdAt={turn.createdAt} /> : null}
-              </div>
-
-              {turn.skillCalls?.length ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {turn.skillCalls.map((skill, index) => (
-                    <VoiceSkillChip key={`${skill}-${index}`} name={skill} />
-                  ))}
-                </div>
-              ) : null}
-
-              {turn.toolCalls?.length ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {turn.toolCalls.map((tool, index) => (
-                    <VoiceToolChip key={`${tool.name}-${index}`} tool={tool} />
-                  ))}
-                </div>
-              ) : null}
-
-              {turn.text ? (
-                <p
+                <div
                   className={cn(
-                    "rounded-2xl ring-1 ring-inset",
-                    size === "lg"
-                      ? "px-4 py-2.5 text-[17px]/7 sm:text-[19px]/8"
-                      : "px-3.5 py-2 text-body",
-                    turn.isInterim
-                      ? ["italic text-muted-foreground", BUBBLE_STYLES.interim]
-                      : ["text-ink", BUBBLE_STYLES[turn.speaker]],
+                    "flex min-w-0 max-w-[85%] flex-col gap-1.5",
+                    !isAgent && "items-end",
                   )}
                 >
-                  {turn.text}
-                  {turn.isInterim ? (
-                    <VoiceDots className="ml-2 gap-[3px] align-middle" dotClassName="size-1" />
-                  ) : null}
-                </p>
-              ) : null}
+                  <div className="flex h-7 items-center gap-2">
+                    <span className="font-mono text-label uppercase text-muted-foreground">
+                      {isAgent ? turn.agent?.name || agentName : callerName}
+                    </span>
+                    {turn.createdAt ? <VoiceTurnTime createdAt={turn.createdAt} /> : null}
+                  </div>
 
-              {showLatency && turn.latency ? (
-                <VoiceLatencyStrip
-                  latency={turn.latency}
-                  heardMs={turn.heardMs ?? null}
-                  className="mt-0.5"
-                />
-              ) : null}
-            </div>
+                  {turn.skillCalls?.length ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {turn.skillCalls.map((skill, index) => (
+                        <VoiceSkillChip key={`${skill}-${index}`} name={skill} />
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {turn.toolCalls?.length ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {turn.toolCalls.map((tool, index) => (
+                        <VoiceToolChip key={`${tool.name}-${index}`} tool={tool} />
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {turn.text ? (
+                    <p
+                      className={cn(
+                        "rounded-2xl ring-1 ring-inset",
+                        size === "lg"
+                          ? "px-4 py-2.5 text-[17px]/7 sm:text-[19px]/8"
+                          : "px-3.5 py-2 text-body",
+                        turn.isInterim
+                          ? ["italic text-muted-foreground", BUBBLE_STYLES.interim]
+                          : ["text-ink", BUBBLE_STYLES[turn.speaker]],
+                      )}
+                    >
+                      {turn.text}
+                      {turn.isInterim ? (
+                        <VoiceDots className="ml-2 gap-[3px] align-middle" dotClassName="size-1" />
+                      ) : null}
+                    </p>
+                  ) : null}
+
+                  {showLatency && turn.latency ? (
+                    <VoiceLatencyStrip
+                      latency={turn.latency}
+                      heardMs={turn.heardMs ?? null}
+                      className="mt-0.5"
+                    />
+                  ) : null}
+                </div>
+              </>
+            )}
           </div>
         );
       })}

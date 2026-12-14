@@ -197,6 +197,32 @@ export function createContentPartsBuilder(
         });
         return true;
       }
+      case "agent": {
+        if (typeof output?.id !== "string" || typeof output?.name !== "string") return false;
+        parts.push({ type: "data", name: "agent", data: output });
+        return true;
+      }
+      case "handover":
+      case "handover.failed": {
+        if (typeof output?.requestId !== "string") return false;
+        const part: ContentPart = {
+          type: "data",
+          name: "handover",
+          data: {
+            ...output,
+            phase: frame.type === "handover.failed" ? "failed" : "completed",
+          },
+        };
+        const idx = parts.findIndex(
+          (candidate) =>
+            candidate.type === "data" &&
+            candidate.name === "handover" &&
+            candidate.data?.requestId === output.requestId,
+        );
+        if (idx !== -1) parts[idx] = part;
+        else parts.push(part);
+        return true;
+      }
       case "sources": {
         const sources = Array.isArray(frame.output)
           ? (frame.output as any[]).filter(

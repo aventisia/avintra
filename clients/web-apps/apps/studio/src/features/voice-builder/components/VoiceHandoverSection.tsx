@@ -1,25 +1,26 @@
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@avplatform/ui/select";
-import { ArrowsLeftRightIcon } from "@phosphor-icons/react";
+import { AsyncSingleSelect } from "@avplatform/ui/async-select";
+import { Button } from "@avplatform/ui/buttons";
+import { ArrowsLeftRightIcon, XIcon } from "@phosphor-icons/react";
 import { useController } from "react-hook-form";
 
 import { ConfigFieldCard } from "@/features/dynamic-config-panel";
 
 import { VOICE_FIELDS } from "../constants/voice-builder.constant";
 import { useManagerAgentOptions } from "../hooks/useManagerAgentOptions.hook";
-import { getStaleManagerId } from "../utils/voice-handover.util";
+import {
+  MAX_MANAGER_TARGETS,
+  type ManagerAgentOption,
+  addManagerTarget,
+  getManagerAgentName,
+  normalizeManagerTargets,
+  removeManagerTarget,
+  replaceManagerTarget,
+} from "../utils/voice-handover.util";
 import { VoiceBuilderSection } from "./VoiceBuilderSection";
 import { VoiceEscalationCard } from "./VoiceEscalationCard";
 import { VoiceTabHeading } from "./VoiceTabHeading";
 
-const NO_MANAGER_VALUE = "none";
-
-/** Handover tab: the manager agent and the people this agent can escalate to. */
+/** Handover tab: the manager agents and the people this agent can escalate to. */
 export const VoiceHandoverSection = () => (
   <VoiceBuilderSection
     id="handover"
@@ -36,85 +37,121 @@ export const VoiceHandoverSection = () => (
       Icon={ArrowsLeftRightIcon}
       tone="sky"
       label="Hands over"
-      title="Manager agent"
-      description="Only published Voice agents can be picked. Delegation is limited to two levels."
+      title="Manager agents"
+      description="Only published Voice agents can be picked. Any selected agent can hand over to any other selected agent or back to this one."
     >
       <ManagerAgentPicker />
     </ConfigFieldCard>
+    <p className="text-hint text-muted-foreground">
+      Each manager answers with its own published engine, voice, tools, and knowledge.
+    </p>
     <VoiceEscalationCard />
   </VoiceBuilderSection>
 );
 
 const ManagerAgentPicker = () => {
-  const { field } = useController({ name: VOICE_FIELDS.managerAgent });
-  const { options, isLoading, isError } = useManagerAgentOptions();
-  const staleManagerId =
-    !isLoading && !isError ? getStaleManagerId(options, field.value, NO_MANAGER_VALUE) : null;
+  const { field } = useController({ name: VOICE_FIELDS.managerAgents });
+  const { field: legacyField } = useController({ name: VOICE_FIELDS.managerAgent });
+  const targets = normalizeManagerTargets(field.value, legacyField.value);
+  const { options, staleManagerIds, isError, isLoading, searchOptions } =
+    useManagerAgentOptions(targets);
+  const atLimit = targets.length >= MAX_MANAGER_TARGETS;
+
+  // IMPORTANT NOTE: the legacy key is updated with the array so clearing the last
+  // manager cannot re-read the old value on the next save.
+  const updateTargets = (next: string[]) => {
+    field.onChange(next);
+    legacyField.onChange(next[0] ?? "");
+  };
 
   return (
     <div className="space-y-2">
-      <Select
-        value={field.value || NO_MANAGER_VALUE}
-        onValueChange={(value) => field.onChange(value === NO_MANAGER_VALUE ? "" : value)}
-      >
-        <SelectTrigger aria-label="Manager agent" ref={field.ref} size="base">
-          <SelectValue placeholder="No manager" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={NO_MANAGER_VALUE}>No manager</SelectItem>
-          {options.map(({ id, name }) => (
-            <SelectItem key={id} value={id}>
-              {name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      {targets.length > 0 ? (
+        <ul className="space-y-1">
+          {targets.map((id, index) => {
+            const name = getManagerAgentName(options, id);
+            const isStale = staleManagerIds.includes(id);
+            const selectedItem = { id, name: isStale ? `${name} (unavailable)` : name };
+            return (
+              <li
+                key={id}
+                className="flex items-center justify-between gap-2 rounded-md border px-2 py-1"
+              >
+                <AsyncSingleSelect<ManagerAgentOption, string>
+                  queryKeyBase={["manager-agent-row-search", id]}
+                  fetcher={searchOptions}
+                  filters={targets.filter((target) => target !== id).join("|")}
+                  selectedItem={selectedItem}
+                  onSelect={(option) => {
+                    if (!option) {
+                      updateTargets(removeManagerTarget(targets, id));
+                      return;
+                    }
+                    if (option.id !== id) {
+                      updateTargets(replaceManagerTarget(targets, index, option.id));
+                    }
+                  }}
+                  getItemId={(option) => option.id}
+                  getItemLabel={(option) => option.name}
+                  placeholder={`Change ${name}`}
+                  size="sm"
+                  className="min-w-0 flex-1"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon6"
+                  aria-label={`Remove ${name}`}
+                  onClick={() => updateTargets(removeManagerTarget(targets, id))}
+                >
+                  <XIcon />
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-hint text-muted-foreground">No manager agents selected.</p>
+      )}
 
-      {staleManagerId && (
+      <AsyncSingleSelect<ManagerAgentOption, string>
+        queryKeyBase={["manager-agent-search"]}
+        fetcher={searchOptions}
+        filters={targets.join("|")}
+        selectedItem={null}
+        onSelect={(option) => {
+          if (option) updateTargets(addManagerTarget(targets, option.id));
+        }}
+        getItemId={(option) => option.id}
+        getItemLabel={(option) => option.name}
+        placeholder={
+          atLimit ? `At most ${MAX_MANAGER_TARGETS} managers` : "Search published Voice agents"
+        }
+        disabled={atLimit}
+        size="sm"
+      />
+
+      {staleManagerIds.length > 0 && (
         <p role="alert" className="text-hint text-bad">
-          The selected manager is no longer a published Voice agent.{" "}
-          <button type="button" className="underline" onClick={() => field.onChange("")}>
-            Clear it
-          </button>{" "}
-          or pick another manager.
+          Some selected managers are no longer published Voice agents.{" "}
+          <button
+            type="button"
+            className="underline"
+            onClick={() => updateTargets(targets.filter((id) => !staleManagerIds.includes(id)))}
+          >
+            Clear them
+          </button>
+          .
         </p>
       )}
 
-      <ManagerAgentStatus
-        isLoading={isLoading}
-        isError={isError}
-        isEmpty={!isLoading && !isError && options.length === 0}
-      />
+      {isLoading && <p className="text-hint text-muted-foreground">Loading manager agents…</p>}
+
+      {isError && (
+        <p role="alert" className="text-hint text-bad">
+          Manager names could not be loaded. Try again later.
+        </p>
+      )}
     </div>
   );
-};
-
-type ManagerAgentStatusProps = {
-  isLoading: boolean;
-  isError: boolean;
-  isEmpty: boolean;
-};
-
-const ManagerAgentStatus = ({ isLoading, isError, isEmpty }: ManagerAgentStatusProps) => {
-  if (isError) {
-    return (
-      <p role="alert" className="text-hint text-bad">
-        Manager agents could not be loaded. Try again later.
-      </p>
-    );
-  }
-
-  if (isLoading) {
-    return <p className="text-hint text-muted-foreground">Loading manager agents…</p>;
-  }
-
-  if (isEmpty) {
-    return (
-      <p className="text-hint text-muted-foreground">
-        No published Voice agents yet. Publish one to offer it as a manager.
-      </p>
-    );
-  }
-
-  return null;
 };

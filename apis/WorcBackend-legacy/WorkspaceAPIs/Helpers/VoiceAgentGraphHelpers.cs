@@ -33,6 +33,11 @@ public static class VoiceAgentGraphHelpers
     public const string ManagerAgentKey = "__ManagerAgent__Voice";
 
     /// <summary>
+    /// Input key holding the ordered manager agent references.
+    /// </summary>
+    public const string ManagerAgentsKey = "__ManagerAgents__Voice";
+
+    /// <summary>
     /// Input key holding the persona goal.
     /// </summary>
     public const string GoalKey = "__Goal__Voice";

@@ -16,12 +16,9 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
-from langchain_core.messages import AIMessage, ToolMessage
 from livekit.agents import llm
 from livekit.agents.llm.utils import prepare_function_arguments
 
-from app.features.langgraph.graphs.graph_factory import _after_tools
-from voice_agent import llm_adapter
 from voice_agent.chat_bridge import VoiceTurnFrame
 from voice_agent.handover import (
     DELEGATE_ACCEPTED,
@@ -109,6 +106,7 @@ class _ScriptedBridge:
         self.claims = _claims()
         self.knowledge_prefetcher = SimpleNamespace(aclose=_noop)
         self.transcripts: list[tuple[str, bool | None]] = []
+        self.instructions: list[str | None] = []
         self.closed = False
 
     async def stream_turn(
@@ -116,8 +114,10 @@ class _ScriptedBridge:
         transcript: str,
         *,
         persist_user_message: bool | None = None,
+        turn_instruction: str | None = None,
     ):
         self.transcripts.append((transcript, persist_user_message))
+        self.instructions.append(turn_instruction)
         for frame in self._turns.pop(0):
             yield frame
 
@@ -144,7 +144,7 @@ def _run(adapter: VoiceEngineLLM) -> list[llm.ChatChunk]:
 
 
 class TestManagerChain:
-    def test_chain_is_capped_at_two_managers(self):
+    def test_chain_is_capped_at_five_managers(self):
         chain = manager_chain(
             _settings(
                 [
@@ -155,13 +155,22 @@ class TestManagerChain:
                         flow_version_id=SECOND_MANAGER_FLOW_VERSION_ID,
                     ),
                     _manager(name="Third"),
+                    _manager(name="Fourth"),
+                    _manager(name="Fifth"),
+                    _manager(name="Sixth"),
                 ]
             )
         )
 
-        assert [entry["agentName"] for entry in chain] == ["First", "Second"]
+        assert [entry["agentName"] for entry in chain] == [
+            "First",
+            "Second",
+            "Third",
+            "Fourth",
+            "Fifth",
+        ]
 
-    def test_third_delegation_is_refused(self):
+    def test_a_manager_keeps_the_other_managers_and_the_primary(self):
         settings = _settings(
             [
                 _manager(name="First"),
@@ -176,10 +185,22 @@ class TestManagerChain:
 
         assert handover.available is True
         handover.advance()
+        assert [candidate["name"] for candidate in handover.candidates()] == [
+            "Second",
+            "Support Agent",
+        ]
         assert handover.available is True
         handover.advance()
-        assert handover.available is False
-        assert handover.next_settings is None
+        assert [candidate["name"] for candidate in handover.candidates()] == [
+            "First",
+            "Support Agent",
+        ]
+        [primary] = [
+            candidate
+            for candidate in handover.candidates()
+            if candidate["role"] == "primary"
+        ]
+        assert primary["role"] == "primary"
 
     def test_manager_settings_replace_persona_tools_and_attribution(self):
         manager = _manager()
@@ -194,6 +215,39 @@ class TestManagerChain:
         assert merged["managerChain"] == []
         assert merged["flowId"] == str(MANAGER_FLOW_ID)
         assert merged["flowVersionId"] == str(MANAGER_FLOW_VERSION_ID)
+
+    def test_a_manager_identity_does_not_inherit_the_primary_agent_id(self):
+        settings = {
+            **_settings([_manager()]),
+            "agentId": "flow-primary",
+            "agentVersionId": "version-primary",
+        }
+        handover = ManagerHandover(_claims(), settings)
+
+        [manager] = handover.candidates()
+
+        assert manager["id"] == str(MANAGER_FLOW_ID)
+        assert manager["versionId"] == str(MANAGER_FLOW_VERSION_ID)
+        assert manager["role"] == "manager"
+        assert manager["depth"] == 1
+        assert handover.next_identity == manager
+
+    def test_the_primary_is_a_candidate_after_a_manager_takes_over(self):
+        handover = ManagerHandover(
+            _claims(),
+            {
+                **_settings([_manager()]),
+                "agentId": "flow-primary",
+                "agentVersionId": "version-primary",
+            },
+        )
+        handover.advance()
+
+        candidates = handover.candidates()
+
+        assert [candidate["id"] for candidate in candidates] == ["flow-primary"]
+        assert candidates[0]["role"] == "primary"
+        assert handover.resolve_target("flow-primary") is not None
 
 
 class TestHandoverContext:
@@ -258,42 +312,39 @@ class TestHandoverContext:
         assert "voice-tester" in context
 
 
+class _ScriptedRunner:
+    """Stand-in for the session-owned handover runner."""
+
+    def __init__(self, turns: list[list[VoiceTurnFrame]]) -> None:
+        self._turns = list(turns)
+        self.calls: list[tuple[dict, str]] = []
+
+    async def run(self, *, payload: dict, transcript: str):
+        self.calls.append((payload, transcript))
+        for frame in self._turns.pop(0):
+            yield frame
+
+
 class TestHandoverAdapter:
-    def test_handover_swaps_to_the_manager_and_answers_in_the_same_turn(
-        self, monkeypatch
-    ):
+    def test_handover_runs_the_runner_and_mutes_the_primary(self):
         primary = _ScriptedBridge(
             [
                 [
                     VoiceTurnFrame(kind="tool_call", payload={"name": "delegate_to_manager"}),
-                    VoiceTurnFrame(kind="handover", payload={"reason": "billing"}),
+                    VoiceTurnFrame(
+                        kind="handover",
+                        payload={
+                            "to": {"id": "flow-manager"},
+                            "reason": "billing",
+                        },
+                    ),
+                    VoiceTurnFrame(kind="delta", text="Primary should stay quiet."),
                     VoiceTurnFrame(kind="done", payload=True),
                 ]
             ],
             _settings([_manager()]),
         )
-        manager = _ScriptedBridge(
-            [
-                [
-                    VoiceTurnFrame(kind="delta", text="Manager answer."),
-                    VoiceTurnFrame(kind="done", payload=True),
-                ]
-            ],
-            {},
-        )
-        created: list[dict] = []
-
-        def fake_bridge(*, claims, agent_settings, context_block=None):
-            created.append(
-                {
-                    "agent_settings": agent_settings,
-                    "context": context_block,
-                }
-            )
-            return manager
-
-        monkeypatch.setattr(llm_adapter, "VoiceChatBridge", fake_bridge)
-        monkeypatch.setattr(llm_adapter, "load_call_history", _empty_history)
+        runner = _ScriptedRunner([[]])
         handover = ManagerHandover(_claims(), primary.agent_settings)
         adapter = VoiceEngineLLM(
             bridge=primary,
@@ -301,20 +352,18 @@ class TestHandoverAdapter:
             provider="p",
             handover=handover,
         )
+        adapter.set_handover_runner(runner)
 
         chunks = _run(adapter)
 
-        assert [chunk.delta.content for chunk in chunks] == ["Manager answer."]
-        assert manager.transcripts == [("I need a refund", False)]
-        assert created[0]["agent_settings"]["agentName"] == "Billing Manager"
-        assert "billing" in created[0]["context"]
-        assert handover.active_name == "Billing Manager"
-        assert adapter.bridge is manager
-        assert primary.closed is True
+        assert chunks == []
+        assert runner.calls == [
+            ({"to": {"id": "flow-manager"}, "reason": "billing"}, "I need a refund")
+        ]
+        assert primary.transcripts == [("I need a refund", None)]
+        assert primary.instructions == [None]
 
-    def test_manager_failure_speaks_the_fallback_and_keeps_the_current_agent(
-        self, monkeypatch
-    ):
+    def test_handover_without_a_runner_speaks_the_fallback(self):
         primary = _ScriptedBridge(
             [
                 [
@@ -324,17 +373,6 @@ class TestHandoverAdapter:
             ],
             _settings([_manager()]),
         )
-        manager = _ScriptedBridge(
-            [[VoiceTurnFrame(kind="error", text="provider down")]],
-            {},
-        )
-
-        monkeypatch.setattr(
-            llm_adapter,
-            "VoiceChatBridge",
-            lambda **kwargs: manager,
-        )
-        monkeypatch.setattr(llm_adapter, "load_call_history", _empty_history)
         handover = ManagerHandover(_claims(), primary.agent_settings)
         adapter = VoiceEngineLLM(
             bridge=primary,
@@ -348,187 +386,73 @@ class TestHandoverAdapter:
         assert [chunk.delta.content for chunk in chunks] == [
             HANDOVER_FALLBACK_APOLOGY
         ]
-        assert adapter.bridge is primary
-        assert primary.closed is False
-        assert handover.available is True
 
-    def test_failed_handover_can_be_retried_on_the_next_turn(
-        self, monkeypatch
-    ):
+    def test_a_kickoff_instruction_is_sent_once_with_the_next_turn(self):
         primary = _ScriptedBridge(
             [
                 [
-                    VoiceTurnFrame(kind="handover", payload={"reason": "billing"}),
+                    VoiceTurnFrame(kind="delta", text="Manager answer."),
                     VoiceTurnFrame(kind="done", payload=True),
                 ],
                 [
-                    VoiceTurnFrame(kind="handover", payload={"reason": "billing"}),
+                    VoiceTurnFrame(kind="delta", text="Following answer."),
                     VoiceTurnFrame(kind="done", payload=True),
                 ],
             ],
             _settings([_manager()]),
         )
-        failing = _ScriptedBridge(
-            [[VoiceTurnFrame(kind="error", text="provider down")]],
-            {},
+        adapter = VoiceEngineLLM(
+            bridge=primary,
+            model="m",
+            provider="p",
         )
-        recovered = _ScriptedBridge(
+        adapter.skip_next_user_persist()
+        adapter.set_kickoff_instruction("kickoff")
+
+        assert [chunk.delta.content for chunk in _run(adapter)] == [
+            "Manager answer."
+        ]
+        assert [chunk.delta.content for chunk in _run(adapter)] == [
+            "Following answer."
+        ]
+        assert primary.transcripts == [
+            ("I need a refund", False),
+            ("I need a refund", None),
+        ]
+        assert primary.instructions == ["kickoff", None]
+
+    def test_handover_without_a_chain_speaks_the_fallback(self):
+        primary = _ScriptedBridge(
+            [
+                [
+                    VoiceTurnFrame(kind="handover", payload={"reason": "billing"}),
+                    VoiceTurnFrame(kind="done", payload=True),
+                ]
+            ],
+            _settings([]),
+        )
+        runner = _ScriptedRunner(
             [
                 [
                     VoiceTurnFrame(kind="delta", text="Manager answer."),
                     VoiceTurnFrame(kind="done", payload=True),
                 ]
-            ],
-            {},
+            ]
         )
-        attempts = [failing, recovered]
-
-        monkeypatch.setattr(
-            llm_adapter,
-            "VoiceChatBridge",
-            lambda **kwargs: attempts.pop(0),
-        )
-        monkeypatch.setattr(llm_adapter, "load_call_history", _empty_history)
-        handover = ManagerHandover(_claims(), primary.agent_settings)
         adapter = VoiceEngineLLM(
             bridge=primary,
             model="m",
             provider="p",
-            handover=handover,
+            handover=None,
         )
-
-        assert [_run(adapter)[0].delta.content] == [HANDOVER_FALLBACK_APOLOGY]
-        assert handover.available is True
-        assert adapter.bridge is primary
-
-        assert [_run(adapter)[0].delta.content] == ["Manager answer."]
-        assert handover.active_name == "Billing Manager"
-        assert adapter.bridge is recovered
-
-    def test_second_manager_can_delegate_but_a_third_is_refused(
-        self, monkeypatch
-    ):
-        first = _manager(name="First")
-        second = _manager(
-            name="Second",
-            flow_id=SECOND_MANAGER_FLOW_ID,
-            flow_version_id=SECOND_MANAGER_FLOW_VERSION_ID,
-        )
-        primary = _ScriptedBridge(
-            [
-                [
-                    VoiceTurnFrame(kind="handover", payload={"reason": "one"}),
-                    VoiceTurnFrame(kind="done", payload=True),
-                ]
-            ],
-            _settings([first, second]),
-        )
-        first_bridge = _ScriptedBridge(
-            [
-                [
-                    VoiceTurnFrame(kind="handover", payload={"reason": "two"}),
-                    VoiceTurnFrame(kind="done", payload=True),
-                ]
-            ],
-            {},
-        )
-        second_bridge = _ScriptedBridge(
-            [
-                [
-                    VoiceTurnFrame(kind="handover", payload={"reason": "three"}),
-                    VoiceTurnFrame(kind="done", payload=True),
-                ]
-            ],
-            {},
-        )
-        bridges = [first_bridge, second_bridge]
-
-        monkeypatch.setattr(
-            llm_adapter,
-            "VoiceChatBridge",
-            lambda **kwargs: bridges.pop(0),
-        )
-        monkeypatch.setattr(llm_adapter, "load_call_history", _empty_history)
-        handover = ManagerHandover(_claims(), primary.agent_settings)
-        adapter = VoiceEngineLLM(
-            bridge=primary,
-            model="m",
-            provider="p",
-            handover=handover,
-        )
+        adapter.set_handover_runner(runner)
 
         chunks = _run(adapter)
 
         assert [chunk.delta.content for chunk in chunks] == [
             HANDOVER_FALLBACK_APOLOGY
         ]
-        assert handover.active_name == "Second"
-        assert adapter.bridge is second_bridge
-
-
-class TestDelegateRouting:
-    def test_tools_end_the_turn_after_a_delegate_call(self):
-        state = {
-            "messages": [
-                AIMessage(
-                    content="",
-                    tool_calls=[
-                        {
-                            "id": "call-1",
-                            "name": "delegate_to_manager",
-                            "args": {"reason": "billing"},
-                        }
-                    ],
-                ),
-                ToolMessage(
-                    content="Handover requested.",
-                    tool_call_id="call-1",
-                ),
-            ]
-        }
-
-        assert _after_tools(state) == "__end__"
-
-    def test_tools_continue_to_the_model_without_a_delegate_call(self):
-        state = {
-            "messages": [
-                AIMessage(
-                    content="",
-                    tool_calls=[
-                        {"id": "call-1", "name": "demo_lookup", "args": {}}
-                    ],
-                ),
-                ToolMessage(content="result", tool_call_id="call-1"),
-            ]
-        }
-
-        assert _after_tools(state) == "model"
-
-    def test_non_voice_turn_never_ends_on_a_delegate_call(self):
-        state = {
-            "messages": [
-                AIMessage(
-                    content="",
-                    tool_calls=[
-                        {
-                            "id": "call-1",
-                            "name": "delegate_to_manager",
-                            "args": {"reason": "billing"},
-                        }
-                    ],
-                ),
-                ToolMessage(
-                    content="Handover requested.",
-                    tool_call_id="call-1",
-                ),
-            ]
-        }
-
-        assert _after_tools(state, voice_handover=False) == "model"
-
-
-async def _empty_history(_claims) -> list:
-    return []
+        assert runner.calls == []
 
 
 def test_delegate_tool_results_are_stable():
@@ -537,16 +461,20 @@ def test_delegate_tool_results_are_stable():
 
 
 def test_delegate_tool_binds_livekit_arguments():
-    reasons: list[str] = []
+    calls: list[tuple[str, str]] = []
 
-    async def on_delegate(reason: str) -> str:
-        reasons.append(reason)
-        return DELEGATE_ACCEPTED
+    async def on_delegate(target_id: str, reason: str) -> str:
+        calls.append((target_id, reason))
+        return "HANDOVER_CONFIRMATION_REQUIRED."
 
-    tool = build_delegate_tool(on_delegate)
+    tool = build_delegate_tool(
+        [{"id": "flow-manager", "name": "Billing Manager"}],
+        on_delegate,
+    )
     args, kwargs = prepare_function_arguments(
-        fnc=tool, json_arguments='{"reason":"booking"}'
+        fnc=tool,
+        json_arguments='{"reason":"booking","target_agent_id":"flow-manager"}',
     )
 
-    assert asyncio.run(tool(*args, **kwargs)) == DELEGATE_ACCEPTED
-    assert reasons == ["booking"]
+    assert asyncio.run(tool(*args, **kwargs)) == "HANDOVER_CONFIRMATION_REQUIRED."
+    assert calls == [("flow-manager", "booking")]

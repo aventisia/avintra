@@ -1,4 +1,6 @@
 using System.Text.Json.Nodes;
+using AspNetToolkit.Enums;
+using WorkspaceAPIs.Entities;
 using WorkspaceAPIs.Features.VoiceTelephony;
 using WorkspaceAPIs.Helpers;
 
@@ -167,9 +169,116 @@ public static class VoiceAgentEscalationValidationHarness
             AssertNull(VoiceEscalationRules.Validate(withOwnDomain));
         });
 
+        failures += Run("E13 a manager chain is rejected when a manager's engine is invalid", () =>
+        {
+            var levels = new[]
+            {
+                ManagerLevel("Billing Manager", "realtime", "openai", string.Empty),
+            };
+
+            var error = VoiceAgentManagerChainHelpers.ValidateManagerLevels(levels, EnabledModels);
+
+            AssertContains("Billing Manager", error);
+            AssertContains("requires a realtime provider and model", error);
+        });
+
+        failures += Run("E14 a manager chain is rejected when a manager's model is not enabled", () =>
+        {
+            var levels = new[]
+            {
+                ManagerLevel("Billing Manager", "realtime", "openai", "gpt-4o"),
+            };
+
+            var error = VoiceAgentManagerChainHelpers.ValidateManagerLevels(levels, EnabledModels);
+
+            AssertContains("Billing Manager", error);
+            AssertContains("not enabled for this tenant", error);
+        });
+
+        failures += Run("E15 a valid manager chain passes publish validation", () =>
+        {
+            var levels = new[]
+            {
+                ManagerLevel("Billing Manager", "realtime", "openai", "gpt-realtime"),
+            };
+
+            AssertNull(VoiceAgentManagerChainHelpers.ValidateManagerLevels(levels, EnabledModels));
+            AssertNull(VoiceAgentManagerChainHelpers.ValidateManagerLevels([], EnabledModels));
+        });
+
+        failures += Run("E16 the ordered manager array wins over the legacy single target", () =>
+        {
+            var config = new JsonObject
+            {
+                [VoiceAgentGraphHelpers.ManagerAgentsKey] = new JsonArray("flow-a", " flow-b "),
+                [VoiceAgentGraphHelpers.ManagerAgentKey] = "flow-legacy",
+            };
+
+            AssertSequence(
+                ["flow-a", "flow-b"],
+                VoiceAgentManagerChainHelpers.GetManagerTargets(config));
+        });
+
+        failures += Run("E17 the legacy single target is a one-item fallback", () =>
+        {
+            var config = new JsonObject
+            {
+                [VoiceAgentGraphHelpers.ManagerAgentKey] = " flow-legacy ",
+            };
+
+            AssertSequence(
+                ["flow-legacy"],
+                VoiceAgentManagerChainHelpers.GetManagerTargets(config));
+            AssertSequence([], VoiceAgentManagerChainHelpers.GetManagerTargets(new JsonObject()));
+        });
+
         Console.WriteLine($"\nResults: {(failures == 0 ? "ALL PASSED" : $"{failures} FAILED")}");
         return failures;
     }
+
+    private static readonly (string Provider, string Model, string? Capability)[] EnabledModels =
+    [
+        ("openai", "gpt-realtime", "Realtime"),
+    ];
+
+    private static VoiceManagerLevel ManagerLevel(
+        string name,
+        string engineMode,
+        string provider,
+        string model) =>
+        new()
+        {
+            Status = VoiceManagerLevelStatus.Ok,
+            Version = new FlowVersion
+            {
+                FlowId = Guid.NewGuid(),
+                ReactFlowObject = $$"""
+                {
+                  "nodes": [{
+                    "id": "voice-node-1",
+                    "type": "aiNode",
+                    "data": {
+                      "name": "{{VoiceAgentGraphHelpers.VoiceAgentNodeName}}",
+                      "inputs": [
+                        { "key": "{{VoiceAgentGraphHelpers.EngineModeKey}}", "value": "{{engineMode}}" },
+                        {
+                          "key": "{{VoiceAgentGraphHelpers.RealtimeVoiceKey}}",
+                          "value": { "provider": "{{provider}}", "model": "{{model}}", "credential_name": "byok" }
+                        }
+                      ]
+                    }
+                  }],
+                  "edges": []
+                }
+                """,
+                Flow = new Flow
+                {
+                    Name = name,
+                    Type = FlowTypesEnum.VoiceAgent,
+                    TenantId = Guid.NewGuid(),
+                },
+            },
+        };
 
     private static JsonObject Config(
         string? rulesJson,
@@ -241,5 +350,12 @@ public static class VoiceAgentEscalationValidationHarness
     {
         if (actual is null || !actual.Contains(expected, StringComparison.Ordinal))
             throw new InvalidOperationException($"Expected a value containing '{expected}', got '{actual}'.");
+    }
+
+    private static void AssertSequence(IReadOnlyList<string> expected, IReadOnlyList<string> actual)
+    {
+        if (!expected.SequenceEqual(actual))
+            throw new InvalidOperationException(
+                $"Expected [{string.Join(", ", expected)}], got [{string.Join(", ", actual)}].");
     }
 }

@@ -1,4 +1,10 @@
-import type { VoiceCaptionTurn, VoiceToolCall, VoiceTurnLatency } from "@avplatform/assistant-chat";
+import type {
+  VoiceAgentIdentity,
+  VoiceCaptionTurn,
+  VoiceHandoverState,
+  VoiceToolCall,
+  VoiceTurnLatency,
+} from "@avplatform/assistant-chat";
 
 import type { ConversationDto, ConversationMessageDto } from "../dtos/conversation.dto";
 import { ConversationMessageSenderEnum } from "../enums/conversation-message-sender.enum";
@@ -11,6 +17,8 @@ import type {
 
 const TRANSCRIPT_KEY = "ui_transcript";
 const TIMING_KEY = "voice_turn_timing";
+const HANDOVER_KEY = "voice_handover";
+const AGENT_KEY = "agent";
 const KB_CONTEXT_PATTERN = /\[Knowledge Base Context\][\s\S]*?\[\/Knowledge Base Context\]\s*/g;
 
 // IMPORTANT NOTE: pipeline calls saved the KB block as the caller message, so
@@ -20,6 +28,63 @@ const toCallerText = (content: string): string => content.replace(KB_CONTEXT_PAT
 
 const toNumber = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const toAgentRole = (value: unknown): VoiceAgentIdentity["role"] | undefined => {
+  if (typeof value !== "string") return undefined;
+  const role = value.toLowerCase();
+  return role === "primary" || role === "manager" ? role : undefined;
+};
+
+const toAgentIdentity = (value: unknown): VoiceAgentIdentity | undefined => {
+  if (!isRecord(value)) return undefined;
+  const { id, name, versionId, role, depth } = value;
+  const normalizedRole = toAgentRole(role);
+  if (typeof id !== "string" || !normalizedRole || typeof depth !== "number") {
+    return undefined;
+  }
+  return {
+    id,
+    name: typeof name === "string" ? name : "",
+    versionId: typeof versionId === "string" ? versionId : "",
+    role: normalizedRole,
+    depth,
+  };
+};
+
+const toHandoverState = (
+  value: unknown,
+  phase: VoiceHandoverState["phase"] = "completed",
+): VoiceHandoverState | undefined => {
+  if (!isRecord(value)) return undefined;
+  const requestId = value.requestId;
+  const from = toAgentIdentity(value.from);
+  const to = toAgentIdentity(value.to);
+  if (typeof requestId !== "string" || !from || !to) return undefined;
+  return {
+    requestId,
+    phase,
+    from,
+    to,
+    ...(typeof value.reason === "string" ? { reason: value.reason } : {}),
+  };
+};
+
+const handoverFromFrames = (frames: unknown): VoiceHandoverState | undefined => {
+  if (!Array.isArray(frames)) return undefined;
+  for (const frame of frames) {
+    if (!isRecord(frame)) continue;
+    if (frame.type !== "handover" && frame.type !== "handover.failed") continue;
+    const state = toHandoverState(
+      frame.output,
+      frame.type === "handover.failed" ? "failed" : "completed",
+    );
+    if (state) return state;
+  }
+  return undefined;
+};
 
 const toLatency = (
   metadata: Record<string, unknown> | null | undefined,
@@ -89,11 +154,22 @@ export const toVoiceConversationTurns = (
 
   for (const message of messages) {
     const latency = toLatency(message.metadata);
+    const agent = toAgentIdentity(message.metadata?.[AGENT_KEY]);
 
     // IMPORTANT NOTE: pipeline turns store a UI-only transcript row with the same
-    // text; only its timing is used, never its content.
+    // text; only its timing and handover frame are used, never its content.
     if (message.metadata?.[TRANSCRIPT_KEY] === true) {
       if (latency) turns = attachLatency(turns, latency);
+      const handover = handoverFromFrames(message.metadata?.frames);
+      if (handover) {
+        turns.push({
+          id: `handover-${message.id}`,
+          speaker: "agent",
+          text: "",
+          createdAt: message.createdOn,
+          handover,
+        });
+      }
       continue;
     }
 
@@ -114,6 +190,7 @@ export const toVoiceConversationTurns = (
       const toolCalls = pendingToolCalls;
       pendingToolCalls = [];
       pendingToolCreatedAt = undefined;
+      const handover = toHandoverState(message.metadata?.[HANDOVER_KEY]);
       turns.push({
         id: message.id,
         speaker: "agent",
@@ -121,6 +198,8 @@ export const toVoiceConversationTurns = (
         createdAt: message.createdOn,
         latency,
         ...(toolCalls.length ? { toolCalls } : {}),
+        ...(agent ? { agent } : {}),
+        ...(handover ? { handover } : {}),
       });
     }
   }

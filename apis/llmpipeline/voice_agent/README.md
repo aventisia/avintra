@@ -35,6 +35,60 @@ bind every configured tool and skill for the whole call, so a voice turn pays
 no extra model call. Both engines publish each configured skill once as `skill.call` when
 the call starts.
 
+## Manager handover
+
+A voice flow may select up to five manager agents. The registry is flat: every
+selected agent is a peer, so any agent may hand over to any other agent, and a
+manager may hand back to the primary. Every agent response carries
+`{ id, name, versionId, role, depth }`: `id` is the agent's `flowId`,
+`versionId` its published `flowVersionId`, `role` is `primary` or `manager`, and
+`depth` is `0` for the primary and `1`–`5` for a manager in configuration
+order. Pipeline rows and the realtime transcript writer persist it as
+`metadata.agent`; `transcript.final` assistant events carry it live, and the
+caller's events do not.
+
+`ManagerHandover` owns the active agent and merges each manager's full published
+settings over the primary. A switch never happens on the delegate tool call: the
+tool records a `PendingHandover` (target, reason, question) and asks the caller
+for permission, and only a short, unambiguous yes resolves it. No, unclear (asked
+twice at most), expired (15 minutes), or interrupted requests never switch, and
+human escalation clears the request. `handover.started` fires after yes,
+`handover.completed` once the manager is live, and `handover.failed` with a code
+and message when validation, resource build, or the switch fails. The same
+request ID goes on all three events, the `handover` frame, and the persisted
+divider. `agent.state` publishes the active identity at session start and after
+each successful handover. A failed handover keeps the current agent and speaks
+the existing apology.
+
+The active agent may ask the caller about any other agent in the registry: the
+primary about any manager, and a manager about the other managers or the primary.
+The manager's engine, provider, model, credential, voice, persona, tools,
+knowledge base, skills, memory, variables, and pronunciations all switch with it.
+Managers without engine keys keep the primary's engine.
+
+| From → to | Action |
+| --- | --- |
+| pipeline → pipeline | Swap the bridge and STT/TTS on the running agent, update VAD/endpointing, answer in the same turn. |
+| realtime → realtime, same model and voice | Update instructions and tools in place. |
+| realtime → realtime, different model or voice | Build a new realtime agent and wait for the activity handoff before its kickoff reply. |
+| pipeline → realtime | End the pipeline turn, install a realtime agent, wait for the handoff, then kick off the manager turn. |
+| realtime → pipeline | Build the bridge/STT/TTS, install a pipeline agent, then kick off the manager turn. |
+
+A cross-engine switch never runs inside the live tool or stream:
+`AgentSession.update_agent` drains the current activity. The realtime delegate
+tool returns `StopResponse` and schedules the switch; the pipeline schedules it
+after its stream ends. The caller's row is stored once (the kickoff turn skips
+its own user persist), and recording, consent, the room, and the conversation
+never restart. The switch retires only the old engine resources: bridge and
+knowledge prefetcher, STT usage, realtime writer and usage recorder.
+
+History dividers come from the turn that handed over: a pipeline turn keeps the
+`handover` frame in its `ui_transcript` metadata, and a realtime turn writes
+`metadata.voice_handover` on the manager's first assistant row (or first pipeline
+assistant row for realtime-to-pipeline). Text chats with a voice agent run their
+manager turn inside the same response and reuse the same identity and frame
+contract.
+
 ## Pipeline latency
 
 `stt_adapter.py` selects `elevenlabs.STT(model="scribe_v2_realtime")` for that
@@ -72,7 +126,8 @@ stream that fails before its first frame falls back to that non-streaming call
 for the same sentence; a failure after audio has started stops the sentence
 without replaying it.
 
-One provider serves the whole call. When the call starts, `warm()` runs the credit
+One provider serves the call until a manager handover replaces it. When the call
+starts, `warm()` runs the credit
 check and credential lookup in the background, and `VoiceChatBridge.start_warm_up`
 loads the tools and builds the chat graph, so the first reply pays for neither.
 The first turn waits for the graph warm-up only if it is still running. A sentence

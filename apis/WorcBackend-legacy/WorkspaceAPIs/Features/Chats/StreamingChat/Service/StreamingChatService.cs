@@ -9,6 +9,7 @@ using ExecutorLibrary.Models;
 using WorkspaceAPIs.Features.Chats.ChatProjects.Helpers;
 using WorkspaceAPIs.Features.Chats.StreamingChat.DTOs;
 using WorkspaceAPIs.Features.TenantModelProvider.Helpers;
+using WorkspaceAPIs.Features.VoiceSessions.DTOs;
 using WorkspaceAPIs.Features.VoiceSessions.Service;
 using WorkspaceAPIs.Services;
 
@@ -347,7 +348,7 @@ public class StreamingChatService : IStreamingChatService
             modelSelection = nodeSelection;
         }
 
-        var llmPayload = BuildLlmPayload(request, flowVersion, nodeConfig, modelSelection);
+        var llmPayload = await BuildLlmPayloadAsync(request, flowVersion, nodeConfig, modelSelection, cancellationToken);
         var replyText = new StringBuilder();
         await foreach (var chunk in RelayPipelineStreamAsync(
             "/api/chat/completions/normalized",
@@ -1009,15 +1010,12 @@ public class StreamingChatService : IStreamingChatService
         return (flowVersion, configObj);
     }
 
-    /// <summary>
-    /// Builds the llmpipeline LLMGenerationRequest payload from the resolved AI node config.
-    /// A model picked for this turn overrides the node configuration.
-    /// </summary>
-    private object BuildLlmPayload(
+    private async Task<object> BuildLlmPayloadAsync(
         StreamingChatRequestDto request,
         WorkspaceAPIs.Entities.FlowVersion flowVersion,
         JsonNode nodeConfig,
-        LlmModelSelection? modelSelection)
+        LlmModelSelection? modelSelection,
+        CancellationToken cancellationToken)
     {
         var isVoiceAgent = flowVersion.Flow?.Type == FlowTypesEnum.VoiceAgent;
         var voiceSettings = isVoiceAgent
@@ -1029,6 +1027,43 @@ public class StreamingChatService : IStreamingChatService
                 string.Empty,
                 string.Empty)
             : null;
+
+        var managers = new List<VoiceManagerAgentSettingsDto>();
+        if (isVoiceAgent)
+        {
+            var registry = await VoiceAgentManagerChainHelpers.LoadManagerRegistryAsync(
+                _unitOfWork,
+                _resourceUserAccessService,
+                flowVersion.FlowId,
+                nodeConfig as JsonObject ?? new JsonObject(),
+                _userId,
+                flowVersion.TenantId,
+                cancellationToken: cancellationToken);
+            managers = registry.Levels
+                .Select(level => VoiceAgentSettingsFactory.CreateManager(
+                    level.Version!.Id,
+                    level.Version.FlowId,
+                    level.Version.Flow.Name,
+                    level.NodeConfig!))
+                .ToList();
+        }
+
+        var activeIndex = isVoiceAgent && managers.Count > 0
+            ? await ResolveActiveAgentIndexAsync(request, voiceSettings!, managers, cancellationToken)
+            : 0;
+
+        var activeSettings = isVoiceAgent
+            ? activeIndex == 0
+                ? voiceSettings!
+                : VoiceAgentSettingsFactory.CreateEffective(voiceSettings!, managers[activeIndex - 1])
+            : null;
+        var activeFields = isVoiceAgent
+            ? BuildVoiceRequestFields(activeSettings!, activeIndex == 0 ? activeSettings!.Introduction : null)
+            : null;
+        var chainEntries = isVoiceAgent && managers.Count > 0
+            ? BuildManagerChainEntries(voiceSettings!, managers, activeIndex)
+            : null;
+        var managerChain = chainEntries;
 
         var modelConfig = isVoiceAgent
             ? null
@@ -1051,13 +1086,12 @@ public class StreamingChatService : IStreamingChatService
         var enableDynamicActions = GetBoolProperty(actionsConfig, "enableDynamicActions") ?? false;
         var followUpMessagePrompt = GetStringProperty(actionsConfig, "followUpMessagePrompt");
 
-        var skillNames = isVoiceAgent ? voiceSettings?.Skills : GetStringArrayProperty(skillsConfig, "skills");
+        var skillNames = isVoiceAgent ? activeFields!.SkillNames : GetStringArrayProperty(skillsConfig, "skills");
         var hasSkillNames = skillNames is { Count: > 0 };
 
-        var voiceSystemPrompt = voiceSettings?.Persona.SystemPrompt;
+        var voiceSystemPrompt = activeFields?.VoiceSystemPrompt;
         var firstSpeaker = voiceSettings?.FirstSpeaker ?? "human";
-        var introductionText = voiceSettings?.Introduction;
-        var managerChain = isVoiceAgent ? voiceSettings?.ManagerChain : null;
+        var introductionText = activeFields?.IntroductionText;
         var conversationId = request.ConversationId?.ToString() ?? (request.IsTempChat ? null : Guid.NewGuid().ToString());
 
         // Build the ordered input message list: system prompt, follow-up prompt, then chat history.
@@ -1082,21 +1116,9 @@ public class StreamingChatService : IStreamingChatService
 
         // tool_config: array of { tool, credential_name, actions: [{action, approval}] }
         var toolConfig = new List<object>();
-        if (isVoiceAgent && voiceSettings is not null)
+        if (isVoiceAgent && activeFields is not null)
         {
-            foreach (var tool in voiceSettings.Tools)
-            {
-                toolConfig.Add(new
-                {
-                    tool = tool.Tool,
-                    credential_name = tool.CredentialName,
-                    actions = tool.Actions.Select(action => new
-                    {
-                        action = action.Action,
-                        approval = action.Approval,
-                    }).ToList(),
-                });
-            }
+            toolConfig = activeFields.ToolConfig;
         }
         else if (toolsConfig is not null)
         {
@@ -1130,30 +1152,24 @@ public class StreamingChatService : IStreamingChatService
         }
 
         var kbNames = isVoiceAgent
-            ? voiceSettings?.KnowledgeBase.Names
+            ? activeFields!.KbNames
             : kbConfig is JsonObject kb && kb.TryGetPropertyValue("knowledgeBase", out var kbNode) && kbNode is JsonArray kbArray
                 ? kbArray.Where(x => x is not null).Select(x => x!.ToString()).ToList()
                 : null;
         var hasKbNames = kbNames is { Count: > 0 };
         var topK = hasKbNames
-            ? (isVoiceAgent ? voiceSettings!.KnowledgeBase.TopK : GetIntProperty(kbConfig, "numberOfChunks") ?? 5)
+            ? (isVoiceAgent ? activeFields!.TopK : GetIntProperty(kbConfig, "numberOfChunks") ?? 5)
             : (int?)null;
         var sourceThreshold = hasKbNames
-            ? (isVoiceAgent ? voiceSettings!.KnowledgeBase.SourceThreshold : GetDoubleProperty(kbConfig, "sourceThreshold"))
+            ? (isVoiceAgent ? activeFields!.SourceThreshold : GetDoubleProperty(kbConfig, "sourceThreshold"))
             : null;
         var maxOutputTokens = isVoiceAgent
-            ? voiceSettings?.Llm.MaxOutputTokens
+            ? activeSettings!.Llm.MaxOutputTokens
             : GetIntProperty(modelConfig, "max_output_tokens");
         var maxShortTermTurns = isVoiceAgent
-            ? voiceSettings?.Memory.MaxShortTermTurns
+            ? activeFields!.MaxShortTermTurns
             : GetIntProperty(memoryConfig, "maxDataStored");
-        var pronunciations = isVoiceAgent
-            ? voiceSettings?.Pronunciations.Select(item => new
-            {
-                term = item.Term,
-                pronunciation = item.Pronunciation,
-            }).ToList()
-            : null;
+        var pronunciations = isVoiceAgent ? activeFields!.Pronunciations : null;
         var sfx = isVoiceAgent && voiceSettings?.SoundEffects is { } soundEffects
             ? new
             {
@@ -1163,10 +1179,10 @@ public class StreamingChatService : IStreamingChatService
             }
             : null;
 
-        var provider = isVoiceAgent ? voiceSettings?.Llm.Provider : GetStringProperty(modelConfig, "provider");
-        var model = isVoiceAgent ? voiceSettings?.Llm.Model : GetStringProperty(modelConfig, "model");
-        var reasoningEffort = isVoiceAgent ? voiceSettings?.Llm.ReasoningEffort : GetStringProperty(modelConfig, "reasoning_effort");
-        var credentialName = isVoiceAgent ? voiceSettings?.Llm.CredentialName : CredentialReferenceUtil.Resolve(modelConfig);
+        var provider = isVoiceAgent ? activeSettings!.Llm.Provider : GetStringProperty(modelConfig, "provider");
+        var model = isVoiceAgent ? activeSettings!.Llm.Model : GetStringProperty(modelConfig, "model");
+        var reasoningEffort = isVoiceAgent ? activeSettings!.Llm.ReasoningEffort : GetStringProperty(modelConfig, "reasoning_effort");
+        var credentialName = isVoiceAgent ? activeSettings!.Llm.CredentialName : CredentialReferenceUtil.Resolve(modelConfig);
 
         return new
         {
@@ -1181,6 +1197,7 @@ public class StreamingChatService : IStreamingChatService
             introduction_text = introductionText,
             voice_system_prompt = voiceSystemPrompt,
             manager_chain = managerChain,
+            agent_metadata = isVoiceAgent ? VoiceAgentSettingsFactory.CreateIdentity(activeSettings!, activeIndex) : null,
             generate_followup_messages = enableDynamicActions,
             stream = true,
             is_temp_chat = request.IsTempChat,
@@ -1204,13 +1221,163 @@ public class StreamingChatService : IStreamingChatService
                     ai = voiceSettings.Redaction.Ai,
                 }
                 : null,
-            flow_version_id = flowVersion.Id.ToString(),
+            flow_version_id = isVoiceAgent ? activeSettings!.FlowVersionId.ToString() : flowVersion.Id.ToString(),
             channel = ToChannelName(isVoiceAgent ? ConversationChannelEnum.Voice : ConversationChannelEnum.Chat),
             ref_type = "Agent",
-            ref_id = flowVersion.FlowId.ToString(),
-            ref_name = flowVersion.Flow?.Name ?? string.Empty,
+            ref_id = isVoiceAgent ? activeSettings!.FlowId.ToString() : flowVersion.FlowId.ToString(),
+            ref_name = isVoiceAgent ? activeSettings!.AgentName : flowVersion.Flow?.Name ?? string.Empty,
             action = "AgentExecution"
         };
+    }
+
+    /// <summary>The text-chat fields one resolved agent contributes to a payload or a chain entry.</summary>
+    private sealed record VoiceRequestFields(
+        string? VoiceSystemPrompt,
+        List<object> ToolConfig,
+        List<string> KbNames,
+        int TopK,
+        double? SourceThreshold,
+        List<string> SkillNames,
+        int? MaxShortTermTurns,
+        List<object> Pronunciations,
+        string RefName,
+        Guid RefId,
+        Guid FlowVersionId,
+        string? IntroductionText);
+
+    private static VoiceRequestFields BuildVoiceRequestFields(
+        VoiceAgentSettingsDto settings,
+        string? introductionText)
+    {
+        var toolConfig = settings.Tools
+            .Select(tool => (object)new
+            {
+                tool = tool.Tool,
+                credential_name = tool.CredentialName,
+                actions = tool.Actions.Select(action => new
+                {
+                    action = action.Action,
+                    approval = action.Approval,
+                }).ToList(),
+            })
+            .ToList();
+        var pronunciations = settings.Pronunciations
+            .Select(item => (object)new
+            {
+                term = item.Term,
+                pronunciation = item.Pronunciation,
+            })
+            .ToList();
+
+        return new VoiceRequestFields(
+            settings.Persona.SystemPrompt,
+            toolConfig,
+            settings.KnowledgeBase.Names,
+            settings.KnowledgeBase.TopK,
+            settings.KnowledgeBase.SourceThreshold,
+            settings.Skills,
+            settings.Memory.MaxShortTermTurns,
+            pronunciations,
+            settings.AgentName,
+            settings.FlowId,
+            settings.FlowVersionId,
+            introductionText);
+    }
+
+    private static List<object> BuildManagerChainEntries(
+        VoiceAgentSettingsDto voiceSettings,
+        IReadOnlyList<VoiceManagerAgentSettingsDto> managers,
+        int activeIndex)
+    {
+        var entries = new List<object>();
+        for (var index = 0; index < managers.Count; index++)
+        {
+            if (index + 1 == activeIndex)
+                continue;
+            entries.Add(BuildManagerChainEntry(voiceSettings, managers[index], index + 1));
+        }
+
+        entries.Add(BuildManagerChainEntry(voiceSettings, null, 0));
+        return entries;
+    }
+
+    private static object BuildManagerChainEntry(
+        VoiceAgentSettingsDto voiceSettings,
+        VoiceManagerAgentSettingsDto? manager,
+        int depth)
+    {
+        var effective = manager is null
+            ? voiceSettings
+            : VoiceAgentSettingsFactory.CreateEffective(voiceSettings, manager);
+        var fields = BuildVoiceRequestFields(effective, null);
+        return new
+        {
+            agent = VoiceAgentSettingsFactory.CreateIdentity(effective, depth),
+            request = new
+            {
+                voice_system_prompt = fields.VoiceSystemPrompt,
+                tool_config = fields.ToolConfig,
+                kb_names = fields.KbNames,
+                top_k = fields.TopK,
+                source_threshold = fields.SourceThreshold,
+                skill_names = fields.SkillNames,
+                max_short_term_turns = fields.MaxShortTermTurns,
+                pronunciations = fields.Pronunciations,
+                ref_name = fields.RefName,
+                ref_id = fields.RefId.ToString(),
+                flow_version_id = fields.FlowVersionId.ToString(),
+                introduction_text = fields.IntroductionText,
+            },
+        };
+    }
+
+    private async Task<int> ResolveActiveAgentIndexAsync(
+        StreamingChatRequestDto request,
+        VoiceAgentSettingsDto voiceSettings,
+        IReadOnlyList<VoiceManagerAgentSettingsDto> managers,
+        CancellationToken cancellationToken)
+    {
+        if (request.IsTempChat || request.ConversationId is not Guid conversationId)
+            return 0;
+
+        var metadataRows = await _unitOfWork.ConversationMessageRepo
+            .GetByConditionAsync(w =>
+                w.ConversationId == conversationId &&
+                w.Conversation!.UserId == _userId &&
+                w.Metadata != null)
+            .OrderByDescending(w => w.CreatedOn)
+            .Take(20)
+            .Select(s => s.Metadata)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        foreach (var metadata in metadataRows)
+        {
+            if (VoiceAgentIdentityHelpers.ReadAgentId(metadata) is string agentId)
+            {
+                if (string.Equals(
+                        agentId,
+                        voiceSettings.FlowId.ToString(),
+                        StringComparison.OrdinalIgnoreCase))
+                    return 0;
+
+                for (var index = 0; index < managers.Count; index++)
+                {
+                    if (string.Equals(
+                            agentId,
+                            managers[index].FlowId.ToString(),
+                            StringComparison.OrdinalIgnoreCase))
+                        return index + 1;
+                }
+
+                return 0;
+            }
+
+            if (VoiceAgentIdentityHelpers.ReadDepth(metadata) is int depth)
+                return depth <= managers.Count ? depth : 0;
+        }
+
+        return 0;
     }
 
     private async Task<string?> BuildConversationFilesPromptAsync(Guid? conversationId, CancellationToken cancellationToken)
