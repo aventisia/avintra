@@ -19,7 +19,10 @@ if TYPE_CHECKING:
     from ..session_runtime import VoiceSession
 
 HUMAN_IDENTITY = "human"
-HUMAN_LEG_TIMEOUT_SECONDS = 45
+# IMPORTANT NOTE: the budget must cover Twilio ringing the human (30 s), the spoken
+# briefing, and the 15 s accept gather; the worker cannot see those phases, so a
+# shorter wait cancelled a leg the human had already accepted.
+HUMAN_LEG_TIMEOUT_SECONDS = 90
 PHONE = "phone"
 SIP = "sip"
 
