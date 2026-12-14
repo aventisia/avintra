@@ -107,6 +107,7 @@ class RealtimeToolBridge:
         blocked: Callable[[], bool] | None = None,
         knowledge: KnowledgePrefetcher | None = None,
         on_delegate: DelegateHandler | None = None,
+        delegate_candidates: list[dict[str, Any]] | None = None,
     ) -> None:
         self._claims = claims
         self._agent_settings = agent_settings
@@ -115,6 +116,7 @@ class RealtimeToolBridge:
         self._blocked = blocked
         self._knowledge = knowledge
         self._on_delegate = on_delegate
+        self._delegate_candidates = list(delegate_candidates or [])
         self._registry = registry or ToolRegistry()
         self._request = _tool_request(claims, agent_settings)
         self._user = build_user(claims)
@@ -152,8 +154,10 @@ class RealtimeToolBridge:
 
         if self.has_knowledge_search:
             tools.append(self._knowledge_tool())
-        if self._on_delegate is not None:
-            tools.append(build_delegate_tool(self._on_delegate))
+        if self._on_delegate is not None and self._delegate_candidates:
+            tools.append(
+                build_delegate_tool(self._delegate_candidates, self._on_delegate)
+            )
         return tools
 
     async def _configured_tools(self) -> list[BaseTool]:

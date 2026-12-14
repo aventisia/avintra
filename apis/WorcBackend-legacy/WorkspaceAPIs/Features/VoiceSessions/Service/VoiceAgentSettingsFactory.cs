@@ -150,6 +150,12 @@ public static class VoiceAgentSettingsFactory
             FlowVersionId = flowVersionId,
             FlowId = flowId,
             AgentName = agentName ?? string.Empty,
+            EngineMode = ReadManagerEngineMode(nodeConfig),
+            Llm = ReadManagerModel(nodeConfig, VoiceAgentGraphHelpers.PipelineLlmKey),
+            Stt = ReadManagerModel(nodeConfig, VoiceAgentGraphHelpers.PipelineSpeechToTextKey),
+            Tts = ReadManagerModel(nodeConfig, VoiceAgentGraphHelpers.PipelineTextToSpeechKey),
+            Realtime = ReadManagerModel(nodeConfig, VoiceAgentGraphHelpers.RealtimeVoiceKey),
+            TtsVoice = ReadManagerOutput(nodeConfig, VoiceAgentGraphHelpers.PipelineVoiceKey),
             Persona = ReadPersona(nodeConfig, variables),
             SpokenStyleGuidance = SpokenStyleGuidance,
             Tools = ReadTools(GetArray(nodeConfig, VoiceAgentGraphHelpers.ToolsConfigKey)),
@@ -160,6 +166,69 @@ public static class VoiceAgentSettingsFactory
             Pronunciations = ReadPronunciations(nodeConfig),
         };
     }
+
+    /// <summary>
+    /// Overlays one manager's identity, engine, and answer surface on the primary
+    /// agent's call-scoped settings. A manager entry without engine keys keeps the
+    /// primary's engine for backward compatibility.
+    /// </summary>
+    public static VoiceAgentSettingsDto CreateEffective(
+        VoiceAgentSettingsDto primary,
+        VoiceManagerAgentSettingsDto manager)
+    {
+        return new VoiceAgentSettingsDto
+        {
+            FlowVersionId = manager.FlowVersionId,
+            FlowId = manager.FlowId,
+            AgentName = manager.AgentName,
+            EngineMode = manager.EngineMode ?? primary.EngineMode,
+            PreemptiveGeneration = primary.PreemptiveGeneration,
+            CallRecording = primary.CallRecording,
+            CallRecordingConsentRequired = primary.CallRecordingConsentRequired,
+            TenantContainer = primary.TenantContainer,
+            NoiseCancellation = primary.NoiseCancellation,
+            FirstSpeaker = primary.FirstSpeaker,
+            Introduction = null,
+            Llm = manager.Llm ?? primary.Llm,
+            Stt = manager.Stt ?? primary.Stt,
+            Tts = manager.Tts ?? primary.Tts,
+            Realtime = manager.Realtime ?? primary.Realtime,
+            TtsVoice = manager.TtsVoice ?? primary.TtsVoice,
+            Persona = manager.Persona,
+            SpokenStyleGuidance = manager.SpokenStyleGuidance,
+            Tools = manager.Tools,
+            KnowledgeBase = manager.KnowledgeBase,
+            Skills = manager.Skills,
+            Memory = manager.Memory,
+            Variables = manager.Variables,
+            Pronunciations = manager.Pronunciations,
+            SoundEffects = primary.SoundEffects,
+            Escalation = primary.Escalation,
+            Redaction = primary.Redaction,
+        };
+    }
+
+    private static string? ReadManagerEngineMode(JsonObject nodeConfig)
+    {
+        var value = GetString(nodeConfig, VoiceAgentGraphHelpers.EngineModeKey);
+        return string.IsNullOrWhiteSpace(value) ? null : NormalizeEngineMode(value);
+    }
+
+    private static VoiceModelSettingsDto? ReadManagerModel(JsonObject nodeConfig, string key) =>
+        GetObject(nodeConfig, key) is null ? null : ReadModel(GetObject(nodeConfig, key));
+
+    private static VoiceOutputSettingsDto? ReadManagerOutput(JsonObject nodeConfig, string key) =>
+        GetObject(nodeConfig, key) is null ? null : ReadOutput(GetObject(nodeConfig, key));
+
+    /// <summary>Builds the identity of one resolved agent at its delegation depth.</summary>
+    public static VoiceAgentIdentityDto CreateIdentity(VoiceAgentSettingsDto settings, int depth) => new()
+    {
+        Id = settings.FlowId,
+        Name = settings.AgentName,
+        VersionId = settings.FlowVersionId,
+        Role = depth == 0 ? "primary" : "manager",
+        Depth = depth,
+    };
 
     private static VoicePersonaSettingsDto ReadPersona(
         JsonObject nodeConfig,

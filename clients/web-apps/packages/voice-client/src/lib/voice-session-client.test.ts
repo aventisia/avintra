@@ -199,6 +199,41 @@ describe("VoiceSessionClient turn times", () => {
   });
 });
 
+describe("VoiceSessionClient agent identity", () => {
+  it("starts on the primary agent and follows agent.state handovers", async () => {
+    const snapshots: VoiceCallSnapshot[] = [];
+    const primary = {
+      id: "flow-primary",
+      name: "Support Agent",
+      versionId: "version-primary",
+      role: "primary" as const,
+      depth: 0,
+    };
+    const manager = {
+      id: "flow-manager",
+      name: "Billing Manager",
+      versionId: "version-manager",
+      role: "manager" as const,
+      depth: 1,
+    };
+    const client = new VoiceSessionClient({
+      createSession: async () => ({ ...SESSION, agent: primary }),
+      onSnapshot: (snapshot) => snapshots.push(snapshot),
+    });
+    await client.start({ flowVersionId: "version-1", mode: "test" });
+
+    expect(snapshots.at(-1)?.activeAgent).toEqual(primary);
+
+    emitData(fakeRooms[0], { type: "agent.state", agent: manager, reason: "handover" });
+    expect(snapshots.at(-1)?.activeAgent).toEqual(manager);
+
+    emitData(fakeRooms[0], { type: "agent.state", agent: primary, reason: "session_start" });
+    expect(snapshots.at(-1)?.activeAgent).toEqual(primary);
+
+    await client.end();
+  });
+});
+
 describe("VoiceSessionClient call timer", () => {
   it("starts counting when connecting begins, after the draft save", async () => {
     const snapshots: VoiceCallSnapshot[] = [];

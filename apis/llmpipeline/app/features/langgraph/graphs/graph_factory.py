@@ -5,7 +5,6 @@ import re
 from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage
 from langchain_core.tools import BaseTool
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import tools_condition
@@ -126,44 +125,16 @@ def build_chat_graph(
         },
     )
 
-    # Execute selected tools and return result back to model. A voice handover
-    # ends the turn so the manager answers instead of the agent being left.
+    # Execute selected tools and return the result to the model, so a delegate
+    # request can be spoken as a confirmation question.
     builder.add_node(
         "tools",
         _create_dynamic_tool_node(tool_registry, request),
     )
 
-    builder.add_conditional_edges(
-        "tools",
-        lambda state: _after_tools(
-            state,
-            voice_handover=bool(
-                request.is_voice_agent and request.manager_chain
-            ),
-        ),
-        ["model", END],
-    )
+    builder.add_edge("tools", "model")
 
     return builder.compile(checkpointer=graph_memory)
-
-
-def _after_tools(state: ChatState, *, voice_handover: bool = True) -> str:
-    """Route to the model unless a voice turn requested a manager handover."""
-
-    if not voice_handover:
-        return "model"
-
-    for message in reversed(state.get("messages") or []):
-        if not isinstance(message, AIMessage):
-            continue
-        for tool_call in getattr(message, "tool_calls", None) or []:
-            if (
-                isinstance(tool_call, dict)
-                and tool_call.get("name") == VOICE_DELEGATE_TOOL_NAME
-            ):
-                return END
-        return "model"
-    return "model"
 
 
 def _create_seed_request_node(request: LLMRequest, user: User):
@@ -286,12 +257,14 @@ def _create_agent_selector_node(
         configured_tool_names = list(explicit_tool_names or [])
         if sandbox_offered(current_request) and RUN_PYTHON_TOOL_NAME not in configured_tool_names:
             configured_tool_names.append(RUN_PYTHON_TOOL_NAME)
-        if current_request.is_voice_agent and current_request.manager_chain:
+        if current_request.is_voice_agent and (
+            current_request.manager_chain or current_request.handover_targets
+        ):
             if VOICE_DELEGATE_TOOL_NAME not in configured_tool_names:
                 configured_tool_names.append(VOICE_DELEGATE_TOOL_NAME)
         elif VOICE_DELEGATE_TOOL_NAME in configured_tool_names:
             # IMPORTANT NOTE: the handover tool has no meaning outside a voice
-            # call with a manager chain, and its completion chunk is only
+            # call with a selectable agent, and its completion chunk is only
             # rendered by the voice channel.
             configured_tool_names.remove(VOICE_DELEGATE_TOOL_NAME)
         configured_tool_set = set(configured_tool_names)

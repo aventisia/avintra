@@ -41,10 +41,13 @@ export { VoiceCaptions } from "./components/voice/voice-captions";
 export { useLiveVoiceCall } from "./hooks/useLiveVoiceCall.hook";
 export type { UseLiveVoiceCallOptions } from "./hooks/useLiveVoiceCall.hook";
 export type {
+  VoiceAgentIdentity,
+  VoiceAgentRole,
   VoiceCallController,
   VoiceCallSnapshot,
   VoiceCallState,
   VoiceCaptionTurn,
+  VoiceHandoverState,
   VoiceSessionError,
   VoiceToolCall,
   VoiceTurnLatency,

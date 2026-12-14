@@ -1112,6 +1112,7 @@ def _realtime_session(**overrides) -> session_runtime.VoiceSession:
         ),
         "lifecycle": None,
         "caller_identity": "caller",
+        "engine": session_runtime.ENGINE_REALTIME,
     }
     options.update(overrides)
     return session_runtime.VoiceSession(**options)

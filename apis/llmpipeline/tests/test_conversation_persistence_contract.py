@@ -356,6 +356,62 @@ def test_voice_turn_timing_merges_into_the_latest_assistant_transcript():
     asyncio.run(run())
 
 
+def test_handover_divider_lands_on_the_first_visible_assistant_row():
+    async def run() -> None:
+        saved: list[dict | None] = []
+
+        async def fake_save(**kwargs) -> None:
+            saved.append(kwargs["metadata"])
+
+        agent = {
+            "id": "flow-manager",
+            "name": "Billing Manager",
+            "versionId": "version-manager",
+            "role": "manager",
+            "depth": 1,
+        }
+        divider = {"requestId": "request-1", "reason": "billing"}
+        request = _request(
+            is_voice_agent=True,
+            channel="voice",
+            agent_metadata=agent,
+            handover_row_metadata=divider,
+        )
+        service = ConversationService()
+
+        with (
+            patch(
+                "app.features.langgraph.services.conversation_service.ensure_conversation",
+                new=AsyncMock(),
+            ),
+            patch(
+                "app.features.langgraph.services.conversation_service._save_message",
+                new=AsyncMock(side_effect=fake_save),
+            ),
+        ):
+            for message in (
+                HumanMessage(content="I need a refund"),
+                AIMessage(content=""),
+                AIMessage(content="I can refund that."),
+                AIMessage(content="Anything else?"),
+            ):
+                await service.save_message(
+                    db_session=AsyncMock(),
+                    request=request,
+                    user=_user(),
+                    conversation_id=CONVERSATION_ID,
+                    message=message,
+                )
+
+        assert saved[0] == {"agent": agent}
+        assert saved[1] == {"agent": agent}
+        assert saved[2] == {"agent": agent, "voice_handover": divider}
+        assert saved[3] == {"agent": agent}
+        assert request.handover_row_metadata is None
+
+    asyncio.run(run())
+
+
 def test_terminal_conversation_status_is_written_once():
     async def run() -> None:
         conversation = SimpleNamespace(status="active", last_modified_on=None)

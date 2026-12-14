@@ -248,6 +248,26 @@ class TestRequestMapping:
         assert request.ref_id == manager["flowId"]
         assert request.ref_name == "Billing Manager"
 
+    def test_handover_targets_are_forwarded_for_the_active_agent(self):
+        targets = [
+            {
+                "id": "flow-manager",
+                "name": "Billing Manager",
+                "versionId": "version-manager",
+                "role": "manager",
+                "depth": 1,
+            }
+        ]
+
+        request = build_voice_llm_request(
+            _claims(),
+            _agent_settings(),
+            "hello",
+            handover_targets=targets,
+        )
+
+        assert request.handover_targets == targets
+
     def test_handover_turn_can_skip_user_persistence(self):
         request = build_voice_llm_request(
             _claims(),
@@ -857,6 +877,7 @@ class _RecordingConversationService(ConversationService):
         message,
         persisted_ids=None,
         persisted_tool_call_ids=None,
+        metadata=None,
     ):
         message_id = getattr(message, "id", None)
         tool_call_id = getattr(message, "tool_call_id", None)

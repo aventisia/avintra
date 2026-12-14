@@ -265,3 +265,44 @@ def test_the_provider_session_closes_and_bills_before_the_recording_work(
     assert calls.index("agent_session") < calls.index("stop")
     assert calls.index("stt_usage") < calls.index("stop")
     assert calls.index("stop") < calls.index("upload") < calls.index("finalize")
+
+
+def test_session_events_publish_the_primary_agent_state():
+    published: list[dict] = []
+    events = VoiceSessionEvents("c", publish=published.append)
+    identity = {
+        "id": "flow-1",
+        "name": "Support Agent",
+        "versionId": "version-1",
+        "role": "primary",
+        "depth": 0,
+    }
+
+    events.set_agent(identity)
+    events.agent_state("session_start")
+
+    assert published[-1]["type"] == "agent.state"
+    assert published[-1]["agent"] == identity
+    assert published[-1]["reason"] == "session_start"
+
+
+def test_session_events_stamp_the_answering_agent_on_the_transcript():
+    published: list[dict] = []
+    events = VoiceSessionEvents("c", publish=published.append)
+    events.set_agent(
+        {
+            "id": "flow-1",
+            "name": "Support Agent",
+            "versionId": "version-1",
+            "role": "primary",
+            "depth": 0,
+        }
+    )
+
+    turn_id = events.begin_turn()
+    events.assistant_delta(turn_id, "Hello there")
+    events.finish_turn(turn_id, persist=False)
+
+    transcript = [event for event in published if event["type"] == "transcript.final"]
+    assert transcript[-1]["agent"]["name"] == "Support Agent"
+    assert transcript[-1]["agent"]["depth"] == 0
