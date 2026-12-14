@@ -2,20 +2,16 @@ import type { IHttpResponse } from "@avplatform/ui/dtos";
 import { IconTile } from "@avplatform/ui/icon-tile";
 import { RocketIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { CardDialog } from "@/components/card-dialog/CardDialog";
 import { CardDialogButton } from "@/components/card-dialog/CardDialogButton";
 import { StatusLine } from "@/components/card-dialog/StatusLine";
-import { DATA_QUERY_KEY } from "@/features/flow-versions/constants";
-import { getFlowPublicationStatus } from "@/features/react-flow/apis/react-flow-apis";
-import {
-  PUBLISH_VERIFY_BUDGET_MS,
-  PUBLISH_VERIFY_DELAYS_MS,
-} from "@/features/react-flow/constants/publish-flow.constant";
 import type { PublishFlowDto } from "@/features/react-flow/dtos/publish-flow";
+import { refreshPublishedFlow } from "@/features/react-flow/hooks/usePublishFlow";
 
 import { usePublishProgress } from "../hooks/usePublishProgress.hook";
+import { usePublishVerification } from "../hooks/usePublishVerification.hook";
 import {
   getPublishFailureMessage,
   isPublishOutcomeUnknownError,
@@ -55,12 +51,9 @@ export const PublishFlowCard = ({
 }: PublishFlowCardProps) => {
   const [status, setStatus] = useState<PublishCardStatus>("confirm");
   const [failureMessage, setFailureMessage] = useState<string | null>(null);
-  const [isVerifying, setIsVerifying] = useState(false);
   const queryClient = useQueryClient();
-  const isOpenRef = useRef(isOpen);
-  const isMountedRef = useRef(true);
-  const publishAttemptRef = useRef(0);
-  const flowTypeRef = useRef<{ flowId: string; type?: string }>({ flowId, type: flowType });
+  const { isVerifying, beginAttempt, isCurrentAttempt, verifyPublishedOutcome } =
+    usePublishVerification({ flowId, flowVersionId, isOpen });
   const { events, isUnavailable, reset } = usePublishProgress({
     flowVersionId,
     // Keep receiving after a failure: the HTTP error can beat the SignalR failed event.
@@ -68,26 +61,9 @@ export const PublishFlowCard = ({
   });
 
   useEffect(() => {
-    isOpenRef.current = isOpen;
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (flowType) flowTypeRef.current = { flowId, type: flowType };
-  }, [flowId, flowType]);
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    publishAttemptRef.current += 1;
     if (!isOpen) return;
     setStatus("confirm");
     setFailureMessage(null);
-    setIsVerifying(false);
     reset();
   }, [flowVersionId, isOpen, reset]);
 
@@ -96,59 +72,30 @@ export const PublishFlowCard = ({
     [events, status],
   );
 
-  const verifyPublishedOutcome = async (attempt: number) => {
-    const deadline = Date.now() + PUBLISH_VERIFY_BUDGET_MS;
-
-    for (let check = 0; check <= PUBLISH_VERIFY_DELAYS_MS.length; check++) {
-      if (!isMountedRef.current || !isOpenRef.current || attempt !== publishAttemptRef.current) {
-        return false;
-      }
-      if (Date.now() >= deadline) break;
-
-      const isPublished = await getFlowPublicationStatus(flowId, flowVersionId);
-      if (isPublished === true) return true;
-
-      const delay = PUBLISH_VERIFY_DELAYS_MS[check];
-      if (delay === undefined) break;
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) break;
-      await new Promise((resolve) => setTimeout(resolve, Math.min(delay, remaining)));
-    }
-
-    return false;
-  };
-
   const handlePublishError = async (error: unknown, attempt: number) => {
-    if (!isMountedRef.current || attempt !== publishAttemptRef.current) return;
+    if (!isCurrentAttempt(attempt)) return;
 
     // The request can fail in the browser just after the server saved the published flag.
     if (isPublishOutcomeUnknownError(error)) {
-      setIsVerifying(true);
       const isPublished = await verifyPublishedOutcome(attempt);
-      if (!isMountedRef.current || !isOpenRef.current || attempt !== publishAttemptRef.current) {
-        return;
-      }
-      setIsVerifying(false);
+      if (!isCurrentAttempt(attempt)) return;
 
       if (isPublished) {
         // The mutation's onSuccess never ran, so refresh what it would have updated.
-        void queryClient.invalidateQueries({ queryKey: DATA_QUERY_KEY });
-        void queryClient.invalidateQueries({ queryKey: ["flow", flowId, flowVersionId] });
+        refreshPublishedFlow(queryClient, flowId, flowVersionId);
         setStatus("success");
         return;
       }
     }
 
-    if (attempt !== publishAttemptRef.current) return;
     setStatus("failed");
     setFailureMessage(getPublishFailureMessage(error));
   };
 
   const handlePublish = () => {
-    const attempt = ++publishAttemptRef.current;
+    const attempt = beginAttempt();
     setStatus("publishing");
     setFailureMessage(null);
-    setIsVerifying(false);
     reset();
 
     publish(
@@ -156,13 +103,11 @@ export const PublishFlowCard = ({
         flowId,
         id: flowVersionId,
         isPublished: true,
-        type:
-          flowType ??
-          (flowTypeRef.current.flowId === flowId ? flowTypeRef.current.type : undefined),
+        type: flowType,
       },
       {
         onSuccess: () => {
-          if (attempt === publishAttemptRef.current) setStatus("success");
+          if (isCurrentAttempt(attempt)) setStatus("success");
         },
         onError: (error) => void handlePublishError(error, attempt),
       },
