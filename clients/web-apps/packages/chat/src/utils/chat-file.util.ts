@@ -7,9 +7,10 @@ export type ChatFile = {
   isComplete: boolean;
 };
 
-const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+export const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export const PPTX_TYPE =
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 
 /** File types the server builds from a spec block, matched back by name and type. */
 export const SYNTHESIZED_FILE_TYPES = [DOCX_TYPE, XLSX_TYPE, PPTX_TYPE];
