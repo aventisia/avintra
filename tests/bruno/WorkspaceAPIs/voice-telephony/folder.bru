@@ -36,4 +36,8 @@ docs {
     unknown number; set `VOICE_MAPPED_MENU_NUMBER` and run `24`.
   - Calling a menu, pressing each digit, the wrong-digit retry, and the timeout
     goodbye need a real Twilio number; run them by hand.
+  - A mapped inbound or outbound call's caller identity (`user-{ownerUserId}`,
+    matching the worker's RoomIO participant) needs a real Twilio number; call
+    one and confirm the agent answers with the same tools, memory, and metering
+    as a browser call.
 }
