@@ -6,7 +6,7 @@ This directory holds the Nginx configuration for the `edge` image, which serves 
 
 - `nginx.conf`: Main Nginx configuration
 - `common_map.conf`: `map` blocks, loaded from `conf.d/` at the `http` level
-- `common_api_config.conf`, `common_headers.conf`, `common_ssl.conf`, `common_chat_preview_headers.conf`: snippets, copied to `/etc/nginx/snippets/` and included where needed
+- `common_api_config.conf`, `common_headers.conf`, `common_ssl.conf`, `common_chat_preview_headers.conf`, `common_widget_headers.conf`: snippets, copied to `/etc/nginx/snippets/` and included where needed
 - `sites-available/avintra.app.conf`: Site configuration template
 - `docker-entrypoint.sh`: fills the host name and content security policy placeholders, then starts Nginx
 
