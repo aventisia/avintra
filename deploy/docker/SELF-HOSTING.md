@@ -250,7 +250,7 @@ server {
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "camera=(), microphone=(self), geolocation=(), fullscreen=(self), payment=(), usb=()" always;
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com data:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; frame-src 'self'; connect-src 'self' blob: https://avintra.example.com $avintra_csp_desktop;" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com data:; media-src 'self' blob: https://<storage-account>.blob.core.windows.net; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; frame-src 'self'; connect-src 'self' blob: https://avintra.example.com $avintra_csp_desktop;" always;
 
     client_max_body_size 100M;
     proxy_http_version 1.1;
@@ -473,6 +473,7 @@ Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsa
 | Knowledge base uploads fail | `OPENAI_API_KEY`, which creates the search index. With your own PostgreSQL, the pgvector extension. With Qdrant, `QDRANT_URL` and `QDRANT_API_KEY` |
 | Voice calls do not connect | `LIVEKIT_WS_URL` is `wss://` plus your host name plus `/livekit`, the nginx `/livekit/` block is present, and ports 7881/tcp and 7882/udp are open in both firewalls |
 | File uploads or downloads fail | `AZURE_BLOB_STORAGE_CONNECTION_STRING` |
+| A call recording shows "could not be played" and the browser console reports a `media-src` violation | The nginx `Content-Security-Policy` must list your storage account: replace `<storage-account>` in `media-src` with the `AccountName` of `AZURE_BLOB_STORAGE_CONNECTION_STRING`, then `sudo nginx -t` and reload nginx |
 | The admin password is lost | Use **Forgot password** on the sign-in page (needs SMTP), or ask another admin to reset it |
 | The deploy script says "replace CHANGE_ME in .env first" | Fill in each listed setting (line number and name are shown), then run the script again |
 | The deploy script says a setting "is GENERATE_ON_FIRST_DEPLOY on a server that has deployed before" | A secret was reset to the placeholder, for example by downloading the templates again. Put back the value from your backup; the script never creates new secrets once Avintra has data |
