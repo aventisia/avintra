@@ -9,6 +9,8 @@ import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
+
 from app.features.langgraph.schemas.skill_schema import SkillConfig
 from app.features.langgraph.skills import skill_loader
 from app.features.langgraph.skills.skill_loader import (
@@ -17,7 +19,10 @@ from app.features.langgraph.skills.skill_loader import (
     load_platform_skills,
     resolve_skill_configs,
 )
-from app.features.langgraph.skills.skill_registry import SkillRegistry
+from app.features.langgraph.skills.skill_registry import (
+    MAX_SCRIPT_SKILL_KEYS,
+    SkillRegistry,
+)
 
 
 UI_SKILLS = [
@@ -105,9 +110,13 @@ def _custom_skill(name: str, content: str) -> SimpleNamespace:
     return SimpleNamespace(
         id=uuid4(),
         tenant_id=tenant_id,
+        space_id=None,
         name=name,
         description="",
         is_active=True,
+        is_disabled=False,
+        is_tenant_wide_access=False,
+        created_by_user_id=uuid4(),
         files=[
             SimpleNamespace(
                 id=uuid4(),
@@ -163,14 +172,72 @@ class _FakeScalarResult:
 
 
 class _FakeSkillSession:
-    def __init__(self, custom, library):
+    def __init__(self, custom, library, shared=None):
         self._results = [
             _FakeScalarResult(custom),
             _FakeScalarResult(library),
         ]
+        if shared is not None:
+            self._results.append(_FakeScalarResult(shared))
 
     async def execute(self, _statement):
         return self._results.pop(0)
+
+
+class _FailingSkillSession:
+    async def execute(self, _statement):
+        raise RuntimeError("database is down")
+
+
+def test_a_failed_load_drops_the_previous_script_allowlist():
+    registry = SkillRegistry()
+    tenant_id, user_id, space_id = str(uuid4()), str(uuid4()), str(uuid4())
+    registry.set_script_skill_names(tenant_id, user_id, space_id, {"own"})
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(
+            skill_loader.load_custom_skills(
+                registry,
+                _FailingSkillSession(),
+                tenant_id,
+                env_type="dev",
+                space_id=space_id,
+                user_id=user_id,
+            )
+        )
+
+    assert registry.get_script_skill_names(tenant_id, user_id, space_id) == frozenset()
+
+
+def test_script_allowlist_is_scoped_by_environment():
+    registry = SkillRegistry()
+    tenant_id, user_id, space_id = str(uuid4()), str(uuid4()), str(uuid4())
+
+    registry.set_script_skill_names(tenant_id, user_id, space_id, {"dev-only"}, "dev")
+    registry.set_script_skill_names(
+        tenant_id, user_id, space_id, {"prod-only"}, "prod"
+    )
+
+    assert registry.get_script_skill_names(
+        tenant_id, user_id, space_id, "dev"
+    ) == frozenset({"dev-only"})
+    assert registry.get_script_skill_names(
+        tenant_id, user_id, space_id, "prod"
+    ) == frozenset({"prod-only"})
+
+
+def test_script_allowlist_is_bounded():
+    registry = SkillRegistry()
+    tenant_id = str(uuid4())
+
+    for index in range(MAX_SCRIPT_SKILL_KEYS + 1):
+        registry.set_script_skill_names(tenant_id, str(index), "", {"own"})
+
+    assert (
+        registry.get_script_skill_names(tenant_id, "0", "")
+        == frozenset()
+    )
+    assert registry.get_script_skill_names(tenant_id, "1", "") == frozenset({"own"})
 
 
 def test_loader_keeps_a_library_skill_with_a_string_license():
@@ -202,6 +269,122 @@ def test_loader_keeps_a_library_skill_with_a_string_license():
     assert prompt is not None
     assert "- licensed:" in prompt
     assert "body" in prompt
+
+
+def test_loader_allows_script_runs_only_for_skills_the_person_may_use():
+    user_id = uuid4()
+    space_id = uuid4()
+    own = _custom_skill("own", "instructions")
+    own.created_by_user_id = user_id
+    own.space_id = space_id
+    central = _custom_skill("central", "instructions")
+    central.created_by_user_id = user_id
+    peer = _custom_skill("peer", "instructions")
+    peer.space_id = space_id
+    shared = _custom_skill("shared", "instructions")
+    shared.space_id = space_id
+    tenant_wide = _custom_skill("tenant-wide", "instructions")
+    tenant_wide.is_tenant_wide_access = True
+    tenant_wide.space_id = space_id
+    other_space = _custom_skill("other-space", "instructions")
+    other_space.created_by_user_id = user_id
+    other_space.space_id = uuid4()
+    library = _custom_skill("library", "instructions")
+    registry = SkillRegistry()
+
+    asyncio.run(
+        skill_loader.load_custom_skills(
+            registry,
+            _FakeSkillSession(
+                [own, central, peer, shared, tenant_wide, other_space],
+                [library],
+                [shared.id],
+            ),
+            str(own.tenant_id),
+            env_type="dev",
+            space_id=str(space_id),
+            user_id=str(user_id),
+        )
+    )
+
+    assert registry.get_script_skill_names(
+        str(own.tenant_id), str(user_id), str(space_id)
+    ) == {"own", "shared", "tenant-wide", "library"}
+    assert (
+        registry.get_script_skill_names(
+            str(own.tenant_id), str(user_id), str(uuid4())
+        )
+        == frozenset()
+    )
+
+
+def test_runnable_script_is_listed_but_its_code_stays_out_of_the_prompt():
+    skill = _custom_skill("builder", "---\nname: builder\ndescription: d\n---\ninstructions")
+    skill.files.append(
+        SimpleNamespace(
+            id=uuid4(),
+            file_name="report.py",
+            file_type="Python",
+            content="print('script body')",
+            is_runnable=True,
+            runnable_packages="openpyxl",
+            runnable_timeout_seconds=90,
+        )
+    )
+
+    config = skill_loader._build_custom_skill_config(skill)
+    prompt = build_skill_prompt([config], scripts_runnable=True)
+
+    assert "Runnable scripts for builder" in prompt
+    assert "report.py (needs openpyxl; timeout 90s)" in prompt
+    assert "print('script body')" not in prompt
+
+
+def test_runnable_script_text_stays_visible_when_the_turn_cannot_run_it():
+    skill = _custom_skill("builder", "---\nname: builder\ndescription: d\n---\ninstructions")
+    skill.files.append(
+        SimpleNamespace(
+            id=uuid4(),
+            file_name="report.py",
+            file_type="Python",
+            content="print('script body')",
+            is_runnable=True,
+            runnable_packages="openpyxl",
+            runnable_timeout_seconds=90,
+        )
+    )
+
+    config = skill_loader._build_custom_skill_config(skill)
+    prompt = build_skill_prompt([config])
+
+    assert "Runnable scripts for builder" not in prompt
+    assert "run_skill_script" not in prompt
+    assert "print('script body')" in prompt
+
+
+def test_sandbox_turn_hides_an_unusable_runnable_script_from_the_prompt():
+    skill = _custom_skill("builder", "---\nname: builder\ndescription: d\n---\ninstructions")
+    skill.files.append(
+        SimpleNamespace(
+            id=uuid4(),
+            file_name="report.py",
+            file_type="Python",
+            content="print('script body')",
+            is_runnable=True,
+            runnable_packages=None,
+            runnable_timeout_seconds=None,
+        )
+    )
+
+    config = skill_loader._build_custom_skill_config(skill)
+    prompt = build_skill_prompt(
+        [config],
+        script_skill_names={"other"},
+        hide_runnable_scripts=True,
+    )
+
+    assert "Runnable scripts for builder" not in prompt
+    assert "print('script body')" not in prompt
 
 
 def test_loader_skips_a_skill_that_fails_to_build(monkeypatch):

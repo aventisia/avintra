@@ -24,6 +24,10 @@ from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
     run_python_call,
     save_connector_result,
 )
+from app.features.langgraph.tools.sandbox.skill_script_tool_ee import (
+    RUN_SKILL_SCRIPT_TOOL_NAME,
+    run_skill_script_call,
+)
 from app.features.llm_providers.llm_providers_schemas import LLMRequest, ToolConfig
 from app.features.llm_providers.services.corsair_sidecar_service import (
     invoke_corsair_tool,
@@ -60,11 +64,15 @@ class ToolExecutor:
         request: LLMRequest | None,
         user: User | None,
         messages: Sequence[BaseMessage] = (),
+        selected_skills: Sequence | None = None,
+        script_skill_names: Sequence[str] | None = None,
     ) -> None:
         self._tools = list(tools)
         self._request = request
         self._user = user
         self._messages = messages
+        self._selected_skills = list(selected_skills or [])
+        self._script_skill_names = list(script_skill_names or [])
         # IMPORTANT NOTE: bound Corsair tools keep their canonical dotted path in
         # metadata; the model only ever emits the sanitized (underscored) name.
         self._corsair_paths = {
@@ -100,6 +108,8 @@ class ToolExecutor:
             return await self._outlook(tool_name, args, tool_call_id)
         if tool_name == RUN_PYTHON_TOOL_NAME:
             return await self._run_python(args, tool_call_id)
+        if tool_name == RUN_SKILL_SCRIPT_TOOL_NAME:
+            return await self._run_skill_script(args, tool_call_id)
         return None
 
     async def execute(
@@ -167,6 +177,22 @@ class ToolExecutor:
             content,
             tool_call_id=tool_call_id,
             name=RUN_PYTHON_TOOL_NAME,
+            status=TOOL_STATUS_ERROR if is_error else TOOL_STATUS_SUCCESS,
+        )
+
+    async def _run_skill_script(self, args: dict, tool_call_id: str) -> ToolMessage:
+        content, is_error = await run_skill_script_call(
+            self._request,
+            self._user,
+            args,
+            self._selected_skills,
+            attachments=attachments_in(self._messages),
+            script_skill_names=self._script_skill_names,
+        )
+        return tool_message(
+            content,
+            tool_call_id=tool_call_id,
+            name=RUN_SKILL_SCRIPT_TOOL_NAME,
             status=TOOL_STATUS_ERROR if is_error else TOOL_STATUS_SUCCESS,
         )
 

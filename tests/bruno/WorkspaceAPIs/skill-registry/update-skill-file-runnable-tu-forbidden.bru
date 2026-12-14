@@ -1,0 +1,84 @@
+meta {
+  name: Mark a skill file runnable is forbidden for a tenant user
+  type: http
+  seq: 32
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{RUNNABLE_TU_SKILL_ID}}/files/{{RUNNABLE_TU_FILE_ID}}/runnable
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{RUNNABLE_TU_TOKEN}}
+}
+
+body:json {
+  {
+    "isRunnable": true,
+    "runnableTimeoutSeconds": 30
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TU_EMAIL"), pwd: bru.getEnvVar("TU_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TU login failed; set TU_EMAIL and TU_PWD");
+  }
+
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `runnable-tu-${Date.now()}`,
+      description: "Skill script role check",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the TU skill: " + JSON.stringify(skill?.data));
+  }
+
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "report.py", content: "print('report')", fileType: "Python" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register the script file: " + JSON.stringify(file?.data));
+  }
+
+  bru.setVar("RUNNABLE_TU_SKILL_ID", skillId);
+  bru.setVar("RUNNABLE_TU_FILE_ID", fileId);
+  bru.setVar("RUNNABLE_TU_TOKEN", token);
+}
+
+assert {
+  res.status: eq 403
+}
+
+tests {
+  test("the owner still cannot mark a script runnable without the role", function () {
+    expect(res.getBody().message).to.include("Only super admins");
+  });
+}
+
+docs {
+  > The TU owns the skill and can add files to it, yet the runnable marker is
+  > reserved for super admins, tenant admins and orchestration managers.
+}

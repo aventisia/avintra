@@ -146,7 +146,13 @@ def test_toggling_search_rebuilds_the_graph():
     from app.features.langgraph.tools.tool_registry import ToolRegistry
 
     service = ChatService(ToolRegistry(), SkillRegistry(), conversation_service=None)
-    user = SimpleNamespace(access_token="jwt", env_type=None, tenant_id=None, space_id=None)
+    user = SimpleNamespace(
+        access_token="jwt",
+        env_type=None,
+        tenant_id=None,
+        user_id=None,
+        space_id=None,
+    )
 
     with patch(
         "app.features.langgraph.services.chat_service.build_chat_graph",

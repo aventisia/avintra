@@ -27,12 +27,17 @@ from app.features.langgraph.services.tool_skill_selector import (
 from app.features.langgraph.skills.skill_loader import (
     build_skill_prompt,
     expand_required_skill_names,
+    has_runnable_skill_scripts,
     resolve_skill_configs,
+    skill_matches_env,
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
     RUN_PYTHON_TOOL_NAME,
     sandbox_offered,
+)
+from app.features.langgraph.tools.sandbox.skill_script_tool_ee import (
+    RUN_SKILL_SCRIPT_TOOL_NAME,
 )
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import resolve_tools
@@ -164,8 +169,6 @@ def _create_agent_selector_node(
     Select tools and skills required for the current request.
     """
 
-    tenant_id = str(user.tenant_id)
-
     _INLINE_SKILL_PATTERN = re.compile(r"(?:^|\s)/([A-Za-z0-9][A-Za-z0-9_-]*)")
     _INLINE_SKILL_RESERVED = {"new", "files"}
 
@@ -203,6 +206,10 @@ def _create_agent_selector_node(
     async def identify_tools_and_skills(state: ChatState):
         metadata = state.get("metadata") or {}
         current_request = restore_request(metadata, request)
+        selector_user = metadata.get("user")
+        if not isinstance(selector_user, User):
+            selector_user = user
+        tenant_id = str(selector_user.tenant_id)
 
         # Explicitly configured tools (via "Configure Tools") are the only tools
         # the agent may call. Chat turns are NOT force-bound: the ReAct planner
@@ -250,7 +257,7 @@ def _create_agent_selector_node(
         else:
             selection = await select_tools_and_skills(
                 request=current_request,
-                user=user,
+                user=selector_user,
                 tool_registry=tool_registry,
                 skill_registry=skill_registry,
                 tenant_id=tenant_id,
@@ -301,6 +308,35 @@ def _create_agent_selector_node(
             tenant_id=tenant_id,
             tenant_only=True,
         )
+        # IMPORTANT NOTE: the tenant namespace is process-wide and a concurrent
+        # turn can replace it, so a name can resolve to the other environment's
+        # row; only the turn's own environment may enter the prompt.
+        selected_skills = [
+            skill
+            for skill in selected_skills
+            if skill_matches_env(
+                skill, str(getattr(selector_user, "env_type", "") or "")
+            )
+        ]
+        selector_env_type = str(getattr(selector_user, "env_type", "") or "")
+        script_skill_names = skill_registry.get_script_skill_names(
+            tenant_id,
+            str(getattr(selector_user, "user_id", "") or ""),
+            str(getattr(selector_user, "space_id", "") or ""),
+            selector_env_type,
+        )
+
+        can_run_skill_scripts = sandbox_offered(
+            current_request
+        ) and has_runnable_skill_scripts(
+            selected_skills, script_skill_names, selector_env_type
+        )
+        for names in (configured_tool_names, selected_tool_names):
+            offered = RUN_SKILL_SCRIPT_TOOL_NAME in names
+            if can_run_skill_scripts and not offered:
+                names.append(RUN_SKILL_SCRIPT_TOOL_NAME)
+            elif not can_run_skill_scripts and offered:
+                names.remove(RUN_SKILL_SCRIPT_TOOL_NAME)
 
         logger.info(
             "Agent identified tools/skills. tools=%s skills=%s",
@@ -315,6 +351,7 @@ def _create_agent_selector_node(
                 **metadata,
                 "selected_tool_names": selected_tool_names or None,
                 "selected_skills": selected_skills,
+                "script_skill_names": sorted(script_skill_names) or None,
             }
         }
 
@@ -371,7 +408,20 @@ def _create_dynamic_model_node(
             node_model = node_model.bind_tools(bound_tools)
 
         # Inject selected skill instructions into system prompt
-        skill_prompt = build_skill_prompt(selected_skills)
+        script_skill_names = set(metadata.get("script_skill_names") or [])
+        turn_user = metadata.get("user")
+        turn_env_type = str(getattr(turn_user, "env_type", "") or "")
+        scripts_runnable = sandbox_offered(
+            current_request
+        ) and has_runnable_skill_scripts(
+            selected_skills, script_skill_names, turn_env_type
+        )
+        skill_prompt = build_skill_prompt(
+            selected_skills,
+            scripts_runnable=scripts_runnable,
+            script_skill_names=script_skill_names,
+            hide_runnable_scripts=sandbox_offered(current_request),
+        )
 
         # When a knowledge base is configured, add a directive that tells the
         # model to ground its answer in the injected "[Knowledge Base Context]"

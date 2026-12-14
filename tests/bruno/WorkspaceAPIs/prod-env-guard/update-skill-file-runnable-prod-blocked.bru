@@ -1,0 +1,42 @@
+meta {
+  name: Mark a skill file runnable is blocked in PROD
+  type: http
+  seq: 18
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{PROD_SKILL_ID}}/files/{{PROD_SKILL_FILE_ID}}/runnable
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PROD_TD_ACCESS_TOKEN}}
+}
+
+headers {
+  X-Env-Type: Prod
+}
+
+body:json {
+  {
+    "isRunnable": true,
+    "runnableTimeoutSeconds": 30
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  const message = typeof body?.message === "string" ? body.message : "";
+  if (res.getStatus() === 400 && message.includes("PROD environment")) {
+    bru.pass("Runnable skill scripts are correctly blocked in PROD");
+  } else {
+    bru.fail("Expected 400 PROD guard, got " + res.getStatus() + " - " + message);
+  }
+}
+
+docs {
+  > Skill files cannot be added or edited in Prod, so the runnable marker is
+  > blocked there too. Requires `PROD_SKILL_ID` and `PROD_SKILL_FILE_ID` for an
+  > existing PROD skill and a file belonging to it, plus `PROD_TD_ACCESS_TOKEN`.
+}

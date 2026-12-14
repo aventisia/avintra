@@ -1,4 +1,9 @@
 export const SANDBOX_TOOL_NAME = "run_python";
+export const SKILL_SCRIPT_TOOL_NAME = "run_skill_script";
+
+/** Whether a tool call runs code in the chat sandbox. */
+export const isSandboxToolName = (toolName: string): boolean =>
+  toolName === SANDBOX_TOOL_NAME || toolName === SKILL_SCRIPT_TOOL_NAME;
 
 type SandboxReport = {
   stdout?: string;
@@ -43,3 +48,20 @@ export const readSandboxRun = (args: unknown, result: unknown): SandboxRunView =
 /** The names of the files a code run saved to the chat. */
 export const readSandboxFileNames = (result: unknown): string[] =>
   parseReport(result)?.files_saved_to_chat ?? [];
+
+type SkillScriptArgs = {
+  skill_name?: unknown;
+  file_name?: unknown;
+  inputs?: unknown;
+};
+
+/** Reads a skill-script step into the skill and script it named. */
+export const readSkillScriptRun = (args: unknown): string | null => {
+  const { skill_name: skill, file_name: script, inputs } = (args ?? {}) as SkillScriptArgs;
+  if (typeof skill !== "string" || !skill || typeof script !== "string" || !script) return null;
+
+  const lines = [`Skill: ${skill}`, `Script: ${script}`];
+  if (inputs && typeof inputs === "object" && Object.keys(inputs).length > 0)
+    lines.push(`Inputs: ${JSON.stringify(inputs)}`);
+  return lines.join("\n");
+};

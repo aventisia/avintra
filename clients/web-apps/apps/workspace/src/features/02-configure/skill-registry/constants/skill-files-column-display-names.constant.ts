@@ -4,6 +4,7 @@ import { KeyValueLookupType } from "@avplatform/ui/types";
 export const columnDisplayNames: KeyValueLookupType[] = [
   { key: "fileName", value: "File/document name" },
   { key: "fileType", value: "File type" },
+  { key: "isRunnable", value: "Runnable" },
   { key: "createdBy", value: "Created by" },
   { key: "createdOn", value: "Created on" },
 ];

@@ -9,6 +9,7 @@ from app.features.auth.authenticated_user import User
 from app.features.langgraph.checkpoint.persistence import (
     attach_voice_turn_timing as _attach_voice_turn_timing,
     ensure_conversation,
+    get_conversation_owner,
     load_messages,
     save_message as _save_message,
     save_transcript as _save_transcript,
@@ -30,6 +31,30 @@ def _flow_version_id(request: LLMRequest) -> str:
 
 class ConversationService:
     """Save conversation state and history to the workspace database."""
+
+    async def get_conversation_owner(
+        self,
+        db_session: AsyncSession,
+        conversation_id: str,
+    ) -> tuple[UUID, UUID] | None:
+        """Return the stored conversation's tenant and user, if it exists."""
+
+        return await get_conversation_owner(db_session, conversation_id)
+
+    async def ensure_conversation_access(
+        self,
+        db_session: AsyncSession,
+        conversation_id: str,
+        user: User,
+    ) -> None:
+        """Refuse a conversation id owned by a different person or tenant."""
+
+        owner = await self.get_conversation_owner(db_session, conversation_id)
+        if owner is None:
+            return
+        tenant_id, user_id = owner
+        if str(tenant_id) != str(user.tenant_id) or str(user_id) != str(user.user_id):
+            raise PermissionError("Conversation not found.")
 
     async def load_history(
         self,

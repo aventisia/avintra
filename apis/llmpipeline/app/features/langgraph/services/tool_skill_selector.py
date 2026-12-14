@@ -182,6 +182,7 @@ async def resolve_requested_or_selected_tools_and_skills(
             tenant_id=tenant_id,
             env_type=user.env_type,
             space_id=user.space_id,
+            user_id=str(user.user_id),
         )
 
     explicit_tools: list[str] | None = None

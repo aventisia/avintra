@@ -152,6 +152,11 @@ async def ensure_conversation(
     now = datetime.now(timezone.utc)
 
     if conversation is not None:
+        # IMPORTANT NOTE: a supplied conversation id must never let a turn
+        # append to another person's thread, even if a caller skips the
+        # ChatService entry check.
+        if conversation.tenant_id != tenant_id or conversation.user_id != user_id:
+            raise PermissionError("Conversation not found.")
         conversation.last_modified_by_user_id = audit_user_id
         conversation.last_modified_on = now
         await session.flush()
@@ -182,6 +187,25 @@ async def ensure_conversation(
     )
 
     return conversation
+
+
+async def get_conversation_owner(
+    session: AsyncSession,
+    conversation_id: str,
+) -> tuple[uuid.UUID, uuid.UUID] | None:
+    """Return the stored conversation's ``(tenant_id, user_id)``, if any."""
+
+    try:
+        conversation_uuid = uuid.UUID(conversation_id)
+    except (TypeError, ValueError):
+        return None
+
+    result = await session.execute(
+        select(Conversation.tenant_id, Conversation.user_id).where(
+            Conversation.id == conversation_uuid
+        )
+    )
+    return result.first()
 
 
 async def save_message(

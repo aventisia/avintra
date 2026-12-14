@@ -100,6 +100,7 @@ public static class AppServicesExtension
         // Signleton
         services.AddSingleton(Guard.Against.Null(config.GetSection("EnvironmentConfig").Get<EnvironmentConfig>(), "EnvironmentConfig cannot be null"));
         services.AddSingleton(Guard.Against.Null(config.GetSection("AppDefaultConfig").Get<AppDefaultConfig>(), "AppDefaultConfig cannot be null"));
+        services.AddSingleton(Guard.Against.Null(config.GetSection("SkillScript").Get<SkillScriptConfig>(), "SkillScript cannot be null"));
 
         // ExecuteFlow feature services
         services.AddScoped<IExecuteFlowStep1Service, ExecuteFlowStep1Service>();

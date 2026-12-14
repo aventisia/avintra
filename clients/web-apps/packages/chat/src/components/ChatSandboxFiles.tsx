@@ -2,7 +2,7 @@ import { useAuiState } from "@assistant-ui/react";
 import { useContext, useEffect, useRef } from "react";
 
 import { ChatFileContext } from "../constants/chat-file.constant";
-import { SANDBOX_TOOL_NAME, readSandboxFileNames } from "../utils/sandbox-run.util";
+import { isSandboxToolName, readSandboxFileNames } from "../utils/sandbox-run.util";
 import { ChatFileCard } from "./ChatFileCard";
 
 /** The files code runs in this reply saved to the chat, as cards that open them. */
@@ -11,7 +11,7 @@ export const ChatSandboxFiles = () => {
   const namesKey = useAuiState((s) =>
     s.message.content
       .flatMap((part) =>
-        part.type === "tool-call" && part.toolName === SANDBOX_TOOL_NAME
+        part.type === "tool-call" && isSandboxToolName(part.toolName)
           ? readSandboxFileNames(part.result)
           : [],
       )

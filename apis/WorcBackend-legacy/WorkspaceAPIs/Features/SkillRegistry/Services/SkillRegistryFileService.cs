@@ -11,6 +11,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
     private readonly ICurrentTenantService _currentTenantService;
     private readonly IResourceUserAccessService _resourceUserAccessService;
     private readonly IUserManagementGuardService _userManagementGuardService;
+    private readonly SkillScriptConfig _skillScriptConfig;
 
     public SkillRegistryFileService(
         ILogger<SkillRegistryFileService> logger,
@@ -18,7 +19,8 @@ public class SkillRegistryFileService : ISkillRegistryFileService
         IHttpContextAccessor httpContextAccessor,
         ICurrentTenantService currentTenantService,
         IResourceUserAccessService resourceUserAccessService,
-        IUserManagementGuardService userManagementGuardService)
+        IUserManagementGuardService userManagementGuardService,
+        SkillScriptConfig skillScriptConfig)
     {
         // Extract current user ID from JWT claim; fallback to empty Guid when missing.
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -27,6 +29,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
         _currentTenantService = currentTenantService;
         _resourceUserAccessService = resourceUserAccessService;
         _userManagementGuardService = userManagementGuardService;
+        _skillScriptConfig = skillScriptConfig;
     }
 
     private bool LacksLibraryWriteRole(Skill skill)
@@ -43,6 +46,11 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 _userManagementGuardService.HasRole(CustomRolesEnum.TA.ToString()) ||
                 _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()));
     }
+
+    private bool LacksSkillScriptRole() =>
+        !(_userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString()) ||
+          _userManagementGuardService.HasRole(CustomRolesEnum.TA.ToString()) ||
+          _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()));
 
     private bool IsCustomSkillOutsideCallerScope(Skill skill)
     {
@@ -152,6 +160,9 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                     SkillId = f.SkillId,
                     FileName = f.FileName,
                     FileType = f.FileType,
+                    IsRunnable = f.IsRunnable,
+                    RunnablePackages = f.RunnablePackages,
+                    RunnableTimeoutSeconds = f.RunnableTimeoutSeconds,
                     Content = null,
                     CreatedBy = f.CreatedByUser != null
                         ? f.CreatedByUser.FirstName + " " + f.CreatedByUser.LastName
@@ -422,6 +433,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 FileName = safeFileName,
                 Content = registerSkillFileDto.Content,
                 FileType = fileType,
+                IsRunnable = false,
                 CreatedByUserId = _userId,
                 LastModifiedByUserId = _userId,
                 CreatedOn = DateTimeOffset.UtcNow,
@@ -448,6 +460,182 @@ public class SkillRegistryFileService : ISkillRegistryFileService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error registering file for skill {SkillId} and user {UserId}", skillId, _userId);
+        }
+
+        return serviceResponse;
+    }
+
+    /// <summary>
+    /// Marks a skill file runnable or not, with the packages and timeout it needs.
+    /// </summary>
+    public async Task<ServiceResponse<SkillFileDto>> UpdateSkillFileRunnableAsync(Guid skillId, Guid fileId, UpdateSkillFileRunnableDto updateSkillFileRunnableDto)
+    {
+        var serviceResponse = ServiceResponse<SkillFileDto>.Create("Failed to update skill file. Please try again", 400);
+
+        try
+        {
+            var prodBlock = CreateResourceGuard.Validate<SkillFileDto>(
+                _currentTenantService.CurrentEnvType,
+                "skill file");
+            if (prodBlock != null)
+            {
+                return prodBlock;
+            }
+
+            updateSkillFileRunnableDto = TrimDtoStringPropsUtil.TrimDtoStringProps(updateSkillFileRunnableDto);
+
+            if (skillId == Guid.Empty || fileId == Guid.Empty)
+            {
+                serviceResponse.Message = "Valid skill ID and file ID are required";
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: platform rows are tenant-scoped by convention, so bypass the tenant/space filter and check visibility explicitly.
+            var currentTenantIdForRunnable = _currentTenantService.CurrentTenantId;
+            var skill = await _unitOfWork.SkillRepo
+                .GetByConditionAsync(w => w.Id == skillId)
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            if (skill == null)
+            {
+                serviceResponse.Message = "Skill not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: a library row is visible only when global or owned by the caller tenant.
+            if ((skill.Type == ComponentTypeEnum.Platform &&
+                !(skill.IsGlobal || skill.TenantId == currentTenantIdForRunnable)) ||
+                IsCustomSkillOutsideCallerScope(skill))
+            {
+                serviceResponse.Message = "Skill not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: a tenant-disabled library skill hides its files, so writes through this path read as missing.
+            if (skill.Type == ComponentTypeEnum.Platform)
+            {
+                var isTenantDisabledForRunnable = await _unitOfWork.TenantSkillRepo
+                    .GetByConditionAsync(w => w.TenantId == currentTenantIdForRunnable && w.SkillId == skill.Id)
+                    .IgnoreQueryFilters()
+                    .AnyAsync();
+
+                if (isTenantDisabledForRunnable)
+                {
+                    serviceResponse.Message = "Skill not found";
+                    serviceResponse.StatusCode = 404;
+                    return serviceResponse;
+                }
+            }
+
+            var parentProdBlock = ChildResourceGuard.ValidateWrite<SkillFileDto>(skill.EnvType, "skill file");
+            if (parentProdBlock != null)
+            {
+                return parentProdBlock;
+            }
+
+            var (canEdit, _) = await _resourceUserAccessService.GetResourceAccessAsync(
+                _userId,
+                skill.Id,
+                ResourceTypeEnum.Skill,
+                skill.CreatedByUserId,
+                skill.IsTenantWideAccess && skill.Type != ComponentTypeEnum.Platform,
+                new[]
+                {
+                    ResourceAccessTypeEnum.Owner,
+                    ResourceAccessTypeEnum.Edit,
+                }
+            );
+
+            if (!canEdit)
+            {
+                serviceResponse.Message = "You do not have permission to update this skill file";
+                serviceResponse.StatusCode = 403;
+                return serviceResponse;
+            }
+
+            if (LacksSkillScriptRole() || LacksLibraryWriteRole(skill))
+            {
+                serviceResponse.Message = "Only super admins, tenant admins and orchestration managers can mark a skill file runnable";
+                serviceResponse.StatusCode = 403;
+                return serviceResponse;
+            }
+
+            var skillFile = await _unitOfWork.SkillFileRepo
+                .GetByConditionAsync(w => w.Id == fileId && w.SkillId == skillId)
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            if (skillFile == null)
+            {
+                serviceResponse.Message = "Skill file not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            var packages = (updateSkillFileRunnableDto.RunnablePackages ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (updateSkillFileRunnableDto.IsRunnable)
+            {
+                var isPython = string.Equals(Path.GetExtension(skillFile.FileName), ".py", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(skillFile.FileType, "Python", StringComparison.OrdinalIgnoreCase);
+                if (!isPython)
+                {
+                    serviceResponse.Message = "Only a Python script can be marked runnable";
+                    return serviceResponse;
+                }
+
+                var allowedPackages = (_skillScriptConfig.AllowedPackages ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var unknownPackages = packages.Where(package => !allowedPackages.Contains(package)).ToList();
+                if (unknownPackages.Count > 0)
+                {
+                    serviceResponse.Message = $"These packages are not installed in the sandbox: {string.Join(", ", unknownPackages)}";
+                    return serviceResponse;
+                }
+
+                var maxTimeoutSeconds = _skillScriptConfig.MaxTimeoutSeconds;
+                if (updateSkillFileRunnableDto.RunnableTimeoutSeconds is not int timeoutSeconds ||
+                    timeoutSeconds < 1 ||
+                    timeoutSeconds > maxTimeoutSeconds)
+                {
+                    serviceResponse.Message = $"The timeout must be between 1 and {maxTimeoutSeconds} seconds";
+                    return serviceResponse;
+                }
+            }
+
+            skillFile.IsRunnable = updateSkillFileRunnableDto.IsRunnable;
+            skillFile.RunnablePackages = updateSkillFileRunnableDto.IsRunnable && packages.Count > 0
+                ? string.Join(", ", packages)
+                : null;
+            skillFile.RunnableTimeoutSeconds = updateSkillFileRunnableDto.IsRunnable
+                ? updateSkillFileRunnableDto.RunnableTimeoutSeconds
+                : null;
+            skillFile.LastModifiedByUserId = _userId;
+            skillFile.LastModifiedOn = DateTimeOffset.UtcNow;
+
+            _unitOfWork.SkillFileRepo.Update(skillFile);
+            await _unitOfWork.SaveAsync();
+
+            var updatedFile = await _unitOfWork.SkillFileRepo
+                .GetByConditionAsync(w => w.Id == skillFile.Id)
+                .Include(i => i.CreatedByUser)
+                .IgnoreAutoIncludes()
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            var resultDto = (updatedFile ?? skillFile).Adapt<SkillFileDto>();
+            resultDto.Content = null;
+
+            serviceResponse.Update("Skill file runnable state updated", 200, resultDto);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating runnable state for skill file {FileId} of skill {SkillId} and user {UserId}", fileId, skillId, _userId);
         }
 
         return serviceResponse;
