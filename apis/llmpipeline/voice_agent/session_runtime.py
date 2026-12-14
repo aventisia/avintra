@@ -165,6 +165,12 @@ CONSENT_REASK_GRACE_SECONDS = 10.0
 # keeps a partial "no" from resolving before the caller has finished. Only a clear
 # refusal resolves on the interim; a grant waits for the final transcript.
 CONSENT_INTERIM_GRACE_SECONDS = 0.4
+# IMPORTANT NOTE: a handover decline has the same late final transcript, and the
+# provider starts its own reply to the answer before that final arrives. Only a
+# clear refusal resolves on the interim; yes and unclear wait for the final. The
+# quiet window keeps the first word of a refusal from clearing the request before
+# the caller has finished.
+HANDOVER_INTERIM_GRACE_SECONDS = 0.4
 
 # IMPORTANT NOTE: a provider or LiveKit close that never returns holds the job
 # process forever; the default pool has two, so two such calls starve every
@@ -362,6 +368,8 @@ class VoiceSession:
     handover_speaking: bool = False
     handover_gate_task: asyncio.Task[None] | None = None
     handover_reask_task: asyncio.Task[None] | None = None
+    handover_answer_text: str | None = None
+    handover_interim_task: asyncio.Task[None] | None = None
 
     def mark_closed(self, reason: str, *, error: bool = False) -> None:
         if error:
@@ -569,6 +577,7 @@ class VoiceSession:
         self.handover_switching = False
         self.handover_question_captured = False
         self.handover_speaking = False
+        self.handover_answer_text = None
 
         if plan.engine == ENGINE_PIPELINE:
             runtime = plan.pipeline
@@ -718,6 +727,7 @@ class VoiceSession:
         )
         self.handover_question_captured = False
         self.handover_switching = False
+        self.handover_answer_text = None
         return confirmation_instruction(identity)
 
     def clear_pending_handover(self) -> None:
@@ -730,6 +740,19 @@ class VoiceSession:
         if self.handover_reask_task is not None:
             self.handover_reask_task.cancel()
             self.handover_reask_task = None
+        self.handover_answer_text = None
+        if self.handover_interim_task is not None:
+            self.handover_interim_task.cancel()
+            self.handover_interim_task = None
+
+    def handover_decline_heard(self) -> bool:
+        """Whether the caller's in-progress transcript is a clear decline."""
+
+        return (
+            self.handover is not None
+            and self.handover.pending is not None
+            and classify_handover_answer(self.handover_answer_text or "") == ANSWER_NO
+        )
 
     def _capture_handover_question(self, text: str, *, interrupted: bool) -> None:
         pending = self.handover.pending if self.handover is not None else None
@@ -754,14 +777,77 @@ class VoiceSession:
             return
         if self.handover_gate_task is not None and not self.handover_gate_task.done():
             return
+        if self.handover_interim_task is not None:
+            self.handover_interim_task.cancel()
+            self.handover_interim_task = None
+        self.handover_answer_text = transcript.strip()
         # The caller has answered, so the question turn cannot still be running.
         self.handover_question_captured = True
+        answer = classify_handover_answer(transcript)
+        if answer == ANSWER_NO:
+            # IMPORTANT NOTE: a realtime provider starts its own reply from the
+            # caller's audio before this final transcript arrives. Clearing the
+            # decline here keeps a pending request from cutting that reply off and
+            # leaving the call without an answer.
+            self.clear_pending_handover()
+            self.events.resume_listening()
+            return
         self.handover_gate_task = asyncio.create_task(
-            self._handle_handover_answer(transcript.strip())
+            self._handle_handover_answer(transcript.strip(), answer=answer)
         )
         self.handover_gate_task.add_done_callback(self._log_background_failure)
 
-    async def _handle_handover_answer(self, transcript: str) -> None:
+    def _observe_handover_interim(self, transcript: str) -> None:
+        """Resolve an early realtime decline so the model's own reply survives."""
+
+        if self.engine != ENGINE_REALTIME:
+            return
+        handover = self.handover
+        if handover is None or handover.pending is None:
+            return
+        if self.consent_pending() or self.consent_exchange:
+            return
+        if not self.handover_question_captured:
+            return
+        transcript = (transcript or "").strip()
+        if not transcript:
+            return
+        self.handover_answer_text = transcript
+        if classify_handover_answer(transcript) != ANSWER_NO:
+            return
+        if self.handover_interim_task is not None:
+            self.handover_interim_task.cancel()
+        self.handover_interim_task = asyncio.create_task(
+            self._resolve_handover_decline()
+        )
+        self.handover_interim_task.add_done_callback(self._log_background_failure)
+
+    async def _resolve_handover_decline(self) -> None:
+        try:
+            await asyncio.sleep(HANDOVER_INTERIM_GRACE_SECONDS)
+            handover = self.handover
+            if handover is None or handover.pending is None:
+                return
+            if self.consent_pending() or self.consent_exchange:
+                return
+            if classify_handover_answer(self.handover_answer_text or "") != ANSWER_NO:
+                return
+            # IMPORTANT NOTE: the resolved task must not cancel itself while
+            # clear_pending_handover tears it down with the rest of the state.
+            self.handover_interim_task = None
+            self.clear_pending_handover()
+            self.events.resume_listening()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "[voice-agent] handover decline resolution failed conversation=%s",
+                self.claims.conversation_id,
+            )
+
+    async def _handle_handover_answer(
+        self, transcript: str, *, answer: str | None = None
+    ) -> None:
         handover = self.handover
         pending = handover.pending if handover is not None else None
         if pending is None:
@@ -771,16 +857,19 @@ class VoiceSession:
             return
         if pending.expired():
             self.clear_pending_handover()
+            self.events.resume_listening()
             return
 
-        answer = classify_handover_answer(transcript)
-        if answer == ANSWER_NO:
+        verdict = answer or classify_handover_answer(transcript)
+        if verdict == ANSWER_NO:
             self.clear_pending_handover()
+            self.events.resume_listening()
             return
 
-        if answer == ANSWER_UNCLEAR:
+        if verdict == ANSWER_UNCLEAR:
             if pending.attempts >= MAX_HANDOVER_CONFIRMATION_ATTEMPTS:
                 self.clear_pending_handover()
+                self.events.resume_listening()
                 return
             pending.attempts += 1
             question = (
@@ -1004,6 +1093,9 @@ class VoiceSession:
                 and not self.consent_answer_resolves_silently()
             ):
                 self._interrupt_unscripted_speech()
+            # IMPORTANT NOTE: a decline keeps the current agent, so its natural
+            # reply is the answer the caller must hear. Only a yes (the switch owns
+            # the turn) or an unresolved answer may be cut off.
             if (
                 self.engine == ENGINE_REALTIME
                 and not self.handover_speaking
@@ -1013,6 +1105,7 @@ class VoiceSession:
                         self.handover is not None
                         and self.handover.pending is not None
                         and self.handover_question_captured
+                        and not self.handover_decline_heard()
                     )
                 )
             ):
@@ -1100,6 +1193,7 @@ class VoiceSession:
             if self.knowledge_prefetcher is not None and not self.consent_pending():
                 self.knowledge_prefetcher.prefetch(event.transcript)
             self._observe_consent_interim(event.transcript or "")
+            self._observe_handover_interim(event.transcript or "")
 
     def _capture_recording_window(
         self,
@@ -2317,6 +2411,12 @@ async def _finish(session: VoiceSession) -> None:
         # old engine resources, so it has to finish before teardown closes them too.
         handover_task.cancel()
         await asyncio.gather(handover_task, return_exceptions=True)
+    handover_interim = getattr(session, "handover_interim_task", None)
+    if handover_interim is not None and not handover_interim.done():
+        # IMPORTANT NOTE: a decline still in its quiet window would resume the
+        # session state after the close already published a terminal event.
+        handover_interim.cancel()
+        await asyncio.gather(handover_interim, return_exceptions=True)
     consent_timeout = getattr(session, "consent_timeout", None)
     if consent_timeout is not None and not consent_timeout.done():
         consent_timeout.cancel()

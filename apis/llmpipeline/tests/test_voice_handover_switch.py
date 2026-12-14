@@ -691,6 +691,12 @@ def _realtime_gate_session(pending):
     session.handover_switching = False
     session.handover_gate_task = None
     session.handover_reask_task = None
+    session.handover_answer_text = None
+    session.handover_interim_task = None
+    session.handover_speaking = False
+    session.opening_pending = False
+    session.realtime_caller_final_at = None
+    session.events = SimpleNamespace(resume_listening=lambda: None)
     session.handover = SimpleNamespace(
         pending=pending,
         resolve_target=lambda target_id: (
@@ -751,12 +757,109 @@ def test_realtime_no_keeps_the_current_agent_and_clears_the_request():
         reason="billing",
     )
     session = _realtime_gate_session(pending)
+    resumed: list[bool] = []
+    session.events = SimpleNamespace(resume_listening=lambda: resumed.append(True))
 
     asyncio.run(session._handle_handover_answer("no thanks"))
 
     assert session.handover.pending is None
     assert session.scheduled == []
     assert session.reasks == []
+    assert resumed == [True]
+
+
+def test_realtime_an_interim_no_clears_the_request_before_the_final(monkeypatch):
+    monkeypatch.setattr(session_runtime, "HANDOVER_INTERIM_GRACE_SECONDS", 0.0)
+    pending = new_pending_handover(
+        target=_MANAGER_IDENTITY,
+        from_identity=_PRIMARY_IDENTITY,
+        reason="billing",
+    )
+    session = _realtime_gate_session(pending)
+    resumed: list[bool] = []
+    session.events = SimpleNamespace(resume_listening=lambda: resumed.append(True))
+
+    async def run() -> None:
+        session._observe_handover_interim("no thanks")
+        task = session.handover_interim_task
+        assert task is not None
+        await task
+
+    asyncio.run(run())
+
+    assert session.handover.pending is None
+    assert session.handover_answer_text is None
+    assert session.scheduled == []
+    assert session.reasks == []
+    assert resumed == [True]
+
+
+def test_realtime_a_partial_no_keeps_the_request_until_the_caller_finishes(
+    monkeypatch,
+):
+    monkeypatch.setattr(session_runtime, "HANDOVER_INTERIM_GRACE_SECONDS", 0.0)
+    pending = new_pending_handover(
+        target=_MANAGER_IDENTITY,
+        from_identity=_PRIMARY_IDENTITY,
+        reason="billing",
+    )
+    session = _realtime_gate_session(pending)
+
+    async def run() -> None:
+        session._observe_handover_interim("no")
+        session._observe_handover_interim("no, but can you help me")
+        task = session.handover_interim_task
+        if task is not None:
+            await task
+
+    asyncio.run(run())
+
+    assert session.handover.pending is pending
+    assert session.scheduled == []
+    assert session.reasks == []
+
+
+def test_realtime_a_decline_reply_is_not_interrupted():
+    pending = new_pending_handover(
+        target=_MANAGER_IDENTITY,
+        from_identity=_PRIMARY_IDENTITY,
+        reason="billing",
+    )
+    session = _realtime_gate_session(pending)
+    interruptions: list[bool] = []
+    session.handover_answer_text = "no thanks"
+    session.agent_session.interrupt = lambda **_kwargs: interruptions.append(True)
+    session.events = SimpleNamespace(
+        resume_listening=lambda: None,
+        state=lambda *_args: None,
+    )
+
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="speaking", old_state="listening")
+    )
+
+    assert interruptions == []
+
+
+def test_realtime_unscripted_speech_is_still_interrupted_while_unresolved():
+    pending = new_pending_handover(
+        target=_MANAGER_IDENTITY,
+        from_identity=_PRIMARY_IDENTITY,
+        reason="billing",
+    )
+    session = _realtime_gate_session(pending)
+    interruptions: list[bool] = []
+    session.agent_session.interrupt = lambda **_kwargs: interruptions.append(True)
+    session.events = SimpleNamespace(
+        resume_listening=lambda: None,
+        state=lambda *_args: None,
+    )
+
+    session.on_agent_state_changed(
+        SimpleNamespace(new_state="speaking", old_state="listening")
+    )
+
+    assert interruptions == [True]
 
 
 def test_realtime_unclear_answer_repeats_the_question():

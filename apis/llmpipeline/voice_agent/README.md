@@ -52,7 +52,9 @@ settings over the primary. A switch never happens on the delegate tool call: the
 tool records a `PendingHandover` (target, reason, question) and asks the caller
 for permission, and only a short, unambiguous yes resolves it. No, unclear (asked
 twice at most), expired (15 minutes), or interrupted requests never switch, and
-human escalation clears the request. `handover.started` fires after yes,
+human escalation clears the request. Realtime resolves a decline from the
+caller's interim transcript, so the current agent's own reply to it stays
+audible instead of being cut off. `handover.started` fires after yes,
 `handover.completed` once the manager is live, and `handover.failed` with a code
 and message when validation, resource build, or the switch fails. The same
 request ID goes on all three events, the `handover` frame, and the persisted
