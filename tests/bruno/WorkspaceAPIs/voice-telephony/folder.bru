@@ -16,6 +16,8 @@ docs {
   - `TA_EMAIL` / `TA_PWD` - tenant admin (settings and numbers).
   - `TU_EMAIL` / `TU_PWD` - tenant user without the TA role (refusal check).
   - `VOICE_WIDGET_FLOW_ID` - any published VoiceAgent flow.
+  - `VOICE_TWILIO_CREDENTIAL_NAME` - optional; a Twilio credential in the tenant
+    and environment, so `26` can prove an update trims the name before resolving it.
   - A tenant Twilio setting is optional. Without one, the number and outbound
     requests fail with `Twilio telephony is not configured.`; with one they fail
     at Twilio ownership validation. Both are the expected refusal.

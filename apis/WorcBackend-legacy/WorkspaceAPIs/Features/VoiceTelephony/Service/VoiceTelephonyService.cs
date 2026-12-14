@@ -16,7 +16,7 @@ public interface IVoiceTelephonyService
 
     /// <summary>Creates or updates the tenant-wide Twilio telephony setting.</summary>
     Task<ServiceResponse<TenantTelephonySettingDto>> UpdateTenantTelephonySettingAsync(
-        TenantTelephonySettingDto tenantTelephonySettingDto,
+        UpdateTenantTelephonySettingDto updateTenantTelephonySettingDto,
         CancellationToken cancellationToken = default);
 
     /// <summary>Retrieves list of tenant phone numbers.</summary>
@@ -182,7 +182,7 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
 
     /// <inheritdoc />
     public async Task<ServiceResponse<TenantTelephonySettingDto>> UpdateTenantTelephonySettingAsync(
-        TenantTelephonySettingDto tenantTelephonySettingDto,
+        UpdateTenantTelephonySettingDto updateTenantTelephonySettingDto,
         CancellationToken cancellationToken = default)
     {
         var serviceResponse = ServiceResponse<TenantTelephonySettingDto>.Create(
@@ -193,12 +193,12 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
         if (tenantId == Guid.Empty)
             return serviceResponse.Update("Tenant was not resolved.", 400);
 
-        var credentialId = tenantTelephonySettingDto.TwilioCredentialId;
-        var callerIdNumber = tenantTelephonySettingDto.CallerIdNumber?.Trim() ?? string.Empty;
-        var sipDomain = tenantTelephonySettingDto.SipDomain?.Trim() ?? string.Empty;
-        var sipFromNumber = tenantTelephonySettingDto.SipFromNumber?.Trim() ?? string.Empty;
+        var credentialName = updateTenantTelephonySettingDto.TwilioCredentialName?.Trim() ?? string.Empty;
+        var callerIdNumber = updateTenantTelephonySettingDto.CallerIdNumber?.Trim() ?? string.Empty;
+        var sipDomain = updateTenantTelephonySettingDto.SipDomain?.Trim() ?? string.Empty;
+        var sipFromNumber = updateTenantTelephonySettingDto.SipFromNumber?.Trim() ?? string.Empty;
 
-        if (credentialId == Guid.Empty)
+        if (string.IsNullOrWhiteSpace(credentialName))
             return serviceResponse.Update("Twilio credential is required.", 422);
         if (callerIdNumber.Length > 0 && !SipDestinationHelper.IsE164(callerIdNumber))
             return serviceResponse.Update("Caller ID must be an E.164 phone number.", 422);
@@ -207,7 +207,10 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
         if (sipFromNumber.Length > 0 && !SipDestinationHelper.IsE164(sipFromNumber))
             return serviceResponse.Update("SIP from number must be an E.164 phone number.", 422);
 
-        var credential = await GetTwilioCredentialAsync(credentialId, tenantId, cancellationToken);
+        var credential = await GetTwilioCredentialByNameAsync(
+            credentialName,
+            tenantId,
+            cancellationToken);
         if (credential is null)
             return serviceResponse.Update("Twilio credential was not found.", 422);
         if (ReadTwilioAccount(credential) is null)
@@ -226,7 +229,7 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
             {
                 Id = Guid.NewGuid(),
                 TenantId = tenantId,
-                TwilioCredentialId = credentialId,
+                TwilioCredentialId = credential.Id,
                 CallerIdNumber = callerIdNumber,
                 SipDomain = sipDomain,
                 SipFromNumber = sipFromNumber,
@@ -237,7 +240,7 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
         }
         else
         {
-            setting.TwilioCredentialId = credentialId;
+            setting.TwilioCredentialId = credential.Id;
             setting.CallerIdNumber = callerIdNumber;
             setting.SipDomain = sipDomain;
             setting.SipFromNumber = sipFromNumber;
@@ -1554,6 +1557,16 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
         return string.Equals(leg.From, expectedFrom, StringComparison.Ordinal);
     }
 
+    private IQueryable<VaultCredential> TwilioCredentialQuery(Guid tenantId) =>
+        _unitOfWork.VaultCredentialRepo
+            .GetByConditionAsync(existing =>
+                existing.TenantId == tenantId &&
+                existing.Type == VaultCredentialTypesEnum.Twilio &&
+                !existing.IsDisabled)
+            .Include(existing => existing.EncryptedKeyValues)
+            .IgnoreQueryFilters()
+            .AsNoTracking();
+
     private async Task<VaultCredential?> GetTwilioCredentialAsync(
         Guid credentialId,
         Guid tenantId,
@@ -1562,15 +1575,24 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
         if (credentialId == Guid.Empty || tenantId == Guid.Empty)
             return null;
 
-        return await _unitOfWork.VaultCredentialRepo
-            .GetByConditionAsync(existing =>
-                existing.Id == credentialId &&
-                existing.TenantId == tenantId &&
-                existing.Type == VaultCredentialTypesEnum.Twilio &&
-                !existing.IsDisabled)
-            .Include(existing => existing.EncryptedKeyValues)
-            .IgnoreQueryFilters()
-            .AsNoTracking()
+        return await TwilioCredentialQuery(tenantId)
+            .FirstOrDefaultAsync(existing => existing.Id == credentialId, cancellationToken);
+    }
+
+    private async Task<VaultCredential?> GetTwilioCredentialByNameAsync(
+        string credentialName,
+        Guid tenantId,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(credentialName) || tenantId == Guid.Empty)
+            return null;
+
+        return await TwilioCredentialQuery(tenantId)
+            .Where(existing =>
+                existing.Name == credentialName &&
+                (existing.EnvType == _currentTenantService.CurrentEnvType ||
+                    existing.EnvType == ConfigureEnvironmentType.Any))
+            .OrderBy(existing => existing.CreatedOn)
             .FirstOrDefaultAsync(cancellationToken);
     }
 
