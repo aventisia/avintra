@@ -58,6 +58,16 @@ describe("getPublishFailureMessage", () => {
   it("falls back to retry safety for an unknown failure", () => {
     expect(getPublishFailureMessage({})).toBe(PUBLISH_RETRY_SAFE_MESSAGE);
   });
+
+  it("turns a dropped connection into the timeout copy", () => {
+    expect(
+      getPublishFailureMessage({
+        isAxiosError: true,
+        code: "ERR_NETWORK",
+        message: "Network Error",
+      }),
+    ).toBe(PUBLISH_TIMEOUT_MESSAGE);
+  });
 });
 
 describe("isPublishOutcomeUnknownError", () => {
@@ -67,6 +77,16 @@ describe("isPublishOutcomeUnknownError", () => {
       isPublishOutcomeUnknownError({
         isAxiosError: true,
         response: { status: 504, data: "<html></html>" },
+      }),
+    ).toBe(true);
+  });
+
+  it("treats a response lost without a status as an unknown outcome", () => {
+    expect(
+      isPublishOutcomeUnknownError({
+        isAxiosError: true,
+        code: "ERR_NETWORK",
+        message: "Network Error",
       }),
     ).toBe(true);
   });

@@ -1,0 +1,33 @@
+meta {
+  name: Assert PROD share rows were not duplicated
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-user-access/{{PROD_SYNC_PROD_CREDENTIAL_ID}}/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PROD_SHARE_OWNER_TOKEN}}
+}
+
+script:post-response {
+  test("the republish did not duplicate PROD share rows", function() {
+    expect(res.getStatus()).to.equal(200);
+    const shares = res.getBody().data || [];
+    const userIds = shares.map((row) => row.userId);
+    const owners = shares.filter((row) => row.accessLevel === "Owner");
+    expect(new Set(userIds).size).to.equal(userIds.length);
+    expect(owners.length).to.equal(1);
+  });
+}
+
+docs {
+  > Reruns the `02-` assertions against the Prod clone id captured by `05-`, after
+  > `04-`: batching stages owner/flow/user rows by hand, so a dedupe miss would
+  > surface as a second row for the same user, or a second Owner, on the existing
+  > Prod clone.
+}
