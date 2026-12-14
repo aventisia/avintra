@@ -13,6 +13,9 @@ import { createContext } from "react";
 
 import type { ChatFile } from "../utils/chat-file.util";
 
+export const NOT_PREVIEWABLE_FILE_MESSAGE =
+  "This file can't be previewed here. Download it to open it.";
+
 /** Where a reply's file is: stored (with its id and, for binaries, its stored size), being saved, or not stored. */
 export type ChatFileState = { id: string; sizeBytes?: number } | "saving" | null;
 
