@@ -736,6 +736,45 @@ describe("applyVoiceEvent", () => {
     expect(withTool.turns[0].toolCalls).toEqual([{ name: "search" }]);
   });
 
+  it("shows one chip per call when the invocation and completion events share a call id", () => {
+    const invoked = applyVoiceEvent(activeSnapshot(), {
+      type: "tool.call",
+      conversationId: CONVERSATION_ID,
+      tool: { tool_call_id: "call-1", name: "end_call", args: {} },
+      turnId: 4,
+    });
+    const completed = applyVoiceEvent(invoked, {
+      type: "tool.call",
+      conversationId: CONVERSATION_ID,
+      tool: { tool_call_id: "call-1", name: "end_call", status: "success", content: "ok" },
+      turnId: 4,
+    });
+
+    expect(invoked.turns[0].toolCalls).toEqual([
+      { name: "end_call", callId: "call-1", isRunning: true },
+    ]);
+    expect(completed.turns[0].toolCalls).toEqual([
+      { name: "end_call", callId: "call-1", isRunning: false },
+    ]);
+  });
+
+  it("keeps separate chips for different call ids in one turn", () => {
+    const first = applyVoiceEvent(activeSnapshot(), {
+      type: "tool.call",
+      conversationId: CONVERSATION_ID,
+      tool: { tool_call_id: "call-1", name: "lookup" },
+      turnId: 4,
+    });
+    const second = applyVoiceEvent(first, {
+      type: "tool.call",
+      conversationId: CONVERSATION_ID,
+      tool: { tool_call_id: "call-2", name: "lookup" },
+      turnId: 4,
+    });
+
+    expect(second.turns[0].toolCalls).toHaveLength(2);
+  });
+
   it("extracts the tool label from the engine payload and falls back to Tool", () => {
     const labelFor = (tool: unknown) => {
       const next = applyVoiceEvent(activeSnapshot(), {

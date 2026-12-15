@@ -44,15 +44,21 @@ public class StreamingChatService : IStreamingChatService
     private readonly ICurrentTenantService _currentTenantService;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IChatArtifactsService _chatArtifactsService;
+    private readonly ISkillRegistryService _skillRegistryService;
     private readonly TenantDbContext _tenantDbContext;
     private readonly IUserToolService _userToolService;
     private readonly Guid _userId;
     private readonly string _accessToken;
 
     // Landing turns run without a Chat Agent flow: a fixed prompt plus the
-    // caller-picked skills (validated per turn; none means no skills).
+    // turn's explicit or intent-matched visible skills.
     private const int MaxPromptFileNames = 20;
     private const int MaxLandingSkillNames = 20;
+    // Mirrors INLINE_SKILL_RESERVED in clients/web-apps/packages/assistant-chat/src/lib/skill-tokens.ts.
+    private static readonly HashSet<string> ReservedLandingSkillCommands = new(StringComparer.Ordinal)
+    {
+        "new", "files", "table", "chart", "page", "diagram", "doc"
+    };
 
     private const string LandingSystemPrompt =
         "You are the Avintra assistant. Answer questions and help the user create files from natural language: custom interfaces, images, spreadsheets, and documents. " +
@@ -90,6 +96,7 @@ public class StreamingChatService : IStreamingChatService
         ICurrentTenantService currentTenantService,
         IHttpClientFactory httpClientFactory,
         IChatArtifactsService chatArtifactsService,
+        ISkillRegistryService skillRegistryService,
         TenantDbContext tenantDbContext,
         IUserToolService userToolService)
     {
@@ -102,6 +109,7 @@ public class StreamingChatService : IStreamingChatService
         _currentTenantService = currentTenantService;
         _httpClientFactory = httpClientFactory;
         _chatArtifactsService = chatArtifactsService;
+        _skillRegistryService = skillRegistryService;
         _tenantDbContext = tenantDbContext;
         _userToolService = userToolService;
 
@@ -117,7 +125,7 @@ public class StreamingChatService : IStreamingChatService
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         // The landing chat has no Chat Agent flow: it runs on the selected model
-        // with the default prompt and the caller-picked skills.
+        // with the default prompt and the turn's explicit or intent-matched skills.
         if (!request.FlowVersionId.HasValue)
         {
             await foreach (var landingChunk in StreamLandingFromPipelineAsync(request, cancellationToken))
@@ -347,8 +355,8 @@ public class StreamingChatService : IStreamingChatService
 
     /// <summary>
     /// Streams an agent-less landing turn: the selected model answers with the
-    /// default landing prompt and the caller-picked skills, attributed to the "LandingChat"
-    /// reference so it is never billed or scoped as an agent run.
+    /// default landing prompt and the turn's explicit or intent-matched skills,
+    /// attributed to the "LandingChat" reference so it is never billed or scoped as an agent run.
     /// </summary>
     private async IAsyncEnumerable<string> StreamLandingFromPipelineAsync(
         StreamingChatRequestDto request,
@@ -424,14 +432,14 @@ public class StreamingChatService : IStreamingChatService
         var profilePrompt = await BuildUserChatProfilePromptAsync(cancellationToken);
         var filesPrompt = await BuildConversationFilesPromptAsync(request.ConversationId, cancellationToken);
         var projectPrompt = await BuildProjectPromptAsync(request.ConversationId, cancellationToken);
-        var skillNames = await ResolveLandingSkillNamesAsync(request.SkillNames, cancellationToken);
+        var (skillNames, availableSkillNames) = await ResolveLandingSkillsAsync(request.SkillNames);
         var connectors = await _userToolService.ResolveHomeChatConnectorsAsync(
             request.ConnectorIds,
             request.MentionedConnectorIds);
         var replyText = new StringBuilder();
         await foreach (var chunk in RelayPipelineStreamAsync(
             "/api/chat/completions/normalized",
-            BuildLandingLlmPayload(request, modelSelection, filesPrompt, projectPrompt, profilePrompt, skillNames, connectors),
+            BuildLandingLlmPayload(request, modelSelection, filesPrompt, projectPrompt, profilePrompt, skillNames, availableSkillNames, connectors),
             currentSpaceId == Guid.Empty ? null : currentSpaceId,
             _currentTenantService.CurrentEnvType == ConfigureEnvironmentType.Prod ? "prod" : "dev",
             cancellationToken))
@@ -1254,10 +1262,6 @@ public class StreamingChatService : IStreamingChatService
         return ChatProjectsHelpers.BuildProjectPrompt(instructions, files.Select(f => (f.Name, f.Content)).ToList());
     }
 
-    /// <summary>
-    /// Builds the agent-less landing LLMGenerationRequest: default prompt plus the
-    /// caller-picked skills on the selected model, attributed to the "LandingChat" reference.
-    /// </summary>
     private async Task<string?> BuildUserChatProfilePromptAsync(CancellationToken cancellationToken)
     {
         var profile = await _unitOfWork.UserChatProfileRepo
@@ -1274,7 +1278,7 @@ public class StreamingChatService : IStreamingChatService
         return sections.Count == 0 ? null : string.Join("\n\n", sections);
     }
 
-    private object BuildLandingLlmPayload(StreamingChatRequestDto request, LlmModelSelection selection, string? filesPrompt, string? projectPrompt, string? profilePrompt, List<string>? skillNames, IReadOnlyList<ResolvedConnectorTool> connectors)
+    private object BuildLandingLlmPayload(StreamingChatRequestDto request, LlmModelSelection selection, string? filesPrompt, string? projectPrompt, string? profilePrompt, List<string>? skillNames, List<string>? availableSkillNames, IReadOnlyList<ResolvedConnectorTool> connectors)
     {
         var destinationsPrompt = StreamingChatHelpers.BuildLandingDestinationsPrompt(request.Destinations);
         var systemPrompt = LandingSystemPrompt;
@@ -1341,6 +1345,7 @@ public class StreamingChatService : IStreamingChatService
             web_search = request.WebSearch,
             credential_name = selection.CredentialName,
             skill_names = skillNames is { Count: > 0 } ? skillNames : null,
+            available_skill_names = availableSkillNames is { Count: > 0 } ? availableSkillNames : null,
             tool_config = toolConfig.Count > 0 ? toolConfig : null,
             ref_type = "LandingChat",
             ref_id = request.ConversationId?.ToString() ?? "",
@@ -1352,62 +1357,51 @@ public class StreamingChatService : IStreamingChatService
     private static string? NormalizeReasoningEffort(string? effort) =>
         effort?.Trim().ToLowerInvariant() is "low" or "medium" or "high" ? effort.Trim().ToLowerInvariant() : null;
 
-    private async Task<List<string>?> ResolveLandingSkillNamesAsync(List<string>? requested, CancellationToken cancellationToken)
+    private async Task<(List<string>? SkillNames, List<string>? AvailableSkillNames)> ResolveLandingSkillsAsync(
+        List<string>? requested)
     {
-        var names = requested?
-            .Take(MaxLandingSkillNames)
-            .Where(n => !string.IsNullOrWhiteSpace(n))
-            .Select(n => n.Trim())
+        // IMPORTANT NOTE: one selectable-options read is the visibility contract
+        // for both old-client explicit picks and auto-use; a failed read fails closed.
+        var response = await _skillRegistryService.GetSelectableSkillOptionsAsync();
+        if (response.Data is null)
+        {
+            _logger.LogWarning(
+                "[StreamingChat] Landing skill catalog unavailable. Status: {StatusCode}",
+                response.StatusCode);
+            return (null, null);
+        }
+
+        return SelectLandingSkills(response.Data.Select(option => option.Value), requested);
+    }
+
+    internal static (List<string>? SkillNames, List<string>? AvailableSkillNames) SelectLandingSkills(
+        IEnumerable<string>? catalogNames,
+        List<string>? requested)
+    {
+        var names = (catalogNames ?? Enumerable.Empty<string>())
+            .Where(name => !string.IsNullOrWhiteSpace(name))
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        if (names is not { Count: > 0 })
-            return null;
 
-        var sharedShares = _unitOfWork.ResourceUserAccessRepo.GetByConditionAsync(rs =>
-            rs.TenantId == _currentTenantService.CurrentTenantId &&
-            rs.UserId == _userId &&
-            rs.ResourceType == ResourceTypeEnum.Skill &&
-            (
-                rs.AccessLevel == ResourceAccessTypeEnum.Owner ||
-                rs.AccessLevel == ResourceAccessTypeEnum.View ||
-                rs.AccessLevel == ResourceAccessTypeEnum.Edit
-            ));
+        var requestedKeys = new HashSet<string>(
+            (requested ?? Enumerable.Empty<string>())
+                .Take(MaxLandingSkillNames)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+        var skillNames = names
+            .Where(name => requestedKeys.Contains(name))
+            .ToList();
 
-        // IMPORTANT NOTE: platform rows live under the platform tenant, so the
-        // tenant/space query filter is bypassed and custom rows are scoped explicitly.
-        // Tenant opt-outs of library skills are folded in as an EXISTS subquery.
-        var currentTenantId = _currentTenantService.CurrentTenantId;
-        var currentSpaceId = _currentTenantService.CurrentSpaceId;
-        var disabledSkills = _unitOfWork.TenantSkillRepo.GetByConditionAsync(ts =>
-            ts.TenantId == currentTenantId);
-        return await _unitOfWork.SkillRepo
-            .GetByConditionAsync(w =>
-                names.Contains(w.Name) &&
-                w.IsDisabled == false &&
-                w.IsActive &&
-                (
-                    (
-                        w.Type == ComponentTypeEnum.Platform &&
-                        (w.IsGlobal || w.TenantId == currentTenantId) &&
-                        !disabledSkills.Any(ts => ts.SkillId == w.Id)
-                    ) ||
-                    (
-                        w.Type != ComponentTypeEnum.Platform &&
-                        w.TenantId == currentTenantId &&
-                        (currentSpaceId == Guid.Empty ? w.SpaceId == null : w.SpaceId == currentSpaceId) &&
-                        w.EnvType == _currentTenantService.CurrentEnvType &&
-                        (
-                            w.CreatedByUserId == _userId ||
-                            w.IsTenantWideAccess ||
-                            sharedShares.Any(rs => rs.ResourceId == w.Id)
-                        )
-                    )
-                ))
-            .OrderBy(s => s.Name)
-            .Select(s => s.Name)
-            .Distinct()
-            .IgnoreQueryFilters()
-            .ToListAsync(cancellationToken);
+        // IMPORTANT NOTE: Home `/` treats these as built-in commands, so auto-use
+        // must not offer them even when a skill row shares the name.
+        var availableSkillNames = names
+            .Where(name => !ReservedLandingSkillCommands.Contains(name))
+            .ToList();
+
+        return (
+            skillNames.Count > 0 ? skillNames : null,
+            availableSkillNames.Count > 0 ? availableSkillNames : null);
     }
 
     /// <summary>

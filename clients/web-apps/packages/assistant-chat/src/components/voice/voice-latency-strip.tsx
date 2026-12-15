@@ -14,15 +14,29 @@ const REALTIME_TARGET_MS = 950;
 const END_TO_END_SLOW_MS = 1500;
 
 const claimTone = (ms: number, targetMs: number) =>
-  ms <= targetMs ? "text-ok" : ms <= END_TO_END_SLOW_MS ? "text-warn" : "text-bad";
+  ms <= targetMs
+    ? "bg-ok/10 text-ok ring-ok/25"
+    : ms <= END_TO_END_SLOW_MS
+      ? "bg-warn/10 text-warn ring-warn/30"
+      : "bg-bad/10 text-bad ring-bad/25";
 
 const duration = (ms: number) =>
   ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(2)} s`;
+
+/** Stage hues from the builder: waiting for and transcribing the caller is sky, the model primary, speech magenta. */
+const STAGE_TONES: Record<VoiceTurnStageKey, string> = {
+  silence: "bg-[color-mix(in_srgb,var(--ai-sky)_40%,var(--surface))]",
+  endpointing: "bg-[color-mix(in_srgb,var(--ai-sky)_70%,var(--surface))]",
+  stt: "bg-[var(--ai-sky)]",
+  firstToken: "bg-primary",
+  firstAudio: "bg-[var(--ai-magenta-text)]",
+};
 
 type LatencyRow = {
   label: string;
   value: number | null;
   description: string;
+  stage?: VoiceTurnStageKey;
 };
 
 const STAGE_COPY: Record<VoiceTurnStageKey, { label: string; description: string }> = {
@@ -55,6 +69,7 @@ const getStageRows = (stages: VoiceTurnStage[]): LatencyRow[] =>
     label: STAGE_COPY[key].label,
     value: ms,
     description: `${STAGE_COPY[key].description} The stages add up to Caller → speaking.`,
+    stage: key,
   }));
 
 const getBreakdownRows = (latency: VoiceTurnLatency): LatencyRow[] => {
@@ -141,7 +156,7 @@ export const VoiceLatencyStrip = ({
   return (
     <dl
       className={cn(
-        "flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[11px]/4 text-muted-foreground",
+        "flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px]/4 text-muted-foreground",
         className,
       )}
     >
@@ -149,14 +164,25 @@ export const VoiceLatencyStrip = ({
         const isScored = row.label === scoredLabel;
         return (
           <Tooltip key={row.label} content={row.description}>
-            <div className="flex cursor-help gap-1">
-              <dt>{row.label}</dt>
-              <dd
-                className={cn(
-                  "text-ink-2",
-                  isScored && ["font-medium", claimTone(row.value, targetMs)],
+            <div
+              className={cn(
+                "flex cursor-help items-center gap-1",
+                isScored && [
+                  "rounded-full px-2 py-px ring-1 ring-inset",
+                  claimTone(row.value, targetMs),
+                ],
+              )}
+            >
+              <dt className="flex items-center gap-1.5">
+                {row.stage && (
+                  <span
+                    aria-hidden="true"
+                    className={cn("size-1.5 shrink-0 rounded-full", STAGE_TONES[row.stage])}
+                  />
                 )}
-              >
+                {row.label}
+              </dt>
+              <dd className={isScored ? "font-medium" : "text-ink-2"}>
                 {duration(row.value)}
                 {isScored && row.value > targetMs ? ` (over ${targetMs} ms target)` : null}
               </dd>

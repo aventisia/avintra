@@ -44,12 +44,12 @@ public class ToolsController : BaseApiController
     }
 
     /// <summary>
-    /// Gets the custom tools the current user can use.
+    /// Gets the custom tools the current user can use, limited to those the given agent may use.
     /// </summary>
     [HttpGet("usable")]
-    public async Task<ActionResult<ServiceResponse<IEnumerable<UsableToolDto>>>> GetUsableTools()
+    public async Task<ActionResult<ServiceResponse<IEnumerable<UsableToolDto>>>> GetUsableTools([FromQuery] Guid? flowId)
     {
-        return ResultHelper(await _toolCatalogService.GetUsableToolsAsync());
+        return ResultHelper(await _toolCatalogService.GetUsableToolsAsync(flowId));
     }
 
     /// <summary>
@@ -65,9 +65,9 @@ public class ToolsController : BaseApiController
     /// Gets the usable tools together with their enriched operations in a single payload.
     /// </summary>
     [HttpGet("usable/catalog")]
-    public async Task<ActionResult<ServiceResponse<IEnumerable<UsableToolCatalogItemDto>>>> GetUsableToolCatalog()
+    public async Task<ActionResult<ServiceResponse<IEnumerable<UsableToolCatalogItemDto>>>> GetUsableToolCatalog([FromQuery] Guid? flowId)
     {
-        return ResultHelper(await _toolCatalogService.GetUsableToolCatalogAsync());
+        return ResultHelper(await _toolCatalogService.GetUsableToolCatalogAsync(flowId));
     }
 
     /// <summary>

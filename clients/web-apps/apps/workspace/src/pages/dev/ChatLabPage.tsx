@@ -4,8 +4,6 @@ import {
   type ChatFileHandlers,
   ChatHistory,
   type ChatHistoryItem,
-  type ChatModelGroup,
-  ChatModelPicker,
   ChatSidebarHistory,
   type ChatSidebarHistoryProps,
   ChatThread,
@@ -14,6 +12,7 @@ import {
   withAttachmentText,
 } from "@avplatform/chat";
 import { useShowAlertHandler } from "@avplatform/ui/hooks";
+import { type ModelGroup, ModelPicker } from "@avplatform/ui/model-picker";
 import { PlusIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -26,7 +25,7 @@ import { toHomeChatDestinations } from "@/features/home-chat/hooks/useHomeChatDe
 import { useHomeChatStarters } from "@/features/home-chat/hooks/useHomeChatStarters.hook";
 import { chatLabAdapter } from "@/features/home-chat/utils/chat-lab-adapter.util";
 
-const LAB_MODEL_GROUPS: readonly ChatModelGroup[] = [
+const LAB_MODEL_GROUPS: readonly ModelGroup[] = [
   {
     label: "OpenAI",
     models: [
@@ -180,7 +179,7 @@ const LabThread = () => {
             destinations={LAB_DESTINATIONS}
             onNavigate={navigate}
             composerTools={
-              <ChatModelPicker groups={LAB_MODEL_GROUPS} value={modelKey} onChange={setModelKey} />
+              <ModelPicker groups={LAB_MODEL_GROUPS} value={modelKey} onChange={setModelKey} />
             }
           />
         </div>

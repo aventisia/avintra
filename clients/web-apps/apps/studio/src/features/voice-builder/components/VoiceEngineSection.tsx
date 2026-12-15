@@ -1,9 +1,19 @@
-import { SwitchField } from "@avplatform/ui/form";
-import { BrainIcon, EarIcon, LightningIcon, SpeakerHighIcon } from "@phosphor-icons/react";
+import { Switch } from "@avplatform/ui";
+import {
+  BrainIcon,
+  EarIcon,
+  LightningIcon,
+  SpeakerHighIcon,
+  TimerIcon,
+} from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { useFormContext } from "react-hook-form";
+import { useController, useFormContext } from "react-hook-form";
 
-import { ModelConfigField } from "@/features/dynamic-config-panel";
+import {
+  ConfigFieldCard,
+  ModelConfigField,
+  VoicePronunciationTab,
+} from "@/features/dynamic-config-panel";
 
 import { VOICE_FIELDS } from "../constants/voice-builder.constant";
 import type { VoiceRealtimeModelConfig } from "../types/voice-builder.type";
@@ -12,7 +22,6 @@ import { VoiceBuilderSection } from "./VoiceBuilderSection";
 import { VoiceEngineModePicker } from "./VoiceEngineModePicker";
 import { VoiceOutputFields } from "./VoiceOutputFields";
 import { VoiceStage } from "./VoiceStage";
-import { VoiceTabHeading } from "./VoiceTabHeading";
 import { VoiceTtsSection } from "./VoiceTtsSection";
 
 type VoiceEngineSectionProps = {
@@ -106,17 +115,30 @@ export const VoiceEngineSection = ({ renderModelField }: VoiceEngineSectionProps
           </>
         )}
       </ol>
-      {engineMode === "realtime" ? null : (
-        <div className="space-y-2 border-t border-line pt-4">
-          <VoiceTabHeading label="Turn handling" title="When the agent starts preparing a reply" />
-          <SwitchField
-            name={VOICE_FIELDS.preemptiveGeneration}
-            label="Preemptive generation"
-            description="Starts generating responses before the caller finishes speaking to reduce response time."
-            size="sm"
-          />
-        </div>
-      )}
+      <VoicePronunciationTab />
+      {engineMode === "realtime" ? null : <PreemptiveGenerationCard />}
     </VoiceBuilderSection>
+  );
+};
+
+const PreemptiveGenerationCard = () => {
+  const { field } = useController({ name: VOICE_FIELDS.preemptiveGeneration });
+
+  return (
+    <ConfigFieldCard
+      Icon={TimerIcon}
+      tone="sky"
+      label="Turns"
+      title="Preemptive generation"
+      description="Start replying before the caller finishes speaking, for faster responses."
+      aside={
+        <Switch
+          size="sm"
+          checked={field.value === true}
+          onCheckedChange={field.onChange}
+          aria-label="Enable preemptive generation"
+        />
+      }
+    />
   );
 };

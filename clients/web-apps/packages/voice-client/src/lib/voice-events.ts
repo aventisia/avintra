@@ -248,6 +248,11 @@ const getName = (value: unknown, fallback: string): string => {
 
 const getToolName = (tool: unknown): string => getName(tool, FALLBACK_TOOL_NAME);
 
+const getToolCallId = (tool: unknown): string | undefined =>
+  isRecord(tool) ? (toMaybeName(tool.tool_call_id) ?? toMaybeName(tool.call_id)) : undefined;
+
+const isToolCallFinished = (tool: unknown): boolean => isRecord(tool) && tool.status !== undefined;
+
 const toUnixSeconds = (value: unknown): number | undefined => {
   const timestamp = toNumber(value);
   if (timestamp === undefined) return undefined;
@@ -287,10 +292,13 @@ const findAnnotationTurnIndex = (turns: VoiceCaptionTurn[], turnId: number | und
 
 const appendToolCall = (
   snapshot: VoiceCallSnapshot,
-  name: string,
+  tool: unknown,
   turnId: number | undefined,
   timestamp: number | undefined,
 ): VoiceCallSnapshot => {
+  const name = getToolName(tool);
+  const callId = getToolCallId(tool);
+  const finished = isToolCallFinished(tool);
   const index = findAnnotationTurnIndex(snapshot.turns, turnId);
 
   if (index === -1) {
@@ -299,7 +307,7 @@ const appendToolCall = (
         turnId !== undefined ? agentTurnId(turnId) : nextTurnId(snapshot.turns, AGENT_TURN_PREFIX),
       speaker: "agent",
       text: "",
-      toolCalls: [{ name, isRunning: true }],
+      toolCalls: [{ name, ...(callId ? { callId } : {}), isRunning: !finished }],
       ...withCreatedAt(timestamp),
     };
     return { ...snapshot, turns: [...snapshot.turns, placeholder] };
@@ -307,7 +315,27 @@ const appendToolCall = (
 
   const turn = snapshot.turns[index];
   const createdAt = turn.createdAt ?? toCreatedAt(timestamp);
-  const toolCall: VoiceToolCall = turn.text ? { name } : { name, isRunning: true };
+  const existingIndex = callId
+    ? (turn.toolCalls ?? []).findIndex((toolCall) => toolCall.callId === callId)
+    : -1;
+
+  if (existingIndex !== -1) {
+    return {
+      ...snapshot,
+      turns: replaceTurn(snapshot.turns, index, {
+        ...turn,
+        toolCalls: (turn.toolCalls ?? []).map((toolCall, position) =>
+          position === existingIndex && finished ? { ...toolCall, isRunning: false } : toolCall,
+        ),
+      }),
+    };
+  }
+
+  const toolCall: VoiceToolCall = {
+    name,
+    ...(callId ? { callId } : {}),
+    ...(!turn.text && !finished ? { isRunning: true } : {}),
+  };
   return {
     ...snapshot,
     turns: replaceTurn(snapshot.turns, index, {
@@ -593,7 +621,7 @@ export const applyVoiceEvent = (
     case "transcript.interim":
       return appendCallerInterim(snapshot, event);
     case "tool.call":
-      return appendToolCall(snapshot, getToolName(event.tool), event.turnId, event.timestamp);
+      return appendToolCall(snapshot, event.tool, event.turnId, event.timestamp);
     case "skill.call":
       return appendSkillCall(snapshot, event.skill, event.turnId, event.timestamp);
     case "timing":

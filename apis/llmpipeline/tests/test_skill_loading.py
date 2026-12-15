@@ -20,7 +20,7 @@ from app.features.langgraph.skills.skill_loader import (
     resolve_skill_configs,
 )
 from app.features.langgraph.skills.skill_registry import (
-    MAX_SCRIPT_SKILL_KEYS,
+    MAX_VISIBLE_SKILL_KEYS,
     SkillRegistry,
 )
 
@@ -192,7 +192,7 @@ class _FailingSkillSession:
 def test_a_failed_load_drops_the_previous_script_allowlist():
     registry = SkillRegistry()
     tenant_id, user_id, space_id = str(uuid4()), str(uuid4()), str(uuid4())
-    registry.set_script_skill_names(tenant_id, user_id, space_id, {"own"})
+    registry.set_visible_skill_names(tenant_id, user_id, space_id, {"own"})
 
     with pytest.raises(RuntimeError):
         asyncio.run(
@@ -206,22 +206,22 @@ def test_a_failed_load_drops_the_previous_script_allowlist():
             )
         )
 
-    assert registry.get_script_skill_names(tenant_id, user_id, space_id) == frozenset()
+    assert registry.get_visible_skill_names(tenant_id, user_id, space_id) == frozenset()
 
 
 def test_script_allowlist_is_scoped_by_environment():
     registry = SkillRegistry()
     tenant_id, user_id, space_id = str(uuid4()), str(uuid4()), str(uuid4())
 
-    registry.set_script_skill_names(tenant_id, user_id, space_id, {"dev-only"}, "dev")
-    registry.set_script_skill_names(
+    registry.set_visible_skill_names(tenant_id, user_id, space_id, {"dev-only"}, "dev")
+    registry.set_visible_skill_names(
         tenant_id, user_id, space_id, {"prod-only"}, "prod"
     )
 
-    assert registry.get_script_skill_names(
+    assert registry.get_visible_skill_names(
         tenant_id, user_id, space_id, "dev"
     ) == frozenset({"dev-only"})
-    assert registry.get_script_skill_names(
+    assert registry.get_visible_skill_names(
         tenant_id, user_id, space_id, "prod"
     ) == frozenset({"prod-only"})
 
@@ -230,14 +230,14 @@ def test_script_allowlist_is_bounded():
     registry = SkillRegistry()
     tenant_id = str(uuid4())
 
-    for index in range(MAX_SCRIPT_SKILL_KEYS + 1):
-        registry.set_script_skill_names(tenant_id, str(index), "", {"own"})
+    for index in range(MAX_VISIBLE_SKILL_KEYS + 1):
+        registry.set_visible_skill_names(tenant_id, str(index), "", {"own"})
 
     assert (
-        registry.get_script_skill_names(tenant_id, "0", "")
+        registry.get_visible_skill_names(tenant_id, "0", "")
         == frozenset()
     )
-    assert registry.get_script_skill_names(tenant_id, "1", "") == frozenset({"own"})
+    assert registry.get_visible_skill_names(tenant_id, "1", "") == frozenset({"own"})
 
 
 def test_loader_keeps_a_library_skill_with_a_string_license():
@@ -307,11 +307,11 @@ def test_loader_allows_script_runs_only_for_skills_the_person_may_use():
         )
     )
 
-    assert registry.get_script_skill_names(
+    assert registry.get_visible_skill_names(
         str(own.tenant_id), str(user_id), str(space_id)
     ) == {"own", "shared", "tenant-wide", "library"}
     assert (
-        registry.get_script_skill_names(
+        registry.get_visible_skill_names(
             str(own.tenant_id), str(user_id), str(uuid4())
         )
         == frozenset()

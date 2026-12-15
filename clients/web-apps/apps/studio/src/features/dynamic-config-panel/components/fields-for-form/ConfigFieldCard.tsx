@@ -13,7 +13,7 @@ type ConfigFieldCardProps = {
   /** Content at the header's right, such as a count or a switch. */
   aside?: ReactNode;
   className?: string;
-  children: ReactNode;
+  children?: ReactNode;
 };
 
 /** A titled card that frames one agent capability in the node config panel, in the Ink stage style. */

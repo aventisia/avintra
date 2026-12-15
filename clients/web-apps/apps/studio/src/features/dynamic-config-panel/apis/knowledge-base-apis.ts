@@ -7,12 +7,14 @@ import { getStudioSpaceHeaders } from "@/utils/space-headers";
 const baseAPIURL: string = `${import.meta.env.VITE_WORKSPACE_API_PATH}/knowledge-base`;
 
 /**
- * Retrieves knowledge base options for multi-select controls.
+ * Retrieves knowledge base options for multi-select controls, limited to those the given
+ * agent (flow) may use when a flow id is passed.
  */
-export const getKnowledgeBaseSelectOptions = () => {
+export const getKnowledgeBaseSelectOptions = (flowId?: string) => {
   return axiosInstance
     .get<IHttpResponse<ISelectOption[]>>(`${baseAPIURL}/kb-to-select`, {
       headers: getStudioSpaceHeaders(),
+      params: flowId ? { flowId } : undefined,
     })
     .then((res) => res.data);
 };

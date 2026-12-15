@@ -1,7 +1,9 @@
+import { StopPropagationWrapper } from "@avplatform/ui";
 import { Badge } from "@avplatform/ui/badge";
 import { Button } from "@avplatform/ui/buttons";
 import { Tooltip } from "@avplatform/ui/tooltip";
 import { ChatCircleIcon, PhoneCallIcon } from "@phosphor-icons/react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -9,16 +11,14 @@ import {
   getAgentStatusLabel,
   isAgentRunning,
 } from "@/features/04-assist/my-agents";
+import { VoiceCallDialog } from "@/features/04-assist/voice/components/VoiceCallDialog";
 
 import { AgentRun } from "../../types/agent-row.type";
 
 const CHAT_VOICE_ACTIONS = {
   chat: { label: "Open chat", Icon: ChatCircleIcon },
-  voice: { label: "Open voice", Icon: PhoneCallIcon },
+  voice: { label: "Start call", Icon: PhoneCallIcon },
 } as const;
-
-const getRunPath = (run: AgentRun) =>
-  run.kind === "voice" ? `/assist/voice/${run.versionId}` : `/?agent=${run.versionId}`;
 
 type AgentRunControlProps = {
   run: AgentRun;
@@ -26,11 +26,12 @@ type AgentRunControlProps = {
 };
 
 /**
- * Run action of a row assigned to the user: Execute/Abort for an automation agent, or a link into
- * the existing chat or voice experience for a shared chat/voice agent.
+ * Run action of a row assigned to the user: Execute/Abort for an automation agent, a link into the
+ * chat experience for a shared chat agent, or the call dialog for a shared voice agent.
  */
 export const AgentRunControl = ({ run, flowName }: AgentRunControlProps) => {
   const navigate = useNavigate();
+  const [isCallOpen, setIsCallOpen] = useState(false);
 
   if (run.kind === "automation") {
     return (
@@ -47,18 +48,33 @@ export const AgentRunControl = ({ run, flowName }: AgentRunControlProps) => {
 
   const { label, Icon } = CHAT_VOICE_ACTIONS[run.kind];
 
+  const isVoice = run.kind === "voice";
+
   return (
-    <Tooltip content={label}>
-      <Button
-        variant="ghost"
-        size="icon8"
-        className="hover:bg-hover"
-        aria-label={label}
-        onClick={() => navigate(getRunPath(run))}
-      >
-        <Icon className="h-[1.125rem] w-[1.125rem] text-ink-2" />
-      </Button>
-    </Tooltip>
+    <>
+      <Tooltip content={label}>
+        <Button
+          variant="ghost"
+          size="icon8"
+          className="hover:bg-hover"
+          aria-label={label}
+          onClick={() => (isVoice ? setIsCallOpen(true) : navigate(`/?agent=${run.versionId}`))}
+        >
+          <Icon className="h-[1.125rem] w-[1.125rem] text-ink-2" />
+        </Button>
+      </Tooltip>
+      {isVoice && isCallOpen && (
+        <StopPropagationWrapper>
+          <VoiceCallDialog
+            flowVersionId={run.versionId}
+            agentName={flowName}
+            versionNumber={run.versionNumber}
+            languageModel={run.languageModel}
+            onClose={() => setIsCallOpen(false)}
+          />
+        </StopPropagationWrapper>
+      )}
+    </>
   );
 };
 

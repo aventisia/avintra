@@ -50,6 +50,7 @@
     "./label": "./src/components/label/index.ts",
     "./lib": "./src/lib/index.ts",
     "./meta-line": "./src/components/meta-line/index.ts",
+    "./model-picker": "./src/components/model-picker/index.ts",
     "./multi-selector": "./src/components/multi-selector/index.ts",
     "./popover": "./src/components/popover/index.ts",
     "./radio-group": "./src/components/radio-group/index.ts",

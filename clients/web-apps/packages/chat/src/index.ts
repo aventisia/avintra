@@ -8,12 +8,6 @@ export { ChatEffortPicker } from "./components/ChatEffortPicker";
 export type { ChatEffortPickerProps } from "./components/ChatEffortPicker";
 export { ChatWebSearchToggle } from "./components/ChatWebSearchToggle";
 export type { ChatWebSearchToggleProps } from "./components/ChatWebSearchToggle";
-export { ChatModelPicker } from "./components/ChatModelPicker";
-export type {
-  ChatModelGroup,
-  ChatModelOption,
-  ChatModelPickerProps,
-} from "./components/ChatModelPicker";
 export type { ChatStarterGroup } from "./components/ChatStarters";
 export { ChatThread } from "./components/ChatThread";
 export type { ChatCommand } from "./components/ChatCommandMenu";

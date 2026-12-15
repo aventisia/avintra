@@ -187,7 +187,7 @@ public class VaultCredentialService : IVaultCredentialService
         return serviceResponse;
     }
 
-    public async Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type)
+    public async Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type, Guid? flowId = null)
     {
         var serviceResponse = new ServiceResponse<IEnumerable<SelectOption>>
         {
@@ -208,11 +208,15 @@ public class VaultCredentialService : IVaultCredentialService
                 }
             );
 
+            var limitToAgent = flowId.HasValue;
+            var assignedSecretIds = await _resourceFlowAccessService.GetAssignedResourceIdsForFlowAsync(ResourceTypeEnum.VaultCredential, flowId);
+
             var accessibleSecrets = await _unitOfWork.VaultCredentialRepo
                 .GetByConditionAsync(w =>
                     w.EnvType == _currentTenantService.CurrentEnvType &&
                     (!type.HasValue || w.Type == type) &&
-                    (w.IsTenantWideAccess || w.CreatedByUserId == _userId || accessibleSecretIds.Contains(w.Id))
+                    (w.IsTenantWideAccess || w.CreatedByUserId == _userId || accessibleSecretIds.Contains(w.Id)) &&
+                    (!limitToAgent || !w.IsResourceAccessRestricted || assignedSecretIds.Contains(w.Id))
                 )
                 .ToListAsync();
 

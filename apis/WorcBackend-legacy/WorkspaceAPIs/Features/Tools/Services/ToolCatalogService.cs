@@ -14,6 +14,7 @@ public class ToolCatalogService : IToolCatalogService
     private readonly CamelConnectorCatalogRepository _camelConnectorCatalogRepository;
     private readonly CorsairIntegrationCatalogRepository _corsairIntegrationCatalogRepository;
     private readonly IPlatformToolTenantService _platformToolTenantService;
+    private readonly IResourceFlowAccessService _resourceFlowAccessService;
 
     public ToolCatalogService(
         IUnitOfWork unitOfWork,
@@ -23,7 +24,8 @@ public class ToolCatalogService : IToolCatalogService
         CorsairConfigRepository corsairConfigRepository,
         CamelConnectorCatalogRepository camelConnectorCatalogRepository,
         CorsairIntegrationCatalogRepository corsairIntegrationCatalogRepository,
-        IPlatformToolTenantService platformToolTenantService)
+        IPlatformToolTenantService platformToolTenantService,
+        IResourceFlowAccessService resourceFlowAccessService)
     {
         _unitOfWork = unitOfWork;
         _logger = logger;
@@ -33,9 +35,10 @@ public class ToolCatalogService : IToolCatalogService
         _camelConnectorCatalogRepository = camelConnectorCatalogRepository;
         _corsairIntegrationCatalogRepository = corsairIntegrationCatalogRepository;
         _platformToolTenantService = platformToolTenantService;
+        _resourceFlowAccessService = resourceFlowAccessService;
     }
 
-    public async Task<ServiceResponse<IEnumerable<UsableToolDto>>> GetUsableToolsAsync()
+    public async Task<ServiceResponse<IEnumerable<UsableToolDto>>> GetUsableToolsAsync(Guid? flowId = null)
     {
         var serviceResponse = ServiceResponse<IEnumerable<UsableToolDto>>.Create(
             "Failed to fetch usable tools.",
@@ -46,13 +49,14 @@ public class ToolCatalogService : IToolCatalogService
             await _platformToolTenantService.EnsureCurrentTenantMaterializedAsync();
 
             var resourceAccessMap = await GetUsableToolsResourceAccessAsync();
+            var assignedToolIds = await _resourceFlowAccessService.GetAssignedResourceIdsForFlowAsync(ResourceTypeEnum.Tool, flowId);
 
             var iconLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             ToolIconHelpers.AddCamelIcons(iconLookup, _camelConnectorCatalogRepository.GetCatalog());
             ToolIconHelpers.AddCorsairIcons(iconLookup, _corsairIntegrationCatalogRepository.GetIconMap());
 
             var customTools = await _unitOfWork.ToolRepo
-                .GetByConditionAsync(BuildCustomToolsPredicate(resourceAccessMap))
+                .GetByConditionAsync(BuildCustomToolsPredicate(resourceAccessMap, flowId.HasValue, assignedToolIds))
                 .IgnoreQueryFilters()
                 .Select(w => new UsableToolDto
                 {
@@ -117,7 +121,7 @@ public class ToolCatalogService : IToolCatalogService
             var resourceAccessMap = await GetUsableToolsResourceAccessAsync();
 
             var tool = await _unitOfWork.ToolRepo
-                .GetByConditionAsync(BuildCustomToolsPredicate(resourceAccessMap))
+                .GetByConditionAsync(BuildCustomToolsPredicate(resourceAccessMap, false, new List<Guid>()))
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync(w => w.Id == toolId);
 
@@ -159,7 +163,7 @@ public class ToolCatalogService : IToolCatalogService
         return serviceResponse;
     }
 
-    public async Task<ServiceResponse<IEnumerable<UsableToolCatalogItemDto>>> GetUsableToolCatalogAsync()
+    public async Task<ServiceResponse<IEnumerable<UsableToolCatalogItemDto>>> GetUsableToolCatalogAsync(Guid? flowId = null)
     {
         var serviceResponse = ServiceResponse<IEnumerable<UsableToolCatalogItemDto>>.Create(
             "Failed to fetch usable tool catalog.",
@@ -170,13 +174,14 @@ public class ToolCatalogService : IToolCatalogService
             await _platformToolTenantService.EnsureCurrentTenantMaterializedAsync();
 
             var resourceAccessMap = await GetUsableToolsResourceAccessAsync();
+            var assignedToolIds = await _resourceFlowAccessService.GetAssignedResourceIdsForFlowAsync(ResourceTypeEnum.Tool, flowId);
 
             var iconLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             ToolIconHelpers.AddCamelIcons(iconLookup, _camelConnectorCatalogRepository.GetCatalog());
             ToolIconHelpers.AddCorsairIcons(iconLookup, _corsairIntegrationCatalogRepository.GetIconMap());
 
             var customTools = await _unitOfWork.ToolRepo
-                .GetByConditionAsync(BuildCustomToolsPredicate(resourceAccessMap))
+                .GetByConditionAsync(BuildCustomToolsPredicate(resourceAccessMap, flowId.HasValue, assignedToolIds))
                 .OrderByDescending(o => o.CreatedOn)
                 .IgnoreQueryFilters()
                 .Select(w => new UsableToolCatalogItemDto
@@ -332,7 +337,9 @@ public class ToolCatalogService : IToolCatalogService
     }
 
     private Expression<Func<Tool, bool>> BuildCustomToolsPredicate(
-        Dictionary<Guid, ResourceAccessTypeEnum> resourceAccessMap)
+        Dictionary<Guid, ResourceAccessTypeEnum> resourceAccessMap,
+        bool limitToAgent,
+        List<Guid> assignedToolIds)
     {
         var currentUserId = _currentTenantService.CurrentUserId;
         var currentTenantId = _currentTenantService.CurrentTenantId;
@@ -351,7 +358,8 @@ public class ToolCatalogService : IToolCatalogService
             w.SpaceId == targetSpaceId &&
             (w.IsTenantWideAccess ||
              (w.CreatedByUserId == currentUserId && !w.IsTenantWideAccess) ||
-             resourceAccessMap.Keys.Contains(w.Id));
+             resourceAccessMap.Keys.Contains(w.Id)) &&
+            (!limitToAgent || !w.IsResourceAccessRestricted || assignedToolIds.Contains(w.Id));
     }
 
     private string? ResolveCredentialType(ComponentTypeEnum? type, JsonDocument? parsedSchema)

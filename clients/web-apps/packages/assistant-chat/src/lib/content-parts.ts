@@ -188,7 +188,13 @@ export function createContentPartsBuilder(
         // it inside the chain-of-thought group.
         const skillName = output?.name || frame.output;
         if (!skillName) return false;
-        parts.push({ type: "data", name: "skill", data: { name: skillName } });
+        const rawSource = output?.source;
+        const source = rawSource === "typed" || rawSource === "automatic" ? rawSource : undefined;
+        parts.push({
+          type: "data",
+          name: "skill",
+          data: { name: skillName, ...(source ? { source } : {}) },
+        });
         return true;
       }
       case "sources": {

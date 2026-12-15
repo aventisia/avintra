@@ -198,16 +198,32 @@ public class QueueTableService : IQueueTableService
                 new[] { flowId });
             var queueIds = queueIdsByFlow.GetValueOrDefault(flowId) ?? new HashSet<Guid>();
 
+            var queueIdList = queueIds.ToList();
+            var accessibleQueueIds = (await _resourceUserAccessService.GetAccessibleResourcesWithAccessAsync(
+                _userId,
+                ResourceTypeEnum.Queue,
+                new[]
+                {
+                    ResourceAccessTypeEnum.Owner,
+                    ResourceAccessTypeEnum.View,
+                    ResourceAccessTypeEnum.Edit,
+                })).Keys.ToList();
+
             var queues = await _unitOfWork.QueueRepo
                 .GetByConditionAsync(w =>
-                    queueIds.Contains(w.Id) &&
-                    w.EnvType == _currentTenantService.CurrentEnvType)
+                    w.EnvType == _currentTenantService.CurrentEnvType &&
+                    (queueIdList.Contains(w.Id) ||
+                     (!w.IsResourceAccessRestricted &&
+                      (w.CreatedByUserId == _userId ||
+                       w.IsTenantWideAccess ||
+                       accessibleQueueIds.Contains(w.Id) ||
+                       (w.QueueUsers != null && w.QueueUsers.Any(a => a.UserId == _userId))))))
                 .OrderByDescending(o => o.CreatedOn)
-                .Include(i => i.QueueTransactions)
                 .Include(i => i.CreatedByUser)
                 .ToListAsync();
 
-            // Map to DTOs
+            // IMPORTANT NOTE: transactions are not loaded, so the DTO counts and averages stay
+            // zero; the agent pickers read only names, schemas and statuses.
             var queueDtoList = queues.Adapt<List<QueuesTableDto>>();
             await PopulateAgentNamesAsync(queueDtoList);
 

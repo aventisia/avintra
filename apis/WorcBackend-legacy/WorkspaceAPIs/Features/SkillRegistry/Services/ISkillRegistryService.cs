@@ -92,8 +92,9 @@ public interface ISkillRegistryService
     /// <summary>
     /// Retrieves skills accessible to the current user in selectable option format.
     /// </summary>
+    /// <param name="flowId">The agent the options are for; when set, restricted skills the agent is not assigned to are left out.</param>
     /// <returns>The task result contains the service response with selectable skill options.</returns>
-    Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableSkillOptionsAsync();
+    Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableSkillOptionsAsync(Guid? flowId = null);
 
     /// <summary>
     /// Enables or disables a library skill for the current tenant.

@@ -36,7 +36,7 @@ import { useSaveAsTemplateStore } from "@/features/save-as-template/stores/save-
 import { useSearchStore } from "@/features/search/stores/serach-store";
 import { PANEL_ID as STUDIO_PREFERENCES_PANEL_ID } from "@/features/studio-preferences/constants";
 import { useExportFlow } from "@/hooks/useExportFlow.hook";
-import { useCurrentFlowStore } from "@/stores/current-flow-store";
+import { useIsAutomationAgent } from "@/hooks/useIsAutomationAgent.hook";
 
 import { HeaderActionMenuTrigger } from "./HeaderActionMenuTrigger";
 
@@ -72,11 +72,7 @@ export const HeaderActionMenu = () => {
   // Flush a dirty node-config form before export/template actions read the canvas.
   const guardDirtyNodeConfig = useDirtyNodeConfigGuard();
 
-  const { isChatAgent } = useCurrentFlowStore(
-    useShallow((state) => ({
-      isChatAgent: state.isChatAgent,
-    })),
-  );
+  const isAutomationAgent = useIsAutomationAgent();
 
   // Menu shortcuts are bound here, not on the items, so they work while the menu is closed.
   useHotkeys(
@@ -91,8 +87,8 @@ export const HeaderActionMenu = () => {
   useHotkeys(
     toHotkeyString(KEYBOARD_SHORTCUTS_SHORTCUT),
     () => keyboardDialog(true),
-    { preventDefault: true, enabled: !isChatAgent },
-    [keyboardDialog, isChatAgent],
+    { preventDefault: true, enabled: isAutomationAgent },
+    [keyboardDialog, isAutomationAgent],
   );
 
   // Tauri API to open the UI inspector
@@ -120,7 +116,7 @@ export const HeaderActionMenu = () => {
 
       {/* Header actions menu content */}
       <DropdownMenuContent align="end" className="mt-0 flex w-fit min-w-[12rem] flex-col mlg:mt-4">
-        {!isChatAgent ? (
+        {isAutomationAgent ? (
           <SimpleDDMenuItem
             size="md"
             Icon={MagnifyingGlassIcon}
@@ -130,7 +126,7 @@ export const HeaderActionMenu = () => {
           />
         ) : null}
 
-        {!isChatAgent ? (
+        {isAutomationAgent ? (
           <SimpleDDMenuItem
             size="md"
             Icon={SlidersHorizontalIcon}
@@ -139,7 +135,7 @@ export const HeaderActionMenu = () => {
           />
         ) : null}
 
-        {IS_TAURI && !isChatAgent ? (
+        {IS_TAURI && isAutomationAgent ? (
           <SimpleDDMenuItem
             size="md"
             Icon={ArrowSquareOutIcon}
@@ -167,7 +163,7 @@ export const HeaderActionMenu = () => {
           />
         ) : null}
 
-        {!isChatAgent ? (
+        {isAutomationAgent ? (
           <SimpleDDMenuItem
             onClick={() => setExportDialog(true)}
             size="md"
@@ -176,7 +172,7 @@ export const HeaderActionMenu = () => {
           />
         ) : null}
 
-        {!isChatAgent ? (
+        {isAutomationAgent ? (
           <SimpleDDMenuItem
             size="md"
             Icon={KeyboardIcon}

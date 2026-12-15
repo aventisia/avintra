@@ -15,8 +15,9 @@ public interface IKnowledgeBaseService
     /// <summary>
     /// Retrieves knowledge bases for the current user in selectable option format.
     /// </summary>
+    /// <param name="flowId">The agent the options are for; when set, restricted knowledge bases the agent is not assigned to are left out.</param>
     /// <returns>The task result contains the service response with selectable knowledge base options.</returns>
-    Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableKnowledgeBaseOptionsAsync();
+    Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableKnowledgeBaseOptionsAsync(Guid? flowId = null);
 
     /// <summary>
     /// Checks the availability of a knowledge base name for the current user.
