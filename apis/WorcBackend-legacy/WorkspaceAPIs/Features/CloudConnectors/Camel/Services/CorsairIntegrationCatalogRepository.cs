@@ -141,8 +141,11 @@ public class CorsairIntegrationCatalogRepository
                             var icon = iconProperty.GetString()?.Trim();
                             if (!string.IsNullOrWhiteSpace(icon))
                             {
-                                // Index by plugin id, alias plugin ids, and provider name so a
-                                // tool can be matched regardless of how its name was stored.
+                                // IMPORTANT NOTE: Plugin ids always overwrite, but aliases and provider
+                                // names only fill empty keys. Entries share provider names (Facebook
+                                // and Instagram) and alias lists (the Microsoft 365 group), so letting
+                                // an alias or provider name overwrite another entry's plugin id maps
+                                // tools to the wrong brand icon.
                                 icons[pluginId.ToLowerInvariant()] = icon;
 
                                 if (element.TryGetProperty("pluginIds", out var aliasesProperty)
@@ -158,7 +161,7 @@ public class CorsairIntegrationCatalogRepository
                                         var alias = aliasElement.GetString()?.Trim();
                                         if (!string.IsNullOrWhiteSpace(alias))
                                         {
-                                            icons[alias.ToLowerInvariant()] = icon;
+                                            icons.TryAdd(alias.ToLowerInvariant(), icon);
                                         }
                                     }
                                 }
@@ -169,7 +172,7 @@ public class CorsairIntegrationCatalogRepository
                                     var providerName = providerProperty.GetString()?.Trim();
                                     if (!string.IsNullOrWhiteSpace(providerName))
                                     {
-                                        icons[providerName.ToLowerInvariant()] = icon;
+                                        icons.TryAdd(providerName.ToLowerInvariant(), icon);
                                     }
                                 }
                             }
