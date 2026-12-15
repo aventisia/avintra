@@ -292,8 +292,7 @@ public static class InitialNodesAndEdgesUtil
                     temperature = 1,
                     top_p = 1,
                     max_output_tokens = (int?)null,
-                    reasoning_effort = "medium",
-                    thinking_budget = (int?)null
+                    reasoning_effort = "medium"
                 }
             },
             new { Key = "__CallRecording__Voice", Value = (object?)false },
