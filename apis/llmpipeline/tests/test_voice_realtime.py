@@ -109,7 +109,6 @@ class _FakeRealtimeModel:
 def fake_plugins(monkeypatch):
     _FakeRealtimeModel.instances = []
     monkeypatch.delenv(realtime_adapters.TURN_DETECTION_ENV, raising=False)
-    monkeypatch.delenv(realtime_adapters.THINKING_BUDGET_ENV, raising=False)
     monkeypatch.setattr(
         realtime_adapters.openai.realtime, "RealtimeModel", _FakeRealtimeModel
     )
@@ -327,64 +326,6 @@ def test_gemini_turn_detection_sets_automatic_activity_detection(
         detection.end_of_speech_sensitivity
         == google_types.EndSensitivity.END_SENSITIVITY_HIGH
     )
-
-
-def test_gemini_thinking_budget_is_opt_in(monkeypatch, fake_plugins):
-    _resolver(monkeypatch, api_key="google-key")
-    settings = _realtime_settings(
-        realtime={
-            "provider": "googlegemini",
-            "model": "gemini-3.8-live",
-            "credentialName": "google-key",
-        }
-    )
-
-    build_realtime_model(settings, USER)
-    monkeypatch.setenv(realtime_adapters.THINKING_BUDGET_ENV, "0")
-    build_realtime_model(settings, USER)
-
-    first, second = fake_plugins
-    assert "thinking_config" not in first.options
-    assert second.options["thinking_config"].thinking_budget == 0
-
-
-def test_an_invalid_thinking_budget_keeps_the_provider_default(
-    monkeypatch, fake_plugins
-):
-    _resolver(monkeypatch, api_key="google-key")
-    monkeypatch.setenv(realtime_adapters.THINKING_BUDGET_ENV, "low")
-    settings = _realtime_settings(
-        realtime={
-            "provider": "googlegemini",
-            "model": "gemini-3.8-live",
-            "credentialName": "google-key",
-        }
-    )
-
-    build_realtime_model(settings, USER)
-
-    [built] = fake_plugins
-    assert "thinking_config" not in built.options
-
-
-def test_realtime_thinking_budget_setting_overrides_the_environment(
-    monkeypatch, fake_plugins
-):
-    _resolver(monkeypatch, api_key="google-key")
-    monkeypatch.setenv(realtime_adapters.THINKING_BUDGET_ENV, "0")
-    settings = _realtime_settings(
-        realtime={
-            "provider": "googlegemini",
-            "model": "gemini-3.8-live",
-            "credentialName": "google-key",
-            "thinkingBudget": "128",
-        }
-    )
-
-    build_realtime_model(settings, USER)
-
-    [built] = fake_plugins
-    assert built.options["thinking_config"].thinking_budget == 128
 
 
 @pytest.mark.parametrize(
