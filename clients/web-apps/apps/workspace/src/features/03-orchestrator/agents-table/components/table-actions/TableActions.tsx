@@ -4,7 +4,6 @@ import { TableCNRowActionsMenu } from "@avplatform/ui/table-cn";
 import { ResourceUserAccessRowAction } from "@/features/resource-user-access/components/common-row-actions/ResourceUserAccessRowAction";
 import { ResourceTypeEnum } from "@/features/resource-user-access/enums/resource-type-enum";
 
-import { AgentConfigRowAction } from "./AgentConfigRowAction";
 import { AgentDisableAction } from "./AgentDisableAction";
 import { AssignMachineRowAction } from "./AssignMachineRowAction";
 import { EnableAgentRowAction } from "./EnableAgentRowAction";
@@ -48,7 +47,6 @@ export const TableActions = ({
           supportedPlatform={supportedPlatform}
         />
       )}{" "}
-      <AgentConfigRowAction rowId={rowId} isDisabled={isDisabled} />
       <Separator />
       {isDisabled ? <EnableAgentRowAction rowId={rowId} /> : <AgentDisableAction rowId={rowId} />}
     </TableCNRowActionsMenu>

@@ -24,7 +24,12 @@ export const VoiceAgentStudio = ({ isLoading, engineMode, modelLabel }: VoiceAge
 
   return (
     <ResizablePanelGroup orientation="horizontal" className="!bg-bg">
-      <ResizablePanel defaultSize="50%" minSize="35%" className="overflow-hidden bg-surface">
+      <ResizablePanel
+        defaultSize="60%"
+        minSize="60%"
+        maxSize="70%"
+        className="overflow-hidden bg-surface"
+      >
         <div className="relative h-full w-full">
           {isLoading ? (
             <div className="flex h-full items-center justify-center">
@@ -41,7 +46,7 @@ export const VoiceAgentStudio = ({ isLoading, engineMode, modelLabel }: VoiceAge
         <ReactFlowDialogWrapper />
       </ResizablePanel>
       <ResizableHandle withHandle />
-      <ResizablePanel defaultSize="50%" minSize="30%" className="overflow-hidden">
+      <ResizablePanel defaultSize="40%" minSize="30%" maxSize="40%" className="overflow-hidden">
         <VoiceTestConsole
           engineMode={engineMode}
           modelLabel={modelLabel}

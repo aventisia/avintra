@@ -200,7 +200,7 @@ export const PublishFlowCard = ({
       </>
     ) : (
       <>
-        <StatusLine tone="idle">The flow is published only when every step passes</StatusLine>
+        <StatusLine tone="idle">The agent is published only when every step passes</StatusLine>
         <div className="flex shrink-0 items-center gap-2">
           <CardDialogButton onClick={onClose}>Cancel</CardDialogButton>
           <CardDialogButton variant="primary" onClick={handlePublish}>
@@ -228,7 +228,7 @@ export const PublishFlowCard = ({
       footer={footer}
     >
       <p className="mb-4 text-[13px] leading-5 text-ink-2">
-        Publishing promotes this version to Production. Only the resource groups this flow uses are
+        Publishing promotes this version to Production. Only the resource groups this agent uses are
         checked; nothing is published until the last step passes.
       </p>
 
@@ -242,7 +242,7 @@ export const PublishFlowCard = ({
 
       {status === "success" && (
         <p className="mt-4 text-[12.5px] leading-5 text-ok">
-          The flow is published and ready to run.
+          The agent is published and ready to run.
         </p>
       )}
     </CardDialog>
