@@ -348,7 +348,23 @@ const routerConfig: RouteObject[] = [
           },
           {
             path: "tools-library",
-            element: <TenantToolsLibraryPage />,
+            children: [
+              {
+                index: true,
+                element: <TenantToolsLibraryPage />,
+              },
+              {
+                path: ":id",
+                element: (
+                  <ToolDetailsPage
+                    backPath="/tenant/tools-library"
+                    backLabel="Tool library"
+                    manageConnectors={false}
+                    stateMode="tenant"
+                  />
+                ),
+              },
+            ],
           },
           {
             path: "usage",
@@ -415,7 +431,23 @@ const routerConfig: RouteObject[] = [
           },
           {
             path: "tools-library",
-            element: <PlatformToolsLibraryPage />,
+            children: [
+              {
+                index: true,
+                element: <PlatformToolsLibraryPage />,
+              },
+              {
+                path: ":id",
+                element: (
+                  <ToolDetailsPage
+                    backPath="/sa/tools-library"
+                    backLabel="Tool library"
+                    manageConnectors={false}
+                    stateMode="platform"
+                  />
+                ),
+              },
+            ],
           },
           {
             path: "skills-library",

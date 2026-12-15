@@ -12,12 +12,13 @@ export const CONNECTORS_QUERY_KEY = [...DATA_QUERY_KEY, "MY_CONNECTORS"] as cons
  * current connection state, and refreshes both this list and the tools table
  * after a catalog change.
  */
-export const useConnectors = () => {
+export const useConnectors = (enabled = true) => {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: CONNECTORS_QUERY_KEY,
     queryFn: () => getConnectors(),
     staleTime: 30_000,
+    enabled,
   });
 
   const refresh = () => {

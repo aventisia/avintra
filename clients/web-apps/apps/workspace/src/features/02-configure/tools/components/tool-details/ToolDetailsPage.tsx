@@ -29,27 +29,44 @@ import { ToolDetailsFacts } from "./ToolDetailsFacts";
 import { ToolDetailsHero } from "./ToolDetailsHero";
 import { ToolSpecification } from "./ToolSpecification";
 
+export type ToolDetailsPageProps = {
+  /** List page linked from the breadcrumb; defaults to the Configure tools list. */
+  backPath?: string;
+  /** Breadcrumb label for the list page. */
+  backLabel?: string;
+  /** Whether the user's personal Home-chat connector catalog is wired in. */
+  manageConnectors?: boolean;
+  /** Which state the hero badge reflects for library tools. */
+  stateMode?: "tenant" | "platform";
+};
+
 /**
  * Tool page: banner, operations and specification tabs, and a details sidebar
  * for custom tools. The operations list carries the personal Home-chat wiring
  * inline when the tool is in the user's catalog.
  */
-export const ToolDetailsPage = () => {
+export const ToolDetailsPage = ({
+  backPath,
+  backLabel = TABLE_HEADING,
+  manageConnectors = true,
+  stateMode = "tenant",
+}: ToolDetailsPageProps = {}) => {
   const { id = "" } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const { isPlatformTab } = useTableTab();
   const { tool, isLoading } = useFetchToolDetails(id);
-  const catalog = useConnectorCatalog();
+  const catalog = useConnectorCatalog(manageConnectors);
   const dialog = catalog.dialog;
-  const entry = tool
-    ? catalog.connectors.find(
-        (connector) => connector.toolId === tool.id && connector.type === tool.type,
-      )
-    : undefined;
+  const entry =
+    manageConnectors && tool
+      ? catalog.connectors.find(
+          (connector) => connector.toolId === tool.id && connector.type === tool.type,
+        )
+      : undefined;
 
   const toolName = getToolDisplayName(tool?.name ?? searchParams.get("tool") ?? "") || "Tool";
-  const toolsPath = getToolsListPath(isPlatformTab);
-  useDocumentTitle(`${toolName} - ${TABLE_HEADING}`);
+  const toolsPath = backPath ?? getToolsListPath(isPlatformTab);
+  useDocumentTitle(`${toolName} - ${backLabel}`);
 
   const operations = useMemo(() => normalizeToolOperations(tool), [tool]);
 
@@ -70,7 +87,7 @@ export const ToolDetailsPage = () => {
           <BreadcrumbList>
             <BreadcrumbItem>
               <BreadcrumbLink asChild>
-                <NavLink to={toolsPath}>{TABLE_HEADING}</NavLink>
+                <NavLink to={toolsPath}>{backLabel}</NavLink>
               </BreadcrumbLink>
             </BreadcrumbItem>
             <BreadcrumbSeparator />
@@ -89,6 +106,7 @@ export const ToolDetailsPage = () => {
             tool={tool}
             operationCount={operations.length}
             isConnected={isConnectorReady(entry)}
+            stateMode={stateMode}
           />
           <div
             className={cn(
@@ -140,7 +158,7 @@ export const ToolDetailsPage = () => {
         </>
       )}
 
-      {dialog?.kind === "connect" && (
+      {manageConnectors && dialog?.kind === "connect" && (
         <ConnectorConnectDialog
           connector={dialog.connector}
           onOAuthConnect={() => catalog.startOAuth(dialog.connector)}

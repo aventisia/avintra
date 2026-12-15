@@ -21,8 +21,8 @@ export type ConnectorDialogState = { kind: "connect"; connector: ConnectorToolDt
  * Owns the user's connector catalog: the entry list, add/remove/reconnect,
  * the connect dialog, and the OAuth and key flows behind it.
  */
-export const useConnectorCatalog = () => {
-  const { data, isLoading, isError, refresh, reportError } = useConnectors();
+export const useConnectorCatalog = (enabled = true) => {
+  const { data, isLoading, isError, refresh, reportError } = useConnectors(enabled);
   const queryClient = useQueryClient();
   const { openOAuthPopup, navigateOAuthPopup, pollOAuthStatus } =
     useOAuthConnect(getPersonalOAuthStatus);

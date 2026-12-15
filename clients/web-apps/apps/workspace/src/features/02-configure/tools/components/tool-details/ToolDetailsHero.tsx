@@ -12,9 +12,10 @@ import { ComponentTypeEnum } from "../../enums/component-type-enum";
 import { getToolDisplayName } from "../../utils/tool-name-formatter";
 import { ToolIcon } from "../ToolIcon";
 
-const getStateBadge = (tool: ToolDto) => {
+const getStateBadge = (tool: ToolDto, stateMode: "tenant" | "platform") => {
   if (tool.isDisabled) return <Badge variant="destructive">Disabled</Badge>;
-  if (tool.isActive) {
+  const isActive = stateMode === "platform" ? Boolean(tool.isGlobalActive) : tool.isActive;
+  if (isActive) {
     return (
       <Badge variant="outline" className="border-ok/35 text-ok">
         Active
@@ -56,12 +57,18 @@ type ToolDetailsHeroProps = {
   tool: ToolDto;
   operationCount: number;
   isConnected: boolean;
+  stateMode?: "tenant" | "platform";
 };
 
 /**
  * Tool page banner: icon, kind, name, description, verification and state.
  */
-export const ToolDetailsHero = ({ tool, operationCount, isConnected }: ToolDetailsHeroProps) => {
+export const ToolDetailsHero = ({
+  tool,
+  operationCount,
+  isConnected,
+  stateMode = "tenant",
+}: ToolDetailsHeroProps) => {
   return (
     <section className="relative isolate overflow-hidden rounded-lg bg-surface px-5 py-4 ring-1 ring-line">
       <ToolIcon
@@ -105,7 +112,7 @@ export const ToolDetailsHero = ({ tool, operationCount, isConnected }: ToolDetai
               Connected
             </Badge>
           )}
-          {getStateBadge(tool)}
+          {getStateBadge(tool, stateMode)}
         </div>
       </div>
     </section>
