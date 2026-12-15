@@ -313,11 +313,6 @@ Turn detection is provider-side and selected by
 | `semantic_high` | `semantic_vad`, `eagerness="high"` | Plugin default (the Azure beta protocol rejects the semantic option) | Same Gemini detection as `server_300` |
 | `default` | Plugin default (`semantic_vad`, medium) | Plugin default (server VAD, 200 ms) | Plugin default |
 
-`VOICE_REALTIME_THINKING_BUDGET` is unset by default, which keeps the Gemini
-provider default. Set it to `0` to disable thinking for the low-latency A/B; it
-applies only to Gemini. A resolved `realtime.thinkingBudget` overrides the
-environment for one agent; an invalid value logs a warning and keeps the default.
-
 An invalid value logs a warning and keeps `default`. Roll a profile back to
 `default` if the A/B in `app/features/voice_sessions/README.md` shows false
 end-of-turn or barge-in regressions, even when p95 improves.
