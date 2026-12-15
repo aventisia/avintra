@@ -10,6 +10,7 @@ import { ChatThreadMountedAtContext } from "../constants/chat-thread-mounted-at.
 import type { ChatDestinationOption } from "../utils/chat-intent.util";
 import { type ChatCommand } from "./ChatCommandMenu";
 import { ChatComposer } from "./ChatComposer";
+import type { ChatConnectorItem } from "./ChatConnectorsMenu";
 import { type ChatMention } from "./ChatMentionMenu";
 import { ChatMessage } from "./ChatMessage";
 import { type ChatStarterGroup, ChatStarters } from "./ChatStarters";
@@ -20,8 +21,11 @@ export type ChatThreadProps = {
   welcome?: ReactNode;
   /** Example prompts offered under the composer while the thread is empty. */
   starters?: readonly ChatStarterGroup[];
-  /** Controls placed after the composer's attach button, such as a model picker. */
+  /** Controls placed after the composer's `+` menu, such as a model picker. */
   composerTools?: ReactNode;
+  /** Connector catalog shown inside the composer's `+` menu; without it only file upload is offered. */
+  connectors?: readonly ChatConnectorItem[];
+  isConnectorsLoading?: boolean;
   /** Turns a voice recording into text; the microphone is hidden without it. */
   transcribe?: (audio: Blob) => Promise<string>;
   /** Offered when the message starts with `/`. */
@@ -92,6 +96,8 @@ export const ChatThread = ({
   welcome,
   starters,
   composerTools,
+  connectors,
+  isConnectorsLoading,
   transcribe,
   commands,
   mentions,
@@ -158,6 +164,8 @@ export const ChatThread = ({
                       placeholder={placeholder}
                       inputRef={inputRef}
                       tools={composerTools}
+                      connectors={connectors}
+                      isConnectorsLoading={isConnectorsLoading}
                       transcribe={transcribe}
                       commands={commands}
                       mentions={mentions}

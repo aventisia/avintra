@@ -1,7 +1,6 @@
 import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import { type ChatModelSelection } from "@avplatform/assistant-chat";
 import {
-  ChatConnectorsMenu,
   type ChatEffort,
   ChatEffortPicker,
   ChatModelPicker,
@@ -447,6 +446,8 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
                   : HOME_CHAT_NEW_DRAFT_KEY
             }
             transcribe={(audio) => transcribeSpeech(audio, speechModel, props.conversationId)}
+            connectors={isAgentChat ? undefined : connectors}
+            isConnectorsLoading={areConnectorsLoading}
             composerTools={
               isRestoringSettings ? (
                 <HomeChatComposerToolsSkeleton />
@@ -490,7 +491,6 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
                   {selectedModel?.supportsWebSearch && (
                     <ChatWebSearchToggle value={webSearch} onChange={toggleWebSearch} />
                   )}
-                  <ChatConnectorsMenu connectors={connectors} isLoading={areConnectorsLoading} />
                 </div>
               ) : (
                 areModelsLoaded && !hasUsableModel && <HomeChatNoModelNotice />
