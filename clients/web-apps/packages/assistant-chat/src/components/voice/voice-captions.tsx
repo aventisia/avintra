@@ -8,7 +8,7 @@ import {
   WaveformIcon,
   WrenchIcon,
 } from "@phosphor-icons/react";
-import { memo, useEffect, useLayoutEffect, useRef } from "react";
+import { memo } from "react";
 
 import type {
   VoiceCaptionTurn,
@@ -139,24 +139,6 @@ export const VoiceCaptions = memo(function VoiceCaptions({
   className,
   activeTurnId,
 }: VoiceCaptionsProps) {
-  const endRef = useRef<HTMLDivElement>(null);
-  const isAtBottomRef = useRef(true);
-  const lastTurn = turns[turns.length - 1];
-
-  useEffect(() => {
-    const end = endRef.current;
-    if (!end || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => {
-      isAtBottomRef.current = entry.isIntersecting;
-    });
-    observer.observe(end);
-    return () => observer.disconnect();
-  }, []);
-
-  useLayoutEffect(() => {
-    if (isAtBottomRef.current) endRef.current?.scrollIntoView({ block: "nearest" });
-  }, [turns.length, lastTurn?.text, lastTurn?.toolCalls?.length, lastTurn?.skillCalls?.length]);
-
   return (
     <div className={cn("flex flex-col", size === "lg" ? "gap-6" : "gap-5", className)}>
       {turns.map((turn) => {
@@ -241,7 +223,11 @@ export const VoiceCaptions = memo(function VoiceCaptions({
                   ) : null}
 
                   {showLatency && turn.latency ? (
-                    <VoiceLatencyStrip latency={turn.latency} className="mt-0.5" />
+                    <VoiceLatencyStrip
+                      latency={turn.latency}
+                      heardMs={turn.heardMs ?? null}
+                      className="mt-0.5"
+                    />
                   ) : null}
                 </div>
               </>
@@ -249,7 +235,6 @@ export const VoiceCaptions = memo(function VoiceCaptions({
           </div>
         );
       })}
-      <div ref={endRef} />
     </div>
   );
 });

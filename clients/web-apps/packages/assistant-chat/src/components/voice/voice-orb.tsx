@@ -1,16 +1,17 @@
 import { cn } from "@avplatform/ui/lib";
 import {
-  MicrophoneIcon,
   MicrophoneSlashIcon,
   PhoneDisconnectIcon,
   PhoneOutgoingIcon,
   WarningIcon,
   WaveformIcon,
 } from "@phosphor-icons/react";
+import { useCallback, useRef } from "react";
 
 import { VOICE_CALL_STATE_LABELS } from "../../lib/voice-call-labels";
-import type { VoiceCallState } from "../../types/voice-call.type";
-import { VoiceBars, VoiceDots } from "./voice-activity-marks";
+import type { VoiceCallController, VoiceCallState } from "../../types/voice-call.type";
+import { VoiceBrain } from "./voice-activity-marks";
+import { VoiceWaveform } from "./voice-waveform";
 
 type OrbLook = VoiceCallState | "muted";
 
@@ -32,50 +33,55 @@ const AURA_STYLES: Record<OrbLook, string> = {
   connecting: "opacity-70",
   listening: "opacity-100",
   muted: "opacity-0",
-  thinking: "opacity-80",
+  thinking: "opacity-90 animate-voice-glow motion-reduce:animate-none",
   speaking: "opacity-100",
   transferred: "opacity-100",
   ended: "opacity-0",
   error: "opacity-60",
 };
 
-const ARC_SPEEDS: Partial<Record<OrbLook, string>> = {
-  connecting: "[animation-duration:2.4s]",
-  thinking: "[animation-duration:1.3s]",
-};
-
 const ORB_ICONS = {
   idle: WaveformIcon,
   connecting: PhoneOutgoingIcon,
-  listening: MicrophoneIcon,
   muted: MicrophoneSlashIcon,
   transferred: PhoneOutgoingIcon,
   ended: PhoneDisconnectIcon,
   error: WarningIcon,
 } as const;
 
-const OrbMark = ({ look, isLarge }: { look: OrbLook; isLarge: boolean }) => {
-  if (look === "speaking")
+type OrbMarkProps = {
+  look: OrbLook;
+  isLarge: boolean;
+  readAudioBands?: VoiceCallController["readAudioBands"];
+  onLevel: (level: number) => void;
+};
+
+const OrbMark = ({ look, isLarge, readAudioBands, onLevel }: OrbMarkProps) => {
+  if (look === "listening" || look === "speaking") {
+    const source = look === "speaking" ? "agent" : "caller";
     return (
-      <VoiceBars
-        className={isLarge ? "h-14 gap-1.5" : undefined}
-        barClassName={isLarge ? "w-1.5" : undefined}
+      <VoiceWaveform
+        key={look}
+        readBands={readAudioBands && ((bandCount) => readAudioBands(source, bandCount))}
+        fallback={look === "speaking" ? "sway" : "rest"}
+        barCount={isLarge ? 11 : 9}
+        onLevel={onLevel}
+        className={
+          isLarge ? "h-[clamp(2.5rem,8.6svh,5rem)] gap-[clamp(0.12rem,0.41svh,0.24rem)]" : undefined
+        }
+        barClassName={isLarge ? "w-[clamp(0.21rem,0.72svh,0.42rem)] min-h-1.5" : undefined}
       />
     );
+  }
   if (look === "thinking")
-    return (
-      <VoiceDots
-        className={isLarge ? "gap-2" : "gap-1.5"}
-        dotClassName={isLarge ? "size-3" : "size-2"}
-      />
-    );
+    return <VoiceBrain className={isLarge ? "size-[clamp(2.5rem,8.6svh,5rem)]" : undefined} />;
 
   const Icon = ORB_ICONS[look];
   return (
     <Icon
       aria-hidden="true"
       weight="duotone"
-      className={isLarge ? "size-14 sm:size-16" : "size-9"}
+      className={isLarge ? "size-[clamp(2.5rem,8.6svh,5rem)]" : "size-9"}
     />
   );
 };
@@ -84,25 +90,38 @@ export type VoiceOrbProps = {
   state: VoiceCallState;
   isMuted?: boolean;
   size?: "md" | "lg";
+  /** Drives the waveform from the live voice; without it the waveform rests or sways. */
+  readAudioBands?: VoiceCallController["readAudioBands"];
   className?: string;
 };
 
 /**
  * Call-state orb in the builder's stage hues: listening is sky, thinking primary, speaking
- * magenta, errors `bad`; a muted microphone and an ended call fall back to neutral.
+ * magenta, errors `bad`; a muted microphone and an ended call fall back to neutral. While
+ * someone talks, its waveform, halo and glow follow their voice.
  */
-export const VoiceOrb = ({ state, isMuted, size = "md", className }: VoiceOrbProps) => {
+export const VoiceOrb = ({
+  state,
+  isMuted,
+  size = "md",
+  readAudioBands,
+  className,
+}: VoiceOrbProps) => {
   const look: OrbLook = isMuted && state === "listening" ? "muted" : state;
   const isLarge = size === "lg";
-  const arcSpeed = ARC_SPEEDS[look];
+  const rootRef = useRef<HTMLDivElement>(null);
+  const setVoiceLevel = useCallback((level: number) => {
+    rootRef.current?.style.setProperty("--voice-level", level.toFixed(3));
+  }, []);
 
   return (
     <div
+      ref={rootRef}
       role="img"
       aria-label={isMuted ? "Microphone muted" : VOICE_CALL_STATE_LABELS[state]}
       className={cn(
         "relative grid shrink-0 place-items-center",
-        isLarge ? "size-44 sm:size-56" : "size-28",
+        isLarge ? "size-[clamp(7rem,24svh,14rem)]" : "size-28",
         ORB_TONES[look],
         className,
       )}
@@ -110,12 +129,12 @@ export const VoiceOrb = ({ state, isMuted, size = "md", className }: VoiceOrbPro
       <span
         aria-hidden="true"
         className={cn(
-          "absolute -inset-[8%] rounded-full bg-[color-mix(in_srgb,var(--orb)_24%,transparent)] blur-2xl transition-[background-color,opacity] duration-500 motion-reduce:transition-none",
+          "absolute -inset-[8%] rounded-full bg-[color-mix(in_srgb,var(--orb)_24%,transparent)] blur-2xl transition-[background-color,opacity] duration-500 [transform:scale(calc(0.9+var(--voice-level,0)*0.3))] motion-reduce:transition-none",
           AURA_STYLES[look],
         )}
       />
 
-      {look === "speaking" &&
+      {(look === "thinking" || look === "speaking") &&
         ["", "[animation-delay:1.2s]"].map((delay) => (
           <span
             key={delay}
@@ -130,18 +149,14 @@ export const VoiceOrb = ({ state, isMuted, size = "md", className }: VoiceOrbPro
       <span
         aria-hidden="true"
         className={cn(
-          "absolute inset-0 rounded-full border border-[color-mix(in_srgb,var(--orb)_30%,transparent)] transition-colors duration-500 motion-reduce:transition-none",
-          look === "listening" && "animate-voice-breathe motion-reduce:animate-none",
+          "absolute inset-0 rounded-full border border-[color-mix(in_srgb,var(--orb)_30%,transparent)] transition-colors duration-500 [transform:scale(calc(1+var(--voice-level,0)*0.08))] motion-reduce:transition-none",
         )}
       />
 
-      {arcSpeed && (
+      {look === "connecting" && (
         <span
           aria-hidden="true"
-          className={cn(
-            "absolute inset-0 animate-spin rounded-full bg-[conic-gradient(from_0deg,transparent_45%,var(--orb))] [mask:radial-gradient(farthest-side,transparent_calc(100%-2px),#000_calc(100%-1.5px))] motion-reduce:animate-none",
-            arcSpeed,
-          )}
+          className="absolute inset-0 animate-spin rounded-full bg-[conic-gradient(from_0deg,transparent_45%,var(--orb))] [animation-duration:2.4s] [mask:radial-gradient(farthest-side,transparent_calc(100%-2px),#000_calc(100%-1.5px))] motion-reduce:animate-none"
         />
       )}
 
@@ -153,7 +168,12 @@ export const VoiceOrb = ({ state, isMuted, size = "md", className }: VoiceOrbPro
       </span>
 
       <span className="relative grid place-items-center text-[color-mix(in_srgb,var(--orb)_82%,var(--ink))] transition-colors duration-500 motion-reduce:transition-none">
-        <OrbMark look={look} isLarge={isLarge} />
+        <OrbMark
+          look={look}
+          isLarge={isLarge}
+          readAudioBands={readAudioBands}
+          onLevel={setVoiceLevel}
+        />
       </span>
     </div>
   );

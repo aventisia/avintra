@@ -45,6 +45,10 @@ tasks:
     # Azure Storage emulator behind UseDevelopmentStorage=true; one instance on port 10000 serves every checkout.
     cmd: [node, scripts/azurite.mjs]
     tags: [backend]
+  livekit:
+    # LiveKit server for voice calls, run by docker (or podman) compose; needs a running container engine.
+    cmd: [node, scripts/livekit.mjs]
+    tags: [backend]
   accounts_apis:
     cmd: dotnet run
     cwd: apis/WorcBackend-legacy/AccountsAPIs

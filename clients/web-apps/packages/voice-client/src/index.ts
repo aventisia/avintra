@@ -16,6 +16,7 @@ export {
 export type {
   VoiceAgentIdentity,
   VoiceAgentRole,
+  VoiceAudioSource,
   VoiceCallSnapshot,
   VoiceCallState,
   VoiceCaptionTurn,

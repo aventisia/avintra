@@ -220,11 +220,10 @@ From the checkout or worktree root:
 
 ```sh
 scripts/initial-setup.sh                              # initial-setup.ps1 on Windows: env files and dependencies
-docker compose -f deploy/livekit/docker-compose.yml up -d
-dekit up                                              # WorkspaceAPIs, llmpipeline, database-backed services
+dekit up                                              # LiveKit, WorkspaceAPIs, llmpipeline, database-backed services
 ```
 
-LiveKit runs independently in Docker (ports 7880/tcp for HTTP and WebSocket
+LiveKit runs in Docker as the dekit service `livekit` (ports 7880/tcp for HTTP and WebSocket
 signaling, 7881/tcp and 7882/udp for WebRTC). `llmpipeline_apis` starts the
 voice worker automatically once a LiveKit URL (`LIVEKIT_WS_URL` or
 `LIVEKIT_HTTP_URL`), `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` are set, and

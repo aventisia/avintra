@@ -1,4 +1,5 @@
 import type { VoiceTurnLatencySample } from "../types/voice-session.type";
+import { type AudioProbe, openAudioProbe } from "./voice-audio-probe.util";
 
 const DEFAULT_THRESHOLD = 0.02;
 const DEFAULT_SILENCE_MS = 250;
@@ -17,14 +18,10 @@ type TurnLatencyInput = {
   silenceMs: number;
 };
 
-type Probe = {
-  nodes: AudioNode[];
-  analyser: AnalyserNode;
-  buffer: Float32Array<ArrayBuffer>;
-};
+type Probe = AudioProbe & { buffer: Float32Array<ArrayBuffer> };
 
 const disconnectProbe = (probe: Probe | null): void => {
-  probe?.nodes.forEach((node) => node.disconnect());
+  probe?.disconnect();
 };
 
 /** One sampling step of the caller-end / agent-start detector. */
@@ -123,28 +120,10 @@ export class VoiceTurnLatencyMeter {
   }
 
   private _probe(track: MediaStreamTrack): Probe | null {
-    try {
-      if (typeof AudioContext === "undefined") return null;
-      const context = (this._context ??= new AudioContext());
-      const source = context.createMediaStreamSource(new MediaStream([track]));
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 1024;
-      // IMPORTANT NOTE: an analyser without a sink is not pulled in some
-      // browsers, so route it to the destination through a silent gain.
-      const sink = context.createGain();
-      sink.gain.value = 0;
-      source.connect(analyser);
-      analyser.connect(sink);
-      sink.connect(context.destination);
-      void context.resume();
-      return {
-        nodes: [source, analyser, sink],
-        analyser,
-        buffer: new Float32Array(analyser.fftSize),
-      };
-    } catch {
-      return null;
-    }
+    const probe = openAudioProbe(() => (this._context ??= new AudioContext()), track, {
+      fftSize: 1024,
+    });
+    return probe && { ...probe, buffer: new Float32Array(probe.analyser.fftSize) };
   }
 
   private _level(probe: Probe): number {

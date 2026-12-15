@@ -1,38 +1,30 @@
 import { cn } from "@avplatform/ui/lib";
+import { BrainIcon } from "@phosphor-icons/react";
 
-const BAR_SHAPES = [
-  "h-[45%] [animation-delay:-0.3s] [animation-duration:0.9s]",
-  "h-[80%] [animation-delay:-0.8s] [animation-duration:1.1s]",
-  "h-full [animation-delay:-0.5s] [animation-duration:0.8s]",
-  "h-[70%] [animation-delay:-0.1s] [animation-duration:1s]",
-  "h-1/2 [animation-delay:-0.6s] [animation-duration:0.85s]",
+/** A four-point star with concave sides, centred on (x, y). */
+const toStarPath = (x: number, y: number, radius: number) => {
+  const near = radius * 0.06;
+  const far = radius * 0.46;
+  return [
+    `M${x} ${y - radius}`,
+    `C${x + near} ${y - far} ${x + far} ${y - near} ${x + radius} ${y}`,
+    `C${x + far} ${y + near} ${x + near} ${y + far} ${x} ${y + radius}`,
+    `C${x - near} ${y + far} ${x - far} ${y + near} ${x - radius} ${y}`,
+    `C${x - far} ${y - near} ${x - near} ${y - far} ${x} ${y - radius}Z`,
+  ].join("");
+};
+
+const SYNAPSE_SPARKS = [
+  toStarPath(27.5, 4.5, 3.5),
+  toStarPath(3.5, 6, 2.25),
+  toStarPath(29.5, 22.5, 2.25),
 ];
+
+const SYNAPSE_DELAYS = ["[animation-delay:0s]", "[animation-delay:1.2s]", "[animation-delay:2.4s]"];
 
 const DOT_DELAYS = ["[animation-delay:0s]", "[animation-delay:0.15s]", "[animation-delay:0.3s]"];
 
-/** Equalizer bars for a voice that is speaking; a still waveform under reduced motion. */
-export const VoiceBars = ({
-  className,
-  barClassName,
-}: {
-  className?: string;
-  barClassName?: string;
-}) => (
-  <span aria-hidden="true" className={cn("flex h-8 items-center gap-[3px]", className)}>
-    {BAR_SHAPES.map((shape) => (
-      <span
-        key={shape}
-        className={cn(
-          "w-[3px] rounded-full bg-current animate-voice-bar motion-reduce:animate-none",
-          shape,
-          barClassName,
-        )}
-      />
-    ))}
-  </span>
-);
-
-/** Three rising dots for work in progress, such as thinking or words still being transcribed. */
+/** Three rising dots for words that are still being transcribed. */
 export const VoiceDots = ({
   className,
   dotClassName,
@@ -52,4 +44,27 @@ export const VoiceDots = ({
       />
     ))}
   </span>
+);
+
+/**
+ * A brain in the current colour for a model that is reasoning: it pulses while sparks fire
+ * around it in turn; still under reduced motion.
+ */
+export const VoiceBrain = ({ className }: { className?: string }) => (
+  <svg aria-hidden="true" viewBox="0 0 32 32" className={cn("size-12 overflow-visible", className)}>
+    <g className="origin-center animate-voice-think-pulse [transform-box:fill-box] motion-reduce:animate-none">
+      <BrainIcon weight="duotone" x={5} y={5} size={22} />
+    </g>
+    {SYNAPSE_SPARKS.map((path, index) => (
+      <path
+        key={path}
+        d={path}
+        fill="currentColor"
+        className={cn(
+          "origin-center animate-voice-twinkle [transform-box:fill-box] motion-reduce:animate-none",
+          SYNAPSE_DELAYS[index],
+        )}
+      />
+    ))}
+  </svg>
 );
