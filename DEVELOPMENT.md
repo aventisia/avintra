@@ -128,12 +128,13 @@ ENV=local python dev.py
 
 Voice sessions use [LiveKit](https://livekit.io) for WebRTC. On the backend, only `llmpipeline`
 talks to LiveKit (tokens, rooms, and the agent worker) through the official `livekit-api` SDK;
-WorkspaceAPIs reaches it through the existing `LLMPIPELINE_API_BASE_URL`. LiveKit runs
-independently in Docker and is not a dekit service:
+WorkspaceAPIs reaches it through the existing `LLMPIPELINE_API_BASE_URL`. LiveKit is the dekit
+service `livekit` (`scripts/livekit.mjs`, which runs `deploy/livekit/docker-compose.yml`), so
+`dekit up` starts it and `dekit down` stops it. It needs a running Docker, or Podman with its API
+socket on (`systemctl --user enable --now podman.socket`). One server serves every checkout: when
+port 7880 is already served, the service uses that server instead of starting another.
 
 ```sh
-docker compose -f deploy/livekit/docker-compose.yml up -d
-docker compose -f deploy/livekit/docker-compose.yml down
 curl http://localhost:7880  # health check: OK
 ```
 

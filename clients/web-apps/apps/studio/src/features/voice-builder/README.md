@@ -17,6 +17,12 @@ canvas only at panel boundaries; otherwise, the hook computes the checks from
 the voice node saved in the canvas store. The store resets when the form
 unmounts.
 
+`VoiceAgentStudio` shows the builder beside the test console. While a test
+call is live, the console takes the whole view (`VoiceCallView`'s `stage`
+variant: header, orb, call status, and controls on the left, the full-height
+transcript on the right), and the split comes back when the call ends. The builder only
+hides, so its state and the split size survive the call.
+
 ## Engine modes
 
 | `__EngineMode__Voice` | Builder fields                                                                                                                                                                | Runtime                                                   |

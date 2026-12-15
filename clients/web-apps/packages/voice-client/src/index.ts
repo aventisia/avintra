@@ -18,6 +18,7 @@ export {
   type VoiceTurnStageKey,
 } from "./lib/voice-turn-stages.util";
 export type {
+  VoiceAudioSource,
   VoiceCallSnapshot,
   VoiceCallState,
   VoiceCaptionTurn,

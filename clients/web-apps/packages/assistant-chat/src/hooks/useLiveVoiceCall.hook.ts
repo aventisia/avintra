@@ -1,4 +1,5 @@
 import {
+  type VoiceAudioSource,
   type VoiceCallSnapshot,
   type VoiceSessionClient,
   type VoiceSessionClientOptions,
@@ -143,6 +144,12 @@ export const useLiveVoiceCall = ({
     void clientRef.current?.resumeAudio();
   }, []);
 
+  const readAudioBands = useCallback(
+    (source: VoiceAudioSource, bandCount: number) =>
+      clientRef.current?.readAudioBands(source, bandCount) ?? null,
+    [],
+  );
+
   useEffect(
     () => () => {
       startGenerationRef.current += 1;
@@ -152,5 +159,5 @@ export const useLiveVoiceCall = ({
     [],
   );
 
-  return { ...snapshot, start, end, toggleMute, resumeAudio };
+  return { ...snapshot, start, end, toggleMute, resumeAudio, readAudioBands };
 };

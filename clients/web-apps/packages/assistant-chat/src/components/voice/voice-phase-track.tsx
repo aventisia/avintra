@@ -44,19 +44,19 @@ export const VoicePhaseTrack = ({
           {index > 0 && <span className="mx-1 h-px w-3 bg-line-strong/40" />}
           <span
             className={cn(
-              "flex items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-2.5 ring-1 ring-inset transition-[background-color,box-shadow,opacity] duration-300 motion-reduce:transition-none",
+              "flex items-center gap-2 rounded-full py-1 pl-1 pr-3 ring-1 ring-inset transition-[background-color,box-shadow,opacity] duration-300 motion-reduce:transition-none",
               isCurrent ? phase.pill : "opacity-60 ring-transparent",
             )}
           >
             <IconTile
               Icon={phase.Icon}
-              size="xs"
+              size="sm"
               tone={isCurrent ? phase.tone : "neutral"}
               className="rounded-full"
             />
             <span
               className={cn(
-                "font-mono text-label uppercase",
+                "font-mono text-[12px] uppercase",
                 isCurrent ? "text-ink" : "text-muted-foreground",
               )}
             >

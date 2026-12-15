@@ -8,7 +8,7 @@ import {
   WaveformIcon,
   WrenchIcon,
 } from "@phosphor-icons/react";
-import { memo, useEffect, useLayoutEffect, useRef } from "react";
+import { memo } from "react";
 
 import type { VoiceCaptionTurn, VoiceToolCall } from "../../types/voice-call.type";
 import { VoiceDots } from "./voice-activity-marks";
@@ -102,24 +102,6 @@ export const VoiceCaptions = memo(function VoiceCaptions({
   className,
   activeTurnId,
 }: VoiceCaptionsProps) {
-  const endRef = useRef<HTMLDivElement>(null);
-  const isAtBottomRef = useRef(true);
-  const lastTurn = turns[turns.length - 1];
-
-  useEffect(() => {
-    const end = endRef.current;
-    if (!end || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => {
-      isAtBottomRef.current = entry.isIntersecting;
-    });
-    observer.observe(end);
-    return () => observer.disconnect();
-  }, []);
-
-  useLayoutEffect(() => {
-    if (isAtBottomRef.current) endRef.current?.scrollIntoView({ block: "nearest" });
-  }, [turns.length, lastTurn?.text, lastTurn?.toolCalls?.length, lastTurn?.skillCalls?.length]);
-
   return (
     <div className={cn("flex flex-col", size === "lg" ? "gap-6" : "gap-5", className)}>
       {turns.map((turn) => {
@@ -130,7 +112,7 @@ export const VoiceCaptions = memo(function VoiceCaptions({
             key={turn.id}
             aria-current={isActive ? "true" : undefined}
             className={cn(
-              "flex gap-2.5 duration-300 animate-in fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none",
+              "flex flex-wrap gap-2.5 duration-300 animate-in fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none",
               !isAgent && "flex-row-reverse",
               isActive &&
                 "-mx-2 rounded-xl bg-primary/[0.04] px-2 py-2 ring-1 ring-inset ring-primary/20",
@@ -189,13 +171,16 @@ export const VoiceCaptions = memo(function VoiceCaptions({
               ) : null}
 
               {showLatency && turn.latency ? (
-                <VoiceLatencyStrip latency={turn.latency} className="mt-0.5" />
+                <VoiceLatencyStrip
+                  latency={turn.latency}
+                  heardMs={turn.heardMs ?? null}
+                  className="mt-0.5"
+                />
               ) : null}
             </div>
           </div>
         );
       })}
-      <div ref={endRef} />
     </div>
   );
 });
