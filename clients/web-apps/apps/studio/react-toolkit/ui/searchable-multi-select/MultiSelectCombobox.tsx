@@ -10,6 +10,7 @@ import {
 } from "@avplatform/ui/command";
 import { FIELD_CONTAINER, FIELD_CONTAINER_DISABLED, cn } from "@avplatform/ui/lib";
 import { Popover, PopoverContent, PopoverTrigger } from "@avplatform/ui/popover";
+import { ScrollArea } from "@avplatform/ui/scroll";
 import {
   Select,
   SelectContent,
@@ -145,24 +146,26 @@ export function MultiSelectCombobox({
         <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
           <Command>
             <CommandInput placeholder="Search..." />
-            <CommandList>
-              <CommandEmpty>No results found.</CommandEmpty>
-              <CommandGroup>
-                {options.map((option) => {
-                  const isSelected = value.includes(option.value);
-                  return (
-                    <CommandItem key={option.value} onSelect={() => handleSelect(option.value)}>
-                      <div className="flex w-full items-center justify-between">
-                        {option.label}
-                        <CheckIcon
-                          className={cn("h-3.5 w-3.5", isSelected ? "opacity-100" : "opacity-0")}
-                        />
-                      </div>
-                    </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            </CommandList>
+            <ScrollArea type="hover" viewportClassName="max-h-72">
+              <CommandList className="overflow-visible">
+                <CommandEmpty>No results found.</CommandEmpty>
+                <CommandGroup>
+                  {options.map((option) => {
+                    const isSelected = value.includes(option.value);
+                    return (
+                      <CommandItem key={option.value} onSelect={() => handleSelect(option.value)}>
+                        <div className="flex w-full items-center justify-between">
+                          {option.label}
+                          <CheckIcon
+                            className={cn("h-3.5 w-3.5", isSelected ? "opacity-100" : "opacity-0")}
+                          />
+                        </div>
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              </CommandList>
+            </ScrollArea>
           </Command>
         </PopoverContent>
       </Popover>
