@@ -1,6 +1,8 @@
 import { maxError, maxLenError, minError, minLenError, reqError } from "@avplatform/ui/utils";
 import { ZodBoolean, ZodNumber, ZodString, ZodTypeAny, z } from "zod";
 
+import { validateRedactionCategories } from "@/utils/voice-redaction/voice-redaction.util";
+
 import { DCPFieldSchemaType } from "..";
 
 function applyFieldOptions<T extends ZodString | ZodNumber | ZodBoolean>(
@@ -239,6 +241,14 @@ const escalationRuleSchema = z.object({
     .optional(),
   fallbackDestination: escalationDestinationSchema.optional(),
 });
+
+function getRedactionCategoriesSchema(field: DCPFieldSchemaType): ZodTypeAny {
+  const schema = z.array(z.object({ name: z.string() })).superRefine((categories, ctx) => {
+    const message = validateRedactionCategories(categories);
+    if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+  });
+  return schema.default(Array.isArray(field.defaultValue) ? field.defaultValue : []);
+}
 
 function getJsonEditorSchema(field: DCPFieldSchemaType): ZodTypeAny {
   if (field.name === "__Variables__Voice") {
@@ -501,6 +511,8 @@ function getZodType(field: DCPFieldSchemaType): ZodTypeAny {
       return getStringArraySchema(field);
     case "suggestions":
       return getSuggestionsSchema(field);
+    case "voice-redaction-categories":
+      return getRedactionCategoriesSchema(field);
     default:
       return applyFieldOptions(z.string(), field); // Fallback to string
   }
