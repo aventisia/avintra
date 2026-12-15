@@ -182,7 +182,7 @@ export const VoiceCallView = ({
   const latencyId = useId();
   const isFull = variant === "full";
   const isStage = variant === "stage";
-  const isRoomy = variant !== "panel";
+  const isPanel = variant === "panel";
 
   const runningToolKey = findRunningToolKey(call.turns[call.turns.length - 1]);
   const audioConsent = call.consents.audio_recording;
@@ -199,6 +199,7 @@ export const VoiceCallView = ({
     call.state !== "idle" && call.state !== "error" && (call.state !== "ended" || call.callMs > 0);
   const hasTurns = call.turns.length > 0;
   const showsInactivityPrompt = isCallInactive(call.isActive, call.state, call.turns, call.callMs);
+  const isReview = isPanel && hasTurns && !call.isActive;
   // The orb and phase track already show connecting, muted and the three phases, so the panel
   // drops their words. Reconnecting, ended and any explicit status label still show.
   const isOrbStateVisible =
@@ -236,14 +237,12 @@ export const VoiceCallView = ({
       <VoiceOrb
         state={call.state}
         isMuted={call.isMuted}
-        size={isRoomy ? "lg" : "md"}
+        size="lg"
         readAudioBands={call.readAudioBands}
       />
       <div className="flex flex-col items-center gap-2">
         {showsStatusLabel && (
-          <span className={cn("font-semibold text-ink", isRoomy ? "text-heading" : "text-body")}>
-            {shownStatusLabel}
-          </span>
+          <span className="text-heading font-semibold text-ink">{shownStatusLabel}</span>
         )}
         {showsCallTime && (
           <CallClock
@@ -277,7 +276,7 @@ export const VoiceCallView = ({
           role="alert"
           className={cn(
             "flex items-start gap-2.5 rounded-xl border border-bad/30 bg-bad/[0.06] px-3.5 py-2.5 text-hint text-ink",
-            isStage ? "w-full max-w-sm" : ["mt-1", !isFull && "mx-4"],
+            isStage || isPanel ? "w-full max-w-sm" : "mt-1",
           )}
         >
           <WarningCircleIcon
@@ -342,6 +341,14 @@ export const VoiceCallView = ({
     </div>
   );
 
+  const idleCopy = (
+    <div className="mx-auto flex max-w-sm flex-col items-center gap-1 px-6 text-center">
+      {idleTitle && <p className="text-body font-semibold text-ink">{idleTitle}</p>}
+      {idleDescription && <p className="text-hint text-muted-foreground">{idleDescription}</p>}
+      {idleAction && <div className="mt-3">{idleAction}</div>}
+    </div>
+  );
+
   const transcript = emptyTranscript || (
     <ScrollArea
       type="hover"
@@ -361,13 +368,7 @@ export const VoiceCallView = ({
             size={isFull ? "lg" : "md"}
           />
         ) : call.error ? null : (
-          <div className="mx-auto flex max-w-sm flex-col items-center gap-1 px-6 text-center">
-            {idleTitle && <p className="text-body font-semibold text-ink">{idleTitle}</p>}
-            {idleDescription && (
-              <p className="text-hint text-muted-foreground">{idleDescription}</p>
-            )}
-            {idleAction && <div className="mt-3">{idleAction}</div>}
-          </div>
+          idleCopy
         )}
       </div>
     </ScrollArea>
@@ -400,8 +401,8 @@ export const VoiceCallView = ({
       {call.needsAudioResume && (
         <Button
           variant="secondary"
-          size={isRoomy ? "lg" : "default"}
-          className={cn("rounded-full", isRoomy ? "h-12 px-5" : "h-10 px-4")}
+          size="lg"
+          className="h-12 rounded-full px-5"
           onClick={call.resumeAudio}
         >
           <SpeakerHighIcon aria-hidden="true" className="mr-1.5 size-4" />
@@ -418,8 +419,7 @@ export const VoiceCallView = ({
             aria-pressed={call.isMuted}
             onClick={call.toggleMute}
             className={cn(
-              "rounded-full",
-              isRoomy ? "size-12" : "size-10",
+              "size-12 rounded-full",
               call.isMuted
                 ? "bg-bad/10 text-bad hover:bg-bad/15 hover:text-bad"
                 : "bg-sunken text-ink hover:bg-hover",
@@ -433,8 +433,8 @@ export const VoiceCallView = ({
           </Button>
           <Button
             variant="destructive"
-            size={isRoomy ? "lg" : "default"}
-            className={cn("rounded-full", isRoomy ? "h-12 px-6" : "h-10 px-5")}
+            size="lg"
+            className="h-12 rounded-full px-6"
             onClick={call.end}
           >
             <PhoneDisconnectIcon aria-hidden="true" weight="fill" className="mr-1.5 size-4" />
@@ -450,15 +450,23 @@ export const VoiceCallView = ({
             setShowLatencyDetails(false);
             call.start();
           }}
-          className={cn(
-            "rounded-full px-6 shadow-[0_10px_24px_-10px_color-mix(in_srgb,var(--primary)_80%,transparent)] disabled:shadow-none",
-            isRoomy ? "h-12" : "h-11",
-          )}
+          className="h-12 rounded-full px-6 shadow-[0_10px_24px_-10px_color-mix(in_srgb,var(--primary)_80%,transparent)] disabled:shadow-none"
         >
           <PhoneIcon aria-hidden="true" weight="fill" className="mr-1.5 size-4" />
-          {call.state === "ended" ? "Start voice call" : "Start call"}
+          {isReview ? "Start another call" : "Start call"}
         </Button>
       )}
+    </div>
+  );
+
+  const callCentre = (
+    <div className="relative isolate flex min-h-0 flex-1 overflow-y-auto">
+      {canvasDots}
+      <div className="m-auto flex flex-col items-center gap-5 px-6 py-6">
+        {status}
+        {isPanel && !hasTurns && !call.error && idleCopy}
+        {notices}
+      </div>
     </div>
   );
 
@@ -466,11 +474,7 @@ export const VoiceCallView = ({
     <div
       className={cn(
         "flex shrink-0 flex-col items-center gap-2.5",
-        isStage
-          ? "px-6 pb-6 pt-3"
-          : isFull
-            ? "pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3"
-            : "px-4 pb-4 pt-3",
+        isFull ? "pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3" : "px-6 pb-6 pt-3",
       )}
     >
       {consentPill}
@@ -505,13 +509,7 @@ export const VoiceCallView = ({
         <>
           <div className="flex min-h-0 shrink-0 flex-col border-b border-line max-md:max-h-[60%] md:w-[clamp(16rem,35%,32rem)] md:border-b-0 md:border-r">
             {header}
-            <div className="relative isolate flex min-h-0 flex-1 overflow-y-auto">
-              {canvasDots}
-              <div className="m-auto flex flex-col items-center gap-5 px-6 py-6">
-                {status}
-                {notices}
-              </div>
-            </div>
+            {callCentre}
             {footer}
           </div>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -558,10 +556,13 @@ export const VoiceCallView = ({
             {transcript}
           </div>
         </>
+      ) : isPanel ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          {isReview ? transcript : callCentre}
+          {footer}
+        </div>
       ) : (
-        <div
-          className={cn("flex min-h-0 flex-1 flex-col", isFull && "mx-auto w-full max-w-2xl px-4")}
-        >
+        <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col px-4">
           <div
             aria-hidden="true"
             className={cn(
@@ -570,12 +571,7 @@ export const VoiceCallView = ({
             )}
           />
 
-          <div
-            className={cn(
-              "relative isolate flex shrink-0 flex-col items-center gap-3",
-              isFull ? "pb-5 pt-8 sm:pt-10" : "px-4 pb-4 pt-6",
-            )}
-          >
+          <div className="relative isolate flex shrink-0 flex-col items-center gap-3 pb-5 pt-8 sm:pt-10">
             {canvasDots}
             {status}
           </div>
