@@ -1,10 +1,10 @@
 import { Switch } from "@avplatform/ui";
+import { FieldHelpPopover } from "@avplatform/ui/form";
 import { cn } from "@avplatform/ui/lib";
 import { RecordIcon, ShieldCheckIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { useFormContext, useWatch } from "react-hook-form";
+import { useController, useFormContext, useWatch } from "react-hook-form";
 
-import { ConfigFieldCard, GroupedFieldsWrapper } from "@/features/dynamic-config-panel";
 import {
   hasRedactionModel,
   redactionCategoryCount,
@@ -12,6 +12,7 @@ import {
 
 import { VOICE_FIELDS } from "../constants/voice-builder.constant";
 import { VoiceBuilderSection } from "./VoiceBuilderSection";
+import { VoiceStage } from "./VoiceStage";
 import { VoiceTabHeading } from "./VoiceTabHeading";
 
 type VoicePrivacySectionProps = {
@@ -21,7 +22,7 @@ type VoicePrivacySectionProps = {
   renderModelField: (name: string) => ReactNode;
 };
 
-/** Privacy tab: call recording consent and personal-data redaction. */
+/** Privacy tab: call recording consent and personal-data redaction, on one rail. */
 export const VoicePrivacySection = ({
   renderField,
   renderModelField,
@@ -41,6 +42,7 @@ export const VoicePrivacySection = ({
   const categoryCount = redactionCategoryCount(categories);
   const redactionEnabled = transcriptRedaction === true || recordingRedaction === true;
   const modelReady = hasRedactionModel(redactionModel);
+  const isRedactionReady = categoryCount > 0 && modelReady;
 
   const setOptions = { shouldDirty: true, shouldValidate: true };
 
@@ -55,12 +57,6 @@ export const VoicePrivacySection = ({
       setValue(VOICE_FIELDS.redactionRecordingEnabled, true, setOptions);
   };
 
-  const redactionStatus = !redactionEnabled
-    ? "Off"
-    : categoryCount > 0
-      ? `${categoryCount} ${categoryCount === 1 ? "category" : "categories"}`
-      : "No categories";
-
   return (
     <VoiceBuilderSection
       id="privacy"
@@ -68,112 +64,123 @@ export const VoicePrivacySection = ({
         <div className="space-y-1">
           <VoiceTabHeading label="Privacy" title="What the agent records and removes" />
           <p className="text-hint text-muted-foreground">
-            Recording and redaction apply to saved data only; the live call keeps the real values.
+            Applies to saved data only; live calls keep the real values.
           </p>
         </div>
       }
     >
-      <ConfigFieldCard
-        Icon={RecordIcon}
-        tone="magenta"
-        label="Records"
-        title="Call recording"
-        description="Store call audio with the conversation. Follows history retention; only the owner can download."
-        aside={
-          <span className="flex shrink-0 items-center gap-2.5">
-            <PrivacyStatus
-              label={callRecording ? "On" : "Off"}
-              tone={callRecording ? "on" : "off"}
-            />
+      <ol aria-label="Privacy settings" className="pt-1">
+        <VoiceStage
+          Icon={RecordIcon}
+          tone="magenta"
+          role="Records"
+          title="Call recording"
+          description="Store call audio with the conversation."
+          hasNext
+          mark={callRecording ? "ready" : "idle"}
+          aside={
             <Switch
               size="sm"
               checked={callRecording === true}
               onCheckedChange={setCallRecording}
               aria-label="Enable call recording"
             />
-          </span>
-        }
-      >
-        <div className={cn("space-y-3", !callRecording && "hidden")}>
-          {renderField(VOICE_FIELDS.callRecordingConsentRequired)}
-        </div>
-      </ConfigFieldCard>
-
-      <ConfigFieldCard
-        Icon={ShieldCheckIcon}
-        tone="teal"
-        label="Removes"
-        title="Personal data redaction"
-        description="Replace personal data in saved transcripts, chat history, tool calls, and webhooks, and mute it in saved recordings. Live conversations keep the real values."
-        aside={
-          <span className="flex shrink-0 items-center gap-2.5">
-            <PrivacyStatus
-              label={redactionStatus}
-              tone={!redactionEnabled ? "off" : categoryCount === 0 || !modelReady ? "warn" : "on"}
+          }
+        >
+          <div className={cn(!callRecording && "hidden")}>
+            <PrivacySwitchRow
+              name={VOICE_FIELDS.callRecordingConsentRequired}
+              label="Require caller consent"
+              help="Ask before recording. Off: the agent announces recording and starts."
             />
+          </div>
+        </VoiceStage>
+
+        <VoiceStage
+          Icon={ShieldCheckIcon}
+          tone="teal"
+          role="Removes"
+          title="Personal data redaction"
+          description="Hide personal data in saved transcripts and recordings."
+          mark={!redactionEnabled ? "idle" : isRedactionReady ? "ready" : "todo"}
+          aside={
             <Switch
               size="sm"
               checked={redactionEnabled}
               onCheckedChange={setRedactionEnabled}
               aria-label="Enable personal data redaction"
             />
-          </span>
-        }
-      >
-        <div className={cn("space-y-4", !redactionEnabled && "hidden")}>
-          <GroupedFieldsWrapper groupName="Saved transcripts">
-            {renderField(VOICE_FIELDS.redactionTranscriptEnabled)}
-          </GroupedFieldsWrapper>
+          }
+        >
+          <div className={cn("space-y-3", !redactionEnabled && "hidden")}>
+            <div className="space-y-2">
+              <PrivacySwitchRow
+                name={VOICE_FIELDS.redactionTranscriptEnabled}
+                label="Redact saved transcripts"
+                help="Redacts AI-detected personal data in saved transcripts, chat history, tool calls, and webhooks. Live captions are unchanged."
+              />
+              <PrivacySwitchRow
+                name={VOICE_FIELDS.redactionRecordingEnabled}
+                label="Mute saved recordings"
+                help="Mutes AI-detected personal data in saved recordings. Needs call recording on. Live audio is unchanged."
+                hint={callRecording ? undefined : "Needs call recording"}
+                disabled={!callRecording}
+              />
+            </div>
 
-          <GroupedFieldsWrapper groupName="Saved recordings">
-            {renderField(VOICE_FIELDS.redactionRecordingEnabled, !callRecording)}
-            {!callRecording && (
-              <p className="text-hint text-muted-foreground">
-                Turn on call recording to mute personal data in saved recordings.
+            <div className="space-y-2">
+              <span className="flex items-center gap-0.5 text-[13px]/[18px] font-medium text-ink">
+                AI redaction model
+                <FieldHelpPopover content="Detects every category below in saved transcripts and recorded speech. Required when redaction is on. Leave the credential empty to use platform credentials." />
+              </span>
+              {renderModelField(VOICE_FIELDS.redactionModel)}
+              {categoryCount > 0 && !modelReady && (
+                <p className="text-hint text-warn-foreground">
+                  Pick a model; redaction cannot be published without one.
+                </p>
+              )}
+            </div>
+
+            {renderField(VOICE_FIELDS.redactionCategories)}
+            {categoryCount === 0 && (
+              <p className="text-hint text-warn-foreground">
+                Add a category; nothing is redacted without one.
               </p>
             )}
-          </GroupedFieldsWrapper>
-
-          <div className="space-y-2">
-            <p className="text-hint text-muted-foreground">
-              An AI model detects every configured category. Pick the provider, model, and
-              credential it uses; platform credentials are used when none is set.
-            </p>
-            {renderModelField(VOICE_FIELDS.redactionModel)}
           </div>
-
-          {renderField(VOICE_FIELDS.redactionCategories)}
-
-          {categoryCount === 0 && (
-            <p className="rounded-md border border-warn/40 bg-warn/5 px-3 py-2 text-hint text-warn-foreground">
-              Add at least one category. Nothing will be redacted without a category.
-            </p>
-          )}
-
-          {categoryCount > 0 && !modelReady && (
-            <p className="rounded-md border border-warn/40 bg-warn/5 px-3 py-2 text-hint text-warn-foreground">
-              Pick an AI redaction model. Redaction cannot be published without one.
-            </p>
-          )}
-        </div>
-      </ConfigFieldCard>
+        </VoiceStage>
+      </ol>
     </VoiceBuilderSection>
   );
 };
 
-const STATUS_TONES = {
-  on: "border-[color-mix(in_srgb,var(--primary-base)_30%,transparent)] text-primary-text",
-  off: "border-line text-muted-foreground",
-  warn: "border-warn/40 text-warn",
-} as const;
+type PrivacySwitchRowProps = {
+  name: string;
+  label: string;
+  /** Explanation shown in the info popover instead of under the label. */
+  help: string;
+  /** Short inline note, shown only when it explains why the row is off. */
+  hint?: string;
+  disabled?: boolean;
+};
 
-const PrivacyStatus = ({ label, tone }: { label: string; tone: keyof typeof STATUS_TONES }) => (
-  <span
-    className={cn(
-      "flex h-6 shrink-0 items-center rounded-sm border px-2 font-mono text-label uppercase",
-      STATUS_TONES[tone],
-    )}
-  >
-    {label}
-  </span>
-);
+const PrivacySwitchRow = ({ name, label, help, hint, disabled }: PrivacySwitchRowProps) => {
+  const { field } = useController({ name });
+
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-md border border-line px-3 py-2">
+      <span className="flex min-w-0 items-center gap-0.5 text-[13px]/[18px] font-medium text-ink">
+        <span className="truncate">{label}</span>
+        <FieldHelpPopover content={help} />
+        {hint && <span className="ml-2 text-hint font-normal text-muted-foreground">{hint}</span>}
+      </span>
+      <Switch
+        size="sm"
+        checked={field.value === true}
+        onCheckedChange={field.onChange}
+        disabled={disabled}
+        aria-label={label}
+      />
+    </div>
+  );
+};
