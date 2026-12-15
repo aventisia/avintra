@@ -1,0 +1,31 @@
+meta {
+  name: End rejects a revoked key
+  type: http
+  seq: 22
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/widget/sessions/{{WIDGET_END_CONVERSATION_ID}}/end
+  body: none
+  auth: none
+}
+
+headers {
+  X-API-KEY: {{WIDGET_END_KEY}}
+  X-TENANT-ID: {{WIDGET_TENANT_ID}}
+  X-Widget-Origin: {{WIDGET_ALLOWED_ORIGIN}}
+}
+
+script:post-response {
+  test("refuses an end with the key revoked in the previous request", function() {
+    const apiKey = bru.getGlobalEnvVar("WIDGET_END_KEY");
+    if (!apiKey) return;
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody()).to.include("invalid");
+  });
+}
+
+docs {
+  > Revocation is enforced by the API-key filter, so even the idempotent end
+  > returns 401 once the key from `15` is deleted by `21`.
+}

@@ -1,0 +1,52 @@
+meta {
+  name: Worker token starts a transfer
+  type: http
+  seq: 27
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/transfer
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_WORKER_TOKEN}}
+}
+
+body:json {
+  {
+      "conversationId": "{{VOICE_WORKER_CONVERSATION_ID}}",
+      "roomName": "{{VOICE_WORKER_ROOM_NAME}}",
+      "callerIdentity": "user-{{VOICE_WORKER_OWNER_USER_ID}}",
+      "ruleId": "rule-1",
+      "destinationType": "phone",
+      "destination": "+14155550123",
+      "summary": "Bruno worker transfer check"
+  }
+}
+
+script:post-response {
+  const token = bru.getGlobalEnvVar("VOICE_WORKER_TOKEN");
+  const expectDialing = bru.getGlobalEnvVar("VOICE_TRANSFER_EXPECT_DIALING") === "1";
+
+  test("the worker credential authenticates transfer instead of returning 401/403", function() {
+    if (!token) return;
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+    expect(data).to.have.property("code");
+    if (expectDialing) {
+      expect(data.code).to.equal("dialing");
+    }
+  });
+}
+
+docs {
+  > Requires `VOICE_WORKER_TOKEN`, `VOICE_WORKER_CONVERSATION_ID`, and
+  > `VOICE_WORKER_ROOM_NAME` from the live call the token was minted for. This
+  > guards `[AllowVoiceWorker]` on transfer: removing it turns this request into
+  > 401. Without Twilio/escalation configuration the service still answers 200
+  > with `telephony_not_configured` or `destination_missing`; set
+  > `VOICE_TRANSFER_EXPECT_DIALING=1` on a configured tenant to require
+  > `dialing`.
+}

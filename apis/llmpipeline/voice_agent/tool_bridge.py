@@ -365,6 +365,7 @@ class RealtimeToolBridge:
         status: str,
         started_at: float,
     ) -> None:
+        turn_id = self._events.current_turn_id()
         payload = {
             "tool_call_id": call_id,
             "name": tool_name,
@@ -375,7 +376,8 @@ class RealtimeToolBridge:
                 0,
                 round((time.perf_counter() - started_at) * 1000),
             ),
+            "turnId": turn_id,
         }
-        self._events.tool_call(payload)
+        self._events.tool_call(payload, turn_id=turn_id)
         if self._on_tool_call is not None:
             self._on_tool_call(payload)

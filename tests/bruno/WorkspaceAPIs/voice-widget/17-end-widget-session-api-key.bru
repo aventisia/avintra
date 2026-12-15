@@ -1,0 +1,33 @@
+meta {
+  name: Ends the widget session with the API key
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/widget/sessions/{{WIDGET_END_CONVERSATION_ID}}/end
+  body: none
+  auth: none
+}
+
+headers {
+  X-API-KEY: {{WIDGET_END_KEY}}
+  X-TENANT-ID: {{WIDGET_TENANT_ID}}
+  X-Widget-Origin: {{WIDGET_ALLOWED_ORIGIN}}
+}
+
+script:post-response {
+  test("ends the anonymous session with the widget key", function() {
+    const conversationId = bru.getGlobalEnvVar("WIDGET_END_CONVERSATION_ID");
+    if (!conversationId) return;
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.message).to.include("Voice session ended");
+    expect(res.getBody()?.data).to.equal(true);
+  });
+}
+
+docs {
+  > Positive case for `POST assist/voice/widget/sessions/{id}/end`: the same
+  > key, tenant, and allowed origin that started the session end it with 200.
+  > `18` repeats this request to prove the end is idempotent.
+}

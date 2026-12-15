@@ -31,6 +31,9 @@ body:json {
 
 script:post-response {
   test("creates an agent-scoped widget key", function() {
+    const flowId = bru.getGlobalEnvVar("VOICE_WIDGET_FLOW_ID");
+    const origin = bru.getGlobalEnvVar("WIDGET_ALLOWED_ORIGIN");
+    if (!flowId || !origin) return;
     expect(res.getStatus()).to.equal(200);
     const data = res.getBody()?.data;
     expect(data.plainApiKey).to.be.a("string").and.not.equal("");

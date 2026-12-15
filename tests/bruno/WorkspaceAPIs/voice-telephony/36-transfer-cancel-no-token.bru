@@ -1,0 +1,29 @@
+meta {
+  name: Transfer cancel without a token is unauthorized
+  type: http
+  seq: 36
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/transfer/cancel
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+      "conversationId": "11111111-2222-3333-4444-555555555555",
+      "callSid": "CA1234567890abcdef"
+  }
+}
+
+script:post-response {
+  test("transfer cancel without any credential returns 401", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}
+
+docs {
+  > `[AllowVoiceWorker]` still challenges anonymous callers: no bearer token at
+  > all returns 401 before the worker binding check runs. Needs no variables.
+}

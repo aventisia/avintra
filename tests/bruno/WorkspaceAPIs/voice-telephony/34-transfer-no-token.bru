@@ -1,0 +1,34 @@
+meta {
+  name: Transfer without a token is unauthorized
+  type: http
+  seq: 34
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/transfer
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+      "conversationId": "11111111-2222-3333-4444-555555555555",
+      "roomName": "bruno-room",
+      "callerIdentity": "user-00000000-0000-0000-0000-000000000000",
+      "ruleId": "rule-1",
+      "destinationType": "phone",
+      "destination": "+14155550123",
+      "summary": "Bruno transfer no-token check"
+  }
+}
+
+script:post-response {
+  test("transfer without any credential returns 401", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}
+
+docs {
+  > `[AllowVoiceWorker]` still challenges anonymous callers: no bearer token at
+  > all returns 401 before the worker binding check runs. Needs no variables.
+}

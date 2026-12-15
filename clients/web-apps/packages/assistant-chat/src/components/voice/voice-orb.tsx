@@ -1,5 +1,6 @@
 import { cn } from "@avplatform/ui/lib";
 import {
+  HeadsetIcon,
   MicrophoneSlashIcon,
   PhoneDisconnectIcon,
   PhoneOutgoingIcon,
@@ -23,6 +24,7 @@ const ORB_TONES: Record<OrbLook, string> = {
   muted: "[--orb:var(--line-strong)]",
   thinking: "[--orb:var(--primary)]",
   speaking: "[--orb:var(--ai-magenta-text)]",
+  transferred: "[--orb:var(--ai-sky)]",
   ended: "[--orb:var(--line-strong)]",
   error: "[--orb:var(--bad)]",
 };
@@ -34,6 +36,7 @@ const AURA_STYLES: Record<OrbLook, string> = {
   muted: "opacity-0",
   thinking: "opacity-90 animate-voice-glow motion-reduce:animate-none",
   speaking: "opacity-100",
+  transferred: "opacity-100",
   ended: "opacity-0",
   error: "opacity-60",
 };
@@ -42,6 +45,7 @@ const ORB_ICONS = {
   idle: WaveformIcon,
   connecting: PhoneOutgoingIcon,
   muted: MicrophoneSlashIcon,
+  transferred: HeadsetIcon,
   ended: PhoneDisconnectIcon,
   error: WarningIcon,
 } as const;

@@ -44,7 +44,7 @@ WorkspaceAPIs ── settings + conversation row ──> WorkspaceDb
   gateway in `app/features/voice_telephony` joins the phone audio to the room as
   the caller, so tools, knowledge, memory, and metering run unchanged.
 
-A VoiceAgent may configure up to two manager agents. Every handover, in either
+A VoiceAgent may configure up to five manager agents. Every handover, in either
 direction, asks the caller first and switches only on a clear yes; unclear
 answers are asked again at most twice, and a request expires after 15 minutes. A
 handover swaps the persona, tools, knowledge base, skills, memory, variables,

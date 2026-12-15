@@ -549,6 +549,22 @@ class ChatService:
                 conversation_id=conversation_id,
             )
             request.handover_pending = None
+            if (
+                request.defer_handover
+                and isinstance(handover_answer_metadata, dict)
+                and handover_answer_metadata.get("answer") == CONFIRMATION_EXPIRED
+            ):
+                yield LLMChunkResponse(
+                    provider=request.provider,
+                    model=request.model,
+                    output={
+                        "requestId": handover_answer_metadata.get("requestId"),
+                        "from": handover_answer_metadata.get("from") or {},
+                        "to": handover_answer_metadata.get("target") or {},
+                    },
+                    type="handover_expired",
+                    conversation_id=conversation_id,
+                )
             if pending is not None:
                 reask = (
                     isinstance(handover_answer_metadata, dict)
@@ -1721,7 +1737,7 @@ class ChatService:
         if pending.expired():
             # The normal turn persists this caller row with the same marker.
             forget_pending(conversation_id)
-            return None, confirmation_metadata(pending, CONFIRMATION_EXPIRED)
+            return None, self._handover_expired_metadata(request, pending)
 
         answer = classify_handover_answer(self._request_input_text(request))
         if answer == ANSWER_YES:
@@ -1752,7 +1768,7 @@ class ChatService:
 
         if pending.attempts >= MAX_HANDOVER_CONFIRMATION_ATTEMPTS:
             forget_pending(conversation_id)
-            return None, confirmation_metadata(pending, CONFIRMATION_EXPIRED)
+            return None, self._handover_expired_metadata(request, pending)
 
         pending.attempts += 1
         metadata = confirmation_metadata(pending, CONFIRMATION_REASK)
@@ -1767,6 +1783,22 @@ class ChatService:
         if request.is_temp_chat:
             remember_pending(conversation_id, pending)
         return pending, metadata
+
+    @staticmethod
+    def _handover_expired_metadata(
+        request: LLMRequest,
+        pending: PendingHandover,
+    ) -> dict[str, Any]:
+        metadata = confirmation_metadata(pending, CONFIRMATION_EXPIRED)
+        if request.defer_handover:
+            # IMPORTANT NOTE: the live voice worker needs the identities to
+            # publish handover.expired; text turns only persist the decision.
+            metadata = {
+                **metadata,
+                "from": pending.from_identity,
+                "target": pending.target,
+            }
+        return metadata
 
     async def _stream_handover_reask(
         self,
@@ -1791,6 +1823,20 @@ class ChatService:
                 conversation_id=conversation_id,
                 message=AIMessage(content=question),
                 metadata={"pending_handover": pending.to_metadata()},
+            )
+        if request.defer_handover:
+            yield LLMChunkResponse(
+                provider=request.provider,
+                model=request.model,
+                output={
+                    "requestId": pending.request_id,
+                    "from": pending.from_identity,
+                    "to": pending.target,
+                    "attempt": pending.attempts,
+                    "question": question,
+                },
+                type="handover_reask",
+                conversation_id=conversation_id,
             )
         yield LLMChunkResponse(
             provider=request.provider,

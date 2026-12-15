@@ -133,6 +133,9 @@ def build_realtime_model(agent_settings: dict, user: User) -> llm.RealtimeModel:
     voice_settings = agent_settings.get("ttsVoice") or {}
     voice = voice_settings.get("voice") or None
     speed = voice_settings.get("speed")
+    thinking_budget = gemini_thinking_budget(
+        realtime_settings.get("thinkingBudget", realtime_settings.get("thinking_budget"))
+    )
 
     logger.info(
         "[voice-agent] realtime model provider=%s model=%s voice=%s speed=%s",
@@ -150,7 +153,7 @@ def build_realtime_model(agent_settings: dict, user: User) -> llm.RealtimeModel:
     # ttsVoice.speed applies only to the OpenAI and Azure realtime models.
     # ttsVoice.language only filters the Studio voice list: realtime models listen
     # and answer in the language the caller speaks, so it is never sent to a provider.
-    return _gemini_model(model, voice, credentials, profile)
+    return _gemini_model(model, voice, credentials, profile, thinking_budget)
 
 
 def turn_detection_profile(value: str | None = None) -> str:
@@ -171,21 +174,26 @@ def turn_detection_profile(value: str | None = None) -> str:
     return TURN_DETECTION_DEFAULT
 
 
-def gemini_thinking_budget(value: str | None = None) -> int | None:
+def gemini_thinking_budget(value: str | int | None = None) -> int | None:
     """Return the configured Gemini thinking budget, or ``None`` when unset."""
 
-    raw = (value if value is not None else os.getenv(THINKING_BUDGET_ENV)) or ""
-    if not raw.strip():
+    raw_value = value if value is not None else os.getenv(THINKING_BUDGET_ENV)
+    if raw_value is None:
+        return None
+    if isinstance(raw_value, int):
+        return raw_value if raw_value >= 0 else None
+    raw = str(raw_value).strip()
+    if not raw:
         return None
     try:
-        budget = int(raw.strip())
+        budget = int(raw)
     except ValueError:
         logger.warning(
-            "[voice-agent] ignoring invalid %s=%r", THINKING_BUDGET_ENV, raw
+            "[voice-agent] ignoring invalid %s=%r", THINKING_BUDGET_ENV, raw_value
         )
         return None
     if budget < 0:
-        logger.warning("[voice-agent] ignoring negative %s=%r", THINKING_BUDGET_ENV, raw)
+        logger.warning("[voice-agent] ignoring negative %s=%r", THINKING_BUDGET_ENV, raw_value)
         return None
     return budget
 
@@ -309,6 +317,7 @@ def _gemini_model(
     voice: str | None,
     credentials: CredentialResolution,
     profile: str,
+    thinking_budget: int | None = None,
 ) -> llm.RealtimeModel:
     options = {"api_key": credentials.kwargs["api_key"], "api_version": "v1beta"}
     # IMPORTANT NOTE: google-genai defaults the Live API to a version that
@@ -323,7 +332,6 @@ def _gemini_model(
     input_config = _gemini_input_config(profile)
     if input_config is not None:
         options["realtime_input_config"] = input_config
-    thinking_budget = gemini_thinking_budget()
     if thinking_budget is not None:
         options["thinking_config"] = google_types.ThinkingConfig(
             thinking_budget=thinking_budget

@@ -285,7 +285,8 @@ public static class InitialNodesAndEdgesUtil
                     credential_name = "",
                     model = "",
                     max_output_tokens = (int?)null,
-                    reasoning_effort = "medium"
+                    reasoning_effort = "medium",
+                    thinking_budget = (int?)null
                 }
             },
             new { Key = "__CallRecording__Voice", Value = (object?)false },

@@ -13,6 +13,7 @@ public class ConversationService : IConversationService
     private readonly ICurrentTenantService _currentTenantService;
     private readonly TenantDbContext _tenantDbContext;
     private readonly IServiceProvider _serviceProvider;
+    private readonly IHttpClientFactory _httpClientFactory;
     private readonly Guid _userId;
     private readonly string _accessToken;
 
@@ -24,9 +25,9 @@ public class ConversationService : IConversationService
         EnvironmentConfig environmentConfig,
         ICurrentTenantService currentTenantService,
         TenantDbContext tenantDbContext,
-        IServiceProvider serviceProvider)
+        IServiceProvider serviceProvider,
+        IHttpClientFactory httpClientFactory)
     {
-        // Extract current user id from http context (Fallback to empty guid if not available)
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
         _accessToken = GetJwtOfRequestUtil.GetJwtOfRequest(httpContextAccessor.HttpContext) ?? string.Empty;
 
@@ -37,12 +38,11 @@ public class ConversationService : IConversationService
         _currentTenantService = currentTenantService;
         _tenantDbContext = tenantDbContext;
         _serviceProvider = serviceProvider;
+        _httpClientFactory = httpClientFactory;
     }
 
-    // Retrieves active conversations for a specific flow version.
     public async Task<ServiceResponse<IEnumerable<ConversationDto>>> GetActiveConversationsAsync(Guid flowVersionId)
     {
-        // Initialize response with default failure state
         var serviceResponse = new ServiceResponse<IEnumerable<ConversationDto>>
         {
             Data = null,
@@ -51,7 +51,6 @@ public class ConversationService : IConversationService
 
         try
         {
-            // Fetch active conversations for current user and flow version
             var rows = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w =>
                     w.FlowVersionId == flowVersionId &&
@@ -83,24 +82,20 @@ public class ConversationService : IConversationService
                 })
                 .ToListAsync();
 
-            // Assign success response
             serviceResponse.Data = rows.Select(ToConversationDto).ToList();
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Active conversations retrieved successfully.";
         }
         catch (Exception ex)
         {
-            // Log failure with context
             _logger.LogError(ex, "[GetActiveConversations] Failed for FlowVersionId {FlowVersionId}, UserId {UserId}", flowVersionId, _userId);
         }
 
         return serviceResponse;
     }
 
-    // Retrieves archived conversations for a specific flow version.
     public async Task<ServiceResponse<IEnumerable<ConversationDto>>> GetArchivedConversationsAsync(Guid flowVersionId)
     {
-        // Initialize response with default failure state
         var serviceResponse = new ServiceResponse<IEnumerable<ConversationDto>>
         {
             Data = null,
@@ -109,7 +104,6 @@ public class ConversationService : IConversationService
 
         try
         {
-            // Fetch archived conversations for current user and flow version
             var rows = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w =>
                     w.FlowVersionId == flowVersionId &&
@@ -141,21 +135,18 @@ public class ConversationService : IConversationService
                 })
                 .ToListAsync();
 
-            // Assign success response
             serviceResponse.Data = rows.Select(ToConversationDto).ToList();
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Archived conversations retrieved successfully.";
         }
         catch (Exception ex)
         {
-            // Log failure with context
             _logger.LogError(ex, "[GetArchivedConversations] Failed for FlowVersionId {FlowVersionId}, UserId {UserId}", flowVersionId, _userId);
         }
 
         return serviceResponse;
     }
 
-    // Retrieves active agent-less landing conversations for the current user.
     public async Task<ServiceResponse<IEnumerable<ConversationDto>>> GetLandingActiveConversationsAsync()
     {
         var serviceResponse = new ServiceResponse<IEnumerable<ConversationDto>>
@@ -187,7 +178,6 @@ public class ConversationService : IConversationService
         return serviceResponse;
     }
 
-    // Retrieves archived agent-less landing conversations for the current user.
     public async Task<ServiceResponse<IEnumerable<ConversationDto>>> GetLandingArchivedConversationsAsync()
     {
         var serviceResponse = new ServiceResponse<IEnumerable<ConversationDto>>
@@ -379,10 +369,8 @@ public class ConversationService : IConversationService
         }
     }
 
-    // Creates a new conversation.
     public async Task<ServiceResponse<ConversationDto>> CreateAsync(ConversationDto conversationDto)
     {
-        // Initialize response with default failure state
         var serviceResponse = new ServiceResponse<ConversationDto>
         {
             Data = null,
@@ -412,7 +400,6 @@ public class ConversationService : IConversationService
                     return serviceResponse;
                 }
 
-            // Assign success response with the stored title path so write and read agree.
             var createdLandingRow = await GetConversationRowByIdAsync(landingConversation.Id);
             serviceResponse.Data = createdLandingRow is null
                 ? landingConversation.Adapt<ConversationDto>()
@@ -424,10 +411,6 @@ public class ConversationService : IConversationService
 
             var flowVersionId = conversationDto.FlowVersionId.Value;
 
-            // Validate FlowVersion exists and is accessible.
-            // A flow version ID is globally unique within a tenant, so the lookup
-            // is intentionally NOT scoped to the current space query filter. Access
-            // is enforced separately below via IsPublished + ResourceUserAccess.
             var flowVersion = await _unitOfWork.FlowVersionRepo
                 .GetByConditionAsync(w =>
                     w.Id == flowVersionId &&
@@ -438,7 +421,6 @@ public class ConversationService : IConversationService
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
 
-            // Validate FlowVersion existence
             if (flowVersion == null)
             {
                 _logger.LogWarning(
@@ -449,8 +431,6 @@ public class ConversationService : IConversationService
                 return serviceResponse.Update("Flow version not found.", 404);
             }
 
-            // Validate that the current user owns the flow version, has tenant-wide access,
-            // or has been explicitly granted access through ResourceUserAccess.
             var (hasAccess, _) = await _resourceUserAccessService.GetResourceAccessAsync(
                 _userId,
                 flowVersion.Id,
@@ -471,22 +451,17 @@ public class ConversationService : IConversationService
                 return serviceResponse.Update("You do not have access to this agent.", 403);
             }
 
-            // Trim dto' string props
             conversationDto = TrimDtoStringPropsUtil.TrimDtoStringProps(conversationDto);
 
-            // Map dto to entity
             var conversation = conversationDto.Adapt<Conversation>();
 
-            // Assign system fields
             conversation.UserId = _userId;
             conversation.CreatedByUserId = _userId;
             conversation.LastModifiedByUserId = _userId;
             conversation.Status = ConversationStatusEnum.Active;
 
-            // Insert new conversation
             await _unitOfWork.ConversationRepo.InsertAsync(conversation);
 
-            // Verify persistence
             if (!await _unitOfWork.SaveAsync())
             {
                 _logger.LogError(
@@ -497,7 +472,6 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
-            // Assign success response from a fresh read so the agent title matches GET.
             var createdRow = await GetConversationRowByIdAsync(conversation.Id);
             serviceResponse.Data = createdRow is null
                 ? conversation.Adapt<ConversationDto>()
@@ -507,7 +481,6 @@ public class ConversationService : IConversationService
         }
         catch (Exception ex)
         {
-            // Log failure with full context
             _logger.LogError(
                 ex,
                 "[CreateConversation] Unexpected error. FlowVersionId: {FlowVersionId}, UserId: {UserId}",
@@ -518,10 +491,8 @@ public class ConversationService : IConversationService
         return serviceResponse;
     }
 
-    // Updates an existing conversation.
     public async Task<ServiceResponse<ConversationDto>> UpdateAsync(ConversationDto conversationDto)
     {
-        // Initialize response with default failure state
         var serviceResponse = new ServiceResponse<ConversationDto>
         {
             Data = null,
@@ -530,43 +501,35 @@ public class ConversationService : IConversationService
 
         try
         {
-            // Fetch existing conversation
             var conversation = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w =>
                     w.Id == conversationDto.Id &&
                     w.UserId == _userId)
                 .SingleOrDefaultAsync();
 
-            // Validate existence
             if (conversation == null)
             {
                 serviceResponse.Message = "Conversation not found.";
                 return serviceResponse;
             }
 
-            // Trim dto' string props
             conversationDto = TrimDtoStringPropsUtil.TrimDtoStringProps(conversationDto);
 
-            // A conversation's owner and agent are fixed at creation; the update cannot rebind them.
             var userId = conversation.UserId;
             var flowVersionId = conversation.FlowVersionId;
 
-            // Map updated fields
             conversationDto.Adapt(conversation);
             conversation.UserId = userId;
             conversation.FlowVersionId = flowVersionId;
 
-            // Update entity
             _unitOfWork.ConversationRepo.Update(conversation);
 
-            // Verify persistence
             if (!await _unitOfWork.SaveAsync())
             {
                 _logger.LogError("[UpdateConversation] Failed for Id {ConversationId}", conversationDto.Id);
                 return serviceResponse;
             }
 
-            // Assign success response from a fresh read so the agent title matches GET.
             var updatedRow = await GetConversationRowByIdAsync(conversation.Id);
             serviceResponse.Data = updatedRow is null
                 ? conversation.Adapt<ConversationDto>()
@@ -605,7 +568,6 @@ public class ConversationService : IConversationService
             if (conversation == null)
                 return serviceResponse.Update("Conversation not found", 404);
 
-            // An agent chat keeps its agent-name prefix even when the client sends only the chat title.
             if (conversation.FlowVersionId != null)
                 title = ConversationHelpers.BuildAgentConversationTitle(
                     conversation.FlowVersion?.Flow?.Name,
@@ -632,7 +594,6 @@ public class ConversationService : IConversationService
 
         try
         {
-            // ExecuteUpdateAsync leaves LastModifiedOn alone, so pinning doesn't reorder the history.
             var updated = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w =>
                     w.Id == updateConversationPinDto.Id &&
@@ -708,7 +669,6 @@ public class ConversationService : IConversationService
                 return serviceResponse.Update("Conversation not found", 404);
 
             conversation.ProjectId = updateConversationProjectDto.ProjectId;
-            // ExecuteUpdateAsync leaves LastModifiedOn alone, so keep it here too: moving a chat doesn't reorder the history.
             _unitOfWork.ConversationRepo.Update(conversation);
 
             if (!await _unitOfWork.SaveAsync())
@@ -723,10 +683,8 @@ public class ConversationService : IConversationService
         }
     }
 
-    // Archives a conversation.
     public async Task<ServiceResponse<bool>> ArchiveAsync(Guid conversationId)
     {
-        // Initialize response with default failure state
         var serviceResponse = new ServiceResponse<bool>
         {
             Data = false,
@@ -735,12 +693,10 @@ public class ConversationService : IConversationService
 
         try
         {
-            // Fetch conversation
             var conversation = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w => w.Id == conversationId && w.UserId == _userId)
                 .SingleOrDefaultAsync();
 
-            // Validate existence
             if (conversation == null)
             {
                 _logger.LogWarning(
@@ -752,7 +708,6 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
-            // Prevent redundant archive operation
             if (conversation.Status == ConversationStatusEnum.Archived)
             {
                 serviceResponse.Data = true;
@@ -761,14 +716,12 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
-            // Update status and archive metadata
             conversation.Status = ConversationStatusEnum.Archived;
             conversation.LastModifiedOn = DateTimeOffset.UtcNow;
             conversation.LastModifiedByUserId = _userId;
 
             _unitOfWork.ConversationRepo.Update(conversation);
 
-            // Persist changes
             if (!await _unitOfWork.SaveAsync())
             {
                 _logger.LogError(
@@ -779,13 +732,11 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
-            // Assign success response
             serviceResponse.Data = true;
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Conversation archived successfully.";
 
-            // Best-effort transcript webhook delivery; never changes the archive result.
-            await TriggerTranscriptWebhookAsync(conversation);
+            _ = Task.Run(() => DispatchTranscriptWebhookAsync(conversation.Id, _accessToken));
         }
         catch (Exception ex)
         {
@@ -799,13 +750,20 @@ public class ConversationService : IConversationService
         return serviceResponse;
     }
 
-    // Delivers the archived conversation transcript to the VoiceAgent's configured
-    // transcript webhook. Best-effort: failures are logged and never change the archive result.
-    private async Task TriggerTranscriptWebhookAsync(Conversation conversation)
+    private async Task DispatchTranscriptWebhookAsync(Guid conversationId, string accessToken)
     {
         try
         {
-            var flowVersion = await _unitOfWork.FlowVersionRepo
+            using var scope = _serviceProvider.CreateScope();
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+
+            var conversation = await unitOfWork.ConversationRepo
+                .GetByConditionAsync(conversation => conversation.Id == conversationId)
+                .SingleOrDefaultAsync();
+            if (conversation?.FlowVersionId is null)
+                return;
+
+            var flowVersion = await unitOfWork.FlowVersionRepo
                 .GetByConditionAsync(f => f.Id == conversation.FlowVersionId)
                 .Include(f => f.Flow)
                 .FirstOrDefaultAsync();
@@ -820,13 +778,35 @@ public class ConversationService : IConversationService
             if (string.IsNullOrWhiteSpace(webhookUrl))
                 return;
 
+            // IMPORTANT NOTE: new publishes store only a credential reference so flow GET never
+            // exposes the secret; already-published plain-secret webhooks keep delivering until
+            // they migrate, otherwise their transcripts would silently stop.
+            var credentialName = VoiceAgentGraphHelpers.GetTranscriptWebhookCredentialName(flowVersion.ReactFlowObject);
+            var legacySecret = VoiceAgentGraphHelpers.GetTranscriptWebhookSecret(flowVersion.ReactFlowObject);
+            if (string.IsNullOrWhiteSpace(credentialName) && string.IsNullOrWhiteSpace(legacySecret))
+            {
+                _logger.LogWarning(
+                    "[ArchiveConversation] Transcript webhook skipped; signing credential is not configured. ConversationId: {ConversationId}",
+                    conversationId);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(credentialName) && !string.IsNullOrWhiteSpace(legacySecret))
+            {
+                _logger.LogWarning(
+                    "[ArchiveConversation] Transcript webhook uses a legacy plain-text secret readable via flow GET; migrate to a credential reference. ConversationId: {ConversationId}",
+                    conversationId);
+            }
+
             var redaction = VoiceAgentGraphHelpers.GetRedactionSettings(flowVersion.ReactFlowObject);
 
-            var endpoint = $"{_environmentConfig.LlmPipelineApiBaseUrl}/api/chat/conversations/{conversation.Id}/transcript-webhook";
+            var endpoint = $"{_environmentConfig.LlmPipelineApiBaseUrl}/api/chat/conversations/{conversationId}/transcript-webhook";
             var jsonContent = new StringContent(
                 System.Text.Json.JsonSerializer.Serialize(new
                 {
                     webhook_url = webhookUrl,
+                    webhook_secret = legacySecret,
+                    webhook_credential_name = credentialName,
                     redaction = new
                     {
                         transcriptEnabled = redaction.TranscriptEnabled,
@@ -838,12 +818,8 @@ public class ConversationService : IConversationService
                 Encoding.UTF8,
                 "application/json");
 
-            using var httpClient = new HttpClient(new HttpClientHandler
-            {
-                ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
-            });
-
-            httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+            var httpClient = _httpClientFactory.CreateClient();
+            httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
             httpClient.Timeout = TimeSpan.FromSeconds(20);
 
             using var response = await httpClient.PostAsync(endpoint, jsonContent);
@@ -852,7 +828,7 @@ public class ConversationService : IConversationService
                 _logger.LogWarning(
                     "[ArchiveConversation] Transcript webhook dispatch returned {StatusCode}. ConversationId: {ConversationId}",
                     response.StatusCode,
-                    conversation.Id);
+                    conversationId);
             }
         }
         catch (Exception ex)
@@ -860,14 +836,12 @@ public class ConversationService : IConversationService
             _logger.LogWarning(
                 ex,
                 "[ArchiveConversation] Transcript webhook dispatch failed. ConversationId: {ConversationId}",
-                conversation.Id);
+                conversationId);
         }
     }
 
-    // Unarchives a conversation.
     public async Task<ServiceResponse<bool>> UnarchiveAsync(Guid conversationId)
     {
-        // Initialize response with default failure state
         var serviceResponse = new ServiceResponse<bool>
         {
             Data = false,
@@ -876,12 +850,10 @@ public class ConversationService : IConversationService
 
         try
         {
-            // Fetch conversation
             var conversation = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w => w.Id == conversationId && w.UserId == _userId)
                 .SingleOrDefaultAsync();
 
-            // Validate existence
             if (conversation == null)
             {
                 _logger.LogWarning(
@@ -893,7 +865,6 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
-            // Prevent redundant unarchive operation
             if (conversation.Status == ConversationStatusEnum.Active)
             {
                 serviceResponse.Data = true;
@@ -902,14 +873,12 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
-            // Update status and reset archive metadata
             conversation.Status = ConversationStatusEnum.Active;
             conversation.LastModifiedByUserId = _userId;
             conversation.LastModifiedOn = DateTimeOffset.UtcNow; ;
 
             _unitOfWork.ConversationRepo.Update(conversation);
 
-            // Persist changes
             if (!await _unitOfWork.SaveAsync())
             {
                 _logger.LogError(
@@ -920,7 +889,6 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
-            // Assign success response
             serviceResponse.Data = true;
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Conversation unarchived successfully.";
@@ -937,10 +905,8 @@ public class ConversationService : IConversationService
         return serviceResponse;
     }
 
-    // Shares a conversation by issuing a read-only token (idempotent).
     public async Task<ServiceResponse<string>> ShareAsync(Guid conversationId)
     {
-        // Initialize response with default failure state
         var serviceResponse = new ServiceResponse<string>
         {
             Data = null,
@@ -949,19 +915,16 @@ public class ConversationService : IConversationService
 
         try
         {
-            // Fetch conversation and ensure ownership
             var conversation = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w => w.Id == conversationId && w.UserId == _userId)
                 .SingleOrDefaultAsync();
 
-            // Validate existence
             if (conversation == null)
             {
                 serviceResponse.Message = "Conversation not found.";
                 return serviceResponse;
             }
 
-            // Reuse the existing token so resharing keeps the same link
             if (!string.IsNullOrEmpty(conversation.ShareToken))
             {
                 serviceResponse.Data = conversation.ShareToken;
@@ -976,13 +939,11 @@ public class ConversationService : IConversationService
 
             _unitOfWork.ConversationRepo.Update(conversation);
 
-            // Persist changes
             if (!await _unitOfWork.SaveAsync())
             {
                 return serviceResponse;
             }
 
-            // Assign success response
             serviceResponse.Data = conversation.ShareToken;
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Conversation shared successfully.";
@@ -999,10 +960,8 @@ public class ConversationService : IConversationService
         return serviceResponse;
     }
 
-    // Stops sharing a conversation by clearing its read-only token.
     public async Task<ServiceResponse<bool>> UnshareAsync(Guid conversationId)
     {
-        // Initialize response with default failure state
         var serviceResponse = new ServiceResponse<bool>
         {
             Data = false,
@@ -1011,12 +970,10 @@ public class ConversationService : IConversationService
 
         try
         {
-            // Fetch conversation and ensure ownership
             var conversation = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w => w.Id == conversationId && w.UserId == _userId)
                 .SingleOrDefaultAsync();
 
-            // Validate existence
             if (conversation == null)
             {
                 serviceResponse.Message = "Conversation not found.";
@@ -1029,13 +986,11 @@ public class ConversationService : IConversationService
 
             _unitOfWork.ConversationRepo.Update(conversation);
 
-            // Persist changes
             if (!await _unitOfWork.SaveAsync())
             {
                 return serviceResponse;
             }
 
-            // Assign success response
             serviceResponse.Data = true;
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Sharing stopped successfully.";
@@ -1099,10 +1054,8 @@ public class ConversationService : IConversationService
         }
     }
 
-    // Archives multiple conversations.
     public async Task<ServiceResponse<bool>> ArchiveBulkAsync(IEnumerable<Guid> conversationIds)
     {
-        // Initialize response with default failure state
         var serviceResponse = new ServiceResponse<bool>
         {
             Data = false,
@@ -1111,7 +1064,6 @@ public class ConversationService : IConversationService
 
         try
         {
-            // Validate input
             if (conversationIds == null || !conversationIds.Any())
             {
                 _logger.LogWarning("[ArchiveBulk] Empty or null conversationIds received. UserId: {UserId}", _userId);
@@ -1119,12 +1071,10 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
-            // Fetch conversations for current user
             var conversations = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w => conversationIds.Contains(w.Id) && w.UserId == _userId)
                 .ToListAsync();
 
-            // Validate existence
             if (!conversations.Any())
             {
                 _logger.LogWarning(
@@ -1136,7 +1086,6 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
-            // Filter only non-archived conversations (idempotency)
             var conversationsToArchive = conversations
                 .Where(w => w.Status != ConversationStatusEnum.Archived)
                 .ToList();
@@ -1149,7 +1098,6 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
-            // Update status and archive metadata
             conversationsToArchive.ForEach(c =>
             {
                 c.Status = ConversationStatusEnum.Archived;
@@ -1159,7 +1107,6 @@ public class ConversationService : IConversationService
 
             _unitOfWork.ConversationRepo.Update(conversationsToArchive);
 
-            // Persist changes
             if (!await _unitOfWork.SaveAsync())
             {
                 _logger.LogError(
@@ -1170,7 +1117,6 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
-            // Assign success response
             serviceResponse.Data = true;
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = $"{conversationsToArchive.Count} conversations archived successfully.";
@@ -1187,10 +1133,8 @@ public class ConversationService : IConversationService
         return serviceResponse;
     }
 
-    // Deletes a conversation.
     public async Task<ServiceResponse<bool>> DeleteAsync(Guid conversationId)
     {
-        // Initialize response with default failure state
         var serviceResponse = new ServiceResponse<bool>
         {
             Data = false,
@@ -1199,12 +1143,10 @@ public class ConversationService : IConversationService
 
         try
         {
-            // Fetch conversation
             var conversation = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w => w.Id == conversationId && w.UserId == _userId)
                 .SingleOrDefaultAsync();
 
-            // Validate existence
             if (conversation == null)
             {
                 _logger.LogWarning(
@@ -1224,7 +1166,6 @@ public class ConversationService : IConversationService
             // Delete entity
             _unitOfWork.ConversationRepo.Delete(conversation);
 
-            // Persist changes
             if (!await _unitOfWork.SaveAsync())
             {
                 _logger.LogError(

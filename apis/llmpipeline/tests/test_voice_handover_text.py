@@ -516,6 +516,55 @@ def test_an_unclear_answer_repeats_the_question(monkeypatch):
     assert restored.attempts == 1
 
 
+def test_a_voice_pipeline_reask_emits_a_handover_reask_frame():
+    service = _service()
+    request = _request(chain=[_entry()])
+    request.defer_handover = True
+    pending = _pending(service, request)
+    pending.question = "May I bring in the billing manager?"
+    remember_pending(request.conversation_id, pending)
+    request.input = "maybe later"
+
+    frames = _run(service._stream_normalized_impl(request=request, user=_user()))
+
+    reask_frames = [frame for frame in frames if frame.type == "handover_reask"]
+    assert len(reask_frames) == 1
+    payload = reask_frames[0].output
+    assert payload["requestId"] == pending.request_id
+    assert payload["from"] == PRIMARY_AGENT
+    assert payload["to"] == MANAGER_AGENT
+    assert payload["attempt"] == 1
+    assert payload["question"] == "May I bring in the billing manager?"
+
+
+def test_a_voice_pipeline_expired_request_emits_a_handover_expired_frame(monkeypatch):
+    service = _service()
+    _patch_empty_graph(service, monkeypatch)
+    request = _request(temp=False, chain=[_entry()])
+    request.defer_handover = True
+    pending = _pending(service, request)
+    pending.created_at = "2000-01-01T00:00:00+00:00"
+    service.conversation_service.load_pending_handover = AsyncMock(
+        return_value=pending
+    )
+    request.input = "hello"
+
+    frames = _run(
+        service._stream_normalized_impl(
+            request=request, user=_user(), db_session=SimpleNamespace()
+        )
+    )
+
+    expired_frames = [frame for frame in frames if frame.type == "handover_expired"]
+    assert len(expired_frames) == 1
+    payload = expired_frames[0].output
+    assert payload == {
+        "requestId": pending.request_id,
+        "from": PRIMARY_AGENT,
+        "to": MANAGER_AGENT,
+    }
+
+
 def test_a_dict_shaped_user_message_confirms_the_handover():
     service = _service()
     request = _request(chain=[_entry()])
