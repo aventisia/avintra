@@ -80,7 +80,11 @@ def test_voice_turn_skips_the_planner_and_binds_every_configured_tool(monkeypatc
     )
 
     assert calls == []
-    assert result["metadata"]["selected_tool_names"] == ["email_send", "email_delete"]
+    assert result["metadata"]["selected_tool_names"] == [
+        "email_send",
+        "email_delete",
+        "end_call",
+    ]
     assert result["metadata"]["selected_skills"] == []
 
 

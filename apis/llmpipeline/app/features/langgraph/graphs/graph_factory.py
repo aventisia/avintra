@@ -39,6 +39,7 @@ from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
 from app.features.langgraph.tools.sandbox.skill_script_tool_ee import (
     RUN_SKILL_SCRIPT_TOOL_NAME,
 )
+from app.features.langgraph.tools.voice.voice_tools import END_CALL_TOOL_NAME
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import resolve_tools
 from app.features.langgraph.providers.web_search import (
@@ -219,6 +220,8 @@ def _create_agent_selector_node(
         configured_tool_names = list(explicit_tool_names or [])
         if sandbox_offered(current_request) and RUN_PYTHON_TOOL_NAME not in configured_tool_names:
             configured_tool_names.append(RUN_PYTHON_TOOL_NAME)
+        if current_request.is_voice_agent and END_CALL_TOOL_NAME not in configured_tool_names:
+            configured_tool_names.append(END_CALL_TOOL_NAME)
         configured_tool_set = set(configured_tool_names)
 
         if explicit_skill_names:

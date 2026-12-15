@@ -7,6 +7,7 @@ from app.features.langgraph.tools.calendar.calendar_tools import calendar_create
 from app.features.langgraph.tools.outlook.outlook_tools import outlook_send_email
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import run_python
 from app.features.langgraph.tools.sandbox.skill_script_tool_ee import run_skill_script
+from app.features.langgraph.tools.voice.voice_tools import end_call
 from app.features.langgraph.tools.workspace.workspace_tools import workspace_navigate
 
 
@@ -34,6 +35,8 @@ def load_platform_tools(
 
         - workspace_navigate: Shows a button that opens a Workspace page.
 
+        - end_call: Ends a voice call after the agent says goodbye (offered to every voice agent).
+
         - run_python: Runs Python in the Commercial chat code sandbox (offered per request).
 
         - run_skill_script: Runs a runnable skill script in the same sandbox (offered per request).
@@ -60,6 +63,7 @@ def load_platform_tools(
             calendar_list_events,
             outlook_send_email,
             workspace_navigate,
+            end_call,
         ]
     )
     if settings.SANDBOX_ENABLED and not is_community_deployment():

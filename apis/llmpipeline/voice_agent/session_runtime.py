@@ -100,6 +100,8 @@ from .tts_adapter import LiteLLMTTS, build_tts_request
 from .usage import RealtimeUsageRecorder, StreamingSTTUsageRecorder
 
 USAGE_FLUSH_INTERVAL_SECONDS = 60.0
+END_CALL_MAX_WAIT_SECONDS = 12.0
+END_CALL_TAIL_SECONDS = 0.6
 CALLER_JOIN_TIMEOUT_SECONDS = 30.0
 RECORDING_START_TIMEOUT_SECONDS = 5.0
 RECORDING_STOP_TIMEOUT_SECONDS = 15.0
@@ -298,6 +300,10 @@ class VoiceSession:
     agent_spoken_at: float | None = None
     pending_assistant_text: str = ""
     disconnected: asyncio.Event = field(default_factory=asyncio.Event)
+    agent_state: str = ""
+    end_call_requested: bool = False
+    end_call_spoke: bool = False
+    end_call_task: asyncio.Task[None] | None = None
     close_reason: str = ""
     close_failed: bool = False
     close_code: str | None = None
@@ -314,6 +320,39 @@ class VoiceSession:
         self.close_reason = reason
         self.close_failed = error
         self.disconnected.set()
+
+    def request_end_call(self) -> None:
+        if self.close_reason or self.end_call_requested:
+            return
+        self.end_call_requested = True
+        self.end_call_spoke = self.agent_state == "speaking"
+        self._schedule_end_call(END_CALL_MAX_WAIT_SECONDS)
+
+    def cancel_end_call(self) -> None:
+        self.end_call_requested = False
+        if self.end_call_task is not None:
+            self.end_call_task.cancel()
+            self.end_call_task = None
+
+    def _schedule_end_call(self, delay_seconds: float) -> None:
+        if self.end_call_task is not None:
+            self.end_call_task.cancel()
+        self.end_call_task = asyncio.create_task(self._end_call_after(delay_seconds))
+
+    def _end_call_when_goodbye_finishes(self, state: str) -> None:
+        if state == "speaking":
+            self.end_call_spoke = True
+        elif state in ("listening", "idle") and self.end_call_spoke:
+            self._schedule_end_call(END_CALL_TAIL_SECONDS)
+
+    async def _end_call_after(self, delay_seconds: float) -> None:
+        await asyncio.sleep(delay_seconds)
+        if self.end_call_requested:
+            logger.info(
+                "[voice-agent] agent ended the call conversation=%s",
+                self.claims.conversation_id,
+            )
+            self.mark_closed("agent_ended_call")
 
     def consent_pending(self) -> bool:
         return self.consent_gate is not None and self.consent_gate.awaiting
@@ -387,6 +426,9 @@ class VoiceSession:
     def on_agent_state_changed(self, event) -> None:
         state = str(getattr(event.new_state, "value", event.new_state))
         old_state = str(getattr(event.old_state, "value", event.old_state))
+        self.agent_state = state
+        if self.end_call_requested:
+            self._end_call_when_goodbye_finishes(state)
         if state == "speaking":
             self.opening_pending = False
             # IMPORTANT NOTE: a realtime model answers on its own; until the
@@ -425,6 +467,8 @@ class VoiceSession:
     def on_user_state_changed(self, event) -> None:
         state = str(getattr(event.new_state, "value", event.new_state))
         if state == "speaking":
+            # IMPORTANT NOTE: a caller who talks over the goodbye still has something to say.
+            self.cancel_end_call()
             if self.caller_speaking_started_at is None:
                 self.caller_speaking_started_at = time.perf_counter()
             self.caller_spoken_at = None
@@ -1179,6 +1223,7 @@ async def run_session(
     # IMPORTANT NOTE: the handler is registered before the join wait, so a caller
     # who connects and leaves while the agent is still starting cannot be missed.
     ctx.room.on("participant_disconnected", _on_participant_disconnected)
+    events.on_end_call = session.request_end_call
     ctx.add_shutdown_callback(_on_shutdown)
 
     if not await _join(session, started_at):
@@ -1589,6 +1634,9 @@ async def _finish(session: VoiceSession) -> None:
         # the task above.
         consent_interim.cancel()
         await asyncio.gather(consent_interim, return_exceptions=True)
+    end_call_task = getattr(session, "end_call_task", None)
+    if end_call_task is not None:
+        end_call_task.cancel()
     tts_warm_up = getattr(session, "tts_warm_up_task", None)
     if tts_warm_up is not None and not tts_warm_up.done():
         tts_warm_up.cancel()
