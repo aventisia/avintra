@@ -32,6 +32,7 @@ import {
   loadVoiceConversationsView,
   useIsVoiceConversationsRoute,
 } from "@/features/voice-conversations";
+import { useIsAutomationAgent } from "@/hooks/useIsAutomationAgent.hook";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
 const HOVER_PRELOAD_DELAY_MS = 150;
@@ -74,6 +75,7 @@ export const StudioViewSwitch = () => {
   const isExecutionLog = useIsExecutionLogsRoute();
   const isVoiceConversations = useIsVoiceConversationsRoute();
   const isVoiceAgent = useCurrentFlowStore((state) => state.isVoiceAgent);
+  const isAutomationAgent = useIsAutomationAgent();
   const [pendingPath, setPendingPath] = useState<string | null>(null);
   // IMPORTANT NOTE: React state updates apply only after re-render, so a ref is the only lock that rejects a second click arriving in the same tick.
   const pendingRef = useRef<string | null>(null);
@@ -81,7 +83,7 @@ export const StudioViewSwitch = () => {
 
   useEffect(() => () => window.clearTimeout(hoverTimerRef.current), []);
 
-  const views = isVoiceAgent
+  const agentViews = isVoiceAgent
     ? [
         { label: "Build", path: BUILD_PATH, isActive: !isAgentHistory && !isVoiceConversations },
         {
@@ -89,13 +91,15 @@ export const StudioViewSwitch = () => {
           path: VOICE_CONVERSATIONS_PATH,
           isActive: isVoiceConversations,
         },
-        { label: "History", path: AGENT_HISTORY_PATH, isActive: isAgentHistory },
       ]
     : [
         { label: "Build", path: BUILD_PATH, isActive: !isAgentHistory && !isExecutionLog },
         { label: "Runs", path: EXECUTION_LOG_PATH, isActive: isExecutionLog },
-        { label: "History", path: AGENT_HISTORY_PATH, isActive: isAgentHistory },
       ];
+
+  const views = isAutomationAgent
+    ? [...agentViews, { label: "History", path: AGENT_HISTORY_PATH, isActive: isAgentHistory }]
+    : agentViews;
 
   const prepareView = async (path: string): Promise<boolean> => {
     const view = LOADABLE_VIEWS[path];

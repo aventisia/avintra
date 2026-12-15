@@ -12,6 +12,7 @@ import { useOpenFlow } from "@/features/flows-popover/hooks/useOpenFlow";
 import { AGENT_HISTORY_PATH } from "@/features/version-history";
 import { useFetchVersionHistoryList } from "@/features/version-history/hooks/useFetchVersionHistoryList";
 import { useCarryParams } from "@/features/version-history/hooks/useForwardQueryParams";
+import { useIsAutomationAgent } from "@/hooks/useIsAutomationAgent.hook";
 
 import { AGENT_DETAILS_PANEL_ID } from "../../constants";
 import { FlowVersionDto } from "../../dtos/flow-version-dto";
@@ -27,15 +28,10 @@ interface VersionTimelineProps {
   isLoading: boolean;
 }
 
-/**
- * Every version of the agent, newest first, drawn as canvas nodes on a rail that ends at the
- * agent's creation. The viewed version carries the canvas selection ring.
- */
-export const VersionTimeline = ({ versions, isLoading }: VersionTimelineProps) => {
+const ChangeHistoryButton = () => {
   const navigate = useNavigate();
   const withQueryParams = useCarryParams(["f", "v", "return"]);
   const { data: changeHistory } = useFetchVersionHistoryList();
-  const oldest = versions?.[versions.length - 1];
 
   const openChangeHistory = () => {
     if (!changeHistory?.data?.length) {
@@ -45,6 +41,22 @@ export const VersionTimeline = ({ versions, isLoading }: VersionTimelineProps) =
     usePanelStore.getState().closePanel(AGENT_DETAILS_PANEL_ID);
     navigate(withQueryParams(AGENT_HISTORY_PATH));
   };
+
+  return (
+    <Button variant="ghost" size="xs" className="-mr-2" onClick={openChangeHistory}>
+      <ClockCounterClockwiseIcon className="size-3.5" />
+      Change history
+    </Button>
+  );
+};
+
+/**
+ * Every version of the agent, newest first, drawn as canvas nodes on a rail that ends at the
+ * agent's creation. The viewed version carries the canvas selection ring.
+ */
+export const VersionTimeline = ({ versions, isLoading }: VersionTimelineProps) => {
+  const isAutomationAgent = useIsAutomationAgent();
+  const oldest = versions?.[versions.length - 1];
 
   return (
     <section aria-labelledby="agent-versions-heading" className="px-4 pb-6 pt-4">
@@ -57,10 +69,7 @@ export const VersionTimeline = ({ versions, isLoading }: VersionTimelineProps) =
             </span>
           ) : null}
         </h3>
-        <Button variant="ghost" size="xs" className="-mr-2" onClick={openChangeHistory}>
-          <ClockCounterClockwiseIcon className="size-3.5" />
-          Change history
-        </Button>
+        {isAutomationAgent && <ChangeHistoryButton />}
       </div>
       {isLoading ? (
         <div className="space-y-2 pl-9">
