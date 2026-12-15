@@ -565,3 +565,60 @@ def test_entrypoint_cancellation_stops_the_connect_and_settings_tasks(monkeypatc
     assert task.cancelled()
     assert len(inner_tasks) == 2
     assert all(inner.cancelled() for inner in inner_tasks)
+
+
+class _FakeJobRequest:
+    def __init__(self, metadata: str, agent_name: str = "avintra-voice-agent"):
+        self.id = "AJ_test"
+        self.agent_name = agent_name
+        self.room = SimpleNamespace(name="voice-room")
+        self.job = SimpleNamespace(metadata=metadata, agent_name=agent_name, room=self.room)
+        self.outcome: str | None = None
+
+    async def accept(self) -> None:
+        self.outcome = "accepted"
+
+    async def reject(self) -> None:
+        self.outcome = "rejected"
+
+
+def test_job_offer_with_invalid_metadata_is_rejected_not_accepted(monkeypatch):
+    _configure(monkeypatch)
+    request = _FakeJobRequest("not-json")
+
+    asyncio.run(agent.review_job_request(request))
+
+    assert request.outcome == "rejected"
+
+
+def test_job_offer_with_valid_metadata_is_accepted(monkeypatch):
+    _configure(monkeypatch)
+    monkeypatch.setattr(agent, "parse_job_metadata", lambda _raw: SimpleNamespace(room_name="voice-room"))
+    request = _FakeJobRequest("{}")
+
+    asyncio.run(agent.review_job_request(request))
+
+    assert request.outcome == "accepted"
+
+
+def test_job_offer_for_another_agent_name_is_rejected(monkeypatch):
+    _configure(monkeypatch)
+    monkeypatch.setattr(agent, "parse_job_metadata", lambda _raw: SimpleNamespace(room_name="voice-room"))
+    request = _FakeJobRequest("{}", agent_name="another-agent")
+
+    asyncio.run(agent.review_job_request(request))
+
+    assert request.outcome == "rejected"
+
+
+def test_worker_options_screen_offers_and_log_livekit_agents(monkeypatch):
+    import logging
+
+    _configure(monkeypatch)
+
+    options = agent.worker_options()
+
+    assert options.request_fnc is agent.review_job_request
+    worker_logger = logging.getLogger("livekit.agents")
+    assert worker_logger.level == logging.INFO
+    assert agent.logger.handlers[0] in worker_logger.handlers

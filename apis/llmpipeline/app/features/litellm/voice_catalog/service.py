@@ -181,7 +181,7 @@ class VoiceCatalogService:
                 if not token or not payload.get("has_more"):
                     break
         except Exception as error:
-            logger.warning("[LLM-V2] ElevenLabs voice catalog unavailable: %s", error)
+            logger.warning("[LLM-V2] ElevenLabs voice catalog unavailable: %s", _error_summary(error))
             return voices
 
         return voices
@@ -201,7 +201,7 @@ class VoiceCatalogService:
         try:
             payload = await _fetch_elevenlabs("/models", api_base, api_key)
         except Exception as error:
-            logger.warning("[LLM-V2] ElevenLabs language catalog unavailable: %s", error)
+            logger.warning("[LLM-V2] ElevenLabs language catalog unavailable: %s", _error_summary(error))
             return []
 
         return _parse_elevenlabs_languages(payload, model)
@@ -225,14 +225,20 @@ class VoiceCatalogService:
         except HTTPException:
             raise
         except Exception as error:
-            logger.warning("[LLM-V2] ElevenLabs credentials unavailable: %s", error)
+            logger.warning("[LLM-V2] ElevenLabs credentials unavailable: %s", _error_summary(error))
             return None
 
-        api_key = resolution.kwargs.get("api_key")
+        api_key = str(resolution.kwargs.get("api_key") or "").strip()
         if not api_key:
             return None
         api_base = resolution.kwargs.get("api_base") or settings.ELEVENLABS_API_URL
         return api_base, api_key
+
+
+def _error_summary(error: Exception) -> str:
+    if isinstance(error, httpx.HTTPStatusError):
+        return f"{type(error).__name__} status={error.response.status_code}"
+    return type(error).__name__
 
 
 def _model_capability(model: str) -> str | None:

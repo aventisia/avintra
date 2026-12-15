@@ -909,6 +909,20 @@ def test_detector_prompt_covers_values_dictated_in_pieces():
     assert "split across several short records" in prompt
 
 
+def test_log_sanitizer_masks_underscore_prefixed_provider_keys():
+    key = "sk_" + "c" * 32
+
+    assert key not in sanitize_log_text(f"voice catalog failed for {key}")
+
+
+def test_log_sanitizer_masks_the_value_of_an_illegal_header_error():
+    secret = "not-a-known-prefix-key  "
+    sanitized = sanitize_log_text(f"Illegal header value b'{secret}'")
+
+    assert "not-a-known-prefix-key" not in sanitized
+    assert sanitized.startswith("Illegal header value ")
+
+
 def test_redacted_update_masks_dict_tool_args_and_merges_counts():
     from uuid import uuid4
 

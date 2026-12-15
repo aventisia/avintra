@@ -51,7 +51,10 @@ LOG_PATTERNS: dict[str, tuple[re.Pattern[str], ...]] = {
     "password": (re.compile(r"(?i)(?:password|passwd|pwd)\s*[:=]\s*([^\s,;]+)"),),
     "otp": (re.compile(r"(?i)(?:otp|one[- ]time password|verification code)\s*[:=]?\s*(\d{4,8})(?!\d)"),),
     "api_key": (
-        re.compile(r"(?i)\b(?:sk-[A-Za-z0-9]{16,}|AIza[0-9A-Za-z\-_]{20,}|ghp_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b"),
+        re.compile(
+            r"(?i)\b(?:sk[-_][A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z\-_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})(?![A-Za-z0-9])"
+        ),
+        re.compile(r"(?i)(?<=Illegal header value )b?(['\"]).*?\1"),
     ),
     "access_token": (re.compile(r"\bBearer\s+[A-Za-z0-9\-._~+/]+=*\b", re.IGNORECASE),),
 }
