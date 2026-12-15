@@ -162,6 +162,8 @@ class VoiceSessionEvents:
         self._state: str | None = None
         self._agent: dict[str, Any] | None = None
         self._turn: _Turn | None = None
+        self._realtime_turn: _Turn | None = None
+        self._realtime_turns: dict[int, _Turn] = {}
         self._next_turn_id = 0
         self._next_caller_turn_index = 0
         self._closed = False
@@ -198,21 +200,28 @@ class VoiceSessionEvents:
             method=method,
         )
 
+    def set_engine(self, engine: str) -> None:
+        """Update the engine label after a pipeline<->realtime switch."""
+
+        if engine != self._engine:
+            self._realtime_turn = None
+        self._engine = engine
+
     def set_agent(self, agent: dict[str, Any] | None) -> None:
         """Record the identity of the agent that answers from now on."""
 
         self._agent = dict(agent) if agent else None
-        turn = self._turn
         # IMPORTANT NOTE: a handover can land after the turn opened but before any
         # text, so rewrite that turn instead of crediting the manager's first
         # reply to the primary.
-        if (
-            turn is not None
-            and turn.first_delta_at is None
-            and not turn.parts
-            and self._agent is not None
-        ):
-            turn.agent = dict(self._agent)
+        for turn in (self._turn, self._realtime_turn):
+            if (
+                turn is not None
+                and turn.first_delta_at is None
+                and not turn.parts
+                and self._agent is not None
+            ):
+                turn.agent = dict(self._agent)
 
     def agent_state(self, reason: str) -> None:
         """Publish the identity of the agent that owns the call now."""
@@ -262,6 +271,35 @@ class VoiceSessionEvents:
             **{"from": dict(from_agent), "to": dict(to_agent)},
             code=code,
             message=message,
+        )
+
+    def handover_expired(
+        self,
+        request_id: str,
+        from_agent: dict[str, Any],
+        to_agent: dict[str, Any],
+    ) -> None:
+        self._emit(
+            "handover.expired",
+            requestId=request_id,
+            **{"from": dict(from_agent), "to": dict(to_agent)},
+        )
+
+    def handover_reask(
+        self,
+        request_id: str,
+        from_agent: dict[str, Any],
+        to_agent: dict[str, Any],
+        *,
+        attempt: int,
+        question: str,
+    ) -> None:
+        self._emit(
+            "handover.reask",
+            requestId=request_id,
+            **{"from": dict(from_agent), "to": dict(to_agent)},
+            attempt=attempt,
+            question=question,
         )
 
     def connection_timing(self, timing: dict[str, int | None]) -> None:
@@ -327,6 +365,11 @@ class VoiceSessionEvents:
         if self._state in (None, "connecting", "processing"):
             self._set_state("listening", self._state)
 
+    def human_resumed(self) -> None:
+        """Return from the transferred state once the human leg has ended."""
+
+        self._set_state("listening", self._state)
+
     def take_caller_stopped_at(self) -> float | None:
         """Return LiveKit's caller stop speaking for the current turn, once."""
 
@@ -379,6 +422,9 @@ class VoiceSessionEvents:
         caller_stopped_at: float | None = None,
         caller_final_at: float | None = None,
         first_audio_at: float | None = None,
+        turn_id: int | None = None,
+        interrupted: bool = False,
+        tts_streamed: bool | None = None,
     ) -> dict[str, Any]:
         """Publish a realtime response's latency against the caller's speech end.
 
@@ -388,14 +434,29 @@ class VoiceSessionEvents:
         final transcript, under a separate key, so the two are never averaged.
         """
 
-        is_caller_turn = caller_stopped_at is not None or caller_final_at is not None
-        if is_caller_turn:
-            self._next_caller_turn_index += 1
-            turn_kind, turn_index = "caller", self._next_caller_turn_index
+        timing = timing or {}
+        turn = self._realtime_turn if turn_id is None else self._realtime_turns.get(turn_id)
+        if turn is not None:
+            if turn_id is None:
+                turn_id = turn.id
+            if caller_stopped_at is None:
+                caller_stopped_at = turn.caller_stopped_at
+            if caller_final_at is None:
+                caller_final_at = turn.caller_final_at
+            turn_kind, turn_index = turn.kind, turn.index
         else:
-            turn_kind, turn_index = "intro", 0
+            is_caller_turn = (
+                caller_stopped_at is not None or caller_final_at is not None
+            )
+            turn_kind = "caller" if is_caller_turn else "intro"
+            turn_index = self._next_caller_turn_index if is_caller_turn else 0
         acoustic = caller_stopped_at is not None
-        voice_timing: dict[str, int | None | str] = {
+        caller_to_speaking = (
+            _elapsed_ms(caller_stopped_at, first_audio_at) if acoustic else None
+        )
+        endpointing = _elapsed_ms(caller_stopped_at, caller_final_at)
+        provider_duration = timing.get("duration_ms")
+        voice_timing: dict[str, int | None | str | bool] = {
             "engine": self._engine,
             "reference": (
                 "speech_end" if acoustic else "transcript" if caller_final_at else None
@@ -404,32 +465,32 @@ class VoiceSessionEvents:
             "llm_first_token_ms": None,
             # IMPORTANT NOTE: only the acoustic reference measures caller latency;
             # a transcript-referenced number includes the provider's finalize lag.
-            "tts_first_audio_ms": (
-                _elapsed_ms(caller_stopped_at, first_audio_at) if acoustic else None
-            ),
+            "tts_first_audio_ms": caller_to_speaking,
             "turn_total_ms": None,
-            "endpointing_ms": _elapsed_ms(caller_stopped_at, caller_final_at),
-            "caller_to_speaking_ms": (
-                _elapsed_ms(caller_stopped_at, first_audio_at) if acoustic else None
-            ),
+            "endpointing_ms": endpointing,
+            "caller_to_speaking_ms": caller_to_speaking,
             "transcript_to_speaking_ms": _elapsed_ms(caller_final_at, first_audio_at),
             "ttft_ms": timing.get("ttft_ms"),
-            "duration_ms": timing.get("duration_ms"),
+            "duration_ms": provider_duration,
             "turn_kind": turn_kind,
             "turn_index": turn_index,
             "t1_vad_end_ms": 0 if caller_stopped_at is not None else None,
-            "t2_eot_ms": _elapsed_ms(caller_stopped_at, caller_final_at),
-            "t3_stt_final_ms": _elapsed_ms(caller_stopped_at, caller_final_at),
+            "t2_eot_ms": endpointing,
+            "t3_stt_final_ms": endpointing,
             "t4_llm_start_ms": None,
             "t5_first_token_ms": None,
             "t6_tts_start_ms": None,
             "t7_first_tts_frame_ms": None,
-            "t8_first_publish_ms": _elapsed_ms(caller_stopped_at, first_audio_at),
+            "t8_first_publish_ms": caller_to_speaking,
+            "tts_streamed": tts_streamed,
         }
         self._emit(
             "timing",
             stage="turn",
-            durationMs=voice_timing["duration_ms"],
+            turnId=turn_id,
+            durationMs=provider_duration,
+            firstDeltaMs=None,
+            interrupted=interrupted,
             voice_turn_timing=voice_timing,
         )
         return voice_timing
@@ -441,7 +502,34 @@ class VoiceSessionEvents:
         self._stt_ms = max(0, round(duration_ms))
         self._stt_detail = detail
 
+    def begin_realtime_turn(
+        self,
+        *,
+        caller_stopped_at: float | None = None,
+        caller_final_at: float | None = None,
+    ) -> int:
+        """Allocate the turn a realtime caller utterance and response belong to."""
+
+        if self._turn is not None:
+            self.cancel_turn(self._turn.id)
+        reference_at = caller_stopped_at or caller_final_at
+        self._next_turn_id += 1
+        self._next_caller_turn_index += 1
+        turn = _Turn(
+            id=self._next_turn_id,
+            index=self._next_caller_turn_index,
+            started_at=reference_at or time.perf_counter(),
+            has_reference=reference_at is not None,
+            caller_stopped_at=caller_stopped_at,
+            caller_final_at=caller_final_at,
+            agent=dict(self._agent) if self._agent else None,
+        )
+        self._realtime_turn = turn
+        self._realtime_turns[turn.id] = turn
+        return turn.id
+
     def begin_turn(self) -> int:
+        self._realtime_turn = None
         if self._turn is not None:
             self.cancel_turn(self._turn.id)
         reference_at = self._speech_end_at or self._caller_final_at
@@ -482,10 +570,14 @@ class VoiceSessionEvents:
             turn.tts_streamed = streamed
 
     def current_turn_id(self) -> int | None:
-        """The turn a new speech synthesis belongs to, or ``None`` with no turn."""
+        """The turn a new speech synthesis or tool call belongs to."""
 
         turn = self._active_turn()
-        return turn.id if turn is not None else None
+        if turn is not None:
+            return turn.id
+        if self._engine == "realtime" and self._realtime_turn is not None:
+            return self._realtime_turn.id
+        return None
 
     def assistant_delta(self, turn_id: int, text: str) -> None:
         turn = self._matching_turn(turn_id)
@@ -666,6 +758,7 @@ class VoiceSessionEvents:
         *,
         label: str,
         fallback: bool,
+        identity: str | None = None,
     ) -> None:
         """The human joined the caller room for the selected rule."""
 
@@ -675,6 +768,23 @@ class VoiceSessionEvents:
             destinationType=destination_type,
             label=label,
             fallback=fallback,
+            humanIdentity=identity,
+        )
+
+    def escalation_ended(
+        self,
+        rule_id: str,
+        destination_type: str,
+        *,
+        label: str,
+    ) -> None:
+        """The connected human left the call and the agent has it back."""
+
+        self._emit(
+            "escalation.ended",
+            ruleId=rule_id,
+            destinationType=destination_type,
+            label=label,
         )
 
     def escalation_failed(
@@ -695,6 +805,24 @@ class VoiceSessionEvents:
             label=label,
             fallback=fallback,
             reason=reason,
+        )
+
+    def escalation_declined(
+        self,
+        rule_id: str,
+        destination_type: str,
+        *,
+        label: str,
+        fallback: bool,
+    ) -> None:
+        """The human declined the transfer; the fallback chain continues."""
+
+        self._emit(
+            "escalation.declined",
+            ruleId=rule_id,
+            destinationType=destination_type,
+            label=label,
+            fallback=fallback,
         )
 
     def error(

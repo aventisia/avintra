@@ -25,6 +25,7 @@ from .voice_handover_fixtures import (
     SECOND_MANAGER_FLOW_VERSION_ID,
     TENANT_ID,
     USER_ID,
+    manager,
     missing_engine_manager,
     pipeline_manager,
     primary_settings,
@@ -173,6 +174,35 @@ class TestIdentity:
         assert merged["tts"] == primary_settings()["tts"]
         assert merged["realtime"] == primary_settings()["realtime"]
         assert merged["ttsVoice"] == primary_settings()["ttsVoice"]
+
+    def test_manager_template_shell_inherits_primary_engine_models_and_voice(self):
+        template_shell = manager(
+            name="Template Manager",
+            flow_id=MANAGER_FLOW_ID,
+            flow_version_id=MANAGER_FLOW_VERSION_ID,
+            engine_mode="pipeline",
+            llm={"provider": "", "credentialName": "", "model": "", "temperature": 1, "topP": 1, "maxOutputTokens": None},
+            stt={"provider": "", "credentialName": "", "model": ""},
+            tts={"provider": "", "credentialName": "", "model": ""},
+            realtime={"provider": "", "credentialName": "", "model": ""},
+            tts_voice={"language": "en", "voice": "", "speed": 1},
+        )
+        primary = {
+            **primary_settings([template_shell]),
+            "engineMode": "realtime",
+            "introduction": "Hello.",
+            "realtime": {"provider": "openai", "model": "gpt-realtime", "credentialName": "byok"},
+            "ttsVoice": {"language": "en", "voice": "primary-voice", "speed": 1},
+        }
+        handover = ManagerHandover(_claims(), primary)
+
+        merged = handover.manager_settings(template_shell)
+
+        assert merged["engineMode"] == "realtime"
+        assert merged["realtime"] == primary["realtime"]
+        assert merged["ttsVoice"] == primary["ttsVoice"]
+        assert merged["introduction"] is None
+        assert merged["persona"] == template_shell["persona"]
 
 
 class TestPipelineMetadata:

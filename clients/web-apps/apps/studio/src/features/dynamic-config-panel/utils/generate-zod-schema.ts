@@ -98,6 +98,7 @@ function getModelConfigSchema(field: DCPFieldSchemaType): ZodTypeAny {
   const voiceSchema = z.string().optional();
   const isJsonOutputSchema = z.boolean().optional();
   const maxOutputTokenSchema = z.number();
+  const thinkingBudgetSchema = z.number().int().min(0).max(32768).nullable().optional();
   const reasoningEffortSchema = z.string().optional().default("medium");
 
   // Check if field.defaultValue is an object and contains all expected properties
@@ -117,6 +118,9 @@ function getModelConfigSchema(field: DCPFieldSchemaType): ZodTypeAny {
     if ("max_output_tokens" in field.defaultValue) {
       maxOutputTokenSchema.default(field?.defaultValue?.max_output_tokens as number);
     }
+    if ("thinking_budget" in field.defaultValue) {
+      thinkingBudgetSchema.default(field?.defaultValue?.thinking_budget as number | null);
+    }
   }
 
   // Return the schema at the end
@@ -127,6 +131,7 @@ function getModelConfigSchema(field: DCPFieldSchemaType): ZodTypeAny {
     voice: voiceSchema,
     is_json_output: isJsonOutputSchema,
     max_output_tokens: maxOutputTokenSchema,
+    thinking_budget: thinkingBudgetSchema,
     reasoning_effort: reasoningEffortSchema,
   });
 }
@@ -604,16 +609,19 @@ function validateVoiceTranscriptWebhook(data: Record<string, unknown>, ctx: z.Re
   }
 
   const secret = data[VOICE_TRANSCRIPT_WEBHOOK_SECRET_FIELD];
+  const trimmedSecret = typeof secret === "string" ? secret.trim() : "";
 
-  if (
-    typeof secret === "string" &&
-    secret.length > 0 &&
-    secret.length < VOICE_TRANSCRIPT_WEBHOOK_SECRET_MIN_LENGTH
-  ) {
+  if (trimmedSecret === "") {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: [VOICE_TRANSCRIPT_WEBHOOK_SECRET_FIELD],
-      message: "Signing secret must be at least 16 characters. Leave it empty for no secret.",
+      message: "Signing secret is required when the webhook is enabled.",
+    });
+  } else if (trimmedSecret.length < VOICE_TRANSCRIPT_WEBHOOK_SECRET_MIN_LENGTH) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [VOICE_TRANSCRIPT_WEBHOOK_SECRET_FIELD],
+      message: `Signing secret must be at least ${VOICE_TRANSCRIPT_WEBHOOK_SECRET_MIN_LENGTH} characters.`,
     });
   }
 }

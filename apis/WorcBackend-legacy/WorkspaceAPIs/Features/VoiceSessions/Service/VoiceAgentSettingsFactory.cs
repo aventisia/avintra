@@ -169,8 +169,8 @@ public static class VoiceAgentSettingsFactory
 
     /// <summary>
     /// Overlays one manager's identity, engine, and answer surface on the primary
-    /// agent's call-scoped settings. A manager entry without engine keys keeps the
-    /// primary's engine for backward compatibility.
+    /// agent's call-scoped settings. Model and voice fields merge per field so a
+    /// temperature-only override keeps the primary provider and model.
     /// </summary>
     public static VoiceAgentSettingsDto CreateEffective(
         VoiceAgentSettingsDto primary,
@@ -189,11 +189,11 @@ public static class VoiceAgentSettingsFactory
             NoiseCancellation = primary.NoiseCancellation,
             FirstSpeaker = primary.FirstSpeaker,
             Introduction = null,
-            Llm = manager.Llm ?? primary.Llm,
-            Stt = manager.Stt ?? primary.Stt,
-            Tts = manager.Tts ?? primary.Tts,
-            Realtime = manager.Realtime ?? primary.Realtime,
-            TtsVoice = manager.TtsVoice ?? primary.TtsVoice,
+            Llm = MergeModel(primary.Llm, manager.Llm),
+            Stt = MergeModel(primary.Stt, manager.Stt),
+            Tts = MergeModel(primary.Tts, manager.Tts),
+            Realtime = MergeModel(primary.Realtime, manager.Realtime),
+            TtsVoice = MergeOutput(primary.TtsVoice, manager.TtsVoice),
             Persona = manager.Persona,
             SpokenStyleGuidance = manager.SpokenStyleGuidance,
             Tools = manager.Tools,
@@ -208,17 +208,84 @@ public static class VoiceAgentSettingsFactory
         };
     }
 
+    private static VoiceModelSettingsDto MergeModel(VoiceModelSettingsDto primary, VoiceModelSettingsDto? manager)
+    {
+        if (manager is null)
+            return primary;
+
+        return new VoiceModelSettingsDto
+        {
+            Provider = string.IsNullOrWhiteSpace(manager.Provider) ? primary.Provider : manager.Provider,
+            Model = string.IsNullOrWhiteSpace(manager.Model) ? primary.Model : manager.Model,
+            CredentialName = string.IsNullOrWhiteSpace(manager.CredentialName) ? primary.CredentialName : manager.CredentialName,
+            Temperature = manager.Temperature == 1 && primary.Temperature != 1 &&
+                string.IsNullOrWhiteSpace(manager.Provider) && string.IsNullOrWhiteSpace(manager.Model)
+                ? primary.Temperature
+                : manager.Temperature,
+            TopP = manager.TopP == 1 && primary.TopP != 1 &&
+                string.IsNullOrWhiteSpace(manager.Provider) && string.IsNullOrWhiteSpace(manager.Model)
+                ? primary.TopP
+                : manager.TopP,
+            MaxOutputTokens = manager.MaxOutputTokens ?? primary.MaxOutputTokens,
+            ReasoningEffort = string.IsNullOrWhiteSpace(manager.ReasoningEffort) ? primary.ReasoningEffort : manager.ReasoningEffort,
+            ThinkingBudget = manager.ThinkingBudget ?? primary.ThinkingBudget,
+        };
+    }
+
+    private static VoiceOutputSettingsDto MergeOutput(VoiceOutputSettingsDto primary, VoiceOutputSettingsDto? manager)
+    {
+        if (manager is null)
+            return primary;
+
+        return new VoiceOutputSettingsDto
+        {
+            Language = string.IsNullOrWhiteSpace(manager.Language) ? primary.Language : manager.Language,
+            Voice = string.IsNullOrWhiteSpace(manager.Voice) ? primary.Voice : manager.Voice,
+            Speed = manager.Speed == 1 && primary.Speed != 1 && string.IsNullOrWhiteSpace(manager.Voice)
+                ? primary.Speed
+                : manager.Speed,
+        };
+    }
+
     private static string? ReadManagerEngineMode(JsonObject nodeConfig)
     {
         var value = GetString(nodeConfig, VoiceAgentGraphHelpers.EngineModeKey);
         return string.IsNullOrWhiteSpace(value) ? null : NormalizeEngineMode(value);
     }
 
-    private static VoiceModelSettingsDto? ReadManagerModel(JsonObject nodeConfig, string key) =>
-        GetObject(nodeConfig, key) is null ? null : ReadModel(GetObject(nodeConfig, key));
+    private static VoiceModelSettingsDto? ReadManagerModel(JsonObject nodeConfig, string key)
+    {
+        var config = GetObject(nodeConfig, key);
+        if (config is null)
+            return null;
 
-    private static VoiceOutputSettingsDto? ReadManagerOutput(JsonObject nodeConfig, string key) =>
-        GetObject(nodeConfig, key) is null ? null : ReadOutput(GetObject(nodeConfig, key));
+        if (string.IsNullOrWhiteSpace(GetString(config, "provider")) &&
+            string.IsNullOrWhiteSpace(GetString(config, "model")) &&
+            string.IsNullOrWhiteSpace(CredentialReferenceUtil.Resolve(config)) &&
+            GetInt(config, "thinkingBudget") is null &&
+            GetInt(config, "thinking_budget") is null &&
+            IsDefaultOrMissingDouble(config, "temperature") &&
+            IsDefaultOrMissingDouble(config, "top_p") &&
+            GetInt(config, "max_output_tokens") is null)
+            return null;
+
+        return ReadModel(config);
+    }
+
+    private static bool IsDefaultOrMissingDouble(JsonObject config, string key)
+    {
+        var value = GetDouble(config, key);
+        return value is null || value == 1;
+    }
+
+    private static VoiceOutputSettingsDto? ReadManagerOutput(JsonObject nodeConfig, string key)
+    {
+        var config = GetObject(nodeConfig, key);
+        if (config is null || string.IsNullOrWhiteSpace(GetString(config, "voice")))
+            return null;
+
+        return ReadOutput(config);
+    }
 
     /// <summary>Builds the identity of one resolved agent at its delegation depth.</summary>
     public static VoiceAgentIdentityDto CreateIdentity(VoiceAgentSettingsDto settings, int depth) => new()
@@ -320,6 +387,7 @@ public static class VoiceAgentSettingsFactory
             CredentialName = CredentialReferenceUtil.Resolve(config),
             MaxOutputTokens = GetInt(config, "max_output_tokens"),
             ReasoningEffort = GetString(config, "reasoning_effort"),
+            ThinkingBudget = GetInt(config, "thinkingBudget") ?? GetInt(config, "thinking_budget"),
         };
     }
 

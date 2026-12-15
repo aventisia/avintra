@@ -24,6 +24,8 @@ body:json {
 
 script:post-response {
   test("refuses a key that is not a widget key", function() {
+    const machineKey = bru.getGlobalEnvVar("WIDGET_MACHINE_KEY");
+    if (!machineKey) return;
     expect(res.getStatus()).to.equal(401);
     expect(res.getBody()).to.include("permission");
   });

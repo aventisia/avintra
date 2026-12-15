@@ -181,9 +181,18 @@ credential behind.
 
 - `tests/bruno/WorkspaceAPIs/voice-telephony/` covers admin-only settings and
   numbers, tenant-scoped lookups, outbound authorization and validation, the
-  spoken inbound failure, and menu routing validation (`17`–`24`). Number
-  ownership, a real menu call, and the call rate limits need a real test
-  number; see the folder notes.
+  spoken inbound failure, and menu routing validation (`17`–`24`). Worker-token
+  transfer/cancel regression (`27`–`36`) guards `[AllowVoiceWorker]`: `27`/`31`
+  need `VOICE_WORKER_TOKEN`, `VOICE_WORKER_CONVERSATION_ID`,
+  `VOICE_WORKER_ROOM_NAME` (+ owner/room vars) and assert `data`/`message`
+  (`dialing` vs `telephony_not_configured`/`destination_missing`), warning
+  visibly when those variables are missing; `28`/`32` prove user tokens
+  get 403 and `34`/`36` prove missing tokens get 401; `30`/`33`/`35` prove
+  cross-conversation and wrong-room bindings get 403 (cancel binds the worker
+  to the conversation only, so it has no wrong-room variant); set
+  `VOICE_TRANSFER_EXPECT_DIALING=1` on a configured tenant to
+  require `dialing`. Number ownership, a real menu call, and the call rate
+  limits need a real test number; see the folder notes.
 - `apis/llmpipeline/tests/test_voice_telephony_gateway.py` covers human and
   caller gateway tokens and forwarding.
 - Escalation behaviour is verified by

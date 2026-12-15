@@ -89,9 +89,13 @@ def _agent_settings(
 class _Events:
     def __init__(self) -> None:
         self.tool_calls: list[dict] = []
+        self._turn_id: int | None = None
 
     def tool_call(self, payload, *, turn_id=None) -> None:
         self.tool_calls.append(payload)
+
+    def current_turn_id(self) -> int | None:
+        return self._turn_id
 
 
 class _FakeSessionContext:

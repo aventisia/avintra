@@ -366,3 +366,91 @@ describe("groupConversationsByDay", () => {
     expect(days[0].entries.map((entry) => entry.id)).toEqual(["valid"]);
   });
 });
+
+describe("toVoiceConversationTurns latency", () => {
+  it("keeps the full turn timing from stored metadata", () => {
+    const turns = toVoiceConversationTurns([
+      message(
+        "m1",
+        ConversationMessageSenderEnum.Assistant,
+        "hi there",
+        "2026-11-19T10:00:02.000Z",
+        {
+          voice_turn_timing: {
+            stt_ms: 120,
+            endpointing_ms: 80,
+            llm_first_token_ms: 200,
+            tts_first_audio_ms: 300,
+            caller_to_speaking_ms: 700,
+            ttft_ms: 250,
+            duration_ms: 900,
+            engine: "realtime",
+            turn_kind: "caller",
+            turn_index: 2,
+            first_delta_ms: 90,
+            t1_vad_end_ms: 10,
+            t2_eot_ms: 20,
+            t3_stt_final_ms: 30,
+            t4_llm_start_ms: 40,
+            t5_first_token_ms: 50,
+            t6_tts_start_ms: 60,
+            t7_first_tts_frame_ms: 70,
+            t8_first_publish_ms: 80,
+            tts_streamed: true,
+          },
+        },
+      ),
+    ]);
+
+    expect(turns[0].latency).toMatchObject({
+      speechToTextMs: 120,
+      endpointingMs: 80,
+      firstTokenMs: 200,
+      firstAudioMs: 300,
+      callerToSpeakingMs: 700,
+      ttftMs: 250,
+      durationMs: 900,
+      engine: "realtime",
+      turnKind: "caller",
+      turnIndex: 2,
+      firstDeltaMs: 90,
+      t1VadEndMs: 10,
+      t2EotMs: 20,
+      t3SttFinalMs: 30,
+      t4LlmStartMs: 40,
+      t5FirstTokenMs: 50,
+      t6TtsStartMs: 60,
+      t7FirstTtsFrameMs: 70,
+      t8FirstPublishMs: 80,
+      ttsStreamed: true,
+    });
+  });
+
+  it("drops a timing row without any usable field", () => {
+    const turns = toVoiceConversationTurns([
+      message("m1", ConversationMessageSenderEnum.Assistant, "hi", "2026-11-19T10:00:02.000Z", {
+        voice_turn_timing: { engine: "", turn_kind: "", tts_streamed: "yes" },
+      }),
+    ]);
+
+    expect(turns[0].latency).toBeUndefined();
+  });
+
+  it("keeps a human handoff marker as a visible agent turn", () => {
+    const turns = toVoiceConversationTurns([
+      message(
+        "m1",
+        ConversationMessageSenderEnum.Assistant,
+        "A person handled this call.",
+        "2026-11-19T10:00:02.000Z",
+        { human_handoff: true },
+      ),
+    ]);
+
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toMatchObject({
+      speaker: "agent",
+      text: "A person handled this call.",
+    });
+  });
+});

@@ -42,4 +42,24 @@ public class VoiceWidgetController : BaseApiController
             HttpContext.RequestAborted);
         return ResultHelper(serviceResponse);
     }
+
+    /// <summary>
+    /// Ends one widget session after the key, origin, and ownership checks.
+    /// </summary>
+    [HttpPost("sessions/{conversationId:guid}/end")]
+    public async Task<ActionResult<ServiceResponse<bool>>> EndSession(Guid conversationId)
+    {
+        if (HttpContext.Items[ApiKeyAuthorizeAttribute.ApiKeyContextItem] is not ApiKey apiKey)
+            return PlainTextError(401, "API key is invalid.");
+
+        var origin = ApiKeyHelpers.NormalizeOrigin(Request.Headers["X-Widget-Origin"])
+            ?? ApiKeyHelpers.NormalizeRequestOrigin(Request.Headers.Origin, Request.Headers.Referer);
+
+        var serviceResponse = await _voiceWidgetService.EndSessionAsync(
+            apiKey,
+            origin,
+            conversationId,
+            HttpContext.RequestAborted);
+        return ResultHelper(serviceResponse);
+    }
 }

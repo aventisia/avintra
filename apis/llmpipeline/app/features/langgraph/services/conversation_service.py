@@ -44,10 +44,16 @@ def _with_agent_metadata(
 ) -> dict[str, Any] | None:
     """Attach the speaking agent's identity to every persisted voice row."""
 
-    if not request.agent_metadata:
+    has_turn_id = request.voice_turn_id is not None
+    has_handover = bool(voice_handover and request.handover_row_metadata)
+    if not request.agent_metadata and not has_turn_id and not has_handover:
         return metadata
-    merged = {**(metadata or {}), "agent": request.agent_metadata}
-    if voice_handover and request.handover_row_metadata:
+    merged = dict(metadata or {})
+    if request.agent_metadata:
+        merged["agent"] = request.agent_metadata
+    if has_turn_id:
+        merged["voice_turn_id"] = request.voice_turn_id
+    if has_handover:
         # IMPORTANT NOTE: a realtime agent has no frame row, so its handover
         # divider rides the first pipeline assistant row instead.
         merged["voice_handover"] = request.handover_row_metadata

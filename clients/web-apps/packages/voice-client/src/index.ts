@@ -5,12 +5,8 @@ export {
   toEndedVoiceCallSnapshot,
   VOICE_EVENT_TOPIC,
 } from "./lib/voice-events";
-export {
-  createVoiceCallSnapshot,
-  toErrorMessage,
-  VoiceSessionClient,
-  type VoiceSessionClientOptions,
-} from "./lib/voice-session-client";
+export { VoiceSessionClient, type VoiceSessionClientOptions } from "./lib/voice-session-client";
+export { createVoiceCallSnapshot, toErrorMessage } from "./lib/voice-snapshot.util";
 export {
   getPipelineTurnStages,
   isRealtimeVoiceTurn,
@@ -24,6 +20,7 @@ export type {
   VoiceCallSnapshot,
   VoiceCallState,
   VoiceCaptionTurn,
+  VoiceConnectionTiming,
   VoiceConsentDecision,
   VoiceConsentPurpose,
   VoiceConsentState,

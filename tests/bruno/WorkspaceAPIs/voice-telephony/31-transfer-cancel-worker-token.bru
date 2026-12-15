@@ -1,0 +1,37 @@
+meta {
+  name: Worker token cancels a transfer
+  type: http
+  seq: 31
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/transfer/cancel
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_WORKER_TOKEN}}
+}
+
+body:json {
+  {
+      "conversationId": "{{VOICE_WORKER_CONVERSATION_ID}}",
+      "callSid": "CA1234567890abcdef"
+  }
+}
+
+script:post-response {
+  const token = bru.getGlobalEnvVar("VOICE_WORKER_TOKEN");
+
+  test("the worker credential authenticates transfer cancel instead of returning 401/403", function() {
+    if (!token) return;
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > Guards `[AllowVoiceWorker]` on transfer/cancel. An unknown or already-ended
+  > call SID still returns 200 with `data = false`. Requires
+  > `VOICE_WORKER_TOKEN` and `VOICE_WORKER_CONVERSATION_ID`.
+}

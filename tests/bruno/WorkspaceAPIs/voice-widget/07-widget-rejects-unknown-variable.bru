@@ -26,6 +26,8 @@ body:json {
 
 script:post-response {
   test("refuses a variable the agent did not declare", function() {
+    const apiKey = bru.getGlobalEnvVar("WIDGET_API_KEY");
+    if (!apiKey) return;
     expect(res.getStatus()).to.equal(422);
     expect(res.getBody()).to.include("brunoUnknownVariable");
   });

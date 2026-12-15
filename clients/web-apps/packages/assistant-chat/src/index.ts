@@ -34,6 +34,12 @@ export type { InlineSkillTokens } from "./lib/skill-tokens";
 
 export { createVoiceSfx } from "./lib/voice-sfx";
 export type { VoiceSfx } from "./lib/voice-sfx";
+export {
+  VOICE_CALL_STATE_LABELS,
+  VOICE_CONSENT_LABELS,
+  formatVoiceEscalationStatus,
+  formatVoiceHandoverStatus,
+} from "./lib/voice-call-labels";
 
 export { VoiceCallView } from "./components/voice/voice-call-view";
 export type { VoiceCallViewProps } from "./components/voice/voice-call-view";
@@ -47,6 +53,8 @@ export type {
   VoiceCallSnapshot,
   VoiceCallState,
   VoiceCaptionTurn,
+  VoiceConsentDecision,
+  VoiceEscalationState,
   VoiceHandoverState,
   VoiceSessionError,
   VoiceToolCall,

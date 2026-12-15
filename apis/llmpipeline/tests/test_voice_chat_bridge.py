@@ -145,14 +145,17 @@ def _collect_with_timeout(agen, timeout: float = 5.0):
 
 
 class TestRequestMapping:
-    @pytest.mark.parametrize("saved", [None, "", "medium", "high"])
-    def test_voice_always_uses_low_reasoning_effort(self, saved):
+    @pytest.mark.parametrize(
+        ("saved", "expected"),
+        [(None, "low"), ("", "low"), ("medium", "medium"), ("high", "high"), ("ultra", "low")],
+    )
+    def test_voice_reasoning_effort_uses_valid_saved_values(self, saved, expected):
         settings = _agent_settings()
         settings["llm"]["reasoningEffort"] = saved
 
         request = build_voice_llm_request(_claims(mode="live"), settings, "hi")
 
-        assert request.reasoning_effort == "low"
+        assert request.reasoning_effort == expected
 
     def test_voice_settings_become_the_engine_request(self):
         claims = _claims(mode="live")
@@ -280,7 +283,7 @@ class TestRequestMapping:
 
         assert request.persist_user_message is False
 
-    def test_unknown_approval_fails_closed_to_human(self):
+    def test_unknown_approval_is_omitted_from_voice_tools(self):
         settings = _agent_settings(
             tools=[
                 {
@@ -292,7 +295,74 @@ class TestRequestMapping:
 
         request = build_voice_llm_request(_claims(), settings, "hello")
 
-        assert request.tool_config[0].actions[0].approval == "human"
+        assert request.tool_config is None
+
+    def test_voice_tool_config_keeps_only_auto_actions(self):
+        settings = _agent_settings(
+            tools=[
+                {
+                    "tool": "demo",
+                    "credentialName": "tool-key",
+                    "actions": [
+                        {"action": "lookup", "approval": "auto"},
+                        {"action": "delete", "approval": "human"},
+                    ],
+                }
+            ]
+        )
+
+        request = build_voice_llm_request(_claims(), settings, "hello")
+
+        assert request.tool_config is not None
+        assert len(request.tool_config) == 1
+        [config] = request.tool_config
+        assert config.tool == "demo"
+        assert [action.action for action in config.actions] == ["lookup"]
+        assert [action.approval for action in config.actions] == ["auto"]
+
+    def test_voice_turn_id_is_carried_on_the_request_including_zero(self):
+        for turn_id in (0, 3):
+            request = build_voice_llm_request(
+                _claims(), _agent_settings(), "hello", voice_turn_id=turn_id
+            )
+
+            assert request.voice_turn_id == turn_id
+
+    def test_agent_metadata_keeps_voice_turn_id_zero(self):
+        from app.features.langgraph.services.conversation_service import (
+            _with_agent_metadata,
+        )
+        from app.features.llm_providers.llm_providers_schemas import LLMRequest
+
+        request = LLMRequest(
+            provider="openai",
+            model="gpt-4o-mini",
+            input="hello",
+            agent_metadata={"id": "flow-primary"},
+            voice_turn_id=0,
+        )
+
+        assert _with_agent_metadata(None, request) == {
+            "agent": {"id": "flow-primary"},
+            "voice_turn_id": 0,
+        }
+
+    def test_voice_reasoning_effort_uses_the_configured_value(self):
+        settings = _agent_settings()
+        settings["llm"]["reasoningEffort"] = "medium"
+
+        assert (
+            build_voice_llm_request(_claims(), settings, "hello").reasoning_effort
+            == "medium"
+        )
+
+        invalid = _agent_settings()
+        invalid["llm"]["reasoningEffort"] = "ultra"
+
+        assert (
+            build_voice_llm_request(_claims(), invalid, "hello").reasoning_effort
+            == "low"
+        )
 
     def test_pre_change_settings_carrying_the_removed_flag_use_the_credential_only(self):
         settings = _agent_settings()

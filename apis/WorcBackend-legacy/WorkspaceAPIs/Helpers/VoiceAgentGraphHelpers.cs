@@ -1,3 +1,4 @@
+using System.Globalization;
 using ExecutorLibrary.Helpers;
 using ExecutorLibrary.Models;
 using WorkspaceAPIs.Features.VoiceTelephony;
@@ -163,6 +164,17 @@ public static class VoiceAgentGraphHelpers
     public const string TranscriptWebhookUrlKey = "__TranscriptWebhookUrl__Voice";
 
     /// <summary>
+    /// Input key holding the transcript webhook signing secret.
+    /// </summary>
+    public const string TranscriptWebhookSecretKey = "__TranscriptWebhookSecret__Voice";
+
+    /// <summary>The minimum length accepted for the transcript webhook signing secret.</summary>
+    public const int MinTranscriptWebhookSecretLength = 16;
+
+    /// <summary>The maximum Gemini thinking budget accepted when publishing a VoiceAgent.</summary>
+    public const int MaxThinkingBudget = 32768;
+
+    /// <summary>
     /// Input key holding the tool-call cue sound URL.
     /// </summary>
     public const string SfxToolCallCueUrlKey = "__SfxToolCallCueUrl__Voice";
@@ -307,7 +319,6 @@ public static class VoiceAgentGraphHelpers
         if (parsedFlow?.Nodes == null || parsedFlow.Nodes.Count == 0)
             return "Voice agent must contain a Voice AI node.";
 
-        // The Voice AI node is the only executable node allowed
         var aiNodes = parsedFlow.Nodes.Where(node =>
             string.Equals(node.Type, "aiNode", StringComparison.OrdinalIgnoreCase)).ToList();
 
@@ -317,19 +328,16 @@ public static class VoiceAgentGraphHelpers
         if (aiNodes.Count > 1)
             return "Voice agent must contain exactly one AI node.";
 
-        // Structural nodes from the generic agent shape must never be published
         var forbidden = parsedFlow.Nodes.FirstOrDefault(node => ForbiddenNodeTypes.Contains(node.Type ?? string.Empty));
         if (forbidden != null)
             return $"Voice agent cannot contain {forbidden.Type} nodes.";
 
-        // Any other node type is rejected; only the model support node may remain
         var unexpected = parsedFlow.Nodes.FirstOrDefault(node =>
             !string.Equals(node.Type, "aiNode", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(node.Type, "modelNode", StringComparison.OrdinalIgnoreCase));
         if (unexpected != null)
             return $"Voice agent cannot contain {unexpected.Type} nodes.";
 
-        // Edges must reference surviving nodes
         var nodeIds = new HashSet<string>(parsedFlow.Nodes.Select(node => node.Id), StringComparer.OrdinalIgnoreCase);
         var dangling = (parsedFlow.Edges ?? []).Any(edge =>
             string.IsNullOrWhiteSpace(edge.Source) ||
@@ -384,9 +392,60 @@ public static class VoiceAgentGraphHelpers
         if (ValidateNoiseCancellation(voiceNode) is string noiseCancellationError)
             return noiseCancellationError;
 
+        if (ValidateVoiceAgentThinkingBudget(parsedFlow) is string thinkingBudgetError)
+            return thinkingBudgetError;
+
         return string.Equals(mode, "realtime", StringComparison.OrdinalIgnoreCase)
             ? ValidateRealtimeEngine(voiceNode)
             : ValidatePipelineEngine(voiceNode);
+    }
+
+    /// <summary>
+    /// Validates the realtime thinking budget: when set it must be a number between
+    /// 0 and 32768; booleans, negatives, and larger values are rejected.
+    /// </summary>
+    /// <param name="parsedFlow">The parsed ReactFlow object.</param>
+    /// <returns>An error message when invalid; otherwise, null.</returns>
+    public static string? ValidateVoiceAgentThinkingBudget(ReactFlowDataModel? parsedFlow)
+    {
+        var voiceNode = FindVoiceAgentNode(parsedFlow);
+        if (voiceNode is null)
+            return null;
+
+        var input = voiceNode.Data?.Inputs?.FirstOrDefault(i =>
+            string.Equals(i.Key, RealtimeVoiceKey, StringComparison.OrdinalIgnoreCase));
+        if (input?.Value is not JsonElement element || element.ValueKind != JsonValueKind.Object)
+            return null;
+
+        foreach (var propertyName in new[] { "thinkingBudget", "thinking_budget" })
+        {
+            if (!element.TryGetProperty(propertyName, out var property) || property.ValueKind == JsonValueKind.Null)
+                continue;
+
+            if (property.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                return $"Voice agent thinking budget must be a number between 0 and {MaxThinkingBudget}.";
+
+            int budget;
+            if (property.ValueKind == JsonValueKind.Number)
+            {
+                if (!property.TryGetInt32(out budget))
+                    return $"Voice agent thinking budget must be a number between 0 and {MaxThinkingBudget}.";
+            }
+            else if (property.ValueKind == JsonValueKind.String)
+            {
+                if (!int.TryParse(property.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out budget))
+                    return $"Voice agent thinking budget must be a number between 0 and {MaxThinkingBudget}.";
+            }
+            else
+            {
+                return $"Voice agent thinking budget must be a number between 0 and {MaxThinkingBudget}.";
+            }
+
+            if (budget < 0 || budget > MaxThinkingBudget)
+                return $"Voice agent thinking budget must be a number between 0 and {MaxThinkingBudget}.";
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -487,8 +546,9 @@ public static class VoiceAgentGraphHelpers
     }
 
     /// <summary>
-    /// Validates the VoiceAgent transcript webhook URL: when set, it must be an
-    /// absolute http or https endpoint.
+    /// Validates the VoiceAgent transcript webhook: when set, the URL must be an
+    /// absolute http or https endpoint and the signing secret must be a credential
+    /// reference so flow GET never exposes the secret.
     /// </summary>
     /// <param name="parsedFlow">The parsed ReactFlow object.</param>
     /// <returns>An error message when invalid; otherwise, null.</returns>
@@ -505,9 +565,25 @@ public static class VoiceAgentGraphHelpers
         if (string.IsNullOrWhiteSpace(url))
             return null;
 
-        return IsAbsoluteHttpUrl(url)
-            ? null
-            : "Voice agent transcript webhook URL must be an absolute http or https URL.";
+        if (!IsAbsoluteHttpUrl(url))
+            return "Voice agent transcript webhook URL must be an absolute http or https URL.";
+
+        // IMPORTANT NOTE: legacy agents stored a URL-only webhook or a plain-text secret
+        // readable via flow GET; the archiver skips unsigned delivery and the worker skips
+        // unsigned payloads, so allowing those publishes would silently lose transcripts.
+        // Publish fails fast with a migration note instead, while archive keeps delivering
+        // already-published plain-secret webhooks until they migrate to a credential reference.
+        if (!string.IsNullOrWhiteSpace(GetTranscriptWebhookCredentialName(parsedFlow)))
+            return null;
+
+        var legacySecret = GetInputString(voiceNode, TranscriptWebhookSecretKey)?.Trim();
+        if (string.IsNullOrEmpty(legacySecret))
+            return "Voice agent transcript webhook requires a signing credential. Existing agents with a URL-only webhook must add a signing credential (credential reference with at least 16 characters) before republishing.";
+
+        if (legacySecret.Length >= MinTranscriptWebhookSecretLength)
+            return null;
+
+        return "Voice agent transcript webhook secret must be stored as a credential reference, not plain text. Migrate the signing secret to a vault credential and reference it before republishing.";
     }
 
     private static bool IsAbsoluteHttpUrl(string value) =>
@@ -718,6 +794,50 @@ public static class VoiceAgentGraphHelpers
     }
 
     /// <summary>
+    /// Reads the transcript webhook signing-credential reference from a persisted
+    /// VoiceAgent ReactFlow object, or null when unset.
+    /// </summary>
+    /// <param name="reactFlowObject">The persisted ReactFlow object JSON.</param>
+    /// <returns>The credential reference name, or null when unset.</returns>
+    public static string? GetTranscriptWebhookCredentialName(string? reactFlowObject) =>
+        GetTranscriptWebhookCredentialName(TryParseFlow(reactFlowObject));
+
+    /// <summary>
+    /// Reads the transcript webhook signing-credential reference from a parsed
+    /// VoiceAgent graph, or null when unset.
+    /// </summary>
+    /// <param name="parsedFlow">The parsed ReactFlow object.</param>
+    /// <returns>The credential reference name, or null when unset.</returns>
+    public static string? GetTranscriptWebhookCredentialName(ReactFlowDataModel? parsedFlow)
+    {
+        var voiceNode = FindVoiceAgentNode(parsedFlow);
+        if (voiceNode is null)
+            return null;
+
+        var input = voiceNode.Data?.Inputs?.FirstOrDefault(i =>
+            string.Equals(i.Key, TranscriptWebhookSecretKey, StringComparison.OrdinalIgnoreCase));
+        if (input?.Value is JsonElement element && element.ValueKind == JsonValueKind.Object)
+            return CredentialReferenceUtil.Resolve(element);
+
+        return null;
+    }
+
+    /// <summary>
+    /// Reads the legacy plain-text transcript webhook signing secret from a persisted
+    /// VoiceAgent ReactFlow object, or null when unset. Already-published flows keep
+    /// delivering with this value until they migrate to a credential reference.
+    /// </summary>
+    /// <param name="reactFlowObject">The persisted ReactFlow object JSON.</param>
+    /// <returns>The signing secret, or null when unset.</returns>
+    public static string? GetTranscriptWebhookSecret(string? reactFlowObject)
+    {
+        var parsedFlow = TryParseFlow(reactFlowObject);
+        var voiceNode = FindVoiceAgentNode(parsedFlow);
+
+        return GetInputString(voiceNode, TranscriptWebhookSecretKey)?.Trim();
+    }
+
+    /// <summary>
     /// Reports whether the VoiceAgent transcript webhook is enabled for a persisted graph;
     /// an absent toggle keeps the legacy enabled behavior.
     /// </summary>
@@ -855,7 +975,6 @@ public static class VoiceAgentGraphHelpers
             return fallbackSchema;
         }
 
-        // Fall back when no Voice AI node exists to preserve
         var nodes = root["nodes"]?.AsArray() ?? root["Nodes"]?.AsArray();
         if (nodes == null)
             return fallbackSchema;
@@ -866,7 +985,6 @@ public static class VoiceAgentGraphHelpers
         if (!hasVoiceNode)
             return fallbackSchema;
 
-        // Remove structural nodes and collect surviving ids
         var survivingIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = nodes.Count - 1; i >= 0; i--)
         {
@@ -882,7 +1000,6 @@ public static class VoiceAgentGraphHelpers
                 survivingIds.Add(id!);
         }
 
-        // Remove edges touching removed nodes
         var edges = root["edges"]?.AsArray() ?? root["Edges"]?.AsArray();
         if (edges != null)
         {

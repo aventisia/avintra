@@ -1,0 +1,42 @@
+meta {
+  name: Worker transfer refuses another conversation
+  type: http
+  seq: 30
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/transfer
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_WORKER_TOKEN}}
+}
+
+body:json {
+  {
+      "conversationId": "11111111-2222-3333-4444-555555555555",
+      "roomName": "{{VOICE_WORKER_ROOM_NAME}}",
+      "callerIdentity": "user-{{VOICE_WORKER_OWNER_USER_ID}}",
+      "ruleId": "rule-1",
+      "destinationType": "phone",
+      "destination": "+14155550123",
+      "summary": "Bruno worker cross-conversation check"
+  }
+}
+
+script:post-response {
+  const token = bru.getGlobalEnvVar("VOICE_WORKER_TOKEN");
+
+  test("a worker token cannot transfer a conversation it is not bound to", function() {
+    if (!token) return;
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > The conversation id does not match the token's conversation claim, so the
+  > worker binding check returns 403 even though authentication succeeds.
+  > Requires `VOICE_WORKER_TOKEN` and `VOICE_WORKER_ROOM_NAME`.
+}
