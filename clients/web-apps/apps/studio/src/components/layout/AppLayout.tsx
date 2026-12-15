@@ -7,6 +7,7 @@ import { usePreventClose } from "@/hooks/usePreventClose";
 import { useValidateUserSession } from "@/react-toolkit/hooks/useValidateUserSession";
 import { useAppLoaderStore } from "@/stores/app-loader-store";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
+import { useVoiceCallStageStore } from "@/stores/voice-call-stage-store";
 
 import AppHeader from "./AppHeader";
 import { AppLoader } from "./AppLoader";
@@ -29,6 +30,8 @@ export const AppLayout = () => {
     isProcessing: PROCESSING_STATES.includes(executionState),
   });
 
+  const isVoiceCallStage = useVoiceCallStageStore((state) => state.isCallActive);
+
   // Validate user session
   const { isPending } = useValidateUserSession();
 
@@ -40,7 +43,10 @@ export const AppLayout = () => {
         <AppRedirectPage />
       ) : (
         <div className="relative flex min-h-screen flex-col items-center">
-          <AppHeader />
+          {/* IMPORTANT NOTE: while a voice call covers the studio, the header is inert so keyboard focus cannot reach Publish or navigation. */}
+          <div className="contents" {...(isVoiceCallStage ? { inert: "" } : {})}>
+            <AppHeader />
+          </div>
           <main className={cn("w-full overflow-hidden h-[calc(100vh-var(--header-height))]")}>
             <Outlet />
           </main>

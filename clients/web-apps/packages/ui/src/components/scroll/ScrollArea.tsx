@@ -23,6 +23,8 @@ const ScrollArea = React.forwardRef<
      * <ScrollArea viewportClassName="max-h-[300px]" />
      */
     viewportClassName?: string;
+    /** Ref to the scrolling viewport element, for code that measures or scrolls it. */
+    viewportRef?: React.Ref<HTMLDivElement>;
   }
 >(
   (
@@ -30,6 +32,7 @@ const ScrollArea = React.forwardRef<
       className,
       children,
       viewportClassName,
+      viewportRef,
       showHorizontalScrollbar = false,
       showVerticalScrollbar = true,
       ...props
@@ -42,6 +45,7 @@ const ScrollArea = React.forwardRef<
       {...props}
     >
       <ScrollAreaPrimitive.Viewport
+        ref={viewportRef}
         className={cn(
           "h-full w-full rounded-[inherit]",
           /**

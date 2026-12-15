@@ -88,12 +88,8 @@ For other Uvicorn options, run `uvicorn app.main:app` directly and pass flags as
 `app/features/voice_sessions` creates LiveKit rooms and caller tokens for
 VoiceAgent sessions; the `voice_agent` worker runs the actual call. The worker
 is part of this service: it starts automatically in the API event loop when
-LiveKit is configured and stops with the API. LiveKit itself runs independently
-through Docker Compose.
-
-```sh
-docker compose -f deploy/livekit/docker-compose.yml up -d
-```
+LiveKit is configured and stops with the API. LiveKit itself is the dekit service
+`livekit`, which runs `deploy/livekit/docker-compose.yml` (`dekit up` starts it).
 
 Set `LIVEKIT_HTTP_URL`, `LIVEKIT_WS_URL`, `LIVEKIT_API_KEY`,
 `LIVEKIT_API_SECRET`, and `LIVEKIT_AGENT_NAME` in `.env.local` (see

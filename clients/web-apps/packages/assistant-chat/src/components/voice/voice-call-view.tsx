@@ -1,17 +1,21 @@
+import { Switch } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
 import { cn } from "@avplatform/ui/lib";
-import { Tooltip } from "@avplatform/ui/tooltip";
+import { Popover, PopoverContent, PopoverTrigger } from "@avplatform/ui/popover";
+import { ScrollArea } from "@avplatform/ui/scroll";
 import {
-  GaugeIcon,
+  ChatCircleTextIcon,
   MicrophoneIcon,
   MicrophoneSlashIcon,
   PhoneDisconnectIcon,
   PhoneIcon,
+  SlidersHorizontalIcon,
   SpeakerHighIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
+import { useStickToBottom } from "../../hooks/useStickToBottom.hook";
 import { VOICE_CALL_STATE_LABELS, VOICE_CONSENT_LABELS } from "../../lib/voice-call-labels";
 import { createVoiceSfx } from "../../lib/voice-sfx";
 import type {
@@ -20,7 +24,6 @@ import type {
   VoiceConsentDecision,
 } from "../../types/voice-call.type";
 import { VoiceCaptions } from "./voice-captions";
-import { VoiceLatencyStrip, VoiceStageBar } from "./voice-latency-strip";
 import { VoiceOrb } from "./voice-orb";
 import { VoicePhaseTrack } from "./voice-phase-track";
 
@@ -50,12 +53,11 @@ const findRunningToolKey = (turn?: VoiceCaptionTurn) => {
   return tool && turn ? `${turn.id}:${tool.name}` : null;
 };
 
-const findLastTimedTurn = (turns: VoiceCaptionTurn[]) =>
-  [...turns].reverse().find((turn) => turn.latency);
-
 const findLastFinalCaption = (turns: VoiceCaptionTurn[], agentName: string) => {
   const turn = [...turns].reverse().find((candidate) => !candidate.isInterim && candidate.text);
-  return turn ? `${turn.speaker === "agent" ? agentName : "You"}: ${turn.text}` : "";
+  if (!turn) return "";
+  if (turn.speaker !== "agent") return `You: ${turn.text}`;
+  return `${agentName}: ${turn.text}`;
 };
 
 const CallClock = ({
@@ -67,7 +69,7 @@ const CallClock = ({
   isActive: boolean;
   isReconnecting: boolean;
 }) => (
-  <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-surface px-2.5 font-mono text-[11.5px] tabular-nums text-ink-2 ring-1 ring-inset ring-line">
+  <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-surface px-2.5 font-mono text-[13px] tabular-nums text-ink-2 ring-1 ring-inset ring-line">
     <span aria-hidden="true" className="relative flex size-1.5">
       {isActive && !isReconnecting && (
         <span className="absolute inset-0 animate-ping rounded-full bg-ok/60 motion-reduce:hidden" />
@@ -122,8 +124,11 @@ const useSpaceToMute = (isActive: boolean, toggleMute: () => void) => {
 export type VoiceCallViewProps = {
   call: VoiceCallController;
   agentName: string;
-  /** `panel` is the Studio test console; `full` is the Workspace call screen. */
-  variant?: "panel" | "full";
+  /**
+   * `panel` is the Studio test console, `stage` its full-width layout during a call,
+   * and `full` the Workspace call screen.
+   */
+  variant?: "panel" | "stage" | "full";
   header?: ReactNode;
   idleTitle?: string;
   idleDescription?: string;
@@ -153,10 +158,14 @@ export const VoiceCallView = ({
   className,
 }: VoiceCallViewProps) => {
   const [sfx] = useState(createVoiceSfx);
+  // Latency details stay hidden until the user opts in, and reset on every new call.
+  const [showLatencyDetails, setShowLatencyDetails] = useState(false);
+  const latencyId = useId();
   const isFull = variant === "full";
+  const isStage = variant === "stage";
+  const isRoomy = variant !== "panel";
 
   const runningToolKey = findRunningToolKey(call.turns[call.turns.length - 1]);
-  const lastTimedTurn = findLastTimedTurn(call.turns);
   const audioConsent = call.consents.audio_recording;
   const lastFinalCaption = findLastFinalCaption(call.turns, agentName);
   const shownStatusLabel =
@@ -170,21 +179,247 @@ export const VoiceCallView = ({
   const showsCallTime =
     call.state !== "idle" && call.state !== "error" && (call.state !== "ended" || call.callMs > 0);
   const hasTurns = call.turns.length > 0;
+  // The orb and phase track already show connecting, muted and the three phases, so the panel
+  // drops their words. Reconnecting, ended and any explicit status label still show.
+  const isOrbStateVisible =
+    call.isMuted ||
+    call.state === "connecting" ||
+    call.state === "listening" ||
+    call.state === "thinking" ||
+    call.state === "speaking";
+  const showsStatusLabel =
+    isFull || !call.isActive || call.isReconnecting || !isOrbStateVisible || !!statusLabel;
 
   useSpaceToMute(call.isActive, call.toggleMute);
   const { sectionRef, muteRef, startRef } = useCallFocus(call.isActive);
+  const { scrollerRef, contentRef } = useStickToBottom();
 
   useEffect(() => {
     if (runningToolKey) sfx.playToolCallCue(call.toolCallCueUrl);
   }, [runningToolKey, call.toolCallCueUrl, sfx]);
 
+  const canvasDots = (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(var(--canvas-grid)_1.2px,transparent_1.2px)] [background-size:14px_14px] [mask-image:radial-gradient(ellipse_closest-side_at_50%_42%,#000_35%,transparent)]"
+    />
+  );
+
+  const status = (
+    <>
+      <VoiceOrb
+        state={call.state}
+        isMuted={call.isMuted}
+        size={isRoomy ? "lg" : "md"}
+        readAudioBands={call.readAudioBands}
+      />
+      <div className="flex flex-col items-center gap-2">
+        {showsStatusLabel && (
+          <span className={cn("font-semibold text-ink", isRoomy ? "text-heading" : "text-body")}>
+            {shownStatusLabel}
+          </span>
+        )}
+        {showsCallTime && (
+          <CallClock
+            callMs={call.callMs}
+            isActive={call.isActive}
+            isReconnecting={call.isReconnecting}
+          />
+        )}
+      </div>
+      {!isFull && call.isActive && <VoicePhaseTrack state={call.state} isMuted={call.isMuted} />}
+    </>
+  );
+
+  const notices = (
+    <>
+      {call.error && (
+        <div
+          role="alert"
+          className={cn(
+            "flex items-start gap-2.5 rounded-xl border border-bad/30 bg-bad/[0.06] px-3.5 py-2.5 text-hint text-ink",
+            isStage ? "w-full max-w-sm" : ["mt-1", !isFull && "mx-4"],
+          )}
+        >
+          <WarningCircleIcon
+            aria-hidden="true"
+            weight="fill"
+            className="mt-px size-4 shrink-0 text-bad"
+          />
+          <span className="min-w-0">{call.error.message}</span>
+        </div>
+      )}
+    </>
+  );
+
+  const emptyTranscript = isStage && !hasTurns && !call.error && (
+    <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-6">
+      <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-center">
+        <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary-text ring-1 ring-inset ring-primary/20">
+          <ChatCircleTextIcon aria-hidden="true" weight="duotone" className="size-6" />
+        </span>
+        <div className="flex flex-col gap-1">
+          <p className="text-body font-semibold text-ink">Waiting for the conversation</p>
+          <p className="text-body-sm text-muted-foreground">
+            Your words and the agent&apos;s replies appear here as captions, with tool steps marked
+            as they run.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+
+  const transcript = emptyTranscript || (
+    <ScrollArea
+      type="hover"
+      className="min-h-0 min-w-0 flex-1"
+      viewportRef={scrollerRef}
+      viewportClassName={cn(
+        isStage ? "py-6" : isFull ? "py-4" : "px-4 py-4",
+        hasTurns && [TRANSCRIPT_FADE, "pb-6"],
+      )}
+    >
+      <div ref={contentRef} className={cn(isStage && "mx-auto w-full max-w-3xl px-6")}>
+        {hasTurns ? (
+          <VoiceCaptions
+            turns={call.turns}
+            agentName={agentName}
+            showLatency={showDiagnostics && showLatencyDetails}
+            size={isFull ? "lg" : "md"}
+          />
+        ) : call.error ? null : (
+          <div className="mx-auto flex max-w-sm flex-col items-center gap-1 px-6 text-center">
+            {idleTitle && <p className="text-body font-semibold text-ink">{idleTitle}</p>}
+            {idleDescription && (
+              <p className="text-hint text-muted-foreground">{idleDescription}</p>
+            )}
+            {idleAction && <div className="mt-3">{idleAction}</div>}
+          </div>
+        )}
+      </div>
+    </ScrollArea>
+  );
+
+  const consentPill = call.isActive && audioConsent && (
+    <p
+      className="inline-flex items-center gap-2 rounded-full bg-sunken px-3 py-1 text-hint text-ink-2 ring-1 ring-inset ring-line"
+      aria-live="polite"
+    >
+      <span
+        aria-hidden="true"
+        className={cn("size-1.5 shrink-0 rounded-full", CONSENT_DOTS[audioConsent.decision])}
+      />
+      {VOICE_CONSENT_LABELS[audioConsent.decision]}
+    </p>
+  );
+
+  const muteHint = call.isActive && (
+    <span className="hidden text-2xs text-muted-foreground sm:inline">
+      <kbd className="rounded border border-line bg-surface px-1.5 py-px font-mono text-[10.5px] text-ink-2 shadow-[inset_0_-1px_0_var(--line)]">
+        Space
+      </kbd>{" "}
+      to mute
+    </span>
+  );
+
+  const controls = (
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      {call.needsAudioResume && (
+        <Button
+          variant="secondary"
+          size={isRoomy ? "lg" : "default"}
+          className={cn("rounded-full", isRoomy ? "h-12 px-5" : "h-10 px-4")}
+          onClick={call.resumeAudio}
+        >
+          <SpeakerHighIcon aria-hidden="true" className="mr-1.5 size-4" />
+          Resume audio
+        </Button>
+      )}
+      {call.isActive ? (
+        <div className="flex items-center gap-1.5 rounded-full border border-line bg-surface p-1.5 shadow-[0_10px_30px_-14px_rgb(0_0_0/0.35)]">
+          <Button
+            ref={muteRef}
+            variant="ghost"
+            size="icon"
+            aria-label="Mute"
+            aria-pressed={call.isMuted}
+            onClick={call.toggleMute}
+            className={cn(
+              "rounded-full",
+              isRoomy ? "size-12" : "size-10",
+              call.isMuted
+                ? "bg-bad/10 text-bad hover:bg-bad/15 hover:text-bad"
+                : "bg-sunken text-ink hover:bg-hover",
+            )}
+          >
+            {call.isMuted ? (
+              <MicrophoneSlashIcon aria-hidden="true" weight="fill" className="size-5" />
+            ) : (
+              <MicrophoneIcon aria-hidden="true" weight="fill" className="size-5" />
+            )}
+          </Button>
+          <Button
+            variant="destructive"
+            size={isRoomy ? "lg" : "default"}
+            className={cn("rounded-full", isRoomy ? "h-12 px-6" : "h-10 px-5")}
+            onClick={call.end}
+          >
+            <PhoneDisconnectIcon aria-hidden="true" weight="fill" className="mr-1.5 size-4" />
+            End call
+          </Button>
+        </div>
+      ) : (
+        <Button
+          ref={startRef}
+          size="lg"
+          disabled={startDisabled}
+          onClick={() => {
+            setShowLatencyDetails(false);
+            call.start();
+          }}
+          className={cn(
+            "rounded-full px-6 shadow-[0_10px_24px_-10px_color-mix(in_srgb,var(--primary)_80%,transparent)] disabled:shadow-none",
+            isRoomy ? "h-12" : "h-11",
+          )}
+        >
+          <PhoneIcon aria-hidden="true" weight="fill" className="mr-1.5 size-4" />
+          {call.state === "ended" ? "Start voice call" : "Start call"}
+        </Button>
+      )}
+    </div>
+  );
+
+  const footer = (
+    <div
+      className={cn(
+        "flex shrink-0 flex-col items-center gap-2.5",
+        isStage
+          ? "px-6 pb-6 pt-3"
+          : isFull
+            ? "pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3"
+            : "px-4 pb-4 pt-3",
+      )}
+    >
+      {consentPill}
+      {controls}
+      {muteHint}
+    </div>
+  );
+
   return (
     <section
       ref={sectionRef}
       aria-label={`Voice call with ${agentName}`}
-      className={cn("flex h-full min-h-0 flex-col", isFull ? "bg-bg" : "bg-surface", className)}
+      className={cn(
+        "flex h-full min-h-0",
+        isStage
+          ? "flex-col duration-300 animate-in fade-in-0 motion-reduce:animate-none md:flex-row"
+          : "flex-col",
+        isFull ? "bg-bg" : "bg-surface",
+        className,
+      )}
     >
-      {header}
+      {!isStage && header}
 
       <p className="sr-only" aria-live="polite">
         {shownStatusLabel}
@@ -193,197 +428,80 @@ export const VoiceCallView = ({
         {lastFinalCaption}
       </p>
 
-      <div
-        className={cn("flex min-h-0 flex-1 flex-col", isFull && "mx-auto w-full max-w-2xl px-4")}
-      >
+      {isStage ? (
+        <>
+          <div className="flex min-h-0 shrink-0 flex-col border-b border-line max-md:max-h-[60%] md:w-[clamp(16rem,35%,32rem)] md:border-b-0 md:border-r">
+            {header}
+            <div className="relative isolate flex min-h-0 flex-1 overflow-y-auto">
+              {canvasDots}
+              <div className="m-auto flex flex-col items-center gap-5 px-6 py-6">
+                {status}
+                {notices}
+              </div>
+            </div>
+            {footer}
+          </div>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {showDiagnostics && (
+              <div className="flex shrink-0 justify-end px-4 pt-3">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button variant="ghost" size="icon" aria-label="Call preferences">
+                      <SlidersHorizontalIcon aria-hidden="true" className="size-4" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-72 p-3">
+                    <div className="flex items-center justify-between gap-3 p-1">
+                      <label
+                        htmlFor={latencyId}
+                        className="flex min-w-0 cursor-pointer flex-col gap-0.5"
+                      >
+                        <span className="text-hint font-medium text-ink">Response timing</span>
+                        <span className="text-2xs text-muted-foreground">
+                          Stage timings and target status for each turn
+                        </span>
+                      </label>
+                      <Switch
+                        id={latencyId}
+                        size="sm"
+                        checked={showLatencyDetails}
+                        onCheckedChange={setShowLatencyDetails}
+                      />
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              </div>
+            )}
+            {transcript}
+          </div>
+        </>
+      ) : (
         <div
-          aria-hidden="true"
-          className={cn(
-            "shrink basis-0 transition-[flex-grow] duration-500 ease-out motion-reduce:transition-none",
-            hasTurns ? "grow-0" : "grow",
-          )}
-        />
-
-        <div
-          className={cn(
-            "relative isolate flex shrink-0 flex-col items-center gap-3",
-            isFull ? "pb-5 pt-8 sm:pt-10" : "px-4 pb-4 pt-6",
-          )}
+          className={cn("flex min-h-0 flex-1 flex-col", isFull && "mx-auto w-full max-w-2xl px-4")}
         >
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(var(--canvas-grid)_1.2px,transparent_1.2px)] [background-size:14px_14px] [mask-image:radial-gradient(ellipse_closest-side_at_50%_42%,#000_35%,transparent)]"
-          />
-          <VoiceOrb state={call.state} isMuted={call.isMuted} size={isFull ? "lg" : "md"} />
-          <div className="flex flex-col items-center gap-2">
-            <span className={cn("font-semibold text-ink", isFull ? "text-heading" : "text-body")}>
-              {shownStatusLabel}
-            </span>
-            {showsCallTime && (
-              <CallClock
-                callMs={call.callMs}
-                isActive={call.isActive}
-                isReconnecting={call.isReconnecting}
-              />
-            )}
-          </div>
-          {!isFull && call.isActive && (
-            <VoicePhaseTrack state={call.state} isMuted={call.isMuted} />
-          )}
-        </div>
-
-        {call.error && (
-          <div
-            role="alert"
             className={cn(
-              "flex items-start gap-2.5 rounded-xl border border-bad/30 bg-bad/[0.06] px-3.5 py-2.5 text-hint text-ink",
-              isFull ? "mt-1" : "mx-4 mt-1",
+              "shrink basis-0 transition-[flex-grow] duration-500 ease-out motion-reduce:transition-none",
+              hasTurns ? "grow-0" : "grow",
+            )}
+          />
+
+          <div
+            className={cn(
+              "relative isolate flex shrink-0 flex-col items-center gap-3",
+              isFull ? "pb-5 pt-8 sm:pt-10" : "px-4 pb-4 pt-6",
             )}
           >
-            <WarningCircleIcon
-              aria-hidden="true"
-              weight="fill"
-              className="mt-px size-4 shrink-0 text-bad"
-            />
-            <span className="min-w-0">{call.error.message}</span>
+            {canvasDots}
+            {status}
           </div>
-        )}
 
-        <div
-          className={cn(
-            "min-h-0 flex-1 overflow-y-auto",
-            isFull ? "py-4" : "px-4 py-4",
-            hasTurns && [TRANSCRIPT_FADE, "pb-6"],
-          )}
-        >
-          {hasTurns ? (
-            <VoiceCaptions
-              turns={call.turns}
-              agentName={agentName}
-              showLatency={showDiagnostics}
-              size={isFull ? "lg" : "md"}
-            />
-          ) : call.error ? null : (
-            <div className="mx-auto flex max-w-sm flex-col items-center gap-1 px-6 text-center">
-              {idleTitle && <p className="text-body font-semibold text-ink">{idleTitle}</p>}
-              {idleDescription && (
-                <p className="text-hint text-muted-foreground">{idleDescription}</p>
-              )}
-              {idleAction && <div className="mt-3">{idleAction}</div>}
-            </div>
-          )}
+          {notices}
+          {transcript}
+          {footer}
         </div>
-
-        {showDiagnostics && lastTimedTurn?.latency && (
-          <div className="flex flex-col gap-2 border-t border-line bg-sunken/70 px-4 py-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-              <span className="flex items-center gap-1.5 font-mono text-label uppercase text-muted-foreground">
-                <GaugeIcon aria-hidden="true" className="size-3.5" />
-                Last turn
-              </span>
-              <VoiceLatencyStrip
-                latency={lastTimedTurn.latency}
-                heardMs={lastTimedTurn.heardMs ?? null}
-              />
-            </div>
-            <VoiceStageBar latency={lastTimedTurn.latency} />
-          </div>
-        )}
-
-        <div
-          className={cn(
-            "flex flex-col items-center gap-2.5",
-            isFull ? "pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3" : "px-4 pb-4 pt-3",
-          )}
-        >
-          {call.isActive && audioConsent && (
-            <p
-              className="inline-flex items-center gap-2 rounded-full bg-sunken px-3 py-1 text-hint text-ink-2 ring-1 ring-inset ring-line"
-              aria-live="polite"
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "size-1.5 shrink-0 rounded-full",
-                  CONSENT_DOTS[audioConsent.decision],
-                )}
-              />
-              {VOICE_CONSENT_LABELS[audioConsent.decision]}
-            </p>
-          )}
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            {call.needsAudioResume && (
-              <Button
-                variant="secondary"
-                size={isFull ? "lg" : "default"}
-                className={cn("rounded-full", isFull ? "h-12 px-5" : "h-10 px-4")}
-                onClick={call.resumeAudio}
-              >
-                <SpeakerHighIcon aria-hidden="true" className="mr-1.5 size-4" />
-                Resume audio
-              </Button>
-            )}
-            {call.isActive ? (
-              <div className="flex items-center gap-1.5 rounded-full border border-line bg-surface p-1.5 shadow-[0_10px_30px_-14px_rgb(0_0_0/0.35)]">
-                <Tooltip content={call.isMuted ? "Unmute" : "Mute"} shortcut="Space" side="top">
-                  <Button
-                    ref={muteRef}
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Mute"
-                    aria-pressed={call.isMuted}
-                    onClick={call.toggleMute}
-                    className={cn(
-                      "rounded-full",
-                      isFull ? "size-12" : "size-10",
-                      call.isMuted
-                        ? "bg-bad/10 text-bad hover:bg-bad/15 hover:text-bad"
-                        : "bg-sunken text-ink hover:bg-hover",
-                    )}
-                  >
-                    {call.isMuted ? (
-                      <MicrophoneSlashIcon aria-hidden="true" weight="fill" className="size-5" />
-                    ) : (
-                      <MicrophoneIcon aria-hidden="true" weight="fill" className="size-5" />
-                    )}
-                  </Button>
-                </Tooltip>
-                <Button
-                  variant="destructive"
-                  size={isFull ? "lg" : "default"}
-                  className={cn("rounded-full", isFull ? "h-12 px-6" : "h-10 px-5")}
-                  onClick={call.end}
-                >
-                  <PhoneDisconnectIcon aria-hidden="true" weight="fill" className="mr-1.5 size-4" />
-                  End call
-                </Button>
-              </div>
-            ) : (
-              <Button
-                ref={startRef}
-                size="lg"
-                disabled={startDisabled}
-                onClick={call.start}
-                className={cn(
-                  "rounded-full px-6 shadow-[0_10px_24px_-10px_color-mix(in_srgb,var(--primary)_80%,transparent)] disabled:shadow-none",
-                  isFull ? "h-12" : "h-11",
-                )}
-              >
-                <PhoneIcon aria-hidden="true" weight="fill" className="mr-1.5 size-4" />
-                {call.state === "ended" ? "Start voice call" : "Start call"}
-              </Button>
-            )}
-          </div>
-          {call.isActive && (
-            <span className="hidden text-2xs text-muted-foreground sm:inline">
-              <kbd className="rounded border border-line bg-surface px-1.5 py-px font-mono text-[10.5px] text-ink-2 shadow-[inset_0_-1px_0_var(--line)]">
-                Space
-              </kbd>{" "}
-              to mute
-            </span>
-          )}
-        </div>
-      </div>
+      )}
     </section>
   );
 };

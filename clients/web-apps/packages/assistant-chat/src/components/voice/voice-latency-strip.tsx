@@ -72,11 +72,8 @@ const getStageRows = (stages: VoiceTurnStage[]): LatencyRow[] =>
     stage: key,
   }));
 
-const getPipelineStages = (latency: VoiceTurnLatency) =>
-  isRealtimeVoiceTurn(latency) ? null : getPipelineTurnStages(latency);
-
 const getBreakdownRows = (latency: VoiceTurnLatency): LatencyRow[] => {
-  const stages = getPipelineStages(latency);
+  const stages = isRealtimeVoiceTurn(latency) ? null : getPipelineTurnStages(latency);
   if (stages) return getStageRows(stages);
 
   return [
@@ -194,36 +191,5 @@ export const VoiceLatencyStrip = ({
         );
       })}
     </dl>
-  );
-};
-
-/**
- * A pipeline turn's stages as one bar, each segment as wide as its share of caller-to-speaking.
- * Decorative: the latency strip lists the same figures as text. Renders nothing for realtime turns.
- */
-export const VoiceStageBar = ({
-  latency,
-  className,
-}: {
-  latency: VoiceTurnLatency;
-  className?: string;
-}) => {
-  const stages = getPipelineStages(latency)?.filter((stage) => stage.ms > 0);
-  if (!stages?.length) return null;
-
-  return (
-    <div aria-hidden="true" className={cn("flex h-2 min-w-0 gap-0.5", className)}>
-      {stages.map((stage) => (
-        <Tooltip key={stage.key} content={`${STAGE_COPY[stage.key].label} ${duration(stage.ms)}`}>
-          <span
-            className={cn(
-              "h-full min-w-1 basis-0 rounded-full transition-[flex-grow] duration-500 motion-reduce:transition-none",
-              STAGE_TONES[stage.key],
-            )}
-            style={{ flexGrow: stage.ms }}
-          />
-        </Tooltip>
-      ))}
-    </div>
   );
 };

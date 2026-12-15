@@ -23,6 +23,9 @@ export type VoiceSessionResponse = {
 export type VoiceCallState =
   "idle" | "connecting" | "listening" | "thinking" | "speaking" | "ended" | "error";
 
+/** Whose voice a live audio level belongs to. */
+export type VoiceAudioSource = "caller" | "agent";
+
 export type VoiceToolCall = { name: string; durationMs?: number; isRunning?: boolean };
 
 export type VoiceTurnLatency = {

@@ -1,4 +1,5 @@
-# LiveKit runs independently of dekit. Start it before llmpipeline:
+# dekit runs this file as its `livekit` service (scripts/livekit.mjs), in the foreground.
+# To run it by hand instead:
 #   docker compose -f deploy/livekit/docker-compose.yml up -d
 #   docker compose -f deploy/livekit/docker-compose.yml down
 #

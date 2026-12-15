@@ -180,17 +180,21 @@ const config = {
           "0%,70%,100%": { opacity: "1" },
           "20%,50%": { opacity: "0" },
         },
-        "voice-bar": {
-          "0%,100%": { transform: "scaleY(0.35)" },
-          "50%": { transform: "scaleY(1)" },
-        },
         "voice-ripple": {
           "0%": { transform: "scale(1)", opacity: "0.7" },
           "100%": { transform: "scale(1.6)", opacity: "0" },
         },
-        "voice-breathe": {
-          "0%,100%": { transform: "scale(1)", opacity: "0.5" },
-          "50%": { transform: "scale(1.06)", opacity: "1" },
+        "voice-glow": {
+          "0%,100%": { transform: "scale(0.98)", opacity: "0.75" },
+          "50%": { transform: "scale(1.08)", opacity: "0.95" },
+        },
+        "voice-think-pulse": {
+          "0%,100%": { transform: "scale(0.95)" },
+          "50%": { transform: "scale(1.03)" },
+        },
+        "voice-twinkle": {
+          "0%,100%": { transform: "scale(0.5)", opacity: "0.3" },
+          "50%": { transform: "scale(1)", opacity: "1" },
         },
         "voice-dot": {
           "0%,80%,100%": { transform: "translateY(0)", opacity: "0.3" },
@@ -201,9 +205,10 @@ const config = {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
         "caret-blink": "caret-blink 1.25s ease-out infinite", // Required for OTP field
-        "voice-bar": "voice-bar 1s ease-in-out infinite",
         "voice-ripple": "voice-ripple 2.4s cubic-bezier(0.2, 0.6, 0.35, 1) infinite",
-        "voice-breathe": "voice-breathe 2.8s ease-in-out infinite",
+        "voice-glow": "voice-glow 6s ease-in-out infinite",
+        "voice-think-pulse": "voice-think-pulse 3.6s ease-in-out infinite",
+        "voice-twinkle": "voice-twinkle 3.6s ease-in-out infinite",
         "voice-dot": "voice-dot 1.2s ease-in-out infinite",
       },
     },
