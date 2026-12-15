@@ -16,9 +16,28 @@ const TOOL_CALLS_KEY = "tool_calls";
 const FRAMES_KEY = "frames";
 const TOOL_CALL_ID_KEY = "tool_call_id";
 const HISTORY_KEY = "voice_history";
-const KB_CONTEXT_PATTERN = /\[Knowledge Base Context\][\s\S]*?\[\/Knowledge Base Context\]\s*/g;
+const KB_CONTEXT_OPEN = "[Knowledge Base Context]";
+const KB_CONTEXT_CLOSE = "[/Knowledge Base Context]";
 
-const toCallerText = (content: string): string => content.replace(KB_CONTEXT_PATTERN, "").trim();
+const stripKnowledgeBaseContext = (content: string): string => {
+  let result = "";
+  let cursor = 0;
+
+  while (cursor < content.length) {
+    const start = content.indexOf(KB_CONTEXT_OPEN, cursor);
+    if (start === -1) break;
+    const end = content.indexOf(KB_CONTEXT_CLOSE, start + KB_CONTEXT_OPEN.length);
+    if (end === -1) break;
+
+    result += content.slice(cursor, start);
+    cursor = end + KB_CONTEXT_CLOSE.length;
+    while (cursor < content.length && content.charAt(cursor).trim() === "") cursor += 1;
+  }
+
+  return (result + content.slice(cursor)).trim();
+};
+
+const toCallerText = stripKnowledgeBaseContext;
 
 const toTime = (value: string): number => new Date(value).getTime();
 
