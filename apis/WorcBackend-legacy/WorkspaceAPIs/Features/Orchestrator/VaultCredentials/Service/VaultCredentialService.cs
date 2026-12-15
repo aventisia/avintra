@@ -1473,6 +1473,32 @@ public class VaultCredentialService : IVaultCredentialService
         return serviceResponse;
     }
 
+    private static readonly HashSet<string> WhitespaceTrimmedSecretFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ApiKey", "ApiKeySid", "ApiKeySecret", "AccessToken", "AuthToken", "SecretAccessKey", "SessionToken", "Key"
+    };
+
+    private static string TrimSecretWhitespace(string rawJson)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(rawJson) is not System.Text.Json.Nodes.JsonObject jsonObject)
+        {
+            return rawJson;
+        }
+
+        foreach (var property in jsonObject.ToList())
+        {
+            if (WhitespaceTrimmedSecretFields.Contains(property.Key) &&
+                property.Value is System.Text.Json.Nodes.JsonValue value &&
+                value.TryGetValue<string>(out var text) &&
+                text.Trim() != text)
+            {
+                jsonObject[property.Key] = text.Trim();
+            }
+        }
+
+        return jsonObject.ToJsonString();
+    }
+
     private VaultCredentialValidationResult ValidateData(VaultCredentialTypesEnum type, object data)
     {
         var validationResult = new VaultCredentialValidationResult();
@@ -1485,7 +1511,7 @@ public class VaultCredentialService : IVaultCredentialService
 
         };
 
-        var rawJson = System.Text.Json.JsonSerializer.Serialize(data, jsonOptions);
+        var rawJson = TrimSecretWhitespace(System.Text.Json.JsonSerializer.Serialize(data, jsonOptions));
 
         if (IsMicrosoftOAuthCredentialType(type))
         {

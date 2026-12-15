@@ -26,6 +26,7 @@ from livekit.agents import (
     JobContext,
     JobExecutorType,
     JobProcess,
+    JobRequest,
     WorkerOptions,
     cli,
 )
@@ -79,6 +80,36 @@ class VoiceWorker:
                 return
             except TimeoutError:
                 delay = min(delay * 2, WORKER_RESTART_MAX_DELAY_SECONDS)
+
+
+async def review_job_request(request: JobRequest) -> None:
+    # IMPORTANT NOTE: a worker that accepts first and rejects inside the entrypoint
+    # ends the job as a success, so LiveKit never offers the call to another worker.
+    # Rejecting here, before accept, lets a healthy worker take it.
+    try:
+        claims = parse_job_metadata(request.job.metadata)
+        validate_job(
+            claims,
+            agent_name=request.agent_name,
+            expected_agent_name=settings.LIVEKIT_AGENT_NAME,
+            room_name=request.room.name,
+        )
+    except VoiceSessionRejected as error:
+        logger.warning("[voice-agent] declined job offer %s: %s", request.id, error)
+        await request.reject()
+        return
+    await request.accept()
+
+
+def _log_worker_events() -> None:
+    # IMPORTANT NOTE: without a handler on livekit.agents, worker registration and
+    # job-offer messages never reach the container log, so a misbehaving worker
+    # is invisible. Attach the API's handlers at INFO.
+    worker_logger = logging.getLogger("livekit.agents")
+    worker_logger.setLevel(logging.INFO)
+    for handler in logger.handlers:
+        if handler not in worker_logger.handlers:
+            worker_logger.addHandler(handler)
 
 
 async def entrypoint(ctx: JobContext) -> None:
@@ -315,10 +346,12 @@ def worker_options() -> WorkerOptions:
             "LIVEKIT_API_SECRET are required to run the voice worker."
         )
     ws_url = livekit_server_ws_url()
+    _log_worker_events()
     logger.info("[voice-agent] starting worker '%s' for %s", settings.LIVEKIT_AGENT_NAME, ws_url)
 
     return WorkerOptions(
         entrypoint_fnc=entrypoint,
+        request_fnc=review_job_request,
         prewarm_fnc=prewarm,
         agent_name=settings.LIVEKIT_AGENT_NAME,
         ws_url=ws_url,
