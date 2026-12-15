@@ -1,0 +1,25 @@
+meta {
+  name: Get voice conversation history
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/conversations/{{VOICE_CONVERSATION_ID}}/history
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.data.conversation.id: eq "{{VOICE_CONVERSATION_ID}}"
+}
+
+docs {
+  > Returns one caller-owned voice conversation with its history envelope.
+  > `session` is null for legacy rows without a carrier; `messages` excludes
+  > the internal carrier and redaction-hidden rows.
+}

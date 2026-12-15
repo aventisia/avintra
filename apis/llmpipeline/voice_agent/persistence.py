@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
@@ -232,6 +233,7 @@ class VoiceRealtimeTranscriptWriter:
         message_id: str | None = None,
         timing: dict | None = None,
         turn_id: int | None = None,
+        interrupted: bool | None = None,
     ) -> None:
         text = text.strip()
         if self._task is None or not text or role not in ("user", "assistant"):
@@ -246,7 +248,7 @@ class VoiceRealtimeTranscriptWriter:
         )
         if message_id:
             message.id = message_id
-        metadata = self._row_metadata(role, timing, turn_id)
+        metadata = self._row_metadata(role, timing, turn_id, interrupted=interrupted)
         self._queue.put_nowait((message, metadata, self._agent_settings))
 
     def add_tool_call(self, tool_call: dict) -> None:
@@ -262,11 +264,21 @@ class VoiceRealtimeTranscriptWriter:
             tool_call_id=tool_call_id,
             name=str(tool_call.get("name") or ""),
         )
+        voice_history: dict | None = None
+        args = tool_call.get("args")
+        if isinstance(args, dict) and args:
+            voice_history = {
+                "schemaVersion": 1,
+                "kind": "annotations",
+                "toolArgs": copy.deepcopy(args),
+            }
         metadata = {
             **(self._row_metadata("tool", None, tool_call.get("turnId")) or {}),
             "status": tool_call.get("status"),
             "duration_ms": tool_call.get("duration_ms"),
         }
+        if voice_history is not None:
+            metadata["voice_history"] = voice_history
         self._queue.put_nowait((message, metadata, self._agent_settings))
 
     def _row_metadata(
@@ -274,6 +286,7 @@ class VoiceRealtimeTranscriptWriter:
         role: str,
         timing: dict | None,
         turn_id: int | None = None,
+        interrupted: bool | None = None,
     ) -> dict | None:
         metadata: dict = {}
         if role in ("assistant", "tool"):
@@ -285,6 +298,12 @@ class VoiceRealtimeTranscriptWriter:
         if role == "assistant" and self._pending_handover is not None:
             metadata["voice_handover"] = self._pending_handover
             self._pending_handover = None
+        if role == "assistant" and interrupted:
+            metadata["voice_history"] = {
+                "schemaVersion": 1,
+                "kind": "annotations",
+                "interrupted": True,
+            }
         return metadata or None
 
     async def flush(self) -> None:

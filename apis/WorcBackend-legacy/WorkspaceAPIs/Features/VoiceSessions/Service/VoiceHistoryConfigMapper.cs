@@ -1,0 +1,173 @@
+using JsonException = System.Text.Json.JsonException;
+using JsonSerializer = System.Text.Json.JsonSerializer;
+using WorkspaceAPIs.Features.VoiceSessions.DTOs;
+
+namespace WorkspaceAPIs.Features.VoiceSessions.Service;
+
+/// <summary>
+/// Builds display-safe voice-history snapshots from resolved settings.
+/// </summary>
+public static class VoiceHistoryConfigMapper
+{
+    private static readonly JsonSerializerOptions CarrierJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+    };
+
+    /// <summary>
+    /// Maps resolved settings to the allowlisted history snapshot.
+    /// </summary>
+    public static VoiceHistoryConfigDto FromSettings(VoiceAgentSettingsDto settings)
+    {
+        return new VoiceHistoryConfigDto
+        {
+            SchemaVersion = VoiceHistoryMetadata.SchemaVersion,
+            AgentName = settings.AgentName,
+            FlowId = settings.FlowId,
+            FlowVersionId = settings.FlowVersionId,
+            EngineMode = settings.EngineMode,
+            FirstSpeaker = settings.FirstSpeaker,
+            HasIntroduction = !string.IsNullOrWhiteSpace(settings.Introduction),
+            PreemptiveGeneration = settings.PreemptiveGeneration,
+            CallRecording = settings.CallRecording,
+            CallRecordingConsentRequired = settings.CallRecordingConsentRequired,
+            NoiseCancellation = settings.NoiseCancellation,
+            Llm = FromModel(settings.Llm),
+            Stt = FromModel(settings.Stt),
+            Tts = FromModel(settings.Tts),
+            Realtime = FromModel(settings.Realtime),
+            TtsVoice = settings.TtsVoice is null
+                ? new VoiceHistoryVoiceDto()
+                : new VoiceHistoryVoiceDto
+                {
+                    Language = settings.TtsVoice.Language,
+                    Voice = settings.TtsVoice.Voice,
+                    Speed = settings.TtsVoice.Speed,
+                },
+            Tools = (settings.Tools ?? []).Select(tool => new VoiceHistoryToolDto
+            {
+                Tool = tool?.Tool,
+                Actions = (tool?.Actions ?? []).Select(action => new VoiceHistoryToolActionDto
+                {
+                    Action = action?.Action,
+                    Approval = action?.Approval ?? "auto",
+                }).ToList(),
+            }).ToList(),
+            KnowledgeBase = new VoiceHistoryKnowledgeBaseDto
+            {
+                Names = settings.KnowledgeBase?.Names?.ToList() ?? [],
+                TopK = settings.KnowledgeBase?.TopK ?? 5,
+                SourceThreshold = settings.KnowledgeBase?.SourceThreshold,
+            },
+            Skills = settings.Skills?.ToList() ?? [],
+            MaxShortTermTurns = settings.Memory?.MaxShortTermTurns,
+            ManagerChain = (settings.ManagerChain ?? []).Select(manager => new VoiceHistoryManagerDto
+            {
+                FlowVersionId = manager?.FlowVersionId ?? Guid.Empty,
+                FlowId = manager?.FlowId ?? Guid.Empty,
+                AgentName = manager?.AgentName ?? string.Empty,
+                EngineMode = manager?.EngineMode,
+                Llm = manager?.Llm is null ? null : FromModel(manager.Llm),
+                TtsVoice = manager?.TtsVoice is null
+                    ? null
+                    : new VoiceHistoryVoiceDto
+                    {
+                        Language = manager.TtsVoice.Language,
+                        Voice = manager.TtsVoice.Voice,
+                        Speed = manager.TtsVoice.Speed,
+                    },
+            }).ToList(),
+            Escalation = new VoiceHistoryEscalationDto
+            {
+                Enabled = settings.Escalation?.Enabled ?? false,
+                Fallback = settings.Escalation?.Fallback ?? "reprompt",
+                HasFallbackMessage = !string.IsNullOrWhiteSpace(settings.Escalation?.FallbackMessage),
+                Rules = (settings.Escalation?.Rules ?? []).Select(rule => new VoiceHistoryEscalationRuleDto
+                {
+                    Id = rule?.Id ?? string.Empty,
+                    Type = rule?.Type ?? string.Empty,
+                    Label = rule?.Label ?? string.Empty,
+                }).ToList(),
+            },
+            Redaction = new VoiceHistoryRedactionDto
+            {
+                Enabled = settings.Redaction?.Enabled ?? false,
+                Categories = ReadRedactionCategories(settings.Redaction),
+            },
+        };
+    }
+
+    /// <summary>
+    /// Serializes the snapshot to a config object for carrier storage.
+    /// </summary>
+    public static JsonObject ToConfigObject(VoiceHistoryConfigDto config)
+    {
+        var node = JsonSerializer.SerializeToNode(config);
+        return node as JsonObject ?? new JsonObject { ["schemaVersion"] = VoiceHistoryMetadata.SchemaVersion };
+    }
+
+    /// <summary>
+    /// Reads the recorded session envelope from a carrier row.
+    /// </summary>
+    public static VoiceHistorySessionDto? FromCarrier(JsonDocument? metadata)
+    {
+        if (metadata is null)
+            return null;
+
+        VoiceHistoryConfigDto? config = null;
+        var configElement = VoiceHistoryMetadata.ReadConfig(metadata);
+        if (configElement.HasValue)
+        {
+            try
+            {
+                config = JsonSerializer.Deserialize<VoiceHistoryConfigDto>(
+                    configElement.Value.GetRawText(),
+                    CarrierJsonOptions);
+            }
+            catch (JsonException)
+            {
+                config = null;
+            }
+        }
+
+        return new VoiceHistorySessionDto
+        {
+            SchemaVersion = VoiceHistoryMetadata.SchemaVersion,
+            Recorded = true,
+            Mode = VoiceHistoryMetadata.ReadMode(metadata) ?? VoiceHistoryMetadata.ModeNotRecorded,
+            Config = config,
+        };
+    }
+
+    private static VoiceHistoryModelDto FromModel(VoiceModelSettingsDto? model)
+    {
+        if (model is null)
+            return new VoiceHistoryModelDto();
+
+        return new VoiceHistoryModelDto
+        {
+            Provider = model.Provider,
+            Model = model.Model,
+            Temperature = model.Temperature,
+            TopP = model.TopP,
+            MaxOutputTokens = model.MaxOutputTokens,
+            ReasoningEffort = model.ReasoningEffort,
+            ThinkingBudget = model.ThinkingBudget,
+        };
+    }
+
+    private static List<string> ReadRedactionCategories(VoiceRedactionSettings? redaction)
+    {
+        var categories = new List<string>();
+        if (redaction?.Categories is null)
+            return categories;
+        foreach (var category in redaction.Categories)
+        {
+            var name = category?.Name;
+            if (!string.IsNullOrWhiteSpace(name))
+                categories.Add(name.Trim());
+        }
+
+        return categories;
+    }
+}

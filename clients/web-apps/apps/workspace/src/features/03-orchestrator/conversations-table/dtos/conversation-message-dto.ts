@@ -3,6 +3,7 @@ export enum ConversationMessageSenderEnum {
   USER = "User",
   ASSISTANT = "Assistant",
   SYSTEM = "System",
+  TOOL = "Tool",
 }
 
 // DTO

@@ -177,6 +177,43 @@ def test_compose_transcript_payload_carries_voice_metadata():
     }
 
 
+def test_compose_transcript_payload_carries_redacted_annotations():
+    conversation = SimpleNamespace(
+        id="11111111-1111-1111-1111-111111111111",
+        flow_version_id="22222222-2222-2222-2222-222222222222",
+    )
+    messages = [
+        SimpleNamespace(
+            role="assistant",
+            content="Half an answer",
+            message_metadata={
+                "voice_history": {
+                    "kind": "annotations",
+                    "interrupted": True,
+                    "schemaVersion": 1,
+                },
+            },
+        ),
+        SimpleNamespace(
+            role="tool",
+            content="demo-result",
+            message_metadata={
+                "voice_history": {
+                    "kind": "annotations",
+                    "toolArgs": {"email": "[REDACTED:Email]"},
+                },
+            },
+        ),
+    ]
+
+    payload = compose_transcript_payload(conversation, messages)
+
+    assert payload["transcript"][0]["voice_history"] == {"interrupted": True}
+    assert payload["transcript"][1]["voice_history"] == {
+        "toolArgs": {"email": "[REDACTED:Email]"}
+    }
+
+
 class _RecordingClient:
     def __init__(self, *responses: int | Exception):
         self._responses = list(responses)

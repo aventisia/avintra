@@ -31,6 +31,7 @@ STATUS_FAILED = "failed"
 
 _HIDDEN_STATUSES = frozenset({STATUS_PENDING, STATUS_FAILED})
 _SEARCH_EXCLUDED_KEYS = frozenset({"redaction", "frames", "voice_turn_timing"})
+_MAX_SEARCH_TEXT_CHARS = 8000
 
 _APPLY_UPDATE = text(
     """
@@ -189,7 +190,12 @@ def search_text(content: str, metadata: Mapping[str, Any] | None) -> str:
     }
     if searchable:
         parts.append(json.dumps(searchable, ensure_ascii=False, default=str))
-    return "\n".join(parts).strip()
+    text = "\n".join(parts).strip()
+    # IMPORTANT NOTE: metadata can carry large tool arguments, so the model
+    # input is bounded instead of growing with the stored payload.
+    if len(text) > _MAX_SEARCH_TEXT_CHARS:
+        return text[:_MAX_SEARCH_TEXT_CHARS]
+    return text
 
 
 def redacted_update(
@@ -215,12 +221,55 @@ def redacted_update(
             policy.mode,
         )
 
+    voice_history_counts: dict[str, int] = {}
+    voice_history_patch: dict[str, Any] | None = None
+    history = metadata.get("voice_history")
+    # IMPORTANT NOTE: only toolArgs carries caller PII; schemaVersion, kind,
+    # interrupted, and internal are structural and stay out of redaction.
+    # The writer stores dict toolArgs only, but list/str shapes are masked too
+    # so a future writer cannot leak them.
+    tool_args = history.get("toolArgs") if isinstance(history, dict) else None
+    if isinstance(tool_args, dict):
+        redacted_args = copy.deepcopy(tool_args)
+        voice_history_counts = redact_structure_with_values(
+            redacted_args,
+            pairs,
+            policy.mode,
+        )
+        if voice_history_counts:
+            voice_history_patch = {**history, "toolArgs": redacted_args}
+    elif isinstance(tool_args, list):
+        redacted_args = copy.deepcopy(tool_args)
+        list_counts: dict[str, int] = {}
+        for index, item in enumerate(redacted_args):
+            if isinstance(item, str):
+                masked, current = redact_values(item, pairs, mode=policy.mode)
+                if current:
+                    redacted_args[index] = masked
+                    list_counts = add_counts(list_counts, current)
+            else:
+                current = redact_structure_with_values(item, pairs, policy.mode)
+                if current:
+                    list_counts = add_counts(list_counts, current)
+        voice_history_counts = list_counts
+        if voice_history_counts:
+            voice_history_patch = {**history, "toolArgs": redacted_args}
+    elif isinstance(tool_args, str) and tool_args:
+        redacted_text, voice_history_counts = redact_values(
+            tool_args, pairs, mode=policy.mode
+        )
+        if voice_history_counts:
+            voice_history_patch = {**history, "toolArgs": redacted_text}
+
     frames = _redacted_frames(metadata, pairs, policy)
+    combined_counts = add_counts(counts, metadata_counts)
+    combined_counts = add_counts(combined_counts, voice_history_counts)
     patch = _metadata_patch(
         metadata,
-        add_counts(counts, metadata_counts),
+        combined_counts,
         frames,
         tool_calls if metadata_counts else None,
+        voice_history_patch,
     )
     return RedactionUpdate(
         id=row_id,
@@ -252,6 +301,7 @@ def _metadata_patch(
     counts: Mapping[str, int],
     frames: list[dict[str, Any]] | None,
     tool_calls: list[dict[str, Any]] | None = None,
+    voice_history: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     existing = _redaction_block(metadata) or {}
     existing_categories = existing.get("categories")
@@ -261,6 +311,9 @@ def _metadata_patch(
     for category, count in counts.items():
         categories[category] = categories.get(category, 0) + count
 
+    # IMPORTANT NOTE: the patch replaces voice_history wholesale
+    # (last-writer-wins); the pass is single-writer and the patch carries the
+    # full redacted toolArgs derived from the stored row, so no merge is needed.
     patch: dict[str, Any] = {
         "redaction": {
             "status": STATUS_REDACTED,
@@ -272,6 +325,8 @@ def _metadata_patch(
         patch["frames"] = frames
     if tool_calls is not None:
         patch["tool_calls"] = tool_calls
+    if voice_history is not None:
+        patch["voice_history"] = voice_history
     return patch
 
 
