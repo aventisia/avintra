@@ -3,6 +3,8 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
@@ -128,6 +130,20 @@ def _tool_status(message: Any) -> str:
     return getattr(message, "status", "success")
 
 
+class _VoiceTurnGate:
+    __slots__ = ("lock", "users")
+
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+        self.users = 0
+
+
+_held_voice_turn_guards: ContextVar[frozenset[str]] = ContextVar(
+    "held_voice_turn_guards",
+    default=frozenset(),
+)
+
+
 class ChatService:
     """Execute and stream LangGraph chat requests."""
 
@@ -148,9 +164,7 @@ class ChatService:
         # Conversations with an outstanding approval pause; their graphs are
         # never evicted (a missing graph turns a pending approval into a 409).
         self._pending_approval_conversations: set[str] = set()
-        # Voice conversations whose last attempt was cut off; their checkpoint
-        # may hold the discarded caller turn and is dropped on the next attempt.
-        self._cancelled_voice_turns: set[str] = set()
+        self._voice_turn_gates: dict[str, _VoiceTurnGate] = {}
 
         self.tool_registry = tool_registry
         self.skill_registry = skill_registry
@@ -380,10 +394,34 @@ class ChatService:
             space_id=user.space_id,
         )
 
-    def discard_voice_checkpoint(self, conversation_id: str) -> None:
-        """Mark a cut-off voice attempt's checkpoint for removal on the next turn."""
+    @asynccontextmanager
+    async def voice_turn_guard(
+        self,
+        conversation_id: str,
+    ) -> AsyncIterator[None]:
+        """Serialize voice turns for one conversation until their commit ends."""
 
-        self._cancelled_voice_turns.add(conversation_id)
+        held = _held_voice_turn_guards.get()
+        if conversation_id in held:
+            yield
+            return
+        gate = self._voice_turn_gates.get(conversation_id)
+        if gate is None:
+            gate = _VoiceTurnGate()
+            self._voice_turn_gates[conversation_id] = gate
+        gate.users += 1
+        try:
+            await gate.lock.acquire()
+            token = _held_voice_turn_guards.set(held | {conversation_id})
+            try:
+                yield
+            finally:
+                _held_voice_turn_guards.reset(token)
+                gate.lock.release()
+        finally:
+            gate.users -= 1
+            if gate.users == 0 and self._voice_turn_gates.get(conversation_id) is gate:
+                self._voice_turn_gates.pop(conversation_id, None)
 
     async def stream_normalized(
         self,
@@ -644,17 +682,13 @@ class ChatService:
             if not cleared:
                 return
 
-            # IMPORTANT NOTE: a cancelled or discarded voice attempt can leave
-            # its caller turn in the in-memory checkpoint, and LiveKit may run
-            # a preemptive attempt before the final one for the same utterance.
-            # Reloading the persisted rows drops that stray turn while keeping
-            # a completed turn's checkpoint.
-            if (
-                request.is_voice_agent
-                and not request.is_temp_chat
-                and conversation_id in self._cancelled_voice_turns
-            ):
-                self._cancelled_voice_turns.discard(conversation_id)
+            # IMPORTANT NOTE: voice turns commit history to the DB as one unit
+            # and may be cancelled mid-attempt, so the shared in-memory
+            # checkpoint can hold a stray caller turn or a reply whose
+            # transaction rolled back. Always reloading from persisted rows
+            # keeps one canonical history; voice conversations belong to one
+            # voice session and are never shared with UI turns.
+            if request.is_voice_agent and not request.is_temp_chat:
                 await graph_memory.adelete_thread(conversation_id)
 
             messages, request_messages, persisted_ids, system_prompt = await self._prepare_input(

@@ -12,6 +12,13 @@ from app.core.vault_credential_manager import VaultCredentialManager
 from app.features.auth.authenticated_user import User
 from app.features.litellm.core.credentials import is_byok, resolve_platform_api_credentials
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
+from app.features.litellm.core.provider_registry import strip_catalog_prefix
+
+
+def normalize_gemini_model_id(model: str) -> str:
+    """Return the bare Gemini API model ID for a catalog or API model ID."""
+
+    return strip_catalog_prefix(model, "gemini")
 
 
 def _to_genai_endpoint(base_url: str | None) -> str | None:
@@ -165,7 +172,7 @@ def create_gemini_model(
     # Create Gemini model client.
     # Tool binding and structured output are applied later inside LangGraph nodes.
     chat_model = ChatGoogleGenerativeAI(
-        model=llm_request.model,
+        model=normalize_gemini_model_id(llm_request.model),
         max_tokens=llm_request.max_output_tokens,
         api_key=resolved_api_key,
         base_url=_to_genai_endpoint(resolved_base_url),
