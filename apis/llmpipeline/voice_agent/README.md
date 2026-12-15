@@ -240,6 +240,11 @@ runtime accept exactly the same providers.
   tools and runs them through the shared `ToolExecutor`, so credentials, Corsair,
   Outlook, and custom OpenAPI behaviour match chat. Human-approval actions are
   omitted because a call has no approval UI.
+- Both engines offer an `end_call` tool (a native function tool on realtime, a
+  bound auto-approved platform tool on the pipeline). When it succeeds, the
+  session waits for the agent's goodbye to finish speaking (capped at 12 s),
+  then closes the call with a normal close code. If the caller speaks again
+  first, the pending hang-up is cancelled.
 - With `knowledgeBase.names` set, `search_knowledge` is registered and the model
   is told to search once before a product answer. An interim transcript warms the
   same prefetcher the pipeline uses, so a matching search returns the warm result;

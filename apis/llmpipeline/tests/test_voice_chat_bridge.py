@@ -879,6 +879,9 @@ class _StreamingScriptedModel(BaseChatModel):
             generations=[ChatGeneration(message=self.replies.pop(0))]
         )
 
+    def bind_tools(self, tools, **kwargs):
+        return self
+
     async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
         reply = self.replies.pop(0)
         for piece in _split_once(str(reply.content)):
@@ -1026,7 +1029,7 @@ class TestRealEngineTurn:
 
         # The engine executed the configured tool exactly once.
         assert calls == ["first question"]
-        assert conversation.bound_tools[0] == ["demo_lookup"]
+        assert conversation.bound_tools[0] == ["demo_lookup", "end_call"]
         # A voice turn skips the planner and binds every configured capability.
         assert planner.calls == 0
 
