@@ -104,6 +104,7 @@ const ModelConfigField = ({
         is_json_output: `${name}.is_json_output`,
         max_output_tokens: `${name}.max_output_tokens`,
         reasoning_effort: `${name}.reasoning_effort`,
+        thinking_budget: `${name}.thinking_budget`,
       }) as const,
     [name],
   );
@@ -525,6 +526,19 @@ const ModelConfigField = ({
             label={inline ? "Credential" : `${currentProviderLabel ?? ""} Credentials`}
             modelProvider={providerValue}
             disabled={!modelField.value}
+          />
+        )}
+
+        {isRealtime && (
+          <InputField
+            name={fieldNames.thinking_budget}
+            type="number"
+            label="Thinking budget"
+            fieldSize="sm"
+            min={0}
+            max={32768}
+            step={1}
+            description="Gemini only: caps realtime thinking tokens. Empty uses the provider default, 0 disables thinking."
           />
         )}
       </div>

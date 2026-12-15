@@ -19,10 +19,10 @@ unmounts.
 
 ## Engine modes
 
-| `__EngineMode__Voice` | Builder fields                                                                                                                                                                | Runtime                                                   |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `pipeline` (default)  | Language model, TTS model and voice, STT model.                                                                                                                               | `voice_agent` pipeline through the LangGraph chat engine. |
-| `realtime`            | Realtime model with provider, model, and BYOK credential, plus language, voice, and speed. STT and TTS are hidden; pronunciation is sent to the model as spoken instructions. | `voice_agent` provider speech-to-speech plugin.           |
+| `__EngineMode__Voice` | Builder fields                                                                                                                                                                             | Runtime                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
+| `pipeline` (default)  | Language model, TTS model and voice, STT model.                                                                                                                                            | `voice_agent` pipeline through the LangGraph chat engine. |
+| `realtime`            | Realtime model with provider, model, BYOK credential, thinking budget, plus language, voice, and speed. STT and TTS are hidden; pronunciation is sent to the model as spoken instructions. | `voice_agent` provider speech-to-speech plugin.           |
 
 The engine choice uses the same two-card selector as Opening. Realtime provider,
 model, and credentials come from `ModelConfigField`; language, voice, and speed
@@ -151,7 +151,8 @@ is limited to `none` and `auto`:
 
 - `auto` maps to browser noise suppression, echo cancellation, and auto gain
   control in `@avplatform/voice-client`.
-- `none` turns browser capture processing off.
+- `none` keeps echo cancellation on and turns browser noise suppression and auto
+  gain control off.
 - `standard` and `telephony` are rejected at publish until the self-hosted
   server-side noise-cancellation decision lands. They are not offered in the
   builder.

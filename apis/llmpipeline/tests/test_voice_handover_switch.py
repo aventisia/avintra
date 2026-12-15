@@ -462,6 +462,7 @@ class _StubHandover:
     def __init__(self, targets: dict[str, dict]) -> None:
         self._targets = targets
         self.pending = None
+        self.active_identity = {"id": "flow-primary"}
 
     def resolve_target(self, target_id: str):
         target = self._targets.get(target_id)
@@ -477,6 +478,12 @@ class _StubSession:
         self.prepared: list[tuple] = []
         self.scheduled: list[object] = []
         self.claims = SimpleNamespace()
+        self.failed: list[tuple] = []
+        self.events = SimpleNamespace(
+            handover_failed=lambda *args, **kwargs: self.failed.append(
+                (args, kwargs)
+            )
+        )
 
     async def prepare_handover(
         self,
@@ -555,6 +562,9 @@ def test_pipeline_runner_falls_back_when_the_target_is_unknown(monkeypatch):
     assert frames[-1].text == HANDOVER_FALLBACK_APOLOGY
     assert session.scheduled == []
     assert session.prepared == []
+    assert len(session.failed) == 1
+    (_, kwargs) = session.failed[0]
+    assert kwargs["code"] == "manager_unavailable"
 
 
 def test_pipeline_runner_falls_back_when_the_manager_cannot_be_prepared(monkeypatch):
@@ -571,6 +581,33 @@ def test_pipeline_runner_falls_back_when_the_manager_cannot_be_prepared(monkeypa
     assert [frame.kind for frame in frames] == ["error", "delta"]
     assert frames[-1].text == HANDOVER_FALLBACK_APOLOGY
     assert session.scheduled == []
+
+
+def test_pipeline_runner_flushes_the_realtime_writer_before_loading_history(
+    monkeypatch,
+):
+    target = {"id": "flow-manager", "name": "Billing Manager"}
+    handover = _StubHandover({target["id"]: target})
+    session = _StubSession(handover, _plan())
+    order: list[str] = []
+
+    async def fake_flush() -> None:
+        order.append("flush")
+
+    async def fake_history(_claims):
+        order.append("history")
+        return []
+
+    session.realtime_transcript = SimpleNamespace(flush=fake_flush)
+    monkeypatch.setattr(session_runtime, "load_call_history", fake_history)
+
+    frames = _collect(
+        PipelineHandoverRunner(session),
+        {"requestId": "request", "to": target, "reason": "billing"},
+    )
+
+    assert frames == []
+    assert order == ["flush", "history"]
 
 
 def _delegate_session(chain: list[dict]) -> tuple[VoiceSession, ManagerHandover]:
@@ -632,12 +669,27 @@ def test_delegate_rejects_an_unknown_target():
 def test_delegate_refuses_a_handover_while_a_human_takes_over():
     manager = {"flowId": "flow-manager", "agentName": "Billing Manager"}
     session, handover = _delegate_session([manager])
-    session.escalation = SimpleNamespace(active=True)
+    session.escalation = SimpleNamespace(
+        active=True, is_transferring=True, is_connected=False, is_idle=False
+    )
 
     result = asyncio.run(VoiceSession.delegate(session, "flow-manager", "billing"))
 
-    assert result == "A human is already handling this call. Keep helping the caller."
+    assert result == "A human handoff is already in progress. Keep helping the caller."
     assert handover.pending is None
+
+
+def test_delegate_allows_a_handover_when_escalation_is_only_configured():
+    manager = {"flowId": "flow-manager", "agentName": "Billing Manager"}
+    session, handover = _delegate_session([manager])
+    session.escalation = SimpleNamespace(
+        active=True, is_transferring=False, is_connected=False, is_idle=True
+    )
+
+    result = asyncio.run(VoiceSession.delegate(session, "flow-manager", "billing"))
+
+    assert result.startswith("HANDOVER_CONFIRMATION_REQUIRED")
+    assert handover.pending is not None
 
 
 def test_a_manager_can_ask_to_return_to_the_primary():
@@ -695,8 +747,27 @@ def _realtime_gate_session(pending):
     session.handover_interim_task = None
     session.handover_speaking = False
     session.opening_pending = False
+    session.realtime_turn_id = None
+    session.realtime_caller_stopped_at = None
     session.realtime_caller_final_at = None
-    session.events = SimpleNamespace(resume_listening=lambda: None)
+    session.realtime_first_audio_at = None
+    session.realtime_scripted_opening = []
+    session.realtime_transcript = None
+    session.realtime_usage = None
+    session.recording_redaction_active = False
+    session.pending_assistant_text = ""
+    session.agent_speaking_started_at = None
+    session.agent_spoken_at = None
+    expired: list[tuple] = []
+    reask_events: list[tuple] = []
+    failed_events: list[tuple] = []
+    resumed: list[bool] = []
+    session.events = SimpleNamespace(
+        resume_listening=lambda: resumed.append(True),
+        handover_expired=lambda *args: expired.append(args),
+        handover_reask=lambda *args, **kwargs: reask_events.append((args, kwargs)),
+        handover_failed=lambda *args, **kwargs: failed_events.append((args, kwargs)),
+    )
     session.handover = SimpleNamespace(
         pending=pending,
         resolve_target=lambda target_id: (
@@ -709,6 +780,10 @@ def _realtime_gate_session(pending):
     session.scheduled = []
     session.reasks = []
     session.failures = []
+    session.expired = expired
+    session.reask_events = reask_events
+    session.failed_events = failed_events
+    session.resumed = resumed
 
     async def prepare_handover(
         target,
@@ -725,7 +800,11 @@ def _realtime_gate_session(pending):
     session.schedule_switch = session.scheduled.append
     session.fail_handover = lambda *args, **kwargs: session.failures.append(args)
     session._schedule_handover_reask = session.reasks.append
-    session._speak_handover_failure = lambda: session.failures.append("spoken")
+
+    async def _speak_failure() -> None:
+        session.failures.append("spoken")
+
+    session._speak_handover_failure = _speak_failure
     return session
 
 
@@ -877,6 +956,10 @@ def test_realtime_unclear_answer_repeats_the_question():
     assert pending.attempts == 1
     assert session.reasks == ["May I bring in the billing manager?"]
     assert session.scheduled == []
+    assert len(session.reask_events) == 1
+    (args, kwargs) = session.reask_events[0]
+    assert args[0] == pending.request_id
+    assert kwargs["attempt"] == 1
 
 
 def test_realtime_reasks_stop_at_the_attempt_limit():
@@ -893,6 +976,7 @@ def test_realtime_reasks_stop_at_the_attempt_limit():
     assert session.handover.pending is None
     assert session.reasks == []
     assert session.scheduled == []
+    assert len(session.expired) == 1
 
 
 def test_realtime_an_expired_request_never_switches():
@@ -908,6 +992,40 @@ def test_realtime_an_expired_request_never_switches():
 
     assert session.handover.pending is None
     assert session.scheduled == []
+    assert len(session.expired) == 1
+
+
+def test_realtime_resolve_failure_emits_handover_failed():
+    pending = new_pending_handover(
+        target=_MANAGER_IDENTITY,
+        from_identity=_PRIMARY_IDENTITY,
+        reason="billing",
+    )
+    session = _realtime_gate_session(pending)
+    session.handover.resolve_target = lambda _target_id: None
+
+    asyncio.run(session._handle_handover_answer("yes"))
+
+    assert session.handover_switching is False
+    assert len(session.failed_events) == 1
+    (args, kwargs) = session.failed_events[0]
+    assert kwargs["code"] == "manager_unavailable"
+
+
+def test_escalation_connected_blocks_handover_but_idle_does_not():
+    pending = new_pending_handover(
+        target=_MANAGER_IDENTITY,
+        from_identity=_PRIMARY_IDENTITY,
+        reason="billing",
+    )
+    session = _realtime_gate_session(pending)
+    session.escalation = SimpleNamespace(is_transferring=False, is_connected=True)
+
+    asyncio.run(session._handle_handover_answer("yes"))
+
+    assert session.handover.pending is None
+    assert session.scheduled == []
+    assert session.resumed == [True]
 
 
 def test_realtime_captures_the_question_the_caller_is_answering():
@@ -919,7 +1037,7 @@ def test_realtime_captures_the_question_the_caller_is_answering():
     pending.question = ""
     session = _realtime_gate_session(pending)
     session.handover_question_captured = False
-    session.events = SimpleNamespace(assistant_transcript=lambda _text: None)
+    session.events = SimpleNamespace(assistant_transcript=lambda _text, **_kwargs: None)
     session.realtime_transcript = None
     session.realtime_usage = None
     session.recording_redaction_active = False
@@ -1031,6 +1149,9 @@ def test_apply_handover_reattributes_usage_and_transcript_before_the_manager_spe
             order.append(f"{self.name}:divider")
 
     class _Events:
+        def set_engine(self, _engine: str) -> None:
+            order.append(f"engine:{_engine}")
+
         def set_agent(self, _identity) -> None:
             order.append("set_agent")
 
@@ -1093,6 +1214,7 @@ def test_apply_handover_reattributes_usage_and_transcript_before_the_manager_spe
     assert order.index("transcript:settings") < order.index("usage:settings")
     assert order.index("usage:settings") < order.index("set_agent")
     assert "transcript:divider" in order
+    assert "engine:realtime" in order
     assert session.engine == ENGINE_REALTIME
 
 
@@ -1113,6 +1235,9 @@ def test_pipeline_to_realtime_keeps_the_frame_divider_only():
             self.started = True
 
     class _Events:
+        def set_engine(self, _engine: str) -> None:
+            pass
+
         def set_agent(self, _identity) -> None:
             pass
 
@@ -1160,3 +1285,211 @@ def test_pipeline_to_realtime_keeps_the_frame_divider_only():
     assert writer.started is True
     assert writer.settings == [{"agentName": "Billing Manager"}]
     assert writer.dividers == []
+
+
+def test_build_realtime_runtime_adds_transfer_tool_only_when_idle(monkeypatch):
+    from voice_agent import agent_switch
+    from voice_agent.escalation.models import TRANSFER_TOOL_NAME
+
+    from .voice_test_helpers import voice_claims
+
+    async def fake_build(self):
+        return []
+
+    monkeypatch.setattr(agent_switch.RealtimeToolBridge, "build", fake_build)
+    monkeypatch.setattr(
+        agent_switch, "manager_instructions", lambda _settings, _ctx: "instructions"
+    )
+
+    async def fake_skill(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(agent_switch, "load_realtime_skill_prompt", fake_skill)
+
+    def fake_model(_settings, _user):
+        class _FakeModel:
+            async def aclose(self) -> None:
+                return None
+
+        return _FakeModel()
+
+    monkeypatch.setattr(agent_switch, "build_realtime_model", fake_model)
+
+    claims = voice_claims()
+    events = SimpleNamespace()
+    user = SimpleNamespace()
+
+    idle = SimpleNamespace(
+        settings=SimpleNamespace(active=True, rules=[]),
+        is_idle=True,
+    )
+    runtime = asyncio.run(
+        agent_switch.build_realtime_runtime(
+            claims=claims,
+            agent_settings={},
+            events=events,
+            user=user,
+            context="ctx",
+            on_delegate=None,
+            escalation=idle,
+        )
+    )
+    names = [getattr(tool, "info", SimpleNamespace(name="")).name
+             if hasattr(getattr(tool, "info", None), "name")
+             else str(tool)
+             for tool in runtime.tools]
+    assert any(TRANSFER_TOOL_NAME in name for name in names)
+    asyncio.run(agent_switch.close_realtime_runtime(runtime))
+
+    busy = SimpleNamespace(
+        settings=SimpleNamespace(active=True, rules=[]),
+        is_idle=False,
+    )
+    runtime_busy = asyncio.run(
+        agent_switch.build_realtime_runtime(
+            claims=claims,
+            agent_settings={},
+            events=events,
+            user=user,
+            context="ctx",
+            on_delegate=None,
+            escalation=busy,
+        )
+    )
+    assert runtime_busy.tools == []
+    asyncio.run(agent_switch.close_realtime_runtime(runtime_busy))
+
+    runtime_none = asyncio.run(
+        agent_switch.build_realtime_runtime(
+            claims=claims,
+            agent_settings={},
+            events=events,
+            user=user,
+            context="ctx",
+            on_delegate=None,
+            escalation=None,
+        )
+    )
+    assert runtime_none.tools == []
+    asyncio.run(agent_switch.close_realtime_runtime(runtime_none))
+
+
+def test_post_handover_realtime_runtime_keeps_transfer_tool_with_delegate(monkeypatch):
+    from voice_agent import agent_switch
+    from voice_agent.escalation.models import TRANSFER_TOOL_NAME
+
+    from .voice_test_helpers import voice_claims
+
+    async def fake_build(self):
+        return []
+
+    monkeypatch.setattr(agent_switch.RealtimeToolBridge, "build", fake_build)
+    monkeypatch.setattr(
+        agent_switch, "manager_instructions", lambda _settings, _ctx: "instructions"
+    )
+
+    async def fake_skill(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(agent_switch, "load_realtime_skill_prompt", fake_skill)
+
+    def fake_model(_settings, _user):
+        class _FakeModel:
+            async def aclose(self) -> None:
+                return None
+
+        return _FakeModel()
+
+    monkeypatch.setattr(agent_switch, "build_realtime_model", fake_model)
+
+    claims = voice_claims()
+    events = SimpleNamespace()
+    user = SimpleNamespace()
+
+    idle = SimpleNamespace(
+        settings=SimpleNamespace(active=True, rules=[]),
+        is_idle=True,
+    )
+    runtime = asyncio.run(
+        agent_switch.build_realtime_runtime(
+            claims=claims,
+            agent_settings={},
+            events=events,
+            user=user,
+            context="ctx",
+            on_delegate=lambda _reason: None,
+            delegate_candidates=[{"id": "manager-1"}],
+            escalation=idle,
+        )
+    )
+    names = [
+        getattr(tool, "info", SimpleNamespace(name="")).name
+        if hasattr(getattr(tool, "info", None), "name")
+        else str(tool)
+        for tool in runtime.tools
+    ]
+    assert any(TRANSFER_TOOL_NAME in name for name in names)
+    asyncio.run(agent_switch.close_realtime_runtime(runtime))
+
+
+def test_prepare_handover_pipeline_bridge_carries_escalation_suppression(monkeypatch):
+    from voice_agent.handover import ManagerHandover
+
+    from .voice_test_helpers import voice_claims
+
+    primary = {
+        "flowId": "flow-primary",
+        "flowVersionId": "version-primary",
+        "agentName": "Support Agent",
+        "engineMode": "pipeline",
+        "managerChain": [
+            {
+                "flowId": "flow-manager",
+                "flowVersionId": "version-manager",
+                "agentName": "Billing Manager",
+                "engineMode": "pipeline",
+            }
+        ],
+    }
+    claims = voice_claims()
+    session = object.__new__(VoiceSession)
+    session.handover = ManagerHandover(claims, primary)
+    session.agent_session = SimpleNamespace(llm=SimpleNamespace())
+    session.claims = claims
+    session.engine = "pipeline"
+    session.vad = SimpleNamespace()
+    session.escalation = SimpleNamespace(
+        suppresses_reply=True,
+        release_reply_suppression=lambda: None,
+    )
+    session.events = SimpleNamespace(
+        handover_started=lambda *_a, **_k: None,
+        handover_failed=lambda *_a, **_k: None,
+    )
+
+    async def fake_context(**_kwargs):
+        return "ctx"
+
+    monkeypatch.setattr(
+        session_runtime, "build_handover_context", lambda **_kwargs: "ctx"
+    )
+    monkeypatch.setattr(session_runtime, "build_user", lambda _claims: None)
+    monkeypatch.setattr(
+        session_runtime, "build_pipeline_runtime", lambda **kwargs: SimpleNamespace(
+            engine=kwargs.get("engine"),
+            bridge=kwargs.get("bridge"),
+            stt=None,
+            tts=None,
+            vad=None,
+        )
+    )
+
+    plan = asyncio.run(
+        VoiceSession.prepare_handover(
+            session, session.handover.next_settings, "billing", []
+        )
+    )
+
+    assert plan is not None
+    assert plan.engine == "pipeline"
+    assert plan.pipeline.bridge._suppress_reply() is True

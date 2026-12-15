@@ -1,0 +1,47 @@
+meta {
+  name: Worker cancel refuses another conversation
+  type: http
+  seq: 35
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/transfer/cancel
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_WORKER_TOKEN}}
+}
+
+body:json {
+  {
+      "conversationId": "11111111-2222-3333-4444-555555555555",
+      "callSid": "CA1234567890abcdef"
+  }
+}
+
+script:post-response {
+  const token = bru.getGlobalEnvVar("VOICE_WORKER_TOKEN");
+
+  test("worker cancel coverage is configured (skipped without VOICE_WORKER_TOKEN)", function() {
+    if (!token) {
+      console.warn("Skipping worker cancel cross-conversation assertions: set VOICE_WORKER_TOKEN.");
+      return;
+    }
+    expect(res.getStatus()).to.equal(403);
+  });
+
+  test("a worker token cannot cancel a conversation it is not bound to", function() {
+    if (!token) return;
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody()).to.include("bound");
+  });
+}
+
+docs {
+  > The conversation id does not match the token's conversation claim, so the
+  > worker binding check returns 403 even though authentication succeeds.
+  > Cancel binds the worker to the conversation only (its body carries no room),
+  > so a wrong-room variant cannot apply here. Requires `VOICE_WORKER_TOKEN`.
+}

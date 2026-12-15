@@ -50,9 +50,22 @@ The iframe's own `Origin` header names the Workspace host, so the embed script
 sends the embedding page's origin in `X-Widget-Origin`. The backend normalizes
 that header first and falls back to `Origin`/`Referer` for a same-origin page.
 
-There is no anonymous end endpoint. The worker closes the conversation when the
-call disconnects; a host that needs to release the tenant cap sooner ends it
-through the normal authenticated `assist/voice/sessions/{id}/end` as the owner.
+## End session endpoint
+
+`POST assist/voice/widget/sessions/{conversationId}/end` is anonymous and uses
+the same API key and origin checks as session creation, in order:
+
+1. The key has `widgetSession` and a `FlowId`.
+2. The key belongs to the resolved tenant.
+3. The embedding origin is in the key's `AllowedOrigins`.
+4. The agent has a version for the key's flow; otherwise 404.
+5. An active widget conversation owned by the key's creator on one of those
+   versions is completed with a blind `ExecuteUpdateAsync` write.
+
+The write returns 200 `true` when one row completes and 404 when no active
+row matches, so ending an already-ended or unknown session reports not found.
+Repeating the call never reopens the session: the second call matches zero
+active rows.
 
 ## API key scope
 

@@ -38,11 +38,24 @@ class TransferCoordinator:
         self._attempts = 0
         self._transferring = False
         self._connected = False
+        self._connected_rule: EscalationRule | None = None
         self._suppress_reply = False
 
     @property
     def active(self) -> bool:
         return self.settings.active
+
+    @property
+    def is_transferring(self) -> bool:
+        return self._transferring
+
+    @property
+    def is_connected(self) -> bool:
+        return self._connected
+
+    @property
+    def is_idle(self) -> bool:
+        return not self._transferring and not self._connected
 
     @property
     def suppresses_reply(self) -> bool:
@@ -54,6 +67,26 @@ class TransferCoordinator:
         """Let the engine speak again on the next caller turn."""
 
         self._suppress_reply = False
+
+    async def human_left(self) -> bool:
+        """End a connected human leg and give the call back to the agent."""
+
+        if not self._connected:
+            return False
+        self._connected = False
+        self._suppress_reply = False
+        rule = self._connected_rule
+        self._connected_rule = None
+        restore_audio = getattr(self._handler, "set_caller_audio_enabled", None)
+        if restore_audio is not None:
+            restore_audio(True)
+        if rule is not None:
+            self._session.events.escalation_ended(
+                rule.id,
+                rule.destination.type,
+                label=rule.label,
+            )
+        return True
 
     async def transfer(
         self,
@@ -139,22 +172,32 @@ class TransferCoordinator:
             )
             if outcome.ok:
                 self._connected = True
+                self._connected_rule = rule
                 self._session.events.escalation_connected(
                     rule.id,
                     outcome.destination_type,
                     label=rule.label,
                     fallback=is_fallback,
+                    identity=getattr(self._handler, "human_identity", None),
                 )
                 self._session.enter_passive_mode()
                 return outcome
 
-            self._session.events.escalation_failed(
-                rule.id,
-                outcome.destination_type,
-                label=rule.label,
-                fallback=is_fallback,
-                reason=outcome.code,
-            )
+            if outcome.code == "declined":
+                self._session.events.escalation_declined(
+                    rule.id,
+                    outcome.destination_type,
+                    label=rule.label,
+                    fallback=is_fallback,
+                )
+            else:
+                self._session.events.escalation_failed(
+                    rule.id,
+                    outcome.destination_type,
+                    label=rule.label,
+                    fallback=is_fallback,
+                    reason=outcome.code,
+                )
             last = outcome
 
         await self._run_spoken_fallback()

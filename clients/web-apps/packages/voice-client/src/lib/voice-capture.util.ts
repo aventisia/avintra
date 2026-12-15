@@ -6,8 +6,7 @@ import type { VoiceNoiseCancellation, VoiceSessionError } from "../types/voice-s
  * Maps the resolved noise-cancellation mode to browser capture constraints.
  *
  * IMPORTANT NOTE: echo cancellation stays on in every mode; without it the
- * agent hears its own playback as caller speech. Enhanced cancellation
- * (standard/telephony) is not implemented, so those modes keep only it.
+ * agent hears its own playback as caller speech.
  */
 export const captureOptionsFor = (mode: VoiceNoiseCancellation): AudioCaptureOptions => {
   const enhanced = mode === "auto";

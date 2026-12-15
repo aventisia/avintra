@@ -281,6 +281,53 @@ def build_delegate_tool(
     return llm.function_tool(invoke, raw_schema=schema)
 
 
+def _manager_model(value: Any) -> dict | None:
+    if not isinstance(value, dict):
+        return None
+    if not (
+        str(value.get("provider") or "").strip()
+        or str(value.get("model") or "").strip()
+        or str(value.get("credentialName") or value.get("credential_name") or "").strip()
+    ):
+        return None
+    return value
+
+
+def _manager_voice(value: Any) -> dict | None:
+    if not isinstance(value, dict):
+        return None
+    if not str(value.get("voice") or "").strip():
+        return None
+    return value
+
+
+def _manager_engine_mode(
+    value: Any,
+    *,
+    llm: dict | None,
+    stt: dict | None,
+    tts: dict | None,
+    realtime: dict | None,
+    tts_voice: dict | None,
+) -> str | None:
+    mode = str(value or "").strip()
+    if not mode:
+        return None
+    # IMPORTANT NOTE: a manager published from the default template carries the
+    # pipeline mode with blank model/voice shells; treat that as unset so it
+    # inherits the primary engine instead of forcing a pipeline switch.
+    if (
+        mode.lower() == "pipeline"
+        and llm is None
+        and stt is None
+        and tts is None
+        and realtime is None
+        and tts_voice is None
+    ):
+        return None
+    return mode
+
+
 class ManagerHandover:
     """Track which agent in the registry owns the call and which may take it next."""
 
@@ -465,6 +512,19 @@ class ManagerHandover:
 
         index = self._manager_index(manager)
         depth = (index or 0) + 1
+        llm = _manager_model(manager.get("llm"))
+        stt = _manager_model(manager.get("stt"))
+        tts = _manager_model(manager.get("tts"))
+        realtime = _manager_model(manager.get("realtime"))
+        tts_voice = _manager_voice(manager.get("ttsVoice"))
+        engine_mode = _manager_engine_mode(
+            manager.get("engineMode"),
+            llm=llm,
+            stt=stt,
+            tts=tts,
+            realtime=realtime,
+            tts_voice=tts_voice,
+        )
         merged = dict(self.primary)
         merged.update(
             {
@@ -477,14 +537,19 @@ class ManagerHandover:
                 or self.primary.get("flowVersionId"),
                 "agentRole": AGENT_ROLE_MANAGER,
                 "agentDepth": depth,
-                # Older payloads carry no manager engine keys; those keep the
-                # primary's engine and only switch the answer surface.
-                "engineMode": manager.get("engineMode") or self.primary.get("engineMode"),
-                "llm": manager.get("llm") or self.primary.get("llm"),
-                "stt": manager.get("stt") or self.primary.get("stt"),
-                "tts": manager.get("tts") or self.primary.get("tts"),
-                "realtime": manager.get("realtime") or self.primary.get("realtime"),
-                "ttsVoice": manager.get("ttsVoice") or self.primary.get("ttsVoice"),
+                # IMPORTANT NOTE: a manager inherits the primary engine, model, and
+                # voice only when its own values are omitted or blank template shells.
+                "engineMode": engine_mode
+                if engine_mode is not None
+                else self.primary.get("engineMode"),
+                "introduction": None,
+                "llm": llm if llm is not None else self.primary.get("llm"),
+                "stt": stt if stt is not None else self.primary.get("stt"),
+                "tts": tts if tts is not None else self.primary.get("tts"),
+                "realtime": realtime if realtime is not None else self.primary.get("realtime"),
+                "ttsVoice": tts_voice
+                if tts_voice is not None
+                else self.primary.get("ttsVoice"),
                 "persona": manager.get("persona") or {},
                 "spokenStyleGuidance": manager.get("spokenStyleGuidance")
                 or self.primary.get("spokenStyleGuidance"),

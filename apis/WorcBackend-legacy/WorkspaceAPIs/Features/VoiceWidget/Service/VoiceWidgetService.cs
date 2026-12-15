@@ -17,6 +17,13 @@ public interface IVoiceWidgetService
         string? origin,
         IReadOnlyDictionary<string, string>? variables,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Ends one widget session after the key, origin, and ownership checks.</summary>
+    Task<ServiceResponse<bool>> EndSessionAsync(
+        ApiKey? apiKey,
+        string? origin,
+        Guid conversationId,
+        CancellationToken cancellationToken = default);
 }
 
 /// <inheritdoc />
@@ -137,5 +144,76 @@ public sealed class VoiceWidgetService : IVoiceWidgetService
         if (sessionResponse.StatusCode != 200 || sessionResponse.Data is null)
             ReleaseReservation();
         return sessionResponse;
+    }
+
+    /// <inheritdoc />
+    public async Task<ServiceResponse<bool>> EndSessionAsync(
+        ApiKey? apiKey,
+        string? origin,
+        Guid conversationId,
+        CancellationToken cancellationToken = default)
+    {
+        var serviceResponse = ServiceResponse<bool>.Create("Failed to end widget session.", 500);
+        if (apiKey?.Permissions?.WidgetSession != true || !apiKey.FlowId.HasValue)
+            return serviceResponse.Update("Widget key is not scoped to an agent.", 403);
+
+        var tenantId = apiKey.TenantId;
+        if (tenantId == Guid.Empty || tenantId != _currentTenantService.CurrentTenantId)
+            return serviceResponse.Update("Widget key belongs to another tenant.", 403);
+
+        var normalizedOrigin = ApiKeyHelpers.NormalizeOrigin(origin);
+        if (normalizedOrigin is null || !apiKey.AllowedOrigins.Contains(normalizedOrigin))
+            return serviceResponse.Update("This origin is not allowed for the widget key.", 403);
+
+        var versionIds = await _unitOfWork.FlowVersionRepo
+            .GetByConditionAsync(version =>
+                version.FlowId == apiKey.FlowId.Value &&
+                version.TenantId == tenantId)
+            .IgnoreQueryFilters()
+            .Select(version => version.Id)
+            .ToListAsync(cancellationToken);
+        if (versionIds.Count == 0)
+            return serviceResponse.Update("The widget agent has no version.", 404);
+
+        // IMPORTANT NOTE: the worker heartbeats this row while the call is live, so a
+        // read-then-save write races its xmin token; ending is a blind, idempotent write.
+        var updated = await _unitOfWork.ConversationRepo
+            .GetByConditionAsync(existing =>
+                existing.Id == conversationId &&
+                existing.TenantId == tenantId &&
+                existing.UserId == apiKey.CreatedByUserId &&
+                existing.Channel == ConversationChannelEnum.Voice &&
+                existing.VoiceSource == ConversationVoiceSourceEnum.Widget &&
+                existing.FlowVersionId != null &&
+                versionIds.Contains(existing.FlowVersionId.Value) &&
+                existing.Status == ConversationStatusEnum.Active)
+            .IgnoreQueryFilters()
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(
+                    existing => existing.Status,
+                    ConversationStatusEnum.Completed),
+                cancellationToken);
+
+        if (updated == 0)
+        {
+            var alreadyEnded = await _unitOfWork.ConversationRepo
+                .GetByConditionAsync(existing =>
+                    existing.Id == conversationId &&
+                    existing.TenantId == tenantId &&
+                    existing.UserId == apiKey.CreatedByUserId &&
+                    existing.Channel == ConversationChannelEnum.Voice &&
+                    existing.VoiceSource == ConversationVoiceSourceEnum.Widget &&
+                    existing.FlowVersionId != null &&
+                    versionIds.Contains(existing.FlowVersionId.Value) &&
+                    existing.Status == ConversationStatusEnum.Completed)
+                .IgnoreQueryFilters()
+                .AnyAsync(cancellationToken);
+            if (alreadyEnded)
+                return serviceResponse.Update("Voice session ended.", 200, true);
+
+            return serviceResponse.Update("Voice session not found.", 404);
+        }
+
+        return serviceResponse.Update("Voice session ended.", 200, true);
     }
 }

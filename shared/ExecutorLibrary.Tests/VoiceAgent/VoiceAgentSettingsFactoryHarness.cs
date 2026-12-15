@@ -177,6 +177,52 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual("gpt-4o-mini", effective.Llm.Model);
         });
 
+        failures += Run("Manager from the blank template inherits the primary engine and voice", () =>
+        {
+            var primary = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Support Agent",
+                Parse("""
+                {
+                  "__EngineMode__Voice": "realtime",
+                  "__FirstSpeaker__Voice": "ai",
+                  "__Introduction__Voice": "Hello.",
+                  "__ModelConfig__RealtimeVoice": { "provider": "openai", "model": "gpt-realtime", "credential_name": "byok" },
+                  "__VoiceConfig__TextToSpeech": { "voice": "primary-voice", "language": "en", "speed": 1 }
+                }
+                """));
+            var manager = VoiceAgentSettingsFactory.CreateManager(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Template Manager",
+                Parse("""
+                {
+                  "__ModelConfig__Voice": { "provider": "", "credential_name": "", "model": "", "temperature": 1, "top_p": 1, "max_output_tokens": null, "reasoning_effort": "low" },
+                  "__ModelConfig__SpeechToText": { "provider": "", "credential_name": "", "model": "", "temperature": 1, "top_p": 1, "max_output_tokens": null },
+                  "__ModelConfig__TextToSpeech": { "provider": "", "credential_name": "", "model": "", "temperature": 1, "top_p": 1, "max_output_tokens": null },
+                  "__ModelConfig__RealtimeVoice": { "provider": "", "credential_name": "", "model": "", "temperature": 1, "top_p": 1, "max_output_tokens": null, "reasoning_effort": "medium", "thinking_budget": null },
+                  "__VoiceConfig__TextToSpeech": { "language": "en", "voice": "", "speed": 1 },
+                  "__Goal__Voice": "Billing."
+                }
+                """));
+
+            AssertEqual(null, manager.EngineMode);
+            AssertEqual(null, manager.Llm);
+            AssertEqual(null, manager.Stt);
+            AssertEqual(null, manager.Tts);
+            AssertEqual(null, manager.Realtime);
+            AssertEqual(null, manager.TtsVoice);
+
+            var effective = VoiceAgentSettingsFactory.CreateEffective(primary, manager);
+
+            AssertEqual("realtime", effective.EngineMode);
+            AssertEqual("gpt-realtime", effective.Realtime.Model);
+            AssertEqual("primary-voice", effective.TtsVoice.Voice);
+            AssertEqual(null, effective.Introduction);
+            AssertEqual("Billing.", effective.Persona.Goal);
+        });
+
         failures += Run("Persisted identity is read from metadata.agent", () =>
         {
             AssertEqual(null, VoiceAgentIdentityHelpers.ReadDepth(null));
@@ -740,6 +786,124 @@ public static class VoiceAgentSettingsFactoryHarness
             };
 
             AssertEqual(null, VoiceAgentGraphHelpers.GetVoiceAgentNodeConfig(parsed));
+        });
+
+        failures += Run("Realtime thinking budget resolves from either key and inherits when blank", () =>
+        {
+            var settings = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""
+                {
+                  "__EngineMode__Voice": "realtime",
+                  "__ModelConfig__RealtimeVoice": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinking_budget": 128 }
+                }
+                """));
+
+            AssertEqual(128, settings.Realtime.ThinkingBudget);
+
+            var snake = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""
+                {
+                  "__EngineMode__Voice": "realtime",
+                  "__ModelConfig__RealtimeVoice": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinkingBudget": 64 }
+                }
+                """));
+
+            AssertEqual(64, snake.Realtime.ThinkingBudget);
+
+            var manager = VoiceAgentSettingsFactory.CreateManager(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Thinking Manager",
+                Parse("""
+                {
+                  "__EngineMode__Voice": "pipeline",
+                  "__ModelConfig__RealtimeVoice": { "thinking_budget": 32 }
+                }
+                """));
+
+            AssertEqual(32, manager.Realtime?.ThinkingBudget);
+
+            var effective = VoiceAgentSettingsFactory.CreateEffective(settings, manager);
+            AssertEqual(32, effective.Realtime.ThinkingBudget);
+        });
+
+        failures += Run("Temperature-only manager override keeps the primary provider and model", () =>
+        {
+            var primary = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Support Agent",
+                Parse("""
+                {
+                  "__EngineMode__Voice": "pipeline",
+                  "__ModelConfig__Voice": { "provider": "openai", "model": "gpt-4o-mini", "credential_name": "byok", "temperature": 0.7, "top_p": 1 },
+                  "__ModelConfig__SpeechToText": { "provider": "elevenlabs", "model": "scribe_v2" },
+                  "__ModelConfig__TextToSpeech": { "provider": "elevenlabs", "model": "eleven_flash_v2" }
+                }
+                """));
+            var manager = VoiceAgentSettingsFactory.CreateManager(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Tuning Manager",
+                Parse("""
+                {
+                  "__ModelConfig__Voice": { "temperature": 0.2 }
+                }
+                """));
+
+            AssertEqual(0.2, manager.Llm?.Temperature);
+
+            var effective = VoiceAgentSettingsFactory.CreateEffective(primary, manager);
+
+            AssertEqual("openai", effective.Llm.Provider);
+            AssertEqual("gpt-4o-mini", effective.Llm.Model);
+            AssertEqual("byok", effective.Llm.CredentialName);
+            AssertEqual(0.2, effective.Llm.Temperature);
+            AssertEqual("scribe_v2", effective.Stt.Model);
+        });
+
+        failures += Run("Thinking budget rejects bool, negative, and huge values", () =>
+        {
+            var invalidBool = VoiceNodeFlow(
+                """{ "key": "__ModelConfig__RealtimeVoice", "value": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinking_budget": true } }""");
+            var invalidNegative = VoiceNodeFlow(
+                """{ "key": "__ModelConfig__RealtimeVoice", "value": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinking_budget": -5 } }""");
+            var invalidHuge = VoiceNodeFlow(
+                """{ "key": "__ModelConfig__RealtimeVoice", "value": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinkingBudget": 99999 } }""");
+            var validZero = VoiceNodeFlow(
+                """{ "key": "__ModelConfig__RealtimeVoice", "value": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinking_budget": 0 } }""");
+            var validMax = VoiceNodeFlow(
+                """{ "key": "__ModelConfig__RealtimeVoice", "value": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinkingBudget": 32768 } }""");
+            var validMissing = VoiceNodeFlow(
+                """{ "key": "__ModelConfig__RealtimeVoice", "value": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok" } }""");
+
+            AssertEqual($"Voice agent thinking budget must be a number between 0 and {VoiceAgentGraphHelpers.MaxThinkingBudget}.", VoiceAgentGraphHelpers.ValidateVoiceAgentThinkingBudget(invalidBool));
+            AssertEqual($"Voice agent thinking budget must be a number between 0 and {VoiceAgentGraphHelpers.MaxThinkingBudget}.", VoiceAgentGraphHelpers.ValidateVoiceAgentThinkingBudget(invalidNegative));
+            AssertEqual($"Voice agent thinking budget must be a number between 0 and {VoiceAgentGraphHelpers.MaxThinkingBudget}.", VoiceAgentGraphHelpers.ValidateVoiceAgentThinkingBudget(invalidHuge));
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentThinkingBudget(validZero));
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentThinkingBudget(validMax));
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentThinkingBudget(validMissing));
+            AssertEqual($"Voice agent thinking budget must be a number between 0 and {VoiceAgentGraphHelpers.MaxThinkingBudget}.", VoiceAgentGraphHelpers.ValidateVoiceAgentEngine(invalidHuge));
+        });
+
+        failures += Run("Transcript webhook requires a credential reference with a migration note", () =>
+        {
+            var urlOnly = VoiceNodeFlow(
+                """{ "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" }""");
+            var plainSecret = VoiceNodeFlow("""
+                { "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" },
+                { "key": "__TranscriptWebhookSecret__Voice", "value": "plain-secret-value-123" }
+                """);
+
+            AssertContains("signing credential", VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(urlOnly));
+            AssertContains("credential reference", VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(plainSecret));
+            AssertEqual(null, VoiceAgentGraphHelpers.GetTranscriptWebhookCredentialName(urlOnly));
         });
 
         Console.WriteLine($"\nVoice settings results: {(failures == 0 ? "ALL PASSED" : $"{failures} FAILED")}");

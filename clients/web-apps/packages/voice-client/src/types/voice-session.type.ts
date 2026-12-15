@@ -1,6 +1,6 @@
 export type VoiceSessionMode = "test" | "live";
 
-export type VoiceNoiseCancellation = "none" | "auto" | "standard" | "telephony";
+export type VoiceNoiseCancellation = "none" | "auto";
 
 export type VoiceSessionRequest = {
   flowVersionId: string;
@@ -20,6 +20,8 @@ export type VoiceSessionResponse = {
   noiseCancellation: VoiceNoiseCancellation;
   /** Tool-call cue to play while the agent runs a tool; absent or null when sound effects are off. */
   toolCallCueUrl?: string | null;
+  /** Looping ambience to play during the call; absent or null when sound effects are off. */
+  ambienceUrl?: string | null;
 };
 
 export type VoiceAgentRole = "primary" | "manager";
@@ -36,16 +38,18 @@ export type VoiceAgentIdentity = {
 /** Transient handover indicator for the active call. */
 export type VoiceHandoverState = {
   requestId: string;
-  phase: "started" | "completed" | "failed";
+  phase: "started" | "completed" | "failed" | "expired" | "reask";
   from: VoiceAgentIdentity;
   to: VoiceAgentIdentity;
   reason?: string;
   code?: string;
   message?: string;
+  attempt?: number;
+  question?: string;
 };
 
 export type VoiceCallState =
-  "idle" | "connecting" | "listening" | "thinking" | "speaking" | "ended" | "error";
+  "idle" | "connecting" | "listening" | "thinking" | "speaking" | "transferred" | "ended" | "error";
 
 export type VoiceToolCall = { name: string; durationMs?: number; isRunning?: boolean };
 
@@ -57,6 +61,19 @@ export type VoiceTurnLatency = {
   callerToSpeakingMs: number | null;
   ttftMs: number | null;
   durationMs: number | null;
+  engine?: string;
+  turnKind?: string;
+  turnIndex?: number | null;
+  firstDeltaMs?: number | null;
+  t1VadEndMs?: number | null;
+  t2EotMs?: number | null;
+  t3SttFinalMs?: number | null;
+  t4LlmStartMs?: number | null;
+  t5FirstTokenMs?: number | null;
+  t6TtsStartMs?: number | null;
+  t7FirstTtsFrameMs?: number | null;
+  t8FirstPublishMs?: number | null;
+  ttsStreamed?: boolean | null;
 };
 
 export type VoiceCaptionTurn = {
@@ -88,7 +105,8 @@ export type VoiceConsentState = { decision: VoiceConsentDecision; method: string
 
 export type VoiceEscalationDestinationType = "phone" | "sip";
 
-export type VoiceEscalationPhase = "dialing" | "simulated" | "connected" | "failed";
+export type VoiceEscalationPhase =
+  "dialing" | "simulated" | "connected" | "transferred" | "declined" | "failed" | "ended";
 
 /** Latest escalation attempt the worker reported for the current call. */
 export type VoiceEscalationState = {
@@ -99,6 +117,7 @@ export type VoiceEscalationState = {
   fallback: boolean;
   fallbackChain: string[];
   reason?: string;
+  humanIdentity?: string;
 };
 
 export type VoiceCallSnapshot = {
@@ -114,11 +133,26 @@ export type VoiceCallSnapshot = {
   isReconnecting: boolean;
   consents: Partial<Record<VoiceConsentPurpose, VoiceConsentState>>;
   toolCallCueUrl: string | null;
+  ambienceUrl: string | null;
   escalation: VoiceEscalationState | null;
   /** The agent that owns the call now; null until the server reports one. */
   activeAgent: VoiceAgentIdentity | null;
   /** Live handover banner; cleared once the manager's first turn starts. */
   handover: VoiceHandoverState | null;
+  /** Worker startup timing; null until the session reports ready. */
+  connectionTiming: VoiceConnectionTiming | null;
+  /** Final session duration reported before close; null while the call runs. */
+  sessionDurationMs: number | null;
+};
+
+/** Worker startup timing from the `timing` event with `stage: "connection"`. */
+export type VoiceConnectionTiming = {
+  dispatchWaitMs: number | null;
+  connectMs: number | null;
+  settingsMs: number | null;
+  callerJoinMs: number | null;
+  agentStartMs: number | null;
+  totalMs: number | null;
 };
 
 /** One turn's latency as published by the worker's `voice_turn_timing` payload. */
@@ -131,6 +165,21 @@ export type VoiceTurnTiming = {
   callerToSpeakingMs: number | null;
   ttftMs: number | null;
   durationMs: number | null;
+  engine?: string;
+  turnKind?: string;
+  turnIndex?: number | null;
+  firstDeltaMs?: number | null;
+  reference?: string | null;
+  transcriptToSpeakingMs?: number | null;
+  t1VadEndMs?: number | null;
+  t2EotMs?: number | null;
+  t3SttFinalMs?: number | null;
+  t4LlmStartMs?: number | null;
+  t5FirstTokenMs?: number | null;
+  t6TtsStartMs?: number | null;
+  t7FirstTtsFrameMs?: number | null;
+  t8FirstPublishMs?: number | null;
+  ttsStreamed?: boolean | null;
 };
 
 /** Browser-measured caller speech end (t0) to first audible agent frame (t9). */
@@ -194,6 +243,24 @@ export type VoiceServerEvent =
       timestamp?: number;
     }
   | {
+      type: "handover.expired";
+      conversationId: string;
+      requestId: string;
+      from: VoiceAgentIdentity;
+      to: VoiceAgentIdentity;
+      timestamp?: number;
+    }
+  | {
+      type: "handover.reask";
+      conversationId: string;
+      requestId: string;
+      from: VoiceAgentIdentity;
+      to: VoiceAgentIdentity;
+      attempt: number;
+      question: string;
+      timestamp?: number;
+    }
+  | {
       type: "consent.state";
       conversationId: string;
       purpose: VoiceConsentPurpose;
@@ -228,6 +295,15 @@ export type VoiceServerEvent =
       destinationType: VoiceEscalationDestinationType;
       label: string;
       fallback: boolean;
+      humanIdentity?: string;
+      timestamp?: number;
+    }
+  | {
+      type: "escalation.ended";
+      conversationId: string;
+      ruleId: string;
+      destinationType: VoiceEscalationDestinationType;
+      label: string;
       timestamp?: number;
     }
   | {
@@ -238,6 +314,15 @@ export type VoiceServerEvent =
       label: string;
       fallback: boolean;
       reason: string;
+      timestamp?: number;
+    }
+  | {
+      type: "escalation.declined";
+      conversationId: string;
+      ruleId: string;
+      destinationType: VoiceEscalationDestinationType;
+      label: string;
+      fallback: boolean;
       timestamp?: number;
     }
   | {
@@ -264,11 +349,13 @@ export type VoiceServerEvent =
   | {
       type: "timing";
       conversationId: string;
-      stage: "session" | "turn";
+      stage: "session" | "connection" | "turn";
       durationMs?: number;
       turnId?: number;
+      firstDeltaMs?: number;
       interrupted?: boolean;
       voiceTurnTiming?: VoiceTurnTiming;
+      voiceConnectionTiming?: VoiceConnectionTiming;
       timestamp?: number;
     }
   | {

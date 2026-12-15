@@ -367,6 +367,26 @@ def test_an_invalid_thinking_budget_keeps_the_provider_default(
     assert "thinking_config" not in built.options
 
 
+def test_realtime_thinking_budget_setting_overrides_the_environment(
+    monkeypatch, fake_plugins
+):
+    _resolver(monkeypatch, api_key="google-key")
+    monkeypatch.setenv(realtime_adapters.THINKING_BUDGET_ENV, "0")
+    settings = _realtime_settings(
+        realtime={
+            "provider": "googlegemini",
+            "model": "gemini-3.8-live",
+            "credentialName": "google-key",
+            "thinkingBudget": "128",
+        }
+    )
+
+    build_realtime_model(settings, USER)
+
+    [built] = fake_plugins
+    assert built.options["thinking_config"].thinking_budget == 128
+
+
 @pytest.mark.parametrize(
     ("provider", "stored", "expected"),
     [
@@ -569,7 +589,7 @@ class _FakeTranscriptWriter:
     def __init__(self, claims: VoiceJobClaims, agent_settings: dict) -> None:
         self.claims = claims
         self.agent_settings = agent_settings
-        self.items: list[tuple[str, str, str | None, dict | None]] = []
+        self.items: list[tuple[str, str, str | None, dict | None, int | None]] = []
         self.started = False
         self.closed = False
         self.instances.append(self)
@@ -577,11 +597,14 @@ class _FakeTranscriptWriter:
     def start(self) -> None:
         self.started = True
 
-    def add(self, role, text, message_id=None, timing=None) -> None:
-        self.items.append((role, text, message_id, timing))
+    def add(self, role, text, message_id=None, timing=None, turn_id=None) -> None:
+        self.items.append((role, text, message_id, timing, turn_id))
+
+    async def flush(self) -> None:
+        return None
 
     def add_tool_call(self, tool_call) -> None:
-        self.items.append(("tool", tool_call.get("name", ""), None, tool_call))
+        self.items.append(("tool", tool_call.get("name", ""), None, tool_call, tool_call.get("turnId")))
 
     async def aclose(self) -> None:
         self.closed = True
@@ -1016,13 +1039,16 @@ def test_realtime_transcripts_come_from_provider_events(
     _fake_agent_session(monkeypatch, on_start=on_start)
     _realtime_model(monkeypatch)
 
-    asyncio.run(run_session(ctx, _claims(), _realtime_settings()))
+    asyncio.run(run_session(ctx, _claims(), _realtime_settings(introduction="")))
 
     transcripts = _of_type(_payloads(ctx), "transcript.final")
     assert [(event["role"], event["text"]) for event in transcripts] == [
         ("user", "hello there"),
         ("assistant", "Hi there."),
     ]
+    [user_event, assistant_event] = transcripts
+    assert user_event.get("turnId") is None
+    assert isinstance(assistant_event.get("turnId"), int)
 
 
 def test_realtime_items_are_not_queued_while_the_recording_decision_is_pending(
@@ -1087,10 +1113,13 @@ class _GateStub:
 
 class _RealtimeWriterStub:
     def __init__(self) -> None:
-        self.items: list[tuple[str, str]] = []
+        self.items: list[tuple[str, str, int | None]] = []
 
-    def add(self, role, text, message_id=None, timing=None) -> None:
-        self.items.append((role, text))
+    def add(self, role, text, message_id=None, timing=None, turn_id=None) -> None:
+        self.items.append((role, text, turn_id))
+
+    async def flush(self) -> None:
+        return None
 
 
 class _AgentSessionStub:
@@ -1152,13 +1181,17 @@ def test_the_model_reply_to_the_consent_answer_stays_out_after_resolution():
 
     asyncio.run(run())
 
-    assert writer.items == [("assistant", "Ten dollars.")]
+    assert [(role, text) for role, text, _ in writer.items] == [
+        ("assistant", "Ten dollars.")
+    ]
+    assert writer.items[0][2] is not None
     finals = [
         event
         for event in _of_type(events_published, "transcript.final")
         if event["role"] == "assistant"
     ]
     assert [event["text"] for event in finals] == ["Ten dollars."]
+    assert finals[0]["turnId"] == writer.items[0][2]
 
 
 def test_unscripted_realtime_speech_is_interrupted_while_the_decision_is_pending():
@@ -1282,7 +1315,8 @@ def test_the_delayed_final_of_an_interim_consent_answer_is_not_a_new_turn(monkey
         "No.",
         "Okay, no recording.",
     ]
-    assert writer.items == [("assistant", "Okay, no recording.")]
+    assert writer.items[0][0] == "assistant"
+    assert writer.items[0][1] == "Okay, no recording."
 
 
 @pytest.mark.parametrize("interim", ["Okay.", "Yes.", "Yeah, sure"])
@@ -1614,17 +1648,19 @@ def test_live_realtime_persists_finalized_items_in_spoken_order(
     _realtime_model(monkeypatch)
     _history_loader(monkeypatch)
 
-    asyncio.run(run_session(ctx, _claims(mode="live"), _realtime_settings()))
+    asyncio.run(run_session(ctx, _claims(mode="live"), _realtime_settings(introduction="")))
 
     [writer] = voice_persistence.writers
     assert writer.started is True
     assert writer.closed is True
-    assert [(role, text, message_id) for role, text, message_id, _ in writer.items] == [
+    assert [(role, text, message_id) for role, text, message_id, _, _ in writer.items] == [
         ("user", "hello there", "user-1"),
         ("assistant", "Hi.", "agent-1"),
     ]
     assert writer.items[0][3] is None
     timing = writer.items[1][3]
+    assert writer.items[0][4] is not None
+    assert writer.items[1][4] == writer.items[0][4]
     assert timing["reference"] == "transcript"
     assert timing["caller_to_speaking_ms"] is None
     assert timing["transcript_to_speaking_ms"] is not None
@@ -1670,10 +1706,11 @@ def test_live_realtime_turn_measures_from_caller_speech_end(
     _realtime_model(monkeypatch)
     _history_loader(monkeypatch)
 
-    asyncio.run(run_session(ctx, _claims(), _realtime_settings()))
+    asyncio.run(run_session(ctx, _claims(), _realtime_settings(introduction="")))
 
     [writer] = voice_persistence.writers
     timing = writer.items[0][3]
+    assert writer.items[0][4] is not None
     assert timing["reference"] == "speech_end"
     assert timing["endpointing_ms"] is not None
     assert timing["caller_to_speaking_ms"] is not None
@@ -1720,11 +1757,16 @@ def test_live_realtime_later_turn_without_a_stop_uses_its_own_transcript(
     _realtime_model(monkeypatch)
     _history_loader(monkeypatch)
 
-    asyncio.run(run_session(ctx, _claims(), _realtime_settings()))
+    asyncio.run(run_session(ctx, _claims(), _realtime_settings(introduction="")))
 
     [writer] = voice_persistence.writers
     first = writer.items[0][3]
     second = writer.items[1][3]
+    first_turn = writer.items[0][4]
+    second_turn = writer.items[1][4]
+    assert first_turn is not None
+    assert second_turn is not None
+    assert second_turn != first_turn
     assert first["endpointing_ms"] is not None
     assert second["endpointing_ms"] is None
     assert second["reference"] == "transcript"
@@ -1767,7 +1809,7 @@ def test_live_realtime_late_provider_metrics_do_not_land_on_the_next_turn(
     _realtime_model(monkeypatch)
     _history_loader(monkeypatch)
 
-    asyncio.run(run_session(ctx, _claims(), _realtime_settings()))
+    asyncio.run(run_session(ctx, _claims(), _realtime_settings(introduction="")))
 
     [writer] = voice_persistence.writers
     assert writer.items[0][3]["ttft_ms"] is None
@@ -1814,3 +1856,69 @@ def test_realtime_metrics_reach_the_usage_recorder(monkeypatch, voice_persistenc
     [usage] = voice_persistence.usage
     assert usage.metrics == [collected]
     assert usage.flushes >= 1
+
+
+def test_persist_introduction_emits_a_single_turn_zero_event(monkeypatch):
+    from voice_agent.session_runtime import VoiceSession
+
+    published: list[dict] = []
+    persisted: list[str] = []
+
+    async def fake_persist(_claims, _settings, text: str) -> None:
+        persisted.append(text)
+
+    monkeypatch.setattr(session_runtime, "persist_voice_introduction", fake_persist)
+
+    async def scenario() -> object:
+        session = object.__new__(VoiceSession)
+        session.engine = "realtime"
+        session.agent_settings = {"introduction": "Hello.", "firstSpeaker": "ai"}
+        session.events = SimpleNamespace(
+            assistant_transcript=lambda text, turn_id=None: published.append(
+                {"text": text, "turn_id": turn_id}
+            )
+        )
+        session.introduction_task = None
+        session.realtime_scripted_opening = []
+        session.claims = SimpleNamespace()
+        session.persist_introduction()
+        session.persist_introduction()
+        await asyncio.sleep(0)
+        await session.introduction_task
+        return session
+
+    session = asyncio.run(scenario())
+
+    assert published == [{"text": "Hello.", "turn_id": 0}]
+    assert persisted == ["Hello."]
+    assert session.realtime_scripted_opening == ["Hello."]
+
+
+def test_scripted_opening_suppression_consumes_only_the_echo():
+    from voice_agent.session_runtime import VoiceSession
+
+    session = object.__new__(VoiceSession)
+    session.realtime_scripted_opening = ["Hello."]
+
+    assert session._consume_realtime_scripted_item("  Hello.  ") is True
+    assert session.realtime_scripted_opening == []
+    assert session._consume_realtime_scripted_item("Hello.") is False
+
+
+def test_realtime_writer_rows_carry_the_allocated_turn_id():
+    from voice_agent.persistence import VoiceRealtimeTranscriptWriter
+
+    writer = object.__new__(VoiceRealtimeTranscriptWriter)
+    writer._pending_handover = None
+    writer._agent_settings = {"agentName": "Support Agent"}
+
+    row = writer._row_metadata("assistant", {"ttft_ms": 10}, 7)
+
+    assert row is not None
+    assert row["voice_turn_id"] == 7
+    assert row["voice_turn_timing"] == {"ttft_ms": 10}
+
+    tool_row = writer._row_metadata("tool", None, 7)
+
+    assert tool_row is not None
+    assert tool_row["voice_turn_id"] == 7

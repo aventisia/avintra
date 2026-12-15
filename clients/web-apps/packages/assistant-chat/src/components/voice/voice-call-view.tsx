@@ -44,6 +44,20 @@ const findLastFinalCaption = (turns: VoiceCaptionTurn[], agentName: string) => {
   return `${turn.agent?.name || agentName}: ${turn.text}`;
 };
 
+const INACTIVITY_PROMPT_MS = 45_000;
+
+const isCallInactive = (
+  isActive: boolean,
+  state: string,
+  turns: VoiceCaptionTurn[],
+  callMs: number,
+) => {
+  if (!isActive || state !== "listening" || callMs < INACTIVITY_PROMPT_MS) return false;
+  const last = [...turns].reverse().find((turn) => !turn.isInterim && turn.text);
+  if (!last?.createdAt) return turns.length === 0;
+  return Date.now() - Date.parse(last.createdAt) > INACTIVITY_PROMPT_MS;
+};
+
 /** Moves focus to Mute when a call starts and back to Start when it ends, unless focus is elsewhere. */
 const useCallFocus = (isActive: boolean) => {
   const sectionRef = useRef<HTMLElement>(null);
@@ -125,12 +139,13 @@ export const VoiceCallView = ({
     statusLabel ??
     (call.isReconnecting
       ? "Reconnecting…"
-      : call.isMuted && call.state === "listening"
+      : call.isMuted && call.isActive
         ? "Muted"
         : VOICE_CALL_STATE_LABELS[call.state]);
   // The clock starts with connecting, so the timer is hidden only when no call time exists.
   const showsCallTime =
     call.state !== "idle" && call.state !== "error" && (call.state !== "ended" || call.callMs > 0);
+  const showsInactivityPrompt = isCallInactive(call.isActive, call.state, call.turns, call.callMs);
 
   useSpaceToMute(call.isActive, call.toggleMute);
   const { sectionRef, muteRef, startRef } = useCallFocus(call.isActive);
@@ -138,6 +153,12 @@ export const VoiceCallView = ({
   useEffect(() => {
     if (runningToolKey) sfx.playToolCallCue(call.toolCallCueUrl);
   }, [runningToolKey, call.toolCallCueUrl, sfx]);
+
+  useEffect(() => {
+    if (call.isActive && call.ambienceUrl) sfx.startAmbience(call.ambienceUrl);
+    else sfx.stopAmbience();
+    return () => sfx.stopAmbience();
+  }, [call.isActive, call.ambienceUrl, sfx]);
 
   return (
     <section
@@ -174,10 +195,16 @@ export const VoiceCallView = ({
               </span>
             )}
           </div>
-          {call.isActive && (
+          {call.isActive && call.state !== "transferred" && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-sunken px-2.5 py-0.5 text-hint text-ink-2">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-live" />
               Speaking with {activeAgentName}
+            </span>
+          )}
+          {call.isActive && call.state === "transferred" && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-sunken px-2.5 py-0.5 text-hint text-ink-2">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-live" />A person is
+              handling this call
             </span>
           )}
           {call.handover && (
@@ -197,23 +224,46 @@ export const VoiceCallView = ({
           <div
             role="alert"
             className={cn(
-              "rounded-lg border border-bad/40 bg-bad/10 px-3 py-2 text-hint text-ink",
+              "flex items-center justify-between gap-3 rounded-lg border border-bad/40 bg-bad/10 px-3 py-2 text-hint text-ink",
               isFull ? "mt-3" : "mx-4 mt-3",
             )}
           >
-            {call.error.message}
+            <span>{call.error.message}</span>
+            {call.error.retryable && !call.isActive && (
+              <Button variant="secondary" size="sm" onClick={call.start}>
+                Try again
+              </Button>
+            )}
           </div>
         )}
 
-        {call.escalation && showDiagnostics && (
+        {call.escalation && (
           <p
-            role="status"
+            role={
+              call.escalation.phase === "failed" || call.escalation.phase === "declined"
+                ? "alert"
+                : "status"
+            }
             className={cn(
-              "rounded-lg border border-line bg-sunken px-3 py-2 text-hint text-ink",
+              "rounded-lg border px-3 py-2 text-hint",
+              call.escalation.phase === "failed" || call.escalation.phase === "declined"
+                ? "border-bad/40 bg-bad/10 text-ink"
+                : "border-line bg-sunken text-ink",
               isFull ? "mt-3" : "mx-4 mt-3",
             )}
           >
             {formatVoiceEscalationStatus(call.escalation)}
+          </p>
+        )}
+        {showsInactivityPrompt && (
+          <p
+            role="status"
+            className={cn(
+              "rounded-lg border border-line bg-sunken px-3 py-2 text-center text-hint text-ink",
+              isFull ? "mt-3" : "mx-4 mt-3",
+            )}
+          >
+            Are you still there? Try speaking to continue.
           </p>
         )}
 
@@ -236,6 +286,16 @@ export const VoiceCallView = ({
           )}
         </div>
 
+        {showDiagnostics && call.connectionTiming && (
+          <div className="flex items-center justify-between gap-3 border-t border-line bg-sunken px-4 py-2.5">
+            <span className="text-label uppercase text-muted-foreground">Connection</span>
+            <span className="font-mono text-[11px]/4 text-muted-foreground">
+              {call.connectionTiming.totalMs !== null
+                ? `${Math.round(call.connectionTiming.totalMs)} ms`
+                : "—"}
+            </span>
+          </div>
+        )}
         {showDiagnostics && lastTimedTurn?.latency && (
           <div className="flex items-center justify-between gap-3 border-t border-line bg-sunken px-4 py-2.5">
             <span className="text-label uppercase text-muted-foreground">Last turn</span>

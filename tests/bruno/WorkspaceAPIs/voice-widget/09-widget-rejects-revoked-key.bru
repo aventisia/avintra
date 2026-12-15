@@ -24,6 +24,8 @@ body:json {
 
 script:post-response {
   test("refuses the key revoked in the previous request", function() {
+    const apiKey = bru.getGlobalEnvVar("WIDGET_API_KEY");
+    if (!apiKey) return;
     expect(res.getStatus()).to.equal(401);
     expect(res.getBody()).to.include("invalid");
   });

@@ -35,6 +35,7 @@ export type VoiceRealtimeModelConfig = {
   provider?: string;
   model?: string;
   credential_name?: string;
+  thinking_budget?: number | null;
 };
 
 export type VoiceStageMark = "ready" | "todo" | "idle";

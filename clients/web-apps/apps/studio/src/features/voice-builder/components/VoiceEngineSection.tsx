@@ -112,7 +112,7 @@ export const VoiceEngineSection = ({ renderModelField }: VoiceEngineSectionProps
           <SwitchField
             name={VOICE_FIELDS.preemptiveGeneration}
             label="Preemptive generation"
-            description="Starts generating responses before the caller finishes speaking to reduce response time."
+            description="Pipeline only: starts generating responses before the caller finishes speaking to reduce response time."
             size="sm"
           />
         </div>

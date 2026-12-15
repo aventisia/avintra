@@ -9,6 +9,7 @@ const HALO_STYLES: Record<VoiceCallState, string> = {
   listening: "border-live/60 animate-pulse",
   thinking: "border-dashed border-ink-2/50 animate-spin [animation-duration:2.4s]",
   speaking: "border-primary/40 bg-primary/10 animate-ping [animation-duration:1.6s]",
+  transferred: "border-live/60",
   ended: "border-line",
   error: "border-bad",
 };
@@ -19,6 +20,7 @@ const CORE_STYLES: Record<VoiceCallState, string> = {
   listening: "bg-live/15 ring-2 ring-live",
   thinking: "bg-fill",
   speaking: "bg-primary shadow-[0_0_48px_-6px_var(--primary)]",
+  transferred: "bg-live/15 ring-2 ring-live",
   ended: "bg-sunken",
   error: "bg-bad/15 ring-2 ring-bad",
 };

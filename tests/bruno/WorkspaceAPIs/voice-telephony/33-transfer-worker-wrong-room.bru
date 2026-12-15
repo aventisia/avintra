@@ -1,0 +1,52 @@
+meta {
+  name: Worker transfer refuses a wrong room
+  type: http
+  seq: 33
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/transfer
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_WORKER_TOKEN}}
+}
+
+body:json {
+  {
+      "conversationId": "{{VOICE_WORKER_CONVERSATION_ID}}",
+      "roomName": "bruno-wrong-room",
+      "callerIdentity": "user-{{VOICE_WORKER_OWNER_USER_ID}}",
+      "ruleId": "rule-1",
+      "destinationType": "phone",
+      "destination": "+14155550123",
+      "summary": "Bruno worker wrong-room check"
+  }
+}
+
+script:post-response {
+  const token = bru.getGlobalEnvVar("VOICE_WORKER_TOKEN");
+  const conversationId = bru.getGlobalEnvVar("VOICE_WORKER_CONVERSATION_ID");
+
+  test("worker coverage is configured (skipped without VOICE_WORKER_TOKEN)", function() {
+    if (!token || !conversationId) {
+      console.warn("Skipping worker wrong-room assertions: set VOICE_WORKER_TOKEN and VOICE_WORKER_CONVERSATION_ID.");
+      return;
+    }
+    expect(res.getStatus()).to.equal(403);
+  });
+
+  test("a worker token bound to another room cannot transfer", function() {
+    if (!token || !conversationId) return;
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody()).to.include("bound");
+  });
+}
+
+docs {
+  > The conversation id matches the token's claim but the room does not, so the
+  > worker binding check returns 403 even though authentication succeeds.
+  > Requires `VOICE_WORKER_TOKEN` and `VOICE_WORKER_CONVERSATION_ID`.
+}

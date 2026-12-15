@@ -21,9 +21,14 @@ import pytest
 
 from app.features.custom_tools.url_guard import UnsafeUrlError
 from app.features.langgraph.services.transcript_webhook_service import (
+    WEBHOOK_IDEMPOTENCY_HEADER,
+    WEBHOOK_SIGNATURE_HEADER,
+    WEBHOOK_TIMESTAMP_HEADER,
     compose_transcript_payload,
     deliver_transcript_webhook,
+    sign_transcript_webhook,
     validate_webhook_url,
+    verify_transcript_webhook_signature,
 )
 from app.features.litellm.core.schemas import PronunciationEntry
 from app.features.litellm.tts.litellm_tts_provider import apply_pronunciations
@@ -128,6 +133,10 @@ def test_compose_transcript_payload_includes_transcript_and_agent():
         {"role": "user", "content": "Hi"},
         {"role": "assistant", "content": "Hello"},
     ]
+    assert payload["voice"] == {
+        "has_handover_markers": False,
+        "has_turn_timing": False,
+    }
     assert payload["redaction"] == {
         "redacted": False,
         "mode": "mask",
@@ -138,42 +147,172 @@ def test_compose_transcript_payload_includes_transcript_and_agent():
     assert "ended_at" in payload
 
 
-class _RaisingClient:
-    def __init__(self, exc: Exception):
-        self._exc = exc
+def test_compose_transcript_payload_carries_voice_metadata():
+    conversation = SimpleNamespace(
+        id="11111111-1111-1111-1111-111111111111",
+        flow_version_id="22222222-2222-2222-2222-222222222222",
+    )
+    messages = [
+        SimpleNamespace(
+            role="assistant",
+            content="Billing can help.",
+            message_metadata={
+                "agent": {"id": "flow-manager"},
+                "voice_turn_id": 4,
+                "voice_handover": {"requestId": "request-1"},
+                "voice_turn_timing": {"engine": "pipeline"},
+            },
+        ),
+    ]
 
-    async def post(self, url, json=None):
-        raise self._exc
+    payload = compose_transcript_payload(conversation, messages)
+
+    assert payload["transcript"][0]["agent"] == {"id": "flow-manager"}
+    assert payload["transcript"][0]["voice_turn_id"] == 4
+    assert payload["transcript"][0]["voice_handover"] == {"requestId": "request-1"}
+    assert payload["transcript"][0]["voice_turn_timing"] == {"engine": "pipeline"}
+    assert payload["voice"] == {
+        "has_handover_markers": True,
+        "has_turn_timing": True,
+    }
 
 
-class _StatusClient:
-    def __init__(self, status_code: int):
-        self._status_code = status_code
+class _RecordingClient:
+    def __init__(self, *responses: int | Exception):
+        self._responses = list(responses)
+        self.calls: list[dict] = []
 
-    async def post(self, url, json=None):
-        return httpx.Response(self._status_code)
+    async def post(self, url, content=None, headers=None):
+        self.calls.append({"url": url, "content": content, "headers": headers or {}})
+        outcome = self._responses[min(len(self.calls) - 1, len(self._responses) - 1)]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return httpx.Response(outcome)
 
 
-def test_deliver_transcript_webhook_returns_true_on_success():
+async def _no_sleep(_seconds: float) -> None:
+    return None
+
+
+def test_deliver_transcript_webhook_signs_the_exact_body_and_idempotency_key():
+    client = _RecordingClient(200)
+    payload = {"conversation_id": "conv-1", "message_count": 1}
     delivered = asyncio.run(
         deliver_transcript_webhook(
             "https://example.com/hook",
-            {"conversation_id": "x"},
-            client=_StatusClient(200),
+            payload,
+            client=client,
+            secret="super-secret-signing-key",
         )
     )
+
     assert delivered is True
+    assert len(client.calls) == 1
+    call = client.calls[0]
+    headers = {key.lower(): value for key, value in call["headers"].items()}
+    timestamp = headers[WEBHOOK_TIMESTAMP_HEADER.lower()]
+    signature = headers[WEBHOOK_SIGNATURE_HEADER.lower()]
+    assert headers[WEBHOOK_IDEMPOTENCY_HEADER.lower()] == "voice-transcript-conv-1"
+    assert signature.startswith("sha256=")
+    assert verify_transcript_webhook_signature(
+        "super-secret-signing-key", timestamp, call["content"], signature
+    )
+    assert verify_transcript_webhook_signature(
+        "super-secret-signing-key",
+        timestamp,
+        call["content"],
+        signature,
+        max_age_seconds=300,
+    )
+    assert not verify_transcript_webhook_signature(
+        "super-secret-signing-key",
+        timestamp,
+        call["content"] + b" ",
+        signature,
+    )
+    assert not verify_transcript_webhook_signature(
+        "wrong-secret-signing-key", timestamp, call["content"], signature
+    )
 
 
-def test_deliver_transcript_webhook_warns_and_continues_on_transport_error():
+def test_sign_transcript_webhook_is_hmac_sha256_of_timestamp_dot_body():
+    expected = sign_transcript_webhook("secret-key", "1700000000", b'{"a":1}')
+    assert expected.startswith("sha256=")
+    assert len(expected) == len("sha256=") + 64
+
+
+def test_deliver_transcript_webhook_skips_delivery_without_a_secret():
+    client = _RecordingClient(200)
     delivered = asyncio.run(
         deliver_transcript_webhook(
             "https://example.com/hook",
             {"conversation_id": "x"},
-            client=_RaisingClient(httpx.ConnectError("unreachable")),
+            client=client,
         )
     )
     assert delivered is False
+    assert client.calls == []
+
+
+def test_deliver_transcript_webhook_retries_5xx_with_the_same_idempotency_key():
+    client = _RecordingClient(500, 503, 200)
+    delivered = asyncio.run(
+        deliver_transcript_webhook(
+            "https://example.com/hook",
+            {"conversation_id": "conv-2"},
+            client=client,
+            secret="super-secret-signing-key",
+            sleep=_no_sleep,
+        )
+    )
+
+    assert delivered is True
+    assert len(client.calls) == 3
+    keys = {
+        {k.lower(): v for k, v in call["headers"].items()}[
+            WEBHOOK_IDEMPOTENCY_HEADER.lower()
+        ]
+        for call in client.calls
+    }
+    assert keys == {"voice-transcript-conv-2"}
+    for call in client.calls:
+        headers = {key.lower(): value for key, value in call["headers"].items()}
+        assert verify_transcript_webhook_signature(
+            "super-secret-signing-key",
+            headers[WEBHOOK_TIMESTAMP_HEADER.lower()],
+            call["content"],
+            headers[WEBHOOK_SIGNATURE_HEADER.lower()],
+        )
+
+
+def test_deliver_transcript_webhook_bounds_retries_on_repeated_5xx():
+    client = _RecordingClient(500)
+    delivered = asyncio.run(
+        deliver_transcript_webhook(
+            "https://example.com/hook",
+            {"conversation_id": "conv-3"},
+            client=client,
+            secret="super-secret-signing-key",
+            sleep=_no_sleep,
+        )
+    )
+    assert delivered is False
+    assert len(client.calls) == 3
+
+
+def test_deliver_transcript_webhook_warns_and_continues_on_transport_error():
+    client = _RecordingClient(httpx.ConnectError("unreachable"))
+    delivered = asyncio.run(
+        deliver_transcript_webhook(
+            "https://example.com/hook",
+            {"conversation_id": "x"},
+            client=client,
+            secret="super-secret-signing-key",
+            sleep=_no_sleep,
+        )
+    )
+    assert delivered is False
+    assert len(client.calls) == 3
 
 
 def test_deliver_transcript_webhook_warns_and_continues_on_timeout():
@@ -181,29 +320,39 @@ def test_deliver_transcript_webhook_warns_and_continues_on_timeout():
         deliver_transcript_webhook(
             "https://example.com/hook",
             {"conversation_id": "x"},
-            client=_RaisingClient(httpx.TimeoutException("timed out")),
+            client=_RecordingClient(httpx.TimeoutException("timed out")),
+            secret="super-secret-signing-key",
+            sleep=_no_sleep,
         )
     )
     assert delivered is False
 
 
 def test_deliver_transcript_webhook_returns_false_on_non_success_status():
+    client = _RecordingClient(400)
     delivered = asyncio.run(
         deliver_transcript_webhook(
             "https://example.com/hook",
             {"conversation_id": "x"},
-            client=_StatusClient(500),
+            client=client,
+            secret="super-secret-signing-key",
+            sleep=_no_sleep,
         )
     )
     assert delivered is False
+    assert len(client.calls) == 1
 
 
 def test_deliver_transcript_webhook_returns_false_on_redirect():
+    client = _RecordingClient(302)
     delivered = asyncio.run(
         deliver_transcript_webhook(
             "https://example.com/hook",
             {"conversation_id": "x"},
-            client=_StatusClient(302),
+            client=client,
+            secret="super-secret-signing-key",
+            sleep=_no_sleep,
         )
     )
     assert delivered is False
+    assert len(client.calls) == 1

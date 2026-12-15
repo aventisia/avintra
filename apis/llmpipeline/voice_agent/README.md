@@ -226,11 +226,15 @@ the rule label, destination type, and fallback chain, waits one second, and runs
 spoken fallback. Live calls emit `escalation.dialing`, `escalation.connected`, and
 `escalation.failed` with `ruleId`, `destinationType`, `label`, and `fallback`; every
 destination error uses the shared taxonomy (`telephony_not_configured`, `twilio_rejected`,
-`sip_not_configured`, `sip_rejected`, `declined`, `timeout`, `voicemail`).
+`sip_not_configured`, `sip_rejected`, `declined`, `timeout`). Answering-machine
+detection is not wired, so there is no `voicemail` outcome.
 
 Once connected, the worker switches to `PassiveAgent`: caller turns raise `StopResponse`,
 the chat bridge suppresses replies, and the human owns the rest of the call. The caller's
-audio and the human's audio flow through the gateway; post-handoff audio is not recorded.
+audio and the human's audio flow through the gateway; post-handoff audio is not recorded
+and the human leg is not transcribed, so the transcript is partial. A
+`human_handoff` marker is persisted when the human takes over, and the UI shows
+"A person is handling this call" until the human hangs up.
 
 ## Call recording and consent
 
@@ -311,7 +315,8 @@ Turn detection is provider-side and selected by
 
 `VOICE_REALTIME_THINKING_BUDGET` is unset by default, which keeps the Gemini
 provider default. Set it to `0` to disable thinking for the low-latency A/B; it
-applies only to Gemini.
+applies only to Gemini. A resolved `realtime.thinkingBudget` overrides the
+environment for one agent; an invalid value logs a warning and keeps the default.
 
 An invalid value logs a warning and keeps `default`. Roll a profile back to
 `default` if the A/B in `app/features/voice_sessions/README.md` shows false
@@ -325,7 +330,9 @@ runtime accept exactly the same providers.
 ## Realtime limits
 
 - Live calls seed `ChatContext` from history capped by `memory.maxShortTermTurns`;
-  test calls start without history. Both modes persist finalized caller,
+  test calls start without history. `memory.provider` is ignored and there is no
+  ongoing summarization or windowed truncation; the realtime provider keeps its
+  own conversation. Both modes persist finalized caller,
   assistant, and tool items and write the terminal conversation status on close.
 - BYOK usage posts `RealtimeModelMetrics` at session end and periodically on long
   calls, and does not fail the call when posting fails.
