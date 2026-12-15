@@ -66,3 +66,35 @@ export type { ToolCallEntry } from "./stores/tool-call-store";
 
 export type { ChatSource } from "./types/chat-source.type";
 export type { LLMMessageType } from "./types/llm-message.type";
+
+export {
+  formatVoiceHistoryDateTime,
+  formatVoiceHistoryElapsed,
+  formatVoiceHistoryMessageTime,
+  normalizeVoiceHistory,
+} from "./voice-history/voice-history-adapter.util";
+export { formatVoiceHistoryConfig } from "./voice-history/voice-history-config.util";
+export type { VoiceHistoryConfigSection } from "./voice-history/voice-history-config.util";
+export {
+  toVoiceHistoryConversation,
+  toVoiceHistoryInput,
+  toVoiceHistoryRows,
+  toVoiceHistorySession,
+} from "./voice-history/voice-history-input.util";
+export type {
+  VoiceHistoryConversationInput,
+  VoiceHistoryMessageInput,
+  VoiceHistorySessionInput,
+} from "./voice-history/voice-history-input.util";
+export { useVoiceHistorySelection } from "./voice-history/use-voice-history-selection.hook";
+export type {
+  VoiceHistoryConversation,
+  VoiceHistoryEvent,
+  VoiceHistoryItem,
+  VoiceHistoryMessageRow,
+  VoiceHistoryMode,
+  VoiceHistorySession,
+  VoiceHistoryViewModel,
+} from "./voice-history/voice-history.type";
+export { VoiceHistorySidebar } from "./voice-history/components/VoiceHistorySidebar";
+export { VoiceHistoryTranscript } from "./voice-history/components/VoiceHistoryTranscript";

@@ -111,4 +111,15 @@ public class VoiceSessionsController : BaseApiController
             conversationId,
             HttpContext.RequestAborted));
     }
+
+    /// <summary>
+    /// Retrieves one caller-owned voice conversation with its history envelope.
+    /// </summary>
+    [HttpGet("conversations/{conversationId:guid}/history")]
+    public async Task<ActionResult<ServiceResponse<VoiceConversationHistoryDto>>> GetHistory(Guid conversationId)
+    {
+        return ResultHelper(await _voiceSessionService.GetHistoryAsync(
+            conversationId,
+            HttpContext.RequestAborted));
+    }
 }

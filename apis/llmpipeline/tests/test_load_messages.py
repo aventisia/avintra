@@ -59,3 +59,39 @@ def test_message_with_usage_is_stored_with_usage_metadata():
     assert _message_metadata(AIMessage(content="Hi", usage_metadata=usage))[
         "usage_metadata"
     ] == usage
+
+
+def test_load_messages_skips_internal_carrier_but_keeps_annotations():
+    carrier = SimpleNamespace(
+        id=uuid.uuid4(),
+        role="system",
+        content="",
+        message_metadata={"voice_history": {"internal": True, "kind": "session"}},
+    )
+    annotated = SimpleNamespace(
+        id=uuid.uuid4(),
+        role="assistant",
+        content="Half an answer",
+        message_metadata={
+            "message_id": "a1",
+            "voice_history": {"kind": "annotations", "interrupted": True},
+        },
+    )
+    tool_row = SimpleNamespace(
+        id=uuid.uuid4(),
+        role="tool",
+        content="demo-result",
+        message_metadata={
+            "message_id": "t1",
+            "tool_call_id": "call-1",
+            "name": "demo_lookup",
+            "voice_history": {"kind": "annotations", "toolArgs": {"q": "hi"}},
+        },
+    )
+    messages = asyncio.run(
+        load_messages(_Session([carrier, annotated, tool_row]), str(uuid.uuid4()))
+    )
+
+    assert len(messages) == 2
+    assert messages[0].content == "Half an answer"
+    assert messages[1].content == "demo-result"
