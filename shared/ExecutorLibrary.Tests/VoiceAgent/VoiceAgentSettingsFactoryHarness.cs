@@ -201,7 +201,7 @@ public static class VoiceAgentSettingsFactoryHarness
                   "__ModelConfig__Voice": { "provider": "", "credential_name": "", "model": "", "temperature": 1, "top_p": 1, "max_output_tokens": null, "reasoning_effort": "low" },
                   "__ModelConfig__SpeechToText": { "provider": "", "credential_name": "", "model": "", "temperature": 1, "top_p": 1, "max_output_tokens": null },
                   "__ModelConfig__TextToSpeech": { "provider": "", "credential_name": "", "model": "", "temperature": 1, "top_p": 1, "max_output_tokens": null },
-                  "__ModelConfig__RealtimeVoice": { "provider": "", "credential_name": "", "model": "", "temperature": 1, "top_p": 1, "max_output_tokens": null, "reasoning_effort": "medium", "thinking_budget": null },
+                  "__ModelConfig__RealtimeVoice": { "provider": "", "credential_name": "", "model": "", "temperature": 1, "top_p": 1, "max_output_tokens": null, "reasoning_effort": "medium" },
                   "__VoiceConfig__TextToSpeech": { "language": "en", "voice": "", "speed": 1 },
                   "__Goal__Voice": "Billing."
                 }
@@ -788,51 +788,6 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual(null, VoiceAgentGraphHelpers.GetVoiceAgentNodeConfig(parsed));
         });
 
-        failures += Run("Realtime thinking budget resolves from either key and inherits when blank", () =>
-        {
-            var settings = Create(
-                Guid.NewGuid(),
-                Guid.NewGuid(),
-                "Reception",
-                Parse("""
-                {
-                  "__EngineMode__Voice": "realtime",
-                  "__ModelConfig__RealtimeVoice": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinking_budget": 128 }
-                }
-                """));
-
-            AssertEqual(128, settings.Realtime.ThinkingBudget);
-
-            var snake = Create(
-                Guid.NewGuid(),
-                Guid.NewGuid(),
-                "Reception",
-                Parse("""
-                {
-                  "__EngineMode__Voice": "realtime",
-                  "__ModelConfig__RealtimeVoice": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinkingBudget": 64 }
-                }
-                """));
-
-            AssertEqual(64, snake.Realtime.ThinkingBudget);
-
-            var manager = VoiceAgentSettingsFactory.CreateManager(
-                Guid.NewGuid(),
-                Guid.NewGuid(),
-                "Thinking Manager",
-                Parse("""
-                {
-                  "__EngineMode__Voice": "pipeline",
-                  "__ModelConfig__RealtimeVoice": { "thinking_budget": 32 }
-                }
-                """));
-
-            AssertEqual(32, manager.Realtime?.ThinkingBudget);
-
-            var effective = VoiceAgentSettingsFactory.CreateEffective(settings, manager);
-            AssertEqual(32, effective.Realtime.ThinkingBudget);
-        });
-
         failures += Run("Temperature-only manager override keeps the primary provider and model", () =>
         {
             var primary = Create(
@@ -866,30 +821,6 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual("byok", effective.Llm.CredentialName);
             AssertEqual(0.2, effective.Llm.Temperature);
             AssertEqual("scribe_v2", effective.Stt.Model);
-        });
-
-        failures += Run("Thinking budget rejects bool, negative, and huge values", () =>
-        {
-            var invalidBool = VoiceNodeFlow(
-                """{ "key": "__ModelConfig__RealtimeVoice", "value": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinking_budget": true } }""");
-            var invalidNegative = VoiceNodeFlow(
-                """{ "key": "__ModelConfig__RealtimeVoice", "value": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinking_budget": -5 } }""");
-            var invalidHuge = VoiceNodeFlow(
-                """{ "key": "__ModelConfig__RealtimeVoice", "value": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinkingBudget": 99999 } }""");
-            var validZero = VoiceNodeFlow(
-                """{ "key": "__ModelConfig__RealtimeVoice", "value": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinking_budget": 0 } }""");
-            var validMax = VoiceNodeFlow(
-                """{ "key": "__ModelConfig__RealtimeVoice", "value": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok", "thinkingBudget": 32768 } }""");
-            var validMissing = VoiceNodeFlow(
-                """{ "key": "__ModelConfig__RealtimeVoice", "value": { "provider": "gemini", "model": "gemini-live", "credential_name": "byok" } }""");
-
-            AssertEqual($"Voice agent thinking budget must be a number between 0 and {VoiceAgentGraphHelpers.MaxThinkingBudget}.", VoiceAgentGraphHelpers.ValidateVoiceAgentThinkingBudget(invalidBool));
-            AssertEqual($"Voice agent thinking budget must be a number between 0 and {VoiceAgentGraphHelpers.MaxThinkingBudget}.", VoiceAgentGraphHelpers.ValidateVoiceAgentThinkingBudget(invalidNegative));
-            AssertEqual($"Voice agent thinking budget must be a number between 0 and {VoiceAgentGraphHelpers.MaxThinkingBudget}.", VoiceAgentGraphHelpers.ValidateVoiceAgentThinkingBudget(invalidHuge));
-            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentThinkingBudget(validZero));
-            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentThinkingBudget(validMax));
-            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentThinkingBudget(validMissing));
-            AssertEqual($"Voice agent thinking budget must be a number between 0 and {VoiceAgentGraphHelpers.MaxThinkingBudget}.", VoiceAgentGraphHelpers.ValidateVoiceAgentEngine(invalidHuge));
         });
 
         failures += Run("Transcript webhook requires a credential reference with a migration note", () =>

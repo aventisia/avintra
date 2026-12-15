@@ -228,7 +228,6 @@ public static class VoiceAgentSettingsFactory
                 : manager.TopP,
             MaxOutputTokens = manager.MaxOutputTokens ?? primary.MaxOutputTokens,
             ReasoningEffort = string.IsNullOrWhiteSpace(manager.ReasoningEffort) ? primary.ReasoningEffort : manager.ReasoningEffort,
-            ThinkingBudget = manager.ThinkingBudget ?? primary.ThinkingBudget,
         };
     }
 
@@ -262,8 +261,6 @@ public static class VoiceAgentSettingsFactory
         if (string.IsNullOrWhiteSpace(GetString(config, "provider")) &&
             string.IsNullOrWhiteSpace(GetString(config, "model")) &&
             string.IsNullOrWhiteSpace(CredentialReferenceUtil.Resolve(config)) &&
-            GetInt(config, "thinkingBudget") is null &&
-            GetInt(config, "thinking_budget") is null &&
             IsDefaultOrMissingDouble(config, "temperature") &&
             IsDefaultOrMissingDouble(config, "top_p") &&
             GetInt(config, "max_output_tokens") is null)
@@ -387,7 +384,6 @@ public static class VoiceAgentSettingsFactory
             CredentialName = CredentialReferenceUtil.Resolve(config),
             MaxOutputTokens = GetInt(config, "max_output_tokens"),
             ReasoningEffort = GetString(config, "reasoning_effort"),
-            ThinkingBudget = GetInt(config, "thinkingBudget") ?? GetInt(config, "thinking_budget"),
         };
     }
 

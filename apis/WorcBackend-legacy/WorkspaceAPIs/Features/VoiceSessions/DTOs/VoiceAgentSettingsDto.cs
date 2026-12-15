@@ -324,10 +324,6 @@ public sealed class VoiceModelSettingsDto
     /// <summary>The optional reasoning effort.</summary>
     [JsonPropertyName("reasoningEffort")]
     public string? ReasoningEffort { get; init; }
-
-    /// <summary>The optional Gemini thinking budget for realtime voice; null uses the provider default.</summary>
-    [JsonPropertyName("thinkingBudget")]
-    public int? ThinkingBudget { get; init; }
 }
 
 /// <summary>Speech output language, voice, and speed settings shared by both engines.</summary>

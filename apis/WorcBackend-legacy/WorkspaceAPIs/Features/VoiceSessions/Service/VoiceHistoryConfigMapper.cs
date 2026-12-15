@@ -152,7 +152,6 @@ public static class VoiceHistoryConfigMapper
             TopP = model.TopP,
             MaxOutputTokens = model.MaxOutputTokens,
             ReasoningEffort = model.ReasoningEffort,
-            ThinkingBudget = model.ThinkingBudget,
         };
     }
 

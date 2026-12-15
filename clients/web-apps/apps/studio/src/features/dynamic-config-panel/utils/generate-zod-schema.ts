@@ -98,7 +98,6 @@ function getModelConfigSchema(field: DCPFieldSchemaType): ZodTypeAny {
   const voiceSchema = z.string().optional();
   const isJsonOutputSchema = z.boolean().optional();
   const maxOutputTokenSchema = z.number();
-  const thinkingBudgetSchema = z.number().int().min(0).max(32768).nullable().optional();
   const reasoningEffortSchema = z.string().optional().default("medium");
 
   // Check if field.defaultValue is an object and contains all expected properties
@@ -118,9 +117,6 @@ function getModelConfigSchema(field: DCPFieldSchemaType): ZodTypeAny {
     if ("max_output_tokens" in field.defaultValue) {
       maxOutputTokenSchema.default(field?.defaultValue?.max_output_tokens as number);
     }
-    if ("thinking_budget" in field.defaultValue) {
-      thinkingBudgetSchema.default(field?.defaultValue?.thinking_budget as number | null);
-    }
   }
 
   // Return the schema at the end
@@ -131,7 +127,6 @@ function getModelConfigSchema(field: DCPFieldSchemaType): ZodTypeAny {
     voice: voiceSchema,
     is_json_output: isJsonOutputSchema,
     max_output_tokens: maxOutputTokenSchema,
-    thinking_budget: thinkingBudgetSchema,
     reasoning_effort: reasoningEffortSchema,
   });
 }

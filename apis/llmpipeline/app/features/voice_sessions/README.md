@@ -278,7 +278,6 @@ in production.
 | `LIVEKIT_NUM_IDLE_PROCESSES` | worker | Warm job processes kept ready; defaults to `2`. Each one holds its full RSS. |
 | `LIVEKIT_JOB_MEMORY_WARN_MB` / `LIVEKIT_JOB_MEMORY_LIMIT_MB` | worker | Per-job memory warning and hard kill threshold; the limit defaults to `0` (off). |
 | `VOICE_REALTIME_TURN_DETECTION` | worker | Realtime provider turn detection: `server_300` (default), `semantic_high`, or `default`. Roll back to `default` if the benchmark shows false end-of-turn regressions. |
-| `VOICE_REALTIME_THINKING_BUDGET` | worker | Gemini Live thinking budget; unset keeps the provider default, `0` disables thinking for the low-latency A/B. |
 | `APP_BASE_URL` | llmpipeline, worker | Default WorkspaceAPIs host and worker-token issuer/audience. |
 | `WORKSPACE_API_URL` | worker | WorkspaceAPIs base including its `/api` path; defaults to `WORKSPACE_API_BASE_URL` + `/api`, then `https://<APP_BASE_URL>/workspace/api`. |
 | `JWT_SECRET_KEY` | llmpipeline, worker | Signs the short-lived worker credential. |
@@ -681,14 +680,13 @@ configuration, 2 runs; warm worker. Report p50/p90/p95/mean/max, turn 1 vs turn
 | realtime | OpenAI `gpt-realtime` | `server_300` | — | — | — |
 | realtime | Azure realtime | `server_300` | — | — | — |
 | realtime | Gemini Live | `server_300` | — | — | — |
-| realtime | Gemini Live | `server_300`, `VOICE_REALTIME_THINKING_BUDGET=0` | — | — | — |
 | pipeline, streaming STT | — | — | — | — | — |
 
 The matrix is not yet recorded on this checkout. A provider key was not available
 for the implementation change that added this section, so no number here is
 measured. Fill every row with the command above before quoting a latency result,
 then paste the conditions beside it: date, host, network, provider and model,
-turn-detection profile, thinking budget, and `preemptiveGeneration`.
+turn-detection profile, and `preemptiveGeneration`.
 
 ### Turn-detection A/B
 
