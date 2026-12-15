@@ -1367,7 +1367,7 @@ public class SkillRegistryService : ISkillRegistryService
     /// Retrieves skills accessible to the current user in selectable option format.
     /// Includes personal, shared, and platform default skills that are active and not disabled.
     /// </summary>
-    public async Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableSkillOptionsAsync()
+    public async Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableSkillOptionsAsync(Guid? flowId = null)
     {
         var serviceResponse = new ServiceResponse<IEnumerable<SelectOption>>
         {
@@ -1400,10 +1400,14 @@ public class SkillRegistryService : ISkillRegistryService
             var disabledSkills = _unitOfWork.TenantSkillRepo.GetByConditionAsync(ts =>
                 ts.TenantId == currentTenantId);
 
+            var limitToAgent = flowId.HasValue;
+            var assignedSkillIds = await _resourceFlowAccessService.GetAssignedResourceIdsForFlowAsync(ResourceTypeEnum.Skill, flowId);
+
             var options = await _unitOfWork.SkillRepo
                 .GetByConditionAsync(w =>
                     w.IsDisabled == false &&
                     w.IsActive &&
+                    (!limitToAgent || !w.IsResourceAccessRestricted || assignedSkillIds.Contains(w.Id)) &&
                     (
                         (
                             w.Type == ComponentTypeEnum.Platform &&

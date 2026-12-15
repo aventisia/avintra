@@ -20,8 +20,8 @@ export const useFetchConfigKeys = () => {
   );
 
   const { data, isFetching, isLoading, isError, error } = useQuery({
-    queryKey: ["CONFIG_STORE", spaceId],
-    queryFn: () => fetchConfigKeyValuePairs(),
+    queryKey: ["CONFIG_STORE", spaceId, flowId],
+    queryFn: () => fetchConfigKeyValuePairs(undefined, flowId),
     enabled: !!flowId,
   });
 

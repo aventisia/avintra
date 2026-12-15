@@ -103,11 +103,11 @@ public class SkillRegistryController : BaseApiController
         return ResultHelper(await _skillRegistryService.GetPlatformSkillsAsync());
     }
 
-    // Retrieves skills in select-option format for dropdowns.
+    // Retrieves skills in select-option format for dropdowns, limited to those the given agent may use.
     [HttpGet("skills-to-select")]
-    public async Task<ActionResult<ServiceResponse<IEnumerable<SelectOption>>>> GetSelectableSkillOptions()
+    public async Task<ActionResult<ServiceResponse<IEnumerable<SelectOption>>>> GetSelectableSkillOptions([FromQuery] Guid? flowId)
     {
-        return ResultHelper(await _skillRegistryService.GetSelectableSkillOptionsAsync());
+        return ResultHelper(await _skillRegistryService.GetSelectableSkillOptionsAsync(flowId));
     }
 
     /// <summary>

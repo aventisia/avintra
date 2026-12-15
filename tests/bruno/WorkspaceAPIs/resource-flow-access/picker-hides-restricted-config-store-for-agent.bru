@@ -1,0 +1,38 @@
+meta {
+  name: Picker hides restricted config store for agent
+  type: http
+  seq: 64
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/config-store/fetch?flowId={{RESTRICTED_FLOW_ID}}
+  body: json
+  auth: bearer
+}
+
+body:json {
+  []
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  const resourceName = bru.getGlobalEnvVar("RESTRICTED_CONFIGSTORE_NAME") || bru.getEnvVar("RESTRICTED_CONFIGSTORE_NAME");
+  const text = JSON.stringify(res.getBody());
+
+  test("picker request returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("restricted config store is absent from the agent's picker", function() {
+    expect(text).to.not.contain(resourceName);
+  });
+}
+
+docs {
+  > Passes the agent that is NOT assigned to the restricted config store, so the picker must leave it out.
+  > Requires RESTRICTED_CONFIGSTORE_NAME to name a Dev config store that is restricted to a flow other than
+  > RESTRICTED_FLOW_ID, and RESTRICTED_FLOW_ID / RESTRICTED_FLOW_VERSION_ID to be the unassigned agent.
+}

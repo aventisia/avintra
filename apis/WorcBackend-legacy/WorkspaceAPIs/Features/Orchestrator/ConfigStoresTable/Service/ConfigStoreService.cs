@@ -285,7 +285,7 @@ public class ConfigStoreService : IConfigStoreService
     }
 
     // Fetch config key-value pairs for a list of keys (full list if no keys provided)
-    public async Task<ServiceResponse<IEnumerable<ConfigKeyValueDto>>> FetchConfigKeyValuePairsAsync(IEnumerable<string>? keys)
+    public async Task<ServiceResponse<IEnumerable<ConfigKeyValueDto>>> FetchConfigKeyValuePairsAsync(IEnumerable<string>? keys, Guid? flowId = null)
     {
         var serviceResponse = new ServiceResponse<IEnumerable<ConfigKeyValueDto>>
         {
@@ -311,13 +311,16 @@ public class ConfigStoreService : IConfigStoreService
             // Central (SpaceId == null) keys; a space key and a Central key sharing a name
             // both match, with the caller resolving the collision.
             var currentSpaceId = _currentTenantService.CurrentSpaceId;
+            var limitToAgent = flowId.HasValue;
+            var assignedConfigStoreIds = await _resourceFlowAccessService.GetAssignedResourceIdsForFlowAsync(ResourceTypeEnum.ConfigStore, flowId);
             var keyValuePairs = await _unitOfWork.ConfigStoreRepo
                 .GetByConditionAsync(w =>
                     w.TenantId == _currentTenantService.CurrentTenantId &&
                     w.EnvType == _currentTenantService.CurrentEnvType &&
                     (w.SpaceId == null || w.SpaceId == currentSpaceId) &&
                     (fetchAllAccessibleKeys || normalizedKeys.Contains(w.Name))
-                    && (w.IsTenantWideAccess || w.CreatedByUserId == _userId || accessibleResourceIds.Contains(w.Id)))
+                    && (w.IsTenantWideAccess || w.CreatedByUserId == _userId || accessibleResourceIds.Contains(w.Id))
+                    && (!limitToAgent || !w.IsResourceAccessRestricted || assignedConfigStoreIds.Contains(w.Id)))
                 .IgnoreQueryFilters()
                 .Select(w => new ConfigKeyValueDto { Key = w.Name, Value = w.Value })
                 .ToListAsync();

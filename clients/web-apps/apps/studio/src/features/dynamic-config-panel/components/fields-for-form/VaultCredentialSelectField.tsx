@@ -13,6 +13,7 @@ import { KeyIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FieldPath, FieldValues, useFormContext } from "react-hook-form";
 
+import { useCurrentFlowStore } from "@/stores/current-flow-store";
 import {
   BUNDLED_ICON_DARK_CLASS,
   isBundledAssetSrc,
@@ -75,6 +76,8 @@ const VaultCredentialSelectField = ({
     nodeName,
   );
 
+  const flowId = useCurrentFlowStore((state) => state.currentFlow.id);
+
   const loadOptions = useCallback(() => {
     // IMPORTANT NOTE: do not request credentials for an unknown provider; the field
     // stays disabled until a tool or model is selected.
@@ -88,7 +91,7 @@ const VaultCredentialSelectField = ({
     const requestId = ++requestIdRef.current;
     setLoading(true);
 
-    getVaultCredentialSelectOptions(credentialType)
+    getVaultCredentialSelectOptions(credentialType, flowId)
       .then((data) => {
         if (requestId !== requestIdRef.current) return;
         setSelectOptions(data?.data ?? []);
@@ -100,7 +103,7 @@ const VaultCredentialSelectField = ({
         setSelectOptions([]);
         setLoading(false);
       });
-  }, [credentialType, disabled]);
+  }, [credentialType, disabled, flowId]);
 
   useEffect(() => {
     loadOptions();

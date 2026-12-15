@@ -11,8 +11,8 @@ public interface IVaultCredentialService
     /// <summary>Checks whether a vault credential name is available.</summary>
     Task<ServiceResponse<TrueFalseResultDto>> IsVaultCredentialNameAvailableAsync(CheckAvailabilityDto checkAvailabilityDto);
 
-    /// <summary>Retrieves vault credentials as selectable options.</summary>
-    Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type);
+    /// <summary>Retrieves vault credentials as selectable options, limited to those the given agent may use.</summary>
+    Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type, Guid? flowId = null);
 
     /// <summary>Retrieves a vault credential by its ID.</summary>
     Task<ServiceResponse<VaultCredentialDto>> GetVaultCredentialByIdAsync(Guid vaultCredentialId);

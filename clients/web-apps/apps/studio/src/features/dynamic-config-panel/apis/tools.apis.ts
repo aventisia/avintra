@@ -10,10 +10,11 @@ const baseAPIURL: string = `${import.meta.env.VITE_WORKSPACE_API_PATH}/tools`;
 /**
  * Gets the platform, personal, shared and tenant-wide tools the current user can use in the current environment and space.
  */
-const getUsableTools = () =>
+const getUsableTools = (flowId?: string) =>
   axiosInstance
     .get<IHttpResponse<UsableToolDto[]>>(`${baseAPIURL}/usable`, {
       headers: getStudioSpaceHeaders(),
+      params: flowId ? { flowId } : undefined,
     })
     .then((res) => res.data);
 
@@ -30,10 +31,11 @@ const getUsableToolOperations = (toolId: string) =>
 /**
  * Gets the usable tools together with their enriched operations in a single payload.
  */
-const getUsableToolCatalog = () =>
+const getUsableToolCatalog = (flowId?: string) =>
   axiosInstance
     .get<IHttpResponse<UsableToolCatalogItemDto[]>>(`${baseAPIURL}/usable/catalog`, {
       headers: getStudioSpaceHeaders(),
+      params: flowId ? { flowId } : undefined,
     })
     .then((res) => res.data);
 
