@@ -8,6 +8,7 @@ export type AgentRun = {
   kind: AgentRunKind;
   versionId: string;
   versionNumber: number;
+  languageModel?: string;
   status?: string;
   jobId?: string;
   supportedPlatform?: string;

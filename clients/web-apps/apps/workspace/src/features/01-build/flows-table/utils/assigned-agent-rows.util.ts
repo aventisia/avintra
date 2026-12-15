@@ -23,6 +23,7 @@ const toChatVoiceRun = (agent: AssistChatDto): AgentRun => ({
   kind: agent.flowType === FlowTypesEnum.VoiceAgent ? "voice" : "chat",
   versionId: agent.id,
   versionNumber: agent.versionNumber,
+  languageModel: agent.languageModel || undefined,
 });
 
 type AssignedRowOptions = {

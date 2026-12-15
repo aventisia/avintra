@@ -70,6 +70,7 @@ public class AssistChatService : IAssistChatService
                     DefaultActions = FlowDefinitionUtil.GetDefaultActions(s.ReactFlowObject ?? string.Empty),
                     FirstSpeaker = VoiceAgentGraphHelpers.GetFirstSpeaker(s.ReactFlowObject ?? string.Empty),
                     VoiceIntroduction = VoiceAgentGraphHelpers.GetIntroduction(s.ReactFlowObject ?? string.Empty),
+                    LanguageModel = VoiceAgentGraphHelpers.GetLanguageModel(s.ReactFlowObject),
                     CallRecording = VoiceAgentGraphHelpers.GetCallRecording(s.ReactFlowObject),
                     CallRecordingConsentRequired = VoiceAgentGraphHelpers.GetCallRecordingConsentRequired(s.ReactFlowObject),
 
@@ -195,6 +196,7 @@ public class AssistChatService : IAssistChatService
                     DefaultActions = FlowDefinitionUtil.GetDefaultActions(s.ReactFlowObject ?? string.Empty),
                     FirstSpeaker = VoiceAgentGraphHelpers.GetFirstSpeaker(s.ReactFlowObject ?? string.Empty),
                     VoiceIntroduction = VoiceAgentGraphHelpers.GetIntroduction(s.ReactFlowObject ?? string.Empty),
+                    LanguageModel = VoiceAgentGraphHelpers.GetLanguageModel(s.ReactFlowObject),
                     CallRecording = VoiceAgentGraphHelpers.GetCallRecording(s.ReactFlowObject),
                     CallRecordingConsentRequired = VoiceAgentGraphHelpers.GetCallRecordingConsentRequired(s.ReactFlowObject),
                     LastModifiedByUsername = s.LastModifiedByUser != null

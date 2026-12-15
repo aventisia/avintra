@@ -556,11 +556,7 @@ const ModelConfigField = ({
                     renderIcon={(icon, className) => (
                       <img src={icon} alt="" className={cn(className, BUNDLED_ICON_DARK_CLASS)} />
                     )}
-                    disabled={
-                      !isInitialized ||
-                      isProviderPickerDisabled ||
-                      (isSpeechSpecialty && !hasEnabledSpeechModels)
-                    }
+                    disabled={!isInitialized || isProviderPickerDisabled}
                     placeholder={isLoading ? "Loading models..." : "Select a model"}
                     ariaLabel="Model"
                     invalid={Boolean(fieldState.error)}
