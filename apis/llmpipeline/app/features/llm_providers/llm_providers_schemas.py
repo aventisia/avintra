@@ -72,6 +72,7 @@ class LLMRequest(LegacyByokWarningModel):
     top_k: Optional[int] = Field(default=5, ge=1, le=100)  # Number of top chunks to retrieve from the knowledge base
     source_threshold: Optional[float] = Field(default=None, ge=0.0, le=1.0)  # Minimum similarity score for KB chunks; None uses the default (0.1)
     skill_names: Optional[list[str]] = None # List of skills available to the agent for handling this request.
+    available_skill_names: Optional[list[str]] = None # Landing chat only: skills the member may pick, exactly Home `/` offers; caps intent matching.
     conversation_id: Optional[str] = None   # Unique identifier for the conversation thread used to preserve context across requests.
     flow_version_id: Optional[str] = None   # Workspace flow version identity for persisted conversations.
     channel: Literal['chat', 'voice'] = 'chat'  # Conversation channel for persisted rows.

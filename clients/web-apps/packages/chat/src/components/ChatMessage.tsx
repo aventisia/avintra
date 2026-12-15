@@ -69,7 +69,13 @@ const groupActivity = (part: PartState) =>
     ? ACTIVITY
     : null;
 
-const skillName = (data: unknown) => String((data as { name?: unknown } | null)?.name ?? "");
+const skillPart = (data: unknown): { name: string; source?: "typed" | "automatic" } => {
+  const value = data as { name?: unknown; source?: unknown } | null;
+  return {
+    name: String(value?.name ?? ""),
+    source: value?.source === "typed" || value?.source === "automatic" ? value.source : undefined,
+  };
+};
 
 type ChatAgentIdentity = { name?: unknown };
 
@@ -407,7 +413,10 @@ const AssistantMessage = ({ readOnly }: { readOnly?: boolean }) => {
               case "reasoning":
                 return part.text.trim() ? <ChatReasoningStep text={part.text} /> : null;
               case "data":
-                if (part.name === "skill") return <ChatSkillStep name={skillName(part.data)} />;
+                if (part.name === "skill") {
+                  const skill = skillPart(part.data);
+                  return <ChatSkillStep name={skill.name} source={skill.source} />;
+                }
                 if (part.name === "sources")
                   return <ChatSources sources={part.data as ChatSource[]} />;
                 if (part.name === "agent") return <ChatAgentLabel agent={part.data} />;

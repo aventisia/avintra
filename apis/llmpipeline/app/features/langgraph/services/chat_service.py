@@ -64,6 +64,8 @@ from app.features.langgraph.services.credit_usage_service import (
     credit_usage_service,
 )
 from app.features.langgraph.skills.skill_loader import (
+    SKILL_SOURCE_AUTOMATIC,
+    SKILL_SOURCE_TYPED,
     load_custom_skills,
     load_platform_skills,
 )
@@ -933,23 +935,40 @@ class ChatService:
                     # request. Unlike mere configuration, a selection means the
                     # skill instructions were injected into the model prompt.
                     if node_name == "agent_selector":
-                        selected_skills = (output.get("metadata") or {}).get(
+                        selector_metadata = output.get("metadata") or {}
+                        selected_skills = selector_metadata.get(
                             "selected_skills"
                         ) or []
+                        skill_sources = selector_metadata.get(
+                            "skill_sources"
+                        )
                         for skill in selected_skills:
                             skill_name = (
                                 skill.get("name")
                                 if isinstance(skill, dict)
                                 else getattr(skill, "name", None)
                             )
-                            if skill_name:
-                                yield LLMChunkResponse(
-                                    provider=request.provider,
-                                    model=request.model,
-                                    output={"name": skill_name},
-                                    type="skill",
-                                    conversation_id=conversation_id,
+                            if not skill_name:
+                                continue
+                            frame_output: dict[str, str] = {
+                                "name": skill_name
+                            }
+                            if isinstance(skill_sources, dict):
+                                source = skill_sources.get(
+                                    str(skill_name).casefold()
                                 )
+                                if source in (
+                                    SKILL_SOURCE_TYPED,
+                                    SKILL_SOURCE_AUTOMATIC,
+                                ):
+                                    frame_output["source"] = source
+                            yield LLMChunkResponse(
+                                provider=request.provider,
+                                model=request.model,
+                                output=frame_output,
+                                type="skill",
+                                conversation_id=conversation_id,
+                            )
                     if (
                         not request.is_temp_chat
                         and db_session is not None

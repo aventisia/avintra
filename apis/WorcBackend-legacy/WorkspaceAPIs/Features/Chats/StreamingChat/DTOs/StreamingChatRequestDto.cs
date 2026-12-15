@@ -74,7 +74,7 @@ public class StreamingChatRequestDto
     /// </summary>
     public int? KeepUserTurns { get; set; }
 
-    /// <summary>Landing chat only: skill names picked for this turn; validated server-side.</summary>
+    /// <summary>Landing chat only: explicit `/skill` names picked for this turn; validated server-side.</summary>
     public List<string>? SkillNames { get; set; }
 }
 

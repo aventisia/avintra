@@ -25,6 +25,8 @@ from app.features.langgraph.services.tool_skill_selector import (
     select_tools_and_skills,
 )
 from app.features.langgraph.skills.skill_loader import (
+    SKILL_SOURCE_AUTOMATIC,
+    SKILL_SOURCE_TYPED,
     build_skill_prompt,
     expand_required_skill_names,
     has_runnable_skill_scripts,
@@ -54,6 +56,8 @@ from app.features.llm_providers.chat_agent_response_schema import (
     CHAT_AGENT_RESPONSE_SCHEMA,
 )
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
+
+MAX_LANDING_AUTO_SKILLS = 3
 
 
 def build_chat_graph(
@@ -249,6 +253,13 @@ def _create_agent_selector_node(
         if not isinstance(selector_user, User):
             selector_user = user
         tenant_id = str(selector_user.tenant_id)
+        selector_env_type = str(getattr(selector_user, "env_type", "") or "")
+        accessible_skill_names = skill_registry.get_visible_skill_names(
+            tenant_id,
+            str(getattr(selector_user, "user_id", "") or ""),
+            str(getattr(selector_user, "space_id", "") or ""),
+            selector_env_type,
+        )
 
         # Explicitly configured tools (via "Configure Tools") are the only tools
         # the agent may call. Chat turns are NOT force-bound: the ReAct planner
@@ -280,16 +291,32 @@ def _create_agent_selector_node(
 
         # IMPORTANT NOTE: the planner is an extra model call before every reply;
         # voice turns skip it and bind every configured capability, matching
-        # the realtime bridge. Landing turns skip it too and bind the skills
-        # the user picked for this turn, so an explicit pick is never dropped.
+        # the realtime bridge. Landing turns run it only over the member's
+        # visible catalog and never drop a valid explicit pick.
+        landing_visible_keys: set[str] | None = None
+        typed_landing_keys: set[str] = set()
         if current_request.is_voice_agent:
             selected_tool_names = configured_tool_names
             planned_skill_names = list(explicit_skill_names or [])
         elif getattr(current_request, "action", None) == "LandingChat":
             selected_tool_names = configured_tool_names
-            # Intersect the turn's requested skills with the server-configured
-            # explicit skills (case-insensitive) so a forged request cannot
-            # bind an unconfigured skill. Canonicalize to configured casing.
+            landing_visible_keys = set(accessible_skill_names)
+            # IMPORTANT NOTE: the backend sends the exact `skills-to-select`
+            # catalog for the member, space and environment; when it is absent
+            # (older backend) only explicit picks run, as before.
+            available_landing: list[str] = []
+            available_keys: set[str] = set()
+            for name in getattr(current_request, "available_skill_names", None) or []:
+                if not isinstance(name, str) or not name.strip():
+                    continue
+                canonical = name.strip()
+                key = canonical.casefold()
+                if key not in landing_visible_keys or key in available_keys:
+                    continue
+                available_keys.add(key)
+                available_landing.append(canonical)
+            # IMPORTANT NOTE: request names are never proof of visibility; the
+            # loaded owner/space/share allowlist gates explicit picks too.
             _explicit_casing_landing = {
                 name.strip().casefold(): name.strip()
                 for name in (explicit_skill_names or [])
@@ -298,13 +325,111 @@ def _create_agent_selector_node(
             _requested_landing = list(
                 getattr(current_request, "skill_names", None) or []
             )
-            planned_skill_names = [
-                _explicit_casing_landing[name.strip().casefold()]
-                for name in _requested_landing
-                if isinstance(name, str)
-                and name.strip()
-                and name.strip().casefold() in _explicit_casing_landing
+            explicit_landing_names: list[str] = []
+            for name in _requested_landing:
+                if not isinstance(name, str) or not name.strip():
+                    continue
+                key = name.strip().casefold()
+                canonical = _explicit_casing_landing.get(key)
+                if (
+                    canonical
+                    and key in landing_visible_keys
+                    and canonical not in explicit_landing_names
+                ):
+                    explicit_landing_names.append(canonical)
+            explicit_landing_closure = [
+                name
+                for name in expand_required_skill_names(
+                    skill_registry,
+                    explicit_landing_names,
+                    tenant_id=tenant_id,
+                    tenant_only=True,
+                )
+                if name.casefold() in landing_visible_keys
             ]
+
+            typed_landing_keys = {
+                name.casefold() for name in explicit_landing_names
+            }
+            auto_landing_names: list[str] = []
+            if available_landing:
+                explicit_keys = {
+                    name.casefold() for name in explicit_landing_closure
+                }
+                auto_candidates = [
+                    name
+                    for name in available_landing
+                    if name.casefold() not in explicit_keys
+                ]
+                if auto_candidates:
+                    # IMPORTANT NOTE: landing auto-use is skills-only; tools
+                    # stay exactly as the turn configured them, and a planner
+                    # failure adds no skill next to a typed pick.
+                    selection = await select_tools_and_skills(
+                        request=current_request,
+                        user=selector_user,
+                        tool_registry=tool_registry,
+                        skill_registry=skill_registry,
+                        tenant_id=tenant_id,
+                        allowed_skill_names=auto_candidates,
+                        allowed_tool_names=[],
+                        conversation_messages=state.get("messages"),
+                        required_skill_names=explicit_landing_closure,
+                        fallback_to_all_skills=False,
+                        max_skill_additions=MAX_LANDING_AUTO_SKILLS,
+                    )
+                    auto_by_key = {
+                        name.casefold(): name for name in auto_candidates
+                    }
+                    auto_added_keys: set[str] = set()
+                    for selected_name in selection.skill_names:
+                        if not isinstance(selected_name, str):
+                            continue
+                        canonical = auto_by_key.get(selected_name.casefold())
+                        if canonical is None:
+                            continue
+                        canonical_key = canonical.casefold()
+                        if (
+                            canonical_key in explicit_keys
+                            or canonical_key in auto_added_keys
+                        ):
+                            continue
+                        closure = expand_required_skill_names(
+                            skill_registry,
+                            [canonical],
+                            tenant_id=tenant_id,
+                            tenant_only=True,
+                        )
+                        visible_closure = [
+                            name
+                            for name in closure
+                            if name.casefold() in landing_visible_keys
+                        ]
+                        new_keys = {
+                            name.casefold()
+                            for name in visible_closure
+                            if name.casefold() not in explicit_keys
+                            and name.casefold() not in auto_added_keys
+                        }
+                        if not new_keys:
+                            continue
+                        # IMPORTANT NOTE: cap every automatically added skill,
+                        # including dependencies, so a planner rollout cannot
+                        # grow the prompt without bound.
+                        if (
+                            len(auto_added_keys) + len(new_keys)
+                            > MAX_LANDING_AUTO_SKILLS
+                        ):
+                            continue
+                        auto_landing_names.append(canonical)
+                        auto_added_keys.update(new_keys)
+
+            planned_skill_names = list(explicit_landing_names)
+            planned_keys = {name.casefold() for name in planned_skill_names}
+            for name in auto_landing_names:
+                if name.casefold() not in planned_keys:
+                    planned_keys.add(name.casefold())
+                    planned_skill_names.append(name)
         else:
             selection = await select_tools_and_skills(
                 request=current_request,
@@ -353,6 +478,23 @@ def _create_agent_selector_node(
             tenant_id=tenant_id,
             tenant_only=True,
         )
+        skill_sources: dict[str, str] | None = None
+        if landing_visible_keys is not None:
+            # IMPORTANT NOTE: a requires edge must not pull a skill the member
+            # cannot see into a landing turn's prompt.
+            selected_skill_names = [
+                name
+                for name in selected_skill_names
+                if name.casefold() in landing_visible_keys
+            ]
+            skill_sources = {
+                name.casefold(): (
+                    SKILL_SOURCE_TYPED
+                    if name.casefold() in typed_landing_keys
+                    else SKILL_SOURCE_AUTOMATIC
+                )
+                for name in selected_skill_names
+            }
         selected_skills = resolve_skill_configs(
             skill_registry,
             selected_skill_names,
@@ -369,13 +511,7 @@ def _create_agent_selector_node(
                 skill, str(getattr(selector_user, "env_type", "") or "")
             )
         ]
-        selector_env_type = str(getattr(selector_user, "env_type", "") or "")
-        script_skill_names = skill_registry.get_script_skill_names(
-            tenant_id,
-            str(getattr(selector_user, "user_id", "") or ""),
-            str(getattr(selector_user, "space_id", "") or ""),
-            selector_env_type,
-        )
+        script_skill_names = accessible_skill_names
 
         can_run_skill_scripts = sandbox_offered(
             current_request
@@ -402,6 +538,7 @@ def _create_agent_selector_node(
                 **metadata,
                 "selected_tool_names": selected_tool_names or None,
                 "selected_skills": selected_skills,
+                "skill_sources": skill_sources,
                 "script_skill_names": sorted(script_skill_names) or None,
             }
         }
@@ -472,6 +609,7 @@ def _create_dynamic_model_node(
             scripts_runnable=scripts_runnable,
             script_skill_names=script_skill_names,
             hide_runnable_scripts=sandbox_offered(current_request),
+            skill_sources=metadata.get("skill_sources"),
         )
 
         # When a knowledge base is configured, add a directive that tells the
