@@ -90,12 +90,23 @@ export const ChatReasoningStep = ({ text }: { text: string }) => (
   </ActivityStep>
 );
 
-export const ChatSkillStep = ({ name }: { name: string }) => (
+export const ChatSkillStep = ({
+  name,
+  source,
+}: {
+  name: string;
+  source?: "typed" | "automatic";
+}) => (
   <ActivityStep
     icon={<LightningIcon />}
     label={
       <>
         Skill: <span className="font-medium text-ink">{name}</span>
+        {source && (
+          <span className="ml-2 rounded-full border border-line bg-sunken px-1.5 py-0.5 text-[11px] text-muted-foreground">
+            {source === "typed" ? "Typed" : "Automatic"}
+          </span>
+        )}
       </>
     }
   />

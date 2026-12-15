@@ -167,10 +167,14 @@ def test_landing_turn_binds_picked_skills_without_the_planner(monkeypatch):
         action="LandingChat",
         skill_names=["bullet-response"],
     )
+    registry = SkillRegistry()
+    registry.set_visible_skill_names(
+        str(user.tenant_id), str(user.user_id), "", {"bullet-response"}, "dev"
+    )
     selector = graph_factory._create_agent_selector_node(
         model=None,
         tool_registry=ToolRegistry(),
-        skill_registry=SkillRegistry(),
+        skill_registry=registry,
         request=request,
         user=user,
         explicit_tool_names=["workspace_navigate"],
@@ -366,10 +370,18 @@ def test_landing_turn_intersects_request_with_explicit_skills(monkeypatch):
         action="LandingChat",
         skill_names=["BULLET-response", "forged-skill"],
     )
+    registry = SkillRegistry()
+    registry.set_visible_skill_names(
+        str(user.tenant_id),
+        str(user.user_id),
+        "",
+        {"bullet-response", "forged-skill"},
+        "dev",
+    )
     selector = graph_factory._create_agent_selector_node(
         model=None,
         tool_registry=ToolRegistry(),
-        skill_registry=SkillRegistry(),
+        skill_registry=registry,
         request=request,
         user=user,
         explicit_tool_names=["workspace_navigate"],

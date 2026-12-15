@@ -34,6 +34,24 @@ describe("stream frames → parts", () => {
     ]);
   });
 
+  it("marks typed and automatic skills and drops unknown skill sources", () => {
+    const parts = buildContentPartsFromFrames([
+      { type: "skill", output: { name: "format-934", source: "typed" } },
+      { type: "skill", output: { name: "research-934", source: "automatic" } },
+      { type: "skill", output: { name: "legacy-skill", source: "other" } },
+    ]);
+
+    expect(parts).toEqual([
+      { type: "data", name: "skill", data: { name: "format-934", source: "typed" } },
+      {
+        type: "data",
+        name: "skill",
+        data: { name: "research-934", source: "automatic" },
+      },
+      { type: "data", name: "skill", data: { name: "legacy-skill" } },
+    ]);
+  });
+
   it("expires an approval nobody decided and shows stream errors as text", () => {
     const parts = buildContentPartsFromFrames([
       { type: "approval_required", output: { tool_call_id: "a-1", name: "send_email", args: {} } },
