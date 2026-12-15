@@ -38,7 +38,6 @@ def test_voice_user_message_is_not_committed_before_the_reply():
         load_pending_handover=AsyncMock(return_value=None),
     )
     service = ChatService(ToolRegistry(), SkillRegistry(), conversation_service=conversation_service)
-    service.discard_voice_checkpoint("c1")
     request = LLMRequest(
         provider="openai",
         model="gpt-test",
@@ -120,3 +119,56 @@ def test_user_message_is_committed_before_the_first_token():
 
     conversation_service.save_message.assert_awaited_once()
     assert commits_when_model_started == [1]
+
+
+def test_resume_decisions_keeps_the_paused_conversation_checkpoint():
+    deleted_threads: list[str] = []
+
+    class GraphCancelledBeforeFirstToken:
+        async def astream_events(self, *_args, **_kwargs):
+            raise ClientLeft
+            yield
+
+    async def delete_thread(thread_id: str) -> None:
+        deleted_threads.append(thread_id)
+
+    service = ChatService(
+        ToolRegistry(),
+        SkillRegistry(),
+        conversation_service=MagicMock(),
+    )
+    request = LLMRequest(
+        provider="openai",
+        model="gpt-test",
+        input="hi",
+        conversation_id="c1",
+        action="AgentExecution",
+        is_voice_agent=True,
+        channel="voice",
+        is_temp_chat=False,
+    )
+
+    async def run():
+        async for _ in service._stream_normalized_impl(
+            request,
+            USER,
+            db_session=MagicMock(),
+            resume_decisions={"call-1": "approve"},
+        ):
+            pass
+
+    with (
+        patch.object(
+            service,
+            "_graph_for_conversation",
+            return_value=GraphCancelledBeforeFirstToken(),
+        ),
+        patch(
+            "app.features.langgraph.services.chat_service.graph_memory.adelete_thread",
+            new=delete_thread,
+        ),
+        pytest.raises(ClientLeft),
+    ):
+        asyncio.run(run())
+
+    assert deleted_threads == []

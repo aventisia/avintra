@@ -411,6 +411,10 @@ def _gemini_settings(model: str = "gemini-3.5-transcribe", **stt_overrides) -> d
     [
         "gemini-3.5-transcribe",
         "gemini-3.5-transcribe-live",
+        "gemini/gemini-3.5-transcribe",
+        "gemini/gemini-3.5-transcribe-live",
+        "googlegemini/gemini-3.5-transcribe-live",
+        "googleai/gemini-3.5-transcribe",
         "GEMINI-3.5-TRANSCRIBE",
     ],
 )

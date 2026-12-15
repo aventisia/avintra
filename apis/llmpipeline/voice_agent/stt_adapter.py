@@ -45,7 +45,10 @@ from app.core.config import settings
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.litellm.core.credentials import is_byok, resolve_credentials
-from app.features.litellm.core.provider_registry import normalize_provider
+from app.features.litellm.core.provider_registry import (
+    normalize_provider,
+    strip_catalog_prefix,
+)
 from app.features.litellm.core.schemas import STTRequest, STTResponse
 from app.features.litellm.stt.litellm_stt_provider import LiteLLMSTTProvider
 
@@ -84,7 +87,7 @@ def uses_streaming_stt(request: STTRequest) -> bool:
     """True for a realtime ElevenLabs or Gemini model, or the caller's own OpenAI gpt-4o transcribe key."""
 
     provider = normalize_provider(request.provider)
-    model = request.model.strip().lower()
+    model = strip_catalog_prefix(request.model, provider).lower()
     if provider == "elevenlabs":
         return model == STREAMING_STT_MODEL
     if provider == "gemini":

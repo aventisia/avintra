@@ -38,6 +38,7 @@ from ..core.provider_registry import (
     get_credit_service_type,
     normalize_provider,
     should_post_usage,
+    strip_catalog_prefix,
     validate_model,
     validate_provider,
 )
@@ -116,9 +117,13 @@ def _gemini_stream_call(tts_request: TTSRequest, kwargs: dict, api_key: str) -> 
         if base.endswith(suffix):
             base = base[: -len(suffix)]
             break
+    # IMPORTANT NOTE: tenant model lists store LiteLLM IDs such as
+    # "gemini/gemini-3.8-flash-tts", while the direct Gemini REST path takes the
+    # bare model ID.
+    model = strip_catalog_prefix(tts_request.model, tts_request.provider)
     voice = canonical_voice("gemini", tts_request.voice_id or "") or "Kore"
     return _StreamCall(
-        url=f"{base}/v1beta/models/{tts_request.model}:streamGenerateContent",
+        url=f"{base}/v1beta/models/{model}:streamGenerateContent",
         headers={"x-goog-api-key": api_key},
         params={"alt": "sse"},
         payload={

@@ -129,6 +129,7 @@ public class VoiceTelephonyController : BaseApiController
     /// Starts one escalation leg for the worker's conversation.
     /// </summary>
     [HttpPost("transfer")]
+    [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<VoiceTransferStartDto>>> InsertTransfer(
         [FromBody] InsertVoiceTransferDto insertVoiceTransferDto)
     {
@@ -141,6 +142,7 @@ public class VoiceTelephonyController : BaseApiController
     /// Cancels the in-flight escalation human leg.
     /// </summary>
     [HttpPost("transfer/cancel")]
+    [AllowVoiceWorker]
     public async Task<ActionResult<ServiceResponse<bool>>> DeleteTransfer(
         [FromBody] DeleteVoiceTransferDto deleteVoiceTransferDto)
     {
