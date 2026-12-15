@@ -1,26 +1,27 @@
-import { cn } from "@avplatform/ui/lib";
-import { Popover, PopoverContent, PopoverTrigger } from "@avplatform/ui/popover";
 import { CaretDownIcon, CheckIcon, MagnifyingGlassIcon, SparkleIcon } from "@phosphor-icons/react";
 import { type KeyboardEvent, type ReactNode, useId, useMemo, useRef, useState } from "react";
 
-/** A model offered in the composer's model picker. */
-export type ChatModelOption = {
+import { cn } from "../../lib/utils";
+import { Popover, PopoverContent, PopoverTrigger } from "../popover";
+
+/** A model offered in the model picker. */
+export type ModelOption = {
   key: string;
   label: string;
   /** Shown under the label when it differs from it, such as the raw model ID. */
   detail?: string;
 };
 
-/** A provider's models in the composer's model picker. */
-export type ChatModelGroup = {
+/** A provider's models in the model picker. */
+export type ModelGroup = {
   label: string;
   /** Provider logo shown next to the group label; an image URL unless `renderIcon` is given. */
   icon?: string;
-  models: readonly ChatModelOption[];
+  models: readonly ModelOption[];
 };
 
-export type ChatModelPickerProps = {
-  groups: readonly ChatModelGroup[];
+export type ModelPickerProps = {
+  groups: readonly ModelGroup[];
   /** Selected model key, or null for Auto (the workspace default). */
   value: string | null;
   onChange: (key: string | null) => void;
@@ -32,11 +33,19 @@ export type ChatModelPickerProps = {
   renderIcon?: (icon: string, className: string) => ReactNode;
   /** Extra content pinned under the model list, such as an admin link. */
   footer?: ReactNode;
+  /** `chip` is the compact composer chip; `field` is a full-width form control that opens below. */
+  variant?: "chip" | "field";
+  /** Shown in the `field` variant while nothing is selected. */
+  placeholder?: string;
+  /** Accessible name of the trigger, followed by the selected model. */
+  ariaLabel?: string;
+  /** Marks the `field` variant's trigger as invalid. */
+  invalid?: boolean;
 };
 
 const AUTO = "auto";
 
-type Option = ChatModelOption & { groupLabel: string | null; groupIcon?: string };
+type Option = ModelOption & { groupLabel: string | null; groupIcon?: string };
 
 const AUTO_OPTION: Option = {
   key: AUTO,
@@ -45,8 +54,8 @@ const AUTO_OPTION: Option = {
   groupLabel: null,
 };
 
-/** Composer chip that picks the model for the next message. */
-export const ChatModelPicker = ({
+/** Searchable model picker grouped by provider, as a composer chip or a form field. */
+export const ModelPicker = ({
   groups,
   value,
   onChange,
@@ -54,7 +63,12 @@ export const ChatModelPicker = ({
   disabled = false,
   renderIcon = (icon, className) => <img src={icon} alt="" className={className} />,
   footer,
-}: ChatModelPickerProps) => {
+  variant = "chip",
+  placeholder = "Select model",
+  ariaLabel,
+  invalid = false,
+}: ModelPickerProps) => {
+  const isField = variant === "field";
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeKey, setActiveKey] = useState<string>(value ?? AUTO);
@@ -73,7 +87,7 @@ export const ChatModelPicker = ({
   const needle = query.trim().toLowerCase();
 
   const options = useMemo<Option[]>(() => {
-    const matches = (model: ChatModelOption) =>
+    const matches = (model: ModelOption) =>
       !needle ||
       model.label.toLowerCase().includes(needle) ||
       (model.detail?.toLowerCase().includes(needle) ?? false);
@@ -128,19 +142,33 @@ export const ChatModelPicker = ({
     }
   };
 
-  const chipLabel = selected?.label ?? (allowAuto ? "Auto" : "Select model");
+  const chipLabel = selected?.label ?? (allowAuto ? "Auto" : placeholder);
 
-  if (disabled) {
+  const chipClass =
+    "inline-flex h-8 min-w-0 max-w-56 items-center gap-1.5 rounded-lg px-2.5 text-sm text-ink-2";
+  const fieldClass = cn(
+    "flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-input bg-transparent px-3 text-sm text-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50",
+    invalid && "border-bad",
+    !selected && "text-muted-foreground",
+  );
+  const triggerLabel = `${ariaLabel ?? "Model"}: ${chipLabel}`;
+  const triggerContent = (
+    <>
+      {value === null && allowAuto && (
+        <SparkleIcon weight="fill" className="size-3.5 shrink-0 text-primary" />
+      )}
+      {value !== null && selected?.groupIcon && renderGroupIcon(selected.groupIcon)}
+      <span className={cn("truncate", isField && "flex-1 text-left")}>{chipLabel}</span>
+      {(!disabled || isField) && (
+        <CaretDownIcon weight="bold" className="size-3 shrink-0 opacity-70" />
+      )}
+    </>
+  );
+
+  if (disabled && !isField) {
     return (
-      <span
-        aria-label={`Model: ${chipLabel}`}
-        className="inline-flex h-8 min-w-0 max-w-56 items-center gap-1.5 rounded-lg px-2.5 text-sm text-ink-2"
-      >
-        {value === null && allowAuto && (
-          <SparkleIcon weight="fill" className="size-3.5 shrink-0 text-primary" />
-        )}
-        {value !== null && selected?.groupIcon && renderGroupIcon(selected.groupIcon)}
-        <span className="truncate">{chipLabel}</span>
+      <span aria-label={triggerLabel} className={chipClass}>
+        {triggerContent}
       </span>
     );
   }
@@ -148,26 +176,34 @@ export const ChatModelPicker = ({
   return (
     <Popover open={isOpen} onOpenChange={openChange}>
       <PopoverTrigger
-        aria-label={`Model: ${chipLabel}`}
-        className="inline-flex h-8 min-w-0 max-w-56 items-center gap-1.5 rounded-lg px-2.5 text-sm text-ink-2 transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus data-[state=open]:bg-hover data-[state=open]:text-ink"
+        type="button"
+        disabled={disabled}
+        aria-label={triggerLabel}
+        aria-invalid={invalid || undefined}
+        className={
+          isField
+            ? fieldClass
+            : cn(
+                chipClass,
+                "transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus data-[state=open]:bg-hover data-[state=open]:text-ink",
+              )
+        }
       >
-        {value === null && allowAuto && (
-          <SparkleIcon weight="fill" className="size-3.5 shrink-0 text-primary" />
-        )}
-        {value !== null && selected?.groupIcon && renderGroupIcon(selected.groupIcon)}
-        <span className="truncate">{chipLabel}</span>
-        <CaretDownIcon weight="bold" className="size-3 shrink-0 opacity-70" />
+        {triggerContent}
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        side="top"
-        sideOffset={8}
+        side={isField ? "bottom" : "top"}
+        sideOffset={isField ? 4 : 8}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           searchRef.current?.focus();
           requestAnimationFrame(() => scrollIntoView(value ?? AUTO));
         }}
-        className="flex w-[19rem] flex-col overflow-hidden rounded-xl bg-popover p-0 ring-1 ring-line"
+        className={cn(
+          "flex flex-col overflow-hidden rounded-xl bg-popover p-0 ring-1 ring-line",
+          isField ? "w-[max(var(--radix-popover-trigger-width),19rem)]" : "w-[19rem]",
+        )}
       >
         <label className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3 text-muted-foreground focus-within:text-ink-2">
           <MagnifyingGlassIcon className="size-4 shrink-0" />

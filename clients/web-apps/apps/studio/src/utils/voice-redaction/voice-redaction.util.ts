@@ -54,9 +54,6 @@ export const hasRedactionModel = (value: unknown): boolean => {
   );
 };
 
-/** Returns the marker written into redacted text for a category. */
-export const redactionMarker = (name: string): string => `[REDACTED:${name.trim()}]`;
-
 /** Returns the first publish-blocking category-list error, or null when the list is valid. */
 export const validateRedactionCategories = (value: unknown): string | null => {
   if (!Array.isArray(value)) return null;
@@ -78,19 +75,5 @@ export const validateRedactionCategories = (value: unknown): string | null => {
     if (names.has(name.toLowerCase())) return "Another category already uses this name.";
     names.add(name.toLowerCase());
   }
-  return null;
-};
-
-/** Returns the first validation message for a category, or null when it can be saved. */
-export const validateRedactionCategory = (
-  category: VoiceRedactionCategory,
-  others: VoiceRedactionCategory[],
-): string | null => {
-  const name = category.name.trim();
-  if (!name) return "Give the category a name.";
-  if (name.length > MAX_REDACTION_NAME_LENGTH)
-    return `Use ${MAX_REDACTION_NAME_LENGTH} characters or fewer for the name.`;
-  if (others.some((other) => other.name.trim().toLowerCase() === name.toLowerCase()))
-    return "Another category already uses this name.";
   return null;
 };

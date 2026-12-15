@@ -5,13 +5,18 @@ import { Input, type InputProps } from "@/ui/components";
 import { Badge } from "@/ui/components/badge";
 import { FIELD_CONTAINER, FIELD_CONTAINER_DISABLED, cn } from "@/ui/lib";
 
-type TagInputProps = InputProps & {
+type TagInputProps = Omit<InputProps, "onChange" | "value"> & {
   value: string[];
   onChange: Dispatch<SetStateAction<string[]>>;
+  /** Keys that add the typed tag besides Enter; defaults to comma and space. */
+  separators?: string[];
 };
 
 const TagInput = forwardRef<HTMLInputElement, TagInputProps>(
-  ({ value, disabled, className, placeholder, onChange, ...props }, ref) => {
+  (
+    { value, disabled, className, placeholder, onChange, separators = [",", " "], ...props },
+    ref,
+  ) => {
     const [pendingDataPoint, setPendingDataPoint] = useState("");
 
     const addPendingDataPoint = () => {
@@ -69,7 +74,7 @@ const TagInput = forwardRef<HTMLInputElement, TagInputProps>(
             if (e.key === "Enter") {
               e.preventDefault();
               addPendingDataPoint();
-            } else if (e.key === "," || e.key === " ") {
+            } else if (separators.includes(e.key)) {
               e.preventDefault();
               addPendingDataPoint();
             } else if ((e.key === "Backspace" || e.key === "Delete") && value.length > 0) {
