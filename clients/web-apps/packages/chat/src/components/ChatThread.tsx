@@ -5,10 +5,12 @@ import { type CSSProperties, type ReactNode, useMemo, useRef, useState } from "r
 
 import { ChatFileContext, type ChatFileHandlers } from "../constants/chat-file.constant";
 import { ChatIntentContext } from "../constants/chat-intent.constant";
+import { ChatReconnectContext } from "../constants/chat-reconnect.constant";
 import { ChatThreadMountedAtContext } from "../constants/chat-thread-mounted-at.constant";
 import type { ChatDestinationOption } from "../utils/chat-intent.util";
 import { type ChatCommand } from "./ChatCommandMenu";
 import { ChatComposer } from "./ChatComposer";
+import type { ChatConnectorItem } from "./ChatComposerPlusMenu";
 import { type ChatMention } from "./ChatMentionMenu";
 import { ChatMessage } from "./ChatMessage";
 import { type ChatStarterGroup, ChatStarters } from "./ChatStarters";
@@ -19,8 +21,11 @@ export type ChatThreadProps = {
   welcome?: ReactNode;
   /** Example prompts offered under the composer while the thread is empty. */
   starters?: readonly ChatStarterGroup[];
-  /** Controls placed after the composer's attach button, such as a model picker. */
+  /** Controls placed after the composer's `+` menu, such as a model picker. */
   composerTools?: ReactNode;
+  /** Connector catalog shown inside the composer's `+` menu; without it only file upload is offered. */
+  connectors?: readonly ChatConnectorItem[];
+  isConnectorsLoading?: boolean;
   /** Turns a voice recording into text; the microphone is hidden without it. */
   transcribe?: (audio: Blob) => Promise<string>;
   /** Offered when the message starts with `/`. */
@@ -41,6 +46,8 @@ export type ChatThreadProps = {
   draftKey?: string;
   /** Suggested next messages shown under the latest reply; a click fills the composer. */
   suggestions?: readonly string[];
+  /** Renews a connector credential the provider revoked or expired. */
+  onReconnect?: (credentialId: string) => void | Promise<void>;
 };
 
 const columnStyle = { "--chat-column": "46rem" } as CSSProperties;
@@ -89,6 +96,8 @@ export const ChatThread = ({
   welcome,
   starters,
   composerTools,
+  connectors,
+  isConnectorsLoading,
   transcribe,
   commands,
   mentions,
@@ -99,6 +108,7 @@ export const ChatThread = ({
   files,
   draftKey,
   suggestions,
+  onReconnect,
 }: ChatThreadProps) => {
   const [mountedAt] = useState(Date.now);
   const aui = useAui();
@@ -114,61 +124,65 @@ export const ChatThread = ({
   return (
     <ChatFileContext.Provider value={files ?? null}>
       <ChatIntentContext.Provider value={intent}>
-        <ChatThreadMountedAtContext.Provider value={mountedAt}>
-          <ThreadPrimitive.Root
-            data-chat
-            style={columnStyle}
-            className="flex h-full min-h-0 flex-col bg-surface text-ink dark:bg-bg"
-          >
-            <ThreadPrimitive.Viewport
-              data-chat-transcript
-              turnAnchor="top"
-              scrollToBottomOnInitialize
-              scrollToBottomOnThreadSwitch
-              className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-4 [scrollbar-gutter:stable] sm:px-6"
+        <ChatReconnectContext.Provider value={onReconnect ?? null}>
+          <ChatThreadMountedAtContext.Provider value={mountedAt}>
+            <ThreadPrimitive.Root
+              data-chat
+              style={columnStyle}
+              className="flex h-full min-h-0 flex-col bg-surface text-ink dark:bg-bg"
             >
-              <AuiIf condition={(s) => s.thread.isLoading && s.thread.messages.length === 0}>
-                <ThreadSkeleton />
-              </AuiIf>
-              <AuiIf condition={(s) => s.thread.isEmpty}>
-                <div className="mx-auto flex w-full max-w-[var(--chat-column)] flex-1 flex-col justify-end pb-10 pt-10">
-                  {welcome}
-                </div>
-              </AuiIf>
-              <ThreadPrimitive.Messages>
-                {() => <ChatMessage readOnly={readOnly} />}
-              </ThreadPrimitive.Messages>
-              {!readOnly && suggestions && suggestions.length > 0 && (
-                <AuiIf condition={(s) => !s.thread.isRunning && !s.thread.isEmpty}>
-                  <ChatSuggestions suggestions={suggestions} onPick={fillComposer} />
+              <ThreadPrimitive.Viewport
+                data-chat-transcript
+                turnAnchor="top"
+                scrollToBottomOnInitialize
+                scrollToBottomOnThreadSwitch
+                className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-4 [scrollbar-gutter:stable] sm:px-6"
+              >
+                <AuiIf condition={(s) => s.thread.isLoading && s.thread.messages.length === 0}>
+                  <ThreadSkeleton />
                 </AuiIf>
-              )}
-              {!readOnly && (
-                <ThreadPrimitive.ViewportFooter
-                  data-chat-print-hide
-                  className="sticky bottom-0 mx-auto mt-auto w-full max-w-[var(--chat-column)] bg-surface pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-10 before:bg-gradient-to-t before:from-surface before:to-transparent dark:bg-bg dark:before:from-bg sm:pb-6"
-                >
-                  <ScrollToLatest />
-                  <ChatComposer
-                    placeholder={placeholder}
-                    inputRef={inputRef}
-                    tools={composerTools}
-                    transcribe={transcribe}
-                    commands={commands}
-                    mentions={mentions}
-                    draftKey={draftKey}
-                  />
-                </ThreadPrimitive.ViewportFooter>
-              )}
-              <AuiIf condition={(s) => s.thread.isEmpty}>
-                <div className="mx-auto w-full max-w-[var(--chat-column)] flex-1 pb-10">
-                  {starters && <ChatStarters groups={starters} onPick={fillComposer} />}
-                </div>
-              </AuiIf>
-            </ThreadPrimitive.Viewport>
-            <RunAnnouncer />
-          </ThreadPrimitive.Root>
-        </ChatThreadMountedAtContext.Provider>
+                <AuiIf condition={(s) => s.thread.isEmpty}>
+                  <div className="mx-auto flex w-full max-w-[var(--chat-column)] flex-1 flex-col justify-end pb-10 pt-10">
+                    {welcome}
+                  </div>
+                </AuiIf>
+                <ThreadPrimitive.Messages>
+                  {() => <ChatMessage readOnly={readOnly} />}
+                </ThreadPrimitive.Messages>
+                {!readOnly && suggestions && suggestions.length > 0 && (
+                  <AuiIf condition={(s) => !s.thread.isRunning && !s.thread.isEmpty}>
+                    <ChatSuggestions suggestions={suggestions} onPick={fillComposer} />
+                  </AuiIf>
+                )}
+                {!readOnly && (
+                  <ThreadPrimitive.ViewportFooter
+                    data-chat-print-hide
+                    className="sticky bottom-0 mx-auto mt-auto w-full max-w-[var(--chat-column)] bg-surface pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-10 before:bg-gradient-to-t before:from-surface before:to-transparent dark:bg-bg dark:before:from-bg sm:pb-6"
+                  >
+                    <ScrollToLatest />
+                    <ChatComposer
+                      placeholder={placeholder}
+                      inputRef={inputRef}
+                      tools={composerTools}
+                      connectors={connectors}
+                      isConnectorsLoading={isConnectorsLoading}
+                      transcribe={transcribe}
+                      commands={commands}
+                      mentions={mentions}
+                      draftKey={draftKey}
+                    />
+                  </ThreadPrimitive.ViewportFooter>
+                )}
+                <AuiIf condition={(s) => s.thread.isEmpty}>
+                  <div className="mx-auto w-full max-w-[var(--chat-column)] flex-1 pb-10">
+                    {starters && <ChatStarters groups={starters} onPick={fillComposer} />}
+                  </div>
+                </AuiIf>
+              </ThreadPrimitive.Viewport>
+              <RunAnnouncer />
+            </ThreadPrimitive.Root>
+          </ChatThreadMountedAtContext.Provider>
+        </ChatReconnectContext.Provider>
       </ChatIntentContext.Provider>
     </ChatFileContext.Provider>
   );

@@ -65,7 +65,11 @@ const messageText = (message: ThreadMessage) =>
 const mentionedIn = (text: string, mentions: readonly ChatMention[]) => {
   const byLabel = new Map<string, ChatMention>();
   for (const mention of mentions)
-    if (text.includes(`@${mention.label}`) && !byLabel.has(mention.label))
+    if (
+      mention.kind !== "tool" &&
+      text.includes(`@${mention.label}`) &&
+      !byLabel.has(mention.label)
+    )
       byLabel.set(mention.label, mention);
   return [...byLabel.values()];
 };

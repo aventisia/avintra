@@ -22,7 +22,18 @@ internal static class CorsairPluginResolver
             _ => null
         };
 
-        return mappedPlugin ?? configRepository.GetPluginIdForVaultCredentialType(type.ToString());
+        if (mappedPlugin is not null)
+        {
+            return mappedPlugin;
+        }
+
+        // IMPORTANT NOTE: the generated plugin map lists every Corsair
+        // integration, OAuth-only ones included. Those have no API-key shape,
+        // so the fallback applies only outside the OAuth plugin map.
+        var oauthPlugin = configRepository.GetOAuthPluginIdForVaultCredentialType(type.ToString());
+        return string.IsNullOrWhiteSpace(oauthPlugin)
+            ? configRepository.GetPluginIdForVaultCredentialType(type.ToString())
+            : null;
     }
 
     /// <summary>

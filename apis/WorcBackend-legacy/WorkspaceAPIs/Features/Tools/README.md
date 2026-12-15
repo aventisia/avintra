@@ -66,3 +66,50 @@ The usable catalog lists the tenant's own custom tools plus the library tools th
 tenant has switched on and that are not disabled in the catalog. Neither a
 switched-off nor another tenant's library tool appears, and the response shape is
 unchanged, so the flow builder and picker keep working as they do today.
+
+## Platform kill switch
+
+`ai_PlatformTools.IsActive` (default on) is the super admin's platform-wide switch,
+separate from the catalog's hard `IsDisabled` flag. The Multi-tenant console page
+`/sa/tools-library` lists every catalog row and flips it through
+`POST tools/{id}/global-state`; `GET tools/platform/global` returns the full catalog
+with that state. Both routes require the `SA` role.
+
+A switched-off library tool disappears from the tenant library (`GET tools/platform`
+filters `IsActive`), from every user's connector catalog, and from Home chat. The
+tenant toggle refuses to switch on a globally-off tool, and the llmpipeline platform
+loader treats `IsActive == false` as unavailable. Switching it back on restores the
+tenant toggles and the user connections that were already made.
+
+## User connector catalog (Home chat)
+
+`ai_UserTools` holds one row per user and tool: exactly one of `PlatformToolId` /
+`ToolId`, an optional `CredentialId`, the allowed actions and their approval modes
+(`[{action, approval}]`), and `IsActive`. A unique filtered index keeps one row per
+`(UserId, PlatformToolId)` and one per `(UserId, ToolId)`; catalog entries are
+tenant-filtered and cascade with their user.
+
+Endpoints on `ToolsController`:
+
+| Method | Route | Purpose |
+| ------ | ----- | ------- |
+| `GET` | `my-connectors?addedOnly=` | Usable library tools plus accessible custom tools, with the caller's entry and credential state. |
+| `POST` | `my-connectors` | Add a tool to the caller's catalog (reactivates an existing row). |
+| `DELETE` | `my-connectors/{userToolId}` | Remove from the catalog; sets `IsActive = false` and keeps the credential. |
+| `PUT` | `my-connectors/{userToolId}/actions` | Replace actions and approval modes (`auto`, `human`, `blocked`). Blocked actions are stored but never reach a turn. At least one non-blocked action is required. |
+| `PUT` | `my-connectors/{userToolId}/credential` | Attach an accessible credential of the tool's type. |
+
+Read-only library actions default to `auto`; write actions and every custom-tool action
+default to `human`. Any action the user adds can be set to `auto`, `human`, or `blocked`;
+blocked actions stay private. A custom tool defines its own methods, so a `GET` is not
+proof of a read and never defaults to `auto`.
+
+`UserToolService.ResolveHomeChatConnectorsAsync` is the per-turn gate. It only reads
+rows the caller owns and that are still `IsActive`, re-checks the platform kill
+switch, the tenant toggle, and custom-tool space/environment access, and requires an
+attached credential whose owner and type match unless the custom tool declares no
+authentication. Anything else is dropped, so a forged id or credential never reaches
+a provider. Mentioned ids are resolved even when their per-chat switch is off and
+marked, so the planner binds that connector for the turn, and they are prioritized
+before the connector cap. Personal (User-scope) credentials are only usable by their
+owner; see the VaultCredential README.

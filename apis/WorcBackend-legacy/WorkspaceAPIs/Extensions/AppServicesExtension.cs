@@ -202,6 +202,7 @@ public static class AppServicesExtension
         services.AddScoped<IMachineAuthService, MachineAuthService>();
         services.AddScoped<IToolService, ToolService>();
         services.AddScoped<IToolCatalogService, ToolCatalogService>();
+        services.AddScoped<IUserToolService, UserToolService>();
         services.AddScoped<IToolVerificationService, ToolVerificationService>();
         services.AddScoped<IPlatformToolTenantService, PlatformToolTenantService>();
         services.AddScoped<ITenantTicketService, TenantTicketService>();

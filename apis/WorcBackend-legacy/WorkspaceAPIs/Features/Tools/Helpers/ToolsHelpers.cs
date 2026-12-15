@@ -21,6 +21,7 @@ public static class ToolsHelpers
         IsTenantWideAccess = false,
         IsResourceAccessRestricted = true,
         IsActive = isActive,
+        IsGlobalActive = tool.IsActive,
         IsVerified = true,
         IsDisabled = tool.IsDisabled,
         IsPopular = tool.IsPopular,

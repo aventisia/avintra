@@ -103,6 +103,14 @@ export function createContentPartsBuilder(
         const frameArgs = output?.args;
         const hasResult = output?.content !== undefined && output?.content !== null;
         const isError = output?.status === "error";
+        const reconnectCredentialId =
+          output?.status === "reconnect_required" && typeof output?.credential_id === "string"
+            ? output.credential_id
+            : undefined;
+        const reconnectCredentialScope =
+          reconnectCredentialId && typeof output?.credential_scope === "string"
+            ? output.credential_scope
+            : undefined;
 
         const existing = toolAccumulator[toolCallId];
         if (existing) {
@@ -114,6 +122,9 @@ export function createContentPartsBuilder(
           }
           existing.result = output.content;
           if (isError) existing.isError = true;
+          if (reconnectCredentialId) existing.reconnectCredentialId = reconnectCredentialId;
+          if (reconnectCredentialScope)
+            existing.reconnectCredentialScope = reconnectCredentialScope;
           delete existing.isPreliminary;
           return true;
         }
@@ -127,6 +138,8 @@ export function createContentPartsBuilder(
           toolName: frameName || "tool",
           argsText,
           args,
+          ...(reconnectCredentialId ? { reconnectCredentialId } : {}),
+          ...(reconnectCredentialScope ? { reconnectCredentialScope } : {}),
           ...(hasResult
             ? {
                 result: output.content,

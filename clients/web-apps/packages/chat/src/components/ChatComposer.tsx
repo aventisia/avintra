@@ -1,5 +1,5 @@
 import { AuiIf, ComposerPrimitive, useAui, useAuiEvent, useAuiState } from "@assistant-ui/react";
-import { ArrowUpIcon, PaperclipIcon, SquareIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, SquareIcon } from "@phosphor-icons/react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -12,15 +12,18 @@ import { useComposerDraft } from "../hooks/useComposerDraft.hook";
 import { CHAT_ATTACHMENT_LIMIT } from "../utils/chat-attachment-adapter.util";
 import { ChatAttachment } from "./ChatAttachment";
 import { type ChatCommand, ChatCommandMenu } from "./ChatCommandMenu";
-import { ChatIconButton } from "./ChatIconButton";
+import { ChatComposerPlusMenu, type ChatConnectorItem } from "./ChatComposerPlusMenu";
 import { type ChatMention, ChatMentionMenu } from "./ChatMentionMenu";
 import { ChatVoiceInput } from "./ChatVoiceInput";
 
 type ChatComposerProps = {
   placeholder: string;
   inputRef: RefObject<HTMLTextAreaElement>;
-  /** Controls placed after the attach button, such as a model picker. */
+  /** Controls placed after the `+` menu, such as a model picker. */
   tools?: ReactNode;
+  /** Connector catalog shown inside the `+` menu; without it only file upload is offered. */
+  connectors?: readonly ChatConnectorItem[];
+  isConnectorsLoading?: boolean;
   /** Turns a voice recording into text; the microphone is hidden without it. */
   transcribe?: (audio: Blob) => Promise<string>;
   /** Offered when the message starts with `/`. */
@@ -47,6 +50,8 @@ export const ChatComposer = ({
   placeholder,
   inputRef,
   tools,
+  connectors,
+  isConnectorsLoading,
   transcribe,
   commands,
   mentions,
@@ -120,14 +125,10 @@ export const ChatComposer = ({
             </p>
           )}
           <div className="flex items-center gap-1 px-3 pb-3">
-            <ComposerPrimitive.AddAttachment asChild>
-              <ChatIconButton
-                label={`Attach up to ${CHAT_ATTACHMENT_LIMIT} images, PDFs, text, Word or Excel files (10 MB each)`}
-                className="size-9 rounded-lg"
-              >
-                <PaperclipIcon />
-              </ChatIconButton>
-            </ComposerPrimitive.AddAttachment>
+            <ChatComposerPlusMenu
+              connectors={connectors}
+              isConnectorsLoading={isConnectorsLoading}
+            />
             {tools}
             <div className="ml-auto flex items-center gap-1">
               {transcribe && <ChatVoiceInput transcribe={transcribe} />}

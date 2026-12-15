@@ -48,6 +48,7 @@ import { ChatDestination } from "./ChatDestination";
 import { ChatFileCard } from "./ChatFileCard";
 import { ChatIconButton } from "./ChatIconButton";
 import { ChatMarkdown } from "./ChatMarkdown";
+import { ChatReconnect } from "./ChatReconnect";
 import { ChatSandboxFiles } from "./ChatSandboxFiles";
 import { ChatSkillToken } from "./ChatSkillToken";
 import { ChatSources } from "./ChatSources";
@@ -62,10 +63,22 @@ const useMessageEntranceClass = () => {
 
 const ACTIVITY = ["group-activity"] as const;
 
+const reconnectOf = (part: PartState) => {
+  const reconnect = part as { reconnectCredentialId?: string; reconnectCredentialScope?: string };
+  if (!reconnect.reconnectCredentialId) return null;
+  return {
+    credentialId: reconnect.reconnectCredentialId,
+    canReconnect: reconnect.reconnectCredentialScope === "User",
+  };
+};
+
 const groupActivity = (part: PartState) =>
   part.type === "reasoning" ||
   (part.type === "data" && part.name === "skill") ||
-  (part.type === "tool-call" && !part.approval && part.toolName !== NAVIGATE_TOOL_NAME)
+  (part.type === "tool-call" &&
+    !part.approval &&
+    part.toolName !== NAVIGATE_TOOL_NAME &&
+    !reconnectOf(part))
     ? ACTIVITY
     : null;
 
@@ -426,6 +439,15 @@ const AssistantMessage = ({ readOnly }: { readOnly?: boolean }) => {
               case "tool-call":
                 if (part.toolName === NAVIGATE_TOOL_NAME)
                   return <ChatDestination args={part.args} />;
+                if (reconnectOf(part)) {
+                  const reconnect = reconnectOf(part)!;
+                  return (
+                    <ChatReconnect
+                      credentialId={reconnect.credentialId}
+                      canReconnect={reconnect.canReconnect}
+                    />
+                  );
+                }
                 return part.approval ? <ChatApproval {...part} /> : <ChatToolStep {...part} />;
               case "indicator":
                 return <AssistantThinking />;

@@ -35,6 +35,7 @@ import {
 import { type AssistChatAgentDto } from "../dtos/assist-chat-agent.dto";
 import { useHomeChatAgent } from "../hooks/useHomeChatAgent.hook";
 import { useHomeChatCommands } from "../hooks/useHomeChatCommands.hook";
+import { useHomeChatConnectors } from "../hooks/useHomeChatConnectors.hook";
 import { useHomeChatDestinations } from "../hooks/useHomeChatDestinations.hook";
 import { useHomeChatMentions } from "../hooks/useHomeChatMentions.hook";
 import { createHomeChatAgentModel, useHomeChatModels } from "../hooks/useHomeChatModels.hook";
@@ -245,7 +246,14 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
   );
   const starters = isAgentRoute ? agentStarters : genericStarters;
   const fileMentions = useHomeChatMentions();
-  const mentions = fileMentions;
+  const {
+    connectors,
+    mentions: connectorMentions,
+    getConnectorTurn,
+    reconnect,
+    isLoading: areConnectorsLoading,
+  } = useHomeChatConnectors(props.sessionKey);
+  const mentions = isAgentChat ? fileMentions : [...connectorMentions, ...fileMentions];
   const mentionsRef = useRef(mentions);
   mentionsRef.current = mentions;
   const navigate = useNavigate();
@@ -328,6 +336,7 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
         }))
       }
       getMentions={() => mentionsRef.current}
+      getConnectorTurn={getConnectorTurn}
       events={{
         onReplyStart: () => refreshHistory(true),
         onRunFinished: () => refreshHistory(false),
@@ -353,12 +362,15 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
         onNavigate: navigate,
         commands,
         mentions,
+        onReconnect: reconnect,
         draftKey: props.isTemporary
           ? undefined
           : props.conversationId
             ? `home:${props.conversationId}`
             : HOME_CHAT_NEW_DRAFT_KEY,
         transcribe: (audio) => transcribeSpeech(audio, speechModel, props.conversationId),
+        connectors: isAgentChat ? undefined : connectors,
+        isConnectorsLoading: areConnectorsLoading,
         composerTools: isRestoringSettings ? (
           <HomeChatComposerToolsSkeleton />
         ) : isAgentChat ? (

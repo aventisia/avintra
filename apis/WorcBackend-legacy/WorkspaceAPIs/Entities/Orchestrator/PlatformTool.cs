@@ -49,6 +49,11 @@ public class PlatformTool
     public bool IsDisabled { get; set; } = false;
 
     /// <summary>
+    /// Gets or sets whether a super admin keeps the tool switched on for every tenant.
+    /// </summary>
+    public bool IsActive { get; set; } = true;
+
+    /// <summary>
     /// Gets or sets the concurrency version.
     /// </summary>
     [Timestamp]

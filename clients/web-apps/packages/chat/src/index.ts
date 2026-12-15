@@ -29,6 +29,11 @@ export type {
   ChatStoredArtifact,
 } from "./types/chat-session-host.type";
 export type { ChatCommand } from "./components/ChatCommandMenu";
+export { ChatComposerPlusMenu } from "./components/ChatComposerPlusMenu";
+export type {
+  ChatComposerPlusMenuProps,
+  ChatConnectorItem,
+} from "./components/ChatComposerPlusMenu";
 export type { ChatMention } from "./components/ChatMentionMenu";
 export { ChatSkillToken } from "./components/ChatSkillToken";
 export type { ChatThreadProps } from "./components/ChatThread";

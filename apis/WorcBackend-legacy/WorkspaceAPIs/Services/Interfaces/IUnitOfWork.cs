@@ -51,6 +51,7 @@ public interface IUnitOfWork
     IToolRepo ToolRepo { get; }
     IPlatformToolRepo PlatformToolRepo { get; }
     ITenantPlatformToolRepo TenantPlatformToolRepo { get; }
+    IUser_ToolRepo User_ToolRepo { get; }
     ITicketRepo TicketRepo { get; }
     ITicketCommentRepo TicketCommentRepo { get; }
     ITicketAttachmentRepo TicketAttachmentRepo { get; }

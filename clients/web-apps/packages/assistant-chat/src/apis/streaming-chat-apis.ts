@@ -32,6 +32,10 @@ export interface StreamingChatRequestDto {
   keepUserTurns?: number;
   /** Skill names picked via `/skill` for this turn; validated server-side. */
   skillNames?: string[];
+  /** Connector catalog entries switched on for this turn; validated server-side. */
+  connectorIds?: string[];
+  /** Connector catalog entries named with `@tool`, forced for this turn. */
+  mentionedConnectorIds?: string[];
 }
 
 /** A Workspace page the landing chat can send the user to. */
@@ -53,8 +57,10 @@ export interface ApprovalDecisionDto {
  * WorkspaceAPIs StreamingChatApprovalRequestDto.
  */
 export interface StreamingChatApprovalRequestDto {
-  flowVersionId: string;
+  /** Flow version for a temporary Chat Agent turn; ignored for persisted chats. */
+  flowVersionId?: string;
   conversationId: string;
+  /** Temporary chat identity; ignored when a persisted conversation row exists. */
   isTempChat?: boolean;
   decisions: ApprovalDecisionDto[];
 }

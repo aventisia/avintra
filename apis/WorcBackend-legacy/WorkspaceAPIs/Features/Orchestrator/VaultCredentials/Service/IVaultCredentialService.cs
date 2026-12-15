@@ -62,6 +62,21 @@ public interface IVaultCredentialService
     /// <summary>Deletes a tenant-level vault credential unless a model provider uses it.</summary>
     Task<ServiceResponse<bool>> DeleteTenantVaultCredentialAsync(Guid vaultCredentialId);
 
+    /// <summary>Retrieves the credentials the caller may attach to a personal connector.</summary>
+    Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectablePersonalVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type);
+
+    /// <summary>Inserts a new personal vault credential owned by the caller.</summary>
+    Task<ServiceResponse<PersonalVaultCredentialDto>> CreatePersonalVaultCredentialAsync(PersonalVaultCredentialDto personalVaultCredentialDto);
+
+    /// <summary>Creates a Corsair OAuth connect link for the caller's personal credential.</summary>
+    Task<ServiceResponse<CorsairConnectLink>> CreatePersonalOAuthConnectLinkAsync(Guid vaultCredentialId);
+
+    /// <summary>Retrieves the Corsair OAuth connection status for the caller's personal credential.</summary>
+    Task<ServiceResponse<CorsairConnectionStatus>> GetPersonalOAuthConnectionStatusAsync(Guid vaultCredentialId);
+
+    /// <summary>Deletes a personal vault credential as its owner or as a tenant admin.</summary>
+    Task<ServiceResponse<bool>> DeletePersonalVaultCredentialAsync(Guid vaultCredentialId);
+
     /// <summary>Creates a Corsair OAuth connect link for a vault credential.</summary>
     Task<ServiceResponse<CorsairConnectLink>> CreateOAuthConnectLinkAsync(Guid vaultCredentialId);
 

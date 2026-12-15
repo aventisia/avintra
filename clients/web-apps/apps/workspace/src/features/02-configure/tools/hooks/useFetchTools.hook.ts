@@ -14,7 +14,8 @@ import { useTableTab } from "./useTableTab.hook";
  * Fetches tools for the active tab.
  *
  * The default ("all") view merges the current-space (personal) and shared-with-user
- * lists into one table; the platform default tab shows platform tools.
+ * lists into one table; the platform default tab shows platform tools with the
+ * user's connected catalog.
  */
 export const useFetchTools = () => {
   const { currentSpace } = useCurrentSpaceStore(

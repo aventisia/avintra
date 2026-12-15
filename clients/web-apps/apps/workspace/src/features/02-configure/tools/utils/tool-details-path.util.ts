@@ -19,3 +19,11 @@ export const getToolDetailsPath = (id: string, name?: string, isLibraryTool = fa
   const query = params.toString();
   return `${TOOLS_PATH}/${id}${query ? `?${query}` : ""}`;
 };
+
+/** Path of a tool's details page under a scoped library route (tenant or super admin). */
+export const getScopedToolDetailsPath = (basePath: string, id: string, name?: string) => {
+  const params = new URLSearchParams();
+  if (name) params.set("tool", name);
+  const query = params.toString();
+  return `${basePath}/${id}${query ? `?${query}` : ""}`;
+};

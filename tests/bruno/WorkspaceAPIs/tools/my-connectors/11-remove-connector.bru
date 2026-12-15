@@ -1,0 +1,22 @@
+meta {
+  name: Removing a connector keeps the credential
+  type: http
+  seq: 11
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/tools/my-connectors/{{USER_TOOL_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("remove deactivates the catalog entry", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data).to.equal(true);
+  });
+}
