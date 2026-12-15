@@ -1,0 +1,35 @@
+meta {
+  name: Picker hides restricted queue for agent
+  type: http
+  seq: 65
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/by-agent/{{RESTRICTED_FLOW_VERSION_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  const resourceName = bru.getGlobalEnvVar("RESTRICTED_QUEUE_NAME") || bru.getEnvVar("RESTRICTED_QUEUE_NAME");
+  const text = JSON.stringify(res.getBody());
+
+  test("picker request returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("restricted queue is absent from the agent's picker", function() {
+    expect(text).to.not.contain(resourceName);
+  });
+}
+
+docs {
+  > Passes the agent that is NOT assigned to the restricted queue, so the picker must leave it out.
+  > Requires RESTRICTED_QUEUE_NAME to name a Dev queue that is restricted to a flow other than
+  > RESTRICTED_FLOW_ID, and RESTRICTED_FLOW_ID / RESTRICTED_FLOW_VERSION_ID to be the unassigned agent.
+  > Open queues the caller can see are listed too, and queue counts stay zero on this endpoint.
+}

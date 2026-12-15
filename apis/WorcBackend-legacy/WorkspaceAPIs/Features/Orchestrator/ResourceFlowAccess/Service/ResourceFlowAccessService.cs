@@ -875,6 +875,17 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
             .ToDictionary(g => g.Key, g => g.Select(w => w.ResourceId).ToHashSet());
     }
 
+    public async Task<List<Guid>> GetAssignedResourceIdsForFlowAsync(ResourceTypeEnum resourceType, Guid? flowId)
+    {
+        if (!flowId.HasValue)
+        {
+            return new List<Guid>();
+        }
+
+        var assignedByFlow = await GetAssignedResourceIdsAsync(resourceType, new[] { flowId.Value });
+        return assignedByFlow.GetValueOrDefault(flowId.Value)?.ToList() ?? new List<Guid>();
+    }
+
     public async Task<Dictionary<Guid, List<string>>> GetAssignedFlowNamesAsync(ResourceTypeEnum resourceType, IEnumerable<Guid> resourceIds)
     {
         var idList = resourceIds.ToList();

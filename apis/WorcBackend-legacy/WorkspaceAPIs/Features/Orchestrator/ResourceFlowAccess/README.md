@@ -133,6 +133,19 @@ only; it does not carry a space.
   time by node output (only saved references are scanned); and restrictions changed while a
   run is already executing.
 
+## Studio pickers
+
+- `GET knowledge-base/kb-to-select` and `GET skill-registry/skills-to-select` take an optional
+  `flowId`. With it, a restricted knowledge base or skill is listed only when the flow is on its
+  list, so the agent builder never offers an item that run-time enforcement would refuse. Without
+  it, the lists are unchanged (the Workspace app passes none).
+- `GET vault-credential/option-to-select`, `GET tools/usable`, `GET tools/usable/catalog` and
+  `POST config-store/fetch` take the same optional `flowId` and apply the same rule to credentials,
+  custom tools and key stores. Platform tools carry no restriction flag, so they always list.
+  `tools/usable/{id}/operations` stays unfiltered because it describes a tool already chosen.
+- `GET queue/by-agent/{flowVersionId}` lists the queues assigned to the agent plus open
+  (unrestricted) queues the caller can see, matching what run-time validation allows.
+
 ## Linked share candidates
 
 - `GET resource-flows/{resourceType}/{resourceId}/linked-share-candidates?userIds=a,b` lists the

@@ -30,10 +30,11 @@ public class ConfigStoreController : BaseApiController
         return ResultHelper(await _configStoreService.GetConfigStoresAsync(false));
     }
 
+    // Fetches config key-value pairs, limited to those the given agent may use.
     [HttpPost("fetch")]
-    public async Task<ActionResult<ServiceResponse<IEnumerable<ConfigKeyValueDto>>>> FetchConfigKeyValuePairs([FromBody] IEnumerable<string>? keys)
+    public async Task<ActionResult<ServiceResponse<IEnumerable<ConfigKeyValueDto>>>> FetchConfigKeyValuePairs([FromBody] IEnumerable<string>? keys, [FromQuery] Guid? flowId)
     {
-        return ResultHelper(await _configStoreService.FetchConfigKeyValuePairsAsync(keys));
+        return ResultHelper(await _configStoreService.FetchConfigKeyValuePairsAsync(keys, flowId));
     }
 
     [HttpGet("{configStoreId}")]

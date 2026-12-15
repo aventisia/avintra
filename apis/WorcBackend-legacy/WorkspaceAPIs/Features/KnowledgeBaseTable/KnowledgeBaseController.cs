@@ -29,11 +29,11 @@ public class KnowledgeBaseController : BaseApiController
         return ResultHelper(await _knowledgeBaseService.GetKnowledgeBasesAsync(false));
     }
 
-    // Retrieves knowledge bases in select-option format for dropdowns.
+    // Retrieves knowledge bases in select-option format for dropdowns, limited to those the given agent may use.
     [HttpGet("kb-to-select")]
-    public async Task<ActionResult<ServiceResponse<IEnumerable<SelectOption>>>> GetSelectableKnowledgeBaseOptions()
+    public async Task<ActionResult<ServiceResponse<IEnumerable<SelectOption>>>> GetSelectableKnowledgeBaseOptions([FromQuery] Guid? flowId)
     {
-        return ResultHelper(await _knowledgeBaseService.GetSelectableKnowledgeBaseOptionsAsync());
+        return ResultHelper(await _knowledgeBaseService.GetSelectableKnowledgeBaseOptionsAsync(flowId));
     }
 
     // Checks the availability of a knowledge base name.

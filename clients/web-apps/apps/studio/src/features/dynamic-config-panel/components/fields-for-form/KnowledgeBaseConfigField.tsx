@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { FieldPath, FieldValues, useFormContext, useWatch } from "react-hook-form";
 
 import { SliderField } from "@/components/Slider/SliderField";
+import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
 import { getKnowledgeBaseSelectOptions } from "../../apis/knowledge-base-apis.ts";
 import { useNormalizedIdList } from "../../hooks/useNormalizedIdList.hook";
@@ -26,9 +27,11 @@ const KnowledgeBaseConfigField = ({ name, hideGroup = false }: KnowledgeBaseConf
   const attached = useWatch({ control, name: knowledgeBaseFieldName });
   const attachedCount = Array.isArray(attached) ? attached.length : 0;
 
+  const flowId = useCurrentFlowStore((state) => state.currentFlow.id);
+
   const { data: kbOptionsData, isLoading } = useQuery({
-    queryKey: ["knowledge-base-options"],
-    queryFn: getKnowledgeBaseSelectOptions,
+    queryKey: ["knowledge-base-options", flowId],
+    queryFn: () => getKnowledgeBaseSelectOptions(flowId),
     select: (response) => response?.data ?? [],
   });
 

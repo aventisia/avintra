@@ -5,8 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useController, useFieldArray, useFormContext, useWatch } from "react-hook-form";
 
+import { useCurrentFlowStore } from "@/stores/current-flow-store";
+
 import { DCPFieldSchemaType, RenderField, shouldRenderField } from "../..";
-import { getQueues } from "../../apis/queues-apis";
+import { getQueuesByAgent } from "../../apis/queues-apis";
 import { InputSchemaField } from "../../dtos/queues-table-dto";
 import { GroupedFieldsWrapper } from "../fields-for-form/GroupedFieldsWrapper";
 import { PriorityFieldsLabelHeader } from "./PriorityFieldsLabelHeader";
@@ -40,9 +42,12 @@ export const QueuePriorityGroupsField = (field: DCPFieldSchemaType) => {
     }));
   };
 
+  const versionId = useCurrentFlowStore((state) => state.currentFlow.versionId);
+
   const { data } = useQuery({
-    queryKey: ["agent-queues"],
-    queryFn: getQueues,
+    queryKey: ["agent-queues", versionId],
+    queryFn: () => getQueuesByAgent(versionId),
+    enabled: Boolean(versionId),
     select: (response) => response?.data,
   });
 

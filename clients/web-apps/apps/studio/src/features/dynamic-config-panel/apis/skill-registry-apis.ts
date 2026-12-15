@@ -7,12 +7,14 @@ import { getStudioSpaceHeaders } from "@/utils/space-headers";
 const baseAPIURL: string = `${import.meta.env.VITE_WORKSPACE_API_PATH}/skill-registry`;
 
 /**
- * Retrieves skill options for multi-select controls.
+ * Retrieves skill options for multi-select controls, limited to those the given agent
+ * (flow) may use when a flow id is passed.
  */
-export const getSkillSelectOptions = () => {
+export const getSkillSelectOptions = (flowId?: string) => {
   return axiosInstance
     .get<IHttpResponse<ISelectOption[]>>(`${baseAPIURL}/skills-to-select`, {
       headers: getStudioSpaceHeaders(),
+      params: flowId ? { flowId } : undefined,
     })
     .then((res) => res.data);
 };

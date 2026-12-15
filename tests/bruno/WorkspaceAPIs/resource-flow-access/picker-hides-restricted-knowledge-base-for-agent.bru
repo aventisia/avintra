@@ -1,0 +1,34 @@
+meta {
+  name: Picker hides restricted knowledge base for agent
+  type: http
+  seq: 60
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/knowledge-base/kb-to-select?flowId={{RESTRICTED_FLOW_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  const resourceName = bru.getGlobalEnvVar("RESTRICTED_KNOWLEDGE_BASE_NAME") || bru.getEnvVar("RESTRICTED_KNOWLEDGE_BASE_NAME");
+  const text = JSON.stringify(res.getBody());
+
+  test("picker request returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("restricted knowledge base is absent from the agent's picker", function() {
+    expect(text).to.not.contain(resourceName);
+  });
+}
+
+docs {
+  > Passes the agent that is NOT assigned to the restricted knowledge base, so the picker must leave it out.
+  > Requires RESTRICTED_KNOWLEDGE_BASE_NAME to name a Dev knowledge base that is restricted to a flow other than
+  > RESTRICTED_FLOW_ID, and RESTRICTED_FLOW_ID / RESTRICTED_FLOW_VERSION_ID to be the unassigned agent.
+}

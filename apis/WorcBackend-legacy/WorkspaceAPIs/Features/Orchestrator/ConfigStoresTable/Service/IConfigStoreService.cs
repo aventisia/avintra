@@ -23,8 +23,9 @@ public interface IConfigStoreService
     /// Fetch config key-value pairs for a list of keys (full list if no keys provided)
     /// </summary>
     /// <param name="keys">The list of keys for which to fetch values.</param>
+    /// <param name="flowId">The agent the keys are for; when set, restricted config stores the agent is not assigned to are left out.</param>
     /// <returns>A task representing the service response containing a list of key-value pairs.</returns>
-    Task<ServiceResponse<IEnumerable<ConfigKeyValueDto>>> FetchConfigKeyValuePairsAsync(IEnumerable<string>? keys);
+    Task<ServiceResponse<IEnumerable<ConfigKeyValueDto>>> FetchConfigKeyValuePairsAsync(IEnumerable<string>? keys, Guid? flowId = null);
 
     /// <summary>
     /// Fetches a configuration item by its unique identifier.
