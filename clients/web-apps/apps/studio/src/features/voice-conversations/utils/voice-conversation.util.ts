@@ -19,12 +19,29 @@ const TRANSCRIPT_KEY = "ui_transcript";
 const TIMING_KEY = "voice_turn_timing";
 const HANDOVER_KEY = "voice_handover";
 const AGENT_KEY = "agent";
-const KB_CONTEXT_PATTERN = /\[Knowledge Base Context\][\s\S]*?\[\/Knowledge Base Context\]\s*/g;
+const KB_CONTEXT_OPEN = "[Knowledge Base Context]";
+const KB_CONTEXT_CLOSE = "[/Knowledge Base Context]";
 
 // IMPORTANT NOTE: pipeline calls saved the KB block as the caller message, so
 // calls recorded before the persistence fix still carry it in their rows. The
 // markers are duplicated from the backend kb_context_markers module.
-const toCallerText = (content: string): string => content.replace(KB_CONTEXT_PATTERN, "").trim();
+const toCallerText = (content: string): string => {
+  let result = "";
+  let cursor = 0;
+
+  while (cursor < content.length) {
+    const start = content.indexOf(KB_CONTEXT_OPEN, cursor);
+    if (start === -1) break;
+    const end = content.indexOf(KB_CONTEXT_CLOSE, start + KB_CONTEXT_OPEN.length);
+    if (end === -1) break;
+
+    result += content.slice(cursor, start);
+    cursor = end + KB_CONTEXT_CLOSE.length;
+    while (cursor < content.length && content.charAt(cursor).trim() === "") cursor += 1;
+  }
+
+  return (result + content.slice(cursor)).trim();
+};
 
 const toNumber = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
