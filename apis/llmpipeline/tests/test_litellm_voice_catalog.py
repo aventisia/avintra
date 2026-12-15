@@ -454,3 +454,56 @@ def test_elevenlabs_catalog_requests_always_include_the_version_prefix():
     assert service._elevenlabs_base("https://api.elevenlabs.io") == "https://api.elevenlabs.io/v1"
     assert service._elevenlabs_base("https://api.elevenlabs.io/") == "https://api.elevenlabs.io/v1"
     assert service._elevenlabs_base("https://api.elevenlabs.io/v1/") == "https://api.elevenlabs.io/v1"
+
+
+def test_elevenlabs_key_whitespace_is_stripped_before_the_request(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setattr(
+        service,
+        "resolve_credentials",
+        lambda *args, **kwargs: CredentialResolution(
+            kwargs={"api_key": "  sk_" + "a" * 32 + "  ", "api_base": "https://byok.test/v1"},
+            uses_platform_credentials=False,
+        ),
+    )
+
+    async def _fetch(path, api_base, api_key):
+        captured["api_key"] = api_key
+        return {"voices": []}
+
+    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
+
+    _client().get(VOICES_PATH, params={"provider": "elevenlabs", "model": "eleven_multilingual_v2"})
+
+    assert captured["api_key"] == "sk_" + "a" * 32
+
+
+def test_elevenlabs_failure_logs_the_error_type_and_never_its_text(monkeypatch):
+    secret = "sk_" + "b" * 32
+    _stub_elevenlabs_credentials(monkeypatch)
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        service.logger,
+        "warning",
+        lambda message, *args, **kwargs: warnings.append(message % args),
+    )
+
+    async def _fetch(*args, **kwargs):
+        raise RuntimeError(f"Illegal header value b'{secret}  '")
+
+    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
+
+    _client().get(VOICES_PATH, params={"provider": "elevenlabs", "model": "eleven_multilingual_v2"})
+
+    assert warnings == ["[LLM-V2] ElevenLabs voice catalog unavailable: RuntimeError"]
+
+
+def test_elevenlabs_http_failure_logs_the_status_code(monkeypatch):
+    import httpx
+
+    request = httpx.Request("GET", "https://elevenlabs.test/v1/models")
+    error = httpx.HTTPStatusError(
+        "401 for url", request=request, response=httpx.Response(401, request=request)
+    )
+
+    assert service._error_summary(error) == "HTTPStatusError status=401"
