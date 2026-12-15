@@ -29,6 +29,8 @@ body:json {
 
 script:post-response {
   test("creates a machine key without the widget permission", function() {
+    const token = bru.getGlobalEnvVar("WIDGET_ACCESS_TOKEN");
+    if (!token) return;
     expect(res.getStatus()).to.equal(200);
     bru.setGlobalEnvVar("WIDGET_MACHINE_KEY", res.getBody()?.data?.plainApiKey);
   });

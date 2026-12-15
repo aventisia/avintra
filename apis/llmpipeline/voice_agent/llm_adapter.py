@@ -213,7 +213,7 @@ class VoiceEngineLLMStream(llm.LLMStream):
             turn_id = self._session_events.begin_turn() if self._session_events is not None else None
             marks = begin_turn_trace()
             try:
-                async with aclosing(self._turn_frames(transcript)) as frames:
+                async with aclosing(self._turn_frames(transcript, turn_id)) as frames:
                     async for frame in frames:
                         if frame.kind == "delta" and frame.text:
                             if not sent_text and self._session_events is not None and turn_id is not None:
@@ -224,6 +224,22 @@ class VoiceEngineLLMStream(llm.LLMStream):
                             self._send(frame.text)
                         elif frame.kind == "tool_call" and self._session_events is not None:
                             self._session_events.tool_call(frame.payload, turn_id=turn_id)
+                        elif frame.kind == "handover_expired" and self._session_events is not None:
+                            payload = frame.payload or {}
+                            self._session_events.handover_expired(
+                                str(payload.get("requestId") or ""),
+                                payload.get("from") or {},
+                                payload.get("to") or {},
+                            )
+                        elif frame.kind == "handover_reask" and self._session_events is not None:
+                            payload = frame.payload or {}
+                            self._session_events.handover_reask(
+                                str(payload.get("requestId") or ""),
+                                payload.get("from") or {},
+                                payload.get("to") or {},
+                                attempt=int(payload.get("attempt") or 0),
+                                question=str(payload.get("question") or ""),
+                            )
                         elif frame.kind == "error" and frame.text and self._session_events is not None:
                             self._session_events.error(
                                 error_code_for_source(frame.payload),
@@ -237,7 +253,7 @@ class VoiceEngineLLMStream(llm.LLMStream):
                 heard = ""
                 if self._session_events is not None and turn_id is not None:
                     heard = self._session_events.cancel_turn(turn_id) or ""
-                await self._interrupt_turn(transcript, heard)
+                await self._interrupt_turn(transcript, heard, turn_id=turn_id)
                 raise
             except Exception:
                 logger.exception("[voice-agent] engine stream failed")
@@ -253,14 +269,23 @@ class VoiceEngineLLMStream(llm.LLMStream):
                 if self._session_events is not None and turn_id is not None and not cancelled:
                     self._session_events.finish_turn(turn_id, persist=persisted)
 
-    async def _interrupt_turn(self, transcript: str, heard: str) -> None:
+    async def _interrupt_turn(
+        self,
+        transcript: str,
+        heard: str,
+        *,
+        turn_id: int | None = None,
+    ) -> None:
         """Tell the bridge a voice turn was cut off, with the part the caller heard."""
 
         interrupt = getattr(self._bridge, "interrupt_turn", None)
         if interrupt is None:
             return
 
-        task = asyncio.create_task(interrupt(transcript, heard))
+        options: dict[str, Any] = {}
+        if turn_id is not None:
+            options["turn_id"] = turn_id
+        task = asyncio.create_task(interrupt(transcript, heard, **options))
 
         def _log_failure(done: asyncio.Task[None]) -> None:
             if done.cancelled():
@@ -294,7 +319,11 @@ class VoiceEngineLLMStream(llm.LLMStream):
         if cancelled and not task.done():
             raise asyncio.CancelledError
 
-    async def _turn_frames(self, transcript: str) -> AsyncIterator[VoiceTurnFrame]:
+    async def _turn_frames(
+        self,
+        transcript: str,
+        turn_id: int | None = None,
+    ) -> AsyncIterator[VoiceTurnFrame]:
         """Stream the current agent's turn, then the manager that takes over."""
 
         handover = self._engine.handover
@@ -307,6 +336,8 @@ class VoiceEngineLLMStream(llm.LLMStream):
             options["persist_user_message"] = self._persist_user_message
         if self._kickoff_instruction is not None:
             options["turn_instruction"] = self._kickoff_instruction
+        if turn_id is not None:
+            options["turn_id"] = turn_id
         frames = bridge.stream_turn(transcript, **options)
         async with aclosing(frames):
             async for frame in frames:

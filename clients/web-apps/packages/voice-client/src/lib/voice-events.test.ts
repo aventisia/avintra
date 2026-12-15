@@ -34,9 +34,12 @@ const createSnapshot = (patch: Partial<VoiceCallSnapshot> = {}): VoiceCallSnapsh
   isReconnecting: false,
   consents: {},
   toolCallCueUrl: null,
+  ambienceUrl: null,
   escalation: null,
   activeAgent: null,
   handover: null,
+  connectionTiming: null,
+  sessionDurationMs: null,
   ...patch,
 });
 
@@ -921,16 +924,146 @@ describe("applyVoiceEvent", () => {
     expect(interrupted.turns[0].latency).toBeUndefined();
   });
 
-  it("ignores session-stage timing", () => {
+  it("records session and connection timing without touching turn latency", () => {
     const snapshot = activeSnapshot();
-    expect(
-      applyVoiceEvent(snapshot, {
-        type: "timing",
-        conversationId: CONVERSATION_ID,
-        stage: "session",
-        durationMs: 10_000,
+    const withSession = applyVoiceEvent(snapshot, {
+      type: "timing",
+      conversationId: CONVERSATION_ID,
+      stage: "session",
+      durationMs: 10_000,
+    });
+    expect(withSession.sessionDurationMs).toBe(10_000);
+    expect(withSession.turns).toBe(snapshot.turns);
+
+    const withConnection = applyVoiceEvent(snapshot, {
+      type: "timing",
+      conversationId: CONVERSATION_ID,
+      stage: "connection",
+      voiceConnectionTiming: {
+        dispatchWaitMs: 120,
+        connectMs: 200,
+        settingsMs: 80,
+        callerJoinMs: 300,
+        agentStartMs: 900,
+        totalMs: 1600,
+      },
+    });
+    expect(withConnection.connectionTiming).toEqual({
+      dispatchWaitMs: 120,
+      connectMs: 200,
+      settingsMs: 80,
+      callerJoinMs: 300,
+      agentStartMs: 900,
+      totalMs: 1600,
+    });
+  });
+
+  it("decodes connection timing and full turn timing fields", () => {
+    const connection = parse({
+      ...basePayload,
+      type: "timing",
+      stage: "connection",
+      voice_connection_timing: {
+        dispatch_wait_ms: 120,
+        connect_ms: 200,
+        settings_ms: 80,
+        caller_join_ms: 300,
+        agent_start_ms: 900,
+        total_ms: 1600,
+      },
+    });
+    expect(connection).toMatchObject({
+      type: "timing",
+      stage: "connection",
+      voiceConnectionTiming: {
+        dispatchWaitMs: 120,
+        connectMs: 200,
+        settingsMs: 80,
+        callerJoinMs: 300,
+        agentStartMs: 900,
+        totalMs: 1600,
+      },
+    });
+
+    const turn = parse({
+      ...basePayload,
+      type: "timing",
+      stage: "turn",
+      turnId: 4,
+      firstDeltaMs: 90,
+      voice_turn_timing: {
+        stt_ms: 100,
+        llm_first_token_ms: 200,
+        tts_first_audio_ms: 300,
+        turn_total_ms: 900,
+        endpointing_ms: 50,
+        caller_to_speaking_ms: 700,
+        ttft_ms: null,
+        duration_ms: null,
+        engine: "pipeline",
+        turn_kind: "reply",
+        turn_index: 1,
+        first_delta_ms: 95,
+        t1_vad_end_ms: 10,
+        t2_eot_ms: 20,
+        t3_stt_final_ms: 30,
+        t4_llm_start_ms: 40,
+        t5_first_token_ms: 50,
+        t6_tts_start_ms: 60,
+        t7_first_tts_frame_ms: 70,
+        t8_first_publish_ms: 80,
+        tts_streamed: true,
+      },
+    });
+    expect(turn).toMatchObject({
+      type: "timing",
+      voiceTurnTiming: {
+        engine: "pipeline",
+        turnKind: "reply",
+        turnIndex: 1,
+        firstDeltaMs: 95,
+        t1VadEndMs: 10,
+        t2EotMs: 20,
+        t3SttFinalMs: 30,
+        t4LlmStartMs: 40,
+        t5FirstTokenMs: 50,
+        t6TtsStartMs: 60,
+        t7FirstTtsFrameMs: 70,
+        t8FirstPublishMs: 80,
+        ttsStreamed: true,
+      },
+    });
+  });
+
+  it("keeps the full turn timing when attaching latency", () => {
+    const withTurn = applyVoiceEvent(activeSnapshot(), {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "assistant",
+      text: "hello",
+      turnId: 6,
+    });
+    const withTiming = applyVoiceEvent(withTurn, {
+      type: "timing",
+      conversationId: CONVERSATION_ID,
+      stage: "turn",
+      turnId: 6,
+      voiceTurnTiming: turnTiming({
+        engine: "realtime",
+        turnKind: "response",
+        t1VadEndMs: 10,
+        t8FirstPublishMs: 80,
+        ttsStreamed: false,
       }),
-    ).toBe(snapshot);
+    });
+
+    expect(withTiming.turns[0].latency).toMatchObject({
+      engine: "realtime",
+      turnKind: "response",
+      t1VadEndMs: 10,
+      t8FirstPublishMs: 80,
+      ttsStreamed: false,
+    });
   });
 
   it("keeps the call active when the worker reports a recoverable error", () => {
@@ -1072,7 +1205,7 @@ describe("applyVoiceEvent", () => {
     expect(connected.escalation).toMatchObject({ phase: "connected", fallback: true });
   });
 
-  it("keeps the escalation state when the call ends", () => {
+  it("clears the escalation state when the call ends", () => {
     const dialing = applyVoiceEvent(activeSnapshot(), {
       type: "escalation.dialing",
       conversationId: CONVERSATION_ID,
@@ -1086,8 +1219,82 @@ describe("applyVoiceEvent", () => {
       conversationId: CONVERSATION_ID,
       code: 1000,
     });
+    expect(ended.escalation).toBeNull();
 
-    expect(ended.escalation).toEqual(dialing.escalation);
+    const hungUp = toEndedVoiceCallSnapshot(dialing);
+    expect(hungUp.escalation).toBeNull();
+    expect(hungUp.handover).toBeNull();
+  });
+
+  it("maps the transferred session state and human identity", () => {
+    const connected = applyVoiceEvent(activeSnapshot(), {
+      type: "escalation.connected",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-1",
+      destinationType: "phone",
+      label: "Billing",
+      fallback: false,
+      humanIdentity: "human-1",
+    });
+    expect(connected.escalation).toMatchObject({
+      phase: "connected",
+      humanIdentity: "human-1",
+    });
+
+    const transferred = applyVoiceEvent(connected, {
+      type: "session.state",
+      conversationId: CONVERSATION_ID,
+      state: "transferred",
+    });
+    expect(transferred.state).toBe("transferred");
+    expect(transferred.escalation?.phase).toBe("transferred");
+
+    const resumed = applyVoiceEvent(transferred, {
+      type: "escalation.ended",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-1",
+      destinationType: "phone",
+      label: "Billing",
+    });
+    expect(resumed.escalation?.phase).toBe("ended");
+    expect(resumed.escalation?.humanIdentity).toBe("human-1");
+  });
+
+  it("parses and tracks escalation ended events", () => {
+    const event = parse({
+      ...basePayload,
+      type: "escalation.ended",
+      ruleId: "rule-1",
+      destinationType: "phone",
+      label: "Billing",
+    });
+    expect(event).toEqual({
+      type: "escalation.ended",
+      conversationId: CONVERSATION_ID,
+      ruleId: "rule-1",
+      destinationType: "phone",
+      label: "Billing",
+      timestamp: 1,
+    });
+    expect(event && applyVoiceEvent(activeSnapshot(), event).escalation?.phase).toBe("ended");
+  });
+
+  it("parses and tracks escalation declined events", () => {
+    const event = parse({
+      ...basePayload,
+      type: "escalation.declined",
+      ruleId: "rule-1",
+      destinationType: "phone",
+      label: "Billing",
+      fallback: false,
+    });
+    expect(event).toMatchObject({
+      type: "escalation.declined",
+      ruleId: "rule-1",
+      destinationType: "phone",
+      label: "Billing",
+    });
+    expect(event && applyVoiceEvent(activeSnapshot(), event).escalation?.phase).toBe("declined");
   });
 });
 
@@ -1350,6 +1557,19 @@ describe("agent identity and handover", () => {
     expect(replied.turns.at(-1)?.agent).toEqual(PRIMARY_AGENT);
   });
 
+  it("moves a connecting call to listening on session start", () => {
+    const connecting = createSnapshot({ state: "connecting", isActive: true });
+    const listening = applyVoiceEvent(connecting, {
+      type: "agent.state",
+      conversationId: CONVERSATION_ID,
+      agent: PRIMARY_AGENT,
+      reason: "session_start",
+    });
+
+    expect(listening.activeAgent).toEqual(PRIMARY_AGENT);
+    expect(listening.state).toBe("listening");
+  });
+
   it("keeps the static fallback for a turn without identity", () => {
     const replied = applyVoiceEvent(activeSnapshot(), {
       type: "transcript.final",
@@ -1418,5 +1638,55 @@ describe("agent identity and handover", () => {
 
     expect(failed.activeAgent).toEqual(PRIMARY_AGENT);
     expect(failed.handover?.phase).toBe("failed");
+  });
+
+  it("decodes and tracks handover expiry and re-ask events", () => {
+    const expired = parse({
+      ...basePayload,
+      type: "handover.expired",
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+    });
+    expect(expired).toEqual({
+      type: "handover.expired",
+      conversationId: CONVERSATION_ID,
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+      timestamp: 1,
+    });
+
+    const reask = parse({
+      ...basePayload,
+      type: "handover.reask",
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+      attempt: 2,
+      question: "Should I hand you over?",
+    });
+    expect(reask).toEqual({
+      type: "handover.reask",
+      conversationId: CONVERSATION_ID,
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+      attempt: 2,
+      question: "Should I hand you over?",
+      timestamp: 1,
+    });
+
+    const expiredState = applyVoiceEvent(activeSnapshot(), expired!);
+    expect(expiredState.handover).toMatchObject({
+      phase: "expired",
+      requestId: "request-1",
+    });
+    const reaskState = applyVoiceEvent(expiredState, reask!);
+    expect(reaskState.handover).toMatchObject({
+      phase: "reask",
+      attempt: 2,
+      question: "Should I hand you over?",
+    });
   });
 });

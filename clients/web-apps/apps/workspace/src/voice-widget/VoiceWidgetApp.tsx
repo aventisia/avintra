@@ -1,5 +1,10 @@
-import { useLiveVoiceCall } from "@avplatform/assistant-chat";
-import { Button } from "@avplatform/ui/buttons";
+import {
+  VOICE_CONSENT_LABELS,
+  formatVoiceEscalationStatus,
+  formatVoiceHandoverStatus,
+  useLiveVoiceCall,
+} from "@avplatform/assistant-chat/voice";
+import type { VoiceCallState } from "@avplatform/voice-client";
 import {
   MicrophoneIcon,
   MicrophoneSlashIcon,
@@ -8,169 +13,301 @@ import {
   SpeakerHighIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { useState } from "react";
+import { memo, useDeferredValue, useEffect, useState } from "react";
 
+import { WidgetConversation } from "./WidgetConversation";
 import { type WidgetConfig, closeWidget, readWidgetBootstrap } from "./widget-config.util";
-import { createWidgetVoiceSession } from "./widget-session.apis";
 
-const STATE_LABELS = {
+type WidgetPanelState = "idle" | "open" | "closed";
+type StatusTone = "idle" | "live" | "warn" | "bad" | "muted";
+
+const STATE_LABELS: Record<VoiceCallState, string> = {
   idle: "Ready when you are",
   connecting: "Connecting…",
   listening: "Listening",
   thinking: "Thinking…",
   speaking: "Speaking",
+  transferred: "A person is handling this call",
   ended: "Call ended",
   error: "Could not connect",
-} as const;
+};
 
 const formatCallTime = (ms: number) => {
   const totalSeconds = Math.floor(ms / 1000);
   return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
 };
 
-const WidgetCall = ({ config }: { config: WidgetConfig }) => {
+const getStatusLabel = (
+  state: VoiceCallState,
+  isReconnecting: boolean,
+  isMuted: boolean,
+  isActive: boolean,
+) => {
+  if (isReconnecting) return "Reconnecting…";
+  if (isMuted && isActive) return "Muted";
+  return STATE_LABELS[state];
+};
+
+const getStatusTone = (
+  state: VoiceCallState,
+  isReconnecting: boolean,
+  isMuted: boolean,
+  isActive: boolean,
+): StatusTone => {
+  if (state === "error") return "bad";
+  if (isReconnecting) return "warn";
+  if (isMuted && isActive) return "muted";
+  if (state === "idle" || state === "ended") return "idle";
+  return "live";
+};
+
+const getEmptyHint = (state: VoiceCallState, agentName: string) => {
+  switch (state) {
+    case "connecting":
+      return `Connecting you with ${agentName}…`;
+    case "listening":
+      return `Go ahead — ${agentName} is listening.`;
+    case "thinking":
+      return `${agentName} is thinking…`;
+    case "speaking":
+      return `${agentName} is speaking…`;
+    case "transferred":
+      return "A person is handling this call.";
+    case "ended":
+      return "Call ended. Start again to keep talking.";
+    case "error":
+      return "The call could not connect. Use Call again to retry.";
+    default:
+      return `Start a call to talk with ${agentName}.`;
+  }
+};
+
+const CallTimer = memo(function CallTimer({ ms }: { ms: number }) {
+  return <span className="vw-timer">{formatCallTime(ms)}</span>;
+});
+
+const WidgetCall = ({
+  config,
+  panelState,
+}: {
+  config: WidgetConfig;
+  panelState: WidgetPanelState;
+}) => {
   const [isClosed, setIsClosed] = useState(false);
   const call = useLiveVoiceCall({
     flowVersionId: "widget",
     mode: "live",
-    createSession: (_request, signal) => createWidgetVoiceSession(config, signal),
+    createSession: (_request, signal) =>
+      import("./widget-session.apis").then((apis) => apis.createWidgetVoiceSession(config, signal)),
+    endSession: (conversationId) =>
+      import("./widget-session.apis").then((apis) =>
+        apis.endWidgetVoiceSession(config, conversationId),
+      ),
   });
+  const { start, end } = call;
 
-  const lastTurn = [...call.turns].reverse().find((turn) => !turn.isInterim && turn.text);
-  const statusLabel = call.isReconnecting
-    ? "Reconnecting…"
-    : call.isMuted && call.state === "listening"
-      ? "Muted"
-      : STATE_LABELS[call.state];
+  useEffect(() => {
+    if (panelState === "closed" && call.isActive) end();
+  }, [panelState, call.isActive, end]);
+
+  const displayState = call.state;
+  const statusLabel = getStatusLabel(
+    displayState,
+    call.isReconnecting,
+    call.isMuted,
+    call.isActive,
+  );
+  const statusTone = getStatusTone(displayState, call.isReconnecting, call.isMuted, call.isActive);
+  const audioConsent = call.consents.audio_recording;
+  const isRecording = call.isActive && audioConsent?.decision === "granted";
+  const deferredTurns = useDeferredValue(call.turns);
 
   const close = () => {
-    if (call.isActive) call.end();
+    if (call.isActive) end();
     setIsClosed(true);
     closeWidget(config.hostOrigin);
   };
 
-  if (isClosed) return null;
+  if (isClosed || panelState === "closed") return null;
 
   return (
-    <div className="flex h-dvh flex-col bg-surface text-ink">
-      <header className="flex items-center gap-2 border-b border-line px-4 py-3">
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary-text">
-          <MicrophoneIcon aria-hidden="true" className="size-4" />
+    <div className="vw-root">
+      <header className="vw-header">
+        <span className="vw-avatar" aria-hidden="true">
+          <MicrophoneIcon />
         </span>
-        <p className="min-w-0 flex-1 truncate text-body font-semibold">{config.title}</p>
-        {call.callMs > 0 && (
-          <span className="text-hint tabular-nums text-muted-foreground">
-            {formatCallTime(call.callMs)}
-          </span>
-        )}
+        <div className="vw-heading">
+          <p className="vw-title">{config.title}</p>
+          <div className="vw-status-line">
+            <span className="vw-status-dot" data-tone={statusTone} aria-hidden="true" />
+            <span className="vw-status-text" aria-live="polite">
+              {statusLabel}
+            </span>
+            {isRecording && (
+              <>
+                <span className="vw-separator" aria-hidden="true">
+                  ·
+                </span>
+                <span className="vw-recording">
+                  <span className="vw-recording-dot" aria-hidden="true" />
+                  Recording
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+        {call.callMs > 0 && <CallTimer ms={call.callMs} />}
         <button
           type="button"
+          className="vw-icon-button"
           aria-label="Close voice assistant"
           onClick={close}
-          className="grid size-8 place-items-center rounded-md text-ink-2 hover:bg-hover focus-visible:shadow-focus focus-visible:outline-none"
         >
-          <XIcon aria-hidden="true" className="size-4" />
+          <XIcon aria-hidden="true" />
         </button>
       </header>
 
-      <main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-5 py-6 text-center">
-        <div
-          aria-hidden="true"
-          className={[
-            "grid size-24 place-items-center rounded-full bg-primary/10 text-primary-text ring-8 ring-primary/5",
-            call.state === "connecting" || call.state === "thinking" || call.state === "speaking"
-              ? "motion-safe:animate-pulse"
-              : "",
-          ].join(" ")}
-        >
-          <MicrophoneIcon className="size-10" />
-        </div>
-
-        <div aria-live="polite" className="space-y-1">
-          <p className="text-heading">{statusLabel}</p>
-          {call.state === "idle" && (
-            <p className="text-body-sm text-muted-foreground">
-              Start the call and allow microphone access to talk with us.
-            </p>
-          )}
-          {call.state === "ended" && (
-            <p className="text-body-sm text-muted-foreground">Thanks for calling.</p>
-          )}
-        </div>
-
-        {lastTurn && call.isActive && (
-          <p className="line-clamp-3 max-w-full text-body-sm text-ink-2">
-            <span className="font-semibold text-muted-foreground">
-              {lastTurn.speaker === "agent" ? config.title : "You"}:
-            </span>{" "}
-            {lastTurn.text}
-          </p>
-        )}
-
-        {call.error && (
-          <p role="alert" className="rounded-md bg-bad/10 px-3 py-2 text-body-sm text-bad">
-            {call.error.message}
-          </p>
-        )}
-
-        {call.needsAudioResume && (
-          <Button variant="outline" onClick={call.resumeAudio}>
-            <SpeakerHighIcon aria-hidden="true" className="size-4" />
-            Tap to hear the agent
-          </Button>
-        )}
-
-        <div className="flex items-center gap-3">
-          {!call.isActive ? (
-            <Button onClick={call.start} disabled={call.state === "connecting"}>
-              <PhoneIcon aria-hidden="true" className="size-4" />
-              {call.state === "ended" || call.state === "error" ? "Call again" : "Start call"}
-            </Button>
-          ) : (
-            <>
-              <Button
-                variant="outline"
-                aria-pressed={call.isMuted}
-                onClick={call.toggleMute}
-                aria-label={call.isMuted ? "Unmute microphone" : "Mute microphone"}
+      <main className="vw-main">
+        {(call.error ||
+          call.escalation ||
+          call.handover ||
+          call.needsAudioResume ||
+          (call.isActive && audioConsent && audioConsent.decision !== "granted")) && (
+          <div className="vw-notices">
+            {call.error && (
+              <p className="vw-notice" data-tone="bad" role="alert">
+                {call.error.message}
+              </p>
+            )}
+            {call.escalation && (
+              <p
+                className="vw-notice"
+                data-tone={call.escalation.phase === "failed" ? "bad" : undefined}
+                role={call.escalation.phase === "failed" ? "alert" : "status"}
               >
-                {call.isMuted ? (
-                  <MicrophoneSlashIcon aria-hidden="true" className="size-4" />
-                ) : (
-                  <MicrophoneIcon aria-hidden="true" className="size-4" />
-                )}
-                {call.isMuted ? "Unmute" : "Mute"}
-              </Button>
-              <Button variant="destructive" onClick={call.end}>
-                <PhoneDisconnectIcon aria-hidden="true" className="size-4" />
-                End call
-              </Button>
-            </>
-          )}
-        </div>
+                {formatVoiceEscalationStatus(call.escalation)}
+              </p>
+            )}
+            {call.handover && (
+              <p
+                className="vw-notice"
+                data-tone={call.handover.phase === "failed" ? "bad" : undefined}
+                role={call.handover.phase === "failed" ? "alert" : "status"}
+              >
+                {formatVoiceHandoverStatus(call.handover)}
+              </p>
+            )}
+            {call.isActive && audioConsent && audioConsent.decision !== "granted" && (
+              <p className="vw-notice">{VOICE_CONSENT_LABELS[audioConsent.decision]}</p>
+            )}
+            {call.needsAudioResume && (
+              <button type="button" className="vw-resume" onClick={call.resumeAudio}>
+                <SpeakerHighIcon aria-hidden="true" />
+                Tap to hear the agent
+              </button>
+            )}
+          </div>
+        )}
+        <WidgetConversation
+          turns={deferredTurns}
+          agentName={config.title}
+          emptyHint={getEmptyHint(displayState, config.title)}
+        />
       </main>
 
-      <footer className="border-t border-line px-4 py-2 text-center text-hint text-muted-foreground">
-        Powered by Avintra
+      <footer className="vw-dock">
+        {!call.isActive && (
+          <div className="vw-mic-row">
+            <span className="vw-mic-icon" aria-hidden="true">
+              <MicrophoneSlashIcon />
+            </span>
+            <span className="vw-mic-label">Microphone off</span>
+          </div>
+        )}
+        <div className="vw-actions">
+          {call.isActive ? (
+            <>
+              <button
+                type="button"
+                className="vw-btn vw-btn-secondary"
+                aria-pressed={call.isMuted}
+                aria-label={call.isMuted ? "Unmute microphone" : "Mute microphone"}
+                disabled={displayState === "connecting" || !call.isActive}
+                onClick={call.toggleMute}
+              >
+                {call.isMuted ? (
+                  <MicrophoneSlashIcon aria-hidden="true" />
+                ) : (
+                  <MicrophoneIcon aria-hidden="true" />
+                )}
+                {call.isMuted ? "Unmute" : "Mute"}
+              </button>
+              <button type="button" className="vw-btn vw-btn-danger" onClick={end}>
+                <PhoneDisconnectIcon aria-hidden="true" />
+                End call
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="vw-btn vw-btn-primary vw-btn-wide"
+              disabled={displayState === "connecting"}
+              onClick={start}
+            >
+              <PhoneIcon aria-hidden="true" />
+              {displayState === "ended" || displayState === "error" ? "Call again" : "Start call"}
+            </button>
+          )}
+        </div>
+        <p className="vw-brand">Powered by Avintra</p>
       </footer>
     </div>
   );
 };
 
 const SetupIssue = ({ issue }: { issue: string }) => (
-  <div className="grid h-dvh place-items-center bg-surface px-6 text-center">
-    <div className="space-y-2">
-      <p role="alert" className="text-body font-semibold text-ink">
+  <div className="vw-setup">
+    <div>
+      <p className="vw-setup-title" role="alert">
         Voice assistant unavailable
       </p>
-      <p className="text-body-sm text-muted-foreground">{issue}</p>
+      <p className="vw-setup-message">{issue}</p>
     </div>
   </div>
 );
 
 export const VoiceWidgetApp = () => {
   const [bootstrap] = useState(readWidgetBootstrap);
-  if (!bootstrap.config)
-    return <SetupIssue issue={bootstrap.issue ?? "Configuration is missing."} />;
-  return <WidgetCall config={bootstrap.config} />;
+  const [panelState, setPanelState] = useState<WidgetPanelState>("idle");
+  const config = bootstrap.config;
+
+  useEffect(() => {
+    const warm = () => {
+      void import("@avplatform/voice-client/client");
+      void import("./widget-session.apis");
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const handle = window.requestIdleCallback(warm, { timeout: 2000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const handle = window.setTimeout(warm, 500);
+    return () => window.clearTimeout(handle);
+  }, []);
+
+  useEffect(() => {
+    if (!config) return;
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== config.hostOrigin) return;
+      if (event.source !== window.parent) return;
+      if (event.data?.type === "avintra-voice-widget:open") setPanelState("open");
+      if (event.data?.type === "avintra-voice-widget:hide") setPanelState("closed");
+    };
+    window.addEventListener("message", onMessage);
+    window.parent.postMessage({ type: "avintra-voice-widget:ready" }, config.hostOrigin);
+    return () => window.removeEventListener("message", onMessage);
+  }, [config]);
+
+  if (!config) return <SetupIssue issue={bootstrap.issue ?? "Configuration is missing."} />;
+  return <WidgetCall config={config} panelState={panelState} />;
 };

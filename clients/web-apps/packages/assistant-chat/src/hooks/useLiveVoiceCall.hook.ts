@@ -1,15 +1,14 @@
-import {
-  type VoiceCallSnapshot,
-  type VoiceSessionClient,
-  type VoiceSessionClientOptions,
-  type VoiceSessionMode,
-  type VoiceSessionRequest,
-  type VoiceSessionResponse,
-  type VoiceTurnLatencySample,
-  createVoiceCallSnapshot,
-  toEndedVoiceCallSnapshot,
-  toErrorMessage,
+import type {
+  VoiceCallSnapshot,
+  VoiceSessionClient,
+  VoiceSessionClientOptions,
+  VoiceSessionMode,
+  VoiceSessionRequest,
+  VoiceSessionResponse,
+  VoiceTurnLatencySample,
 } from "@avplatform/voice-client";
+import { toEndedVoiceCallSnapshot } from "@avplatform/voice-client/events";
+import { createVoiceCallSnapshot, toErrorMessage } from "@avplatform/voice-client/snapshot";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { VoiceCallController } from "../types/voice-call.type";
@@ -79,7 +78,8 @@ export const useLiveVoiceCall = ({
 
       let ClientConstructor: VoiceSessionClientConstructor;
       try {
-        ({ VoiceSessionClient: ClientConstructor } = await import("@avplatform/voice-client"));
+        ({ VoiceSessionClient: ClientConstructor } =
+          await import("@avplatform/voice-client/client"));
       } catch (error) {
         if (generation !== startGenerationRef.current) return;
         fail("client_unavailable", error, "The voice client could not be loaded.");

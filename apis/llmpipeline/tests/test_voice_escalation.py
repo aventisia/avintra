@@ -13,6 +13,7 @@ Run from ``apis/llmpipeline``:
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
@@ -422,6 +423,25 @@ def test_transfer_rejects_a_second_call_while_one_is_running() -> None:
     assert session.spoken == []
 
 
+def test_declined_transfer_emits_declined_not_failed() -> None:
+    session = _Session(_instructions(), mode="live")
+    coordinator = _coordinator(
+        session,
+        [
+            TransferOutcome(False, "declined", "phone"),
+            TransferOutcome(False, "declined", "sip"),
+        ],
+    )
+
+    outcome = asyncio.run(coordinator.transfer("caller asked", "rule-1"))
+
+    assert outcome == TransferOutcome(False, "declined", "sip")
+    declined = [entry for entry in session.events.calls if entry[0] == "escalation_declined"]
+    assert len(declined) == 2
+    assert declined[0][1] == ("rule-1", "phone")
+    assert [entry for entry in session.events.calls if entry[0] == "escalation_failed"] == []
+
+
 def test_test_mode_simulates_without_dialing_and_runs_the_spoken_fallback(monkeypatch) -> None:
     monkeypatch.setattr(coordinator_module, "SIMULATED_DELAY_SECONDS", 0)
     session = _Session(_instructions())
@@ -610,6 +630,150 @@ def test_telephony_client_maps_failures_to_the_destination_error_code(monkeypatc
     assert phone.code == "twilio_rejected"
 
 
+def test_telephony_client_maps_worker_auth_to_a_distinct_code(monkeypatch) -> None:
+    async def fake_post(claims, path, payload):
+        return {"code": telephony_client.WORKER_AUTH_FAILED}
+
+    monkeypatch.setattr(telephony_client, "_post", fake_post)
+    client = TelephonyClient(_claims())
+
+    sip = asyncio.run(
+        client.start(
+            rule_id="rule-1",
+            destination_type="sip",
+            destination="sip:7001@acme.sip.twilio.com",
+            dtmf=None,
+            summary="",
+            caller_identity="caller-1",
+        )
+    )
+    phone = asyncio.run(
+        client.start(
+            rule_id="rule-1",
+            destination_type="phone",
+            destination="+60123456789",
+            dtmf=None,
+            summary="",
+            caller_identity="caller-1",
+        )
+    )
+
+    assert sip.code == "worker_auth_failed"
+    assert phone.code == "worker_auth_failed"
+
+
+def test_post_maps_401_and_403_to_worker_auth_failed(monkeypatch) -> None:
+    import httpx
+
+    from voice_agent.escalation import telephony_client as client_module
+
+    for status in (401, 403):
+        response = SimpleNamespace(
+            status_code=status,
+            is_success=False,
+            json=lambda: {"data": {"code": "dialing"}},
+        )
+
+        class _Client:
+            async def post(self, *args, **kwargs):
+                return response
+
+        monkeypatch.setattr(
+            client_module, "async_httpx_client", lambda: _Client()
+        )
+        monkeypatch.setattr(
+            client_module, "workspace_api_url", lambda: "https://workspace.example"
+        )
+
+        data = asyncio.run(
+            client_module._post(_claims(), "transfer", {"conversationId": "c"})
+        )
+
+        assert data == {"code": "worker_auth_failed"}
+
+    rejected = SimpleNamespace(
+        status_code=500,
+        is_success=False,
+        json=lambda: {"data": {"code": "dialing"}},
+    )
+
+    class _FailingClient:
+        async def post(self, *args, **kwargs):
+            return rejected
+
+    monkeypatch.setattr(client_module, "async_httpx_client", lambda: _FailingClient())
+
+    assert (
+        asyncio.run(client_module._post(_claims(), "transfer", {})) is None
+    )
+
+
+def test_coordinator_human_left_restores_audio_and_emits_escalation_ended() -> None:
+    session = _Session(_instructions(), mode="live")
+    coordinator = _coordinator(session)
+    audio: list[bool] = []
+    coordinator._handler.set_caller_audio_enabled = audio.append
+    coordinator._handler.human_identity = "human-transfer-1"
+    coordinator._connected = True
+    coordinator._connected_rule = coordinator.settings.rules[0]
+
+    assert asyncio.run(coordinator.human_left()) is True
+
+    assert coordinator.is_connected is False
+    assert coordinator.is_idle is True
+    assert audio == [True]
+    ended = [entry for entry in session.events.calls if entry[0] == "escalation_ended"]
+    assert ended == [
+        (
+            "escalation_ended",
+            ("rule-1", "phone"),
+            {"label": "Billing"},
+        )
+    ]
+
+
+def test_coordinator_human_left_is_a_noop_when_no_human_is_connected() -> None:
+    session = _Session(_instructions(), mode="live")
+    coordinator = _coordinator(session)
+
+    assert asyncio.run(coordinator.human_left()) is False
+
+    assert [entry for entry in session.events.calls if entry[0] == "escalation_ended"] == []
+
+
+def test_twilio_handler_exposes_identity_and_reenables_caller_audio() -> None:
+    session = _Session(_instructions(), mode="live")
+    audio: list[bool] = []
+    session.agent_session = SimpleNamespace(
+        input=SimpleNamespace(set_audio_enabled=audio.append)
+    )
+    handler = TwilioTransferHandler(session)
+    handler._human_identity = "human-transfer-2"
+
+    assert handler.human_identity == "human-transfer-2"
+    handler.set_caller_audio_enabled(True)
+
+    assert audio == [True]
+
+
+def test_coordinator_exposes_idle_transferring_and_connected() -> None:
+    session = _Session(_instructions(), mode="live")
+    coordinator = _coordinator(session)
+
+    assert coordinator.is_idle is True
+    assert coordinator.is_transferring is False
+    assert coordinator.is_connected is False
+
+    coordinator._transferring = True
+    assert coordinator.is_idle is False
+    assert coordinator.is_transferring is True
+
+    coordinator._transferring = False
+    coordinator._connected = True
+    assert coordinator.is_idle is False
+    assert coordinator.is_connected is True
+
+
 def test_unknown_rule_id_uses_the_first_rule(monkeypatch) -> None:
     session = _Session(_instructions(), mode="live")
     coordinator = _coordinator(session, [TransferOutcome(True, "connected", "phone")])
@@ -631,6 +795,30 @@ def test_simulated_fallback_chain_includes_message_mode(monkeypatch) -> None:
         "sip",
         "message",
     ]
+
+
+def test_telephony_transfer_endpoints_accept_the_voice_worker_scheme() -> None:
+    from pathlib import Path
+
+    workspace = Path(__file__).resolve().parents[2] / "WorcBackend-legacy" / "WorkspaceAPIs"
+    controller = (
+        workspace / "Features" / "VoiceTelephony" / "VoiceTelephonyController.cs"
+    ).read_text(encoding="utf-8")
+    attribute = (
+        Path(__file__).resolve().parents[2]
+        / "WorcBackend-legacy"
+        / "AspNetToolkit"
+        / "Attributes"
+        / "AllowVoiceWorkerAttribute.cs"
+    ).read_text(encoding="utf-8")
+
+    assert "AuthenticationSchemes = $\"{JwtBearerDefaults.AuthenticationScheme},{Scheme}\"" in attribute
+    for method in ("InsertTransfer", "DeleteTransfer"):
+        marker = f"[AllowVoiceWorker]\n    public async Task<ActionResult"
+        assert marker in controller
+        method_index = controller.index(f" {method}(")
+        attribute_index = controller.rindex("[AllowVoiceWorker]", 0, method_index)
+        assert method_index - attribute_index < 220
 
 
 @pytest.mark.parametrize("fallback", ["reprompt", "message", "end"])

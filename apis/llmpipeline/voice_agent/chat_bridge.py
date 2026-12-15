@@ -51,6 +51,7 @@ from .stt_adapter import build_user
 
 WARM_UP_TRANSCRIPT = "warm-up"
 VOICE_REASONING_EFFORT = "low"
+VOICE_REASONING_EFFORTS = frozenset({"low", "medium", "high"})
 VOICE_FALLBACK_APOLOGY = "Sorry, I could not finish that answer. Please try again."
 VOICE_APPROVAL_APOLOGY = (
     "Sorry, I cannot run that action in this call. Please try a different request."
@@ -94,6 +95,7 @@ def build_voice_llm_request(
     persist_user_message: bool = True,
     turn_instruction: str | None = None,
     handover_targets: list[dict] | None = None,
+    voice_turn_id: int | None = None,
 ) -> LLMRequest:
     """Build this turn's request from the resolved S2 settings."""
 
@@ -107,6 +109,9 @@ def build_voice_llm_request(
     kb_names = knowledge_base.get("names") or None
     manager_chain = agent_settings.get("managerChain") or None
     flow_id = agent_settings.get("flowId") or claims.flow_id
+    reasoning_effort = str(llm.get("reasoningEffort") or "").strip().lower()
+    if reasoning_effort not in VOICE_REASONING_EFFORTS:
+        reasoning_effort = VOICE_REASONING_EFFORT
     flow_version_id = agent_settings.get("flowVersionId") or claims.flow_version_id
     agent = agent_identity(agent_settings)
 
@@ -126,6 +131,7 @@ def build_voice_llm_request(
         manager_chain=manager_chain,
         handover_targets=handover_targets,
         agent_metadata=agent,
+        voice_turn_id=voice_turn_id,
         handover_row_metadata=agent_settings.get("handoverRowMetadata"),
         defer_handover=True,
         persist_user_message=persist_user_message,
@@ -136,7 +142,7 @@ def build_voice_llm_request(
         conversation_id=claims.conversation_id,
         temperature=llm.get("temperature", 1),
         top_p=llm.get("topP", 1),
-        reasoning_effort=VOICE_REASONING_EFFORT,
+        reasoning_effort=reasoning_effort,
         credential_name=llm.get("credentialName") or None,
         max_output_tokens=llm.get("maxOutputTokens"),
         kb_names=kb_names,
@@ -295,6 +301,12 @@ def _tool_config(
     *,
     escalation_active: bool = False,
 ) -> list[ToolConfig] | None:
+    """Voice-only tool config: auto-approval actions plus the transfer tool.
+
+    The voice channel has no approval UI, so human-approval actions are omitted
+    here instead of pausing at runtime. The text path never calls this helper.
+    """
+
     configs: list[ToolConfig] = []
     for tool in tools:
         name = (tool.get("tool") or "").strip()
@@ -303,15 +315,14 @@ def _tool_config(
         actions = [
             ToolAction(
                 action=action.get("action") or "",
-                approval=(
-                    "auto"
-                    if str(action.get("approval") or "").strip().lower() == "auto"
-                    else "human"
-                ),
+                approval="auto",
             )
             for action in tool.get("actions") or []
             if action.get("action")
+            and str(action.get("approval") or "").strip().lower() == "auto"
         ]
+        if not actions:
+            continue
         configs.append(
             ToolConfig(
                 tool=name,
@@ -628,6 +639,7 @@ class VoiceChatBridge:
         *,
         persist_user_message: bool | None = None,
         turn_instruction: str | None = None,
+        turn_id: int | None = None,
     ) -> AsyncIterator[VoiceTurnFrame]:
         """Stream one caller turn, always ending with exactly one ``done`` frame."""
 
@@ -644,6 +656,7 @@ class VoiceChatBridge:
                 transcript,
                 persist_user_message=persist_user_message,
                 turn_instruction=turn_instruction,
+                turn_id=turn_id,
             )
         ) as frames:
             async for frame in frames:
@@ -655,6 +668,7 @@ class VoiceChatBridge:
         *,
         persist_user_message: bool | None = None,
         turn_instruction: str | None = None,
+        turn_id: int | None = None,
     ) -> AsyncIterator[VoiceTurnFrame]:
         spoken = False
         persisted = False
@@ -677,6 +691,7 @@ class VoiceChatBridge:
                 ),
                 turn_instruction=turn_instruction,
                 handover_targets=self._handover_targets or None,
+                voice_turn_id=turn_id,
             )
             # IMPORTANT NOTE: the divider belongs to the manager's first assistant
             # row only, so it is consumed by this turn's request.
@@ -714,6 +729,10 @@ class VoiceChatBridge:
                             yield VoiceTurnFrame(kind="tool_call", payload=output)
                         elif chunk_type == "handover":
                             yield VoiceTurnFrame(kind="handover", payload=output)
+                        elif chunk_type == "handover_expired":
+                            yield VoiceTurnFrame(kind="handover_expired", payload=output)
+                        elif chunk_type == "handover_reask":
+                            yield VoiceTurnFrame(kind="handover_reask", payload=output)
                         elif chunk_type == "followup":
                             yield VoiceTurnFrame(kind="followup", payload=output)
                         elif chunk_type == "error":
@@ -775,7 +794,13 @@ class VoiceChatBridge:
         # connected; a connected transfer keeps suppressing through `_connected`.
         self._release_suppression()
 
-    async def interrupt_turn(self, transcript: str, reply: str) -> None:
+    async def interrupt_turn(
+        self,
+        transcript: str,
+        reply: str,
+        *,
+        turn_id: int | None = None,
+    ) -> None:
         """Record a cut-off voice turn and make the next attempt reload history.
 
         The engine keeps a voice turn in one transaction, so a cancelled turn
@@ -798,6 +823,7 @@ class VoiceChatBridge:
             self._claims,
             self._agent_settings,
             transcript,
+            voice_turn_id=turn_id,
         )
         async with _voice_turn_guard(
             self._service, self._claims.conversation_id

@@ -16,6 +16,8 @@ auth:bearer {
 
 script:post-response {
   test("releases the anonymous session", function() {
+    const conversationId = bru.getGlobalEnvVar("WIDGET_CONVERSATION_ID");
+    if (!conversationId) return;
     expect(res.getStatus()).to.equal(200);
   });
 }

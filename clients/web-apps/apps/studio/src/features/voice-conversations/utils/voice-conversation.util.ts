@@ -86,6 +86,11 @@ const handoverFromFrames = (frames: unknown): VoiceHandoverState | undefined => 
   return undefined;
 };
 
+const toBoolean = (value: unknown): boolean | null => (typeof value === "boolean" ? value : null);
+
+const toOptionalString = (value: unknown): string | undefined =>
+  typeof value === "string" && value ? value : undefined;
+
 const toLatency = (
   metadata: Record<string, unknown> | null | undefined,
 ): VoiceTurnLatency | undefined => {
@@ -101,8 +106,41 @@ const toLatency = (
     callerToSpeakingMs: toNumber(value.caller_to_speaking_ms),
     ttftMs: toNumber(value.ttft_ms),
     durationMs: toNumber(value.duration_ms),
+    ...(toOptionalString(value.engine) !== undefined
+      ? { engine: toOptionalString(value.engine) }
+      : {}),
+    ...(toOptionalString(value.turn_kind) !== undefined
+      ? { turnKind: toOptionalString(value.turn_kind) }
+      : {}),
+    ...(value.turn_index === undefined ? {} : { turnIndex: toNumber(value.turn_index) }),
+    ...(value.first_delta_ms === undefined ? {} : { firstDeltaMs: toNumber(value.first_delta_ms) }),
+    ...(value.t1_vad_end_ms === undefined ? {} : { t1VadEndMs: toNumber(value.t1_vad_end_ms) }),
+    ...(value.t2_eot_ms === undefined ? {} : { t2EotMs: toNumber(value.t2_eot_ms) }),
+    ...(value.t3_stt_final_ms === undefined
+      ? {}
+      : { t3SttFinalMs: toNumber(value.t3_stt_final_ms) }),
+    ...(value.t4_llm_start_ms === undefined
+      ? {}
+      : { t4LlmStartMs: toNumber(value.t4_llm_start_ms) }),
+    ...(value.t5_first_token_ms === undefined
+      ? {}
+      : { t5FirstTokenMs: toNumber(value.t5_first_token_ms) }),
+    ...(value.t6_tts_start_ms === undefined
+      ? {}
+      : { t6TtsStartMs: toNumber(value.t6_tts_start_ms) }),
+    ...(value.t7_first_tts_frame_ms === undefined
+      ? {}
+      : { t7FirstTtsFrameMs: toNumber(value.t7_first_tts_frame_ms) }),
+    ...(value.t8_first_publish_ms === undefined
+      ? {}
+      : { t8FirstPublishMs: toNumber(value.t8_first_publish_ms) }),
+    ...(value.tts_streamed === undefined ? {} : { ttsStreamed: toBoolean(value.tts_streamed) }),
   };
-  return Object.values(latency).some((ms) => ms !== null) ? latency : undefined;
+  return Object.values(latency).some(
+    (entry) => entry !== null && entry !== undefined && entry !== "",
+  )
+    ? latency
+    : undefined;
 };
 
 const toOutcome = (status: ConversationStatusEnum): VoiceConversationOutcome => {

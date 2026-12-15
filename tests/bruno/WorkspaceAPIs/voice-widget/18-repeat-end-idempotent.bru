@@ -1,0 +1,31 @@
+meta {
+  name: Repeating the end stays a 200
+  type: http
+  seq: 18
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/widget/sessions/{{WIDGET_END_CONVERSATION_ID}}/end
+  body: none
+  auth: none
+}
+
+headers {
+  X-API-KEY: {{WIDGET_END_KEY}}
+  X-TENANT-ID: {{WIDGET_TENANT_ID}}
+  X-Widget-Origin: {{WIDGET_ALLOWED_ORIGIN}}
+}
+
+script:post-response {
+  test("a repeated end is idempotent", function() {
+    const conversationId = bru.getGlobalEnvVar("WIDGET_END_CONVERSATION_ID");
+    if (!conversationId) return;
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data).to.equal(true);
+  });
+}
+
+docs {
+  > The end is a blind, idempotent write: ending an already-ended conversation
+  > still returns 200 instead of 404, so hiding the widget twice never fails.
+}

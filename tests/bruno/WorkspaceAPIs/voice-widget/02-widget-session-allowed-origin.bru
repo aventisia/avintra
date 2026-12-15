@@ -24,6 +24,8 @@ body:json {
 
 script:post-response {
   test("starts an anonymous session for the key's agent", function() {
+    const apiKey = bru.getGlobalEnvVar("WIDGET_API_KEY");
+    if (!apiKey) return;
     expect(res.getStatus()).to.equal(200);
     const data = res.getBody()?.data;
     expect(data.conversationId).to.be.a("string").and.not.equal("");

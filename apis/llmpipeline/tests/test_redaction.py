@@ -700,6 +700,39 @@ def test_send_webhook_scopes_the_read_to_the_tenant_and_owner():
     asyncio.run(run())
 
 
+def test_send_webhook_passes_the_signing_secret_to_delivery():
+    async def run() -> None:
+        conversation = SimpleNamespace(
+            id=UUID(CONVERSATION_ID),
+            flow_version_id=FLOW_VERSION_ID,
+        )
+        conversation_result = MagicMock()
+        conversation_result.scalar_one_or_none.return_value = conversation
+        message_result = MagicMock()
+        message_result.scalars.return_value.all.return_value = []
+        session = AsyncMock()
+        session.execute.side_effect = [conversation_result, message_result]
+        deliver = AsyncMock(return_value=True)
+
+        with patch(
+            "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
+            new=deliver,
+        ):
+            delivered = await send_transcript_webhook(
+                session,
+                CONVERSATION_ID,
+                "https://example.com/hook",
+                _user(),
+                {"enabled": True, "categories": []},
+                "super-secret-signing-key",
+            )
+
+        assert delivered is True
+        assert deliver.call_args.kwargs["secret"] == "super-secret-signing-key"
+
+    asyncio.run(run())
+
+
 def test_send_webhook_returns_false_for_an_unowned_conversation():
     async def run() -> None:
         conversation_result = MagicMock()

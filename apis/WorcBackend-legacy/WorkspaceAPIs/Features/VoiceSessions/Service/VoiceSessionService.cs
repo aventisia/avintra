@@ -557,6 +557,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
             Mode = session.Mode,
             NoiseCancellation = settings.NoiseCancellation,
             ToolCallCueUrl = settings.SoundEffects?.ToolCallCueUrl,
+            AmbienceUrl = settings.SoundEffects?.AmbienceUrl,
         };
     }
 

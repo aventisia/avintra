@@ -2,7 +2,6 @@ namespace AspNetToolkit.Extensions;
 
 public static class EnvironmentConfigurationExtension
 {
-    // Maximum length accepted for branding text values (app/company name).
     private const int BrandingNameMaxLength = 100;
 
     // IMPORTANT NOTE: the web apps mirror this color grammar in `isSafeBrandColor`
@@ -47,20 +46,14 @@ public static class EnvironmentConfigurationExtension
             LoadDotEnvLocal();
         }
 
-        // Basic environment variables
         var APP_BASE_URL = GetRequiredEnvVar("APP_BASE_URL");
 
-        // On-prem tenant credentials identify a paid deployment; a deployment with neither runs as
-        // Community. The admin email is always required so the default platform user can be seeded.
         var ON_PREM_TENANT_ID = Environment.GetEnvironmentVariable("ON_PREM_TENANT_ID") ?? string.Empty;
         var ON_PREM_INSTANCE_KEY = Environment.GetEnvironmentVariable("ON_PREM_INSTANCE_KEY") ?? string.Empty;
         var ON_PREM_ADMIN_EMAIL = GetRequiredEnvVar("ON_PREM_ADMIN_EMAIL");
 
-        // Community deployments never synchronize with GlobalAdmin. This rule mirrors
-        // EnvironmentConfig.IsCommunityDeployment so the decision is made once here.
         var isCommunityDeployment = ResolveIsCommunityDeployment(ON_PREM_TENANT_ID, ON_PREM_INSTANCE_KEY);
 
-        // Database and storage environment variables
         var POSTGRESQL_HOST = GetRequiredEnvVar("POSTGRESQL_HOST");
         var POSTGRESQL_PORT = Environment.GetEnvironmentVariable("POSTGRESQL_PORT") ?? config["EnvironmentConfig:PostgresqlPort"] ?? "5432";
         var POSTGRESQL_USERNAME = GetRequiredEnvVar("POSTGRESQL_USERNAME");
@@ -69,29 +62,24 @@ public static class EnvironmentConfigurationExtension
         var POSTGRESQL_WORKSPACE_DB_NAME = Environment.GetEnvironmentVariable("POSTGRESQL_WORKSPACE_DB_NAME") ?? "WorkspaceDb";
         var AZURE_BLOB_STORAGE_CONNECTION_STRING = GetRequiredEnvVar("AZURE_BLOB_STORAGE_CONNECTION_STRING");
 
-        // JWT environment variables
         var JWT_SECRET_KEY = GetRequiredEnvVar("JWT_SECRET_KEY");
         var JWT_VALIDITY_IN_MINUTES = Environment.GetEnvironmentVariable("JWT_VALIDITY_IN_MINUTES") ?? config["EnvironmentConfig:JwtValidityInMinutes"] ?? "60";
         var JWT_REFRESH_TOKEN_VALIDITY_IN_DAYS = Environment.GetEnvironmentVariable("JWT_REFRESH_TOKEN_VALIDITY_IN_DAYS") ?? config["EnvironmentConfig:JwtRefreshTokenValidityInDays"] ?? "30";
 
-        // Encryption environment variables
         var AES_ENCRYPTION_KEY = GetRequiredEnvVar("AES_ENCRYPTION_KEY");
         var AES_INITIALIZATION_VECTOR = GetRequiredEnvVar("AES_INITIALIZATION_VECTOR");
 
-        // Single sign-on environment variables
         var MICROSOFT_SSO_ENABLED = bool.Parse(Environment.GetEnvironmentVariable("MICROSOFT_SSO_ENABLED") ?? config["EnvironmentConfig:MicrosoftSsoEnabled"] ?? "false");
         var MICROSOFT_SSO_CLIENT_ID = Environment.GetEnvironmentVariable("MICROSOFT_SSO_CLIENT_ID") ?? string.Empty;
         var MICROSOFT_SSO_CLIENT_SECRET = Environment.GetEnvironmentVariable("MICROSOFT_SSO_CLIENT_SECRET") ?? string.Empty;
         var GOOGLE_SSO_CLIENT_ID = Environment.GetEnvironmentVariable("GOOGLE_SSO_CLIENT_ID") ?? string.Empty;
         var GOOGLE_SSO_CLIENT_SECRET = Environment.GetEnvironmentVariable("GOOGLE_SSO_CLIENT_SECRET") ?? string.Empty;
 
-        // Social sign-in environment variables
         var GOOGLE_OAUTH_CLIENT_ID = Environment.GetEnvironmentVariable("GOOGLE_OAUTH_CLIENT_ID") ?? string.Empty;
         var GOOGLE_OAUTH_CLIENT_SECRET = Environment.GetEnvironmentVariable("GOOGLE_OAUTH_CLIENT_SECRET") ?? string.Empty;
         var GITHUB_OAUTH_CLIENT_ID = Environment.GetEnvironmentVariable("GITHUB_OAUTH_CLIENT_ID") ?? string.Empty;
         var GITHUB_OAUTH_CLIENT_SECRET = Environment.GetEnvironmentVariable("GITHUB_OAUTH_CLIENT_SECRET") ?? string.Empty;
 
-        // SMTP environment variables
         var SMTP_HOST = Environment.GetEnvironmentVariable("SMTP_HOST") ?? string.Empty;
         var SMTP_PORT = Environment.GetEnvironmentVariable("SMTP_PORT") ?? "0";
         var SMTP_USER = Environment.GetEnvironmentVariable("SMTP_USER") ?? string.Empty;
@@ -99,7 +87,6 @@ public static class EnvironmentConfigurationExtension
         var SMTP_MAIL_FROM_NAME = Environment.GetEnvironmentVariable("SMTP_MAIL_FROM_NAME") ?? string.Empty;
         var SMTP_MAIL_FROM_ADDRESS = Environment.GetEnvironmentVariable("SMTP_MAIL_FROM_ADDRESS") ?? string.Empty;
 
-        // LLM and AI service environment variables
         var OPENAI_API_KEY = Environment.GetEnvironmentVariable("OPENAI_API_KEY") ?? string.Empty;
         var DEEPINFRA_API_KEY = Environment.GetEnvironmentVariable("DEEPINFRA_API_KEY") ?? string.Empty;
         var GEMINI_API_KEY = Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? string.Empty;
@@ -107,9 +94,6 @@ public static class EnvironmentConfigurationExtension
 
         var CUSTOM_API_KEY = Environment.GetEnvironmentVariable("CUSTOM_API_KEY") ?? string.Empty;
 
-        // Deployment branding (self-hosted white-label). All values are optional; any value left
-        // unset falls back to the built-in Avintra/Aventisia defaults on the client. Invalid
-        // colors/URLs/oversized text are dropped with a warning so a bad value cannot break the UI.
         var BRANDING_APP_NAME = NormalizeOptional("BRANDING_APP_NAME", Environment.GetEnvironmentVariable("BRANDING_APP_NAME"), BrandingNameMaxLength);
         var BRANDING_COMPANY_NAME = NormalizeOptional("BRANDING_COMPANY_NAME", Environment.GetEnvironmentVariable("BRANDING_COMPANY_NAME"), BrandingNameMaxLength);
         var BRANDING_COMPANY_LOGO_URL_LIGHT = SanitizeBrandingUrl("BRANDING_COMPANY_LOGO_URL_LIGHT", Environment.GetEnvironmentVariable("BRANDING_COMPANY_LOGO_URL_LIGHT"), APP_BASE_URL);
@@ -129,19 +113,12 @@ public static class EnvironmentConfigurationExtension
         var BRANDING_ACCENT_COLOR = SanitizeBrandingColor("BRANDING_ACCENT_COLOR", Environment.GetEnvironmentVariable("BRANDING_ACCENT_COLOR"));
         var BRANDING_ACCENT_FOREGROUND_COLOR = SanitizeBrandingColor("BRANDING_ACCENT_FOREGROUND_COLOR", Environment.GetEnvironmentVariable("BRANDING_ACCENT_FOREGROUND_COLOR"));
 
-        // Community deployments are self-hosted open-source copies: env values alone must never
-        // enable SSO or branding. Only a valid GlobalAdmin tenant/instance (non-community) with
-        // explicit SsoAllowed/BrandingAllowed flags may offer them. Enforcement happens below
-        // after GlobalAdmin metadata is resolved.
 
-        // Internal service URLs environment variables
         var ACCOUNTS_API_BASE_URL = Environment.GetEnvironmentVariable("ACCOUNTS_API_BASE_URL") ?? config["EnvironmentConfig:AccountsApiBaseUrl"] ?? "http://accounts-apis:4000";
         var WORKSPACE_API_BASE_URL = Environment.GetEnvironmentVariable("WORKSPACE_API_BASE_URL") ?? config["EnvironmentConfig:WorkspaceApiBaseUrl"] ?? "http://workspace-apis:4001";
         var LLMPIPELINE_API_BASE_URL = Environment.GetEnvironmentVariable("LLMPIPELINE_API_BASE_URL") ?? config["EnvironmentConfig:LlmPipelineApiBaseUrl"] ?? "http://llmpipeline-apis:4003";
         var CAMEL_API_BASE_URL = Environment.GetEnvironmentVariable("CAMEL_API_BASE_URL") ?? config["EnvironmentConfig:CamelApiBaseUrl"] ?? "http://camel-connector-harness:4005";
         var CORSAIR_API_BASE_URL = Environment.GetEnvironmentVariable("CORSAIR_API_BASE_URL") ?? config["EnvironmentConfig:CorsairApiBaseUrl"] ?? "http://corsair:4006";
-        // Public OAuth redirect URI must use the generic "integration" proxy path so end users
-        // never see the internal "corsair" service name in browser URLs.
         var configuredCorsairRedirectUri = Environment.GetEnvironmentVariable("CORSAIR_REDIRECT_URI") ?? config["EnvironmentConfig:CorsairRedirectUri"];
         var CORSAIR_REDIRECT_URI = configuredCorsairRedirectUri ?? $"https://{APP_BASE_URL}/workspace/api/integration/oauth-callback";
         if (!isLocalhostEnvironment && string.IsNullOrWhiteSpace(configuredCorsairRedirectUri))
@@ -149,10 +126,8 @@ public static class EnvironmentConfigurationExtension
             Console.Error.WriteLine("CORSAIR_REDIRECT_URI is not configured; using the local development OAuth callback.");
         }
 
-        // Sales and support emails environment variable
         var SALES_EMAILS = Environment.GetEnvironmentVariable("SALES_EMAILS") ?? config["EnvironmentConfig:SalesEmails"] ?? string.Empty;
 
-        // Voice session settings environment variables
         var MAX_ACTIVE_VOICE_SESSIONS_PER_USER = Environment.GetEnvironmentVariable("MAX_ACTIVE_VOICE_SESSIONS_PER_USER") ?? config["EnvironmentConfig:MaxActiveVoiceSessionsPerUser"] ?? "5";
         var MAX_ACTIVE_VOICE_SESSIONS_PER_TENANT = Environment.GetEnvironmentVariable("MAX_ACTIVE_VOICE_SESSIONS_PER_TENANT") ?? config["EnvironmentConfig:MaxActiveVoiceSessionsPerTenant"] ?? "25";
         var configuredVoiceTelephonyBaseUrl = Environment.GetEnvironmentVariable("VOICE_TELEPHONY_PUBLIC_BASE_URL")
@@ -163,28 +138,22 @@ public static class EnvironmentConfigurationExtension
         var configuredVoiceTelephonyStreamUrl = Environment.GetEnvironmentVariable("VOICE_TELEPHONY_STREAM_URL")
             ?? config["EnvironmentConfig:VoiceTelephonyStreamUrl"];
         // IMPORTANT NOTE: Twilio rejects a media-stream URL that is not a websocket origin.
-        var VOICE_TELEPHONY_STREAM_URL = ResolveVoiceTelephonyStreamUrl(configuredVoiceTelephonyStreamUrl);
+        var VOICE_TELEPHONY_STREAM_URL = ResolveVoiceTelephonyStreamUrl(configuredVoiceTelephonyStreamUrl, APP_BASE_URL);
 
         var VOICE_WIDGET_SESSIONS_PER_KEY_PER_HOUR = Environment.GetEnvironmentVariable("VOICE_WIDGET_SESSIONS_PER_KEY_PER_HOUR") ?? config["EnvironmentConfig:VoiceWidgetSessionsPerKeyPerHour"] ?? "30";
         var VOICE_WIDGET_SESSIONS_PER_TENANT_PER_HOUR = Environment.GetEnvironmentVariable("VOICE_WIDGET_SESSIONS_PER_TENANT_PER_HOUR") ?? config["EnvironmentConfig:VoiceWidgetSessionsPerTenantPerHour"] ?? "120";
         var VOICE_PHONE_CALLS_PER_TENANT_PER_HOUR = Environment.GetEnvironmentVariable("VOICE_PHONE_CALLS_PER_TENANT_PER_HOUR") ?? config["EnvironmentConfig:VoicePhoneCallsPerTenantPerHour"] ?? "60";
         var VOICE_PHONE_CALLS_PER_USER_PER_HOUR = Environment.GetEnvironmentVariable("VOICE_PHONE_CALLS_PER_USER_PER_HOUR") ?? config["EnvironmentConfig:VoicePhoneCallsPerUserPerHour"] ?? "10";
 
-        // Identity and security settings environment variables
         var MAX_ACTIVE_SESSION_ALLOWED = Environment.GetEnvironmentVariable("MAX_ACTIVE_SESSION_ALLOWED") ?? config["EnvironmentConfig:MaxActiveSessionAllowed"] ?? "50";
         var OBSOLETE_PWD_RETAIN_LIMIT = Environment.GetEnvironmentVariable("OBSOLETE_PWD_RETAIN_LIMIT") ?? config["EnvironmentConfig:ObsoletePwdRetainLimit"] ?? "5";
         var DEFAULT_LOCKOUT_TIME_SPAN_IN_MINUTES = Environment.GetEnvironmentVariable("DEFAULT_LOCKOUT_TIME_SPAN_IN_MINUTES") ?? config["EnvironmentConfig:DefaultLockoutTimeSpanInMinutes"] ?? "10";
         var LOCKOUT_MAX_FAILED_ACCESS_ATTEMPTS = Environment.GetEnvironmentVariable("LOCKOUT_MAX_FAILED_ACCESS_ATTEMPTS") ?? config["EnvironmentConfig:LockoutMaxFailedAccessAttempts"] ?? "3";
 
-        // OTP settings environment variables
         var OTP_VALIDITY_IN_MINUTES = Environment.GetEnvironmentVariable("OTP_VALIDITY_IN_MINUTES") ?? config["EnvironmentConfig:OtpValidityInMinutes"] ?? "5";
         var OTP_NUMBER_OF_CHARACTERS = Environment.GetEnvironmentVariable("OTP_NUMBER_OF_CHARACTERS") ?? config["EnvironmentConfig:OtpNumberOfCharacters"] ?? "6";
         var OTP_IS_ALPHA_NUMERIC = Environment.GetEnvironmentVariable("OTP_IS_ALPHA_NUMERIC") ?? config["EnvironmentConfig:OtpIsAlphaNumeric"] ?? "false";
 
-        // Fetch tenant and instance metadata from GlobalAdmin API (paid on-prem deployments only).
-        // Community deployments skip this entirely: the type is fixed locally and SSO/branding
-        // stay disabled. Self-hosted copies must register with GlobalAdmin to obtain a tenant
-        // key; env values alone never enable these features.
         string ON_PREM_TENANT_TYPE;
         string ON_PREM_TENANT_NAME;
         string ON_PREM_INSTANCE_TYPE;
@@ -285,7 +254,6 @@ public static class EnvironmentConfigurationExtension
             BRANDING_ACCENT_FOREGROUND_COLOR = null;
         }
 
-        // Rozorpay payment gateway environment variables (Only if enabled and tenant type is Commercial)
         var RAZORPAY_ENABLED = bool.Parse(Environment.GetEnvironmentVariable("RAZORPAY_ENABLED") ?? config["EnvironmentConfig:RazorpayEnabled"] ?? "false");
         string RAZORPAY_KEY_ID = string.Empty;
         string RAZORPAY_KEY_SECRET = string.Empty;
@@ -297,7 +265,6 @@ public static class EnvironmentConfigurationExtension
             RAZORPAY_WEBHOOK_SECRET = GetRequiredEnvVar("RAZORPAY_WEBHOOK_SECRET");
         }
 
-        // CORS origins configuration
         var EXTRA_CORS_ORIGINS = Environment.GetEnvironmentVariable("EXTRA_CORS_ORIGINS") ?? string.Empty;
         var CORS_ORIGINS = string.Join(
             ';',
@@ -307,7 +274,6 @@ public static class EnvironmentConfigurationExtension
                 .Where(origin => origin.Length > 0)
                 .Distinct());
 
-        // Allowed hosts configuration
         var EXTRA_ALLOWED_HOSTS = Environment.GetEnvironmentVariable("EXTRA_ALLOWED_HOSTS") ?? string.Empty;
         var SERVICE_HOSTS = new[] { ACCOUNTS_API_BASE_URL, WORKSPACE_API_BASE_URL, LLMPIPELINE_API_BASE_URL, CAMEL_API_BASE_URL, CORSAIR_API_BASE_URL }
             .Select(url => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : string.Empty)
@@ -319,7 +285,6 @@ public static class EnvironmentConfigurationExtension
                 .Concat(EXTRA_ALLOWED_HOSTS.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 .Distinct());
 
-        // Build new configuration with sensitive data from environment variables
         return new ConfigurationBuilder()
             .AddConfiguration(config)
             .AddInMemoryCollection(
@@ -475,7 +440,6 @@ public static class EnvironmentConfigurationExtension
             return null;
         }
 
-        // Branding assets must be served over HTTPS.
         if (!Uri.TryCreate(normalizedValue, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
         {
             Console.Error.WriteLine(
@@ -484,7 +448,6 @@ public static class EnvironmentConfigurationExtension
             return null;
         }
 
-        // ...and from the deployment's domain (subdomains and allowlisted hosts allowed).
         if (!IsDeploymentHost(uri.Host, appBaseUrl))
         {
             Console.Error.WriteLine(
@@ -553,7 +516,6 @@ public static class EnvironmentConfigurationExtension
     {
         var candidate = value.Trim();
 
-        // Accept full URLs as well as bare hosts.
         if (Uri.TryCreate(candidate, UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host))
         {
             return uri.Host;
@@ -644,11 +606,9 @@ public static class EnvironmentConfigurationExtension
         string globalAdminApiBaseUrl, string ON_PREM_TENANT_ID, string ON_PREM_INSTANCE_KEY
     )
     {
-        // Make HTTP request to GlobalAdmin API
         using var httpClient = new HttpClient();
         try
         {
-            // Add the Tenant ID and Instance Key headers for authentication
             httpClient.DefaultRequestHeaders.Add("X-OnPrem-Tenant-Id", $"{ON_PREM_TENANT_ID}");
             httpClient.DefaultRequestHeaders.Add("X-OnPrem-Instance-Key", $"{ON_PREM_INSTANCE_KEY}");
 
@@ -658,10 +618,8 @@ public static class EnvironmentConfigurationExtension
                 VersionPolicy = HttpVersionPolicy.RequestVersionOrLower
             };
 
-            // Get tenant metadata
             var response = await httpClient.SendAsync(request);
 
-            // Check if the response was successful
             if (!response.IsSuccessStatusCode)
             {
                 var errorContent = await response.Content.ReadAsStringAsync();
@@ -670,7 +628,6 @@ public static class EnvironmentConfigurationExtension
                 );
             }
 
-            // Deserialize and return the tenant validation DTO
             return Guard.Against.Null(
                 (await response.Content.ReadFromJsonAsync<ServiceResponse<OnPremDeploymentMetaDataDto>>())?.Data,
                 message: "Tenant validation response from GlobalAdmin API cannot be null"
@@ -698,15 +655,20 @@ public static class EnvironmentConfigurationExtension
                 : derived;
     }
 
-    private static string ResolveVoiceTelephonyStreamUrl(string? configured)
+    private static string ResolveVoiceTelephonyStreamUrl(string? configured, string appBaseUrl)
     {
         if (string.IsNullOrWhiteSpace(configured))
-            return string.Empty;
+        {
+            return $"wss://{appBaseUrl.Trim().TrimEnd('/')}/llmpipeline/api/v2/voice/telephony/stream";
+        }
 
         var trimmed = configured.Trim();
-        return Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
-            uri.Scheme is "wss" or "ws"
-                ? trimmed
-                : string.Empty;
+
+        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
+            (uri.Scheme == Uri.UriSchemeWss || uri.Scheme == Uri.UriSchemeWs))
+            return trimmed;
+
+        Console.Error.WriteLine("VOICE_TELEPHONY_STREAM_URL must be an absolute wss or ws URL; ignoring the value and deriving it from APP_BASE_URL.");
+        return string.Empty;
     }
 }

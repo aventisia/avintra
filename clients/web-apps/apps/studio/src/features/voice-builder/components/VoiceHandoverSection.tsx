@@ -42,9 +42,16 @@ export const VoiceHandoverSection = () => (
     >
       <ManagerAgentPicker />
     </ConfigFieldCard>
-    <p className="text-hint text-muted-foreground">
-      Each manager answers with its own published engine, voice, tools, and knowledge.
-    </p>
+    <div className="space-y-1">
+      <p className="text-hint text-muted-foreground">
+        Each manager answers with its own persona, tools, knowledge, skills, memory, variables, and
+        pronunciations. A manager without its own engine, model, or voice inherits this
+        agent&apos;s.
+      </p>
+      <p className="text-hint text-muted-foreground">
+        Publish a manager with an engine or voice configured to avoid an incomplete handover.
+      </p>
+    </div>
     <VoiceEscalationCard />
   </VoiceBuilderSection>
 );

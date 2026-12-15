@@ -1,15 +1,34 @@
 """Compose and deliver a VoiceAgent conversation transcript to a webhook.
 
-Delivery is a single best-effort POST with a short timeout. Every failure is
-logged as a warning with the redacted host and never raised, so a webhook can
-never interrupt a voice conversation.
+Delivery is signed with HMAC-SHA256 over ``<timestamp>.<body>`` and retried a
+bounded number of times with the same idempotency key. Every failure is logged
+as a warning with the redacted host and never raised, so a webhook can never
+interrupt a voice conversation.
+
+A receiver verifies a request with the configured signing secret::
+
+    expected = "sha256=" + hmac.new(
+        secret.encode("utf-8"),
+        f"{timestamp}.".encode("utf-8") + raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+    valid = hmac.compare_digest(expected, request.headers["X-Avintra-Signature"])
+
+Compare the raw request body bytes before parsing JSON, reject stale
+``X-Avintra-Timestamp`` values, and deduplicate on
+``X-Avintra-Idempotency-Key`` so a retried 5xx delivery is processed once.
 """
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import hmac
+import json
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Optional, Sequence
+from typing import Any, Awaitable, Callable, Optional, Sequence
 from urllib.parse import urlsplit
 
 import httpx
@@ -41,6 +60,12 @@ from app.features.redaction import (
 from app.features.redaction.ai_detector import AiPiiDetector
 
 WEBHOOK_TIMEOUT_SECONDS = 15.0
+WEBHOOK_MAX_ATTEMPTS = 3
+WEBHOOK_RETRY_BACKOFF_SECONDS = (0.5, 1.5)
+WEBHOOK_TIMESTAMP_HEADER = "X-Avintra-Timestamp"
+WEBHOOK_SIGNATURE_HEADER = "X-Avintra-Signature"
+WEBHOOK_IDEMPOTENCY_HEADER = "X-Avintra-Idempotency-Key"
+_RETRYABLE_STATUS_CODES = frozenset({408, 429})
 
 
 @dataclass(frozen=True)
@@ -106,7 +131,24 @@ def compose_transcript_payload(
         content = message.content or ""
         stored = (getattr(message, "message_metadata", None) or {}).get("redaction") or {}
         counts = add_counts(counts, stored.get("categories") or {})
-        transcript.append({"role": message.role or "unknown", "content": content})
+        entry: dict[str, Any] = {"role": message.role or "unknown", "content": content}
+        metadata = getattr(message, "message_metadata", None) or {}
+        agent = metadata.get("agent")
+        if isinstance(agent, dict) and agent:
+            entry["agent"] = agent
+        voice_turn_id = metadata.get("voice_turn_id")
+        if isinstance(voice_turn_id, int):
+            entry["voice_turn_id"] = voice_turn_id
+        voice_handover = metadata.get("voice_handover")
+        if isinstance(voice_handover, dict) and voice_handover:
+            entry["voice_handover"] = voice_handover
+        voice_timing = metadata.get("voice_turn_timing")
+        if isinstance(voice_timing, dict) and voice_timing:
+            entry["voice_turn_timing"] = voice_timing
+        transcript.append(entry)
+
+    has_handover = any("voice_handover" in entry for entry in transcript)
+    has_timing = any("voice_turn_timing" in entry for entry in transcript)
 
     return {
         "conversation_id": str(conversation.id),
@@ -119,51 +161,165 @@ def compose_transcript_payload(
         "message_count": len(messages),
         "is_temp_chat": False,
         "transcript": transcript,
+        "voice": {
+            "has_handover_markers": has_handover,
+            "has_turn_timing": has_timing,
+        },
         "redaction": redaction_summary(counts, policy),
     }
+
+
+def sign_transcript_webhook(secret: str, timestamp: str, body: bytes) -> str:
+    """Return the ``sha256=<hex>`` signature for ``timestamp.body``."""
+
+    digest = hmac.new(
+        secret.encode("utf-8"),
+        timestamp.encode("utf-8") + b"." + body,
+        hashlib.sha256,
+    ).hexdigest()
+    return f"sha256={digest}"
+
+
+def verify_transcript_webhook_signature(
+    secret: str,
+    timestamp: str,
+    body: bytes,
+    signature: str,
+    *,
+    max_age_seconds: int | None = None,
+    now: float | None = None,
+) -> bool:
+    """Verify a signature in constant time, optionally rejecting a stale timestamp."""
+
+    if not secret or not signature:
+        return False
+    if max_age_seconds is not None:
+        try:
+            sent_at = int(timestamp)
+        except (TypeError, ValueError):
+            return False
+        current = time.time() if now is None else now
+        if abs(current - sent_at) > max_age_seconds:
+            return False
+    expected = sign_transcript_webhook(secret, timestamp, body)
+    provided = signature.strip()
+    if not provided.startswith("sha256="):
+        provided = f"sha256={provided}"
+    return hmac.compare_digest(expected, provided)
+
+
+def _webhook_body(payload: dict[str, Any]) -> bytes:
+    return json.dumps(
+        payload,
+        separators=(",", ":"),
+        sort_keys=True,
+        default=str,
+    ).encode("utf-8")
+
+
+def _default_idempotency_key(payload: dict[str, Any], body: bytes) -> str:
+    conversation_id = payload.get("conversation_id")
+    if conversation_id:
+        return f"voice-transcript-{conversation_id}"
+    return f"voice-transcript-{hashlib.sha256(body).hexdigest()}"
+
+
+def _is_retryable_status(status_code: int) -> bool:
+    return status_code >= 500 or status_code in _RETRYABLE_STATUS_CODES
 
 
 async def deliver_transcript_webhook(
     webhook_url: str,
     payload: dict[str, Any],
     client: Optional[httpx.AsyncClient] = None,
+    *,
+    secret: str | None = None,
+    idempotency_key: str | None = None,
+    sleep: Callable[[float], Awaitable[Any]] | None = None,
 ) -> bool:
-    """POST ``payload`` to ``webhook_url`` in one attempt, never raising.
+    """POST a signed ``payload`` with bounded retries, never raising.
 
-    Returns True when the endpoint responded with a success status, otherwise
-    False. Failures and non-success responses are logged as warnings with only
-    the host recorded.
+    Every attempt carries a fresh timestamp and signature plus the same
+    idempotency key so a retried 5xx response is deduplicated by the receiver.
+    A delivery without a signing secret is skipped rather than sent unsigned.
     """
 
     host = _redacted_host(webhook_url)
-
-    try:
-        if client is not None:
-            response = await client.post(webhook_url, json=payload)
-        else:
-            async with create_client() as owned_client:
-                response = await owned_client.post(
-                    webhook_url,
-                    json=payload,
-                    timeout=WEBHOOK_TIMEOUT_SECONDS,
-                )
-    except Exception as exc:
+    normalized_secret = (secret or "").strip()
+    if not normalized_secret:
         logger.warning(
-            "Transcript webhook delivery failed | host=%s error=%s",
+            "Transcript webhook skipped; signing secret is not configured | host=%s",
             host,
-            exc,
         )
         return False
 
-    if not response.is_success:
+    body = _webhook_body(payload)
+    key = idempotency_key or _default_idempotency_key(payload, body)
+    sleep_fn = sleep or asyncio.sleep
+
+    for attempt in range(1, WEBHOOK_MAX_ATTEMPTS + 1):
+        timestamp = str(int(time.time()))
+        headers = {
+            "Content-Type": "application/json",
+            WEBHOOK_TIMESTAMP_HEADER: timestamp,
+            WEBHOOK_SIGNATURE_HEADER: sign_transcript_webhook(
+                normalized_secret, timestamp, body
+            ),
+            WEBHOOK_IDEMPOTENCY_HEADER: key,
+        }
+        try:
+            if client is not None:
+                response = await client.post(
+                    webhook_url, content=body, headers=headers
+                )
+            else:
+                async with create_client() as owned_client:
+                    response = await owned_client.post(
+                        webhook_url,
+                        content=body,
+                        headers=headers,
+                        timeout=WEBHOOK_TIMEOUT_SECONDS,
+                    )
+        except Exception as exc:
+            if attempt < WEBHOOK_MAX_ATTEMPTS:
+                logger.warning(
+                    "Transcript webhook delivery failed; retrying | host=%s attempt=%s error=%s",
+                    host,
+                    attempt,
+                    exc,
+                )
+                await sleep_fn(WEBHOOK_RETRY_BACKOFF_SECONDS[attempt - 1])
+                continue
+            logger.warning(
+                "Transcript webhook delivery failed | host=%s attempts=%s error=%s",
+                host,
+                attempt,
+                exc,
+            )
+            return False
+
+        if response.is_success:
+            return True
+
+        if _is_retryable_status(response.status_code) and attempt < WEBHOOK_MAX_ATTEMPTS:
+            logger.warning(
+                "Transcript webhook returned a retryable status; retrying | host=%s status=%s attempt=%s",
+                host,
+                response.status_code,
+                attempt,
+            )
+            await sleep_fn(WEBHOOK_RETRY_BACKOFF_SECONDS[attempt - 1])
+            continue
+
         logger.warning(
-            "Transcript webhook returned a non-success status | host=%s status=%s",
+            "Transcript webhook returned a non-success status | host=%s status=%s attempts=%s",
             host,
             response.status_code,
+            attempt,
         )
         return False
 
-    return True
+    return False
 
 
 async def send_transcript_webhook(
@@ -172,6 +328,7 @@ async def send_transcript_webhook(
     webhook_url: str,
     user: User,
     redaction: dict[str, Any] | None = None,
+    webhook_secret: str | None = None,
 ) -> bool:
     """Load an owned conversation transcript and deliver it to ``webhook_url``."""
 
@@ -226,7 +383,9 @@ async def send_transcript_webhook(
     if entries is None:
         return False
     payload = compose_transcript_payload(conversation, entries, policy)
-    return await deliver_transcript_webhook(webhook_url, payload)
+    return await deliver_transcript_webhook(
+        webhook_url, payload, secret=webhook_secret
+    )
 
 
 async def _redact_for_delivery(

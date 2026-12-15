@@ -243,10 +243,17 @@ def _fake_agent_session(monkeypatch, *, on_start=None, start_error=None):
             self.said: list[tuple[str, bool]] = []
             self.started: dict | None = None
             self.closed = False
+            self.current_agent = "primary-agent"
+            self.updated_agents: list[object] = []
             FakeAgentSession.instances.append(self)
 
         def on(self, event: str, callback) -> None:
             self.handlers[event] = callback
+
+        def update_agent(self, agent) -> None:
+            self.current_agent = agent
+            self.updated_agents.append(agent)
+            self.calls.append("update_agent")
 
         def say(self, text: str, *, add_to_chat_ctx: bool = True):
             self.said.append((text, add_to_chat_ctx))
@@ -673,7 +680,7 @@ def test_unpersisted_turn_emits_timing_without_touching_the_previous_row():
     )
 
     class _UnpersistedBridge:
-        async def stream_turn(self, transcript: str):
+        async def stream_turn(self, transcript: str, **kwargs):
             yield VoiceTurnFrame(kind="delta", text="Sorry, I could not finish.")
             yield VoiceTurnFrame(kind="done", payload=False)
 
@@ -1717,7 +1724,7 @@ class _RecordingBridge:
         self.replies = replies
         self.transcripts: list[str] = []
 
-    async def stream_turn(self, transcript: str):
+    async def stream_turn(self, transcript: str, **kwargs):
         self.transcripts.append(transcript)
         for text in self.replies[transcript]:
             yield VoiceTurnFrame(kind="delta", text=text)
@@ -1774,7 +1781,7 @@ def test_barge_in_cancels_the_turn_and_the_next_turn_starts_clean():
             self.calls = 0
             self.persisted: list[tuple[str, str]] = []
 
-        async def stream_turn(self, transcript: str):
+        async def stream_turn(self, transcript: str, **kwargs):
             self.calls += 1
             if self.calls == 1:
                 try:
@@ -1788,7 +1795,7 @@ def test_barge_in_cancels_the_turn_and_the_next_turn_starts_clean():
                 yield VoiceTurnFrame(kind="delta", text="Full answer.")
             yield VoiceTurnFrame(kind="done")
 
-        async def interrupt_turn(self, transcript: str, reply: str) -> None:
+        async def interrupt_turn(self, transcript: str, reply: str, **kwargs) -> None:
             self.persisted.append((transcript, reply))
 
     bridge = _BargeInBridge()
@@ -1833,12 +1840,12 @@ def test_cancelled_turn_before_audio_leaves_no_history():
         def __init__(self) -> None:
             self.persisted: list[tuple[str, str]] = []
 
-        async def stream_turn(self, transcript: str):
+        async def stream_turn(self, transcript: str, **kwargs):
             yield VoiceTurnFrame(kind="delta", text="Half an ans")
             blocked.set()
             await asyncio.sleep(30)
 
-        async def interrupt_turn(self, transcript: str, reply: str) -> None:
+        async def interrupt_turn(self, transcript: str, reply: str, **kwargs) -> None:
             self.persisted.append((transcript, reply))
 
     bridge = _SilentBridge()
@@ -1869,7 +1876,7 @@ def test_engine_tool_and_error_frames_are_reported_once_per_turn():
         def __init__(self) -> None:
             self.calls = 0
 
-        async def stream_turn(self, transcript: str):
+        async def stream_turn(self, transcript: str, **kwargs):
             self.calls += 1
             yield VoiceTurnFrame(kind="tool_call", payload={"name": "demo_lookup"})
             yield VoiceTurnFrame(
@@ -2007,6 +2014,208 @@ def test_an_interim_transcript_does_not_warm_the_prefetch_while_consent_is_pendi
     )
 
     assert prefetched == []
+
+
+# ---------------------------------------------------------------------------
+# Human takeover recovery
+# ---------------------------------------------------------------------------
+
+
+class _FakeAgent:
+    def __init__(self) -> None:
+        self.current_agent = "primary-agent"
+        self.updated_agents: list[object] = []
+        self.said: list[tuple[str, bool]] = []
+
+    def update_agent(self, agent) -> None:
+        self.current_agent = agent
+        self.updated_agents.append(agent)
+
+    def say(self, text: str, *, add_to_chat_ctx: bool = True):
+        self.said.append((text, add_to_chat_ctx))
+        return None
+
+
+class _ConnectedEscalation:
+    def __init__(self) -> None:
+        self.is_connected = True
+        self.ended = 0
+
+    async def human_left(self) -> bool:
+        self.ended += 1
+        self.is_connected = False
+        return True
+
+
+def _passive_session():
+    published: list[dict] = []
+    events = VoiceSessionEvents("conversation-1", publish=published.append)
+    session = session_runtime.VoiceSession(
+        ctx=None,
+        claims=_claims(),
+        agent_settings={},
+        started_at=0.0,
+        events=events,
+        lifecycle=None,
+        caller_identity="caller",
+    )
+    agent = _FakeAgent()
+    session.agent_session = agent
+    session.escalation = _ConnectedEscalation()
+    return session, agent, published
+
+
+def test_enter_passive_mode_marks_transferred_and_human_left_resumes_agent():
+    session, agent, published = _passive_session()
+
+    async def run() -> None:
+        session.enter_passive_mode()
+        assert agent.current_agent.__class__.__name__ == "PassiveAgent"
+        assert session.pre_passive_agent == "primary-agent"
+        timer = session.human_handoff_task
+        await session.human_left(reason="participant_disconnected")
+        if timer is not None:
+            await asyncio.gather(timer, return_exceptions=True)
+
+    asyncio.run(run())
+
+    assert agent.updated_agents[-1] == "primary-agent"
+    assert session.escalation.ended == 1
+    assert session.pre_passive_agent is None
+    assert agent.said[-1] == (session_runtime.HUMAN_LEFT_MESSAGE, False)
+    states = [
+        event["state"]
+        for event in _of_type(published, "session.state")
+    ]
+    assert states == ["transferred", "listening"]
+
+
+def test_max_human_handoff_timer_resumes_the_agent(monkeypatch):
+    monkeypatch.setattr(session_runtime, "HUMAN_HANDOFF_MAX_SECONDS", 0.01)
+    session, agent, published = _passive_session()
+
+    async def run() -> None:
+        session.enter_passive_mode()
+        await asyncio.sleep(0.05)
+
+    asyncio.run(run())
+
+    assert session.escalation.ended == 1
+    assert agent.updated_agents[-1] == "primary-agent"
+    assert agent.said[-1] == (session_runtime.HUMAN_LEFT_MESSAGE, False)
+    states = [
+        event["state"]
+        for event in _of_type(published, "session.state")
+    ]
+    assert "transferred" in states
+    assert "listening" in states
+
+
+def test_human_participant_disconnect_restores_the_agent_during_a_call(
+    monkeypatch, voice_persistence
+):
+    instances: list = []
+
+    class _FakeCoordinator:
+        def __init__(self, session) -> None:
+            self._session = session
+            self.is_connected = True
+            self.active = False
+            self.settings = SimpleNamespace(active=False, rules=[])
+            self.suppresses_reply = False
+            self.ended = 0
+            session.pre_passive_agent = "primary-agent"
+            instances.append(self)
+
+        def release_reply_suppression(self) -> None:
+            return None
+
+        async def human_left(self) -> bool:
+            self.ended += 1
+            self.is_connected = False
+            return True
+
+        async def aclose(self) -> None:
+            return None
+
+    monkeypatch.setattr(session_runtime, "TransferCoordinator", _FakeCoordinator)
+    ctx = _FakeJobContext()
+
+    async def on_start(_session) -> None:
+        ctx.room.handlers["participant_disconnected"](
+            SimpleNamespace(identity="human-transfer-1")
+        )
+        await asyncio.sleep(0)
+        ctx.room.handlers["participant_disconnected"](ctx.caller)
+
+    fake_session = _fake_agent_session(monkeypatch, on_start=on_start)
+
+    asyncio.run(run_session(ctx, _claims(), _settings(firstSpeaker="human")))
+
+    assert len(instances) == 1
+    assert instances[0].ended == 1
+    [agent_session] = fake_session.instances
+    assert agent_session.current_agent == "primary-agent"
+    assert agent_session.said[-1] == (session_runtime.HUMAN_LEFT_MESSAGE, False)
+    events = _payloads(ctx)
+    assert "listening" in [
+        event["state"]
+        for event in _of_type(events, "session.state")
+    ]
+    [closed] = _of_type(events, "session.closed")
+    assert closed["reason"] == "participant_disconnected"
+
+
+def test_adapter_publishes_handover_expired_and_reask_events():
+    published: list[dict] = []
+    events = VoiceSessionEvents("conversation-1", publish=published.append)
+    from_identity = {"id": "flow-primary"}
+    to_identity = {"id": "flow-manager"}
+
+    class _HandoverBridge:
+        async def stream_turn(self, transcript: str, **kwargs):
+            yield VoiceTurnFrame(
+                kind="handover_reask",
+                payload={
+                    "requestId": "request-1",
+                    "from": from_identity,
+                    "to": to_identity,
+                    "attempt": 1,
+                    "question": "May I bring in the manager?",
+                },
+            )
+            yield VoiceTurnFrame(
+                kind="handover_expired",
+                payload={
+                    "requestId": "request-2",
+                    "from": from_identity,
+                    "to": to_identity,
+                },
+            )
+            yield VoiceTurnFrame(kind="delta", text="Okay.")
+            yield VoiceTurnFrame(kind="done")
+
+    adapter = VoiceEngineLLM(
+        bridge=_HandoverBridge(), model="m", provider="p", events=events
+    )
+
+    async def run() -> list[str | None]:
+        return [
+            chunk.delta.content
+            async for chunk in adapter.chat(chat_ctx=_chat_context(("user", "hello")))
+        ]
+
+    chunks = asyncio.run(run())
+
+    assert chunks == ["Okay."]
+    reask = _of_type(published, "handover.reask")
+    expired = _of_type(published, "handover.expired")
+    assert len(reask) == 1
+    assert reask[0]["requestId"] == "request-1"
+    assert reask[0]["attempt"] == 1
+    assert reask[0]["question"] == "May I bring in the manager?"
+    assert len(expired) == 1
+    assert expired[0]["requestId"] == "request-2"
 
 
 # ---------------------------------------------------------------------------

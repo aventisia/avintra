@@ -18,6 +18,7 @@ from app.core.logger import logger
 from ..metadata import VoiceJobClaims
 
 _TRANSFER_TIMEOUT_SECONDS = 15
+WORKER_AUTH_FAILED = "worker_auth_failed"
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,14 @@ async def _post(claims: VoiceJobClaims, path: str, payload: dict) -> dict | None
             type(error).__name__,
         )
         return None
+
+    if response.status_code in (401, 403):
+        logger.warning(
+            "[voice-agent] telephony worker auth failed path=%s status=%s",
+            path,
+            response.status_code,
+        )
+        return {"code": WORKER_AUTH_FAILED}
 
     if not response.is_success:
         logger.warning(

@@ -17,14 +17,12 @@ describe("captureOptionsFor", () => {
     });
   });
 
-  it("keeps echo cancellation on for every other mode", () => {
-    for (const mode of ["none", "standard", "telephony"] as const) {
-      expect(captureOptionsFor(mode)).toEqual({
-        noiseSuppression: false,
-        echoCancellation: true,
-        autoGainControl: false,
-      });
-    }
+  it("keeps echo cancellation on when suppression is off", () => {
+    expect(captureOptionsFor("none")).toEqual({
+      noiseSuppression: false,
+      echoCancellation: true,
+      autoGainControl: false,
+    });
   });
 });
 

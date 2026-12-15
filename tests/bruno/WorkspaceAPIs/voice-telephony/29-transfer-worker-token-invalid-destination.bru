@@ -1,0 +1,43 @@
+meta {
+  name: Worker transfer validates the destination
+  type: http
+  seq: 29
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/transfer
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_WORKER_TOKEN}}
+}
+
+body:json {
+  {
+      "conversationId": "{{VOICE_WORKER_CONVERSATION_ID}}",
+      "roomName": "{{VOICE_WORKER_ROOM_NAME}}",
+      "callerIdentity": "user-{{VOICE_WORKER_OWNER_USER_ID}}",
+      "ruleId": "rule-1",
+      "destinationType": "phone",
+      "destination": "not-a-phone-number",
+      "summary": "Bruno worker transfer validation"
+  }
+}
+
+script:post-response {
+  const token = bru.getGlobalEnvVar("VOICE_WORKER_TOKEN");
+
+  test("a worker transfer with an invalid destination returns destination_missing", function() {
+    if (!token) return;
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data?.code).to.equal("destination_missing");
+  });
+}
+
+docs {
+  > Proves the worker token passes authentication and reaches the destination
+  > validation branch. Requires `VOICE_WORKER_TOKEN`,
+  > `VOICE_WORKER_CONVERSATION_ID`, and `VOICE_WORKER_ROOM_NAME`.
+}
