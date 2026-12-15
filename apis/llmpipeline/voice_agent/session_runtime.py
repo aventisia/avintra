@@ -182,13 +182,6 @@ FINISH_TIMEOUT_SECONDS = 120.0
 DELETE_ROOM_TIMEOUT_SECONDS = 5.0
 STT_USAGE_DRAIN_TIMEOUT_SECONDS = 5.0
 
-# IMPORTANT NOTE: a turn ends after the VAD silence, then the endpointing delay
-# counted from the backdated speech end, so the longer of the two decides. A
-# streaming final is ready on the silence, so 0.3 s just clears a word gap; a
-# batch STT re-transcribes each VAD segment, so 0.4 s keeps a breath from
-# splitting a sentence into two recognitions.
-
-
 def _perf_counter_at(wall_clock_at: float | None) -> float | None:
     if not isinstance(wall_clock_at, (int, float)):
         return None

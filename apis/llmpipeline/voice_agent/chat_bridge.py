@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -69,6 +70,18 @@ class VoiceTurnFrame:
     kind: str
     text: str = ""
     payload: Any = field(default=None)
+
+
+@asynccontextmanager
+async def _no_voice_turn_guard():
+    yield
+
+
+def _voice_turn_guard(service: Any, conversation_id: str):
+    guard = getattr(service, "voice_turn_guard", None)
+    if guard is None:
+        return _no_voice_turn_guard()
+    return guard(conversation_id)
 
 
 def build_voice_llm_request(
@@ -578,6 +591,11 @@ class VoiceChatBridge:
             await asyncio.gather(self._warm_up_task, return_exceptions=True)
         await self._knowledge.aclose()
 
+    def turn_guard(self):
+        """Hold the conversation's voice-turn guard across a whole caller turn."""
+
+        return _voice_turn_guard(self._service, self._claims.conversation_id)
+
     async def stream_turn(
         self,
         transcript: str,
@@ -593,6 +611,25 @@ class VoiceChatBridge:
             yield VoiceTurnFrame(kind="done", payload=False)
             return
 
+        async with _voice_turn_guard(
+            self._service, self._claims.conversation_id
+        ), aclosing(
+            self._stream_turn_frames(
+                transcript,
+                persist_user_message=persist_user_message,
+                turn_instruction=turn_instruction,
+            )
+        ) as frames:
+            async for frame in frames:
+                yield frame
+
+    async def _stream_turn_frames(
+        self,
+        transcript: str,
+        *,
+        persist_user_message: bool | None = None,
+        turn_instruction: str | None = None,
+    ) -> AsyncIterator[VoiceTurnFrame]:
         spoken = False
         persisted = False
         approval_pending = False
@@ -630,58 +667,61 @@ class VoiceChatBridge:
                 settings.POSTGRESQL_WORKSPACE_DB_NAME,
             ) as session:
                 mark_turn_stage("db_session_open")
-                async for chunk in self._service.stream_normalized(
-                    request,
-                    self._user,
-                    db_session=session,
-                ):
-                    chunk_type = getattr(chunk, "type", None)
-                    output = getattr(chunk, "output", None)
+                async with aclosing(
+                    self._service.stream_normalized(
+                        request,
+                        self._user,
+                        db_session=session,
+                    )
+                ) as chunks:
+                    async for chunk in chunks:
+                        chunk_type = getattr(chunk, "type", None)
+                        output = getattr(chunk, "output", None)
 
-                    if chunk_type == "delta":
-                        if isinstance(output, str) and output and not approval_pending:
-                            if self._suppress_reply():
-                                continue
-                            spoken = True
-                            yield VoiceTurnFrame(kind="delta", text=output)
-                    elif chunk_type == "tool_call":
-                        yield VoiceTurnFrame(kind="tool_call", payload=output)
-                    elif chunk_type == "handover":
-                        yield VoiceTurnFrame(kind="handover", payload=output)
-                    elif chunk_type == "followup":
-                        yield VoiceTurnFrame(kind="followup", payload=output)
-                    elif chunk_type == "error":
-                        yield VoiceTurnFrame(kind="error", text=str(output or ""))
-                    elif chunk_type == "approval_required":
-                        # IMPORTANT NOTE: the voice channel has no approval UI,
-                        # so a paused tool call must never leave the turn open.
-                        # Speak a fallback and keep consuming the engine stream so
-                        # its transcript/persistence boundary still completes.
-                        approval_pending = True
-                        spoken = True
-                        logger.warning(
-                            "[voice-agent] tool approval requires a UI conversation=%s",
-                            self._claims.conversation_id,
-                        )
-                        yield VoiceTurnFrame(
-                            kind="error",
-                            text="Voice turns cannot approve tool calls.",
-                        )
-                        yield VoiceTurnFrame(
-                            kind="delta",
-                            text=VOICE_APPROVAL_APOLOGY,
-                        )
-                    elif chunk_type == "done":
-                        persisted = True
-                        if (
-                            not approval_pending
-                            and not spoken
-                            and isinstance(output, str)
-                            and output
-                        ):
-                            if not self._suppress_reply():
+                        if chunk_type == "delta":
+                            if isinstance(output, str) and output and not approval_pending:
+                                if self._suppress_reply():
+                                    continue
                                 spoken = True
                                 yield VoiceTurnFrame(kind="delta", text=output)
+                        elif chunk_type == "tool_call":
+                            yield VoiceTurnFrame(kind="tool_call", payload=output)
+                        elif chunk_type == "handover":
+                            yield VoiceTurnFrame(kind="handover", payload=output)
+                        elif chunk_type == "followup":
+                            yield VoiceTurnFrame(kind="followup", payload=output)
+                        elif chunk_type == "error":
+                            yield VoiceTurnFrame(kind="error", text=str(output or ""))
+                        elif chunk_type == "approval_required":
+                            # IMPORTANT NOTE: the voice channel has no approval UI,
+                            # so a paused tool call must never leave the turn open.
+                            # Speak a fallback and keep consuming the engine stream so
+                            # its transcript/persistence boundary still completes.
+                            approval_pending = True
+                            spoken = True
+                            logger.warning(
+                                "[voice-agent] tool approval requires a UI conversation=%s",
+                                self._claims.conversation_id,
+                            )
+                            yield VoiceTurnFrame(
+                                kind="error",
+                                text="Voice turns cannot approve tool calls.",
+                            )
+                            yield VoiceTurnFrame(
+                                kind="delta",
+                                text=VOICE_APPROVAL_APOLOGY,
+                            )
+                        elif chunk_type == "done":
+                            persisted = True
+                            if (
+                                not approval_pending
+                                and not spoken
+                                and isinstance(output, str)
+                                and output
+                            ):
+                                if not self._suppress_reply():
+                                    spoken = True
+                                    yield VoiceTurnFrame(kind="delta", text=output)
 
                 if not request.is_temp_chat:
                     await session.commit()
@@ -692,7 +732,6 @@ class VoiceChatBridge:
                 "[voice-agent] chat engine turn failed conversation=%s",
                 self._claims.conversation_id,
             )
-            self._service.discard_voice_checkpoint(self._claims.conversation_id)
             if not spoken:
                 if not self._suppress_reply():
                     spoken = True
@@ -718,7 +757,6 @@ class VoiceChatBridge:
         always dropped because it may still hold the discarded caller turn.
         """
 
-        self._service.discard_voice_checkpoint(self._claims.conversation_id)
         transcript = transcript.strip()
         reply = reply.strip()
         if not transcript or not reply:
@@ -729,7 +767,9 @@ class VoiceChatBridge:
             self._agent_settings,
             transcript,
         )
-        async with get_db_session_context(
+        async with _voice_turn_guard(
+            self._service, self._claims.conversation_id
+        ), get_db_session_context(
             settings.POSTGRESQL_WORKSPACE_DB_NAME,
         ) as session:
             await self._service.conversation_service.save_message(

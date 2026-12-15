@@ -14,6 +14,7 @@ Run from ``apis/llmpipeline``:
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import struct
 import time
@@ -21,9 +22,11 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
+from livekit import rtc
 
 from app.core.config import settings
 from app.features.auth.audience import jwt_audience
+from app.features.voice_telephony import bridge as bridge_module
 from app.features.voice_telephony import router as telephony_router
 from app.features.voice_telephony.bridge import (
     CALLER_SIDE,
@@ -166,6 +169,108 @@ def test_human_gateway_joins_the_room_as_the_transfer_human(monkeypatch) -> None
     )
 
     assert payload["sub"] == "human-transfer-1"
+
+
+def test_bridge_publishes_phone_audio_as_a_microphone_track(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "LIVEKIT_API_KEY", "livekit-key")
+    monkeypatch.setattr(settings, "LIVEKIT_API_SECRET", "livekit-secret")
+    bridge = _bridge(CALLER_SIDE)
+    published = []
+
+    class _LocalParticipant:
+        async def publish_track(self, track, options=None) -> None:
+            published.append(options)
+
+    class _Room:
+        remote_participants: dict = {}
+        local_participant = _LocalParticipant()
+
+        def on(self, *_args) -> None:
+            pass
+
+        async def connect(self, _url: str, _token: str) -> None:
+            pass
+
+        async def disconnect(self) -> None:
+            pass
+
+    class _LocalTrack:
+        @staticmethod
+        def create_audio_track(_name: str, _source) -> object:
+            return object()
+
+    async def receive_text() -> str:
+        return json.dumps({"event": "stop"})
+
+    bridge._room = _Room()
+    bridge._ws = SimpleNamespace(receive_text=receive_text)
+    monkeypatch.setattr(bridge_module.rtc, "LocalAudioTrack", _LocalTrack)
+
+    asyncio.run(bridge.run())
+
+    assert len(published) == 1
+    assert published[0].source == bridge_module.rtc.TrackSource.SOURCE_MICROPHONE
+
+
+@pytest.mark.parametrize(
+    "wrap_event",
+    [True, False],
+    ids=["frame-event", "raw-frame"],
+)
+def test_forward_track_sends_audio_frame_events_as_mulaw_media(
+    monkeypatch,
+    wrap_event: bool,
+) -> None:
+    bridge = _bridge(CALLER_SIDE)
+    sent: list[dict] = []
+
+    async def send_text(payload: str) -> None:
+        sent.append(json.loads(payload))
+
+    bridge._ws = SimpleNamespace(send_text=send_text)
+    pcm = struct.pack("<h", 1000) * 160
+    frame = rtc.AudioFrame(
+        data=pcm,
+        sample_rate=8000,
+        num_channels=1,
+        samples_per_channel=160,
+    )
+
+    class _AudioStream:
+        def __init__(self, events):
+            self._events = iter(events)
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            try:
+                return next(self._events)
+            except StopIteration:
+                raise StopAsyncIteration
+
+        async def aclose(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        bridge_module.rtc,
+        "AudioStream",
+        lambda *args, **kwargs: _AudioStream(
+            [rtc.AudioFrameEvent(frame) if wrap_event else frame]
+        ),
+    )
+
+    asyncio.run(bridge._forward_track(SimpleNamespace()))
+
+    assert sent == [
+        {
+            "event": "media",
+            "streamSid": "stream-1",
+            "media": {
+                "payload": base64.b64encode(pcm16_to_ulaw(pcm)).decode("ascii")
+            },
+        }
+    ]
 
 
 def test_start_rejects_a_token_for_another_scope() -> None:

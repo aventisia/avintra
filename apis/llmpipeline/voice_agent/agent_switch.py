@@ -59,11 +59,10 @@ TURN_END_TIMEOUT_SECONDS = 10.0
 MAX_ENDPOINTING_DELAY_SECONDS = 3.0
 
 # IMPORTANT NOTE: a turn ends after the VAD silence, then the endpointing delay
-# counted from the backdated speech end, so the longer of the two decides. A
-# streaming final is ready on the silence, so 0.3 s just clears a word gap; a
-# batch STT re-transcribes each VAD segment, so 0.4 s keeps a breath from
-# splitting a sentence into two recognitions.
-TURN_END_WAIT_DEFAULTS = {"STREAMING": (0.3, 0.3), "BATCH": (0.4, 0.4)}
+# counted from the backdated speech end, so the longer of the two decides.
+# Phone audio has pauses between words of up to ~0.4 s, so the silence window
+# must clear them or a streaming final splits one sentence into several turns.
+TURN_END_WAIT_DEFAULTS = {"STREAMING": (0.55, 0.55), "BATCH": (0.4, 0.4)}
 
 
 def engine_mode(agent_settings: dict) -> EngineName:
