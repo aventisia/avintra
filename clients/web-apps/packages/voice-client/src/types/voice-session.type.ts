@@ -51,7 +51,16 @@ export type VoiceHandoverState = {
 export type VoiceCallState =
   "idle" | "connecting" | "listening" | "thinking" | "speaking" | "transferred" | "ended" | "error";
 
-export type VoiceToolCall = { name: string; durationMs?: number; isRunning?: boolean };
+/** Whose voice a live audio level belongs to. */
+export type VoiceAudioSource = "caller" | "agent";
+
+export type VoiceToolCall = {
+  name: string;
+  /** Engine call id; the invocation and completion events of one call share it. */
+  callId?: string;
+  durationMs?: number;
+  isRunning?: boolean;
+};
 
 export type VoiceTurnLatency = {
   speechToTextMs: number | null;

@@ -15,6 +15,7 @@ from app.features.langgraph.services.tool_skill_selector import (
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from app.features.langgraph.tools.tool_registry import ToolRegistry
+from app.features.langgraph.tools.voice.voice_tools import END_CALL_TOOL_NAME
 from app.features.langgraph.tools.voice_handover_tool import VOICE_DELEGATE_TOOL_NAME
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
@@ -86,7 +87,11 @@ def test_voice_turn_skips_the_planner_and_binds_every_configured_tool(monkeypatc
     )
 
     assert calls == []
-    assert result["metadata"]["selected_tool_names"] == ["email_send", "email_delete"]
+    assert result["metadata"]["selected_tool_names"] == [
+        "email_send",
+        "email_delete",
+        "end_call",
+    ]
     assert result["metadata"]["selected_skills"] == []
 
 
@@ -454,6 +459,7 @@ def test_voice_manager_turn_binds_the_handover_tool(monkeypatch):
     assert result["metadata"]["selected_tool_names"] == [
         "email_send",
         VOICE_DELEGATE_TOOL_NAME,
+        END_CALL_TOOL_NAME,
     ]
 
 
@@ -477,7 +483,10 @@ def test_a_last_manager_still_binds_the_handover_tool_to_return(monkeypatch):
     )
 
     assert calls == []
-    assert result["metadata"]["selected_tool_names"] == [VOICE_DELEGATE_TOOL_NAME]
+    assert result["metadata"]["selected_tool_names"] == [
+        VOICE_DELEGATE_TOOL_NAME,
+        END_CALL_TOOL_NAME,
+    ]
 
 
 def test_chat_turn_strips_an_explicitly_configured_handover_tool(monkeypatch):

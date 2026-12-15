@@ -11,6 +11,7 @@ import {
   SelectField,
   SwitchField,
 } from "@avplatform/ui/form";
+import { cn } from "@avplatform/ui/lib";
 import { type ModelGroup, ModelPicker } from "@avplatform/ui/model-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useController, useFormContext } from "react-hook-form";
@@ -24,6 +25,7 @@ import {
 } from "@/features/dynamic-config-panel/constants/model-providers";
 import { SearchableSelectField } from "@/react-toolkit/ui/searchable-select/SearchableSelectField";
 import { getProviderBrandIcon } from "@/utils/provider-brand-icons.util";
+import { BUNDLED_ICON_DARK_CLASS } from "@/utils/resolve-asset-src.util";
 
 import { embeddingModelProviders } from "../../constants/embedding-model-providers";
 import { sttModelProviders } from "../../constants/stt-model-provider";
@@ -551,11 +553,10 @@ const ModelConfigField = ({
                     value={selectedModelKey}
                     onChange={pickModel}
                     allowAuto={false}
-                    disabled={
-                      !isInitialized ||
-                      isProviderPickerDisabled ||
-                      (isSpeechSpecialty && !hasEnabledSpeechModels)
-                    }
+                    renderIcon={(icon, className) => (
+                      <img src={icon} alt="" className={cn(className, BUNDLED_ICON_DARK_CLASS)} />
+                    )}
+                    disabled={!isInitialized || isProviderPickerDisabled}
                     placeholder={isLoading ? "Loading models..." : "Select a model"}
                     ariaLabel="Model"
                     invalid={Boolean(fieldState.error)}
@@ -569,7 +570,11 @@ const ModelConfigField = ({
           <>
             <div className="flex items-end gap-2">
               {providerIcon && (
-                <img src={basePath + providerIcon} alt="" className="mb-1 h-5 w-5 shrink-0" />
+                <img
+                  src={basePath + providerIcon}
+                  alt=""
+                  className={cn("mb-1 h-5 w-5 shrink-0", BUNDLED_ICON_DARK_CLASS)}
+                />
               )}
               <div className="flex-grow">
                 <SelectField

@@ -669,6 +669,23 @@ public static class VoiceAgentGraphHelpers
     }
 
     /// <summary>
+    /// Reads the model that answers the caller from a persisted VoiceAgent ReactFlow object:
+    /// the realtime model in realtime mode, otherwise the pipeline language model.
+    /// </summary>
+    /// <param name="reactFlowObject">The persisted ReactFlow object JSON.</param>
+    /// <returns>The model identifier, or an empty string when none is configured.</returns>
+    public static string GetLanguageModel(string? reactFlowObject)
+    {
+        var parsedFlow = TryParseFlow(reactFlowObject);
+        var voiceNode = FindVoiceAgentNode(parsedFlow);
+        var isRealtime = string.Equals(
+            GetInputString(voiceNode, EngineModeKey)?.Trim(), "realtime", StringComparison.OrdinalIgnoreCase);
+
+        return GetInputObjectField(voiceNode, isRealtime ? RealtimeVoiceKey : PipelineLlmKey, "model")?.Trim()
+            ?? string.Empty;
+    }
+
+    /// <summary>
     /// Reports whether call recording is enabled for a persisted VoiceAgent graph.
     /// </summary>
     /// <param name="reactFlowObject">The persisted ReactFlow object JSON.</param>

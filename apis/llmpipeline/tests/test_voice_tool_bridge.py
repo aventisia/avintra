@@ -27,6 +27,7 @@ from app.features.langgraph.tools import tool_resolver
 from app.features.langgraph.tools.tool_executor import ToolExecutor
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import resolve_configured_tools
+from app.features.langgraph.tools.voice.voice_tools import END_CALL_TOOL_NAME
 from app.features.llm_providers import llm_kb_retrieval
 from app.features.llm_providers.llm_kb_retrieval import (
     retrieve_and_inject_kb_context,
@@ -278,6 +279,10 @@ class TestConfiguredTools:
 # ---------------------------------------------------------------------------
 
 
+async def _built_tools(bridge):
+    return [tool for tool in await bridge.build() if tool.info.name != END_CALL_TOOL_NAME]
+
+
 class TestRealtimeToolBridge:
     def test_only_auto_approval_actions_become_function_tools(self, monkeypatch):
         _patch_tool_context(monkeypatch)
@@ -305,7 +310,7 @@ class TestRealtimeToolBridge:
         events = _Events()
         bridge = RealtimeToolBridge(_claims(), settings, events, registry=registry)
 
-        tools = asyncio.run(bridge.build())
+        tools = asyncio.run(_built_tools(bridge))
 
         assert [tool.info.name for tool in tools] == ["demo_lookup"]
 
@@ -331,7 +336,7 @@ class TestRealtimeToolBridge:
             registry=registry,
             on_tool_call=persisted.append,
         )
-        [function_tool] = asyncio.run(bridge.build())
+        [function_tool] = asyncio.run(_built_tools(bridge))
         ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-7"))
 
         content = asyncio.run(function_tool({"query": "order status"}, ctx))
@@ -371,7 +376,7 @@ class TestRealtimeToolBridge:
         bridge = RealtimeToolBridge(
             _claims(), settings, _Events(), registry=registry
         )
-        [function_tool] = asyncio.run(bridge.build())
+        [function_tool] = asyncio.run(_built_tools(bridge))
         ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-8"))
 
         content = asyncio.run(function_tool({"city": "Jakarta"}, ctx))
@@ -389,7 +394,7 @@ class TestRealtimeToolBridge:
         events = _Events()
         bridge = RealtimeToolBridge(_claims(), settings, events)
 
-        [function_tool] = asyncio.run(bridge.build())
+        [function_tool] = asyncio.run(_built_tools(bridge))
         ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-9"))
         content = asyncio.run(function_tool({"query": "return policy"}, ctx))
 
@@ -416,7 +421,7 @@ class TestRealtimeToolBridge:
         bridge = RealtimeToolBridge(_claims(), settings, _Events(), knowledge=knowledge)
 
         async def scenario():
-            [function_tool] = await bridge.build()
+            [function_tool] = await _built_tools(bridge)
             knowledge.prefetch("what is the return policy")
             await asyncio.sleep(0.05)
             knowledge.start_turn()
@@ -441,7 +446,7 @@ class TestRealtimeToolBridge:
         bridge = RealtimeToolBridge(_claims(), settings, _Events(), knowledge=knowledge)
 
         async def scenario():
-            [function_tool] = await bridge.build()
+            [function_tool] = await _built_tools(bridge)
             knowledge.prefetch("what is the return policy")
             await asyncio.sleep(0.05)
             knowledge.start_turn()
@@ -467,7 +472,7 @@ class TestRealtimeToolBridge:
         bridge = RealtimeToolBridge(_claims(), settings, _Events(), knowledge=knowledge)
 
         async def scenario():
-            [function_tool] = await bridge.build()
+            [function_tool] = await _built_tools(bridge)
             knowledge.start_turn()
             ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-12"))
             first = await function_tool({"query": "return policy"}, ctx)
@@ -495,12 +500,41 @@ class TestRealtimeToolBridge:
             _claims(), settings, events, blocked=lambda: True
         )
 
-        [function_tool] = asyncio.run(bridge.build())
+        [function_tool] = asyncio.run(_built_tools(bridge))
         ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-10"))
         content = asyncio.run(function_tool({"query": "return policy"}, ctx))
 
         assert content == "The call is still starting. Please wait."
         search.assert_not_awaited()
+        assert events.tool_calls == []
+
+    def test_every_realtime_agent_can_end_the_call(self, monkeypatch):
+        _patch_tool_context(monkeypatch)
+        events = _Events()
+        bridge = RealtimeToolBridge(_claims(), _agent_settings(), events)
+        tools = asyncio.run(bridge.build())
+        [end_call_tool] = [tool for tool in tools if tool.info.name == END_CALL_TOOL_NAME]
+        ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-9"))
+
+        content = asyncio.run(end_call_tool({}, ctx))
+
+        assert "goodbye" in content
+        [payload] = events.tool_calls
+        assert payload["name"] == END_CALL_TOOL_NAME
+        assert payload["status"] == "success"
+
+    def test_the_call_cannot_end_while_the_recording_decision_is_pending(self, monkeypatch):
+        _patch_tool_context(monkeypatch)
+        events = _Events()
+        bridge = RealtimeToolBridge(
+            _claims(), _agent_settings(), events, blocked=lambda: True
+        )
+        tools = asyncio.run(bridge.build())
+        [end_call_tool] = [tool for tool in tools if tool.info.name == END_CALL_TOOL_NAME]
+        ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-9"))
+
+        asyncio.run(end_call_tool({}, ctx))
+
         assert events.tool_calls == []
 
     def test_no_tools_skips_the_database(self, monkeypatch):
@@ -518,11 +552,11 @@ class TestRealtimeToolBridge:
             _Events(),
         )
 
-        assert asyncio.run(bridge.build()) == []
+        assert asyncio.run(_built_tools(bridge)) == []
 
     def test_delegate_tool_is_registered_only_with_a_manager(self):
         bridge = RealtimeToolBridge(_claims(), _agent_settings(), _Events())
-        assert asyncio.run(bridge.build()) == []
+        assert asyncio.run(_built_tools(bridge)) == []
 
         delegated: list[tuple[str, str]] = []
 
@@ -537,7 +571,7 @@ class TestRealtimeToolBridge:
             on_delegate=on_delegate,
             delegate_candidates=[{"id": "flow-manager", "name": "Billing Manager"}],
         )
-        [function_tool] = asyncio.run(bridge.build())
+        [function_tool] = asyncio.run(_built_tools(bridge))
 
         content = asyncio.run(
             function_tool(
@@ -558,7 +592,7 @@ class TestRealtimeToolBridge:
 
         bridge = RealtimeToolBridge(_claims(), settings, _Events())
 
-        [tool] = asyncio.run(bridge.build())
+        [tool] = asyncio.run(_built_tools(bridge))
         assert tool.info.name == KNOWLEDGE_TOOL_NAME
 
 

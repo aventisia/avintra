@@ -124,7 +124,7 @@ public class KnowledgeBaseService : IKnowledgeBaseService
     /// <summary>
     /// Retrieves tenant-wide knowledge bases in select-option format.
     /// </summary>
-    public async Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableKnowledgeBaseOptionsAsync()
+    public async Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectableKnowledgeBaseOptionsAsync(Guid? flowId = null)
     {
         var serviceResponse = new ServiceResponse<IEnumerable<SelectOption>>
         {
@@ -148,6 +148,9 @@ public class KnowledgeBaseService : IKnowledgeBaseService
                     }
                 );
 
+            var limitToAgent = flowId.HasValue;
+            var assignedKnowledgeBaseIds = await _resourceFlowAccessService.GetAssignedResourceIdsForFlowAsync(ResourceTypeEnum.KnowledgeBase, flowId);
+
             var options = await _unitOfWork.KnowledgeBaseRepo
                 .GetByConditionAsync(w =>
                     w.IsDisabled == false &&
@@ -156,6 +159,11 @@ public class KnowledgeBaseService : IKnowledgeBaseService
                         w.CreatedByUserId == _userId ||
                         w.IsTenantWideAccess ||
                         accessibleKnowledgeBaseIds.Contains(w.Id)
+                    ) &&
+                    (
+                        !limitToAgent ||
+                        !w.IsResourceAccessRestricted ||
+                        assignedKnowledgeBaseIds.Contains(w.Id)
                     )
                 )
                 .OrderBy(kb => kb.Name)

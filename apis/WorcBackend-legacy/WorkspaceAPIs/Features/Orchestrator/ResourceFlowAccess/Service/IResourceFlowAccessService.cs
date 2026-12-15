@@ -61,6 +61,14 @@ public interface IResourceFlowAccessService
     Task<Dictionary<Guid, HashSet<Guid>>> GetAssignedResourceIdsAsync(ResourceTypeEnum resourceType, IEnumerable<Guid> flowIds);
 
     /// <summary>
+    /// Retrieves the identifiers of the resources assigned to one flow.
+    /// </summary>
+    /// <param name="resourceType">The type of resource.</param>
+    /// <param name="flowId">The flow identifier; null returns an empty list.</param>
+    /// <returns>The assigned resource identifiers, empty when the flow has none.</returns>
+    Task<List<Guid>> GetAssignedResourceIdsForFlowAsync(ResourceTypeEnum resourceType, Guid? flowId);
+
+    /// <summary>
     /// Retrieves, in one query, the names of the flows assigned to each of the given resources.
     /// Resources without rows are absent from the result.
     /// </summary>

@@ -33,6 +33,11 @@ from app.features.langgraph.tools.tool_executor import (
 from app.features.langgraph.tools.tool_loader import load_platform_tools
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import resolve_configured_tools
+from app.features.langgraph.tools.voice.voice_tools import (
+    END_CALL_RESULT,
+    END_CALL_TOOL_NAME,
+    end_call,
+)
 from app.features.llm_providers.llm_kb_retrieval import search_knowledge
 
 from .chat_bridge import (
@@ -158,6 +163,7 @@ class RealtimeToolBridge:
             tools.append(
                 build_delegate_tool(self._delegate_candidates, self._on_delegate)
             )
+        tools.append(self._end_call_tool())
         return tools
 
     async def _configured_tools(self) -> list[BaseTool]:
@@ -208,6 +214,32 @@ class RealtimeToolBridge:
                 "name": tool_name,
                 "description": tool.description or tool_name,
                 "parameters": _parameters(tool),
+            },
+        )
+
+    def _end_call_tool(self) -> llm.Tool:
+        async def invoke(
+            raw_arguments: dict[str, Any],
+            ctx: RunContext,
+        ) -> str:
+            if self._blocked is not None and self._blocked():
+                return "The call is still starting. Please wait."
+            self._publish_tool_call(
+                tool_name=END_CALL_TOOL_NAME,
+                args={},
+                call_id=ctx.function_call.call_id,
+                content=END_CALL_RESULT,
+                status=TOOL_STATUS_SUCCESS,
+                started_at=time.perf_counter(),
+            )
+            return END_CALL_RESULT
+
+        return llm.function_tool(
+            invoke,
+            raw_schema={
+                "name": END_CALL_TOOL_NAME,
+                "description": end_call.description,
+                "parameters": {"type": "object", "properties": {}},
             },
         )
 

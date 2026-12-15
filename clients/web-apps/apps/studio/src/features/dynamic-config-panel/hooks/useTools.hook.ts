@@ -2,6 +2,7 @@ import { useUserSessionStore } from "@avplatform/ui/stores";
 import { useQuery } from "@tanstack/react-query";
 import { useShallow } from "zustand/react/shallow";
 
+import { useCurrentFlowStore } from "@/stores/current-flow-store";
 import { getStudioSpaceId } from "@/utils/space-headers";
 
 import { getUsableToolCatalog, getUsableToolOperations, getUsableTools } from "../apis/tools.apis";
@@ -16,9 +17,11 @@ export const USABLE_TOOL_CATALOG_QUERY_KEY = ["usable-tool-catalog"] as const;
 export const useUsableTools = () => {
   const tenantId = useUserSessionStore(useShallow((state) => state.userSession?.tenantId ?? ""));
 
+  const flowId = useCurrentFlowStore((state) => state.currentFlow.id);
+
   return useQuery({
-    queryKey: [...USABLE_TOOLS_QUERY_KEY, tenantId, getStudioSpaceId()],
-    queryFn: getUsableTools,
+    queryKey: [...USABLE_TOOLS_QUERY_KEY, tenantId, getStudioSpaceId(), flowId],
+    queryFn: () => getUsableTools(flowId),
     enabled: Boolean(tenantId),
   });
 };
@@ -29,9 +32,11 @@ export const useUsableTools = () => {
 export const useUsableToolCatalog = (options?: { enabled?: boolean }) => {
   const tenantId = useUserSessionStore(useShallow((state) => state.userSession?.tenantId ?? ""));
 
+  const flowId = useCurrentFlowStore((state) => state.currentFlow.id);
+
   return useQuery({
-    queryKey: [...USABLE_TOOL_CATALOG_QUERY_KEY, tenantId, getStudioSpaceId()],
-    queryFn: getUsableToolCatalog,
+    queryKey: [...USABLE_TOOL_CATALOG_QUERY_KEY, tenantId, getStudioSpaceId(), flowId],
+    queryFn: () => getUsableToolCatalog(flowId),
     enabled: Boolean(tenantId) && (options?.enabled ?? true),
   });
 };

@@ -1,12 +1,14 @@
 import { type AudioCaptureOptions, type RemoteTrack, Room, RoomEvent, Track } from "livekit-client";
 
 import type {
+  VoiceAudioSource,
   VoiceCallSnapshot,
   VoiceSessionError,
   VoiceSessionRequest,
   VoiceSessionResponse,
   VoiceTurnLatencySample,
 } from "../types/voice-session.type";
+import { VoiceAudioLevels } from "./voice-audio-levels.util";
 import {
   MICROPHONE_LOST_ERROR,
   captureOptionsFor,
@@ -82,6 +84,7 @@ export class VoiceSessionClient {
   private _workerStarted = false;
   private _captureOptions: AudioCaptureOptions = captureOptionsFor("none");
   private _latency: VoiceTurnLatencyMeter | null = null;
+  private _levels: VoiceAudioLevels | null = null;
   private _pendingHeardMs: number | null = null;
   private _disposed = false;
   private readonly _prepare: VoiceSessionClientOptions["prepare"];
@@ -179,6 +182,7 @@ export class VoiceSessionClient {
           },
         })
       : null;
+    this._levels = new VoiceAudioLevels();
 
     const room = new Room();
     this._room = room;
@@ -258,6 +262,11 @@ export class VoiceSessionClient {
 
     await room.startAudio();
     this._update({ needsAudioResume: !room.canPlaybackAudio });
+  }
+
+  /** Live loudness per frequency band of the caller or the agent, from 0 to 1; null without audio. */
+  readAudioBands(source: VoiceAudioSource, bandCount: number): number[] | null {
+    return this._levels?.readBands(source, bandCount) ?? null;
   }
 
   async dispose(): Promise<void> {
@@ -381,13 +390,18 @@ export class VoiceSessionClient {
     document.body.appendChild(element);
     this._audioTracks.add(track);
     const mediaStreamTrack = track.mediaStreamTrack;
-    if (mediaStreamTrack) this._latency?.attachAgent(mediaStreamTrack);
+    if (!mediaStreamTrack) return;
+    this._latency?.attachAgent(mediaStreamTrack);
+    this._levels?.attach("agent", mediaStreamTrack);
   }
 
   private _detachAudio(track: RemoteTrack): void {
     if (!this._audioTracks.delete(track)) return;
     const mediaStreamTrack = track.mediaStreamTrack;
-    if (mediaStreamTrack) this._latency?.detachAgent(mediaStreamTrack);
+    if (mediaStreamTrack) {
+      this._latency?.detachAgent(mediaStreamTrack);
+      this._levels?.detach("agent", mediaStreamTrack);
+    }
     track.detach().forEach((element) => element.remove());
   }
 
@@ -407,6 +421,8 @@ export class VoiceSessionClient {
     this._detachAudioTracks();
     this._latency?.dispose();
     this._latency = null;
+    this._levels?.dispose();
+    this._levels = null;
 
     if (!room) return;
 
@@ -519,7 +535,10 @@ export class VoiceSessionClient {
         applied = wanted;
         await room.localParticipant.setMicrophoneEnabled(wanted, this._captureOptions);
         const track = wanted ? this._micTrack() : undefined;
-        if (track) this._latency?.attachMicrophone(track);
+        if (track) {
+          this._latency?.attachMicrophone(track);
+          this._levels?.attach("caller", track);
+        }
       }
     } finally {
       if (this._micSyncRoom === room) this._micSyncRoom = null;

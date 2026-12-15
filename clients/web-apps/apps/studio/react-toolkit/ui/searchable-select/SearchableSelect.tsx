@@ -15,7 +15,11 @@ import { FormFieldSizeType, ISelectOption } from "@avplatform/ui/types";
 import { CaretDownIcon, CheckIcon } from "@phosphor-icons/react";
 import * as React from "react";
 
-import { resolveAssetSrc } from "@/utils/resolve-asset-src.util";
+import {
+  BUNDLED_ICON_DARK_CLASS,
+  isBundledAssetSrc,
+  resolveAssetSrc,
+} from "@/utils/resolve-asset-src.util";
 
 export type ISearchableSelectOption = ISelectOption & {
   icon?: string;
@@ -98,7 +102,10 @@ export const SearchableSelect = ({
           <span className="flex items-center gap-2 truncate">
             {selectedSrc ? (
               <img
-                className="flex h-4 w-4 shrink-0 items-center justify-center"
+                className={cn(
+                  "flex h-4 w-4 shrink-0 items-center justify-center",
+                  isBundledAssetSrc(selectedOption?.icon) && BUNDLED_ICON_DARK_CLASS,
+                )}
                 src={selectedSrc}
                 alt=""
               />
@@ -150,7 +157,10 @@ export const SearchableSelect = ({
                         <div className="flex items-center gap-2">
                           {optionSrc ? (
                             <img
-                              className="flex h-4 w-4 shrink-0 items-center justify-center"
+                              className={cn(
+                                "flex h-4 w-4 shrink-0 items-center justify-center",
+                                isBundledAssetSrc(option.icon) && BUNDLED_ICON_DARK_CLASS,
+                              )}
                               src={optionSrc}
                               alt=""
                             />
