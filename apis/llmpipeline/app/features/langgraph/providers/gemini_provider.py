@@ -1,3 +1,5 @@
+import re
+from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import HTTPException
@@ -40,6 +42,21 @@ def _to_genai_endpoint(base_url: str | None) -> str | None:
         return None
 
     return f"{host}:{parsed.port}" if parsed.port else host
+
+
+GEMINI_THINKING_LEVELS = ("low", "high")
+_GEMINI_MAJOR_VERSION = re.compile(r"gemini-(\d+)")
+
+
+def gemini_thinking_kwargs(model: str, reasoning_effort: str | None) -> dict[str, Any]:
+    """ChatGoogleGenerativeAI arguments for the requested effort, or none when the model can't take it.
+
+    Gemini 3+ thinks at ``high`` unless told otherwise, and streams no reply text until it stops.
+    """
+    match = _GEMINI_MAJOR_VERSION.search((model or "").lower())
+    if reasoning_effort not in GEMINI_THINKING_LEVELS or match is None or int(match.group(1)) < 3:
+        return {}
+    return {"thinking_level": reasoning_effort}
 
 
 def create_gemini_model(
@@ -159,4 +176,8 @@ def create_gemini_model(
         max_tokens=llm_request.max_output_tokens,
         api_key=resolved_api_key,
         base_url=_to_genai_endpoint(resolved_base_url),
+        **gemini_thinking_kwargs(
+            llm_request.model,
+            llm_request.reasoning_effort if llm_request.is_voice_agent else None,
+        ),
     )

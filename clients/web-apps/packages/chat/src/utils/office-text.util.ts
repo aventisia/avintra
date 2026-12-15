@@ -9,7 +9,7 @@ const XML_ENTITIES: Record<string, string> = {
   apos: "'",
 };
 
-const decodeXml = (text: string) =>
+export const decodeXml = (text: string) =>
   text.replace(/&(amp|lt|gt|quot|apos|#x[\da-f]+|#\d+);/giu, (_, entity: string) =>
     entity.startsWith("#x") || entity.startsWith("#X")
       ? String.fromCodePoint(parseInt(entity.slice(2), 16))

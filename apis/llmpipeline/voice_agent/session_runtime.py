@@ -327,6 +327,7 @@ class VoiceSession:
     consent_answer_pending_final: bool = False
     consent_resolution_task: asyncio.Task[set[str]] | None = None
     introduction_task: asyncio.Task[None] | None = None
+    opening_speech_task: asyncio.Task[None] | None = None
     opening_pending: bool = False
     consent_exchange: bool = False
     consent_speaking: bool = False
@@ -1518,6 +1519,35 @@ class VoiceSession:
             self.publish_consent_state()
         return active
 
+    def speak_after_recording_starts(self, text: str) -> bool:
+        """Speak the opening once the recorder is attached so the recording holds it.
+
+        LiveKit binds a reply to the audio output that exists when the reply
+        starts, so a reply spoken from the turn that grants consent would play
+        past a recorder attached while it is being produced.
+        """
+
+        task = self.consent_resolution_task
+        if (
+            task is None
+            or self.agent_session is None
+            or self.realtime_usage is not None
+            or self.consent is None
+            or not self.consent.audio_granted
+        ):
+            return False
+
+        async def speak() -> None:
+            await asyncio.wait({task}, timeout=RECORDING_START_TIMEOUT_SECONDS)
+            if self.disconnected.is_set() or self.agent_session is None:
+                return
+            self.pending_assistant_text = text
+            self.agent_session.say(text, add_to_chat_ctx=False)
+
+        self.opening_speech_task = asyncio.create_task(speak())
+        self.opening_speech_task.add_done_callback(self._log_background_failure)
+        return True
+
     def waived_recording(self) -> bool:
         return (
             self.consent is not None
@@ -1685,6 +1715,7 @@ def _consent_gate_for(
 
     gate.on_resolved = on_resolved
     gate.on_introduction = session.persist_introduction
+    gate.deliver_resolved_reply = session.speak_after_recording_starts
     return gate
 
 

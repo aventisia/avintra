@@ -28,6 +28,7 @@ class ConsentGate:
         self._introduction_spoken = False
         self.on_resolved: Callable[[], None] | None = None
         self.on_introduction: Callable[[], None] | None = None
+        self.deliver_resolved_reply: Callable[[str], bool] | None = None
 
     @property
     def service(self) -> VoiceConsentService:
@@ -54,6 +55,7 @@ class ConsentGate:
 
         ``None`` also covers a resolved decision with nothing left to say, so
         callers read ``awaiting`` instead of the reply to learn the state.
+        A resolved reply the owner chose to speak itself also returns ``None``.
         """
 
         outcome = await self._service.decide(transcript)
@@ -63,7 +65,15 @@ class ConsentGate:
             # IMPORTANT NOTE: recording startup runs behind the reply; the caller
             # must not wait for it before hearing the opening.
             self.on_resolved()
-        return self.reply_for(outcome) or None
+        reply = self.reply_for(outcome) or None
+        if (
+            reply
+            and outcome.resolved
+            and self.deliver_resolved_reply is not None
+            and self.deliver_resolved_reply(reply)
+        ):
+            return None
+        return reply
 
     def reply_for(self, outcome: ConsentOutcome) -> str:
         parts: list[str] = []

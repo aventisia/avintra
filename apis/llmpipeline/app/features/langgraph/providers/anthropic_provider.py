@@ -202,6 +202,8 @@ def create_anthropic_model(
         base_url=normalize_anthropic_base_url(resolved_base_url),
         **anthropic_effort_kwargs(
             llm_request.model,
-            llm_request.reasoning_effort if llm_request.action == HOME_CHAT_ACTION else None,
+            llm_request.reasoning_effort
+            if llm_request.action == HOME_CHAT_ACTION or llm_request.is_voice_agent
+            else None,
         ),
     )

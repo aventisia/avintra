@@ -242,7 +242,7 @@ add_header X-Content-Type-Options "nosniff" always;
 add_header X-Frame-Options "DENY" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 add_header Permissions-Policy "camera=(), microphone=(self), geolocation=(), fullscreen=(self), payment=(), usb=()" always;
-add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com data:; object-src 'none'; frame-ancestors 'self' https://aventisia.com; base-uri 'self'; frame-src 'self' https://api.razorpay.com; connect-src 'self' blob: https://*.aventisia.com https://lumberjack.razorpay.com $avintra_csp_desktop;" always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob: https://avplatformstorage.blob.core.windows.net; font-src 'self' https://fonts.gstatic.com data:; object-src 'none'; frame-ancestors 'self' https://aventisia.com; base-uri 'self'; frame-src 'self' https://api.razorpay.com; connect-src 'self' blob: https://*.aventisia.com https://lumberjack.razorpay.com $avintra_csp_desktop;" always;
 ```
 
 `/etc/nginx/conf.d/avintra.conf`:
@@ -581,7 +581,7 @@ systemctl is-active avintra-sandbox-firewall
 
 ### Operate it
 
-- Sandboxes are removed after 10 minutes idle or 4 hours of life, and leftovers are removed at `sandbox-api` start.
+- Sandboxes are removed after 3 minutes idle or 4 hours of life, and leftovers are removed at `sandbox-api` start.
 - The audit log (one JSON line per run, failed runs included: time, tenant, user, conversation, code, exit code, files, error, and capped stdout and stderr with secrets masked by pattern) is the `avintra_sandbox-audit` volume, `audit-YYYY-MM-DD.jsonl`. Nothing prunes it yet. Read it with `docker compose exec sandbox-api sh -c 'tail -n 20 /logs/audit-*.jsonl'`.
 - The sandbox image is pulled at each deploy, so one older than 30 days without a deploy can be pruned by `docker image prune`; the next deploy pulls it again.
 - Turn it off: set `SANDBOX_ENABLED=false`, remove `sandbox` and `sandbox-egress` from the `COMPOSE_PROFILES` list (keep the others, such as `db`), then `docker compose up -d --remove-orphans` and `docker ps -a --filter label=avintra.sandbox=1` should list nothing.
@@ -631,6 +631,7 @@ Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsa
 | All visitors show the LB address / "too many requests"                  | `set_real_ip_from` doesn't match the load balancer's address                             |
 | Live updates stop or reconnect                                          | A `location` with its own `proxy_set_header` lost the WebSocket headers (step 5 rules)   |
 | CSP error in browser, Razorpay won't open                               | Add the source to `avintra-headers.conf` (docs: its own server block), reload            |
+| Call recording "could not be played", CSP `media-src` error             | `media-src` in `avintra-headers.conf` must list the storage account's `https://<account>.blob.core.windows.net`; UAT and production use different accounts |
 | Voice calls fail                                                        | `LIVEKIT_WS_URL`, nginx `/livekit/`, 7881/tcp and 7882/udp open in both firewalls        |
 | `ECONNREFUSED 127.0.0.1:5432` or `127.0.1.1:5432`                       | `POSTGRESQL_HOST` is `localhost` or the server's name: use its private IP (step 4)       |
 | Database connection times out                                           | PostgreSQL on this server: the `ufw allow … 5432` rule and `listen_addresses` (step 4)   |

@@ -32,20 +32,24 @@ import {
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { NOT_PREVIEWABLE_FILE_MESSAGE } from "../constants/chat-file.constant";
 import { chatProseComponents } from "../constants/chat-prose.constant";
 import { formatFileSize, parseDelimited, readDataUrl } from "../utils/chat-file.util";
 import { openHtmlInPreviewTab } from "../utils/chat-preview-host.util";
 import { defaultComparePair, sortVersions } from "../utils/chat-version-diff.util";
 import { escapeHtml } from "../utils/escape-html.util";
 import { buildJsxAppPage } from "../utils/jsx-app.util";
+import { officeKindOf } from "../utils/office-preview.util";
 import { printArtifact } from "../utils/print-chat.util";
 import { type ChatSelectionQuote } from "../utils/selection-quote.util";
 import { pngFileName, svgToPngBlob } from "../utils/svg-image.util";
 import { ChatCodeBlock } from "./ChatCodeBlock";
 import { ChatCopyButton } from "./ChatCopyButton";
+import { ChatDelimitedTable } from "./ChatDelimitedTable";
 import { ChatHtmlPreviewFrame } from "./ChatHtmlPreviewFrame";
 import { ChatIconButton } from "./ChatIconButton";
 import { ChatJsxPreviewFrame } from "./ChatJsxPreviewFrame";
+import { ChatOfficePreview } from "./ChatOfficePreview";
 import { ChatQuoteSelectionButton } from "./ChatQuoteSelectionButton";
 import { ChatVersionCompare } from "./ChatVersionCompare";
 
@@ -160,39 +164,6 @@ const SourceCode = (props: ComponentProps<"code">) => <code {...props} />;
 
 const SOURCE_COMPONENTS = { Pre: SourcePre, Code: SourceCode };
 
-const DelimitedTable = ({ rows }: { rows: string[][] }) => {
-  const [head = [], ...body] = rows;
-  return (
-    <div data-artifact-print className="h-full overflow-auto">
-      <table className="w-full border-collapse text-sm">
-        <thead className="sticky top-0 bg-sunken">
-          <tr>
-            {head.map((cell, i) => (
-              <th
-                key={i}
-                className="whitespace-nowrap border-b border-line px-3 py-2 text-left font-medium"
-              >
-                {cell}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {body.map((row, r) => (
-            <tr key={r} className="border-b border-line last:border-b-0">
-              {row.map((cell, c) => (
-                <td key={c} className="px-3 py-2 align-top">
-                  {cell}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-};
-
 const PdfFrame = ({ file }: { file: ChatPreviewFile & { url: string } }) => {
   const [isBlocked, setIsBlocked] = useState(false);
   useLayoutEffect(() => {
@@ -219,7 +190,13 @@ const isPrintableType = (file: ChatPreviewFile) => {
   return type.startsWith("text/") || type === "application/json" || type === "application/xml";
 };
 
+const officeKindOfFile = (file: { url: string; contentType: string }) =>
+  file.url.startsWith("data:") ? officeKindOf(file.contentType) : null;
+
 const renderFileBody = (file: ChatPreviewFile & { url: string }) => {
+  const officeKind = officeKindOfFile(file);
+  if (officeKind)
+    return <ChatOfficePreview key={file.url} name={file.name} url={file.url} kind={officeKind} />;
   const body = readDataUrl(file.url);
   const type = file.contentType.toLowerCase();
 
@@ -234,7 +211,7 @@ const renderFileBody = (file: ChatPreviewFile & { url: string }) => {
   if (type === "text/html") return <ChatHtmlPreviewFrame html={body} title={file.name} />;
   if (type === "text/jsx") return <ChatJsxPreviewFrame source={body} title={file.name} />;
   if (type === "text/csv" || type === "text/tab-separated-values")
-    return <DelimitedTable rows={parseDelimited(body, type === "text/csv" ? "," : "\t")} />;
+    return <ChatDelimitedTable rows={parseDelimited(body, type === "text/csv" ? "," : "\t")} />;
   if (type === "text/markdown")
     return (
       <div
@@ -274,7 +251,8 @@ export const ChatFilePreview = ({
 }: ChatFilePreviewProps) => {
   const loadable = file?.url ? { ...file, url: file.url } : null;
   const language = loadable && SOURCE_LANGUAGES[loadable.contentType.toLowerCase()];
-  const body = loadable ? readDataUrl(loadable.url) : null;
+  const isOffice = !!loadable && officeKindOfFile(loadable) !== null;
+  const body = loadable && !isOffice ? readDataUrl(loadable.url) : null;
   const source = language && body !== null ? body : null;
   const isTextual =
     !!loadable &&
@@ -494,7 +472,7 @@ export const ChatFilePreview = ({
                     <FileImageIcon />
                   </ChatIconButton>
                 )}
-                {fileBody && (
+                {fileBody && !isOffice && (
                   <Tooltip content="Open in new tab" side="bottom">
                     <a
                       href="about:blank"
@@ -578,9 +556,7 @@ export const ChatFilePreview = ({
           </>
         ) : (
           <p className="p-6 text-sm text-muted-foreground">
-            {loadable
-              ? "This file can't be previewed here. Download it to open it."
-              : "This file can't be previewed."}
+            {loadable ? NOT_PREVIEWABLE_FILE_MESSAGE : "This file can't be previewed."}
           </p>
         )}
       </div>
