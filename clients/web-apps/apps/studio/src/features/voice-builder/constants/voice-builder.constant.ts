@@ -3,7 +3,6 @@ import {
   ChatTextIcon,
   CpuIcon,
   ShieldCheckIcon,
-  SpeakerHighIcon,
   WrenchIcon,
 } from "@phosphor-icons/react";
 
@@ -94,12 +93,6 @@ export const VOICE_BUILDER_SECTION_META: Record<VoiceBuilderSectionId, VoiceBuil
     label: "Tools",
     description: "Actions the agent can take during a call.",
     icon: WrenchIcon,
-  },
-  pronunciation: {
-    id: "pronunciation",
-    label: "Pronunciation",
-    description: "Say names, terms, and acronyms the way you want.",
-    icon: SpeakerHighIcon,
   },
   privacy: {
     id: "privacy",
