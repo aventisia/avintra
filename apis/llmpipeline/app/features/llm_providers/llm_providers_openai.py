@@ -26,7 +26,22 @@ from app.utils.file_converter_utils import file_to_base64
 class OpenAIProvider(BaseLLMProvider):
     # Constructor: To initialize API URL and key
     def __init__(self, api_url: str = settings.OPENAI_API_URL, api_key: str = settings.OPENAI_API_KEY):
+        self._default_api_url = api_url
         self.api_url = api_url
+        self.api_key = api_key
+
+    def _apply_byok_credential(self, credential_data: dict, credential_name: str) -> None:
+        api_key = credential_data.get("ApiKey")
+        if not api_key:
+            raise HTTPException(
+                status_code=400,
+                detail=f"BYOK credential '{credential_name}' is missing an API key.",
+            )
+        self.api_url = (
+            credential_data.get("Url")
+            or credential_data.get("Host")
+            or self._default_api_url
+        )
         self.api_key = api_key
 
     # Method: Generate a response from the LLM
@@ -49,8 +64,8 @@ class OpenAIProvider(BaseLLMProvider):
 
             if credential:
                 # Update the API URL and key from the vault credential
-                self.api_url = credential.get('data', {}).get('Url') or credential.get('Url')
-                self.api_key = credential.get("data", {}).get("ApiKey") or credential.get("ApiKey")
+                credential_data = credential.get("data") or credential
+                self._apply_byok_credential(credential_data, llm_request.credential_name)
                 logger.debug("BYOK credentials successfully applied.")
             else:
                 raise HTTPException(
@@ -188,8 +203,7 @@ class OpenAIProvider(BaseLLMProvider):
             if credential:
                 # Update the API URL and key from the vault credential
                 credential_data = credential.get("data") or credential
-                self.api_url = credential_data.get("Url") or credential_data.get("Host")
-                self.api_key = credential_data.get("ApiKey")
+                self._apply_byok_credential(credential_data, llm_request.credential_name)
                 logger.debug("BYOK credentials successfully applied.")
             else:
                 raise HTTPException(
@@ -797,8 +811,10 @@ class OpenAIProvider(BaseLLMProvider):
 
             if credential:
                 credential_data = credential.get("data") or credential
-                self.api_url = credential_data.get("Url") or credential_data.get("Host")
-                self.api_key = credential_data.get("ApiKey")
+                self._apply_byok_credential(
+                    credential_data,
+                    embedding_request.credential_name,
+                )
                 logger.debug("BYOK credentials successfully applied.")
             else:
                 logger.error("Invalid BYOK credential name")

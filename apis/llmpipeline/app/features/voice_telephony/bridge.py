@@ -128,7 +128,12 @@ class TelephonyBridge:
         self._room.on("track_unsubscribed", self._on_track_unsubscribed)
         self._subscribe_existing_tracks()
         track = rtc.LocalAudioTrack.create_audio_track("phone-audio", self._source)
-        await self._room.local_participant.publish_track(track)
+        # IMPORTANT NOTE: LiveKit's RoomIO only links SOURCE_MICROPHONE tracks, so an
+        # untyped phone track is subscribed but never reaches the agent's audio input.
+        await self._room.local_participant.publish_track(
+            track,
+            rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE),
+        )
 
         readiness = asyncio.create_task(self._await_forwardable_track())
         try:
@@ -272,7 +277,8 @@ class TelephonyBridge:
             frame_size_ms=FRAME_MS,
         )
         try:
-            async for frame in stream:
+            async for event in stream:
+                frame = getattr(event, "frame", event)
                 payload = base64.b64encode(
                     pcm16_to_ulaw(bytes(frame.data))
                 ).decode("ascii")

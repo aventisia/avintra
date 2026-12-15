@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import aclosing, asynccontextmanager
 from typing import Any
 from uuid import uuid4
 
@@ -27,6 +28,18 @@ from .chat_bridge import VOICE_FALLBACK_APOLOGY, VoiceChatBridge, VoiceTurnFrame
 from .consent import ConsentGate
 from .events import VoiceSessionEvents, error_code_for_source
 from .handover import HANDOVER_FALLBACK_APOLOGY, ManagerHandover
+
+INTERRUPTED_TURN_COMMIT_TIMEOUT_SECONDS = 5.0
+
+
+@asynccontextmanager
+async def _bridge_turn_guard(bridge: Any):
+    guard = getattr(bridge, "turn_guard", None)
+    if guard is None:
+        yield
+        return
+    async with guard():
+        yield
 
 
 def latest_user_text(chat_ctx: llm.ChatContext) -> str:
@@ -195,48 +208,50 @@ class VoiceEngineLLMStream(llm.LLMStream):
         sent_text = False
         persisted = False
         cancelled = False
-        turn_id = self._session_events.begin_turn() if self._session_events is not None else None
-        marks = begin_turn_trace()
 
-        try:
-            async for frame in self._turn_frames(transcript):
-                if frame.kind == "delta" and frame.text:
-                    if not sent_text and self._session_events is not None and turn_id is not None:
-                        self._session_events.record_llm_marks(turn_id, marks)
-                    sent_text = True
-                    if self._session_events is not None and turn_id is not None:
-                        self._session_events.assistant_delta(turn_id, frame.text)
-                    self._send(frame.text)
-                elif frame.kind == "tool_call" and self._session_events is not None:
-                    self._session_events.tool_call(frame.payload, turn_id=turn_id)
-                elif frame.kind == "error" and frame.text and self._session_events is not None:
+        async with _bridge_turn_guard(self._bridge):
+            turn_id = self._session_events.begin_turn() if self._session_events is not None else None
+            marks = begin_turn_trace()
+            try:
+                async with aclosing(self._turn_frames(transcript)) as frames:
+                    async for frame in frames:
+                        if frame.kind == "delta" and frame.text:
+                            if not sent_text and self._session_events is not None and turn_id is not None:
+                                self._session_events.record_llm_marks(turn_id, marks)
+                            sent_text = True
+                            if self._session_events is not None and turn_id is not None:
+                                self._session_events.assistant_delta(turn_id, frame.text)
+                            self._send(frame.text)
+                        elif frame.kind == "tool_call" and self._session_events is not None:
+                            self._session_events.tool_call(frame.payload, turn_id=turn_id)
+                        elif frame.kind == "error" and frame.text and self._session_events is not None:
+                            self._session_events.error(
+                                error_code_for_source(frame.payload),
+                                frame.text,
+                                turn_id=turn_id,
+                            )
+                        elif frame.kind == "done":
+                            persisted = frame.payload is True
+            except asyncio.CancelledError:
+                cancelled = True
+                heard = ""
+                if self._session_events is not None and turn_id is not None:
+                    heard = self._session_events.cancel_turn(turn_id) or ""
+                await self._interrupt_turn(transcript, heard)
+                raise
+            except Exception:
+                logger.exception("[voice-agent] engine stream failed")
+                if self._session_events is not None and turn_id is not None:
                     self._session_events.error(
-                        error_code_for_source(frame.payload),
-                        frame.text,
+                        error_code_for_source(None),
+                        "The chat engine could not complete this turn.",
                         turn_id=turn_id,
                     )
-                elif frame.kind == "done":
-                    persisted = frame.payload is True
-        except asyncio.CancelledError:
-            cancelled = True
-            heard = ""
-            if self._session_events is not None and turn_id is not None:
-                heard = self._session_events.cancel_turn(turn_id) or ""
-            await self._interrupt_turn(transcript, heard)
-            raise
-        except Exception:
-            logger.exception("[voice-agent] engine stream failed")
-            if self._session_events is not None and turn_id is not None:
-                self._session_events.error(
-                    error_code_for_source(None),
-                    "The chat engine could not complete this turn.",
-                    turn_id=turn_id,
-                )
-            if not sent_text:
-                self._send(VOICE_FALLBACK_APOLOGY)
-        finally:
-            if self._session_events is not None and turn_id is not None and not cancelled:
-                self._session_events.finish_turn(turn_id, persist=persisted)
+                if not sent_text:
+                    self._send(VOICE_FALLBACK_APOLOGY)
+            finally:
+                if self._session_events is not None and turn_id is not None and not cancelled:
+                    self._session_events.finish_turn(turn_id, persist=persisted)
 
     async def _interrupt_turn(self, transcript: str, heard: str) -> None:
         """Tell the bridge a voice turn was cut off, with the part the caller heard."""
@@ -257,14 +272,27 @@ class VoiceEngineLLMStream(llm.LLMStream):
                 )
 
         task.add_done_callback(_log_failure)
-        try:
-            # IMPORTANT NOTE: a second interruption must not roll the write
-            # back, so the shielded task finishes in the background.
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            pass  # logged by the done callback
+        deadline = (
+            asyncio.get_running_loop().time()
+            + INTERRUPTED_TURN_COMMIT_TIMEOUT_SECONDS
+        )
+        cancelled = False
+        # IMPORTANT NOTE: the turn guard stays held until the interrupted rows
+        # are committed, but a stuck write must not swallow a cancellation
+        # forever, so repeated cancellations wait only until the deadline.
+        while not task.done():
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                break
+            try:
+                await asyncio.wait_for(asyncio.shield(task), timeout=remaining)
+            except asyncio.CancelledError:
+                cancelled = True
+                continue
+            except Exception:
+                break  # logged by the done callback
+        if cancelled and not task.done():
+            raise asyncio.CancelledError
 
     async def _turn_frames(self, transcript: str) -> AsyncIterator[VoiceTurnFrame]:
         """Stream the current agent's turn, then the manager that takes over."""
@@ -280,17 +308,18 @@ class VoiceEngineLLMStream(llm.LLMStream):
         if self._kickoff_instruction is not None:
             options["turn_instruction"] = self._kickoff_instruction
         frames = bridge.stream_turn(transcript, **options)
-        async for frame in frames:
-            if frame.kind == "handover":
-                handover_payload = frame.payload or {}
-                continue
-            if handover_payload is not None:
-                # IMPORTANT NOTE: the primary must stay silent after delegating;
-                # only its terminal done still marks the turn as persisted.
-                if frame.kind == "done":
-                    yield frame
-                continue
-            yield frame
+        async with aclosing(frames):
+            async for frame in frames:
+                if frame.kind == "handover":
+                    handover_payload = frame.payload or {}
+                    continue
+                if handover_payload is not None:
+                    # IMPORTANT NOTE: the primary must stay silent after delegating;
+                    # only its terminal done still marks the turn as persisted.
+                    if frame.kind == "done":
+                        yield frame
+                    continue
+                yield frame
 
         if handover_payload is None:
             return
@@ -299,11 +328,14 @@ class VoiceEngineLLMStream(llm.LLMStream):
             yield VoiceTurnFrame(kind="delta", text=HANDOVER_FALLBACK_APOLOGY)
             return
 
-        async for frame in runner.run(
-            payload=handover_payload,
-            transcript=transcript,
-        ):
-            yield frame
+        async with aclosing(
+            runner.run(
+                payload=handover_payload,
+                transcript=transcript,
+            )
+        ) as handover_frames:
+            async for frame in handover_frames:
+                yield frame
 
     def _send(self, text: str) -> None:
         self._event_ch.send_nowait(

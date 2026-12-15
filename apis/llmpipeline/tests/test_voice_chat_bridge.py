@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
@@ -38,7 +39,7 @@ from app.features.langgraph.services.chat_service import ChatService
 from app.features.langgraph.services.conversation_service import ConversationService
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from app.features.langgraph.tools.tool_registry import ToolRegistry
-from voice_agent import chat_bridge
+from voice_agent import chat_bridge, llm_adapter
 from voice_agent.chat_bridge import (
     VOICE_APPROVAL_APOLOGY,
     VOICE_FALLBACK_APOLOGY,
@@ -47,7 +48,12 @@ from voice_agent.chat_bridge import (
     build_voice_llm_request,
     prefetch_matches,
 )
-from voice_agent.llm_adapter import VoiceEngineLLM, latest_user_text
+from voice_agent.events import VoiceSessionEvents
+from voice_agent.llm_adapter import (
+    VoiceEngineLLM,
+    VoiceEngineLLMStream,
+    latest_user_text,
+)
 from voice_agent.metadata import VoiceJobClaims
 
 FLOW_VERSION_ID = UUID("44444444-4444-4444-4444-444444444444")
@@ -322,7 +328,6 @@ class _FakeEngine:
         self.chunks = chunks or []
         self.error = error
         self.requests = []
-        self.discarded: list[str] = []
 
     async def stream_normalized(self, request, user, db_session=None):
         self.requests.append(request)
@@ -330,9 +335,6 @@ class _FakeEngine:
             yield chunk
         if self.error:
             raise self.error
-
-    def discard_voice_checkpoint(self, conversation_id: str) -> None:
-        self.discarded.append(conversation_id)
 
 
 class _FakeSession:
@@ -477,7 +479,6 @@ class TestFrameMapping:
         assert [frame.kind for frame in frames] == ["error", "delta", "done"]
         assert frames[1].text == VOICE_FALLBACK_APOLOGY
         assert frames[-1].payload is False
-        assert engine.discarded == [claims.conversation_id]
 
     def test_failed_turn_leaves_the_session_uncommitted(self, monkeypatch):
         session = _FakeSession()
@@ -548,7 +549,6 @@ class TestFrameMapping:
             bridge.interrupt_turn("  first question ", "  Half an ans ")
         )
 
-        assert engine.discarded == [claims.conversation_id]
         assert [type(item["message"]).__name__ for item in saved] == [
             "HumanMessage",
             "AIMessage",
@@ -944,7 +944,7 @@ class _RecordingConversationService(ConversationService):
         self.transcripts = []
 
     async def load_history(self, db_session, conversation_id):
-        return []
+        return list(self.saved)
 
     async def save_message(
         self,
@@ -1296,3 +1296,435 @@ class TestRealEngineTurn:
         assert frames[-1].kind == "done"
         assert any(frame.text == VOICE_APPROVAL_APOLOGY for frame in frames)
         assert claims.conversation_id in service._pending_approval_conversations
+
+
+# ---------------------------------------------------------------------------
+# Turn serialization, cancellation, and interrupted-turn ordering
+# ---------------------------------------------------------------------------
+
+
+class _ControlledSession:
+    def __init__(self, controller: "_CommitController"):
+        self._controller = controller
+
+    async def commit(self):
+        controller = self._controller
+        controller.commits += 1
+        call = controller.commits
+        controller.order.append(f"commit-start:{call}")
+        if call == 1 and controller.block_first_commit:
+            controller.first_commit_started.set()
+            await controller.release_first_commit.wait()
+        controller.order.append(f"commit-done:{call}")
+
+    async def rollback(self):
+        self._controller.order.append("rollback")
+
+
+class _CommitController:
+    def __init__(self, *, block_first_commit: bool = False):
+        self.block_first_commit = block_first_commit
+        self.commits = 0
+        self.order: list[str] = []
+        self.first_commit_started = asyncio.Event()
+        self.release_first_commit = asyncio.Event()
+
+    def context(self, _name=None):
+        controller = self
+
+        class _Context:
+            async def __aenter__(self):
+                return _ControlledSession(controller)
+
+            async def __aexit__(self, *args):
+                return None
+
+        return _Context()
+
+
+def _single_user_context(text: str) -> llm.ChatContext:
+    context = llm.ChatContext.empty()
+    context.add_message(role="user", content=text)
+    return context
+
+
+async def _drain_chunks(stream):
+    return [chunk async for chunk in stream]
+
+
+def _guard_test_bridge(service, **settings_overrides) -> VoiceChatBridge:
+    settings = _agent_settings(
+        tools=[],
+        skills=[],
+        knowledgeBase={"names": []},
+        **settings_overrides,
+    )
+    return VoiceChatBridge(
+        _claims(),
+        settings,
+        service=service,
+        retrieve_kb=_noop_kb,
+    )
+
+
+def test_interrupted_turn_wait_is_bounded_and_does_not_swallow_cancel(monkeypatch):
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def interrupt(_transcript: str, _heard: str) -> None:
+        started.set()
+        await release.wait()
+
+    fake_stream = SimpleNamespace(
+        _bridge=SimpleNamespace(interrupt_turn=interrupt),
+    )
+    monkeypatch.setattr(
+        llm_adapter,
+        "INTERRUPTED_TURN_COMMIT_TIMEOUT_SECONDS",
+        0.05,
+    )
+
+    async def run():
+        task = asyncio.create_task(
+            VoiceEngineLLMStream._interrupt_turn(fake_stream, "hi", "half")
+        )
+        await asyncio.wait_for(started.wait(), 1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 1)
+        assert not release.is_set()
+        release.set()
+        await asyncio.sleep(0)
+
+    asyncio.run(run())
+
+
+class TestVoiceTurnGuard:
+    def test_turns_for_one_conversation_serialize_until_release(self):
+        service = ChatService(
+            ToolRegistry(),
+            SkillRegistry(),
+            _RecordingConversationService(),
+        )
+        order: list[str] = []
+        release_first = asyncio.Event()
+
+        async def turn(name: str, wait: bool):
+            async with service.voice_turn_guard("c1"):
+                order.append(f"{name}:start")
+                if wait:
+                    await release_first.wait()
+                order.append(f"{name}:end")
+
+        async def run():
+            first = asyncio.create_task(turn("first", True))
+            await asyncio.sleep(0)
+            second = asyncio.create_task(turn("second", False))
+            await asyncio.sleep(0.01)
+            assert order == ["first:start"]
+            release_first.set()
+            await asyncio.gather(first, second)
+
+        asyncio.run(run())
+
+        assert order == [
+            "first:start",
+            "first:end",
+            "second:start",
+            "second:end",
+        ]
+        assert service._voice_turn_gates == {}
+
+    def test_guard_is_reentrant_within_one_turn_scope(self):
+        service = ChatService(
+            ToolRegistry(),
+            SkillRegistry(),
+            _RecordingConversationService(),
+        )
+
+        async def run():
+            async with service.voice_turn_guard("c1"):
+                async with service.voice_turn_guard("c1"):
+                    return True
+
+        assert asyncio.run(asyncio.wait_for(run(), 1)) is True
+        assert service._voice_turn_gates == {}
+
+    def test_cancelled_waiter_does_not_block_or_leak_the_gate(self):
+        service = ChatService(
+            ToolRegistry(),
+            SkillRegistry(),
+            _RecordingConversationService(),
+        )
+
+        async def run():
+            held = asyncio.Event()
+            release = asyncio.Event()
+
+            async def holder():
+                async with service.voice_turn_guard("c1"):
+                    held.set()
+                    await release.wait()
+
+            async def waiter():
+                async with service.voice_turn_guard("c1"):
+                    return "entered"
+
+            first = asyncio.create_task(holder())
+            await held.wait()
+            second = asyncio.create_task(waiter())
+            await asyncio.sleep(0)
+            second.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await second
+            release.set()
+            await first
+            async with service.voice_turn_guard("c1"):
+                return True
+
+        assert asyncio.run(run()) is True
+        assert service._voice_turn_gates == {}
+
+    def test_cancelled_holder_releases_the_lock_for_the_next_turn(self):
+        service = ChatService(
+            ToolRegistry(),
+            SkillRegistry(),
+            _RecordingConversationService(),
+        )
+
+        async def run():
+            held = asyncio.Event()
+            started = asyncio.Event()
+
+            async def holder():
+                async with service.voice_turn_guard("c1"):
+                    held.set()
+                    await asyncio.Event().wait()
+
+            async def next_turn():
+                async with service.voice_turn_guard("c1"):
+                    started.set()
+
+            first = asyncio.create_task(holder())
+            await held.wait()
+            second = asyncio.create_task(next_turn())
+            await asyncio.sleep(0)
+            assert not started.is_set()
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            await asyncio.wait_for(started.wait(), 1)
+            await second
+
+        asyncio.run(run())
+        assert service._voice_turn_gates == {}
+
+
+class TestVoiceTurnSerialization:
+    def test_stream_turn_holds_the_guard_until_its_commit_finishes(
+        self,
+        monkeypatch,
+    ):
+        controller = _CommitController(block_first_commit=True)
+
+        async def fake_stream(request, user, db_session=None):
+            controller.order.append(f"engine:{request.input}")
+            yield _Chunk("delta", "First answer.")
+            yield _Chunk("done", "First answer.")
+
+        service = ChatService(
+            ToolRegistry(),
+            SkillRegistry(),
+            _RecordingConversationService(),
+        )
+        service.stream_normalized = fake_stream
+        bridge = _guard_test_bridge(service)
+        monkeypatch.setattr(
+            chat_bridge,
+            "get_db_session_context",
+            controller.context,
+        )
+
+        async def run():
+            first = asyncio.create_task(
+                _drain_chunks(bridge.stream_turn("first question"))
+            )
+            await asyncio.wait_for(controller.first_commit_started.wait(), 1)
+            second = asyncio.create_task(
+                _drain_chunks(bridge.stream_turn("second question"))
+            )
+            await asyncio.sleep(0.02)
+            assert controller.order == [
+                "engine:first question",
+                "commit-start:1",
+            ]
+            controller.release_first_commit.set()
+            return await asyncio.gather(first, second)
+
+        first_frames, second_frames = asyncio.run(run())
+
+        assert first_frames[-1].kind == "done"
+        assert second_frames[-1].kind == "done"
+        assert controller.order == [
+            "engine:first question",
+            "commit-start:1",
+            "commit-done:1",
+            "engine:second question",
+            "commit-start:2",
+            "commit-done:2",
+        ]
+        assert service._voice_turn_gates == {}
+
+    def test_barge_in_commits_before_the_next_turn_and_survives_second_cancel(
+        self,
+        monkeypatch,
+    ):
+        controller = _CommitController(block_first_commit=True)
+        history_snapshots: list[list[tuple[str, str]]] = []
+
+        recorder = _RecordingConversationService()
+        original_save = recorder.save_message
+
+        async def recording_save(*args, **kwargs):
+            message = kwargs["message"]
+            controller.order.append(f"save:{type(message).__name__}")
+            return await original_save(*args, **kwargs)
+
+        recorder.save_message = recording_save
+
+        async def fake_stream(request, user, db_session=None):
+            controller.order.append(f"engine:{request.input}")
+            if request.input == "first question":
+                yield _Chunk("delta", "Half an ans")
+                await asyncio.Event().wait()
+            else:
+                history_snapshots.append(
+                    [
+                        (type(message).__name__, message.content)
+                        for message in recorder.saved
+                    ]
+                )
+                yield _Chunk("delta", "Full answer.")
+                yield _Chunk("done", "Full answer.")
+
+        service = ChatService(ToolRegistry(), SkillRegistry(), recorder)
+        service.stream_normalized = fake_stream
+        bridge = _guard_test_bridge(service)
+        monkeypatch.setattr(
+            chat_bridge,
+            "get_db_session_context",
+            controller.context,
+        )
+        claims = _claims()
+        events = VoiceSessionEvents(claims.conversation_id)
+        adapter = VoiceEngineLLM(
+            bridge=bridge,
+            model="m",
+            provider="p",
+            events=events,
+        )
+
+        async def run():
+            first_stream = adapter.chat(
+                chat_ctx=_single_user_context("first question")
+            )
+            first_chunk = await first_stream.__anext__()
+            assert first_chunk.delta.content == "Half an ans"
+            events.state("speaking")
+            closer = asyncio.create_task(first_stream.aclose())
+            await asyncio.wait_for(controller.first_commit_started.wait(), 1)
+
+            second_stream = adapter.chat(
+                chat_ctx=_single_user_context("second question")
+            )
+            second_task = asyncio.create_task(_drain_chunks(second_stream))
+            await asyncio.sleep(0.02)
+            assert controller.order == [
+                "engine:first question",
+                "save:HumanMessage",
+                "save:AIMessage",
+                "commit-start:1",
+            ]
+
+            first_stream._task.cancel()
+            await asyncio.sleep(0.02)
+            assert not first_stream._task.done()
+            assert controller.order[-1] == "commit-start:1"
+
+            controller.release_first_commit.set()
+            await asyncio.wait_for(closer, 2)
+            second_chunks = await asyncio.wait_for(second_task, 2)
+            await events.aclose()
+            return first_chunk, second_chunks
+
+        first_chunk, second_chunks = asyncio.run(run())
+
+        assert first_chunk.delta.content == "Half an ans"
+        assert second_chunks[0].delta.content == "Full answer."
+        assert history_snapshots == [
+            [("HumanMessage", "first question"), ("AIMessage", "Half an ans")]
+        ]
+        assert controller.order == [
+            "engine:first question",
+            "save:HumanMessage",
+            "save:AIMessage",
+            "commit-start:1",
+            "commit-done:1",
+            "engine:second question",
+            "commit-start:2",
+            "commit-done:2",
+        ]
+        assert service._voice_turn_gates == {}
+
+    def test_cancelled_turn_before_speech_persists_nothing_and_releases_guard(
+        self,
+        monkeypatch,
+    ):
+        controller = _CommitController()
+
+        async def fake_stream(request, user, db_session=None):
+            if request.input == "first question":
+                yield _Chunk("delta", "Half an ans")
+                await asyncio.Event().wait()
+            else:
+                yield _Chunk("delta", "Second answer.")
+                yield _Chunk("done", "Second answer.")
+
+        recorder = _RecordingConversationService()
+        service = ChatService(ToolRegistry(), SkillRegistry(), recorder)
+        service.stream_normalized = fake_stream
+        bridge = _guard_test_bridge(service)
+        monkeypatch.setattr(
+            chat_bridge,
+            "get_db_session_context",
+            controller.context,
+        )
+        claims = _claims()
+        events = VoiceSessionEvents(claims.conversation_id)
+        adapter = VoiceEngineLLM(
+            bridge=bridge,
+            model="m",
+            provider="p",
+            events=events,
+        )
+
+        async def run():
+            first_stream = adapter.chat(
+                chat_ctx=_single_user_context("first question")
+            )
+            first = await first_stream.__anext__()
+            await asyncio.wait_for(first_stream.aclose(), 2)
+            second_stream = adapter.chat(
+                chat_ctx=_single_user_context("second question")
+            )
+            second = await asyncio.wait_for(_drain_chunks(second_stream), 2)
+            await events.aclose()
+            return first, second
+
+        first, second = asyncio.run(run())
+
+        assert first.delta.content == "Half an ans"
+        assert second[0].delta.content == "Second answer."
+        assert recorder.saved == []
+        assert controller.commits == 1
+        assert service._voice_turn_gates == {}

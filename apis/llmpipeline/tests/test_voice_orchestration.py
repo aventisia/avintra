@@ -1117,7 +1117,7 @@ def test_preemptive_generation_is_off_only_while_consent_starts_pending(
 @pytest.mark.parametrize(
     ("model", "env", "expected"),
     [
-        ("scribe_v2_realtime", {}, (0.3, 0.3)),
+        ("scribe_v2_realtime", {}, (0.55, 0.55)),
         ("scribe_v1", {}, (0.4, 0.4)),
         (
             "scribe_v1",
@@ -1130,7 +1130,7 @@ def test_preemptive_generation_is_off_only_while_consent_starts_pending(
         (
             "scribe_v2_realtime",
             {"VOICE_VAD_MIN_SILENCE_SECONDS_STREAMING": "soon"},
-            (0.3, 0.3),
+            (0.55, 0.55),
         ),
     ],
 )

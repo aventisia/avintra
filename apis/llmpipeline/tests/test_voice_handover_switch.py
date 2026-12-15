@@ -436,7 +436,7 @@ def test_turn_end_waits_default_to_the_stt_mode(monkeypatch):
     ):
         monkeypatch.delenv(name, raising=False)
 
-    assert turn_end_waits(streaming=True) == (0.3, 0.3)
+    assert turn_end_waits(streaming=True) == (0.55, 0.55)
     assert turn_end_waits(streaming=False) == (0.4, 0.4)
 
 
