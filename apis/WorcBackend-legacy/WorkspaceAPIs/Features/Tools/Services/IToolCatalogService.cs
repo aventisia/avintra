@@ -8,7 +8,8 @@ public interface IToolCatalogService
     /// <summary>
     /// Gets the platform, personal, shared and tenant-wide tools the current user can use.
     /// </summary>
-    Task<ServiceResponse<IEnumerable<UsableToolDto>>> GetUsableToolsAsync();
+    /// <param name="flowId">The agent the tools are for; when set, restricted custom tools the agent is not assigned to are left out.</param>
+    Task<ServiceResponse<IEnumerable<UsableToolDto>>> GetUsableToolsAsync(Guid? flowId = null);
 
     /// <summary>
     /// Gets the operations exposed by a usable tool, together with the credential type required to invoke it.
@@ -18,7 +19,8 @@ public interface IToolCatalogService
     /// <summary>
     /// Gets the usable tools together with their enriched operations in a single payload.
     /// </summary>
-    Task<ServiceResponse<IEnumerable<UsableToolCatalogItemDto>>> GetUsableToolCatalogAsync();
+    /// <param name="flowId">The agent the tools are for; when set, restricted custom tools the agent is not assigned to are left out.</param>
+    Task<ServiceResponse<IEnumerable<UsableToolCatalogItemDto>>> GetUsableToolCatalogAsync(Guid? flowId = null);
 
     /// <summary>
     /// Gets all platform's default tools available to the current tenant.

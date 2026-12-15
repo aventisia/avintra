@@ -2,6 +2,8 @@ import { PuzzlePieceIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { FieldPath, FieldValues, useFormContext, useWatch } from "react-hook-form";
 
+import { useCurrentFlowStore } from "@/stores/current-flow-store";
+
 import { getSkillSelectOptions } from "../../apis/skill-registry-apis";
 import { useNormalizedIdList } from "../../hooks/useNormalizedIdList.hook";
 import { ConfigFieldCard, ConfigFieldCount } from "./ConfigFieldCard";
@@ -21,9 +23,11 @@ const SkillsConfigField = ({ name, hideGroup = false }: SkillsConfigFieldProps) 
   const attached = useWatch({ control, name: skillsFieldName });
   const attachedCount = Array.isArray(attached) ? attached.length : 0;
 
+  const flowId = useCurrentFlowStore((state) => state.currentFlow.id);
+
   const { data: skillOptionsData, isLoading } = useQuery({
-    queryKey: ["skill-options"],
-    queryFn: getSkillSelectOptions,
+    queryKey: ["skill-options", flowId],
+    queryFn: () => getSkillSelectOptions(flowId),
     select: (response) => response?.data ?? [],
   });
 
