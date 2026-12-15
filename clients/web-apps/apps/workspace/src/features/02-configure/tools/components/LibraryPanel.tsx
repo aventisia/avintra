@@ -11,6 +11,7 @@ import { type ToolDto } from "../dtos/tool.dto";
 import { ComponentTypeEnum } from "../enums/component-type-enum";
 import { useConnectorCatalog } from "../hooks/useConnectorCatalog.hook";
 import { useFetchTools } from "../hooks/useFetchTools.hook";
+import { isConnectorReady } from "../utils/connector-readiness.util";
 import { buildToolSections } from "../utils/tool-sections.util";
 import { LibraryToolCard } from "./LibraryToolCard";
 import { toolsTableColumns } from "./ToolsTableColumns";
@@ -36,12 +37,7 @@ export const LibraryPanel = () => {
   // Popular/All sections only list what is not connected yet. Added but
   // not yet connected tools stay below until the credential exists.
   const connectedToolIds = useMemo(
-    () =>
-      new Set(
-        catalog.connectors
-          .filter((connector) => connector.isAdded && connector.credentialId)
-          .map((connector) => connector.toolId),
-      ),
+    () => new Set(catalog.connectors.filter(isConnectorReady).map((connector) => connector.toolId)),
     [catalog.connectors],
   );
   const libraryTools = useMemo(
@@ -67,8 +63,7 @@ export const LibraryPanel = () => {
     () =>
       catalog.connectors.filter(
         (connector) =>
-          connector.isAdded &&
-          connector.credentialId &&
+          isConnectorReady(connector) &&
           (!needle ||
             connector.name.toLowerCase().includes(needle) ||
             (connector.description ?? "").toLowerCase().includes(needle)),

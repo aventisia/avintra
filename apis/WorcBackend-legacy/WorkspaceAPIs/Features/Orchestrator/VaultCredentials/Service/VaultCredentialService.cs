@@ -16,6 +16,8 @@ public class VaultCredentialService : IVaultCredentialService
     private readonly ICurrentTenantService _currentTenantService;
     private readonly IUserManagementGuardService _userManagementGuardService;
     private const string TenantCredentialTypeNotAllowedMessage = "Tenant-level credentials support AI model provider types only.";
+    private const string UserScopeCredentialNameIndex = "IX_vault_Credentials_TenantId_CreatedByUserId_Name_UserScope";
+    private static readonly HashSet<VaultCredentialTypesEnum> ModelProviderCredentialTypes = BuildModelProviderCredentialTypes();
     public VaultCredentialService(
         IUnitOfWork unitOfWork,
         ILogger<VaultCredentialService> logger, IHttpContextAccessor
@@ -1421,27 +1423,46 @@ public class VaultCredentialService : IVaultCredentialService
                 CreatedByUserId = _userId,
                 LastModifiedByUserId = _userId,
             };
-            await _unitOfWork.VaultCredentialRepo.InsertAsync(credential);
-            if (!await _unitOfWork.SaveAsync())
+
+            try
             {
-                return serviceResponse;
+                await _unitOfWork.ExecuteInTransactionAsync(async () =>
+                {
+                    await _unitOfWork.VaultCredentialRepo.InsertAsync(credential);
+                    if (!await _unitOfWork.SaveAsync())
+                    {
+                        throw new InvalidOperationException("The new credential was not persisted.");
+                    }
+
+                    if (validateData is { EncryptedValues.Count: > 0 })
+                    {
+                        foreach (var kv in validateData.EncryptedValues)
+                        {
+                            await _unitOfWork.EncryptedKeyValueRepo.InsertAsync(new EncryptedKeyValue
+                            {
+                                Name = kv.Key,
+                                Value = kv.Value,
+                                VaultCredentialId = credential.Id,
+                            });
+                        }
+
+                        if (!await _unitOfWork.SaveAsync())
+                        {
+                            throw new InvalidOperationException("The credential key-values were not persisted.");
+                        }
+                    }
+                });
+            }
+            catch (DbUpdateException ex) when (IsUserScopeCredentialNameConflict(ex))
+            {
+                _logger.LogWarning(ex, "Personal credential creation hit the unique name index: {CredentialName}", name);
+                return serviceResponse.Update($"A credential named '{name}' already exists.", 409);
             }
 
             personalVaultCredentialDto.Id = credential.Id;
 
             if (validateData is not null)
             {
-                foreach (var kv in validateData.EncryptedValues)
-                {
-                    await _unitOfWork.EncryptedKeyValueRepo.InsertAsync(new EncryptedKeyValue
-                    {
-                        Name = kv.Key,
-                        Value = kv.Value,
-                        VaultCredentialId = credential.Id,
-                    });
-                }
-
-                await _unitOfWork.SaveAsync();
                 await MirrorCredentialToCorsairAsync(credential, validateData.EncryptedValues);
             }
             else
@@ -1667,12 +1688,33 @@ public class VaultCredentialService : IVaultCredentialService
         }
     }
 
-    private static bool IsModelProviderType(VaultCredentialTypesEnum type)
+    private static HashSet<VaultCredentialTypesEnum> BuildModelProviderCredentialTypes()
     {
-        var typeName = type.ToString();
-        return typeName.Equals(nameof(VaultCredentialTypesEnum.GoogleGemini), StringComparison.OrdinalIgnoreCase) ||
-            Enum.GetNames<LLMProviderTypesEnum>().Any(name => name.Equals(typeName, StringComparison.OrdinalIgnoreCase));
+        var modelProviderTypes = new HashSet<VaultCredentialTypesEnum>
+        {
+            VaultCredentialTypesEnum.GoogleGemini,
+        };
+        foreach (var providerName in Enum.GetNames<LLMProviderTypesEnum>())
+        {
+            if (Enum.TryParse<VaultCredentialTypesEnum>(providerName, ignoreCase: false, out var credentialType) &&
+                Enum.IsDefined(credentialType))
+            {
+                modelProviderTypes.Add(credentialType);
+            }
+        }
+
+        return modelProviderTypes;
     }
+
+    private static bool IsModelProviderType(VaultCredentialTypesEnum type) =>
+        ModelProviderCredentialTypes.Contains(type);
+
+    private static bool IsUserScopeCredentialNameConflict(DbUpdateException exception) =>
+        exception.InnerException is Npgsql.PostgresException
+        {
+            SqlState: Npgsql.PostgresErrorCodes.UniqueViolation,
+            ConstraintName: UserScopeCredentialNameIndex,
+        };
 
     private IQueryable<VaultCredential> GetTenantScopeQuery()
     {

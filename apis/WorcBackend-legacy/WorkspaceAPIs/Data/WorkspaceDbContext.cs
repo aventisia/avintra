@@ -118,6 +118,10 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<VaultCredential>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique().HasFilter("\"Scope\" = 'Space'");
         modelBuilder.Entity<VaultCredential>().HasIndex(index => new { index.TenantId, index.Name }).IsUnique().HasDatabaseName("IX_vault_Credentials_TenantId_Name_TenantScope").HasFilter("\"Scope\" = 'Tenant'");
         modelBuilder.Entity<VaultCredential>().HasIndex(index => new { index.TenantId, index.CreatedByUserId, index.Name }).IsUnique().HasDatabaseName("IX_vault_Credentials_TenantId_CreatedByUserId_Name_UserScope").HasFilter("\"Scope\" = 'User'");
+        modelBuilder.Entity<User_Tool>().ToTable("ai_UserTools", table =>
+            table.HasCheckConstraint(
+                "CK_ai_UserTools_PlatformToolId_ToolId",
+                "(\"PlatformToolId\" IS NOT NULL) <> (\"ToolId\" IS NOT NULL)"));
         modelBuilder.Entity<User_Tool>().HasIndex(index => new { index.UserId, index.PlatformToolId }).IsUnique().HasFilter("\"PlatformToolId\" IS NOT NULL");
         modelBuilder.Entity<User_Tool>().HasIndex(index => new { index.UserId, index.ToolId }).IsUnique().HasFilter("\"ToolId\" IS NOT NULL");
         modelBuilder.Entity<Trigger>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();

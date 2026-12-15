@@ -31,15 +31,19 @@ public class ResolvedConnectorTool
     public required string Source { get; set; }
 
     /// <summary>
-    /// Gets or sets the credential identifier the call must use.
+    /// Gets or sets the credential identifier the call must use; null when the tool needs no credential.
     /// </summary>
-    [RequiredGuid]
-    public Guid CredentialId { get; set; }
+    public Guid? CredentialId { get; set; }
 
     /// <summary>
-    /// Gets or sets the credential name.
+    /// Gets or sets the credential name; null when the tool needs no credential.
     /// </summary>
-    public required string CredentialName { get; set; }
+    public string? CredentialName { get; set; }
+
+    /// <summary>
+    /// Gets or sets the vault credential type the tool accepts; null when it needs no credential.
+    /// </summary>
+    public string? CredentialType { get; set; }
 
     /// <summary>
     /// Gets or sets whether the credential belongs to the caller alone.

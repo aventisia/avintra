@@ -34,6 +34,7 @@ import { type DCPFieldSchemaType, getNodeConfig } from "@/features/dynamic-confi
 import { getPersonalCredentialOptions } from "../../apis/tools.apis";
 import { type ConnectorToolDto } from "../../dtos/connector-tool.dto";
 import { ToolAuthenticationTypeEnum } from "../../enums/tool-authentication-type-enum";
+import { connectorNeedsCredential } from "../../utils/connector-readiness.util";
 import { ToolIcon } from "../ToolIcon";
 
 type ConnectorConnectDialogProps = {
@@ -107,7 +108,7 @@ const customApiKeyFields = (
 const toCustomApiToolData = (
   authenticationType: ToolAuthenticationTypeEnum | null | undefined,
   values: Record<string, string>,
-): Record<string, unknown> => {
+): Record<string, unknown> | null => {
   switch (authenticationType) {
     case ToolAuthenticationTypeEnum.Basic:
       return {
@@ -128,7 +129,7 @@ const toCustomApiToolData = (
         Parameters: { headerName: values.headerName ?? "", apiKey: values.apiKey ?? "" },
       };
     case ToolAuthenticationTypeEnum.None:
-      return { Type: authenticationType, Parameters: {} };
+      return null;
     case ToolAuthenticationTypeEnum.Bearer:
     default:
       return {
@@ -170,6 +171,7 @@ export const ConnectorConnectDialog = ({
   const [method, setMethod] = useState<ConnectMethod | undefined>(undefined);
   const [selectedCredentialId, setSelectedCredentialId] = useState(connector.credentialId ?? "");
 
+  const noCredentialRequired = !connectorNeedsCredential(connector);
   const canAttachExisting = Boolean(connector.userToolId && connector.credentialType);
   const credentialOptions = useQuery({
     queryKey: ["connector-credential-options", connector.credentialType],
@@ -196,7 +198,7 @@ export const ConnectorConnectDialog = ({
     }
     return available;
   }, [canAttachExisting, canUseOAuth, connector.supportsApiKey, existingChoices.length]);
-  const optionsReady = !canAttachExisting || !credentialOptions.isLoading;
+  const optionsReady = noCredentialRequired || !canAttachExisting || !credentialOptions.isLoading;
   const activeMethod =
     method && methods.some((available) => available.id === method)
       ? method
@@ -224,6 +226,10 @@ export const ConnectorConnectDialog = ({
   };
 
   useEffect(() => {
+    if (noCredentialRequired) {
+      setFields([]);
+      return;
+    }
     if (isCustomTool) {
       setFields(customApiKeyFields(connector.authenticationType));
       return;
@@ -255,6 +261,7 @@ export const ConnectorConnectDialog = ({
     connector.credentialType,
     connector.supportsApiKey,
     isCustomTool,
+    noCredentialRequired,
   ]);
 
   const missingField = useMemo(
@@ -275,16 +282,21 @@ export const ConnectorConnectDialog = ({
   };
 
   const saveKey = async () => {
+    if (noCredentialRequired) return;
     if (missingField) {
       setFieldError(missingField.name);
+      return;
+    }
+    const data = isCustomTool
+      ? toCustomApiToolData(connector.authenticationType, values)
+      : Object.fromEntries(fields.map((field) => [field.name, values[field.name]?.trim() ?? ""]));
+    if (!data) {
+      setError("This tool does not need a credential.");
       return;
     }
     setIsBusy("key");
     setError(null);
     try {
-      const data = isCustomTool
-        ? toCustomApiToolData(connector.authenticationType, values)
-        : Object.fromEntries(fields.map((field) => [field.name, values[field.name]?.trim() ?? ""]));
       await onKeyConnect(name.trim(), data);
       onClose();
     } catch (connectError) {
@@ -362,12 +374,14 @@ export const ConnectorConnectDialog = ({
             <StatusLine tone="error">{error}</StatusLine>
           ) : isBusy ? (
             <StatusLine tone="pending">{busyLabel}</StatusLine>
+          ) : noCredentialRequired ? (
+            <StatusLine tone="idle">This tool needs no credential.</StatusLine>
           ) : (
             <StatusLine tone="idle">Only you can see or use this credential.</StatusLine>
           )}
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <CardDialogButton onClick={onClose} disabled={isBusy !== null}>
-              Cancel
+              {noCredentialRequired ? "Close" : "Cancel"}
             </CardDialogButton>
             {footerPrimary && (
               <CardDialogButton
@@ -576,7 +590,11 @@ export const ConnectorConnectDialog = ({
             )}
 
             {!activeMethod &&
-              (needsOAuthApp ? (
+              (noCredentialRequired ? (
+                <p className="text-[12.5px] leading-5 text-muted-foreground">
+                  This tool does not need a credential. It is ready to use in Home chat.
+                </p>
+              ) : needsOAuthApp ? (
                 <div className="flex items-start gap-2 rounded-lg border border-warn/40 bg-warn/5 px-3.5 py-3 text-[12.5px] leading-5 text-ink">
                   <WarningCircleIcon className="mt-0.5 size-4 shrink-0 text-warn" />
                   <p>Ask your admin to set up {connector.name} on Tenant admin → Credentials.</p>

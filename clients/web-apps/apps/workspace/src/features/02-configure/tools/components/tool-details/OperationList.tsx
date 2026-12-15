@@ -11,7 +11,9 @@ import { MagnifyingGlassIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useEffect, useMemo, useState } from "react";
 
 import { type ConnectorActionDto, type ConnectorToolDto } from "../../dtos/connector-tool.dto";
+import { ComponentTypeEnum } from "../../enums/component-type-enum";
 import { needsAdminOAuthApp } from "../../utils/connector-admin-app.util";
+import { isConnectorReady } from "../../utils/connector-readiness.util";
 import { getHttpMethodBadgeClass } from "../../utils/http-method-badge.util";
 import type { ToolOperation } from "../../utils/tool-operations.util";
 
@@ -19,13 +21,20 @@ const SEARCH_MIN_OPERATIONS = 8;
 
 type ActionMode = "auto" | "human" | "blocked";
 
-type ActionRow = ConnectorActionDto & { isIncluded: boolean };
+type ActionRow = ConnectorActionDto;
 
 const APPROVAL_MODES: { id: ActionMode; title: string; description: string }[] = [
   { id: "auto", title: "Auto", description: "Runs immediately without asking." },
   { id: "human", title: "Ask first", description: "Pauses for your approval before running." },
   { id: "blocked", title: "Block", description: "Home chat cannot use this operation." },
 ];
+
+const isReadOnlyOperation = (operation: ToolOperation, isCustom: boolean) => {
+  const method = operation.method.toUpperCase();
+  return !isCustom && (method === "GET" || method === "HEAD");
+};
+
+const defaultApproval = (isReadOnly: boolean): ActionMode => (isReadOnly ? "auto" : "human");
 
 type OperationWiring = {
   entry: ConnectorToolDto;
@@ -49,8 +58,6 @@ const matchesSearch = (operation: ToolOperation, query: string) =>
     operation.description,
   ].some((field) => field?.toLowerCase().includes(query));
 
-const modeOfRow = (row: ActionRow): ActionMode => (row.isIncluded ? row.approval : "blocked");
-
 /**
  * The tool's operations with the personal Home-chat wiring overlaid: when the
  * tool is in the catalog each row has an approval dropdown (Auto / Ask first /
@@ -66,40 +73,36 @@ export const OperationList = ({ operations, wiring }: OperationListProps) => {
 
   const entry = wiring?.entry;
   const isAdded = Boolean(entry?.isAdded);
-  const isConnected = Boolean(entry?.credentialId);
+  const isConnected = isConnectorReady(entry);
   const needsAdmin = Boolean(entry && needsAdminOAuthApp(entry) && !isConnected);
+  const isCustom = entry?.type === ComponentTypeEnum.Custom;
 
   useEffect(() => {
     const saved = new Map((entry?.actions ?? []).map((action) => [action.action, action]));
     setRows(
       operations.map((operation) => {
+        const isReadOnly = isReadOnlyOperation(operation, isCustom);
         const existing = saved.get(operation.operationId);
-        if (existing)
-          return {
-            ...existing,
-            approval: existing.approval === "blocked" ? "auto" : existing.approval,
-            isIncluded: existing.approval !== "blocked",
-          };
+        if (existing) return { ...existing, isReadOnly };
         return {
           action: operation.operationId,
-          approval: "auto",
+          approval: defaultApproval(isReadOnly),
           method: operation.method,
           summary: operation.summary ?? operation.operationId,
-          isReadOnly: true,
-          isIncluded: true,
-        } as ActionRow;
+          isReadOnly,
+        };
       }),
     );
-  }, [entry?.actions, operations]);
+  }, [entry?.actions, isCustom, operations]);
 
   const rowByAction = useMemo(() => new Map(rows.map((row) => [row.action, row])), [rows]);
-  const blockedCount = rows.filter((row) => !row.isIncluded).length;
+  const blockedCount = rows.filter((row) => row.approval === "blocked").length;
   const allowedCount = operations.length - blockedCount;
 
   const toPayload = (next: ActionRow[]): ConnectorActionDto[] =>
     next.map((row) => ({
       action: row.action,
-      approval: row.isIncluded ? row.approval : "blocked",
+      approval: row.approval,
       method: row.method,
       summary: row.summary,
       isReadOnly: row.isReadOnly,
@@ -109,18 +112,15 @@ export const OperationList = ({ operations, wiring }: OperationListProps) => {
     if (!wiring || savingAction !== null) return;
     const previous = rows;
     const existing = previous.find((row) => row.action === operation.operationId);
+    const isReadOnly = isReadOnlyOperation(operation, isCustom);
     const base: ActionRow = existing ?? {
       action: operation.operationId,
-      approval: "auto",
+      approval: defaultApproval(isReadOnly),
       method: operation.method,
       summary: operation.summary ?? operation.operationId,
-      isReadOnly: true,
-      isIncluded: true,
+      isReadOnly,
     };
-    const updated: ActionRow =
-      mode === "blocked"
-        ? { ...base, isIncluded: false }
-        : { ...base, isIncluded: true, approval: mode };
+    const updated: ActionRow = { ...base, approval: mode, isReadOnly };
     const next = existing
       ? previous.map((row) => (row.action === updated.action ? updated : row))
       : [...previous, updated];
@@ -218,7 +218,8 @@ export const OperationList = ({ operations, wiring }: OperationListProps) => {
           )}
           {isAdded && (
             <p className="text-[12.5px] leading-5 text-muted-foreground">
-              Each operation runs automatically, asks first, or stays blocked.
+              Read-only operations run automatically by default. Writes and custom operations ask
+              first; you can switch any operation to Auto, Ask first, or Block.
             </p>
           )}
           {error && (
@@ -257,7 +258,8 @@ export const OperationList = ({ operations, wiring }: OperationListProps) => {
           {visibleOperations.map((operation) => {
             const row = rowByAction.get(operation.operationId);
             const wiringActive = isAdded;
-            const mode: ActionMode = row ? modeOfRow(row) : "auto";
+            const isReadOnly = row?.isReadOnly ?? isReadOnlyOperation(operation, isCustom);
+            const mode: ActionMode = row?.approval ?? defaultApproval(isReadOnly);
             return (
               <li
                 key={`${operation.method} ${operation.path} ${operation.operationId}`}

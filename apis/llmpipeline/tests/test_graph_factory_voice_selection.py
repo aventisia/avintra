@@ -381,6 +381,48 @@ def test_landing_mentioned_connector_binds_even_when_the_planner_misses_it(monke
     assert result["metadata"]["selected_tool_names"] == ["email_send", "email_delete"]
 
 
+def test_landing_mentioned_connector_matches_configured_name_case_insensitively(monkeypatch):
+    async def fake_selection(**kwargs):
+        return ToolSkillSelectionResponse(tool_names=[], skill_names=[])
+
+    monkeypatch.setattr(graph_factory, "select_tools_and_skills", fake_selection)
+
+    user = User(
+        user_id=uuid4(),
+        username="u",
+        roles=["r"],
+        tenant_id=uuid4(),
+        access_token="x",
+    )
+    request = LLMRequest(
+        provider="openai",
+        model="gpt-4o",
+        input="@email summarise my inbox",
+        action="LandingChat",
+        tool_config=[
+            ToolConfig(
+                tool="email",
+                credential_id="credential-1",
+                mentioned=True,
+                actions=[ToolAction(action="send", approval="human")],
+            )
+        ],
+    )
+    selector = graph_factory._create_agent_selector_node(
+        model=None,
+        tool_registry=ToolRegistry(),
+        skill_registry=SkillRegistry(),
+        request=request,
+        user=user,
+        explicit_tool_names=["EMAIL_SEND"],
+    )
+    result = asyncio.run(
+        selector({"metadata": {"request": request, "user": user}, "messages": []})
+    )
+
+    assert result["metadata"]["selected_tool_names"] == ["EMAIL_SEND"]
+
+
 def test_landing_connector_turn_keeps_navigate_bound_without_a_planner_pick(monkeypatch):
     calls = []
 

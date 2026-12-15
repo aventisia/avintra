@@ -4,6 +4,7 @@ import { NavLink } from "react-router-dom";
 import { type ConnectorToolDto } from "../../dtos/connector-tool.dto";
 import { ComponentTypeEnum } from "../../enums/component-type-enum";
 import { needsAdminOAuthApp } from "../../utils/connector-admin-app.util";
+import { isConnectorReady } from "../../utils/connector-readiness.util";
 import { getToolDetailsPath } from "../../utils/tool-details-path.util";
 import { ToolIcon } from "../ToolIcon";
 
@@ -23,8 +24,9 @@ export const ConnectorCard = ({
   onConnect,
   onReconnect,
 }: ConnectorCardProps) => {
-  const isConnected = Boolean(connector.credentialId);
-  const canReconnect = isConnected && connector.isPersonalCredential && connector.supportsOAuth;
+  const isConnected = isConnectorReady(connector);
+  const canReconnect =
+    Boolean(connector.credentialId) && connector.isPersonalCredential && connector.supportsOAuth;
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface px-4 py-3.5">

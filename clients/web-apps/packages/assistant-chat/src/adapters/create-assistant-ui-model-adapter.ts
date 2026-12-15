@@ -378,7 +378,9 @@ export const createAssistantUIModelAdapter = ({
               holdOpen(
                 streamApprovalDecisions(
                   {
+                    flowVersionId: turnFlowVersionId,
                     conversationId: conversationId ?? "",
+                    isTempChat,
                     decisions: approvalDecisions,
                   },
                   stopOnlySignal(options.abortSignal),

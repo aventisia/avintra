@@ -2986,7 +2986,10 @@ namespace WorkspaceAPIs.Data.Migrations
                         .IsUnique()
                         .HasFilter("\"ToolId\" IS NOT NULL");
 
-                    b.ToTable("ai_UserTools");
+                    b.ToTable("ai_UserTools", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ai_UserTools_PlatformToolId_ToolId", "(\"PlatformToolId\" IS NOT NULL) <> (\"ToolId\" IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("WorkspaceAPIs.Entities.VaultCredential", b =>

@@ -1,5 +1,5 @@
 meta {
-  name: Keep a read action and gate a write action
+  name: Save auto approval for read and write actions
   type: http
   seq: 4
 }
@@ -15,18 +15,20 @@ auth:bearer {
 }
 
 script:pre-request {
+  req.setHeader("Content-Type", "application/json");
   req.setBody(bru.getVar("CONNECTOR_ACTIONS_JSON"));
 }
 
 script:post-response {
   const body = res.getBody() || {};
 
-  test("the server refuses to let a write action run automatically", function() {
+  test("the user can set read and write actions to auto", function() {
     expect(res.getStatus()).to.equal(200);
     const actions = body.data?.actions ?? [];
     expect(actions.length).to.be.above(0);
+    expect(actions.some((action) => !action.isReadOnly)).to.equal(true);
     actions.forEach((action) => {
-      if (!action.isReadOnly) expect(action.approval).to.equal("human");
+      expect(action.approval).to.equal("auto");
     });
   });
 }

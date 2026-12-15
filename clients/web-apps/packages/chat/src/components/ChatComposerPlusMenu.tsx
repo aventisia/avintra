@@ -6,8 +6,27 @@ import { PaperclipIcon, PlugIcon, PlusIcon, WarningCircleIcon } from "@phosphor-
 import { useState } from "react";
 
 import { CHAT_ATTACHMENT_LIMIT } from "../utils/chat-attachment-adapter.util";
-import type { ChatConnectorItem } from "./ChatConnectorsMenu";
 import { ChatIconButton } from "./ChatIconButton";
+
+/** One tool from the user's connector catalog, as the composer menu lists it. */
+export type ChatConnectorItem = {
+  /** Catalog entry id used for this chat's toggle. */
+  id: string;
+  name: string;
+  description?: string;
+  /** Brand icon path resolved by the server. */
+  icon?: string;
+  iconUrl?: string;
+  /** Whether the connector is ready to use (a credential is attached or none is needed). */
+  isConnected: boolean;
+  /** No tenant OAuth app exists, so the tool cannot be connected yet. */
+  isWaitingForAdmin?: boolean;
+  /** The per-chat switch; connected tools default on. */
+  isSwitchedOn: boolean;
+  onToggle: (switchedOn: boolean) => void;
+  onConnect?: () => void;
+  onManage?: () => void;
+};
 
 export type ChatComposerPlusMenuProps = {
   /** Connector catalog; when undefined the connectors section is hidden. */

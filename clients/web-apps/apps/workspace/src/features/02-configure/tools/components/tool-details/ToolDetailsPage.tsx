@@ -7,6 +7,7 @@ import {
   BreadcrumbSeparator,
 } from "@avplatform/ui/breadcrumb";
 import { useDocumentTitle } from "@avplatform/ui/hooks";
+import { cn } from "@avplatform/ui/lib";
 import { RecordSheetLoading, RecordSheetUnavailable } from "@avplatform/ui/record-sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@avplatform/ui/tabs";
 import { WrenchIcon } from "@phosphor-icons/react";
@@ -14,9 +15,11 @@ import { useMemo } from "react";
 import { NavLink, useParams, useSearchParams } from "react-router-dom";
 
 import { TABLE_HEADING } from "../../constants/tools-table.constants";
+import { ComponentTypeEnum } from "../../enums/component-type-enum";
 import { useConnectorCatalog } from "../../hooks/useConnectorCatalog.hook";
 import { useFetchToolDetails } from "../../hooks/useFetchToolDetails.hook";
 import { useTableTab } from "../../hooks/useTableTab.hook";
+import { isConnectorReady } from "../../utils/connector-readiness.util";
 import { getToolsListPath } from "../../utils/tool-details-path.util";
 import { getToolDisplayName } from "../../utils/tool-name-formatter";
 import { normalizeToolOperations } from "../../utils/tool-operations.util";
@@ -27,9 +30,9 @@ import { ToolDetailsHero } from "./ToolDetailsHero";
 import { ToolSpecification } from "./ToolSpecification";
 
 /**
- * Tool page: banner, operations and specification tabs, and a details sidebar.
- * The operations list carries the personal Home-chat wiring inline when the
- * tool is in the user's catalog.
+ * Tool page: banner, operations and specification tabs, and a details sidebar
+ * for custom tools. The operations list carries the personal Home-chat wiring
+ * inline when the tool is in the user's catalog.
  */
 export const ToolDetailsPage = () => {
   const { id = "" } = useParams<{ id: string }>();
@@ -85,9 +88,14 @@ export const ToolDetailsPage = () => {
           <ToolDetailsHero
             tool={tool}
             operationCount={operations.length}
-            isConnected={Boolean(entry?.credentialId)}
+            isConnected={isConnectorReady(entry)}
           />
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <div
+            className={cn(
+              "grid items-start gap-4",
+              tool.type === ComponentTypeEnum.Custom && "lg:grid-cols-[minmax(0,1fr)_22rem]",
+            )}
+          >
             <Tabs defaultValue="operations" className="min-w-0">
               <TabsList>
                 <TabsTrigger value="operations">
@@ -123,9 +131,11 @@ export const ToolDetailsPage = () => {
                 </TabsContent>
               )}
             </Tabs>
-            <div className="lg:sticky lg:top-4 lg:mt-12">
-              <ToolDetailsFacts tool={tool} />
-            </div>
+            {tool.type === ComponentTypeEnum.Custom && (
+              <div className="lg:sticky lg:top-4 lg:mt-12">
+                <ToolDetailsFacts tool={tool} />
+              </div>
+            )}
           </div>
         </>
       )}

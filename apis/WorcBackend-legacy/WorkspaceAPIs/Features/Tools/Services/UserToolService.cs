@@ -67,37 +67,44 @@ public class UserToolService : IUserToolService
             var entries = await _unitOfWork.User_ToolRepo
                 .GetByConditionAsync(w => w.UserId == userId)
                 .ToListAsync();
-            var credentials = await LoadCredentialsAsync(entries);
+            var platformTargets = await LoadUsablePlatformTargetsAsync();
+            var customTargets = await LoadUsableCustomTargetsAsync();
+            var targetByEntryId = BuildTargetByEntryId(entries, platformTargets, customTargets);
+            var credentials = await LoadUsableCredentialsAsync(entries, targetByEntryId);
+            var configuredTenantOAuthTypes = await LoadConfiguredTenantOAuthTypesAsync();
 
             var connectors = new List<ConnectorToolDto>();
             if (addedOnly)
             {
                 foreach (var entry in entries.Where(w => w.IsActive))
                 {
-                    var target = await LoadTargetAsync(entry);
-                    if (target is not null)
+                    if (targetByEntryId.TryGetValue(entry.Id, out var target))
                     {
-                        connectors.Add(BuildConnector(target, entry, credentials, iconLookup));
+                        connectors.Add(BuildConnector(target, entry, credentials, iconLookup, configuredTenantOAuthTypes));
                     }
                 }
             }
             else
             {
-                var platformTools = await GetUsablePlatformToolsAsync();
-                var customTools = await GetUsableCustomToolsAsync();
+                var platformEntries = entries
+                    .Where(w => w.PlatformToolId is not null)
+                    .GroupBy(w => w.PlatformToolId!.Value)
+                    .ToDictionary(group => group.Key, group => group.First());
+                var customEntries = entries
+                    .Where(w => w.ToolId is not null)
+                    .GroupBy(w => w.ToolId!.Value)
+                    .ToDictionary(group => group.Key, group => group.First());
 
-                foreach (var platformTool in platformTools)
+                foreach (var target in platformTargets)
                 {
-                    var target = PlatformTarget(platformTool);
-                    var entry = entries.FirstOrDefault(w => w.PlatformToolId == platformTool.Id);
-                    connectors.Add(BuildConnector(target, entry, credentials, iconLookup));
+                    platformEntries.TryGetValue(target.Id, out var entry);
+                    connectors.Add(BuildConnector(target, entry, credentials, iconLookup, configuredTenantOAuthTypes));
                 }
 
-                foreach (var customTool in customTools)
+                foreach (var target in customTargets)
                 {
-                    var target = CustomTarget(customTool);
-                    var entry = entries.FirstOrDefault(w => w.ToolId == customTool.Id);
-                    connectors.Add(BuildConnector(target, entry, credentials, iconLookup));
+                    customEntries.TryGetValue(target.Id, out var entry);
+                    connectors.Add(BuildConnector(target, entry, credentials, iconLookup, configuredTenantOAuthTypes));
                 }
             }
 
@@ -176,11 +183,18 @@ public class UserToolService : IUserToolService
                 return serviceResponse;
             }
 
-            var credentials = await LoadCredentialsAsync([entry]);
+            var credentials = await LoadUsableCredentialsAsync(
+                [entry],
+                new Dictionary<Guid, ConnectorTarget> { [entry.Id] = target });
             return serviceResponse.Update(
                 "Connector added.",
                 200,
-                BuildConnector(target, entry, credentials, BuildIconLookup()));
+                BuildConnector(
+                    target,
+                    entry,
+                    credentials,
+                    BuildIconLookup(),
+                    await LoadConfiguredTenantOAuthTypesAsync()));
         }
         catch (Exception ex)
         {
@@ -257,11 +271,18 @@ public class UserToolService : IUserToolService
                 return serviceResponse;
             }
 
-            var credentials = await LoadCredentialsAsync([entry]);
+            var credentials = await LoadUsableCredentialsAsync(
+                [entry],
+                new Dictionary<Guid, ConnectorTarget> { [entry.Id] = target });
             return serviceResponse.Update(
                 "Connector actions updated.",
                 200,
-                BuildConnector(target, entry, credentials, BuildIconLookup()));
+                BuildConnector(
+                    target,
+                    entry,
+                    credentials,
+                    BuildIconLookup(),
+                    await LoadConfiguredTenantOAuthTypesAsync()));
         }
         catch (Exception ex)
         {
@@ -317,7 +338,12 @@ public class UserToolService : IUserToolService
             return serviceResponse.Update(
                 "Credential attached.",
                 200,
-                BuildConnector(target, entry, new Dictionary<Guid, VaultCredential> { [credential.Id] = credential }, BuildIconLookup()));
+                BuildConnector(
+                    target,
+                    entry,
+                    new Dictionary<Guid, VaultCredential> { [credential.Id] = credential },
+                    BuildIconLookup(),
+                    await LoadConfiguredTenantOAuthTypesAsync()));
         }
         catch (Exception ex)
         {
@@ -331,20 +357,19 @@ public class UserToolService : IUserToolService
         IEnumerable<Guid>? connectorIds,
         IEnumerable<Guid>? mentionedConnectorIds)
     {
-        var requestedIds = (connectorIds ?? [])
-            .Concat(mentionedConnectorIds ?? [])
+        var mentionedIds = (mentionedConnectorIds ?? [])
             .Where(id => id != Guid.Empty)
             .Distinct()
+            .ToList();
+        var mentionedIdSet = mentionedIds.ToHashSet();
+        var requestedIds = mentionedIds
+            .Concat((connectorIds ?? []).Where(id => id != Guid.Empty && !mentionedIdSet.Contains(id)))
             .Take(MaxLandingConnectorIds)
             .ToList();
         if (requestedIds.Count == 0)
         {
             return [];
         }
-
-        var mentionedIds = (mentionedConnectorIds ?? [])
-            .Where(id => id != Guid.Empty)
-            .ToHashSet();
 
         var userId = _currentTenantService.CurrentUserId;
         var entries = await _unitOfWork.User_ToolRepo
@@ -358,23 +383,29 @@ public class UserToolService : IUserToolService
             return [];
         }
 
-        var accessibleCredentialIds = await GetAccessibleCredentialIdsAsync();
+        var platformTargets = await LoadUsablePlatformTargetsAsync(
+            entries.Where(w => w.PlatformToolId is not null).Select(w => w.PlatformToolId!.Value).ToList());
+        var customTargets = await LoadUsableCustomTargetsAsync(
+            entries.Where(w => w.ToolId is not null).Select(w => w.ToolId!.Value).ToList());
+        var targetByEntryId = BuildTargetByEntryId(entries, platformTargets, customTargets);
+        var credentials = await LoadUsableCredentialsAsync(entries, targetByEntryId);
+
         var resolved = new List<ResolvedConnectorTool>();
         foreach (var entry in entries)
         {
-            var target = await LoadTargetAsync(entry);
-            if (target is null || string.IsNullOrWhiteSpace(target.CredentialType) || entry.CredentialId is null)
+            if (!targetByEntryId.TryGetValue(entry.Id, out var target))
             {
                 continue;
             }
 
-            var credential = await ResolveUsableCredentialAsync(
-                entry.CredentialId.Value,
-                target.CredentialType,
-                accessibleCredentialIds);
-            if (credential is null)
+            VaultCredential? credential = null;
+            if (!string.IsNullOrWhiteSpace(target.CredentialType))
             {
-                continue;
+                if (entry.CredentialId is not { } credentialId ||
+                    !credentials.TryGetValue(credentialId, out credential))
+                {
+                    continue;
+                }
             }
 
             // IMPORTANT NOTE: blocked actions stay in storage so the catalog
@@ -394,10 +425,11 @@ public class UserToolService : IUserToolService
                 Type = target.Type,
                 Name = target.Name,
                 Source = target.Type == ComponentTypeEnum.Platform ? "platform" : "custom",
-                CredentialId = credential.Id,
-                CredentialName = credential.Name,
-                IsPersonalCredential = credential.Scope == VaultCredentialScopeEnum.User,
-                IsMentioned = mentionedIds.Contains(entry.Id),
+                CredentialId = credential?.Id,
+                CredentialName = credential?.Name,
+                CredentialType = target.CredentialType,
+                IsPersonalCredential = credential?.Scope == VaultCredentialScopeEnum.User,
+                IsMentioned = mentionedIdSet.Contains(entry.Id),
                 Actions = actions,
             });
         }
@@ -412,26 +444,69 @@ public class UserToolService : IUserToolService
                 w.UserId == _currentTenantService.CurrentUserId)
             .FirstOrDefaultAsync();
 
-    private async Task<Dictionary<Guid, VaultCredential>> LoadCredentialsAsync(IReadOnlyCollection<User_Tool> entries)
+    private static Dictionary<Guid, ConnectorTarget> BuildTargetByEntryId(
+        IEnumerable<User_Tool> entries,
+        IReadOnlyCollection<ConnectorTarget> platformTargets,
+        IReadOnlyCollection<ConnectorTarget> customTargets)
     {
-        var credentialIds = entries
-            .Where(w => w.CredentialId is not null)
-            .Select(w => w.CredentialId!.Value)
-            .Distinct()
-            .ToList();
-        if (credentialIds.Count == 0)
+        var platformById = platformTargets.ToDictionary(target => target.Id);
+        var customById = customTargets.ToDictionary(target => target.Id);
+        var targets = new Dictionary<Guid, ConnectorTarget>();
+        foreach (var entry in entries)
+        {
+            if (entry.PlatformToolId is { } platformToolId &&
+                platformById.TryGetValue(platformToolId, out var platformTarget))
+            {
+                targets[entry.Id] = platformTarget;
+            }
+            else if (entry.ToolId is { } toolId &&
+                     customById.TryGetValue(toolId, out var customTarget))
+            {
+                targets[entry.Id] = customTarget;
+            }
+        }
+
+        return targets;
+    }
+
+    private async Task<Dictionary<Guid, VaultCredential>> LoadUsableCredentialsAsync(
+        IReadOnlyCollection<User_Tool> entries,
+        IReadOnlyDictionary<Guid, ConnectorTarget> targetByEntryId)
+    {
+        var credentialTypeByCredentialId = new Dictionary<Guid, string?>();
+        foreach (var entry in entries)
+        {
+            if (entry.CredentialId is not { } credentialId)
+            {
+                continue;
+            }
+
+            targetByEntryId.TryGetValue(entry.Id, out var target);
+            credentialTypeByCredentialId[credentialId] = target?.CredentialType;
+        }
+
+        if (credentialTypeByCredentialId.Count == 0)
         {
             return [];
         }
 
+        var credentialIds = credentialTypeByCredentialId.Keys.ToList();
         var credentials = await _unitOfWork.VaultCredentialRepo
             .GetByConditionAsync(w =>
                 credentialIds.Contains(w.Id) &&
-                w.TenantId == _currentTenantService.CurrentTenantId)
+                w.TenantId == _currentTenantService.CurrentTenantId &&
+                !w.IsDisabled)
             .IgnoreQueryFilters()
             .ToListAsync();
-
-        return credentials.ToDictionary(w => w.Id);
+        List<Guid> accessibleCredentialIds = credentials.Any(credential => credential.Scope == VaultCredentialScopeEnum.Space)
+            ? await GetAccessibleCredentialIdsAsync()
+            : [];
+        return credentials
+            .Where(credential => IsUsableCredential(
+                credential,
+                credentialTypeByCredentialId.GetValueOrDefault(credential.Id),
+                accessibleCredentialIds))
+            .ToDictionary(credential => credential.Id);
     }
 
     private async Task<ConnectorTarget?> LoadTargetAsync(User_Tool entry)
@@ -490,7 +565,9 @@ public class UserToolService : IUserToolService
             ComponentTypeEnum.Custom,
             customTool.Name,
             customTool.Description,
-            nameof(VaultCredentialTypesEnum.CustomApiTool),
+            customTool.AuthenticationType == ToolAuthenticationTypeEnum.None
+                ? null
+                : nameof(VaultCredentialTypesEnum.CustomApiTool),
             customTool.IconUrl,
             ToolOperationHelpers.ExtractOperations(customTool.ParsedSchema, customTool.IsVerified),
             true,
@@ -500,7 +577,8 @@ public class UserToolService : IUserToolService
         ConnectorTarget target,
         User_Tool? entry,
         IReadOnlyDictionary<Guid, VaultCredential> credentials,
-        Dictionary<string, string> iconLookup)
+        Dictionary<string, string> iconLookup,
+        IReadOnlySet<VaultCredentialTypesEnum> configuredTenantOAuthTypes)
     {
         var isAdded = entry?.IsActive == true;
         VaultCredential? credential = null;
@@ -509,10 +587,17 @@ public class UserToolService : IUserToolService
             credentials.TryGetValue(credentialId, out credential);
         }
 
-        var supportsOAuth = target.CredentialType is not null && SupportsOAuth(target.CredentialType);
+        VaultCredentialTypesEnum? credentialType = null;
+        if (!string.IsNullOrWhiteSpace(target.CredentialType) &&
+            Enum.TryParse<VaultCredentialTypesEnum>(target.CredentialType, true, out var parsedCredentialType))
+        {
+            credentialType = parsedCredentialType;
+        }
+
+        var supportsOAuth = credentialType is { } oauthType &&
+                            CorsairPluginResolver.ResolveOAuthPlugin(oauthType, _corsairConfigRepository) is not null;
         var supportsApiKey = target.AuthenticationType is not null and not ToolAuthenticationTypeEnum.None ||
-                            target.IsCustom ||
-                            (target.CredentialType is not null && SupportsApiKey(target.CredentialType));
+                             (credentialType is { } apiKeyType && SupportsApiKey(apiKeyType));
 
         return new ConnectorToolDto
         {
@@ -527,9 +612,11 @@ public class UserToolService : IUserToolService
             CredentialType = target.CredentialType,
             SupportsApiKey = supportsApiKey,
             SupportsOAuth = supportsOAuth,
-            TenantOAuthAppConfigured = supportsOAuth && IsTenantOAuthAppConfigured(target.CredentialType!),
+            TenantOAuthAppConfigured = supportsOAuth &&
+                                       credentialType is { } configuredType &&
+                                       configuredTenantOAuthTypes.Contains(configuredType),
             IsAdded = isAdded,
-            CredentialId = isAdded ? entry?.CredentialId : null,
+            CredentialId = isAdded ? credential?.Id : null,
             CredentialName = isAdded ? credential?.Name : null,
             IsPersonalCredential = isAdded && credential?.Scope == VaultCredentialScopeEnum.User,
             Actions = entry?.Actions is null
@@ -538,7 +625,8 @@ public class UserToolService : IUserToolService
         };
     }
 
-    private async Task<List<PlatformTool>> GetUsablePlatformToolsAsync()
+    private async Task<List<ConnectorTarget>> LoadUsablePlatformTargetsAsync(
+        IReadOnlyCollection<Guid>? requestedIds = null)
     {
         var enabledToolIds = await _platformToolTenantService.GetEnabledToolIdsAsync();
         if (enabledToolIds.Count == 0)
@@ -547,18 +635,43 @@ public class UserToolService : IUserToolService
         }
 
         var toolIds = enabledToolIds.ToList();
-        return await _unitOfWork.PlatformToolRepo
+        if (requestedIds is not null)
+        {
+            var requested = requestedIds.ToHashSet();
+            toolIds = toolIds.Where(requested.Contains).ToList();
+            if (toolIds.Count == 0)
+            {
+                return [];
+            }
+        }
+
+        var platformTools = await _unitOfWork.PlatformToolRepo
             .GetByConditionAsync(w => toolIds.Contains(w.Id) && !w.IsDisabled && w.IsActive)
             .OrderBy(o => o.Name)
             .ToListAsync();
+        return platformTools.Select(PlatformTarget).ToList();
     }
 
-    private async Task<List<Tool>> GetUsableCustomToolsAsync() =>
-        await _unitOfWork.ToolRepo
+    private async Task<List<ConnectorTarget>> LoadUsableCustomTargetsAsync(
+        IReadOnlyCollection<Guid>? requestedIds = null)
+    {
+        var query = _unitOfWork.ToolRepo
             .GetByConditionAsync(BuildCustomToolsPredicate(await GetAccessibleCustomToolIdsAsync()))
-            .IgnoreQueryFilters()
-            .OrderBy(o => o.Name)
-            .ToListAsync();
+            .IgnoreQueryFilters();
+        if (requestedIds is not null)
+        {
+            var toolIds = requestedIds.ToList();
+            if (toolIds.Count == 0)
+            {
+                return [];
+            }
+
+            query = query.Where(w => toolIds.Contains(w.Id));
+        }
+
+        var customTools = await query.OrderBy(o => o.Name).ToListAsync();
+        return customTools.Select(CustomTarget).ToList();
+    }
 
     private Expression<Func<Tool, bool>> BuildCustomToolsPredicate(Dictionary<Guid, ResourceAccessTypeEnum> accessibleToolIds)
     {
@@ -614,22 +727,36 @@ public class UserToolService : IUserToolService
                 !w.IsDisabled)
             .IgnoreQueryFilters()
             .FirstOrDefaultAsync();
-        if (credential is null ||
+
+        return credential is not null &&
+               IsUsableCredential(credential, credentialType, accessibleCredentialIds)
+            ? credential
+            : null;
+    }
+
+    private bool IsUsableCredential(
+        VaultCredential credential,
+        string? credentialType,
+        IReadOnlyCollection<Guid> accessibleCredentialIds)
+    {
+        if (credential.IsDisabled ||
+            credential.TenantId != _currentTenantService.CurrentTenantId ||
+            string.IsNullOrWhiteSpace(credentialType) ||
             !string.Equals(credential.Type.ToString(), credentialType, StringComparison.OrdinalIgnoreCase))
         {
-            return null;
+            return false;
         }
 
         var userId = _currentTenantService.CurrentUserId;
         if (credential.Scope == VaultCredentialScopeEnum.User)
         {
-            return credential.CreatedByUserId == userId ? credential : null;
+            return credential.CreatedByUserId == userId;
         }
 
         if (credential.Scope != VaultCredentialScopeEnum.Space ||
             credential.EnvType != _currentTenantService.CurrentEnvType)
         {
-            return null;
+            return false;
         }
 
         var spaceId = _currentTenantService.CurrentSpaceId == Guid.Empty
@@ -637,14 +764,12 @@ public class UserToolService : IUserToolService
             : _currentTenantService.CurrentSpaceId;
         if (credential.SpaceId != spaceId)
         {
-            return null;
+            return false;
         }
 
         return credential.IsTenantWideAccess ||
                credential.CreatedByUserId == userId ||
-               accessibleCredentialIds.Contains(credential.Id)
-            ? credential
-            : null;
+               accessibleCredentialIds.Contains(credential.Id);
     }
 
     private string? ResolvePlatformCredentialType(JsonDocument? parsedSchema)
@@ -655,25 +780,23 @@ public class UserToolService : IUserToolService
             : _corsairConfigRepository.GetVaultCredentialTypeForPluginId(pluginId);
     }
 
-    private bool SupportsOAuth(string credentialType) =>
-        Enum.TryParse<VaultCredentialTypesEnum>(credentialType, true, out var type) &&
-        CorsairPluginResolver.ResolveOAuthPlugin(type, _corsairConfigRepository) is not null;
+    private bool SupportsApiKey(VaultCredentialTypesEnum type) =>
+        type == VaultCredentialTypesEnum.CustomApiTool ||
+        CorsairPluginResolver.ResolveApiKeyPlugin(type, _corsairConfigRepository) is not null;
 
-    private bool SupportsApiKey(string credentialType) =>
-        Enum.TryParse<VaultCredentialTypesEnum>(credentialType, true, out var type) &&
-        (type == VaultCredentialTypesEnum.CustomApiTool ||
-         CorsairPluginResolver.ResolveApiKeyPlugin(type, _corsairConfigRepository) is not null);
-
-    private bool IsTenantOAuthAppConfigured(string credentialType) =>
-        Enum.TryParse<VaultCredentialTypesEnum>(credentialType, true, out var type) &&
-        _unitOfWork.VaultCredentialRepo
+    private async Task<HashSet<VaultCredentialTypesEnum>> LoadConfiguredTenantOAuthTypesAsync()
+    {
+        var types = await _unitOfWork.VaultCredentialRepo
             .GetByConditionAsync(w =>
                 w.TenantId == _currentTenantService.CurrentTenantId &&
                 w.Scope == VaultCredentialScopeEnum.Tenant &&
-                w.Type == type &&
                 !w.IsDisabled)
             .IgnoreQueryFilters()
-            .Any();
+            .Select(w => w.Type)
+            .Distinct()
+            .ToListAsync();
+        return types.ToHashSet();
+    }
 
     private Dictionary<string, string> BuildIconLookup()
     {
@@ -692,13 +815,17 @@ public class UserToolService : IUserToolService
         bool isCustom) =>
         operations
             .Where(operation => !isCustom || operation.IsVerified)
-            .Select(operation => new ConnectorActionDto
+            .Select(operation =>
             {
-                Action = operation.OperationId,
-                Approval = AutoApproval,
-                Method = operation.Method,
-                Summary = operation.Summary,
-                IsReadOnly = !isCustom && IsReadOnlyMethod(operation.Method),
+                var isReadOnly = !isCustom && IsReadOnlyMethod(operation.Method);
+                return new ConnectorActionDto
+                {
+                    Action = operation.OperationId,
+                    Approval = isReadOnly ? AutoApproval : HumanApproval,
+                    Method = operation.Method,
+                    Summary = operation.Summary,
+                    IsReadOnly = isReadOnly,
+                };
             })
             .ToList();
 
@@ -721,15 +848,14 @@ public class UserToolService : IUserToolService
             }
 
             // IMPORTANT NOTE: a custom tool declares its own HTTP methods, so a
-            // "GET" is not proof of a read; IsReadOnly stays false for custom.
-            // The approval the user picked is honored as-is, including Auto
-            // for writes, so the detail-page dropdown sticks.
+            // "GET" is not proof of a read; IsReadOnly stays false for custom
+            // and only controls the default, never the user's explicit choice.
             var isReadOnly = !isCustom && IsReadOnlyMethod(operation.Method);
             actions.Add(new ConnectorActionDto
             {
                 Action = operation.OperationId,
-                Approval = requestedAction.Approval == AutoApproval ? AutoApproval
-                    : requestedAction.Approval == BlockedApproval ? BlockedApproval
+                Approval = requestedAction.Approval == BlockedApproval ? BlockedApproval
+                    : requestedAction.Approval == AutoApproval ? AutoApproval
                     : HumanApproval,
                 Method = operation.Method,
                 Summary = operation.Summary,

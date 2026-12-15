@@ -267,7 +267,7 @@ def _create_agent_selector_node(
                     name.casefold() for name in selection.tool_names
                 }
                 mentioned_connectors = {
-                    name
+                    name.casefold()
                     for config in (current_request.tool_config or [])
                     if field(config, "mentioned", False)
                     for name, _ in iter_tool_config_entries([config])
@@ -277,7 +277,7 @@ def _create_agent_selector_node(
                     for name in configured_tool_names
                     if name.casefold() in landing_always_bound_tools
                     or name.casefold() in selected_connectors
-                    or name in mentioned_connectors
+                    or name.casefold() in mentioned_connectors
                 ]
             else:
                 selected_tool_names = configured_tool_names

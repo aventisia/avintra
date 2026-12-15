@@ -57,8 +57,11 @@ export interface ApprovalDecisionDto {
  * WorkspaceAPIs StreamingChatApprovalRequestDto.
  */
 export interface StreamingChatApprovalRequestDto {
-  /** Server resolves the owning flow from the conversation; never trust the browser. */
+  /** Flow version for a temporary Chat Agent turn; ignored for persisted chats. */
+  flowVersionId?: string;
   conversationId: string;
+  /** Temporary chat identity; ignored when a persisted conversation row exists. */
+  isTempChat?: boolean;
   decisions: ApprovalDecisionDto[];
 }
 

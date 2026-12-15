@@ -10,7 +10,7 @@ import { ChatThreadMountedAtContext } from "../constants/chat-thread-mounted-at.
 import type { ChatDestinationOption } from "../utils/chat-intent.util";
 import { type ChatCommand } from "./ChatCommandMenu";
 import { ChatComposer } from "./ChatComposer";
-import type { ChatConnectorItem } from "./ChatConnectorsMenu";
+import type { ChatConnectorItem } from "./ChatComposerPlusMenu";
 import { type ChatMention } from "./ChatMentionMenu";
 import { ChatMessage } from "./ChatMessage";
 import { type ChatStarterGroup, ChatStarters } from "./ChatStarters";

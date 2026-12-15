@@ -97,16 +97,19 @@ Endpoints on `ToolsController`:
 | `POST` | `my-connectors` | Add a tool to the caller's catalog (reactivates an existing row). |
 | `DELETE` | `my-connectors/{userToolId}` | Remove from the catalog; sets `IsActive = false` and keeps the credential. |
 | `PUT` | `my-connectors/{userToolId}/actions` | Replace actions and approval modes (`auto`, `human`, `blocked`). Blocked actions are stored but never reach a turn. At least one non-blocked action is required. |
-
-Every custom-tool action stays `human`, whatever HTTP method it declares: a custom
-tool defines its own methods, so a `GET` is not proof of a read.
 | `PUT` | `my-connectors/{userToolId}/credential` | Attach an accessible credential of the tool's type. |
+
+Read-only library actions default to `auto`; write actions and every custom-tool action
+default to `human`. Any action the user adds can be set to `auto`, `human`, or `blocked`;
+blocked actions stay private. A custom tool defines its own methods, so a `GET` is not
+proof of a read and never defaults to `auto`.
 
 `UserToolService.ResolveHomeChatConnectorsAsync` is the per-turn gate. It only reads
 rows the caller owns and that are still `IsActive`, re-checks the platform kill
 switch, the tenant toggle, and custom-tool space/environment access, and requires an
-attached credential whose owner and type match. Anything else is dropped, so a forged
-id or credential never reaches a provider. Mentioned ids are resolved even when their
-per-chat switch is off and marked, so the planner binds that connector for the turn.
-Personal (User-scope) credentials are only usable by their owner; see the
-VaultCredential README.
+attached credential whose owner and type match unless the custom tool declares no
+authentication. Anything else is dropped, so a forged id or credential never reaches
+a provider. Mentioned ids are resolved even when their per-chat switch is off and
+marked, so the planner binds that connector for the turn, and they are prioritized
+before the connector cap. Personal (User-scope) credentials are only usable by their
+owner; see the VaultCredential README.

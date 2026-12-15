@@ -11,25 +11,39 @@ import {
   getConnectors,
   getPersonalOAuthStatus,
 } from "@/features/02-configure/tools/apis/tools.apis";
+import { isConnectorReady } from "@/features/02-configure/tools/utils/connector-readiness.util";
 import { useOAuthConnect } from "@/features/02-configure/vault-credentials/vault-credential-config/hooks/useOAuthConnect";
+import { useCurrentSpaceStore } from "@/stores/current-space-store";
+
+import { getMentionedConnectorIds } from "../utils/connector-mentions.util";
 
 export const HOME_CHAT_CONNECTORS_QUERY_KEY = ["home-chat-connectors"] as const;
 export const MY_CONNECTORS_ROUTE = "/configure/tools?tab=library";
+
+const EMPTY_IDS: ReadonlySet<string> = new Set();
+
+type SwitchState = { key: string; ids: ReadonlySet<string> };
 
 /**
  * The user's connector catalog for the Home composer: the per-chat switch
  * (connected tools default on), `@tool` mentions, and reconnect. The server
  * still re-checks every id on each turn.
  */
-export const useHomeChatConnectors = () => {
+export const useHomeChatConnectors = (threadKey?: string | number) => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const spaceId = useCurrentSpaceStore((state) => state.currentSpace?.id ?? "");
+  const resetKey = `${threadKey ?? ""}|${spaceId}`;
   const query = useQuery({
-    queryKey: HOME_CHAT_CONNECTORS_QUERY_KEY,
+    queryKey: [...HOME_CHAT_CONNECTORS_QUERY_KEY, spaceId],
     queryFn: () => getConnectors(true),
     staleTime: 30_000,
   });
-  const [switchedOffIds, setSwitchedOffIds] = useState<ReadonlySet<string>>(new Set());
+  const [switchState, setSwitchState] = useState<SwitchState>(() => ({
+    key: resetKey,
+    ids: EMPTY_IDS,
+  }));
+  const switchedOffIds = switchState.key === resetKey ? switchState.ids : EMPTY_IDS;
   const { openOAuthPopup, navigateOAuthPopup, pollOAuthStatus } =
     useOAuthConnect(getPersonalOAuthStatus);
 
@@ -44,7 +58,7 @@ export const useHomeChatConnectors = () => {
     () =>
       connectors.map((connector) => {
         const id = connector.userToolId!;
-        const isConnected = Boolean(connector.credentialId);
+        const isConnected = isConnectorReady(connector);
         return {
           id,
           name: connector.name,
@@ -58,42 +72,42 @@ export const useHomeChatConnectors = () => {
             !connector.tenantOAuthAppConfigured,
           isSwitchedOn: isConnected && !switchedOffIds.has(id),
           onToggle: (switchedOn) =>
-            setSwitchedOffIds((current) => {
-              const next = new Set(current);
+            setSwitchState((current) => {
+              const base = current.key === resetKey ? current.ids : EMPTY_IDS;
+              const next = new Set(base);
               if (switchedOn) next.delete(id);
               else next.add(id);
-              return next;
+              return { key: resetKey, ids: next };
             }),
           onConnect: openMyConnectors,
           onManage: openMyConnectors,
         };
       }),
-    [connectors, openMyConnectors, switchedOffIds],
+    [connectors, openMyConnectors, resetKey, switchedOffIds],
   );
 
   const mentions = useMemo<ChatMention[]>(
     () =>
-      connectors
-        .filter((connector) => connector.credentialId)
-        .map((connector) => ({
-          id: connector.userToolId!,
-          label: connector.name,
-          description: `Use ${connector.name} for this message`,
-          icon: PlugIcon,
-          kind: "tool" as const,
-        })),
+      connectors.filter(isConnectorReady).map((connector) => ({
+        id: connector.userToolId!,
+        label: connector.name,
+        description: `Use ${connector.name} for this message`,
+        icon: PlugIcon,
+        kind: "tool" as const,
+      })),
     [connectors],
   );
 
   const getConnectorTurn = useCallback(
     (text: string) => {
-      const connected = connectors.filter((connector) => connector.credentialId);
-      const connectorIds = connected
+      const ready = connectors.filter(isConnectorReady);
+      const connectorIds = ready
         .filter((connector) => !switchedOffIds.has(connector.userToolId!))
         .map((connector) => connector.userToolId!);
-      const mentionedConnectorIds = connected
-        .filter((connector) => text.includes(`@${connector.name}`))
-        .map((connector) => connector.userToolId!);
+      const mentionedConnectorIds = getMentionedConnectorIds(
+        text,
+        ready.map((connector) => ({ id: connector.userToolId!, name: connector.name })),
+      );
       if (connectorIds.length === 0 && mentionedConnectorIds.length === 0) return undefined;
       return { connectorIds, mentionedConnectorIds };
     },

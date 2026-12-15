@@ -61,6 +61,8 @@ import { HomeChatWelcome } from "./HomeChatWelcome";
 const PREVIEW_PARAM = "file";
 
 type HomeChatThreadProps = {
+  /** Thread instance key from the session hook; changes on chat navigation. */
+  sessionKey?: number;
   conversationId?: string;
   /** The published agent this thread runs on, when the URL names one. */
   flowVersionId?: string;
@@ -263,7 +265,7 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     getConnectorTurn,
     reconnect,
     isLoading: areConnectorsLoading,
-  } = useHomeChatConnectors();
+  } = useHomeChatConnectors(props.sessionKey);
   const mentions = isAgentChat ? fileMentions : [...connectorMentions, ...fileMentions];
   const mentionsRef = useRef(mentions);
   mentionsRef.current = mentions;

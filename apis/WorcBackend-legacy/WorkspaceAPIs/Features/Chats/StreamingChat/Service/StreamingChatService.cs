@@ -155,15 +155,82 @@ public class StreamingChatService : IStreamingChatService
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         // IMPORTANT NOTE: the paused conversation, not the request, decides
-        // whether this is a landing or Chat Agent resume.
+        // whether this is a landing or Chat Agent resume. Load it without the
+        // current-space query filter so switching space before Approve still
+        // resumes against the conversation's stored space.
         var conversation = await _unitOfWork.ConversationRepo
             .GetByConditionAsync(w =>
                 w.Id == request.ConversationId &&
-                w.UserId == _userId &&
-                w.Status != ConversationStatusEnum.Archived)
-            .Select(w => new { w.FlowVersionId })
+                w.TenantId == _currentTenantService.CurrentTenantId &&
+                w.UserId == _userId)
+            .IgnoreQueryFilters()
+            .Select(w => new { w.FlowVersionId, w.SpaceId, w.Status })
             .FirstOrDefaultAsync(cancellationToken);
+
         if (conversation is null)
+        {
+            if (!request.IsTempChat)
+            {
+                yield return SerializeError("Conversation not found.");
+                yield break;
+            }
+
+            // Temporary landing chat: no persisted row and no flow, so the
+            // pipeline's pause-owner check remains the identity gate. Use the
+            // caller's current space/env, matching StreamLandingFromPipelineAsync.
+            if (!request.FlowVersionId.HasValue)
+            {
+                var landingSpaceId = _currentTenantService.CurrentSpaceId == Guid.Empty
+                    ? (Guid?)null
+                    : _currentTenantService.CurrentSpaceId;
+                await foreach (var chunk in StreamApprovalsFromPipelineAsync(
+                    request,
+                    landingSpaceId,
+                    _currentTenantService.CurrentEnvType == ConfigureEnvironmentType.Prod ? "prod" : "dev",
+                    cancellationToken))
+                {
+                    yield return chunk;
+                }
+
+                yield break;
+            }
+
+            // Temporary Chat Agent chat (Studio test panel): run the same flow
+            // access validation as the send path, where a draft version is allowed.
+            var (tempFlowVersion, _) = await ResolveChatAgentConfigAsync(
+                new StreamingChatRequestDto
+                {
+                    FlowVersionId = request.FlowVersionId,
+                    ConversationId = request.ConversationId,
+                    IsTempChat = true,
+                },
+                cancellationToken);
+            if (tempFlowVersion is null)
+            {
+                yield return SerializeError("Chat Agent flow configuration could not be resolved.");
+                yield break;
+            }
+
+            var tempAccessError = await ValidateFlowAccessAsync(tempFlowVersion);
+            if (tempAccessError is not null)
+            {
+                yield return SerializeError(tempAccessError);
+                yield break;
+            }
+
+            await foreach (var chunk in StreamApprovalsFromPipelineAsync(
+                request,
+                tempFlowVersion.Flow?.SpaceId,
+                tempFlowVersion.IsPublished ? "prod" : "dev",
+                cancellationToken))
+            {
+                yield return chunk;
+            }
+
+            yield break;
+        }
+
+        if (conversation.Status == ConversationStatusEnum.Archived)
         {
             yield return SerializeError("Conversation not found.");
             yield break;
@@ -171,12 +238,9 @@ public class StreamingChatService : IStreamingChatService
 
         if (conversation.FlowVersionId is null)
         {
-            var landingSpaceId = _currentTenantService.CurrentSpaceId == Guid.Empty
-                ? (Guid?)null
-                : _currentTenantService.CurrentSpaceId;
             await foreach (var chunk in StreamApprovalsFromPipelineAsync(
                 request,
-                landingSpaceId,
+                conversation.SpaceId,
                 _currentTenantService.CurrentEnvType == ConfigureEnvironmentType.Prod ? "prod" : "dev",
                 cancellationToken))
             {
@@ -1244,10 +1308,12 @@ public class StreamingChatService : IStreamingChatService
         {
             toolConfig.Add(new
             {
+                user_tool_id = connector.UserToolId,
                 tool = connector.Name,
                 source = connector.Source,
                 credential_name = connector.Source == "platform" ? null : connector.CredentialName,
                 credential_id = connector.CredentialId,
+                credential_type = connector.CredentialType,
                 credential_personal = connector.IsPersonalCredential,
                 mentioned = connector.IsMentioned,
                 actions = connector.Actions.Select(action => new

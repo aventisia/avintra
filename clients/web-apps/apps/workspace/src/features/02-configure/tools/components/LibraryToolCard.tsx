@@ -5,6 +5,7 @@ import { NavLink } from "react-router-dom";
 import { type ConnectorToolDto } from "../dtos/connector-tool.dto";
 import { type ToolDto } from "../dtos/tool.dto";
 import { needsAdminOAuthApp } from "../utils/connector-admin-app.util";
+import { isConnectorReady } from "../utils/connector-readiness.util";
 import { getToolDetailsPath } from "../utils/tool-details-path.util";
 import { ToolIcon } from "./ToolIcon";
 
@@ -34,7 +35,7 @@ export const LibraryToolCard = ({
 }: LibraryToolCardProps) => {
   const toolId = tool.id ?? "";
   const isAdded = Boolean(entry?.isAdded);
-  const isConnected = Boolean(entry?.credentialId);
+  const isConnected = isConnectorReady(entry);
   const isPending = isAdded && !isConnected;
   const tenantOn = tool.isActive && !tool.isDisabled;
   const needsAdmin = Boolean(entry && needsAdminOAuthApp(entry) && !isConnected);

@@ -12,8 +12,7 @@ import { useComposerDraft } from "../hooks/useComposerDraft.hook";
 import { CHAT_ATTACHMENT_LIMIT } from "../utils/chat-attachment-adapter.util";
 import { ChatAttachment } from "./ChatAttachment";
 import { type ChatCommand, ChatCommandMenu } from "./ChatCommandMenu";
-import { ChatComposerPlusMenu } from "./ChatComposerPlusMenu";
-import type { ChatConnectorItem } from "./ChatConnectorsMenu";
+import { ChatComposerPlusMenu, type ChatConnectorItem } from "./ChatComposerPlusMenu";
 import { type ChatMention, ChatMentionMenu } from "./ChatMentionMenu";
 import { ChatVoiceInput } from "./ChatVoiceInput";
 

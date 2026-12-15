@@ -33,12 +33,12 @@ script:post-response {
   });
 
   const platformTools = connectors.filter((connector) => connector.type === "Platform");
-  const tool =
-    platformTools.find((connector) => String(connector.name).toLowerCase().includes("github")) ||
-    platformTools[0];
+  const tool = platformTools.find((connector) =>
+    String(connector.name).toLowerCase().includes("github"),
+  );
   if (tool) {
     bru.setVar("CONNECTOR_PLATFORM_TOOL_ID", tool.toolId);
   } else {
-    bru.fail("No platform library tool is available to the tenant; switch one on in Tools → Library first.");
+    bru.fail("No GitHub platform library tool is enabled for the tenant; switch it on in Tools → Library first.");
   }
 }
