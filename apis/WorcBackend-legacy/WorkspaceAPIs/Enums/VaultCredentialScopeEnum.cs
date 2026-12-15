@@ -13,5 +13,10 @@ public enum VaultCredentialScopeEnum
     /// <summary>
     /// Belongs to the tenant and works in every space and environment.
     /// </summary>
-    Tenant
+    Tenant,
+
+    /// <summary>
+    /// Belongs to one user, outside every space and environment.
+    /// </summary>
+    User
 }

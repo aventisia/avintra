@@ -1635,6 +1635,9 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("text");
 
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsDisabled")
                         .HasColumnType("boolean");
 
@@ -2926,6 +2929,69 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.ToTable("chat_user_profiles");
                 });
 
+            modelBuilder.Entity("WorkspaceAPIs.Entities.User_Tool", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<JsonDocument>("Actions")
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedOn")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CredentialId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("PlatformToolId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ToolId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("CredentialId");
+
+                    b.HasIndex("PlatformToolId");
+
+                    b.HasIndex("ToolId");
+
+                    b.HasIndex("UserId", "PlatformToolId")
+                        .IsUnique()
+                        .HasFilter("\"PlatformToolId\" IS NOT NULL");
+
+                    b.HasIndex("UserId", "ToolId")
+                        .IsUnique()
+                        .HasFilter("\"ToolId\" IS NOT NULL");
+
+                    b.ToTable("ai_UserTools", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ai_UserTools_PlatformToolId_ToolId", "(\"PlatformToolId\" IS NOT NULL) <> (\"ToolId\" IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("WorkspaceAPIs.Entities.VaultCredential", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3006,8 +3072,14 @@ namespace WorkspaceAPIs.Data.Migrations
                         .HasDatabaseName("IX_vault_Credentials_TenantId_Name_TenantScope")
                         .HasFilter("\"Scope\" = 'Tenant'");
 
+                    b.HasIndex("TenantId", "CreatedByUserId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_vault_Credentials_TenantId_CreatedByUserId_Name_UserScope")
+                        .HasFilter("\"Scope\" = 'User'");
+
                     b.HasIndex("TenantId", "SpaceId", "EnvType", "Name")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"Scope\" = 'Space'");
 
                     b.ToTable("vault_Credentials");
                 });
@@ -4038,6 +4110,46 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.Navigation("CreatedByUser");
 
                     b.Navigation("LastModifiedByUser");
+                });
+
+            modelBuilder.Entity("WorkspaceAPIs.Entities.User_Tool", b =>
+                {
+                    b.HasOne("WorkspaceAPIs.Entities.WorkspaceUser", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WorkspaceAPIs.Entities.VaultCredential", "Credential")
+                        .WithMany()
+                        .HasForeignKey("CredentialId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("WorkspaceAPIs.Entities.PlatformTool", "PlatformTool")
+                        .WithMany()
+                        .HasForeignKey("PlatformToolId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("WorkspaceAPIs.Entities.Tool", "Tool")
+                        .WithMany()
+                        .HasForeignKey("ToolId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("WorkspaceAPIs.Entities.WorkspaceUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("Credential");
+
+                    b.Navigation("PlatformTool");
+
+                    b.Navigation("Tool");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("WorkspaceAPIs.Entities.VaultCredential", b =>

@@ -33,6 +33,10 @@ from app.features.langgraph.services.tool_approval import (
     pending_approval_tool_calls,
     verify_pause_owner,
 )
+from app.features.langgraph.services.connector_resume_gate import (
+    paused_tool_calls,
+    validate_resumed_connector_tools,
+)
 from app.features.langgraph.services.conversation_service import (
     ConversationService,
     conversation_service,
@@ -50,7 +54,7 @@ from app.features.langgraph.skills.skill_loader import (
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from app.features.langgraph.tools.tool_loader import load_platform_tools
 from app.features.langgraph.tools.tool_registry import ToolRegistry
-from app.features.langgraph.tools.tool_config_utils import expand_tool_config
+from app.features.langgraph.tools.tool_config_utils import expand_tool_config, field
 from app.features.langgraph.tools.tool_resolver import (
     register_configured_custom_tools,
     resolve_configured_platform_tools,
@@ -67,6 +71,32 @@ from app.features.llm_providers.llm_providers_schemas import (
 from app.features.llm_providers.llm_providers_utils import (
     extract_json_from_llm_response,
 )
+
+
+def _reconnect_credential_id(message: Any) -> str | None:
+    """Return the credential a reconnect_required tool result points at."""
+
+    reconnect = (getattr(message, "additional_kwargs", None) or {}).get(
+        "worc_reconnect"
+    )
+    return reconnect.get("credential_id") if isinstance(reconnect, dict) else None
+
+
+def _reconnect_credential_scope(message: Any) -> str | None:
+    """Return the scope of the credential a reconnect marker points at."""
+
+    reconnect = (getattr(message, "additional_kwargs", None) or {}).get(
+        "worc_reconnect"
+    )
+    return reconnect.get("scope") if isinstance(reconnect, dict) else None
+
+
+def _tool_status(message: Any) -> str:
+    """Surface a reconnect marker instead of the transport-level error status."""
+
+    if _reconnect_credential_id(message):
+        return "reconnect_required"
+    return getattr(message, "status", "success")
 
 
 class ChatService:
@@ -443,6 +473,46 @@ class ChatService:
                     "No paused conversation found for this approval request."
                 )
             config = self._thread_config(conversation_id)
+            # IMPORTANT NOTE: resume replays checkpointed credentials and tool
+            # config; re-check the Home chat connector catalog against fresh
+            # DB state before any tool executes, and fail the whole resume if
+            # a switch, row, action or credential was revoked while paused.
+            has_landing_connectors = any(
+                str(field(c, "user_tool_id", "") or "").strip()
+                for c in (request.tool_config or [])
+            )
+            if db_session is not None and has_landing_connectors:
+                paused_calls = None
+                try:
+                    state = await graph.aget_state(config)
+                    paused_calls = paused_tool_calls(state)
+                except Exception:
+                    logger.exception(
+                        "Failed to read paused approval state. conversation_id=%s",
+                        conversation_id,
+                    )
+                reasons: list[str] = []
+                available = paused_calls is not None and await validate_resumed_connector_tools(
+                    paused_calls,
+                    request,
+                    user,
+                    db_session,
+                    reasons,
+                )
+                if not available:
+                    logger.warning(
+                        "Refusing approval resume for conversation %s: %s",
+                        conversation_id,
+                        "; ".join(reasons) or "paused state could not be read",
+                    )
+                    yield LLMChunkResponse(
+                        provider=request.provider,
+                        model=request.model,
+                        output="Tool no longer available.",
+                        type="error",
+                        conversation_id=conversation_id,
+                    )
+                    return
             request_messages: list[BaseMessage] = []
             persisted_ids: set[str | None] = set()
             # ``Command(resume={})`` is treated by LangGraph as "no resume" and
@@ -700,7 +770,9 @@ class ChatService:
                             "name": event.get("name") or meta.get("name", ""),
                             "args": meta.get("args", {}),
                             "content": getattr(output, "content", ""),
-                            "status": getattr(output, "status", "success"),
+                            "status": _tool_status(output),
+                            "credential_id": _reconnect_credential_id(output),
+                            "credential_scope": _reconnect_credential_scope(output),
                         },
                         type="tool_call",
                         conversation_id=conversation_id,
@@ -751,8 +823,12 @@ class ChatService:
                                     or "",
                                     "args": meta.get("args", {}),
                                     "content": getattr(message, "content", ""),
-                                    "status": getattr(
-                                        message, "status", "success"
+                                    "status": _tool_status(message),
+                                    "credential_id": _reconnect_credential_id(
+                                        message
+                                    ),
+                                    "credential_scope": _reconnect_credential_scope(
+                                        message
                                     ),
                                 },
                                 type="tool_call",

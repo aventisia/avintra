@@ -1,0 +1,26 @@
+meta {
+  name: Added-only catalog includes the new entry
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tools/my-connectors?addedOnly=true
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  const connectors = res.getBody()?.data ?? [];
+
+  test("added-only lists just the user's active catalog", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(connectors.length).to.be.above(0);
+    connectors.forEach((connector) => expect(connector.isAdded).to.equal(true));
+    expect(connectors.some((connector) => connector.userToolId === bru.getVar("USER_TOOL_ID"))).to.equal(true);
+  });
+}

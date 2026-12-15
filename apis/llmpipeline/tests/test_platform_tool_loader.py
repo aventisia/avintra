@@ -46,12 +46,13 @@ class _FakeSession:
         return _FakeResult(self.rows)
 
 
-def _row(name, parsed_schema, is_disabled=False):
+def _row(name, parsed_schema, is_disabled=False, is_active=True):
     return SimpleNamespace(
         id=uuid4(),
         name=name,
         parsed_schema=parsed_schema,
         is_disabled=is_disabled,
+        is_active=is_active,
     )
 
 
@@ -98,6 +99,7 @@ def test_platform_tool_mapping_matches_table_shape():
         "ParsedSchema",
         "IsPopular",
         "IsDisabled",
+        "IsActive",
     }
 
 
@@ -144,6 +146,15 @@ def test_derive_plugin_id_without_catalog_markers_is_none():
 # ---------------------------------------------------------------------------
 # Tenant gate and precedence
 # ---------------------------------------------------------------------------
+
+
+def test_platform_disabled_row_withholds_mapped_entry():
+    row = _row("Slack", {"paths": {"/corsair/slack/messages": {}}}, is_active=False)
+    entry = _entry("Slack", "platform")
+
+    _resolve([_mapped(row)], [entry])
+
+    assert entry["tool"] == ""
 
 
 def test_mapped_enabled_row_resolves_unmarked_entry():

@@ -61,6 +61,38 @@ def platform_candidate_entries(tool_config: list[Any] | None) -> list[Any]:
     ]
 
 
+def iter_tool_config_action_entries(tool_config: list[Any] | None):
+    """Yield ``(normalized_tool_name, config, action)`` for every configured action.
+
+    ``action`` is the raw action entry (or ``None`` for an entry without
+    actions). Naming rules match :func:`iter_tool_config_entries`.
+    """
+
+    for config in tool_config or []:
+        tool = field(config, "tool", "")
+        actions = field(config, "actions", []) or []
+
+        if not actions:
+            if tool:
+                yield tool, config, None
+            continue
+
+        for action in actions:
+            action_name = field(action, "action", "")
+            if not (tool and action_name):
+                continue
+            if "." in tool:
+                normalized = f"{tool}.{action_name}"
+            elif "." in action_name:
+                # Dotted actions identify Corsair tools. Studio sends the seeded
+                # OpenAPI operationId (e.g. "openai.models.list"); normalize it
+                # to the canonical sidecar path (e.g. "openai.api.models.list").
+                normalized = to_corsair_tool_path(tool, action_name)
+            else:
+                normalized = f"{tool}_{action_name}"
+            yield normalized, config, action
+
+
 def iter_tool_config_entries(tool_config: list[Any]):
     """Yield ``(normalized_tool_name, approval)`` for every configured action.
 
@@ -71,29 +103,8 @@ def iter_tool_config_entries(tool_config: list[Any]):
     - entry without actions → the raw tool name
     """
 
-    for config in tool_config:
-        tool = field(config, "tool", "")
-        actions = field(config, "actions", []) or []
-
-        if not actions:
-            if tool:
-                yield tool, None
-            continue
-
-        for action in actions:
-            action_name = field(action, "action", "")
-            approval = field(action, "approval")
-            if not (tool and action_name):
-                continue
-            if "." in tool:
-                yield f"{tool}.{action_name}", approval
-            elif "." in action_name:
-                # Dotted actions identify Corsair tools. Studio sends the seeded
-                # OpenAPI operationId (e.g. "openai.models.list"); normalize it
-                # to the canonical sidecar path (e.g. "openai.api.models.list").
-                yield to_corsair_tool_path(tool, action_name), approval
-            else:
-                yield f"{tool}_{action_name}", approval
+    for normalized, _config, action in iter_tool_config_action_entries(tool_config):
+        yield normalized, (field(action, "approval") if action is not None else None)
 
 
 def configured_tool_roots(

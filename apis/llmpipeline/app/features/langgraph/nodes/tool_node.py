@@ -130,7 +130,10 @@ def create_tool_node(tools: list[BaseTool], request: LLMRequest | None = None):
         if (
             metadata.get("approval_enabled")
             and current_request is not None
-            and getattr(current_request, "is_chat_agent", False)
+            and (
+                getattr(current_request, "is_chat_agent", False)
+                or getattr(current_request, "action", None) == "LandingChat"
+            )
         ):
             approval_decisions = request_tool_approvals(
                 tool_calls, current_request, executor.corsair_paths

@@ -86,3 +86,16 @@ indirectly (never listed or picked by tenants):
   `platformVaultCredential` crud dialog provide the scope.
 - Platform scope talks to `/platform-vault-credential`, keeps its list under `["platform-vault-credential"]`, offers AI
   model types only, and hides sharing, agent assignment, and bulk actions like tenant scope.
+
+## Tenant OAuth apps and personal connectors
+
+`getTenantVaultCredentialAppSelectOptions` now offers AI model types plus the
+Corsair OAuth types (Gmail, Google Drive, Outlook, ...). A tenant OAuth credential
+is the app every user connects through, so the tenant scope does not open the
+consent popup on create; the form explains the per-user flow and Google's
+Internal/External limits. Space and tenant scopes remain separate.
+
+Personal credentials are created from Tools → Library, not from this table.
+The connector dialog calls the owner-scoped `/vault-credential/personal` endpoints
+and reuses `useOAuthConnect` with a personal status reader; personal rows never
+appear in this table, its pickers or the tenant and platform lists.

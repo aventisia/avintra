@@ -1,0 +1,44 @@
+meta {
+  name: List my connectors
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tools/my-connectors
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  const connectors = res.getBody()?.data ?? [];
+
+  test("returns the catalog rows the tenant switched on plus usable custom tools", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(connectors).to.be.an("array");
+    connectors.forEach((connector) => {
+      expect(connector).to.have.property("toolId");
+      expect(connector).to.have.property("type");
+      expect(connector).to.have.property("name");
+      expect(connector).to.have.property("isAdded");
+      expect(connector).to.have.property("supportsOAuth");
+      expect(connector).to.have.property("supportsApiKey");
+      expect(connector).to.have.property("tenantOAuthAppConfigured");
+      expect(connector).to.have.property("actions").that.is.an("array");
+    });
+  });
+
+  const platformTools = connectors.filter((connector) => connector.type === "Platform");
+  const tool = platformTools.find((connector) =>
+    String(connector.name).toLowerCase().includes("github"),
+  );
+  if (tool) {
+    bru.setVar("CONNECTOR_PLATFORM_TOOL_ID", tool.toolId);
+  } else {
+    bru.fail("No GitHub platform library tool is enabled for the tenant; switch it on in Tools → Library first.");
+  }
+}

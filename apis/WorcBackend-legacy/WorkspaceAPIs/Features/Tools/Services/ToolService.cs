@@ -483,6 +483,11 @@ public class ToolService : IToolService
                 return serviceResponse.Update("Tool not found.", 404);
             }
 
+            if (await IsLibraryToolAsync(toolToUpdate))
+            {
+                return serviceResponse.Update("Library tools can only be updated from the tool library.", 403);
+            }
+
             var prodUpdateBlock = ProdResourceUpdateGuard.Validate<ToolDto>(
                 toolToUpdate.EnvType,
                 _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()),
@@ -625,6 +630,16 @@ public class ToolService : IToolService
         return serviceResponse;
     }
 
+    private async Task<bool> IsLibraryToolAsync(Tool tool)
+    {
+        if (tool.Type == ComponentTypeEnum.Platform)
+        {
+            return true;
+        }
+
+        return await FindLibraryToolAsync(tool.Id, tool.Name) is not null;
+    }
+
     private async Task<ToolDto?> FindLibraryToolDtoAsync(Tool tool)
     {
         if (tool.Type != ComponentTypeEnum.Platform)
@@ -697,6 +712,11 @@ public class ToolService : IToolService
                 return serviceResponse.Update("Tool not found.", 404);
             }
 
+            if (await IsLibraryToolAsync(toolToDelete))
+            {
+                return serviceResponse.Update("Library tools can only be deleted from the tool library.", 403);
+            }
+
             var namePattern = ToolNameMatchHelpers.ToExactMatchPattern(toolToDelete.Name.ToLowerInvariant());
             var guardBlock = await DeleteResourceGuard.ValidateAsync(
                 _unitOfWork.ToolRepo,
@@ -763,6 +783,11 @@ public class ToolService : IToolService
             var blockedNames = new List<string>();
             foreach (var tool in toolsToDelete)
             {
+                if (await IsLibraryToolAsync(tool))
+                {
+                    return serviceResponse.Update("Library tools can only be deleted from the tool library.", 403, 0);
+                }
+
                 var (canDelete, _) = await _resourceUserAccessService.GetResourceAccessAsync(
                     _currentUserId,
                     tool.Id,
@@ -841,6 +866,11 @@ public class ToolService : IToolService
                 return serviceResponse.Update("Tool not found.", 404);
             }
 
+            if (await IsLibraryToolAsync(toolToUpdate))
+            {
+                return serviceResponse.Update("Library tools can only be switched on or off from the tool library.", 403);
+            }
+
             var prodUpdateBlock = ProdResourceUpdateGuard.Validate<ToolDto>(
                 toolToUpdate.EnvType,
                 _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()),
@@ -909,7 +939,7 @@ public class ToolService : IToolService
                 return serviceResponse.Update("Tool not found.", 404);
             }
 
-            if (platformTool.IsDisabled)
+            if (platformTool.IsDisabled || !platformTool.IsActive)
             {
                 return serviceResponse.Update("Library tool is disabled.", 400);
             }
@@ -959,6 +989,51 @@ public class ToolService : IToolService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to set enabled state for library tool {ToolId}.", toolId);
+        }
+
+        return serviceResponse;
+    }
+
+    public async Task<ServiceResponse<ToolDto>> SetToolGlobalStateAsync(Guid toolId, bool isEnabled)
+    {
+        var serviceResponse = ServiceResponse<ToolDto>.Create(
+            $"Failed to {(isEnabled ? "enable" : "disable")} global library tool.",
+            500);
+
+        try
+        {
+            var platformTool = await _unitOfWork.PlatformToolRepo
+                .GetByConditionAsync(w => w.Id == toolId)
+                .FirstOrDefaultAsync();
+
+            if (platformTool == null)
+            {
+                return serviceResponse.Update("Tool not found.", 404);
+            }
+
+            if (platformTool.IsDisabled)
+            {
+                return serviceResponse.Update("Library tool is disabled.", 400);
+            }
+
+            platformTool.IsActive = isEnabled;
+            _unitOfWork.PlatformToolRepo.Update(platformTool);
+
+            if (!await _unitOfWork.SaveAsync())
+            {
+                _logger.LogError("Failed to set global state for library tool {ToolId}.", toolId);
+                return serviceResponse;
+            }
+
+            var enabled = await _platformToolTenantService.IsEnabledAsync(toolId);
+            return serviceResponse.Update(
+                $"Library tool {(isEnabled ? "enabled" : "disabled")} globally.",
+                200,
+                ToolsHelpers.ToToolDto(platformTool, enabled));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to set global state for library tool {ToolId}.", toolId);
         }
 
         return serviceResponse;

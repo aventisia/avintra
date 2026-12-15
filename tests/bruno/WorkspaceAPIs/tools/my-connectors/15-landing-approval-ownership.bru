@@ -1,0 +1,38 @@
+meta {
+  name: Persisted landing approval refuses an unknown conversation
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chats/stream/approvals
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "conversationId": "00000000-0000-0000-0000-000000000003",
+    "decisions": []
+  }
+}
+
+script:post-response {
+  const text = res.getBody() || "";
+
+  test("a persisted landing resume proves conversation ownership first", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(String(text)).to.include("Conversation not found.");
+  });
+}
+
+docs {
+  > Without `isTempChat`, a missing conversation row is rejected before the
+  > pipeline. Temporary chat resumes must send `isTempChat: true` and are
+  > re-validated by the send-path access rules (plus `flowVersionId` for a
+  > temporary Chat Agent turn).
+}

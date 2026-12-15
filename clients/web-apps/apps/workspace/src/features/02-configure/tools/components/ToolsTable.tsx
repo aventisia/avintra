@@ -7,7 +7,8 @@ import {
   TableCNToolbar,
   useTableCN,
 } from "@avplatform/ui/table-cn";
-import { NavLink } from "react-router-dom";
+import { useEffect } from "react";
+import { NavLink, useSearchParams } from "react-router-dom";
 
 import { QueryTabs } from "@/components/QueryTab";
 import ResourceFlowAccessDialog from "@/features/resource-flow-access/components/resource-flow-access/ResourceFlowAccessDialog";
@@ -27,6 +28,7 @@ import { useTableTab } from "../hooks/useTableTab.hook";
 import { getToolDetailsPath } from "../utils/tool-details-path.util";
 import { getToolDisplayName } from "../utils/tool-name-formatter";
 import { buildToolSections } from "../utils/tool-sections.util";
+import { LibraryPanel } from "./LibraryPanel";
 import { ToolIcon } from "./ToolIcon";
 import { ToolPill } from "./ToolPill";
 import { toolsTableColumns } from "./ToolsTableColumns";
@@ -46,6 +48,20 @@ export const ToolsTable = () => {
 
   const { isPlatformTab, isReadOnly, queryKey } = useTableTab();
   const { data, isLoading } = useFetchTools();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // IMPORTANT NOTE: the My connectors tab folded into Library, so a legacy ?tab=connectors link is rewritten once and the tab control highlights correctly.
+  useEffect(() => {
+    if (searchParams.get(TABLE_TAB_QUERY_PARAM) === "connectors") {
+      setSearchParams(
+        (params) => {
+          params.set(TABLE_TAB_QUERY_PARAM, "library");
+          return params;
+        },
+        { replace: true },
+      );
+    }
+  }, [searchParams, setSearchParams]);
 
   // Create a TableCN table; page, size, and sorting live in the URL
   const { table } = useTableCN({
@@ -60,21 +76,25 @@ export const ToolsTable = () => {
   const pageRows = table.getRowModel().rows;
 
   return (
-    <>
-      {isLoading || !data ? (
+    <div className="space-y-4 pb-4 pt-[17px]">
+      {/* Page heading and tabs */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <TableCNHeading heading={TABLE_HEADING} />
+          <QueryTabs tabs={[...TABLE_VIEW_TABS]} key={TABLE_TAB_QUERY_PARAM} />
+        </div>
+        {!isReadOnly && (
+          <div className="flex items-center gap-2">
+            <CrudCreateButton buttonText="Add" entity="tool" />
+          </div>
+        )}
+      </div>
+      {isPlatformTab ? (
+        <LibraryPanel />
+      ) : isLoading || !data ? (
         <ToolsTableSkeleton />
       ) : (
-        <div className="space-y-4 pb-4 pt-[17px]">
-          {/* Page heading and tabs */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <TableCNHeading heading={TABLE_HEADING} />
-              <QueryTabs tabs={[...TABLE_VIEW_TABS]} key={TABLE_TAB_QUERY_PARAM} />
-            </div>
-            <div className="flex items-center gap-2">
-              {!isReadOnly && <CrudCreateButton buttonText="Add" entity="tool" />}
-            </div>
-          </div>
+        <>
           {/* Search for the card list */}
           <TableCNToolbar
             table={table}
@@ -131,7 +151,6 @@ export const ToolsTable = () => {
                             isTenantWideAccess={row.original.isTenantWideAccess}
                             isResourceAccessRestricted={row.original.isResourceAccessRestricted}
                             isPlatformTool={isPlatformTab}
-                            isEnabled={row.original.isActive}
                           />
                         </div>
                       </NavLink>
@@ -153,8 +172,8 @@ export const ToolsTable = () => {
           <ResourceUserAccessDialog queryKey={queryKey} allowInProd />
 
           <ResourceFlowAccessDialog queryKey={queryKey} />
-        </div>
+        </>
       )}
-    </>
+    </div>
   );
 };

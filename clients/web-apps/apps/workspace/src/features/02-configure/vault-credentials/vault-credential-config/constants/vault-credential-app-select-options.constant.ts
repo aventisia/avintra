@@ -228,7 +228,9 @@ export function getDistinctVaultCredentialAppSelectOptions(): Array<{
 }
 
 /**
- * App options for tenant-level credentials: the types the Models page can use. The backend enforces the same rule.
+ * App options for tenant-level credentials: the types the Models page can use
+ * plus the OAuth apps personal connectors build on. The backend enforces the
+ * same rule.
  */
 export function getTenantVaultCredentialAppSelectOptions(): Array<{
   label: string;
@@ -240,6 +242,6 @@ export function getTenantVaultCredentialAppSelectOptions(): Array<{
     ),
   );
   return getDistinctVaultCredentialAppSelectOptions().filter(
-    (option) => modelTypes.has(option.value) && !isOAuthCredentialType(option.value),
+    (option) => modelTypes.has(option.value) || isOAuthCredentialType(option.value),
   );
 }

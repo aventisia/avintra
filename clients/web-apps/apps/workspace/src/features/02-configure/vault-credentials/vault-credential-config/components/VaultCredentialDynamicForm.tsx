@@ -41,7 +41,9 @@ const VaultCredentialDynamicForm = ({ rowId, crudAction }: VaultCredentialDynami
   // credentials require the dialog to remain busy until consent completes.
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { onCloseConfirmed } = useCrudDialogDirty();
-  const isAdminScope = useVaultCredentialScope() !== "space";
+  const scope = useVaultCredentialScope();
+  const isAdminScope = scope !== "space";
+  const isTenantOAuthApp = scope === "tenant";
 
   const {
     form,
@@ -263,10 +265,20 @@ const VaultCredentialDynamicForm = ({ rowId, crudAction }: VaultCredentialDynami
         <>
           <div className="flex items-start gap-2 rounded-lg bg-selected px-3.5 py-3 text-[12.5px] leading-5 text-ink ring-1 ring-line">
             <InfoIcon className="mt-0.5 size-4 shrink-0" />
-            <p>
-              After saving, a browser window opens where you sign in and grant access to your{" "}
-              {isType} account. Complete the consent there before the credential can be used.
-            </p>
+            {isTenantOAuthApp ? (
+              <p>
+                This is the {isType} OAuth app every user in your tenant connects their own account
+                through. Users see only the consent screen, never the client secret.
+                {isType === "Gmail" || isType === "Googledrive" || isType === "Googlecalendar"
+                  ? " A Google Cloud app set to Internal only allows accounts in that Google Workspace; an External, unverified app shows Google's warning and is capped at 100 users."
+                  : ""}
+              </p>
+            ) : (
+              <p>
+                After saving, a browser window opens where you sign in and grant access to your{" "}
+                {isType} account. Complete the consent there before the credential can be used.
+              </p>
+            )}
           </div>
           <div className="space-y-1.5">
             <FormLabelExt

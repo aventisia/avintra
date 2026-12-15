@@ -5,6 +5,11 @@ import { getOAuthConnectionStatus } from "../../apis/vault-credentials.apis";
 const POLL_INTERVAL_MS = 3000;
 const MAX_POLL_ATTEMPTS = 60;
 
+/** Reads whether a credential's OAuth consent completed. */
+export type OAuthStatusReader = (
+  id: string,
+) => Promise<{ data?: { connected?: boolean } } | undefined>;
+
 /**
  * Helpers for the Corsair OAuth connect flow.
  *
@@ -12,8 +17,11 @@ const MAX_POLL_ATTEMPTS = 60;
  * submit handler) to avoid browser popup blockers. Once the backend returns the
  * connect URL, the already-open popup is navigated to it and the status endpoint
  * is polled until consent completes.
+ *
+ * `readStatus` defaults to the space credential endpoint; personal connectors
+ * pass their owner-scoped one.
  */
-export const useOAuthConnect = () => {
+export const useOAuthConnect = (readStatus: OAuthStatusReader = getOAuthConnectionStatus) => {
   /**
    * Opens a popup synchronously. If an initial URL is provided, the popup is
    * loaded with it immediately; otherwise it opens to about:blank and can be
@@ -99,7 +107,7 @@ export const useOAuthConnect = () => {
           }
 
           try {
-            const response = await getOAuthConnectionStatus(vaultCredentialId);
+            const response = await readStatus(vaultCredentialId);
             if (response?.data?.connected) {
               cleanup();
               resolve(true);
@@ -110,7 +118,7 @@ export const useOAuthConnect = () => {
         }, POLL_INTERVAL_MS);
       });
     },
-    [],
+    [readStatus],
   );
 
   return { openOAuthPopup, navigateOAuthPopup, pollOAuthStatus };

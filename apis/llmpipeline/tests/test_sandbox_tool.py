@@ -186,12 +186,19 @@ def _plan(monkeypatch, request, configured):
 
 
 def test_home_chat_binds_the_sandbox_without_the_planner_and_temp_chat_does_not(commercial, monkeypatch):
-    seen, selected = _plan(monkeypatch, _request(), ["email_send"])
+    seen, selected = _plan(monkeypatch, _request(), ["workspace_navigate"])
     assert seen == {}
-    assert selected == ["email_send", "run_python"]
+    assert selected == ["workspace_navigate", "run_python"]
 
-    seen, selected = _plan(monkeypatch, _request(is_temp_chat=True), ["email_send"])
-    assert selected == ["email_send"]
+    seen, selected = _plan(monkeypatch, _request(is_temp_chat=True), ["workspace_navigate"])
+    assert selected == ["workspace_navigate"]
+
+
+def test_home_chat_with_a_connector_runs_the_planner(commercial, monkeypatch):
+    seen, selected = _plan(monkeypatch, _request(), ["workspace_navigate", "email_send"])
+
+    assert seen["allowed_tool_names"] == ["email_send"]
+    assert selected == ["workspace_navigate", "email_send", "run_python"]
 
 
 def _transport(handler):

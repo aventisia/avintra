@@ -117,6 +117,12 @@ class Tool(TenantScopedMixin, CustomToolsBase):
         nullable=False,
         default=False,
     )
+    created_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        "CreatedByUserId",
+        UUID(as_uuid=True),
+        nullable=True,
+        default=None,
+    )
     created_on: Mapped[Optional[datetime]] = mapped_column(
         "CreatedOn",
         DateTime(timezone=True),

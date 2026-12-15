@@ -54,10 +54,12 @@ import SupportTicketsV2Page from "./pages/05-tenant-admin/SupportTicketsV2Page";
 import { TenantPage } from "./pages/05-tenant-admin/TenantPage";
 import { TenantSkillsLibraryPage } from "./pages/05-tenant-admin/TenantSkillsLibraryPage";
 import { TenantTemplatesApprovalPage } from "./pages/05-tenant-admin/TenantTemplatesApprovalPage";
+import { TenantToolsLibraryPage } from "./pages/05-tenant-admin/TenantToolsLibraryPage";
 import { TenantVaultCredentialsPage } from "./pages/05-tenant-admin/TenantVaultCredentialsPage";
 import { UsersPage } from "./pages/05-tenant-admin/UsersPage";
 import { CreditPlansPage } from "./pages/06-super-admin/CreditPlansPage";
 import { PlatformSkillsLibraryPage } from "./pages/06-super-admin/PlatformSkillsLibraryPage.ee";
+import { PlatformToolsLibraryPage } from "./pages/06-super-admin/PlatformToolsLibraryPage.ee";
 import { PlatformVaultCredentialsPage } from "./pages/06-super-admin/PlatformVaultCredentialsPage.ee";
 import { PublicTemplatesApprovalPage } from "./pages/06-super-admin/PublicTemplatesApprovalPage";
 import { SaNotificationsPage } from "./pages/06-super-admin/SaNotificationsPage";
@@ -345,6 +347,26 @@ const routerConfig: RouteObject[] = [
             ],
           },
           {
+            path: "tools-library",
+            children: [
+              {
+                index: true,
+                element: <TenantToolsLibraryPage />,
+              },
+              {
+                path: ":id",
+                element: (
+                  <ToolDetailsPage
+                    backPath="/tenant/tools-library"
+                    backLabel="Tool library"
+                    manageConnectors={false}
+                    stateMode="tenant"
+                  />
+                ),
+              },
+            ],
+          },
+          {
             path: "usage",
             element: <CreditsUsagePage />,
           },
@@ -406,6 +428,26 @@ const routerConfig: RouteObject[] = [
           {
             path: "credentials",
             element: <PlatformVaultCredentialsPage />,
+          },
+          {
+            path: "tools-library",
+            children: [
+              {
+                index: true,
+                element: <PlatformToolsLibraryPage />,
+              },
+              {
+                path: ":id",
+                element: (
+                  <ToolDetailsPage
+                    backPath="/sa/tools-library"
+                    backLabel="Tool library"
+                    manageConnectors={false}
+                    stateMode="platform"
+                  />
+                ),
+              },
+            ],
           },
           {
             path: "skills-library",

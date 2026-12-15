@@ -43,6 +43,10 @@ type HomeChatRuntimeInput = {
   getDestinations: () => readonly ChatDestination[];
   /** Files the user can `@`-mention, read on every send. */
   getMentions: () => readonly ChatMention[];
+  /** Connector catalog entries for this turn, read on every send. */
+  getConnectorTurn?: (
+    text: string,
+  ) => { connectorIds: string[]; mentionedConnectorIds: string[] } | undefined;
   /** Receives each finished reply's full text. */
   onReplyComplete: (text: string) => void;
   /** Receives the suggested next messages for the latest reply; an empty list clears them. */
@@ -65,6 +69,7 @@ export const useHomeChatRuntime = ({
   getModelSelection,
   getDestinations,
   getMentions,
+  getConnectorTurn,
   onReplyComplete,
   onSuggestions,
   sendBlockedNotice,
@@ -83,6 +88,9 @@ export const useHomeChatRuntime = ({
 
   const sendBlockedNoticeRef = useRef(sendBlockedNotice);
   sendBlockedNoticeRef.current = sendBlockedNotice;
+
+  const getConnectorTurnRef = useRef(getConnectorTurn);
+  getConnectorTurnRef.current = getConnectorTurn;
 
   const queryClient = useQueryClient();
   const isHistoryFreshRef = useRef(false);
@@ -127,6 +135,7 @@ export const useHomeChatRuntime = ({
           getExtraHeaders: getSpaceHeaders,
           getModelSelection,
           getDestinations,
+          getConnectorTurn: (text) => getConnectorTurnRef.current?.(text),
           getKeepUserTurns: isTemporary ? undefined : getKeepUserTurns,
           onReplyStart: () => refreshHistory(true),
           onTextComplete: onReplyComplete,

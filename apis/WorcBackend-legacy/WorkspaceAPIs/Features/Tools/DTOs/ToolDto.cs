@@ -85,6 +85,11 @@ public class ToolDto
     public bool IsActive { get; set; }
 
     /// <summary>
+    /// Gets or sets whether a super admin keeps the library tool switched on for every tenant.
+    /// </summary>
+    public bool IsGlobalActive { get; set; }
+
+    /// <summary>
     /// Gets or sets whether the tool is verified.
     /// </summary>
     public bool IsVerified { get; set; }

@@ -142,7 +142,7 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         type: ["Commercial", "Enterprise", "Community"],
       },
       {
-        permissions: ["OM", "TD", "TA"],
+        permissions: ["OM", "TD", "TA", "TU"],
         Icon: WrenchIcon,
         name: "Tools",
         route: "/configure/tools",
@@ -272,6 +272,14 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         type: ["Commercial", "Enterprise", "Community"],
       },
       {
+        permissions: ["TA", "OM"],
+        Icon: WrenchIcon,
+        name: "Tool library",
+        route: "/tenant/tools-library",
+        hub: "admin",
+        type: ["Commercial", "Enterprise", "Community"],
+      },
+      {
         permissions: ["TA"],
         Icon: WalletIcon,
         name: "Usage",
@@ -364,6 +372,14 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         Icon: BooksIcon,
         name: "Skills library",
         route: "/sa/skills-library",
+        hub: "multi-tenant",
+        type: ["Commercial", "Enterprise"],
+      },
+      {
+        permissions: ["SA"],
+        Icon: WrenchIcon,
+        name: "Tool library",
+        route: "/sa/tools-library",
         hub: "multi-tenant",
         type: ["Commercial", "Enterprise"],
       },

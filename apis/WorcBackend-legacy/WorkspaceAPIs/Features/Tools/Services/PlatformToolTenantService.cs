@@ -92,7 +92,7 @@ public class PlatformToolTenantService : IPlatformToolTenantService
 
     private async Task<List<Guid>> GetPopularEnabledToolIdsAsync(CancellationToken cancellationToken = default) =>
         await _unitOfWork.PlatformToolRepo
-            .GetByConditionAsync(w => w.IsPopular && !w.IsDisabled)
+            .GetByConditionAsync(w => w.IsPopular && !w.IsDisabled && w.IsActive)
             .Select(w => w.Id)
             .ToListAsync(cancellationToken);
 

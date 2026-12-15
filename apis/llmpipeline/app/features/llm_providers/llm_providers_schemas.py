@@ -23,6 +23,10 @@ class ToolConfig(BaseModel):
     tool: str    # Name of the tool or external service (e.g. "gmail")
     credential_name: Optional[str] = Field(default=None, validation_alias='credential_name', serialization_alias='credential_name')    # Credential reference (unique name) used to access the tool
     credential_id: Optional[str] = Field(default=None, validation_alias='credential_id', serialization_alias='credential_id')    # Credential reference (unique id) used to access the tool
+    credential_type: Optional[str] = None    # Vault credential type the tool accepts (Home chat connector)
+    credential_personal: bool = False    # Credential belongs to the calling user alone (Home chat personal credential)
+    user_tool_id: Optional[str] = None    # Home chat user catalog entry (ai_UserTools.Id)
+    mentioned: bool = False    # Home chat: the user forced this tool with @ in the message
     actions: List[ToolAction]    # List of permitted actions for this tool
     source: Optional[Literal["custom", "platform"]] = None    # Entity the tool is resolved from; absent tries the custom store first, then enabled platform tools
 

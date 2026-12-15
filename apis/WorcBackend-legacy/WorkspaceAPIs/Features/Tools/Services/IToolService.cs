@@ -78,4 +78,12 @@ public interface IToolService
     /// <param name="isEnabled"><c>true</c> to enable; <c>false</c> to disable.</param>
     /// <returns>The updated library tool.</returns>
     Task<ServiceResponse<ToolDto>> SetToolEnabledStateAsync(Guid toolId, bool isEnabled);
+
+    /// <summary>
+    /// Enables or disables a library tool for every tenant.
+    /// </summary>
+    /// <param name="toolId">The library tool identifier.</param>
+    /// <param name="isEnabled"><c>true</c> to enable; <c>false</c> to disable.</param>
+    /// <returns>The updated library tool.</returns>
+    Task<ServiceResponse<ToolDto>> SetToolGlobalStateAsync(Guid toolId, bool isEnabled);
 }
