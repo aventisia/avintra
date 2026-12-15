@@ -41,6 +41,7 @@ from .chat_bridge import (
     load_realtime_skill_prompt,
     pronunciation_instruction,
 )
+from .escalation.tool import realtime_transfer_tool
 from .events import VoiceSessionEvents
 from .handover import DELEGATE_ACCEPTED, MAX_MANAGER_DEPTH, manager_instructions
 from .handover import DelegateHandler
@@ -185,7 +186,7 @@ def build_pipeline_runtime(
         synthesize_speech=tts_provider.synthesize,
         stream_synthesize=(
             tts_provider.stream_synthesize
-            if supports_streaming(tts_request.provider)
+            if supports_streaming(tts_request.provider, tts_request.model)
             else None
         ),
         events=events,
@@ -219,6 +220,7 @@ async def build_realtime_runtime(
     blocked: Callable[[], bool] | None = None,
     transcript: Any | None = None,
     usage: RealtimeUsageRecorder | None = None,
+    escalation: Any | None = None,
 ) -> RealtimeRuntime:
     """Build the manager's realtime model, tools, and instructions."""
 
@@ -237,6 +239,13 @@ async def build_realtime_runtime(
     )
     try:
         tools = await tool_bridge.build()
+        if escalation is not None and getattr(
+            getattr(escalation, "settings", None), "active", False
+        ):
+            # IMPORTANT NOTE: the transfer tool is voice-only state, so a switch
+            # while a human leg is ringing keeps it off until the next idle turn.
+            if getattr(escalation, "is_idle", True):
+                tools = [*tools, realtime_transfer_tool(escalation)]
         instructions = manager_instructions(agent_settings, context)
         pronunciation_prompt = pronunciation_instruction(
             agent_settings.get("pronunciations") or []

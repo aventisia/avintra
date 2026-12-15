@@ -1,0 +1,32 @@
+meta {
+  name: End rejects a key without the widget permission
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/widget/sessions/{{WIDGET_END_CONVERSATION_ID}}/end
+  body: none
+  auth: none
+}
+
+headers {
+  X-API-KEY: {{WIDGET_MACHINE_KEY}}
+  X-TENANT-ID: {{WIDGET_TENANT_ID}}
+  X-Widget-Origin: {{WIDGET_ALLOWED_ORIGIN}}
+}
+
+script:post-response {
+  test("refuses an end with a non-widget key", function() {
+    const conversationId = bru.getGlobalEnvVar("WIDGET_END_CONVERSATION_ID");
+    const machineKey = bru.getGlobalEnvVar("WIDGET_MACHINE_KEY");
+    if (!conversationId || !machineKey) return;
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody()).to.include("permission");
+  });
+}
+
+docs {
+  > The machine key from `05` never had `widgetSession`, so the API-key filter
+  > refuses the end with 401 before any origin or ownership check runs.
+}

@@ -8,6 +8,7 @@ public static class ConversationRedactionHelpers
     private const string PendingJson = "{\"redaction\":{\"status\":\"pending\"}}";
     private const string FailedJson = "{\"redaction\":{\"status\":\"failed\"}}";
     private const string LegacyFailedJson = "{\"redaction\":{\"failed\":true}}";
+    private const string VoiceHistoryInternalJson = "{\"voice_history\":{\"internal\":true}}";
 
     /// <summary>
     /// Returns the rows of a conversation that are safe to show.
@@ -22,12 +23,32 @@ public static class ConversationRedactionHelpers
     }
 
     /// <summary>
+    /// Checks whether a message is the internal voice-history carrier.
+    /// </summary>
+    /// <param name="metadata">The message metadata.</param>
+    /// <returns>True when the row carries internal voice history.</returns>
+    public static bool IsVoiceHistoryInternal(JsonDocument? metadata)
+    {
+        if (metadata is null)
+            return false;
+        if (!metadata.RootElement.TryGetProperty("voice_history", out var history))
+            return false;
+        if (history.ValueKind != JsonValueKind.Object)
+            return false;
+        return history.TryGetProperty("internal", out var internalProp)
+            && internalProp.ValueKind == JsonValueKind.True;
+    }
+
+    /// <summary>
     /// Checks whether a message's stored redaction state keeps it hidden.
     /// </summary>
     /// <param name="metadata">The message metadata.</param>
     /// <returns>True when the row is pending or failed redaction.</returns>
     public static bool IsHidden(JsonDocument? metadata)
     {
+        if (IsVoiceHistoryInternal(metadata))
+            return true;
+
         if (metadata is null
             || !metadata.RootElement.TryGetProperty("redaction", out var redaction)
             || redaction.ValueKind != JsonValueKind.Object)
@@ -51,5 +72,6 @@ public static class ConversationRedactionHelpers
         message.Metadata == null
         || !(EF.Functions.JsonContains(message.Metadata, PendingJson)
             || EF.Functions.JsonContains(message.Metadata, FailedJson)
-            || EF.Functions.JsonContains(message.Metadata, LegacyFailedJson));
+            || EF.Functions.JsonContains(message.Metadata, LegacyFailedJson)
+            || EF.Functions.JsonContains(message.Metadata, VoiceHistoryInternalJson));
 }

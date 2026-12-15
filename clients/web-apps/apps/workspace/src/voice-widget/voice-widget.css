@@ -1,0 +1,607 @@
+/* Widget-entry only — never import into the main app */
+:root {
+  color-scheme: light;
+  --vw-bg: #f7f7f9;
+  --vw-surface: #ffffff;
+  --vw-sunken: #f2f2f5;
+  --vw-hover: #f0f0f3;
+  --vw-line: #e5e5ea;
+  --vw-ink: #12111f;
+  --vw-ink-2: #3a3946;
+  --vw-muted: #62616e;
+  --vw-primary: #4f46e5;
+  --vw-primary-hover: #4132cd;
+  --vw-primary-text: #4c3fd9;
+  --vw-primary-soft: #e8e8fd;
+  --vw-on-primary: #ffffff;
+  --vw-bad: #c42419;
+  --vw-bad-hover: #a81e15;
+  --vw-bad-soft: rgba(196, 36, 25, 0.08);
+  --vw-bad-line: rgba(196, 36, 25, 0.25);
+  --vw-ok: #0d7040;
+  --vw-warn: #9a5a00;
+  --vw-on-bad: #ffffff;
+  --vw-focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px #4f46e5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --vw-bg: #09090d;
+    --vw-surface: #111117;
+    --vw-sunken: #0d0d12;
+    --vw-hover: #17171f;
+    --vw-line: #22222b;
+    --vw-ink: #ededf2;
+    --vw-ink-2: #bdbdc8;
+    --vw-muted: #8e8e99;
+    --vw-primary: #4f46e5;
+    --vw-primary-hover: #6765ec;
+    --vw-primary-text: #a9a9f4;
+    --vw-primary-soft: #191832;
+    --vw-bad: #ff6b63;
+    --vw-bad-hover: #ff8c86;
+    --vw-bad-soft: rgba(255, 107, 99, 0.12);
+    --vw-bad-line: rgba(255, 107, 99, 0.32);
+    --vw-ok: #3ccb7f;
+    --vw-warn: #f0b044;
+    --vw-on-bad: #1f0402;
+    --vw-focus-ring: 0 0 0 2px #09090d, 0 0 0 4px #8486f1;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--vw-bg);
+  color: var(--vw-ink);
+  font-family:
+    ui-sans-serif,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    Helvetica,
+    Arial,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+}
+
+.vw-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--vw-surface);
+  color: var(--vw-ink);
+}
+
+.vw-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--vw-line);
+}
+
+.vw-avatar {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--vw-primary-soft);
+  color: var(--vw-primary-text);
+}
+
+.vw-avatar svg {
+  width: 17px;
+  height: 17px;
+}
+
+.vw-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.vw-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--vw-ink);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vw-status-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 2px;
+  color: var(--vw-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.vw-status-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--vw-muted);
+}
+
+.vw-status-dot[data-tone="live"] {
+  background: var(--vw-ok);
+  animation: vw-pulse 1.8s ease-in-out infinite;
+}
+
+.vw-status-dot[data-tone="warn"] {
+  background: var(--vw-warn);
+}
+
+.vw-status-dot[data-tone="bad"] {
+  background: var(--vw-bad);
+}
+
+.vw-status-dot[data-tone="muted"] {
+  background: var(--vw-muted);
+}
+
+.vw-status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vw-separator {
+  flex: 0 0 auto;
+  color: var(--vw-line);
+}
+
+.vw-recording {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  color: var(--vw-ink-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.vw-recording-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--vw-bad);
+}
+
+.vw-timer {
+  flex: 0 0 auto;
+  color: var(--vw-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.vw-icon-button {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--vw-ink-2);
+  cursor: pointer;
+}
+
+.vw-icon-button:hover {
+  background: var(--vw-hover);
+}
+
+.vw-icon-button:focus-visible {
+  outline: none;
+  box-shadow: var(--vw-focus-ring);
+}
+
+.vw-icon-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.vw-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.vw-notices {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px 0;
+}
+
+.vw-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--vw-line);
+  border-radius: 10px;
+  background: var(--vw-sunken);
+  color: var(--vw-ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.vw-notice[data-tone="bad"] {
+  border-color: var(--vw-bad-line);
+  background: var(--vw-bad-soft);
+  color: var(--vw-bad);
+}
+
+.vw-resume {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--vw-line);
+  border-radius: 10px;
+  background: var(--vw-surface);
+  color: var(--vw-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vw-resume:hover {
+  background: var(--vw-hover);
+}
+
+.vw-resume:focus-visible {
+  outline: none;
+  box-shadow: var(--vw-focus-ring);
+}
+
+.vw-resume svg {
+  width: 15px;
+  height: 15px;
+  color: var(--vw-primary-text);
+}
+
+.vw-conversation {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 16px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--vw-line) transparent;
+}
+
+.vw-empty {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  margin: auto;
+  max-width: 250px;
+  padding: 16px 0;
+  color: var(--vw-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.vw-message {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 86%;
+}
+
+.vw-message[data-speaker="caller"] {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.vw-message[data-speaker="agent"] {
+  align-self: flex-start;
+  align-items: flex-start;
+}
+
+.vw-speaker {
+  padding: 0 4px;
+  color: var(--vw-muted);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.vw-bubble {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 16px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.vw-message[data-speaker="agent"] .vw-bubble {
+  border-bottom-left-radius: 5px;
+  background: var(--vw-sunken);
+  color: var(--vw-ink);
+}
+
+.vw-message[data-speaker="caller"] .vw-bubble {
+  border-bottom-right-radius: 5px;
+  background: var(--vw-primary);
+  color: var(--vw-on-primary);
+}
+
+.vw-bubble[data-interim="true"] {
+  font-style: italic;
+  opacity: 0.76;
+}
+
+.vw-bubble[data-working="true"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--vw-muted);
+  font-style: normal;
+}
+
+.vw-spin {
+  width: 14px;
+  height: 14px;
+  animation: vw-spin 0.9s linear infinite;
+}
+
+.vw-system {
+  align-self: center;
+  max-width: 92%;
+  margin: 2px 0;
+  padding: 5px 10px;
+  border: 1px solid var(--vw-line);
+  border-radius: 999px;
+  background: var(--vw-sunken);
+  color: var(--vw-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.vw-system[data-tone="bad"] {
+  border-color: var(--vw-bad-line);
+  color: var(--vw-bad);
+}
+
+.vw-dock {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--vw-line);
+  background: var(--vw-surface);
+}
+
+.vw-mic-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vw-mic-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--vw-sunken);
+  color: var(--vw-muted);
+}
+
+.vw-mic-icon[data-live="true"] {
+  background: var(--vw-primary-soft);
+  color: var(--vw-primary-text);
+}
+
+.vw-mic-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.vw-mic-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--vw-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vw-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.vw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.vw-btn svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+.vw-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--vw-focus-ring);
+}
+
+.vw-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.vw-btn-primary {
+  background: var(--vw-primary);
+  color: var(--vw-on-primary);
+}
+
+.vw-btn-primary:hover:not(:disabled) {
+  background: var(--vw-primary-hover);
+}
+
+.vw-btn-secondary {
+  border-color: var(--vw-line);
+  background: var(--vw-surface);
+  color: var(--vw-ink);
+}
+
+.vw-btn-secondary:hover:not(:disabled) {
+  background: var(--vw-hover);
+}
+
+.vw-btn-secondary[aria-pressed="true"] {
+  background: var(--vw-primary-soft);
+  color: var(--vw-primary-text);
+}
+
+.vw-btn-danger {
+  background: var(--vw-bad);
+  color: var(--vw-on-bad);
+}
+
+.vw-btn-danger:hover:not(:disabled) {
+  background: var(--vw-bad-hover);
+}
+
+.vw-btn-wide {
+  grid-column: 1 / -1;
+}
+
+.vw-brand {
+  margin: 0;
+  color: var(--vw-muted);
+  font-size: 10.5px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.vw-setup {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  padding: 24px;
+  background: var(--vw-surface);
+  text-align: center;
+}
+
+.vw-setup-title {
+  margin: 0 0 6px;
+  color: var(--vw-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.vw-setup-message {
+  margin: 0;
+  color: var(--vw-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.vw-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes vw-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@keyframes vw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vw-status-dot[data-tone="live"],
+  .vw-spin {
+    animation: none;
+  }
+
+  .vw-btn {
+    transition: none;
+  }
+}

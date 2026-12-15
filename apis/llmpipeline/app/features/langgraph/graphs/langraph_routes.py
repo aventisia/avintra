@@ -42,6 +42,7 @@ class TranscriptWebhookRequest(BaseModel):
 
     webhook_url: str
     redaction: dict[str, Any] | None = None
+    webhook_secret: str | None = None
 
 
 # -----------------------------------------------------------
@@ -339,6 +340,7 @@ async def deliver_transcript_webhook_route(
             webhook_url,
             user,
             request.redaction,
+            request.webhook_secret,
         )
 
     return {"delivered": delivered}

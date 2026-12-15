@@ -1,0 +1,28 @@
+meta {
+  name: Revoke the end-test key
+  type: http
+  seq: 21
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/api-keys/{{WIDGET_END_KEY_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{WIDGET_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("revokes the key used by the end checks", function() {
+    const keyId = bru.getGlobalEnvVar("WIDGET_END_KEY_ID");
+    if (!keyId) return;
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > Deletes the widget key created by `15`. Run `22` right after this request to
+  > prove the revoked key is refused on the end endpoint too.
+}

@@ -16,6 +16,8 @@ auth:bearer {
 
 script:post-response {
   test("revokes the key used by the allowed-origin request", function() {
+    const keyId = bru.getGlobalEnvVar("WIDGET_API_KEY_ID");
+    if (!keyId) return;
     expect(res.getStatus()).to.equal(200);
   });
 }

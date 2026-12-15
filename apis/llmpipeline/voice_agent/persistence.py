@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
@@ -23,6 +24,8 @@ from .stt_adapter import build_user
 def _voice_message_request(
     claims: VoiceJobClaims,
     agent_settings: dict,
+    *,
+    voice_turn_id: int | None = None,
 ) -> LLMRequest:
     """Build the reference-only request that ``save_message`` reads.
 
@@ -47,6 +50,7 @@ def _voice_message_request(
             },
         },
         "",
+        voice_turn_id=voice_turn_id,
     )
 
 
@@ -67,7 +71,11 @@ async def persist_voice_introduction(
         ) as session:
             await conversation_service.save_message(
                 db_session=session,
-                request=_voice_message_request(claims, agent_settings),
+                request=_voice_message_request(
+                    claims,
+                    agent_settings,
+                    voice_turn_id=0,
+                ),
                 user=build_user(claims),
                 conversation_id=claims.conversation_id,
                 message=AIMessage(content=text),
@@ -76,6 +84,34 @@ async def persist_voice_introduction(
     except Exception:
         logger.exception(
             "[voice-agent] introduction persistence failed conversation=%s",
+            claims.conversation_id,
+        )
+
+
+async def persist_human_handoff_marker(
+    claims: VoiceJobClaims,
+    agent_settings: dict,
+    *,
+    text: str = "A person handled this call.",
+) -> None:
+    """Persist a marker that the human leg owned the call for a stretch."""
+
+    try:
+        async with get_db_session_context(
+            settings.POSTGRESQL_WORKSPACE_DB_NAME
+        ) as session:
+            await conversation_service.save_message(
+                db_session=session,
+                request=_voice_message_request(claims, agent_settings),
+                user=build_user(claims),
+                conversation_id=claims.conversation_id,
+                message=AIMessage(content=text),
+                metadata={"human_handoff": True},
+            )
+            await session.commit()
+    except Exception:
+        logger.exception(
+            "[voice-agent] human handoff marker persistence failed conversation=%s",
             claims.conversation_id,
         )
 
@@ -196,6 +232,8 @@ class VoiceRealtimeTranscriptWriter:
         text: str,
         message_id: str | None = None,
         timing: dict | None = None,
+        turn_id: int | None = None,
+        interrupted: bool | None = None,
     ) -> None:
         text = text.strip()
         if self._task is None or not text or role not in ("user", "assistant"):
@@ -210,7 +248,7 @@ class VoiceRealtimeTranscriptWriter:
         )
         if message_id:
             message.id = message_id
-        metadata = self._row_metadata(role, timing)
+        metadata = self._row_metadata(role, timing, turn_id, interrupted=interrupted)
         self._queue.put_nowait((message, metadata, self._agent_settings))
 
     def add_tool_call(self, tool_call: dict) -> None:
@@ -226,23 +264,54 @@ class VoiceRealtimeTranscriptWriter:
             tool_call_id=tool_call_id,
             name=str(tool_call.get("name") or ""),
         )
+        voice_history: dict | None = None
+        args = tool_call.get("args")
+        if isinstance(args, dict) and args:
+            voice_history = {
+                "schemaVersion": 1,
+                "kind": "annotations",
+                "toolArgs": copy.deepcopy(args),
+            }
         metadata = {
-            **(self._row_metadata("tool", None) or {}),
+            **(self._row_metadata("tool", None, tool_call.get("turnId")) or {}),
             "status": tool_call.get("status"),
             "duration_ms": tool_call.get("duration_ms"),
         }
+        if voice_history is not None:
+            metadata["voice_history"] = voice_history
         self._queue.put_nowait((message, metadata, self._agent_settings))
 
-    def _row_metadata(self, role: str, timing: dict | None) -> dict | None:
+    def _row_metadata(
+        self,
+        role: str,
+        timing: dict | None,
+        turn_id: int | None = None,
+        interrupted: bool | None = None,
+    ) -> dict | None:
         metadata: dict = {}
         if role in ("assistant", "tool"):
             metadata["agent"] = agent_identity(self._agent_settings)
+        if turn_id is not None:
+            metadata["voice_turn_id"] = turn_id
         if timing:
             metadata["voice_turn_timing"] = timing
         if role == "assistant" and self._pending_handover is not None:
             metadata["voice_handover"] = self._pending_handover
             self._pending_handover = None
+        if role == "assistant" and interrupted:
+            metadata["voice_history"] = {
+                "schemaVersion": 1,
+                "kind": "annotations",
+                "interrupted": True,
+            }
         return metadata or None
+
+    async def flush(self) -> None:
+        """Wait until every queued row is persisted, without closing the writer."""
+
+        if self._task is None:
+            return
+        await self._queue.join()
 
     async def aclose(self) -> None:
         if self._task is None:

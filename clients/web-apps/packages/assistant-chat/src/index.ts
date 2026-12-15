@@ -34,6 +34,12 @@ export type { InlineSkillTokens } from "./lib/skill-tokens";
 
 export { createVoiceSfx } from "./lib/voice-sfx";
 export type { VoiceSfx } from "./lib/voice-sfx";
+export {
+  VOICE_CALL_STATE_LABELS,
+  VOICE_CONSENT_LABELS,
+  formatVoiceEscalationStatus,
+  formatVoiceHandoverStatus,
+} from "./lib/voice-call-labels";
 
 export { VoiceCallView } from "./components/voice/voice-call-view";
 export type { VoiceCallViewProps } from "./components/voice/voice-call-view";
@@ -47,6 +53,8 @@ export type {
   VoiceCallSnapshot,
   VoiceCallState,
   VoiceCaptionTurn,
+  VoiceConsentDecision,
+  VoiceEscalationState,
   VoiceHandoverState,
   VoiceSessionError,
   VoiceToolCall,
@@ -58,3 +66,35 @@ export type { ToolCallEntry } from "./stores/tool-call-store";
 
 export type { ChatSource } from "./types/chat-source.type";
 export type { LLMMessageType } from "./types/llm-message.type";
+
+export {
+  formatVoiceHistoryDateTime,
+  formatVoiceHistoryElapsed,
+  formatVoiceHistoryMessageTime,
+  normalizeVoiceHistory,
+} from "./voice-history/voice-history-adapter.util";
+export { formatVoiceHistoryConfig } from "./voice-history/voice-history-config.util";
+export type { VoiceHistoryConfigSection } from "./voice-history/voice-history-config.util";
+export {
+  toVoiceHistoryConversation,
+  toVoiceHistoryInput,
+  toVoiceHistoryRows,
+  toVoiceHistorySession,
+} from "./voice-history/voice-history-input.util";
+export type {
+  VoiceHistoryConversationInput,
+  VoiceHistoryMessageInput,
+  VoiceHistorySessionInput,
+} from "./voice-history/voice-history-input.util";
+export { useVoiceHistorySelection } from "./voice-history/use-voice-history-selection.hook";
+export type {
+  VoiceHistoryConversation,
+  VoiceHistoryEvent,
+  VoiceHistoryItem,
+  VoiceHistoryMessageRow,
+  VoiceHistoryMode,
+  VoiceHistorySession,
+  VoiceHistoryViewModel,
+} from "./voice-history/voice-history.type";
+export { VoiceHistorySidebar } from "./voice-history/components/VoiceHistorySidebar";
+export { VoiceHistoryTranscript } from "./voice-history/components/VoiceHistoryTranscript";

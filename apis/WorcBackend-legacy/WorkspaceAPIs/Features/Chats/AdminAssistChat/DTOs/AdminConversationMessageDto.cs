@@ -19,4 +19,9 @@ public class AdminConversationMessageDto : AdminConversationDto
     /// Gets or sets the collection of messages that belong to the conversation.
     /// </summary>
     public IEnumerable<ConversationMessageDto>? Messages { get; set; }
+
+    /// <summary>
+    /// Gets or sets the voice-history session envelope for test or legacy voice rows.
+    /// </summary>
+    public WorkspaceAPIs.Features.VoiceSessions.DTOs.VoiceHistorySessionDto? VoiceHistory { get; set; }
 }

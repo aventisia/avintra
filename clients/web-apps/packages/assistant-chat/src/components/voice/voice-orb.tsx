@@ -22,6 +22,7 @@ const ORB_TONES: Record<OrbLook, string> = {
   muted: "[--orb:var(--line-strong)]",
   thinking: "[--orb:var(--primary)]",
   speaking: "[--orb:var(--ai-magenta-text)]",
+  transferred: "[--orb:var(--live)]",
   ended: "[--orb:var(--line-strong)]",
   error: "[--orb:var(--bad)]",
 };
@@ -33,6 +34,7 @@ const AURA_STYLES: Record<OrbLook, string> = {
   muted: "opacity-0",
   thinking: "opacity-80",
   speaking: "opacity-100",
+  transferred: "opacity-100",
   ended: "opacity-0",
   error: "opacity-60",
 };
@@ -47,6 +49,7 @@ const ORB_ICONS = {
   connecting: PhoneOutgoingIcon,
   listening: MicrophoneIcon,
   muted: MicrophoneSlashIcon,
+  transferred: PhoneOutgoingIcon,
   ended: PhoneDisconnectIcon,
   error: WarningIcon,
 } as const;

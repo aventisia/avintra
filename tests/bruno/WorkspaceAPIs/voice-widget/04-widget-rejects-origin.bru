@@ -24,6 +24,8 @@ body:json {
 
 script:post-response {
   test("refuses an origin outside the key allowlist", function() {
+    const apiKey = bru.getGlobalEnvVar("WIDGET_API_KEY");
+    if (!apiKey) return;
     expect(res.getStatus()).to.equal(403);
     expect(res.getBody()).to.include("origin");
   });

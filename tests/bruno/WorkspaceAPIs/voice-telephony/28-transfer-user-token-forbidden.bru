@@ -1,0 +1,39 @@
+meta {
+  name: User token cannot start a worker transfer
+  type: http
+  seq: 28
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/telephony/transfer
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TELEPHONY_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "conversationId": "11111111-2222-3333-4444-555555555555",
+      "roomName": "bruno-room",
+      "callerIdentity": "user-00000000-0000-0000-0000-000000000000",
+      "ruleId": "rule-1",
+      "destinationType": "phone",
+      "destination": "+14155550123",
+      "summary": "Bruno user transfer refusal"
+  }
+}
+
+script:post-response {
+  test("a signed-in user without the worker scope is refused", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > Transfer only accepts a worker credential bound to the conversation; a
+  > tenant admin's browser token passes authentication but fails the worker
+  > binding check with 403. Needs only the admin login from `00`.
+}

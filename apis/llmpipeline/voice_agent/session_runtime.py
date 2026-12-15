@@ -10,8 +10,9 @@ leave no room or task behind when a call ends or fails.
 from __future__ import annotations
 
 import asyncio
+import os
 import time
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
@@ -71,6 +72,7 @@ from .consent.state import DECLINED, PURPOSE_AUDIO
 from .escalation.coordinator import TransferCoordinator
 from .escalation.models import TRANSFER_TOOL_NAME
 from .escalation.tool import pipeline_transfer_tool, realtime_transfer_tool
+from .escalation.twilio import HUMAN_IDENTITY
 from .events import (
     RoomEventPublisher,
     VoiceSessionEvents,
@@ -126,6 +128,7 @@ from .persistence import (
     VoiceConversationLifecycle,
     VoiceRealtimeTranscriptWriter,
     VoiceTurnTimingRecorder,
+    persist_human_handoff_marker,
     persist_voice_introduction,
 )
 from .realtime_adapters import RealtimeConfigurationError, build_realtime_model
@@ -171,6 +174,16 @@ CONSENT_INTERIM_GRACE_SECONDS = 0.4
 # quiet window keeps the first word of a refusal from clearing the request before
 # the caller has finished.
 HANDOVER_INTERIM_GRACE_SECONDS = 0.4
+# IMPORTANT NOTE: an abandoned human leg must not keep the caller in a silent
+# passive call forever; the default allows a real conversation and is overridable
+# per environment.
+HUMAN_HANDOFF_MAX_SECONDS = float(
+    os.getenv("VOICE_HUMAN_HANDOFF_MAX_SECONDS", "") or 1800.0
+)
+HUMAN_LEFT_MESSAGE = (
+    "The person you were speaking with has left the call. I'm back with you. "
+    "How can I help?"
+)
 
 # IMPORTANT NOTE: a provider or LiveKit close that never returns holds the job
 # process forever; the default pool has two, so two such calls starve every
@@ -353,10 +366,15 @@ class VoiceSession:
     close_failed: bool = False
     close_code: str | None = None
     failed: bool = False
+    realtime_turn_id: int | None = None
     realtime_caller_stopped_at: float | None = None
     realtime_caller_final_at: float | None = None
     realtime_first_audio_at: float | None = None
+    realtime_scripted_opening: list[str] = field(default_factory=list)
     escalation: TransferCoordinator | None = None
+    pre_passive_agent: Agent | None = None
+    human_handoff_task: asyncio.Task[None] | None = None
+    human_left_task: asyncio.Task[None] | None = None
     handover_question_captured: bool = False
     handover_switching: bool = False
     handover_speaking: bool = False
@@ -457,6 +475,7 @@ class VoiceSession:
                     blocked=self.consent_turn_blocked,
                     transcript=transcript,
                     usage=usage,
+                    escalation=self.escalation,
                 )
                 return HandoverPlan(
                     request_id=request_id,
@@ -486,6 +505,16 @@ class VoiceSession:
                 agent_settings=resolved,
                 context_block=context,
                 handover_targets=handover.candidates_for(resolved),
+                suppress_reply=(
+                    (lambda: self.escalation.suppresses_reply)
+                    if self.escalation is not None
+                    else None
+                ),
+                release_suppression=(
+                    self.escalation.release_reply_suppression
+                    if self.escalation is not None
+                    else None
+                ),
             )
             engine = (
                 self.agent_session.llm
@@ -534,6 +563,22 @@ class VoiceSession:
                 message="The manager agent could not be reached.",
             )
             return None
+
+    def fail_pending_handover(self, pending, *, code: str, message: str) -> None:
+        """Emit handover.failed for the pending request both engines share."""
+
+        if pending is None:
+            handover = self.handover
+            pending = handover.pending if handover is not None else None
+        if pending is None:
+            return
+        self.events.handover_failed(
+            pending.request_id,
+            pending.from_identity,
+            pending.target,
+            code=code,
+            message=message,
+        )
 
     def fail_handover(self, plan: HandoverPlan, *, code: str, message: str) -> None:
         self.events.handover_failed(
@@ -628,6 +673,7 @@ class VoiceSession:
             self._wire_realtime_items()
 
         self.engine = plan.engine
+        self.events.set_engine(plan.engine)
         self.events.set_agent(plan.to_identity)
         self.events.agent_state("handover")
         self.events.handover_completed(
@@ -684,8 +730,11 @@ class VoiceSession:
         handover = self.handover
         if handover is None or not handover.has_targets or self.agent_session is None:
             return DELEGATE_UNAVAILABLE
-        if self.escalation is not None and self.escalation.active:
-            return "A human is already handling this call. Keep helping the caller."
+        if self.escalation is not None and (
+            getattr(self.escalation, "is_transferring", False)
+            or getattr(self.escalation, "is_connected", False)
+        ):
+            return "A human handoff is already in progress. Keep helping the caller."
 
         if handover.pending is not None:
             pending = handover.pending
@@ -846,10 +895,17 @@ class VoiceSession:
         pending = handover.pending if handover is not None else None
         if pending is None:
             return
-        if self.escalation is not None and self.escalation.active:
+        if self.escalation is not None and (
+            getattr(self.escalation, "is_transferring", False)
+            or getattr(self.escalation, "is_connected", False)
+        ):
             self.clear_pending_handover()
+            self.events.resume_listening()
             return
         if pending.expired():
+            self.events.handover_expired(
+                pending.request_id, pending.from_identity, pending.target
+            )
             self.clear_pending_handover()
             self.events.resume_listening()
             return
@@ -862,6 +918,9 @@ class VoiceSession:
 
         if verdict == ANSWER_UNCLEAR:
             if pending.attempts >= MAX_HANDOVER_CONFIRMATION_ATTEMPTS:
+                self.events.handover_expired(
+                    pending.request_id, pending.from_identity, pending.target
+                )
                 self.clear_pending_handover()
                 self.events.resume_listening()
                 return
@@ -869,6 +928,13 @@ class VoiceSession:
             question = (
                 pending.question.strip()
                 or fallback_confirmation_question(pending.target)
+            )
+            self.events.handover_reask(
+                pending.request_id,
+                pending.from_identity,
+                pending.target,
+                attempt=pending.attempts,
+                question=question,
             )
             self._schedule_handover_reask(question)
             return
@@ -878,6 +944,11 @@ class VoiceSession:
         resolved = handover.resolve_target(pending.target_id)
         if resolved is None:
             self.handover_switching = False
+            self.fail_pending_handover(
+                pending,
+                code="manager_unavailable",
+                message="The manager agent could not be reached.",
+            )
             await self._speak_handover_failure()
             return
 
@@ -895,6 +966,8 @@ class VoiceSession:
         )
         if plan is None:
             self.handover_switching = False
+            # IMPORTANT NOTE: prepare_handover already emitted handover.failed,
+            # so this only speaks the fallback without a second event.
             await self._speak_handover_failure()
             return
         self.schedule_switch(plan)
@@ -1041,16 +1114,38 @@ class VoiceSession:
         introduction = introduction_for(self.agent_settings)
         if not introduction:
             return
-        # IMPORTANT NOTE: the consent gate speaks the opening outside the normal
-        # turn pipeline, so it needs its own transcript event. The pipeline uses
-        # turn 0 so the first reply cannot replace it.
-        self.events.assistant_transcript(
-            introduction,
-            turn_id=None if self.engine == ENGINE_REALTIME else 0,
-        )
+        # IMPORTANT NOTE: both engines persist the opening outside the normal
+        # turn pipeline with turn 0 so the first reply cannot replace it. A
+        # realtime provider echoes the scripted reply as an item, so suppress
+        # that duplicate here.
+        if self.engine == ENGINE_REALTIME:
+            self._suppress_realtime_scripted_text(introduction)
+        self.events.assistant_transcript(introduction, turn_id=0)
         self.introduction_task = asyncio.create_task(
             persist_voice_introduction(self.claims, self.agent_settings, introduction)
         )
+
+    def _suppress_realtime_scripted_text(self, text: str) -> None:
+        normalized = " ".join((text or "").split()).strip()
+        if normalized:
+            pending = getattr(self, "realtime_scripted_opening", None)
+            if pending is None:
+                self.realtime_scripted_opening = pending = []
+            pending.append(normalized)
+
+    def _consume_realtime_scripted_item(self, text: str) -> bool:
+        normalized = " ".join((text or "").split()).strip()
+        if not normalized:
+            return False
+        pending = getattr(self, "realtime_scripted_opening", None)
+        if not pending:
+            return False
+        try:
+            index = pending.index(normalized)
+        except ValueError:
+            return False
+        del pending[index]
+        return True
 
     def _log_background_failure(self, task: asyncio.Task) -> None:
         if task.cancelled():
@@ -1064,6 +1159,7 @@ class VoiceSession:
             )
 
     def discard_realtime_marks(self) -> None:
+        self.realtime_turn_id = None
         self.realtime_caller_stopped_at = None
         self.realtime_caller_final_at = None
         self.realtime_first_audio_at = None
@@ -1106,7 +1202,7 @@ class VoiceSession:
                 self._interrupt_unscripted_speech()
             self.agent_speaking_started_at = time.perf_counter()
             self.agent_spoken_at = None
-            if self.realtime_caller_final_at is not None:
+            if getattr(self, "realtime_caller_final_at", None) is not None:
                 self.realtime_first_audio_at = self.agent_speaking_started_at
         elif old_state == "speaking" or self.agent_speaking_started_at is not None:
             self.agent_spoken_at = time.perf_counter()
@@ -1169,11 +1265,18 @@ class VoiceSession:
                     self.consent_exchange = False
                 if self.consent_pending():
                     self.discard_realtime_marks()
-                elif self.realtime_usage is not None:
-                    self.realtime_usage.discard_response_timing()
-                    self.realtime_caller_stopped_at = self.events.take_caller_stopped_at()
+                elif self.engine == ENGINE_REALTIME:
+                    if self.realtime_usage is not None:
+                        self.realtime_usage.discard_response_timing()
+                    self.realtime_caller_stopped_at = (
+                        self.events.take_caller_stopped_at()
+                    )
                     self.realtime_caller_final_at = time.perf_counter()
                     self.realtime_first_audio_at = None
+                    self.realtime_turn_id = self.events.begin_realtime_turn(
+                        caller_stopped_at=self.realtime_caller_stopped_at,
+                        caller_final_at=self.realtime_caller_final_at,
+                    )
                 start_at = self.caller_speaking_started_at
                 end_at = self.caller_spoken_at
                 self.caller_speaking_started_at = None
@@ -1250,6 +1353,13 @@ class VoiceSession:
         if not isinstance(item, llm.ChatMessage) or item.role not in ("user", "assistant"):
             return
 
+        text = item.text_content or ""
+        if item.role == "assistant" and self._consume_realtime_scripted_item(text):
+            # IMPORTANT NOTE: scripted openings are suppressed here because the
+            # explicit persistence path already emits and stores the opening.
+            self._capture_assistant_text(text)
+            return
+
         # IMPORTANT NOTE: the consent exchange is voice-only. While the decision
         # is pending nothing may enter the transcript queue, and the model's own
         # reply to the answer may finalize just after the gate resolves.
@@ -1258,47 +1368,73 @@ class VoiceSession:
                 self.discard_realtime_marks()
             return
 
-        text = item.text_content or ""
+        current_turn_id = getattr(self, "realtime_turn_id", None)
+        turn_id = current_turn_id
+        timing = None
         if item.role == "assistant":
             if self.handover is not None and self.handover.pending is not None:
                 self._capture_handover_question(
                     text,
                     interrupted=bool(getattr(item, "interrupted", False)),
                 )
-            self.events.assistant_transcript(text)
-            self._capture_assistant_text(text)
 
-        timing = None
-        if item.role == "assistant" and self.realtime_usage is not None:
             # IMPORTANT NOTE: LiveKit emits the assistant item after playout, so
             # the first-audio mark is already set; provider metrics can arrive
             # later and are dropped at the next caller turn, not carried over.
-            (
-                caller_stopped_at,
-                caller_final_at,
-                first_audio_at,
-            ) = self._consume_realtime_turn_marks()
-            response_timing = self.realtime_usage.take_response_timing() or {}
-            if first_audio_at is not None or response_timing:
+            marks_turn_id, caller_stopped_at, caller_final_at, first_audio_at = (
+                self._consume_realtime_turn_marks()
+            )
+            if marks_turn_id is not None:
+                turn_id = marks_turn_id
+            self.events.assistant_transcript(text, turn_id=turn_id)
+            self._capture_assistant_text(text)
+
+            response_timing = (
+                self.realtime_usage.take_response_timing()
+                if self.realtime_usage is not None
+                else None
+            ) or {}
+            if (
+                marks_turn_id is not None
+                or first_audio_at is not None
+                or caller_stopped_at is not None
+                or caller_final_at is not None
+                or response_timing
+            ):
                 timing = self.events.realtime_response_timing(
                     response_timing,
                     caller_stopped_at=caller_stopped_at,
                     caller_final_at=caller_final_at,
                     first_audio_at=first_audio_at,
+                    turn_id=turn_id,
                 )
 
         if self.realtime_transcript is not None:
-            self.realtime_transcript.add(item.role, text, item.id, timing)
+            self.realtime_transcript.add(
+                item.role,
+                text,
+                item.id,
+                timing,
+                turn_id=turn_id,
+                interrupted=True if bool(getattr(item, "interrupted", False)) else None,
+            )
 
     def _consume_realtime_turn_marks(
         self,
-    ) -> tuple[float | None, float | None, float | None]:
-        if self.realtime_first_audio_at is None:
-            return None, None, None
+    ) -> tuple[int | None, float | None, float | None, float | None]:
+        caller_stopped_at = getattr(self, "realtime_caller_stopped_at", None)
+        caller_final_at = getattr(self, "realtime_caller_final_at", None)
+        first_audio_at = getattr(self, "realtime_first_audio_at", None)
+        has_marks = (
+            caller_stopped_at is not None
+            or caller_final_at is not None
+            or first_audio_at is not None
+        )
         marks = (
-            self.realtime_caller_stopped_at,
-            self.realtime_caller_final_at,
-            self.realtime_first_audio_at,
+            getattr(self, "realtime_turn_id", None) if has_marks else None,
+            caller_stopped_at,
+            caller_final_at,
+            first_audio_at,
         )
         self.realtime_caller_stopped_at = None
         self.realtime_caller_final_at = None
@@ -1456,7 +1592,69 @@ class VoiceSession:
         if self.agent_session is None:
             return
         self.clear_pending_handover()
+        # IMPORTANT NOTE: keep the agent that was speaking so a human who hangs up
+        # hands the call back instead of leaving the caller in silence.
+        if not isinstance(self.agent_session.current_agent, PassiveAgent):
+            self.pre_passive_agent = self.agent_session.current_agent
+        self.events.state("transferred")
         self.agent_session.update_agent(PassiveAgent())
+        self.start_human_handoff_timer()
+        marker = asyncio.create_task(
+            persist_human_handoff_marker(self.claims, self.agent_settings)
+        )
+        marker.add_done_callback(self._log_background_failure)
+
+    def start_human_handoff_timer(self) -> None:
+        """Bound how long a connected human may keep the caller in passive mode."""
+
+        self.cancel_human_handoff_timer()
+        self.human_handoff_task = asyncio.create_task(
+            self._end_human_handoff_after_timeout()
+        )
+        self.human_handoff_task.add_done_callback(self._log_background_failure)
+
+    def cancel_human_handoff_timer(self) -> None:
+        task = self.human_handoff_task
+        self.human_handoff_task = None
+        if task is not None and not task.done():
+            task.cancel()
+
+    async def _end_human_handoff_after_timeout(self) -> None:
+        try:
+            await asyncio.sleep(HUMAN_HANDOFF_MAX_SECONDS)
+            if self.disconnected.is_set():
+                return
+            if self.escalation is None or not self.escalation.is_connected:
+                return
+            # IMPORTANT NOTE: the timer owns this task, so it must drop the handle
+            # before human_left cancels the timer or it cancels itself.
+            self.human_handoff_task = None
+            logger.info(
+                "[voice-agent] human handoff reached its limit conversation=%s",
+                self.claims.conversation_id,
+            )
+            await self.human_left(reason="handoff_timeout")
+        except asyncio.CancelledError:
+            raise
+
+    async def human_left(self, *, reason: str) -> None:
+        """Give the call back to the agent when the connected human hangs up."""
+
+        if self.escalation is None or not self.escalation.is_connected:
+            return
+        self.cancel_human_handoff_timer()
+        await self.escalation.human_left()
+        agent = self.pre_passive_agent
+        self.pre_passive_agent = None
+        if agent is not None and self.agent_session is not None:
+            self.agent_session.update_agent(agent)
+        logger.info(
+            "[voice-agent] human left the call conversation=%s reason=%s",
+            self.claims.conversation_id,
+            reason,
+        )
+        self.events.human_resumed()
+        self.speak_verbatim(HUMAN_LEFT_MESSAGE)
 
     def start_consent_timeout(self) -> None:
         if self.consent_gate is None:
@@ -1555,7 +1753,9 @@ class VoiceSession:
             and self.consent.audio_granted
         )
 
-    def record_after_notice(self, notice) -> None:
+    def record_after_notice(
+        self, notice, *, then: Callable[[], None] | None = None
+    ) -> None:
         """Start the waived recording once the recording notice has played."""
 
         async def record() -> set[str]:
@@ -1563,7 +1763,10 @@ class VoiceSession:
                 await notice.wait_for_playout()
             if self.disconnected.is_set():
                 return set()
-            return await self.apply_consent_resolution()
+            active = await self.apply_consent_resolution()
+            if then is not None and not self.disconnected.is_set():
+                then()
+            return active
 
         self.consent_resolution_task = asyncio.create_task(record())
         self.consent_resolution_task.add_done_callback(self._log_background_failure)
@@ -1667,11 +1870,22 @@ class PipelineHandoverRunner:
         target_id = str(target.get("id") or payload.get("targetId") or "")
         resolved = handover.resolve_target(target_id)
         if resolved is None:
+            session.events.handover_failed(
+                str(payload.get("requestId") or ""),
+                handover.active_identity,
+                target if target else {"id": target_id},
+                code="manager_unavailable",
+                message="The manager agent could not be reached.",
+            )
             yield VoiceTurnFrame(
                 kind="error", text="The manager agent could not be reached."
             )
             yield VoiceTurnFrame(kind="delta", text=HANDOVER_FALLBACK_APOLOGY)
             return
+
+        flush = getattr(getattr(session, "realtime_transcript", None), "flush", None)
+        if flush is not None:
+            await flush()
 
         settings, _identity = resolved
         plan = await session.prepare_handover(
@@ -1682,6 +1896,8 @@ class PipelineHandoverRunner:
             request_id=str(payload.get("requestId") or ""),
         )
         if plan is None:
+            # IMPORTANT NOTE: prepare_handover already emitted handover.failed,
+            # so this only speaks the fallback without a second event.
             yield VoiceTurnFrame(
                 kind="error", text="The manager agent could not be reached."
             )
@@ -1955,6 +2171,17 @@ async def run_session(
     def _on_participant_disconnected(participant: RemoteParticipant) -> None:
         if participant.identity == session.caller_identity:
             session.mark_closed("participant_disconnected")
+            return
+        if (
+            participant.identity == HUMAN_IDENTITY
+            or participant.identity.startswith(f"{HUMAN_IDENTITY}-")
+        ) and session.escalation is not None and session.escalation.is_connected:
+            # IMPORTANT NOTE: the human leg leaves through the gateway participant,
+            # so its disconnect is the only signal that the caller is alone again.
+            session.human_left_task = asyncio.create_task(
+                session.human_left(reason="participant_disconnected")
+            )
+            session.human_left_task.add_done_callback(session._log_background_failure)
 
     async def _on_shutdown(_reason: str) -> None:
         session.mark_closed("job_shutdown")
@@ -2268,8 +2495,9 @@ async def run_realtime_session(
         instructions = (
             f"{instructions}\n\n{KNOWLEDGE_SYSTEM_INSTRUCTION}".strip()
         )
-    if session.escalation is not None and session.escalation.active:
-        tools = [*tools, realtime_transfer_tool(session.escalation)]
+    if session.escalation is not None and session.escalation.settings.active:
+        if getattr(session.escalation, "is_idle", True):
+            tools = [*tools, realtime_transfer_tool(session.escalation)]
 
     try:
         session.opening_pending = opening_expected(session)
@@ -2296,27 +2524,51 @@ async def run_realtime_session(
         consent_opening = (
             session.consent_gate is not None and session.consent_gate.awaiting
         )
+        introduction = introduction_for(agent_settings)
+        has_pronunciations = bool(pronunciation_prompt)
         if consent_opening:
             opening = session.consent_gate.disclosure
+            session._suppress_realtime_scripted_text(opening)
             session.consent_speaking = True
             session.start_consent_timeout()
-        else:
-            opening = introduction_for(agent_settings)
-            if waived_recording:
-                opening = (
-                    f"{recording_announcement(agent_settings)} {opening or ''}".strip()
-                )
-        if opening:
             handle = session.agent_session.generate_reply(
                 instructions=introduction_instruction(
                     opening,
-                    has_pronunciations=pronunciation_prompt is not None,
+                    has_pronunciations=has_pronunciations,
                 )
             )
-            if consent_opening and handle is not None:
+            if handle is not None:
                 handle.add_done_callback(session.consent_speech_done)
-            if waived_recording:
-                session.record_after_notice(handle)
+        elif waived_recording:
+            notice = recording_announcement(agent_settings)
+            session._suppress_realtime_scripted_text(notice)
+            notice_handle = session.agent_session.generate_reply(
+                instructions=introduction_instruction(
+                    notice,
+                    has_pronunciations=has_pronunciations,
+                )
+            )
+
+            def speak_introduction() -> None:
+                if not introduction:
+                    return
+                session.persist_introduction()
+                session.agent_session.generate_reply(
+                    instructions=introduction_instruction(
+                        introduction,
+                        has_pronunciations=has_pronunciations,
+                    )
+                )
+
+            session.record_after_notice(notice_handle, then=speak_introduction)
+        elif introduction:
+            session.persist_introduction()
+            session.agent_session.generate_reply(
+                instructions=introduction_instruction(
+                    introduction,
+                    has_pronunciations=has_pronunciations,
+                )
+            )
         else:
             session.opening_pending = False
             session.events.resume_listening()
@@ -2441,6 +2693,13 @@ async def _finish(session: VoiceSession) -> None:
         # session state after the close already published a terminal event.
         handover_interim.cancel()
         await asyncio.gather(handover_interim, return_exceptions=True)
+    human_handoff = getattr(session, "human_handoff_task", None)
+    if human_handoff is not None and not human_handoff.done():
+        human_handoff.cancel()
+        await asyncio.gather(human_handoff, return_exceptions=True)
+    human_left = getattr(session, "human_left_task", None)
+    if human_left is not None and not human_left.done():
+        await asyncio.gather(human_left, return_exceptions=True)
     consent_timeout = getattr(session, "consent_timeout", None)
     if consent_timeout is not None and not consent_timeout.done():
         consent_timeout.cancel()
@@ -2543,8 +2802,8 @@ async def _finish(session: VoiceSession) -> None:
         # late "processing" would overwrite a terminal status and block the file.
         await asyncio.gather(recording_status_task, return_exceptions=True)
     if session.realtime_transcript is not None:
-        # IMPORTANT NOTE: the writer flushes queued turns only on close, so the
-        # transcript redaction flush has to start after this.
+        # IMPORTANT NOTE: the transcript redaction flush must start only after
+        # the writer has drained and closed its queue.
         await session.realtime_transcript.aclose()
     redaction_batcher = getattr(session, "redaction_batcher", None)
     transcript_redaction_close = (

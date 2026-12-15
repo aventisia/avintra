@@ -32,22 +32,31 @@ const BUBBLE_STYLES = {
 const VoiceHandoverDivider = ({ handover }: { handover: VoiceHandoverState }) => {
   const from = handover.from.name || "the previous agent";
   const to = handover.to.name || "the manager";
+  const attempt = handover.attempt ?? 0;
   const text =
     handover.phase === "started"
       ? `Handing over from ${from} to ${to}…`
       : handover.phase === "completed"
         ? `${from} handed over to ${to}`
-        : `Handover to ${to} failed; ${from} continues`;
+        : handover.phase === "expired"
+          ? `The handover to ${to} timed out`
+          : handover.phase === "reask"
+            ? handover.question ||
+              (attempt > 1
+                ? `Still confirming handover to ${to} (attempt ${attempt})…`
+                : `Confirm the handover to ${to}…`)
+            : `Handover to ${to} failed; ${from} continues`;
 
+  const isFailure = handover.phase === "failed";
   return (
     <div
       className={cn(
         "flex items-center gap-2 text-2xs uppercase tracking-wide",
-        handover.phase === "failed" ? "text-danger-text" : "text-muted-foreground",
+        isFailure ? "text-danger-text" : "text-muted-foreground",
       )}
     >
       <span aria-hidden="true" className="h-px flex-1 bg-line" />
-      <span role={handover.phase === "failed" ? "alert" : "status"}>{text}</span>
+      <span role={isFailure ? "alert" : "status"}>{text}</span>
       <span aria-hidden="true" className="h-px flex-1 bg-line" />
     </div>
   );

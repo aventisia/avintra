@@ -27,11 +27,13 @@ from app.features.redaction import (
     redact_frames_with_values,
     redact_structure_with_values,
     redact_values,
+    redacted_update,
     redaction_audit,
     redaction_marker,
     redaction_summary,
     sanitize_log_text,
     sanitize_log_value,
+    search_text,
 )
 from app.features.redaction.ai_detector import AiRedaction
 
@@ -575,6 +577,58 @@ def test_send_webhook_redacts_a_pending_row_with_its_saved_policy():
     asyncio.run(run())
 
 
+def test_send_webhook_skips_internal_carrier_but_delivers_annotations():
+    async def run() -> None:
+        conversation = SimpleNamespace(
+            id=UUID(CONVERSATION_ID),
+            flow_version_id=FLOW_VERSION_ID,
+        )
+        conversation_result = MagicMock()
+        conversation_result.scalar_one_or_none.return_value = conversation
+        message_result = MagicMock()
+        message_result.scalars.return_value.all.return_value = [
+            SimpleNamespace(
+                id=UUID("66666666-6666-6666-6666-666666666666"),
+                conversation_id=UUID(CONVERSATION_ID),
+                role="system",
+                content="",
+                message_metadata={"voice_history": {"internal": True}},
+            ),
+            SimpleNamespace(
+                id=UUID("77777777-7777-7777-7777-777777777777"),
+                conversation_id=UUID(CONVERSATION_ID),
+                role="assistant",
+                content="Half an answer",
+                message_metadata={
+                    "voice_history": {"kind": "annotations", "interrupted": True}
+                },
+            ),
+        ]
+        session = AsyncMock()
+        session.execute.side_effect = [conversation_result, message_result]
+        deliver = AsyncMock(return_value=True)
+
+        with patch(
+            "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
+            new=deliver,
+        ):
+            delivered = await send_transcript_webhook(
+                session,
+                CONVERSATION_ID,
+                "https://example.com/hook",
+                _user(),
+                {"enabled": True, "categories": []},
+            )
+
+        assert delivered is True
+        payload = deliver.call_args.args[1]
+        assert payload["message_count"] == 1
+        assert payload["transcript"][0]["content"] == "Half an answer"
+        assert payload["transcript"][0]["voice_history"] == {"interrupted": True}
+
+    asyncio.run(run())
+
+
 def test_send_webhook_skips_delivery_when_redaction_fails():
     class FailingDetector:
         def __init__(self, *args, **kwargs):
@@ -696,6 +750,39 @@ def test_send_webhook_scopes_the_read_to_the_tenant_and_owner():
 
         assert '"run_Conversations"."TenantId"' in sql
         assert '"run_Conversations"."UserId"' in sql
+
+    asyncio.run(run())
+
+
+def test_send_webhook_passes_the_signing_secret_to_delivery():
+    async def run() -> None:
+        conversation = SimpleNamespace(
+            id=UUID(CONVERSATION_ID),
+            flow_version_id=FLOW_VERSION_ID,
+        )
+        conversation_result = MagicMock()
+        conversation_result.scalar_one_or_none.return_value = conversation
+        message_result = MagicMock()
+        message_result.scalars.return_value.all.return_value = []
+        session = AsyncMock()
+        session.execute.side_effect = [conversation_result, message_result]
+        deliver = AsyncMock(return_value=True)
+
+        with patch(
+            "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
+            new=deliver,
+        ):
+            delivered = await send_transcript_webhook(
+                session,
+                CONVERSATION_ID,
+                "https://example.com/hook",
+                _user(),
+                {"enabled": True, "categories": []},
+                "super-secret-signing-key",
+            )
+
+        assert delivered is True
+        assert deliver.call_args.kwargs["secret"] == "super-secret-signing-key"
 
     asyncio.run(run())
 
@@ -834,3 +921,70 @@ def test_log_sanitizer_masks_the_value_of_an_illegal_header_error():
 
     assert "not-a-known-prefix-key" not in sanitized
     assert sanitized.startswith("Illegal header value ")
+
+
+def test_redacted_update_masks_dict_tool_args_and_merges_counts():
+    from uuid import uuid4
+
+    policy = RedactionPolicy.from_settings(
+        {"categories": [{"name": "Email"}], "ai": AI_BLOCK}
+    )
+    metadata = {
+        "voice_history": {
+            "schemaVersion": 1,
+            "kind": "annotations",
+            "toolArgs": {"email": "jane@example.com"},
+        }
+    }
+
+    update = redacted_update(
+        uuid4(),
+        uuid4(),
+        "mail jane@example.com",
+        metadata,
+        (("Email", "jane@example.com"),),
+        policy,
+    )
+
+    assert update.content == "mail [REDACTED:Email]"
+    assert update.patch["voice_history"]["toolArgs"] == {
+        "email": "[REDACTED:Email]"
+    }
+    assert update.patch["redaction"]["categories"] == {"Email": 2}
+    assert metadata["voice_history"]["toolArgs"] == {"email": "jane@example.com"}
+
+
+def test_redacted_update_masks_list_and_str_tool_args():
+    from uuid import uuid4
+
+    policy = RedactionPolicy.from_settings(
+        {"categories": [{"name": "Email"}], "ai": AI_BLOCK}
+    )
+
+    list_update = redacted_update(
+        uuid4(),
+        uuid4(),
+        "mail jane@example.com",
+        {"voice_history": {"kind": "annotations", "toolArgs": ["jane@example.com"]}},
+        (("Email", "jane@example.com"),),
+        policy,
+    )
+    assert list_update.patch["voice_history"]["toolArgs"] == ["[REDACTED:Email]"]
+
+    str_update = redacted_update(
+        uuid4(),
+        uuid4(),
+        "mail jane@example.com",
+        {"voice_history": {"kind": "annotations", "toolArgs": "jane@example.com"}},
+        (("Email", "jane@example.com"),),
+        policy,
+    )
+    assert str_update.patch["voice_history"]["toolArgs"] == "[REDACTED:Email]"
+
+
+def test_search_text_is_bounded():
+    long_args = {"toolArgs": {"blob": "x" * 20000}}
+    text = search_text("hi", {"voice_history": long_args, "agent": {"id": "a"}})
+
+    assert len(text) <= 8000
+    assert text.startswith("hi")

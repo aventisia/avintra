@@ -130,7 +130,7 @@ const PreemptiveGenerationCard = () => {
       tone="sky"
       label="Turns"
       title="Preemptive generation"
-      description="Start replying before the caller finishes speaking, for faster responses."
+      description="Pipeline only: start replying before the caller finishes speaking, for faster responses."
       aside={
         <Switch
           size="sm"

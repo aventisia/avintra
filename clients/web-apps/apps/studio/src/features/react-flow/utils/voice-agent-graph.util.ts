@@ -113,6 +113,7 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
         top_p: 1,
         max_output_tokens: null,
         reasoning_effort: "medium",
+        thinking_budget: null,
       },
     },
     { key: "__CallRecording__Voice", value: false },

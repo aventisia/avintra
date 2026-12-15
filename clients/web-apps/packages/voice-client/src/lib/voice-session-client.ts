@@ -19,6 +19,7 @@ import {
   parseVoiceEvent,
   toEndedVoiceCallSnapshot,
 } from "./voice-events";
+import { createVoiceCallSnapshot, toErrorMessage } from "./voice-snapshot.util";
 import { VoiceTurnLatencyMeter } from "./voice-turn-latency.util";
 
 const TIMER_INTERVAL_MS = 500;
@@ -48,33 +49,6 @@ const withTimeout = async (promise: Promise<void>, timeoutMs: number): Promise<v
     if (timer !== undefined) clearTimeout(timer);
   }
 };
-
-export const toErrorMessage = (error: unknown, fallback: string): string => {
-  if (typeof error === "string" && error.trim()) return error;
-  if (error instanceof Error) {
-    const data = (error as { response?: { data?: unknown } }).response?.data;
-    if (typeof data === "string" && data.trim()) return data;
-    if (error.message) return error.message;
-  }
-  return fallback;
-};
-
-export const createVoiceCallSnapshot = (): VoiceCallSnapshot => ({
-  state: "idle",
-  isActive: false,
-  turns: [],
-  callMs: 0,
-  isMuted: false,
-  error: null,
-  conversationId: null,
-  needsAudioResume: false,
-  isReconnecting: false,
-  consents: {},
-  toolCallCueUrl: null,
-  escalation: null,
-  activeAgent: null,
-  handover: null,
-});
 
 export type VoiceSessionClientOptions = {
   prepare?: () => Promise<void>;
@@ -125,6 +99,8 @@ export class VoiceSessionClient {
     this._onTurnLatency = options.onTurnLatency;
     this._measureLatency = options.measureLatency ?? options.onTurnLatency !== undefined;
     if (typeof window !== "undefined") window.addEventListener("pagehide", this._handlePageHide);
+    const mediaDevices = typeof navigator !== "undefined" ? navigator.mediaDevices : undefined;
+    mediaDevices?.addEventListener?.("devicechange", this._handleDeviceChange);
   }
 
   async start(request: VoiceSessionRequest): Promise<void> {
@@ -187,9 +163,12 @@ export class VoiceSessionClient {
     this._update({
       conversationId: session.conversationId,
       toolCallCueUrl: session.toolCallCueUrl || null,
+      ambienceUrl: session.ambienceUrl || null,
       activeAgent: session.agent ?? null,
     });
-    this._captureOptions = captureOptionsFor(session.noiseCancellation ?? "none");
+    this._captureOptions = captureOptionsFor(
+      session.noiseCancellation === "auto" ? "auto" : "none",
+    );
     this._latency = this._measureLatency
       ? new VoiceTurnLatencyMeter({
           conversationId: session.conversationId,
@@ -287,6 +266,8 @@ export class VoiceSessionClient {
     if (typeof window !== "undefined") {
       window.removeEventListener("pagehide", this._handlePageHide);
     }
+    const mediaDevices = typeof navigator !== "undefined" ? navigator.mediaDevices : undefined;
+    mediaDevices?.removeEventListener?.("devicechange", this._handleDeviceChange);
     ++this._generation;
     this._abortSession();
     this._closeSession(this._snapshot.conversationId);
@@ -324,6 +305,11 @@ export class VoiceSessionClient {
 
   private readonly _handlePageHide = (): void => {
     if (this._snapshot.isActive) void this.end();
+  };
+
+  private readonly _handleDeviceChange = (): void => {
+    if (!this._room || !this._snapshot.isActive || this._disposed) return;
+    void this._syncMicrophone().catch(() => undefined);
   };
 
   private _handleMicrophoneMuted(room: Room): void {

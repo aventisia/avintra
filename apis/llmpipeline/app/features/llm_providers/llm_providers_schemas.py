@@ -55,6 +55,7 @@ class LLMRequest(LegacyByokWarningModel):
     handover_targets: Optional[List[dict]] = None   # Handover candidates for the active agent: identity dicts
     handover_pending: Optional[dict] = None   # Outstanding handover request this turn answers
     agent_metadata: Optional[dict] = None   # Speaking agent identity for persisted rows: {id, name, versionId, role, depth}
+    voice_turn_id: Optional[int] = None   # Voice-only monotonic turn id shared by persisted rows and turn events
     handover_metadata: Optional[dict] = None   # Live handover description for this turn: {requestId, from, to, reason}
     handover_row_metadata: Optional[dict] = None   # Handover divider persisted once on the manager's first assistant row
     defer_handover: Optional[bool] = False   # True when the live voice adapter runs the manager turn after this stream

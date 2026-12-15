@@ -4,6 +4,7 @@ import type {
   VoiceCallSnapshot,
   VoiceCallState,
   VoiceCaptionTurn,
+  VoiceConnectionTiming,
   VoiceConsentDecision,
   VoiceConsentPurpose,
   VoiceEscalationDestinationType,
@@ -53,6 +54,15 @@ const toString = (value: unknown): string | undefined =>
 
 const toNullableNumber = (value: unknown): number | null => (isNumber(value) ? value : null);
 
+const toNullableBoolean = (value: unknown): boolean | null =>
+  typeof value === "boolean" ? value : null;
+
+const toNullableString = (value: unknown): string | null =>
+  typeof value === "string" ? value : null;
+
+const optionalField = <K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> =>
+  value === undefined ? {} : ({ [key]: value } as Record<K, V>);
+
 const toVoiceTurnTiming = (value: unknown): VoiceTurnTiming | undefined => {
   if (!isRecord(value)) return undefined;
   return {
@@ -64,6 +74,78 @@ const toVoiceTurnTiming = (value: unknown): VoiceTurnTiming | undefined => {
     callerToSpeakingMs: toNullableNumber(value.caller_to_speaking_ms),
     ttftMs: toNullableNumber(value.ttft_ms),
     durationMs: toNullableNumber(value.duration_ms),
+    ...optionalField("engine", toMaybeName(value.engine)),
+    ...optionalField("turnKind", toMaybeName(value.turn_kind)),
+    ...optionalField(
+      "turnIndex",
+      value.turn_index === undefined ? undefined : toNullableNumber(value.turn_index),
+    ),
+    ...optionalField(
+      "firstDeltaMs",
+      value.first_delta_ms === undefined ? undefined : toNullableNumber(value.first_delta_ms),
+    ),
+    ...optionalField(
+      "reference",
+      value.reference === undefined ? undefined : toNullableString(value.reference),
+    ),
+    ...optionalField(
+      "transcriptToSpeakingMs",
+      value.transcript_to_speaking_ms === undefined
+        ? undefined
+        : toNullableNumber(value.transcript_to_speaking_ms),
+    ),
+    ...optionalField(
+      "t1VadEndMs",
+      value.t1_vad_end_ms === undefined ? undefined : toNullableNumber(value.t1_vad_end_ms),
+    ),
+    ...optionalField(
+      "t2EotMs",
+      value.t2_eot_ms === undefined ? undefined : toNullableNumber(value.t2_eot_ms),
+    ),
+    ...optionalField(
+      "t3SttFinalMs",
+      value.t3_stt_final_ms === undefined ? undefined : toNullableNumber(value.t3_stt_final_ms),
+    ),
+    ...optionalField(
+      "t4LlmStartMs",
+      value.t4_llm_start_ms === undefined ? undefined : toNullableNumber(value.t4_llm_start_ms),
+    ),
+    ...optionalField(
+      "t5FirstTokenMs",
+      value.t5_first_token_ms === undefined ? undefined : toNullableNumber(value.t5_first_token_ms),
+    ),
+    ...optionalField(
+      "t6TtsStartMs",
+      value.t6_tts_start_ms === undefined ? undefined : toNullableNumber(value.t6_tts_start_ms),
+    ),
+    ...optionalField(
+      "t7FirstTtsFrameMs",
+      value.t7_first_tts_frame_ms === undefined
+        ? undefined
+        : toNullableNumber(value.t7_first_tts_frame_ms),
+    ),
+    ...optionalField(
+      "t8FirstPublishMs",
+      value.t8_first_publish_ms === undefined
+        ? undefined
+        : toNullableNumber(value.t8_first_publish_ms),
+    ),
+    ...optionalField(
+      "ttsStreamed",
+      value.tts_streamed === undefined ? undefined : toNullableBoolean(value.tts_streamed),
+    ),
+  };
+};
+
+const toVoiceConnectionTiming = (value: unknown): VoiceConnectionTiming | undefined => {
+  if (!isRecord(value)) return undefined;
+  return {
+    dispatchWaitMs: toNullableNumber(value.dispatch_wait_ms),
+    connectMs: toNullableNumber(value.connect_ms),
+    settingsMs: toNullableNumber(value.settings_ms),
+    callerJoinMs: toNullableNumber(value.caller_join_ms),
+    agentStartMs: toNullableNumber(value.agent_start_ms),
+    totalMs: toNullableNumber(value.total_ms),
   };
 };
 
@@ -126,6 +208,7 @@ const toEscalationState = (
     destinationType: VoiceEscalationDestinationType;
     label: string;
     reason?: string;
+    humanIdentity?: string;
   },
   fallback = false,
   fallbackChain: string[] = [],
@@ -137,6 +220,7 @@ const toEscalationState = (
   fallback,
   fallbackChain,
   ...(event.reason !== undefined ? { reason: event.reason } : {}),
+  ...(event.humanIdentity !== undefined ? { humanIdentity: event.humanIdentity } : {}),
 });
 
 /**
@@ -215,6 +299,23 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
         timestamp,
       };
     }
+    case "handover.expired": {
+      const identities = readHandoverIdentities(payload);
+      if (!identities) return null;
+      return { type, conversationId, ...identities, timestamp };
+    }
+    case "handover.reask": {
+      const identities = readHandoverIdentities(payload);
+      if (!identities) return null;
+      return {
+        type,
+        conversationId,
+        ...identities,
+        attempt: toNumber(payload.attempt) ?? 0,
+        question: toString(payload.question) ?? "",
+        timestamp,
+      };
+    }
     case "transcript.interim": {
       const text = toString(payload.text);
       if (payload.role !== "user" || text === undefined) return null;
@@ -268,7 +369,26 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
     case "escalation.connected": {
       const attempt = readEscalationAttempt(payload);
       if (!attempt) return null;
-      return { type, conversationId, ...attempt, timestamp };
+      const humanIdentity = toString(payload.humanIdentity);
+      return {
+        type,
+        conversationId,
+        ...attempt,
+        ...(humanIdentity !== undefined ? { humanIdentity } : {}),
+        timestamp,
+      };
+    }
+    case "escalation.ended": {
+      const attempt = readEscalationAttempt(payload);
+      if (!attempt) return null;
+      return {
+        type,
+        conversationId,
+        ruleId: attempt.ruleId,
+        destinationType: attempt.destinationType,
+        label: attempt.label,
+        timestamp,
+      };
     }
     case "escalation.failed": {
       const attempt = readEscalationAttempt(payload);
@@ -278,6 +398,16 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
         conversationId,
         ...attempt,
         reason: toString(payload.reason) ?? "escalation_failed",
+        timestamp,
+      };
+    }
+    case "escalation.declined": {
+      const attempt = readEscalationAttempt(payload);
+      if (!attempt) return null;
+      return {
+        type,
+        conversationId,
+        ...attempt,
         timestamp,
       };
     }
@@ -299,15 +429,17 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
       };
     case "timing": {
       const stage = payload.stage;
-      if (stage !== "session" && stage !== "turn") return null;
+      if (stage !== "session" && stage !== "connection" && stage !== "turn") return null;
       return {
         type,
         conversationId,
         stage,
         durationMs: toNumber(payload.durationMs),
         turnId: toNumber(payload.turnId),
+        firstDeltaMs: toNumber(payload.firstDeltaMs),
         interrupted: payload.interrupted === true,
         voiceTurnTiming: toVoiceTurnTiming(payload.voice_turn_timing),
+        voiceConnectionTiming: toVoiceConnectionTiming(payload.voice_connection_timing),
         timestamp,
       };
     }
@@ -345,6 +477,8 @@ const mapSessionState = (state: string): VoiceCallState | null => {
       return "thinking";
     case "speaking":
       return "speaking";
+    case "transferred":
+      return "transferred";
     default:
       return null;
   }
@@ -431,7 +565,7 @@ const withCreatedAt = (timestamp: number | undefined): { createdAt?: string } =>
   return createdAt ? { createdAt } : {};
 };
 
-const toLatency = (timing?: VoiceTurnTiming): VoiceTurnLatency | null => {
+const toLatency = (timing?: VoiceTurnTiming, firstDeltaMs?: number): VoiceTurnLatency | null => {
   if (!timing) return null;
   const latency: VoiceTurnLatency = {
     speechToTextMs: timing.sttMs,
@@ -441,8 +575,28 @@ const toLatency = (timing?: VoiceTurnTiming): VoiceTurnLatency | null => {
     callerToSpeakingMs: timing.callerToSpeakingMs,
     ttftMs: timing.ttftMs,
     durationMs: timing.durationMs,
+    ...optionalField("engine", timing.engine),
+    ...optionalField("turnKind", timing.turnKind),
+    ...optionalField("turnIndex", timing.turnIndex),
+    ...optionalField(
+      "firstDeltaMs",
+      timing.firstDeltaMs !== undefined ? timing.firstDeltaMs : firstDeltaMs,
+    ),
+    ...optionalField("t1VadEndMs", timing.t1VadEndMs),
+    ...optionalField("t2EotMs", timing.t2EotMs),
+    ...optionalField("t3SttFinalMs", timing.t3SttFinalMs),
+    ...optionalField("t4LlmStartMs", timing.t4LlmStartMs),
+    ...optionalField("t5FirstTokenMs", timing.t5FirstTokenMs),
+    ...optionalField("t6TtsStartMs", timing.t6TtsStartMs),
+    ...optionalField("t7FirstTtsFrameMs", timing.t7FirstTtsFrameMs),
+    ...optionalField("t8FirstPublishMs", timing.t8FirstPublishMs),
+    ...optionalField("ttsStreamed", timing.ttsStreamed),
   };
-  return Object.values(latency).some(isNumber) ? latency : null;
+  return Object.values(latency).some(
+    (value) => isNumber(value) || (typeof value === "string" && value !== ""),
+  )
+    ? latency
+    : null;
 };
 
 const findAnnotationTurnIndex = (turns: VoiceCaptionTurn[], turnId: number | undefined): number => {
@@ -638,7 +792,7 @@ const appendTranscript = (snapshot: VoiceCallSnapshot, event: VoiceServerEvent) 
 const appendLatency = (snapshot: VoiceCallSnapshot, event: VoiceServerEvent): VoiceCallSnapshot => {
   if (event.type !== "timing" || event.stage !== "turn" || event.interrupted) return snapshot;
 
-  const latency = toLatency(event.voiceTurnTiming);
+  const latency = toLatency(event.voiceTurnTiming, event.firstDeltaMs);
   if (!latency) return snapshot;
 
   const id = event.turnId !== undefined ? agentTurnId(event.turnId) : null;
@@ -689,6 +843,8 @@ const applyClosedEvent = (
     isActive: false,
     needsAudioResume: false,
     isReconnecting: false,
+    escalation: null,
+    handover: null,
     turns: dropInterims(snapshot.turns),
   };
 
@@ -712,6 +868,8 @@ export const toEndedVoiceCallSnapshot = (snapshot: VoiceCallSnapshot): VoiceCall
   isMuted: false,
   needsAudioResume: false,
   isReconnecting: false,
+  escalation: null,
+  handover: null,
   turns: dropInterims(snapshot.turns),
 });
 
@@ -748,12 +906,26 @@ export const applyVoiceEvent = (
   switch (event.type) {
     case "session.state": {
       const state = mapSessionState(event.state);
-      return state && state !== snapshot.state ? { ...snapshot, state } : snapshot;
+      if (!state) return snapshot;
+      const escalation =
+        state === "transferred" && snapshot.escalation
+          ? { ...snapshot.escalation, phase: "transferred" as const }
+          : snapshot.escalation;
+      return state !== snapshot.state || escalation !== snapshot.escalation
+        ? { ...snapshot, state, escalation }
+        : snapshot;
     }
     case "transcript.final":
       return appendTranscript(snapshot, event);
     case "agent.state":
-      return { ...snapshot, activeAgent: event.agent };
+      return {
+        ...snapshot,
+        activeAgent: event.agent,
+        state:
+          event.reason === "session_start" && snapshot.state === "connecting"
+            ? "listening"
+            : snapshot.state,
+      };
     case "handover.started":
       return {
         ...snapshot,
@@ -801,6 +973,28 @@ export const applyVoiceEvent = (
           message: event.message,
         },
       };
+    case "handover.expired":
+      return {
+        ...snapshot,
+        handover: {
+          requestId: event.requestId,
+          phase: "expired",
+          from: event.from,
+          to: event.to,
+        },
+      };
+    case "handover.reask":
+      return {
+        ...snapshot,
+        handover: {
+          requestId: event.requestId,
+          phase: "reask",
+          from: event.from,
+          to: event.to,
+          attempt: event.attempt,
+          question: event.question,
+        },
+      };
     case "consent.state":
       return {
         ...snapshot,
@@ -815,8 +1009,21 @@ export const applyVoiceEvent = (
       return appendToolCall(snapshot, getToolName(event.tool), event.turnId, event.timestamp);
     case "skill.call":
       return appendSkillCall(snapshot, event.skill, event.turnId, event.timestamp);
-    case "timing":
+    case "timing": {
+      if (event.stage === "connection") {
+        return {
+          ...snapshot,
+          connectionTiming: event.voiceConnectionTiming ?? snapshot.connectionTiming,
+        };
+      }
+      if (event.stage === "session") {
+        return {
+          ...snapshot,
+          sessionDurationMs: event.durationMs ?? snapshot.sessionDurationMs,
+        };
+      }
       return appendLatency(snapshot, event);
+    }
     case "escalation.dialing":
       return {
         ...snapshot,
@@ -832,10 +1039,22 @@ export const applyVoiceEvent = (
         ...snapshot,
         escalation: toEscalationState("connected", event, event.fallback),
       };
+    case "escalation.ended":
+      return {
+        ...snapshot,
+        escalation: snapshot.escalation
+          ? { ...snapshot.escalation, phase: "ended" }
+          : toEscalationState("ended", event),
+      };
     case "escalation.failed":
       return {
         ...snapshot,
         escalation: toEscalationState("failed", event, event.fallback),
+      };
+    case "escalation.declined":
+      return {
+        ...snapshot,
+        escalation: toEscalationState("declined", event, event.fallback),
       };
     case "error":
       return {

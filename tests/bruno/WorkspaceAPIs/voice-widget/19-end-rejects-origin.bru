@@ -1,0 +1,31 @@
+meta {
+  name: End rejects a disallowed origin
+  type: http
+  seq: 19
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/widget/sessions/{{WIDGET_END_CONVERSATION_ID}}/end
+  body: none
+  auth: none
+}
+
+headers {
+  X-API-KEY: {{WIDGET_END_KEY}}
+  X-TENANT-ID: {{WIDGET_TENANT_ID}}
+  X-Widget-Origin: https://evil.example.com
+}
+
+script:post-response {
+  test("refuses an end from outside the key allowlist", function() {
+    const conversationId = bru.getGlobalEnvVar("WIDGET_END_CONVERSATION_ID");
+    if (!conversationId) return;
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody()).to.include("origin");
+  });
+}
+
+docs {
+  > The end endpoint checks the same origin allowlist as session start, so a
+  > foreign page cannot end another site's widget call.
+}

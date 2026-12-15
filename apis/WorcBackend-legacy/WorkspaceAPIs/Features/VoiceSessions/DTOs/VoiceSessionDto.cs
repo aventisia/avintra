@@ -44,4 +44,8 @@ public sealed class VoiceSessionDto
     /// <summary>The configured tool-call cue URL, or null when sound effects are off.</summary>
     [JsonPropertyName("toolCallCueUrl")]
     public string? ToolCallCueUrl { get; init; }
+
+    /// <summary>The configured ambience URL, or null when sound effects are off.</summary>
+    [JsonPropertyName("ambienceUrl")]
+    public string? AmbienceUrl { get; init; }
 }

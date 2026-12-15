@@ -21,6 +21,17 @@ docs {
   - A tenant Twilio setting is optional. Without one, the number and outbound
     requests fail with `Twilio telephony is not configured.`; with one they fail
     at Twilio ownership validation. Both are the expected refusal.
+  - `VOICE_WORKER_TOKEN`, `VOICE_WORKER_CONVERSATION_ID`, and
+    `VOICE_WORKER_ROOM_NAME` - optional; a worker token minted by llmpipeline's
+    `issue_worker_token` for a live conversation, plus that conversation id and
+    room name. `27`, `29`, `30`, `31` exercise the worker scheme on transfer and
+    cancel: `27` proves the worker token authenticates and reaches validation,
+    `29` proves an invalid destination returns `destination_missing`, `30`
+    proves a token bound to another conversation is refused, and `31` cancels a
+    leg (already-ended is a valid 200). Set `VOICE_TRANSFER_EXPECT_DIALING=1`
+    when the tenant has a configured Twilio setting and matching escalation rule
+    so `27` also asserts `code = dialing`. Without these variables those requests
+    are skipped by their tests.
 
   ## Not automated
 

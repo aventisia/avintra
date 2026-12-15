@@ -19,12 +19,29 @@ const TRANSCRIPT_KEY = "ui_transcript";
 const TIMING_KEY = "voice_turn_timing";
 const HANDOVER_KEY = "voice_handover";
 const AGENT_KEY = "agent";
-const KB_CONTEXT_PATTERN = /\[Knowledge Base Context\][\s\S]*?\[\/Knowledge Base Context\]\s*/g;
+const KB_CONTEXT_OPEN = "[Knowledge Base Context]";
+const KB_CONTEXT_CLOSE = "[/Knowledge Base Context]";
 
 // IMPORTANT NOTE: pipeline calls saved the KB block as the caller message, so
 // calls recorded before the persistence fix still carry it in their rows. The
 // markers are duplicated from the backend kb_context_markers module.
-const toCallerText = (content: string): string => content.replace(KB_CONTEXT_PATTERN, "").trim();
+const toCallerText = (content: string): string => {
+  let result = "";
+  let cursor = 0;
+
+  while (cursor < content.length) {
+    const start = content.indexOf(KB_CONTEXT_OPEN, cursor);
+    if (start === -1) break;
+    const end = content.indexOf(KB_CONTEXT_CLOSE, start + KB_CONTEXT_OPEN.length);
+    if (end === -1) break;
+
+    result += content.slice(cursor, start);
+    cursor = end + KB_CONTEXT_CLOSE.length;
+    while (cursor < content.length && content.charAt(cursor).trim() === "") cursor += 1;
+  }
+
+  return (result + content.slice(cursor)).trim();
+};
 
 const toNumber = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -86,6 +103,11 @@ const handoverFromFrames = (frames: unknown): VoiceHandoverState | undefined => 
   return undefined;
 };
 
+const toBoolean = (value: unknown): boolean | null => (typeof value === "boolean" ? value : null);
+
+const toOptionalString = (value: unknown): string | undefined =>
+  typeof value === "string" && value ? value : undefined;
+
 const toLatency = (
   metadata: Record<string, unknown> | null | undefined,
 ): VoiceTurnLatency | undefined => {
@@ -101,8 +123,41 @@ const toLatency = (
     callerToSpeakingMs: toNumber(value.caller_to_speaking_ms),
     ttftMs: toNumber(value.ttft_ms),
     durationMs: toNumber(value.duration_ms),
+    ...(toOptionalString(value.engine) !== undefined
+      ? { engine: toOptionalString(value.engine) }
+      : {}),
+    ...(toOptionalString(value.turn_kind) !== undefined
+      ? { turnKind: toOptionalString(value.turn_kind) }
+      : {}),
+    ...(value.turn_index === undefined ? {} : { turnIndex: toNumber(value.turn_index) }),
+    ...(value.first_delta_ms === undefined ? {} : { firstDeltaMs: toNumber(value.first_delta_ms) }),
+    ...(value.t1_vad_end_ms === undefined ? {} : { t1VadEndMs: toNumber(value.t1_vad_end_ms) }),
+    ...(value.t2_eot_ms === undefined ? {} : { t2EotMs: toNumber(value.t2_eot_ms) }),
+    ...(value.t3_stt_final_ms === undefined
+      ? {}
+      : { t3SttFinalMs: toNumber(value.t3_stt_final_ms) }),
+    ...(value.t4_llm_start_ms === undefined
+      ? {}
+      : { t4LlmStartMs: toNumber(value.t4_llm_start_ms) }),
+    ...(value.t5_first_token_ms === undefined
+      ? {}
+      : { t5FirstTokenMs: toNumber(value.t5_first_token_ms) }),
+    ...(value.t6_tts_start_ms === undefined
+      ? {}
+      : { t6TtsStartMs: toNumber(value.t6_tts_start_ms) }),
+    ...(value.t7_first_tts_frame_ms === undefined
+      ? {}
+      : { t7FirstTtsFrameMs: toNumber(value.t7_first_tts_frame_ms) }),
+    ...(value.t8_first_publish_ms === undefined
+      ? {}
+      : { t8FirstPublishMs: toNumber(value.t8_first_publish_ms) }),
+    ...(value.tts_streamed === undefined ? {} : { ttsStreamed: toBoolean(value.tts_streamed) }),
   };
-  return Object.values(latency).some((ms) => ms !== null) ? latency : undefined;
+  return Object.values(latency).some(
+    (entry) => entry !== null && entry !== undefined && entry !== "",
+  )
+    ? latency
+    : undefined;
 };
 
 const toOutcome = (status: ConversationStatusEnum): VoiceConversationOutcome => {

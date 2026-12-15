@@ -105,6 +105,12 @@ class TwilioTransferHandler:
         if call_sid:
             await self._client.cancel(call_sid)
 
+    @property
+    def human_identity(self) -> str:
+        """The identity the gateway publishes for the connected human, if any."""
+
+        return self._human_identity
+
     async def _wait_for_human(self) -> bool:
         room = self._session.ctx.room
         joined = asyncio.Event()
@@ -138,6 +144,11 @@ class TwilioTransferHandler:
             agent_session.input.set_audio_enabled(enabled)
         except RuntimeError:
             return
+
+    def set_caller_audio_enabled(self, enabled: bool) -> None:
+        """Re-enable the caller's microphone after the human leg ends."""
+
+        self._set_caller_audio_enabled(enabled)
 
 
 def _rejected_code(destination_type: str) -> str:
