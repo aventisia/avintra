@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using JsonSerializer = System.Text.Json.JsonSerializer;
 using WorkspaceAPIs.Features.VoiceSessions.DTOs;
 using WorkspaceAPIs.Features.VoiceSessions.Helpers;
 
@@ -39,12 +41,20 @@ public interface IVoiceSessionService
     Task<ServiceResponse<bool>> EndSessionAsync(
         Guid conversationId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retrieves one caller-owned voice conversation with its history envelope.
+    /// </summary>
+    Task<ServiceResponse<VoiceConversationHistoryDto>> GetHistoryAsync(
+        Guid conversationId,
+        CancellationToken cancellationToken = default);
 }
 
 /// <inheritdoc />
 public sealed class VoiceSessionService : IVoiceSessionService
 {
     private const int RecordingUrlLifetimeMinutes = 5;
+    private const int MaxHistoryMessages = 1000;
     private static readonly TimeSpan VoiceSessionFreshness = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan PipelineSessionTimeout = TimeSpan.FromSeconds(15);
     private static readonly JsonSerializerOptions PipelineJsonOptions = new()
@@ -105,7 +115,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         if (!Enum.TryParse<VoiceAgentSettingsMode>(voiceSessionRequestDto.Mode, true, out var mode))
             return serviceResponse.Update("Voice session mode must be 'test' or 'live'.", 422);
 
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var stopwatch = Stopwatch.StartNew();
         var resolution = await _settingsResolver.ResolveAsync(
             voiceSessionRequestDto.FlowVersionId,
             mode,
@@ -150,6 +160,20 @@ public sealed class VoiceSessionService : IVoiceSessionService
                 return;
 
             await _unitOfWork.ConversationRepo.InsertAsync(conversation);
+            var historyConfig = VoiceHistoryConfigMapper.FromSettings(settings);
+            var historyMetadata = VoiceHistoryMetadata.BuildSessionMetadata(
+                mode == VoiceAgentSettingsMode.Test ? VoiceHistoryMetadata.ModeTest : VoiceHistoryMetadata.ModeLive,
+                VoiceHistoryConfigMapper.ToConfigObject(historyConfig));
+            await _unitOfWork.ConversationMessageRepo.InsertAsync(new ConversationMessage
+            {
+                Id = Guid.NewGuid(),
+                TenantId = conversation.TenantId,
+                ConversationId = conversation.Id,
+                Role = ConversationMessageSenderEnum.System,
+                Content = string.Empty,
+                Metadata = historyMetadata,
+                CreatedOn = DateTimeOffset.UtcNow,
+            });
             saved = await _unitOfWork.SaveAsync();
         });
 
@@ -275,6 +299,20 @@ public sealed class VoiceSessionService : IVoiceSessionService
                 return;
 
             await _unitOfWork.ConversationRepo.InsertAsync(conversation);
+            var historyConfig = VoiceHistoryConfigMapper.FromSettings(settings);
+            var historyMetadata = VoiceHistoryMetadata.BuildSessionMetadata(
+                VoiceHistoryMetadata.ModeLive,
+                VoiceHistoryConfigMapper.ToConfigObject(historyConfig));
+            await _unitOfWork.ConversationMessageRepo.InsertAsync(new ConversationMessage
+            {
+                Id = Guid.NewGuid(),
+                TenantId = conversation.TenantId,
+                ConversationId = conversation.Id,
+                Role = ConversationMessageSenderEnum.System,
+                Content = string.Empty,
+                Metadata = historyMetadata,
+                CreatedOn = DateTimeOffset.UtcNow,
+            });
             saved = await _unitOfWork.SaveAsync();
         });
 
@@ -444,6 +482,70 @@ public sealed class VoiceSessionService : IVoiceSessionService
         return serviceResponse.Update("Voice session ended.", 200, true);
     }
 
+    /// <inheritdoc />
+    public async Task<ServiceResponse<VoiceConversationHistoryDto>> GetHistoryAsync(
+        Guid conversationId,
+        CancellationToken cancellationToken = default)
+    {
+        var serviceResponse = ServiceResponse<VoiceConversationHistoryDto>.Create("Failed to get voice history.", 500);
+        var tenantId = _currentTenantService.CurrentTenantId;
+
+        var conversation = await _unitOfWork.ConversationRepo
+            .GetByConditionAsync(existing =>
+                existing.Id == conversationId &&
+                existing.TenantId == tenantId &&
+                existing.UserId == _userId &&
+                existing.Channel == ConversationChannelEnum.Voice)
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (conversation is null)
+            return serviceResponse.Update("Voice conversation not found.", 404);
+
+        // IMPORTANT NOTE: a voice call appends one row per turn, so the history read is capped instead of including every row.
+        var messages = await _unitOfWork.ConversationMessageRepo
+            .GetByConditionAsync(message =>
+                message.ConversationId == conversationId &&
+                message.TenantId == tenantId)
+            .IgnoreQueryFilters()
+            .OrderBy(message => message.CreatedOn)
+            .Take(MaxHistoryMessages)
+            .ToListAsync(cancellationToken);
+
+        var carrier = messages.FirstOrDefault(message => VoiceHistoryMetadata.IsInternal(message.Metadata));
+        VoiceHistorySessionDto? session = VoiceHistoryConfigMapper.FromCarrier(carrier?.Metadata);
+
+        var visibleMessages = ConversationRedactionHelpers.Visible(messages)
+            .Select(message => new ConversationMessageDto
+            {
+                Id = message.Id,
+                ConversationId = conversation.Id,
+                FlowVersionId = conversation.FlowVersionId ?? Guid.Empty,
+                Content = message.Content,
+                Role = message.Role,
+                Metadata = message.Metadata,
+                CreatedOn = message.CreatedOn,
+            })
+            .ToList();
+
+        return serviceResponse.Update("Voice history retrieved.", 200, new VoiceConversationHistoryDto
+        {
+            Conversation = new VoiceConversationHistoryConversationDto
+            {
+                Id = conversation.Id,
+                FlowVersionId = conversation.FlowVersionId,
+                Channel = conversation.Channel.ToString(),
+                VoiceSource = conversation.VoiceSource.ToString(),
+                Status = conversation.Status.ToString(),
+                CreatedOn = conversation.CreatedOn,
+                LastModifiedOn = conversation.LastModifiedOn,
+                UserId = conversation.UserId,
+            },
+            Session = session,
+            Messages = visibleMessages,
+        });
+    }
+
     private Conversation CreateVoiceConversation(Guid flowVersionId)
     {
         var spaceId = _currentTenantService.CurrentSpaceId;
@@ -510,7 +612,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
             voice_source = voiceSource.ToString(),
         };
         using var content = new StringContent(
-            System.Text.Json.JsonSerializer.Serialize(payload),
+            JsonSerializer.Serialize(payload),
             Encoding.UTF8,
             "application/json");
 
@@ -534,7 +636,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         }
 
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        var session = System.Text.Json.JsonSerializer.Deserialize<LlmPipelineVoiceSession>(body, PipelineJsonOptions);
+        var session = JsonSerializer.Deserialize<LlmPipelineVoiceSession>(body, PipelineJsonOptions);
 
         if (session is null ||
             string.IsNullOrWhiteSpace(session.RoomName) ||

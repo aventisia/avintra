@@ -1,12 +1,10 @@
+import { normalizeVoiceHistory, toVoiceHistoryInput } from "@avplatform/assistant-chat";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import { getMessages } from "../apis/voice-conversations.apis";
+import { getHistory } from "../apis/voice-conversations.apis";
 import { toVoiceCallActivity } from "../utils/voice-call-activity.util";
-import {
-  toVoiceConversationSummary,
-  toVoiceConversationTurns,
-} from "../utils/voice-conversation.util";
+import { toVoiceConversationSummary } from "../utils/voice-conversation.util";
 import {
   VOICE_CONVERSATIONS_QUERY_KEY,
   isVoiceConversation,
@@ -20,12 +18,45 @@ export const useVoiceConversations = (flowVersionId: string | undefined) =>
     select: (response) => response.data.filter(isVoiceConversation).map(toVoiceConversationSummary),
   });
 
-export const useVoiceConversationTurns = (conversationId: string | undefined) =>
+export const useVoiceConversationHistory = (conversationId: string | undefined) =>
   useQuery({
-    queryKey: [VOICE_CONVERSATIONS_QUERY_KEY, conversationId, "messages"],
-    queryFn: () => getMessages(conversationId as string),
+    queryKey: [VOICE_CONVERSATIONS_QUERY_KEY, conversationId, "history"],
+    queryFn: () => getHistory(conversationId as string),
     enabled: Boolean(conversationId),
-    select: (response) => toVoiceConversationTurns(response.data),
+    select: (response) => {
+      const history = response.data;
+      const input = toVoiceHistoryInput(
+        {
+          id: history.conversation.id,
+          flowVersionId: history.conversation.flowVersionId,
+          channel: history.conversation.channel,
+          voiceSource: history.conversation.voiceSource,
+          status: history.conversation.status,
+          createdOn: history.conversation.createdOn,
+          lastModifiedOn: history.conversation.lastModifiedOn,
+        },
+        history.session
+          ? {
+              schemaVersion: history.session.schemaVersion,
+              recorded: history.session.recorded,
+              mode: history.session.mode,
+              config: (history.session.config ?? null) as unknown as Record<string, unknown> | null,
+            }
+          : null,
+        history.messages.map((message) => ({
+          id: message.id,
+          content: message.content,
+          role: String(message.role),
+          metadata: (message.metadata ?? null) as Record<string, unknown> | null,
+          createdOn: message.createdOn,
+        })),
+      );
+      return {
+        view: normalizeVoiceHistory(input.conversation, input.session, input.rows),
+        session: input.session,
+        conversation: input.conversation,
+      };
+    },
   });
 
 /** Call activity of one version over the last `dayCount` days, shaped like agent run activity. */

@@ -625,6 +625,13 @@ class TestFrameMapping:
         ]
         assert all(item["conversation_id"] == claims.conversation_id for item in saved)
         assert all(item["request"].is_voice_agent for item in saved)
+        assert saved[1]["metadata"] == {
+            "voice_history": {
+                "schemaVersion": 1,
+                "kind": "annotations",
+                "interrupted": True,
+            }
+        }
         assert session.commits == 1
 
     def test_turn_cut_off_before_any_reply_joins_the_next_turn(self, monkeypatch):

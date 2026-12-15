@@ -828,19 +828,35 @@ class VoiceChatBridge:
         ), get_db_session_context(
             settings.POSTGRESQL_WORKSPACE_DB_NAME,
         ) as session:
-            await self._service.conversation_service.save_message(
-                db_session=session,
-                request=request,
-                user=self._user,
-                conversation_id=self._claims.conversation_id,
-                message=HumanMessage(content=transcript),
-            )
-            await self._service.conversation_service.save_message(
-                db_session=session,
-                request=request,
-                user=self._user,
-                conversation_id=self._claims.conversation_id,
-                message=AIMessage(content=reply),
-            )
-            await session.commit()
-        self._unanswered = ""
+            # IMPORTANT NOTE: the pair commits atomically, so a second-row
+            # failure never leaves a caller message with no reply behind.
+            try:
+                await self._service.conversation_service.save_message(
+                    db_session=session,
+                    request=request,
+                    user=self._user,
+                    conversation_id=self._claims.conversation_id,
+                    message=HumanMessage(content=transcript),
+                )
+                await self._service.conversation_service.save_message(
+                    db_session=session,
+                    request=request,
+                    user=self._user,
+                    conversation_id=self._claims.conversation_id,
+                    message=AIMessage(content=reply),
+                    metadata={
+                        "voice_history": {
+                            "schemaVersion": 1,
+                            "kind": "annotations",
+                            "interrupted": True,
+                        }
+                    },
+                )
+                await session.commit()
+                self._unanswered = ""
+            except Exception:
+                logger.exception(
+                    "[voice-agent] interrupted turn persistence failed conversation=%s",
+                    self._claims.conversation_id,
+                )
+                raise

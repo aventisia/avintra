@@ -1,5 +1,8 @@
-import { VoiceCaptions } from "@avplatform/assistant-chat";
-import type { VoiceCaptionTurn } from "@avplatform/assistant-chat";
+import {
+  VoiceHistorySidebar,
+  VoiceHistoryTranscript,
+  useVoiceHistorySelection,
+} from "@avplatform/assistant-chat";
 import { EmptyState } from "@avplatform/ui";
 import { Badge } from "@avplatform/ui/badge";
 import { Button } from "@avplatform/ui/buttons";
@@ -26,7 +29,7 @@ import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
 import { useVoiceConversationRecording } from "../hooks/useVoiceConversationRecording.hook";
 import {
-  useVoiceConversationTurns,
+  useVoiceConversationHistory,
   useVoiceConversations,
 } from "../hooks/useVoiceConversations.hook";
 import type {
@@ -34,7 +37,7 @@ import type {
   VoiceConversationOutcome,
   VoiceConversationSummary,
 } from "../types/voice-conversation.type";
-import { groupConversationsByDay, toActiveTurnId } from "../utils/voice-conversation.util";
+import { groupConversationsByDay } from "../utils/voice-conversation.util";
 import { VoiceConversationRecording } from "./VoiceConversationRecording";
 
 const OUTCOMES: Record<
@@ -79,18 +82,6 @@ const formatStartedAt = (iso: string) => {
     ? "-"
     : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 };
-
-const getAverageFirstAudio = (turns: VoiceCaptionTurn[]) => {
-  const timings = turns.flatMap((turn) => {
-    const firstAudioMs = turn.latency?.firstAudioMs;
-    return firstAudioMs != null ? [firstAudioMs] : [];
-  });
-  if (!timings.length) return "-";
-  return `${(timings.reduce((sum, ms) => sum + ms, 0) / timings.length / 1000).toFixed(1)} s`;
-};
-
-const getToolCount = (turns: VoiceCaptionTurn[]) =>
-  turns.reduce((count, turn) => count + (turn.toolCalls?.length ?? 0), 0);
 
 const CallLog = ({
   days,
@@ -157,33 +148,48 @@ const CallLog = ({
   );
 };
 
-const ConversationDetail = ({
-  conversation,
-  turns,
-  isLoadingTurns,
-  isTurnsError,
-  agentName,
-}: {
-  conversation: VoiceConversationSummary;
-  turns: VoiceCaptionTurn[];
-  isLoadingTurns: boolean;
-  isTurnsError: boolean;
-  agentName: string;
-}) => {
+const ConversationDetail = ({ conversation }: { conversation: VoiceConversationSummary }) => {
   const outcome = OUTCOMES[conversation.outcome];
   const recording = useVoiceConversationRecording(conversation.id);
   const [audioSeconds, setAudioSeconds] = useState(0);
   const recordingState = recording.data;
-  const activeTurnId = toActiveTurnId(
-    turns,
-    recordingState?.kind === "playable" ? recordingState.startedAt : undefined,
-    audioSeconds,
-  );
+  const {
+    data: history,
+    isLoading: isLoadingHistory,
+    isError: isHistoryError,
+  } = useVoiceConversationHistory(conversation.id);
+
+  const view = history?.view;
+  const session = history?.session ?? null;
+  const {
+    selectedItemId,
+    selectedEventId,
+    selectedItem,
+    selectedEvent,
+    handleSelectItem,
+    handleSelectEvent,
+    clearSelection,
+  } = useVoiceHistorySelection(view, conversation.id);
+  const recordingStartedAt =
+    recordingState?.kind === "playable" ? recordingState.startedAt : undefined;
+  const activeId = useMemo(() => {
+    if (!recordingStartedAt || audioSeconds <= 0 || !view) return undefined;
+    const startedAt = new Date(recordingStartedAt).getTime();
+    if (Number.isNaN(startedAt)) return undefined;
+    let active: string | undefined;
+    for (const item of view.items) {
+      const offset = (new Date(item.createdAt).getTime() - startedAt) / 1000;
+      if (!Number.isFinite(offset) || offset < 0 || offset > audioSeconds) continue;
+      active = item.id;
+    }
+    return active;
+  }, [recordingStartedAt, audioSeconds, view]);
+
   const stats = [
     { label: "Duration", value: formatDuration(conversation.durationMs) },
-    { label: "Turns", value: String(turns.length) },
-    { label: "Avg first audio", value: getAverageFirstAudio(turns) },
-    { label: "Tool calls", value: String(getToolCount(turns)) },
+    { label: "Messages", value: String(view?.stats.messages ?? 0) },
+    { label: "User turns", value: String(view?.stats.userTurns ?? 0) },
+    { label: "Tool calls", value: String(view?.stats.toolCalls ?? 0) },
   ];
 
   return (
@@ -213,27 +219,49 @@ const ConversationDetail = ({
         onTimeUpdate={setAudioSeconds}
       />
 
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="mx-auto flex max-w-2xl flex-col gap-4 px-6 py-5">
-          {isLoadingTurns ? (
-            <p className="text-body-sm text-muted-foreground">Loading transcript…</p>
-          ) : isTurnsError ? (
-            <p className="text-body-sm text-bad">The transcript could not be loaded.</p>
-          ) : turns.length ? (
-            <VoiceCaptions
-              turns={turns}
-              agentName={agentName}
-              callerName="Caller"
-              showLatency
-              activeTurnId={activeTurnId}
+      <div className="flex min-h-0 flex-1">
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="px-6 py-5">
+            {isLoadingHistory ? (
+              <p className="text-body-sm text-muted-foreground">Loading transcript…</p>
+            ) : isHistoryError ? (
+              <p className="text-body-sm text-bad">The transcript could not be loaded.</p>
+            ) : !view || view.isEmpty ? (
+              <p className="text-body-sm text-muted-foreground">No messages recorded</p>
+            ) : (
+              <>
+                {view.isReconstructed ? (
+                  <p className="mx-auto mb-3 w-full max-w-xl rounded bg-warn/10 px-3 py-2 text-2xs text-warn">
+                    Reconstructed from stored messages
+                  </p>
+                ) : null}
+                <VoiceHistoryTranscript
+                  items={view.items}
+                  selectedId={selectedItemId}
+                  activeId={activeId}
+                  onSelect={handleSelectItem}
+                />
+              </>
+            )}
+          </div>
+        </ScrollArea>
+        <aside
+          className="hidden w-[21rem] min-h-0 shrink-0 flex-col overflow-hidden border-l border-line md:flex"
+          aria-label="History details"
+        >
+          {view ? (
+            <VoiceHistorySidebar
+              events={view.events}
+              session={session}
+              selectedEventId={selectedEventId}
+              selectedEvent={selectedEvent}
+              selectedItem={selectedItem}
+              onSelectEvent={handleSelectEvent}
+              onCloseInspect={clearSelection}
             />
-          ) : (
-            <p className="text-body-sm text-muted-foreground">
-              No transcript was recorded for this call.
-            </p>
-          )}
-        </div>
-      </ScrollArea>
+          ) : null}
+        </aside>
+      </div>
     </div>
   );
 };
@@ -241,7 +269,6 @@ const ConversationDetail = ({
 /** Voice agent call log: calls grouped by day on the left, the selected call's transcript on the right. */
 export const VoiceConversations = () => {
   useFetchFlowToLoad();
-  const agentName = useCurrentFlowStore((state) => state.currentFlow.name) || "Agent";
   const flowVersionId = useCurrentFlowStore((state) => state.currentFlow.versionId);
   const {
     data: conversations = [],
@@ -254,11 +281,6 @@ export const VoiceConversations = () => {
 
   const selected =
     conversations.find((conversation) => conversation.id === selectedId) ?? days[0]?.entries[0];
-  const {
-    data: turns = [],
-    isLoading: isLoadingTurns,
-    isError: isTurnsError,
-  } = useVoiceConversationTurns(selected?.id);
 
   return (
     <div className="flex h-full bg-surface">
@@ -302,14 +324,7 @@ export const VoiceConversations = () => {
 
       <main className="flex min-w-0 flex-1 flex-col">
         {selected ? (
-          <ConversationDetail
-            key={selected.id}
-            conversation={selected}
-            turns={turns}
-            isLoadingTurns={isLoadingTurns}
-            isTurnsError={isTurnsError}
-            agentName={agentName}
-          />
+          <ConversationDetail key={selected.id} conversation={selected} />
         ) : (
           <EmptyState
             Icon={PhoneCallIcon}

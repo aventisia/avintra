@@ -363,6 +363,55 @@ def test_writer_failure_keeps_draining_without_raising(monkeypatch):
     assert [saved["content"] for saved in service.saved] == ["second"]
 
 
+def test_writer_interrupted_flag_set_only_when_truthy(monkeypatch):
+    _, service = _patch_writer(monkeypatch)
+
+    async def run() -> None:
+        writer = VoiceRealtimeTranscriptWriter(_claims(), _settings())
+        writer.start()
+        writer.add("assistant", "cut off", "agent-1", interrupted=True)
+        writer.add("assistant", "full reply", "agent-2", interrupted=None)
+        writer.add("assistant", "other", "agent-3", interrupted=False)
+        await writer.aclose()
+
+    asyncio.run(run())
+
+    assert service.saved[0]["metadata"]["voice_history"] == {
+        "schemaVersion": 1,
+        "kind": "annotations",
+        "interrupted": True,
+    }
+    assert "voice_history" not in (service.saved[1]["metadata"] or {})
+    assert "voice_history" not in (service.saved[2]["metadata"] or {})
+
+
+def test_writer_tool_call_args_are_deep_copied(monkeypatch):
+    _, service = _patch_writer(monkeypatch)
+    args = {"email": "jane@example.com", "nested": {"phone": "123"}}
+
+    async def run() -> None:
+        writer = VoiceRealtimeTranscriptWriter(_claims(), _settings())
+        writer.start()
+        writer.add_tool_call(
+            {
+                "tool_call_id": "call-1",
+                "name": "demo_lookup",
+                "content": "demo-result",
+                "status": "success",
+                "duration_ms": 42,
+                "args": args,
+            }
+        )
+        args["email"] = "mutated@example.com"
+        args["nested"]["phone"] = "mutated"
+        await writer.aclose()
+
+    asyncio.run(run())
+
+    stored = service.saved[0]["metadata"]["voice_history"]["toolArgs"]
+    assert stored == {"email": "jane@example.com", "nested": {"phone": "123"}}
+
+
 # ---------------------------------------------------------------------------
 # Chat-context seeding
 # ---------------------------------------------------------------------------

@@ -511,6 +511,13 @@ async def load_messages(
     for record in records:
         metadata = record.message_metadata or {}
 
+        # IMPORTANT NOTE: only the external (.NET) session carrier
+        # (voice_history.internal) is skipped; per-row annotations
+        # (toolArgs/interrupted) stay in history and replay normally.
+        voice_history = metadata.get("voice_history")
+        if isinstance(voice_history, dict) and voice_history.get("internal") is True:
+            continue
+
         # UI transcript rows exist only to rehydrate the chat UI; they must not
         # be replayed to the model as assistant messages.
         if metadata.get("ui_transcript"):

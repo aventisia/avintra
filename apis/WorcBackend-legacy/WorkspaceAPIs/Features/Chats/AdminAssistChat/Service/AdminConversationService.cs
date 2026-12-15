@@ -1,5 +1,8 @@
 using WorkspaceAPIs.Features.Chats.AdminAssistChat.Helpers;
+using WorkspaceAPIs.Features.VoiceSessions;
+using WorkspaceAPIs.Features.VoiceSessions.DTOs;
 using WorkspaceAPIs.Features.VoiceSessions.Helpers;
+using WorkspaceAPIs.Features.VoiceSessions.Service;
 
 namespace WorkspaceAPIs.Services;
 
@@ -70,6 +73,7 @@ public class AdminConversationService : IAdminConversationService
 
             // Order and return
             serviceResponse.Data = conversations
+                .Where(IsInVoiceTestScope)
                 .Adapt<List<AdminConversationDto>>()
                 .OrderByDescending(o => o.Timestamp)
                 .ToList();
@@ -117,6 +121,7 @@ public class AdminConversationService : IAdminConversationService
 
             var dto = conversationMessage.Adapt<AdminConversationMessageDto>();
             dto.RedactionAudit = AdminConversationHelpers.BuildRedactionAudit(conversationMessage.Messages);
+            dto.VoiceHistory = BuildVoiceHistory(conversationMessage);
             // IMPORTANT NOTE: recording metadata is best-effort; a storage failure must not
             // fail the whole transcript fetch.
             try
@@ -151,5 +156,49 @@ public class AdminConversationService : IAdminConversationService
         }
 
         return serviceResponse;
+    }
+
+    private static bool IsInVoiceTestScope(Conversation conversation)
+    {
+        if (conversation.Channel != ConversationChannelEnum.Voice)
+            return true;
+        // IMPORTANT NOTE: channel and phone rows stay in the admin conversation list; only live Studio rows are hidden here.
+        if (conversation.VoiceSource != ConversationVoiceSourceEnum.Studio)
+            return true;
+
+        var carrier = conversation.Messages
+            .OrderBy(message => message.CreatedOn)
+            .FirstOrDefault(message => ConversationRedactionHelpers.IsVoiceHistoryInternal(message.Metadata));
+        if (carrier?.Metadata is null)
+            return true;
+
+        var mode = VoiceHistoryMetadata.ReadMode(carrier.Metadata);
+        return !string.Equals(mode, VoiceHistoryMetadata.ModeLive, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static VoiceHistorySessionDto? BuildVoiceHistory(Conversation conversation)
+    {
+        if (conversation.Channel != ConversationChannelEnum.Voice)
+            return null;
+        if (conversation.VoiceSource != ConversationVoiceSourceEnum.Studio)
+            return null;
+
+        var carrier = conversation.Messages
+            .OrderBy(message => message.CreatedOn)
+            .FirstOrDefault(message => ConversationRedactionHelpers.IsVoiceHistoryInternal(message.Metadata));
+        var session = VoiceHistoryConfigMapper.FromCarrier(carrier?.Metadata);
+        if (session is null)
+            return new VoiceHistorySessionDto
+            {
+                SchemaVersion = VoiceHistoryMetadata.SchemaVersion,
+                Recorded = false,
+                Mode = VoiceHistoryMetadata.ModeNotRecorded,
+                Config = null,
+            };
+
+        if (string.Equals(session.Mode, VoiceHistoryMetadata.ModeLive, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        return session;
     }
 }
