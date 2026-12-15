@@ -23,6 +23,7 @@ from app.features.langgraph.tools.tool_config_utils import (
     APPROVAL_HUMAN,
     iter_tool_config_entries,
 )
+from app.features.langgraph.tools.voice.voice_tools import END_CALL_TOOL_NAME
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 from app.features.llm_providers.services.corsair_sidecar_service import (
     is_corsair_tool,
@@ -181,6 +182,10 @@ def request_tool_approvals(
             corsair_paths,
         )
         # Missing approval fails closed to "human".
+        # IMPORTANT NOTE: only a voice request is offered end_call, so a custom tool
+        # that borrows the name on any other request still waits for approval.
+        if request.is_voice_agent and lookup_name == END_CALL_TOOL_NAME:
+            continue
         if approval_map.get(lookup_name, DEFAULT_APPROVAL) == APPROVAL_AUTO:
             continue
         pending.append(

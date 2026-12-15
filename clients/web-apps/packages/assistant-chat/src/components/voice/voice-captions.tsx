@@ -80,14 +80,12 @@ const VoiceToolChip = ({ tool }: { tool: VoiceToolCall }) => (
         className="size-3 text-[color-mix(in_srgb,#0d9488_80%,var(--ink))]"
       />
     )}
-    {tool.name}
-    <span className="text-muted-foreground">
-      {tool.isRunning
-        ? "running…"
-        : tool.durationMs !== undefined
-          ? `${tool.durationMs} ms`
-          : "called"}
-    </span>
+    {tool.name.toUpperCase()}
+    {tool.isRunning ? (
+      <span className="text-muted-foreground">running…</span>
+    ) : tool.durationMs !== undefined ? (
+      <span className="text-muted-foreground">{`${tool.durationMs} ms`}</span>
+    ) : null}
   </span>
 );
 

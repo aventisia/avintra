@@ -16,6 +16,8 @@ from typing import Any, Awaitable, Callable
 from livekit import rtc
 
 from app.core.logger import logger
+from app.features.langgraph.tools.tool_executor import TOOL_STATUS_SUCCESS
+from app.features.langgraph.tools.voice.voice_tools import END_CALL_TOOL_NAME
 from app.features.redaction import sanitize_log_value
 from .contracts import (
     ERROR_CODE_CREDENTIALS_UNAVAILABLE,
@@ -155,6 +157,7 @@ class VoiceSessionEvents:
         self._publish = publish
         self._persist_turn = persist_turn
         self._engine = engine
+        self.on_end_call: Callable[[], None] | None = None
         self._started_at = time.perf_counter()
         self._state: str | None = None
         self._agent: dict[str, Any] | None = None
@@ -694,6 +697,13 @@ class VoiceSessionEvents:
 
     def tool_call(self, payload: Any, *, turn_id: int | None = None) -> None:
         self._emit("tool.call", tool=sanitize_log_value(payload), turnId=turn_id)
+        if (
+            self.on_end_call is not None
+            and isinstance(payload, dict)
+            and payload.get("name") == END_CALL_TOOL_NAME
+            and payload.get("status") == TOOL_STATUS_SUCCESS
+        ):
+            self.on_end_call()
 
     def skill_call(self, name: str, *, turn_id: int | None = None) -> None:
         name = name.strip()
