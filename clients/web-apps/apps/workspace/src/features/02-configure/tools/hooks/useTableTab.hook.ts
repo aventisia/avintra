@@ -7,20 +7,20 @@ import { DATA_QUERY_KEY, TABLE_TAB_QUERY_PARAM } from "../constants/tools-table.
  * merged tools list.
  *
  * The default ("all") tab merges the current-space (personal) and shared-with-user
- * lists; the "library" tab shows the platform default tools; "connectors" shows
- * the user's Home chat catalog. The query key is the base prefix of the lists so
+ * lists; the "library" tab shows the platform default tools with the user's
+ * connected catalog on top. The query key is the base prefix of the lists so
  * mutations refetch every one.
  */
 export const useTableTab = () => {
   const [searchParams] = useSearchParams();
 
-  const isPlatformTab = searchParams.get(TABLE_TAB_QUERY_PARAM) === "library";
-  const isConnectorsTab = searchParams.get(TABLE_TAB_QUERY_PARAM) === "connectors";
+  const tab = searchParams.get(TABLE_TAB_QUERY_PARAM);
+  // IMPORTANT NOTE: the My connectors tab folded into Library, so legacy ?tab=connectors links land here.
+  const isPlatformTab = tab === "library" || tab === "connectors";
   const isReadOnly = isPlatformTab;
 
   return {
     isPlatformTab,
-    isConnectorsTab,
     isReadOnly,
     queryKey: DATA_QUERY_KEY,
   };

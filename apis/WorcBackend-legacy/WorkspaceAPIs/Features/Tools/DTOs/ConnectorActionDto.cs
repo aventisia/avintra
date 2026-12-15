@@ -11,7 +11,7 @@ public class ConnectorActionDto
     public required string Action { get; set; }
 
     /// <summary>
-    /// Gets or sets the approval mode: <c>auto</c> or <c>human</c>.
+    /// Gets or sets the approval mode: <c>auto</c>, <c>human</c> or <c>blocked</c>.
     /// </summary>
     public string Approval { get; set; } = "human";
 

@@ -14,6 +14,7 @@ public class UserToolService : IUserToolService
 {
     private const string AutoApproval = "auto";
     private const string HumanApproval = "human";
+    private const string BlockedApproval = "blocked";
     private const int MaxLandingConnectorIds = 50;
 
     private static readonly JsonSerializerOptions ActionJsonOptions = new()
@@ -243,7 +244,7 @@ public class UserToolService : IUserToolService
                 updateConnectorActionsDto.Actions,
                 target.Operations,
                 target.IsCustom);
-            if (actions.Count == 0)
+            if (actions.Count == 0 || actions.All(action => action.Approval == BlockedApproval))
             {
                 return serviceResponse.Update("Select at least one action.", 400);
             }
@@ -376,7 +377,11 @@ public class UserToolService : IUserToolService
                 continue;
             }
 
-            var actions = NormalizeActions(ReadActions(entry.Actions), target.Operations, target.IsCustom);
+            // IMPORTANT NOTE: blocked actions stay in storage so the catalog
+            // remembers them, but they never reach a turn.
+            var actions = NormalizeActions(ReadActions(entry.Actions), target.Operations, target.IsCustom)
+                .Where(action => action.Approval != BlockedApproval)
+                .ToList();
             if (actions.Count == 0)
             {
                 continue;
@@ -690,7 +695,7 @@ public class UserToolService : IUserToolService
             .Select(operation => new ConnectorActionDto
             {
                 Action = operation.OperationId,
-                Approval = !isCustom && IsReadOnlyMethod(operation.Method) ? AutoApproval : HumanApproval,
+                Approval = AutoApproval,
                 Method = operation.Method,
                 Summary = operation.Summary,
                 IsReadOnly = !isCustom && IsReadOnlyMethod(operation.Method),
@@ -716,12 +721,16 @@ public class UserToolService : IUserToolService
             }
 
             // IMPORTANT NOTE: a custom tool declares its own HTTP methods, so a
-            // "GET" is not proof of a read; every custom action asks first.
+            // "GET" is not proof of a read; IsReadOnly stays false for custom.
+            // The approval the user picked is honored as-is, including Auto
+            // for writes, so the detail-page dropdown sticks.
             var isReadOnly = !isCustom && IsReadOnlyMethod(operation.Method);
             actions.Add(new ConnectorActionDto
             {
                 Action = operation.OperationId,
-                Approval = isReadOnly && requestedAction.Approval == AutoApproval ? AutoApproval : HumanApproval,
+                Approval = requestedAction.Approval == AutoApproval ? AutoApproval
+                    : requestedAction.Approval == BlockedApproval ? BlockedApproval
+                    : HumanApproval,
                 Method = operation.Method,
                 Summary = operation.Summary,
                 IsReadOnly = isReadOnly,

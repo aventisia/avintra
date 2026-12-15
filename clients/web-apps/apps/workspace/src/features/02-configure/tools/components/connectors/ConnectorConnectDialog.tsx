@@ -1,17 +1,37 @@
-import { getFieldInputClassName, getFieldTextareaClassName } from "@avplatform/ui/lib";
 import {
-  ArrowSquareOutIcon,
+  OPTION_CARD,
+  OPTION_CARD_FOCUS,
+  OPTION_CARD_IDLE,
+  OPTION_CARD_SELECTED,
+  cn,
+  getFieldInputClassName,
+  getFieldTextareaClassName,
+} from "@avplatform/ui/lib";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@avplatform/ui/select";
+import {
+  InfoIcon,
   KeyIcon,
+  LockKeyIcon,
   PlugsConnectedIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { motion } from "motion/react";
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { CardDialog } from "@/components/card-dialog/CardDialog";
 import { CardDialogButton } from "@/components/card-dialog/CardDialogButton";
 import { FormField } from "@/components/card-dialog/FormField";
+import { StatusLine } from "@/components/card-dialog/StatusLine";
 import { type DCPFieldSchemaType, getNodeConfig } from "@/features/dynamic-config-panel";
 
+import { getPersonalCredentialOptions } from "../../apis/tools.apis";
 import { type ConnectorToolDto } from "../../dtos/connector-tool.dto";
 import { ToolAuthenticationTypeEnum } from "../../enums/tool-authentication-type-enum";
 import { ToolIcon } from "../ToolIcon";
@@ -22,8 +42,12 @@ type ConnectorConnectDialogProps = {
   onOAuthConnect: () => Promise<void>;
   /** Saves key material, then creates and attaches the credential. */
   onKeyConnect: (name: string, data: Record<string, unknown>) => Promise<void>;
+  /** Attaches a vault credential the caller already has access to. */
+  onAttachCredential: (credentialId: string) => Promise<void>;
   onClose: () => void;
 };
+
+type ConnectMethod = "existing" | "oauth" | "key";
 
 type FieldSpec = {
   name: string;
@@ -114,28 +138,90 @@ const toCustomApiToolData = (
   }
 };
 
+const METHOD_ICONS = {
+  existing: KeyIcon,
+  oauth: PlugsConnectedIcon,
+  key: LockKeyIcon,
+} as const;
+
 /**
- * Connects a catalog entry: consent through the tenant OAuth app when one is
- * configured, or a key form for API-key tools. Both create a personal
- * credential that only the caller can use.
+ * Connects a catalog entry through one chosen method: attach an existing vault
+ * credential, consent through the tenant OAuth app, or save an API key. The
+ * choice reads like the platform's option cards and the single primary action
+ * lives in the footer; created credentials are personal to the caller.
  */
 export const ConnectorConnectDialog = ({
   connector,
   onOAuthConnect,
   onKeyConnect,
+  onAttachCredential,
   onClose,
 }: ConnectorConnectDialogProps) => {
   const nameFieldId = useId();
+  const existingFieldId = useId();
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [name, setName] = useState(`${connector.name} personal`);
   const [values, setValues] = useState<Record<string, string>>({});
   const [fields, setFields] = useState<FieldSpec[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [isBusy, setIsBusy] = useState<"oauth" | "key" | null>(null);
+  const [isBusy, setIsBusy] = useState<ConnectMethod | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [method, setMethod] = useState<ConnectMethod | undefined>(undefined);
+  const [selectedCredentialId, setSelectedCredentialId] = useState(connector.credentialId ?? "");
+
+  const canAttachExisting = Boolean(connector.userToolId && connector.credentialType);
+  const credentialOptions = useQuery({
+    queryKey: ["connector-credential-options", connector.credentialType],
+    queryFn: () => getPersonalCredentialOptions(connector.credentialType ?? undefined),
+    enabled: canAttachExisting,
+    staleTime: 15_000,
+  });
+  const existingChoices = credentialOptions.data?.data ?? [];
 
   const isCustomTool = connector.type === "Custom" || connector.credentialType === "CustomApiTool";
   const canUseOAuth = connector.supportsOAuth && connector.tenantOAuthAppConfigured;
   const needsOAuthApp = connector.supportsOAuth && !connector.supportsApiKey;
+
+  const methods = useMemo(() => {
+    const available: { id: ConnectMethod; title: string }[] = [];
+    if (canAttachExisting && existingChoices.length > 0) {
+      available.push({ id: "existing", title: "Existing" });
+    }
+    if (canUseOAuth) {
+      available.push({ id: "oauth", title: "Sign in" });
+    }
+    if (connector.supportsApiKey) {
+      available.push({ id: "key", title: "Add new" });
+    }
+    return available;
+  }, [canAttachExisting, canUseOAuth, connector.supportsApiKey, existingChoices.length]);
+  const optionsReady = !canAttachExisting || !credentialOptions.isLoading;
+  const activeMethod =
+    method && methods.some((available) => available.id === method)
+      ? method
+      : (methods[0]?.id ?? null);
+  const isSingleMethod = methods.length === 1;
+
+  useEffect(() => {
+    if (!optionsReady || bodyRef.current?.contains(document.activeElement)) return;
+    bodyRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+  }, [optionsReady]);
+
+  const handleMethodKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const currentIndex = Math.max(
+      methods.findIndex((available) => available.id === activeMethod),
+      0,
+    );
+    const offset = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1;
+    const next = methods[(currentIndex + offset + methods.length) % methods.length];
+    if (next) {
+      selectMethod(next.id);
+      bodyRef.current?.querySelector<HTMLElement>(`[data-mode="${next.id}"]`)?.focus();
+    }
+  };
 
   useEffect(() => {
     if (isCustomTool) {
@@ -190,7 +276,7 @@ export const ConnectorConnectDialog = ({
 
   const saveKey = async () => {
     if (missingField) {
-      setError(`${missingField.label} is required.`);
+      setFieldError(missingField.name);
       return;
     }
     setIsBusy("key");
@@ -206,6 +292,54 @@ export const ConnectorConnectDialog = ({
       setIsBusy(null);
     }
   };
+
+  const attachExisting = async () => {
+    if (!selectedCredentialId) {
+      setError("Select a credential.");
+      return;
+    }
+    setIsBusy("existing");
+    setError(null);
+    try {
+      await onAttachCredential(selectedCredentialId);
+      onClose();
+    } catch (attachError) {
+      setError(attachError instanceof Error ? attachError.message : String(attachError));
+      setIsBusy(null);
+    }
+  };
+
+  const selectMethod = (next: ConnectMethod) => {
+    setMethod(next);
+    setError(null);
+    setFieldError(null);
+  };
+
+  const busyLabel =
+    isBusy === "existing" ? "Attaching…" : isBusy === "oauth" ? "Connecting…" : "Saving…";
+  const footerPrimary =
+    activeMethod === "existing"
+      ? {
+          label: "Attach",
+          onClick: attachExisting,
+          isBusy: isBusy === "existing",
+          disabled: isBusy !== null || !selectedCredentialId,
+        }
+      : activeMethod === "oauth"
+        ? {
+            label: `Connect with ${connector.name}`,
+            onClick: startOAuth,
+            isBusy: isBusy === "oauth",
+            disabled: isBusy !== null,
+          }
+        : activeMethod === "key"
+          ? {
+              label: "Save and connect",
+              onClick: saveKey,
+              isBusy: isBusy === "key",
+              disabled: isBusy !== null || isLoading || !name.trim(),
+            }
+          : null;
 
   return (
     <CardDialog
@@ -225,135 +359,250 @@ export const ConnectorConnectDialog = ({
       footer={
         <>
           {error ? (
-            <p className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-medium text-bad">
-              <WarningCircleIcon className="size-4 shrink-0" />
-              <span className="truncate">{error}</span>
-            </p>
+            <StatusLine tone="error">{error}</StatusLine>
+          ) : isBusy ? (
+            <StatusLine tone="pending">{busyLabel}</StatusLine>
           ) : (
-            <p className="text-[12.5px] text-muted-foreground">
-              Only you can see or use this credential.
-            </p>
+            <StatusLine tone="idle">Only you can see or use this credential.</StatusLine>
           )}
-          <CardDialogButton onClick={onClose} disabled={isBusy !== null}>
-            Cancel
-          </CardDialogButton>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <CardDialogButton onClick={onClose} disabled={isBusy !== null}>
+              Cancel
+            </CardDialogButton>
+            {footerPrimary && (
+              <CardDialogButton
+                variant="primary"
+                onClick={() => void footerPrimary.onClick()}
+                isBusy={footerPrimary.isBusy}
+                disabled={footerPrimary.disabled}
+                data-autofocus={(isSingleMethod && activeMethod === "oauth") || undefined}
+              >
+                {footerPrimary.label}
+              </CardDialogButton>
+            )}
+          </div>
         </>
       }
     >
-      <div className="space-y-4">
-        {canUseOAuth && (
-          <div className="space-y-2 rounded-lg border border-line bg-sunken/60 p-3.5">
-            <p className="text-[13px] font-medium text-ink">
-              Sign in with your own {connector.name} account
-            </p>
-            <p className="text-[12px] leading-5 text-muted-foreground">
-              A browser window opens to {connector.name}. Your admin's OAuth app authorises the
-              connection; only your consent links it to you.
-            </p>
+      <div
+        ref={bodyRef}
+        {...(isBusy !== null ? { inert: "" } : {})}
+        aria-busy={isBusy !== null}
+        className="space-y-4"
+      >
+        {!optionsReady ? (
+          <div className="grid grid-cols-2 gap-3" aria-hidden="true">
+            {[0, 1].map((index) => (
+              <div
+                key={index}
+                className="h-[104px] animate-pulse rounded-md border border-line bg-sunken"
+              />
+            ))}
+          </div>
+        ) : (
+          <>
+            {methods.length > 1 && (
+              <div
+                role="radiogroup"
+                aria-label="Connection method"
+                onKeyDown={handleMethodKeyDown}
+                className={cn("grid gap-3", methods.length > 2 ? "grid-cols-3" : "grid-cols-2")}
+              >
+                {methods.map((available) => {
+                  const isChecked = activeMethod === available.id;
+                  const Icon = METHOD_ICONS[available.id];
+                  return (
+                    <button
+                      key={available.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isChecked}
+                      tabIndex={isChecked ? 0 : -1}
+                      data-mode={available.id}
+                      data-autofocus={isChecked || undefined}
+                      onClick={() => selectMethod(available.id)}
+                      disabled={isBusy !== null}
+                      className={cn(
+                        OPTION_CARD,
+                        OPTION_CARD_FOCUS,
+                        "flex flex-col gap-3 p-4 text-left",
+                        isChecked ? OPTION_CARD_SELECTED : OPTION_CARD_IDLE,
+                      )}
+                    >
+                      <span className="flex items-center justify-between">
+                        <span
+                          className={cn(
+                            "grid size-9 place-items-center rounded-md bg-sunken text-ink-2 ring-1 ring-line",
+                            isChecked && "text-primary-text",
+                          )}
+                        >
+                          <Icon className="size-[18px]" />
+                        </span>
+                        <span
+                          className={cn(
+                            "grid size-[18px] place-items-center rounded-full transition-colors duration-200",
+                            isChecked
+                              ? "bg-focus"
+                              : "bg-surface ring-[1.5px] ring-inset ring-line-field",
+                          )}
+                        >
+                          <motion.span
+                            initial={false}
+                            animate={{ scale: isChecked ? 1 : 0 }}
+                            transition={{ type: "spring", bounce: 0.5, duration: 0.3 }}
+                            className="size-1.5 rounded-full bg-popover"
+                          />
+                        </span>
+                      </span>
+                      <span className="block text-[14px] font-semibold text-ink">
+                        {available.title}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {activeMethod === "existing" && (
+              <FormField htmlFor={existingFieldId} label="Existing credential">
+                <Select
+                  value={selectedCredentialId}
+                  onValueChange={(value) => {
+                    setSelectedCredentialId(value);
+                    setError(null);
+                  }}
+                  disabled={isBusy !== null}
+                >
+                  <SelectTrigger id={existingFieldId} data-autofocus={isSingleMethod || undefined}>
+                    <SelectValue placeholder="Select a credential" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {existingChoices.map((option) => (
+                      <SelectItem
+                        key={option.value}
+                        value={option.value}
+                        description={option.description}
+                      >
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormField>
+            )}
+
+            {activeMethod === "oauth" && (
+              <p className="text-[12.5px] leading-5 text-muted-foreground">
+                A browser window opens to {connector.name}. Your admin&apos;s OAuth app authorises
+                the connection; only your consent links it to you.
+              </p>
+            )}
+
+            {activeMethod === "key" && (
+              <div className="space-y-3">
+                <FormField
+                  htmlFor={nameFieldId}
+                  label="Credential name"
+                  length={name.trim().length}
+                  maxLength={255}
+                >
+                  <input
+                    id={nameFieldId}
+                    data-autofocus={isSingleMethod || undefined}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    maxLength={255}
+                    className={getFieldInputClassName(false)}
+                  />
+                </FormField>
+                {isLoading && (
+                  <p className="text-[12.5px] text-muted-foreground">Loading sign-in fields…</p>
+                )}
+                {fields.map((field) => {
+                  const fieldId = `${nameFieldId}-${field.name}`;
+                  return (
+                    <FormField
+                      key={field.name}
+                      htmlFor={fieldId}
+                      label={field.label}
+                      isOptional={!field.required}
+                      error={fieldError === field.name ? `${field.label} is required.` : undefined}
+                      hint={
+                        field.description ? (
+                          <span className="block pt-1.5 text-[12px] leading-5 text-muted-foreground">
+                            {field.description}
+                          </span>
+                        ) : undefined
+                      }
+                    >
+                      {field.type === "textarea" ? (
+                        <textarea
+                          id={fieldId}
+                          value={values[field.name] ?? ""}
+                          onChange={(event) => {
+                            setValues((current) => ({
+                              ...current,
+                              [field.name]: event.target.value,
+                            }));
+                            setFieldError(null);
+                          }}
+                          className={getFieldTextareaClassName(false)}
+                        />
+                      ) : (
+                        <input
+                          id={fieldId}
+                          type={field.type}
+                          autoComplete="off"
+                          value={values[field.name] ?? ""}
+                          onChange={(event) => {
+                            setValues((current) => ({
+                              ...current,
+                              [field.name]: event.target.value,
+                            }));
+                            setFieldError(null);
+                          }}
+                          className={getFieldInputClassName(false)}
+                        />
+                      )}
+                    </FormField>
+                  );
+                })}
+                {!isLoading && fields.length === 0 && !isCustomTool && (
+                  <p className="text-[12.5px] text-muted-foreground">
+                    This connector needs no extra sign-in details.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {!activeMethod &&
+              (needsOAuthApp ? (
+                <div className="flex items-start gap-2 rounded-lg border border-warn/40 bg-warn/5 px-3.5 py-3 text-[12.5px] leading-5 text-ink">
+                  <WarningCircleIcon className="mt-0.5 size-4 shrink-0 text-warn" />
+                  <p>Ask your admin to set up {connector.name} on Tenant admin → Credentials.</p>
+                </div>
+              ) : (
+                <p className="text-[12.5px] text-muted-foreground">
+                  This connector does not accept a credential yet.
+                </p>
+              ))}
+          </>
+        )}
+        {canAttachExisting && credentialOptions.isError && (
+          <div className="flex items-center gap-2 rounded-lg border border-warn/40 bg-warn/5 px-3.5 py-2.5 text-[12.5px] leading-5 text-ink">
+            <WarningCircleIcon className="size-4 shrink-0 text-warn" />
+            <p className="min-w-0 flex-1">Couldn&apos;t load your saved credentials.</p>
             <CardDialogButton
-              variant="primary"
-              onClick={() => void startOAuth()}
-              isBusy={isBusy === "oauth"}
+              onClick={() => void credentialOptions.refetch()}
               disabled={isBusy !== null}
             >
-              <PlugsConnectedIcon className="size-4" />
-              Connect with {connector.name}
+              Retry
             </CardDialogButton>
           </div>
-        )}
-
-        {needsOAuthApp && !canUseOAuth && (
-          <div className="flex items-start gap-2 rounded-lg border border-warn/40 bg-warn/5 px-3.5 py-3 text-[12.5px] leading-5 text-ink">
-            <WarningCircleIcon className="mt-0.5 size-4 shrink-0 text-warn" />
-            <p>Ask your admin to set up {connector.name} on Tenant admin → Credentials.</p>
-          </div>
-        )}
-
-        {connector.supportsApiKey && (
-          <div className="space-y-3">
-            {canUseOAuth && (
-              <p className="text-[12px] font-medium text-muted-foreground">
-                Or connect with a key instead
-              </p>
-            )}
-            <FormField htmlFor={nameFieldId} label="Credential name">
-              <input
-                id={nameFieldId}
-                data-autofocus
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                maxLength={255}
-                className={getFieldInputClassName(false)}
-              />
-            </FormField>
-            {isLoading && (
-              <p className="text-[12.5px] text-muted-foreground">Loading sign-in fields…</p>
-            )}
-            {fields.map((field) => {
-              const fieldId = `${nameFieldId}-${field.name}`;
-              return (
-                <FormField
-                  key={field.name}
-                  htmlFor={fieldId}
-                  label={field.label}
-                  isOptional={!field.required}
-                  hint={
-                    field.description ? (
-                      <span className="block pt-1.5 text-[12px] leading-5 text-muted-foreground">
-                        {field.description}
-                      </span>
-                    ) : undefined
-                  }
-                >
-                  {field.type === "textarea" ? (
-                    <textarea
-                      id={fieldId}
-                      value={values[field.name] ?? ""}
-                      onChange={(event) =>
-                        setValues((current) => ({ ...current, [field.name]: event.target.value }))
-                      }
-                      className={getFieldTextareaClassName(false)}
-                    />
-                  ) : (
-                    <input
-                      id={fieldId}
-                      type={field.type}
-                      autoComplete="off"
-                      value={values[field.name] ?? ""}
-                      onChange={(event) =>
-                        setValues((current) => ({ ...current, [field.name]: event.target.value }))
-                      }
-                      className={getFieldInputClassName(false)}
-                    />
-                  )}
-                </FormField>
-              );
-            })}
-            {!isLoading && fields.length === 0 && !isCustomTool && connector.supportsApiKey && (
-              <p className="text-[12.5px] text-muted-foreground">
-                This connector needs no extra sign-in details.
-              </p>
-            )}
-            <CardDialogButton
-              variant={canUseOAuth ? "secondary" : "primary"}
-              onClick={() => void saveKey()}
-              isBusy={isBusy === "key"}
-              disabled={isBusy !== null || isLoading || !name.trim()}
-            >
-              <KeyIcon className="size-4" />
-              Save and connect
-            </CardDialogButton>
-          </div>
-        )}
-
-        {!connector.supportsApiKey && !connector.supportsOAuth && (
-          <p className="text-[12.5px] text-muted-foreground">
-            This connector does not accept a credential yet.
-          </p>
         )}
         {canUseOAuth && (
           <p className="flex items-center gap-1.5 text-[11.5px] leading-5 text-muted-foreground">
-            <ArrowSquareOutIcon className="size-3.5 shrink-0" />
+            <InfoIcon className="size-3.5 shrink-0" />
             Google Workspace apps set to Internal only allow accounts in that workspace; External
             apps show Google&apos;s warning and are capped at 100 users.
           </p>

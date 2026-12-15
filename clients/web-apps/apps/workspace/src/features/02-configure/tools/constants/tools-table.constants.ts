@@ -1,4 +1,4 @@
-import { BooksIcon, PlugIcon } from "@phosphor-icons/react";
+import { BooksIcon } from "@phosphor-icons/react";
 import { InitialTableState } from "@tanstack/react-table";
 
 import { ResourceAccessTypeEnum } from "@/features/resource-user-access/enums/resource-access-type-enum";
@@ -58,7 +58,6 @@ export const DETAIL_DATA_QUERY_KEY = ["tool-details"];
 export const TABLE_VIEW_TABS = [
   { label: "All", value: "all" },
   { label: "Library", value: "library", icon: BooksIcon },
-  { label: "My connectors", value: "connectors", icon: PlugIcon },
 ] as const;
 
 export const getDialogHeadingDescription = (crudAction: "create" | "read" | "update") => {

@@ -54,6 +54,7 @@ import SupportTicketsV2Page from "./pages/05-tenant-admin/SupportTicketsV2Page";
 import { TenantPage } from "./pages/05-tenant-admin/TenantPage";
 import { TenantSkillsLibraryPage } from "./pages/05-tenant-admin/TenantSkillsLibraryPage";
 import { TenantTemplatesApprovalPage } from "./pages/05-tenant-admin/TenantTemplatesApprovalPage";
+import { TenantToolsLibraryPage } from "./pages/05-tenant-admin/TenantToolsLibraryPage";
 import { TenantVaultCredentialsPage } from "./pages/05-tenant-admin/TenantVaultCredentialsPage";
 import { UsersPage } from "./pages/05-tenant-admin/UsersPage";
 import { CreditPlansPage } from "./pages/06-super-admin/CreditPlansPage";
@@ -344,6 +345,10 @@ const routerConfig: RouteObject[] = [
                 ),
               },
             ],
+          },
+          {
+            path: "tools-library",
+            element: <TenantToolsLibraryPage />,
           },
           {
             path: "usage",

@@ -483,6 +483,11 @@ public class ToolService : IToolService
                 return serviceResponse.Update("Tool not found.", 404);
             }
 
+            if (await IsLibraryToolAsync(toolToUpdate))
+            {
+                return serviceResponse.Update("Library tools can only be updated from the tool library.", 403);
+            }
+
             var prodUpdateBlock = ProdResourceUpdateGuard.Validate<ToolDto>(
                 toolToUpdate.EnvType,
                 _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()),
@@ -625,6 +630,16 @@ public class ToolService : IToolService
         return serviceResponse;
     }
 
+    private async Task<bool> IsLibraryToolAsync(Tool tool)
+    {
+        if (tool.Type == ComponentTypeEnum.Platform)
+        {
+            return true;
+        }
+
+        return await FindLibraryToolAsync(tool.Id, tool.Name) is not null;
+    }
+
     private async Task<ToolDto?> FindLibraryToolDtoAsync(Tool tool)
     {
         if (tool.Type != ComponentTypeEnum.Platform)
@@ -697,6 +712,11 @@ public class ToolService : IToolService
                 return serviceResponse.Update("Tool not found.", 404);
             }
 
+            if (await IsLibraryToolAsync(toolToDelete))
+            {
+                return serviceResponse.Update("Library tools can only be deleted from the tool library.", 403);
+            }
+
             var namePattern = ToolNameMatchHelpers.ToExactMatchPattern(toolToDelete.Name.ToLowerInvariant());
             var guardBlock = await DeleteResourceGuard.ValidateAsync(
                 _unitOfWork.ToolRepo,
@@ -763,6 +783,11 @@ public class ToolService : IToolService
             var blockedNames = new List<string>();
             foreach (var tool in toolsToDelete)
             {
+                if (await IsLibraryToolAsync(tool))
+                {
+                    return serviceResponse.Update("Library tools can only be deleted from the tool library.", 403, 0);
+                }
+
                 var (canDelete, _) = await _resourceUserAccessService.GetResourceAccessAsync(
                     _currentUserId,
                     tool.Id,
@@ -839,6 +864,11 @@ public class ToolService : IToolService
             if (toolToUpdate == null)
             {
                 return serviceResponse.Update("Tool not found.", 404);
+            }
+
+            if (await IsLibraryToolAsync(toolToUpdate))
+            {
+                return serviceResponse.Update("Library tools can only be switched on or off from the tool library.", 403);
             }
 
             var prodUpdateBlock = ProdResourceUpdateGuard.Validate<ToolDto>(

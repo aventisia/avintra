@@ -272,6 +272,14 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         type: ["Commercial", "Enterprise", "Community"],
       },
       {
+        permissions: ["TA", "OM"],
+        Icon: WrenchIcon,
+        name: "Tool library",
+        route: "/tenant/tools-library",
+        hub: "admin",
+        type: ["Commercial", "Enterprise", "Community"],
+      },
+      {
         permissions: ["TA"],
         Icon: WalletIcon,
         name: "Usage",

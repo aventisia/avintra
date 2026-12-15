@@ -10,14 +10,17 @@ import { useDocumentTitle } from "@avplatform/ui/hooks";
 import { RecordSheetLoading, RecordSheetUnavailable } from "@avplatform/ui/record-sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@avplatform/ui/tabs";
 import { WrenchIcon } from "@phosphor-icons/react";
+import { useMemo } from "react";
 import { NavLink, useParams, useSearchParams } from "react-router-dom";
 
 import { TABLE_HEADING } from "../../constants/tools-table.constants";
+import { useConnectorCatalog } from "../../hooks/useConnectorCatalog.hook";
 import { useFetchToolDetails } from "../../hooks/useFetchToolDetails.hook";
 import { useTableTab } from "../../hooks/useTableTab.hook";
 import { getToolsListPath } from "../../utils/tool-details-path.util";
 import { getToolDisplayName } from "../../utils/tool-name-formatter";
 import { normalizeToolOperations } from "../../utils/tool-operations.util";
+import { ConnectorConnectDialog } from "../connectors/ConnectorConnectDialog";
 import { OperationList } from "./OperationList";
 import { ToolDetailsFacts } from "./ToolDetailsFacts";
 import { ToolDetailsHero } from "./ToolDetailsHero";
@@ -25,18 +28,37 @@ import { ToolSpecification } from "./ToolSpecification";
 
 /**
  * Tool page: banner, operations and specification tabs, and a details sidebar.
+ * The operations list carries the personal Home-chat wiring inline when the
+ * tool is in the user's catalog.
  */
 export const ToolDetailsPage = () => {
   const { id = "" } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
   const { isPlatformTab } = useTableTab();
   const { tool, isLoading } = useFetchToolDetails(id);
+  const catalog = useConnectorCatalog();
+  const dialog = catalog.dialog;
+  const entry = tool
+    ? catalog.connectors.find(
+        (connector) => connector.toolId === tool.id && connector.type === tool.type,
+      )
+    : undefined;
 
   const toolName = getToolDisplayName(tool?.name ?? searchParams.get("tool") ?? "") || "Tool";
   const toolsPath = getToolsListPath(isPlatformTab);
   useDocumentTitle(`${toolName} - ${TABLE_HEADING}`);
 
-  const operations = normalizeToolOperations(tool);
+  const operations = useMemo(() => normalizeToolOperations(tool), [tool]);
+
+  const addEntry = () => {
+    if (!entry || entry.isAdded) return;
+    void catalog.addToCatalog(entry);
+  };
+
+  const connectEntry = () => {
+    if (!entry?.isAdded) return;
+    catalog.setDialog({ kind: "connect", connector: entry });
+  };
 
   return (
     <div className="space-y-4 pb-4 pt-[17px]">
@@ -60,7 +82,11 @@ export const ToolDetailsPage = () => {
       {!isLoading && !tool && <RecordSheetUnavailable Icon={WrenchIcon} recordLabel="Tool" />}
       {tool && (
         <>
-          <ToolDetailsHero tool={tool} operationCount={operations.length} />
+          <ToolDetailsHero
+            tool={tool}
+            operationCount={operations.length}
+            isConnected={Boolean(entry?.credentialId)}
+          />
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
             <Tabs defaultValue="operations" className="min-w-0">
               <TabsList>
@@ -73,7 +99,23 @@ export const ToolDetailsPage = () => {
                 {tool.openApiSpec && <TabsTrigger value="specification">Specification</TabsTrigger>}
               </TabsList>
               <TabsContent value="operations" className="mt-3">
-                <OperationList operations={operations} />
+                <OperationList
+                  operations={operations}
+                  wiring={
+                    entry
+                      ? {
+                          entry,
+                          onSaveActions: async (actions) => {
+                            if (!entry.userToolId) throw new Error("Connector not found.");
+                            await catalog.saveActions(entry.userToolId, actions);
+                          },
+                          onAdd: addEntry,
+                          onConnect: connectEntry,
+                          connectBusy: catalog.busyToolId === tool.id,
+                        }
+                      : undefined
+                  }
+                />
               </TabsContent>
               {tool.openApiSpec && (
                 <TabsContent value="specification" className="mt-3">
@@ -86,6 +128,21 @@ export const ToolDetailsPage = () => {
             </div>
           </div>
         </>
+      )}
+
+      {dialog?.kind === "connect" && (
+        <ConnectorConnectDialog
+          connector={dialog.connector}
+          onOAuthConnect={() => catalog.startOAuth(dialog.connector)}
+          onKeyConnect={(name, credentialData) =>
+            catalog.saveKey(dialog.connector, name, credentialData)
+          }
+          onAttachCredential={async (credentialId) => {
+            if (!dialog.connector.userToolId) throw new Error("Connector not found.");
+            await catalog.attachCredential(dialog.connector.userToolId, credentialId);
+          }}
+          onClose={() => catalog.setDialog(null)}
+        />
       )}
     </div>
   );

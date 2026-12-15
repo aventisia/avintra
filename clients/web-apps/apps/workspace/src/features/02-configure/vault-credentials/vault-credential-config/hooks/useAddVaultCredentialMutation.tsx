@@ -40,7 +40,7 @@ export const useAddVaultCredentialMutation = () => {
       const isOAuth = scope !== "tenant" && isOAuthCredentialType(payload?.type);
       if (scope === "tenant" && isOAuthCredentialType(payload?.type)) {
         toast.info(
-          "OAuth app saved. Users can now connect their own accounts from Tools → My connectors.",
+          "OAuth app saved. Users can now connect their own accounts from Tools → Library.",
           { className: "sonner-toaster-sm" },
         );
       }

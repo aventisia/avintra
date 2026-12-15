@@ -96,7 +96,7 @@ Endpoints on `ToolsController`:
 | `GET` | `my-connectors?addedOnly=` | Usable library tools plus accessible custom tools, with the caller's entry and credential state. |
 | `POST` | `my-connectors` | Add a tool to the caller's catalog (reactivates an existing row). |
 | `DELETE` | `my-connectors/{userToolId}` | Remove from the catalog; sets `IsActive = false` and keeps the credential. |
-| `PUT` | `my-connectors/{userToolId}/actions` | Replace allowed actions and approval modes. Write actions stay `human`. |
+| `PUT` | `my-connectors/{userToolId}/actions` | Replace actions and approval modes (`auto`, `human`, `blocked`). Blocked actions are stored but never reach a turn. At least one non-blocked action is required. |
 
 Every custom-tool action stays `human`, whatever HTTP method it declares: a custom
 tool defines its own methods, so a `GET` is not proof of a read.

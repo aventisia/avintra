@@ -14,7 +14,7 @@ import {
 import { useOAuthConnect } from "@/features/02-configure/vault-credentials/vault-credential-config/hooks/useOAuthConnect";
 
 export const HOME_CHAT_CONNECTORS_QUERY_KEY = ["home-chat-connectors"] as const;
-export const MY_CONNECTORS_ROUTE = "/configure/tools?tab=connectors";
+export const MY_CONNECTORS_ROUTE = "/configure/tools?tab=library";
 
 /**
  * The user's connector catalog for the Home composer: the per-chat switch

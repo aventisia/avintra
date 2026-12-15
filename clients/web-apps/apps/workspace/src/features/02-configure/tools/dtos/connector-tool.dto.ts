@@ -1,7 +1,7 @@
 import { ComponentTypeEnum } from "../enums/component-type-enum";
 import { ToolAuthenticationTypeEnum } from "../enums/tool-authentication-type-enum";
 
-export type ConnectorApproval = "auto" | "human";
+export type ConnectorApproval = "auto" | "human" | "blocked";
 
 export interface ConnectorActionDto {
   action: string;

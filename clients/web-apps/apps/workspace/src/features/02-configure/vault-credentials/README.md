@@ -95,7 +95,7 @@ is the app every user connects through, so the tenant scope does not open the
 consent popup on create; the form explains the per-user flow and Google's
 Internal/External limits. Space and tenant scopes remain separate.
 
-Personal credentials are created from Tools → My connectors, not from this table.
+Personal credentials are created from Tools → Library, not from this table.
 The connector dialog calls the owner-scoped `/vault-credential/personal` endpoints
 and reuses `useOAuthConnect` with a personal status reader; personal rows never
 appear in this table, its pickers or the tenant and platform lists.
