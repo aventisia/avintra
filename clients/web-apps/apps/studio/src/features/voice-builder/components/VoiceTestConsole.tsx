@@ -1,11 +1,8 @@
 import { VoiceCallView } from "@avplatform/assistant-chat";
-import { Badge } from "@avplatform/ui/badge";
 import { Button } from "@avplatform/ui/buttons";
 import { cn } from "@avplatform/ui/lib";
-import { PhoneIcon } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useState } from "react";
 
-import { DetailPaneHeader } from "@/components/panel/components/DetailPaneHeader";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
 import { VOICE_ENGINE_LABELS } from "../constants/voice-builder.constant";
@@ -13,8 +10,10 @@ import { useVoicePendingChecks } from "../hooks/useVoicePendingChecks.hook";
 import { useVoiceTestCall } from "../hooks/useVoiceTestCall.hook";
 import { useVoiceBuilderStore } from "../stores/voice-builder.store";
 import type { VoiceEngineMode } from "../types/voice-builder.type";
-import { formatPendingSections } from "../utils/voice-builder.util";
+import { formatPendingSections, getVoiceReadiness } from "../utils/voice-builder.util";
 import { VoiceTestCallHeader } from "./VoiceTestCallHeader";
+
+const REQUIRED_SECTION_COUNT = getVoiceReadiness({}).length;
 
 /** Studio test call: runs a real session against the draft agent. */
 export const VoiceTestConsole = ({
@@ -50,13 +49,9 @@ export const VoiceTestConsole = ({
     call.state === "error" && errorRevision !== null && configRevision !== errorRevision;
   const shownCall = isErrorStale ? { ...call, state: "idle" as const, error: null } : call;
   const isIncomplete = !isPublished && pendingChecks.length > 0;
-  const subtitle = [
-    isPublished ? "Published version" : "Draft version",
-    engineMode && VOICE_ENGINE_LABELS[engineMode],
-    modelLabel,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const isReview = !call.isActive && call.turns.length > 0;
+  const isUntouched = isIncomplete && pendingChecks.length === REQUIRED_SECTION_COUNT;
+  const headerTitle = isReview ? "Last conversation" : isUntouched ? undefined : agentName;
 
   return (
     <>
@@ -95,22 +90,13 @@ export const VoiceTestConsole = ({
           ) : undefined
         }
         header={
-          call.isActive ? (
-            <VoiceTestCallHeader
-              agentName={agentName}
-              isDraft={!isPublished}
-              engineLabel={engineMode && VOICE_ENGINE_LABELS[engineMode]}
-              modelLabel={modelLabel}
-            />
-          ) : (
-            <DetailPaneHeader
-              Icon={PhoneIcon}
-              eyebrow={subtitle}
-              title="Test call"
-              aside={!isPublished && <Badge variant="draft">Draft</Badge>}
-              className="px-4"
-            />
-          )
+          <VoiceTestCallHeader
+            title={headerTitle}
+            compact={isReview}
+            isDraft={!isPublished}
+            engineLabel={engineMode && VOICE_ENGINE_LABELS[engineMode]}
+            modelLabel={modelLabel}
+          />
         }
       />
     </>
