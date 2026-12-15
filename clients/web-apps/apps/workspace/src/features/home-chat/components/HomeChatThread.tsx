@@ -3,13 +3,13 @@ import { type ChatModelSelection } from "@avplatform/assistant-chat";
 import {
   type ChatEffort,
   ChatEffortPicker,
-  ChatModelPicker,
   ChatThread,
   ChatWebSearchToggle,
   toDataUrl,
 } from "@avplatform/chat";
 import { Skeleton } from "@avplatform/ui";
 import { useBranding, useShowAlertHandler } from "@avplatform/ui/hooks";
+import { ModelPicker } from "@avplatform/ui/model-picker";
 import { useBaseLayoutStore, useUserSessionStore } from "@avplatform/ui/stores";
 import { SparkleIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -441,7 +441,7 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
               ) : isAgentChat ? (
                 agentModel ? (
                   <div className="flex min-w-0 items-center gap-0.5">
-                    <ChatModelPicker
+                    <ModelPicker
                       groups={agentGroups}
                       value={agentModel.key}
                       onChange={() => {}}
@@ -462,7 +462,7 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
                 )
               ) : groups.length > 0 ? (
                 <div className="flex min-w-0 items-center gap-0.5">
-                  <ChatModelPicker
+                  <ModelPicker
                     groups={groups}
                     value={selectedModel?.key ?? null}
                     onChange={selectModel}
