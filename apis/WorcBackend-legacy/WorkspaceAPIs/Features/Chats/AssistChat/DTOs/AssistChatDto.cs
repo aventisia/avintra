@@ -48,6 +48,11 @@ public class AssistChatDto
     public string VoiceIntroduction { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the model a VoiceAgent uses to answer the caller, empty when none is configured.
+    /// </summary>
+    public string LanguageModel { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets a value indicating whether the VoiceAgent records its calls.
     /// </summary>
     public bool CallRecording { get; set; }
