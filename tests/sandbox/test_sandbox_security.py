@@ -205,6 +205,14 @@ def test_two_chats_of_one_person_share_a_sandbox_but_never_each_others_files(cli
         first.destroy()
 
 
+def test_a_file_written_before_a_run_is_listed_only_when_the_run_changes_it(sandbox):
+    assert sandbox.write("outputs/restored.txt", b"restored").status_code == 200
+    untouched = sandbox.run("print(open('/workspace/outputs/restored.txt').read())")
+    assert untouched["stdout"].strip() == "restored" and untouched["files"] == []
+    changed = sandbox.run("open('/workspace/outputs/restored.txt', 'w').write('changed')")
+    assert [item["path"] for item in changed["files"]] == ["restored.txt"]
+
+
 def test_a_chat_switch_while_code_runs_is_refused_and_the_run_finishes(client):
     user = "user-d-" + uuid.uuid4().hex[:6]
     first = Session(client, user, "chat-one")

@@ -34,7 +34,7 @@ Runs the chat assistant's Python code in one locked-down container per person. C
   reply. Runtime noise in `stderr` (gVisor's `waiting on pid` line, the `runpy` frame) is removed, and a run the runtime killed
   reports `exit_code` `null`, never gVisor's 128.
 - `PUT|GET /v1/sessions/{key}/files` writes and reads files in `/workspace` (never `.run`).
-- Idle for `SANDBOX_IDLE_TTL_S` (10 min) or older than `SANDBOX_MAX_LIFETIME_S` (4 h): removed by a 30 s reaper.
+- Idle for `SANDBOX_IDLE_TTL_S` (3 min; the LLM Pipeline copies the chat's files back into the next sandbox) or older than `SANDBOX_MAX_LIFETIME_S` (4 h): removed by a 30 s reaper.
 - On start, every labelled container is removed; nothing is adopted.
 - `GET /healthz` (no token) checks Docker and that the configured runtime is registered.
 
