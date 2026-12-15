@@ -29,6 +29,9 @@ export interface AssistChatDto {
   /** VoiceAgent introduction played once per conversation. */
   voiceIntroduction?: string;
 
+  /** Model a VoiceAgent uses to answer the caller; empty when none is configured. */
+  languageModel?: string;
+
   /** Whether the VoiceAgent records its calls. */
   callRecording?: boolean;
 

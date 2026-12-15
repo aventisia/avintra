@@ -1,4 +1,4 @@
-import { VoiceCallView, useLiveVoiceCall } from "@avplatform/assistant-chat";
+import { VoiceCallView } from "@avplatform/assistant-chat";
 import { EmptyState } from "@avplatform/ui";
 import { Badge } from "@avplatform/ui/badge";
 import { Button } from "@avplatform/ui/buttons";
@@ -9,7 +9,7 @@ import { Link, useParams } from "react-router-dom";
 import { useFetchChatAgents } from "@/features/04-assist/my-chats/hooks/useFetchChatAgents";
 
 import type { AssistChatDto } from "../../my-chats/dtos/assist-chat.dto";
-import { createVoiceSession, endVoiceSession } from "../apis/voice-session.apis";
+import { useAssistVoiceCall } from "../hooks/useAssistVoiceCall";
 
 const VOICE_HOME = "/assist/voice";
 
@@ -34,17 +34,7 @@ export const VoiceSection = () => {
 };
 
 const VoiceCallScreen = ({ agent }: { agent: AssistChatDto }) => {
-  const call = useLiveVoiceCall({
-    flowVersionId: agent.id,
-    mode: "live",
-    createSession: async (request, signal) => {
-      const response = await createVoiceSession({ ...request, mode: "live" }, signal);
-      if (!response.data)
-        throw new Error(response.message || "Voice session could not be started.");
-      return response.data;
-    },
-    endSession: endVoiceSession,
-  });
+  const call = useAssistVoiceCall(agent.id);
 
   return (
     <VoiceCallView
