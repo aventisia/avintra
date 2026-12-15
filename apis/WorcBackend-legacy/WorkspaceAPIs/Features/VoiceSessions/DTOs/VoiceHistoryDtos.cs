@@ -124,10 +124,6 @@ public sealed class VoiceHistoryModelDto
     /// <summary>The optional reasoning effort.</summary>
     [JsonPropertyName("reasoningEffort")]
     public string? ReasoningEffort { get; init; }
-
-    /// <summary>The optional thinking budget.</summary>
-    [JsonPropertyName("thinkingBudget")]
-    public int? ThinkingBudget { get; init; }
 }
 
 /// <summary>Speech output language, voice, and speed.</summary>

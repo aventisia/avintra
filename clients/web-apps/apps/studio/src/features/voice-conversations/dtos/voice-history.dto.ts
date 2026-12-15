@@ -33,7 +33,6 @@ export interface VoiceHistoryModelDto {
   topP: number;
   maxOutputTokens?: number | null;
   reasoningEffort?: string | null;
-  thinkingBudget?: number | null;
 }
 
 export interface VoiceHistoryVoiceDto {

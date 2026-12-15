@@ -1,4 +1,3 @@
-using System.Globalization;
 using ExecutorLibrary.Helpers;
 using ExecutorLibrary.Models;
 using WorkspaceAPIs.Features.VoiceTelephony;
@@ -170,9 +169,6 @@ public static class VoiceAgentGraphHelpers
 
     /// <summary>The minimum length accepted for the transcript webhook signing secret.</summary>
     public const int MinTranscriptWebhookSecretLength = 16;
-
-    /// <summary>The maximum Gemini thinking budget accepted when publishing a VoiceAgent.</summary>
-    public const int MaxThinkingBudget = 32768;
 
     /// <summary>
     /// Input key holding the tool-call cue sound URL.
@@ -392,60 +388,9 @@ public static class VoiceAgentGraphHelpers
         if (ValidateNoiseCancellation(voiceNode) is string noiseCancellationError)
             return noiseCancellationError;
 
-        if (ValidateVoiceAgentThinkingBudget(parsedFlow) is string thinkingBudgetError)
-            return thinkingBudgetError;
-
         return string.Equals(mode, "realtime", StringComparison.OrdinalIgnoreCase)
             ? ValidateRealtimeEngine(voiceNode)
             : ValidatePipelineEngine(voiceNode);
-    }
-
-    /// <summary>
-    /// Validates the realtime thinking budget: when set it must be a number between
-    /// 0 and 32768; booleans, negatives, and larger values are rejected.
-    /// </summary>
-    /// <param name="parsedFlow">The parsed ReactFlow object.</param>
-    /// <returns>An error message when invalid; otherwise, null.</returns>
-    public static string? ValidateVoiceAgentThinkingBudget(ReactFlowDataModel? parsedFlow)
-    {
-        var voiceNode = FindVoiceAgentNode(parsedFlow);
-        if (voiceNode is null)
-            return null;
-
-        var input = voiceNode.Data?.Inputs?.FirstOrDefault(i =>
-            string.Equals(i.Key, RealtimeVoiceKey, StringComparison.OrdinalIgnoreCase));
-        if (input?.Value is not JsonElement element || element.ValueKind != JsonValueKind.Object)
-            return null;
-
-        foreach (var propertyName in new[] { "thinkingBudget", "thinking_budget" })
-        {
-            if (!element.TryGetProperty(propertyName, out var property) || property.ValueKind == JsonValueKind.Null)
-                continue;
-
-            if (property.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                return $"Voice agent thinking budget must be a number between 0 and {MaxThinkingBudget}.";
-
-            int budget;
-            if (property.ValueKind == JsonValueKind.Number)
-            {
-                if (!property.TryGetInt32(out budget))
-                    return $"Voice agent thinking budget must be a number between 0 and {MaxThinkingBudget}.";
-            }
-            else if (property.ValueKind == JsonValueKind.String)
-            {
-                if (!int.TryParse(property.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out budget))
-                    return $"Voice agent thinking budget must be a number between 0 and {MaxThinkingBudget}.";
-            }
-            else
-            {
-                return $"Voice agent thinking budget must be a number between 0 and {MaxThinkingBudget}.";
-            }
-
-            if (budget < 0 || budget > MaxThinkingBudget)
-                return $"Voice agent thinking budget must be a number between 0 and {MaxThinkingBudget}.";
-        }
-
-        return null;
     }
 
     /// <summary>
