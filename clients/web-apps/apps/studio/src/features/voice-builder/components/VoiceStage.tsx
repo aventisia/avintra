@@ -22,6 +22,8 @@ type VoiceStageProps = {
   /** Draws the wire down to the next stage. */
   hasNext?: boolean;
   mark: VoiceStageMark;
+  /** Content at the header's right, such as a switch. */
+  aside?: ReactNode;
   children: ReactNode;
 };
 
@@ -34,6 +36,7 @@ export const VoiceStage = ({
   description,
   hasNext = false,
   mark,
+  aside,
   children,
 }: VoiceStageProps) => {
   const titleId = useId();
@@ -84,6 +87,7 @@ export const VoiceStage = ({
             </h3>
             <p className="mt-0.5 text-hint text-muted-foreground">{description}</p>
           </div>
+          {aside}
           {mark === "todo" && (
             <span
               aria-hidden="true"

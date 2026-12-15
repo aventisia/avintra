@@ -1,7 +1,17 @@
 import { Switch } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
 import { ModelCapabilityEnum } from "@avplatform/ui/enums";
-import { InputField, SelectField, SwitchField } from "@avplatform/ui/form";
+import {
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabelExt,
+  FormMessage,
+  InputField,
+  SelectField,
+  SwitchField,
+} from "@avplatform/ui/form";
+import { type ModelGroup, ModelPicker } from "@avplatform/ui/model-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useController, useFormContext } from "react-hook-form";
 
@@ -22,6 +32,7 @@ import { useFetchTenantEnabledModels } from "../../hooks/useFetchTenantEnabledMo
 import { LLMProviderType } from "../../types/llm-provider.type";
 import { getElevenLabsRealtimeHint } from "../../utils/elevenLabsRealtimeHint.util";
 import { createHasEnabledModels } from "../../utils/hasEnabledModels.util";
+import { decodeModelKey, encodeModelKey } from "../../utils/model-key.util";
 import { uniqueAndNormalizeArray } from "../../utils/uniqueAndNormalizeArray";
 import { GroupedFieldsWrapper } from "./GroupedFieldsWrapper";
 import { VaultCredentialSelectField } from "./VaultCredentialSelectField";
@@ -332,20 +343,27 @@ const ModelConfigField = ({
     fieldNames,
   ]);
 
-  const availableModels = useMemo(() => {
-    if (showByok) {
-      const enabledIds = enabledModelIdsByProvider[providerValue] ?? [];
-      return uniqueAndNormalizeArray(
-        enabledIds.map((id) => ({ value: id, label: id, available: true }) as Model),
-      );
-    }
+  const getModelsForProvider = useMemo(
+    () => (provider: string) => {
+      if (showByok) {
+        const enabledIds = enabledModelIdsByProvider[provider] ?? [];
+        return uniqueAndNormalizeArray(
+          enabledIds.map((id) => ({ value: id, label: id, available: true }) as Model),
+        );
+      }
 
-    return uniqueAndNormalizeArray(
-      filteredProviders
-        .find((p) => p.value === providerValue)
-        ?.models?.filter((m) => m.available) || [],
-    );
-  }, [showByok, filteredProviders, providerValue, enabledModelIdsByProvider]);
+      return uniqueAndNormalizeArray(
+        filteredProviders.find((p) => p.value === provider)?.models?.filter((m) => m.available) ||
+          [],
+      );
+    },
+    [showByok, filteredProviders, enabledModelIdsByProvider],
+  );
+
+  const availableModels = useMemo(
+    () => getModelsForProvider(providerValue),
+    [getModelsForProvider, providerValue],
+  );
 
   const hasEnabledSpeechModels = useMemo(() => {
     if (!isSpeechSpecialty || !showByok) return true;
@@ -377,21 +395,62 @@ const ModelConfigField = ({
   const basePath = import.meta.env.VITE_STUDIO_PATH?.replace(/\/$/, "") ?? "";
 
   const modelSelectOptions = useMemo(
-    () =>
-      inline ? availableModels : availableModels.map((model) => ({ ...model, icon: providerIcon })),
-    [availableModels, providerIcon, inline],
+    () => availableModels.map((model) => ({ ...model, icon: providerIcon })),
+    [availableModels, providerIcon],
   );
 
-  const providerSelectOptions = useMemo(
-    () =>
-      inline
-        ? filteredProviders.map((provider) => ({
-            ...provider,
-            icon: getProviderBrandIcon(provider.value),
-          }))
-        : filteredProviders,
-    [filteredProviders, inline],
-  );
+  const selectedModelKey =
+    providerValue && modelField.value ? encodeModelKey(providerValue, modelField.value) : null;
+
+  const modelPickerGroups = useMemo<ModelGroup[]>(() => {
+    if (!inline) return [];
+    const groups = filteredProviders
+      .map((provider) => {
+        const icon = getProviderBrandIcon(provider.value);
+        return {
+          label: provider.label,
+          icon: icon ? basePath + icon : undefined,
+          models: getModelsForProvider(provider.value).map((model) => ({
+            key: encodeModelKey(provider.value, model.value),
+            label: model.label,
+            detail: model.value,
+          })),
+        };
+      })
+      .filter((group) => group.models.length > 0);
+
+    // IMPORTANT NOTE: a saved model that is no longer offered stays listed, so the field shows it
+    // instead of looking empty while the form still holds it.
+    if (!selectedModelKey || groups.some((g) => g.models.some((m) => m.key === selectedModelKey)))
+      return groups;
+    const savedModel = { key: selectedModelKey, label: String(modelField.value) };
+    const providerLabel = filteredProviders.find((p) => p.value === providerValue)?.label;
+    const savedGroup = groups.find((g) => g.label === providerLabel);
+    return savedGroup
+      ? groups.map((g) => (g === savedGroup ? { ...g, models: [savedModel, ...g.models] } : g))
+      : [...groups, { label: providerLabel ?? providerValue, models: [savedModel] }];
+  }, [
+    inline,
+    filteredProviders,
+    getModelsForProvider,
+    basePath,
+    selectedModelKey,
+    modelField.value,
+    providerValue,
+  ]);
+
+  const pickModel = (key: string | null) => {
+    const picked = key ? decodeModelKey(key) : null;
+    if (!picked) return;
+    if (picked.provider !== providerValue) {
+      // IMPORTANT NOTE: the provider-change effect clears the model, so it is told this change is
+      // already handled and the credential is cleared here with the new provider and model.
+      prevProvider.current = picked.provider;
+      setValue(fieldNames.provider, picked.provider, { shouldDirty: true });
+      setValue(fieldNames.credential_name, "", { shouldDirty: true });
+    }
+    setValue(fieldNames.model, picked.model, { shouldDirty: true });
+  };
 
   const modelAdvancedSettings = (
     <>
@@ -478,45 +537,65 @@ const ModelConfigField = ({
         </div>
       )}
 
-      <div className={inline ? "grid gap-3 lg:grid-cols-2 2xl:grid-cols-3" : "space-y-3.5"}>
+      <div className={inline ? "grid gap-3 lg:grid-cols-2" : "space-y-3.5"}>
         {inline ? (
-          <SearchableSelectField
-            size="sm"
-            name={fieldNames.provider}
-            selectOptions={providerSelectOptions}
-            label="Provider"
-            primaryText="Providers"
-            disabled={isProviderPickerDisabled}
+          <FormField
+            name={fieldNames.model}
+            control={control}
+            render={({ fieldState }) => (
+              <FormItem size="sm">
+                <FormLabelExt size="sm" label="Model" disabled={isProviderPickerDisabled} />
+                <FormControl>
+                  <ModelPicker
+                    variant="field"
+                    groups={modelPickerGroups}
+                    value={selectedModelKey}
+                    onChange={pickModel}
+                    allowAuto={false}
+                    disabled={
+                      !isInitialized ||
+                      isProviderPickerDisabled ||
+                      (isSpeechSpecialty && !hasEnabledSpeechModels)
+                    }
+                    placeholder={isLoading ? "Loading models..." : "Select a model"}
+                    ariaLabel="Model"
+                    invalid={Boolean(fieldState.error)}
+                  />
+                </FormControl>
+                <FormMessage size="sm" />
+              </FormItem>
+            )}
           />
         ) : (
-          <div className="flex items-end gap-2">
-            {providerIcon && (
-              <img src={basePath + providerIcon} alt="" className="mb-1 h-5 w-5 shrink-0" />
-            )}
-            <div className="flex-grow">
-              <SelectField
-                size="sm"
-                name={fieldNames.provider}
-                selectOptions={providerSelectOptions}
-                label="Model provider"
-                disabled={isProviderPickerDisabled}
-              />
+          <>
+            <div className="flex items-end gap-2">
+              {providerIcon && (
+                <img src={basePath + providerIcon} alt="" className="mb-1 h-5 w-5 shrink-0" />
+              )}
+              <div className="flex-grow">
+                <SelectField
+                  size="sm"
+                  name={fieldNames.provider}
+                  selectOptions={filteredProviders}
+                  label="Model provider"
+                  disabled={isProviderPickerDisabled}
+                />
+              </div>
             </div>
-          </div>
+            <SearchableSelectField
+              size="sm"
+              name={fieldNames.model}
+              selectOptions={modelSelectOptions}
+              label="Model"
+              primaryText="Models"
+              placeholder={providerValue ? undefined : "Pick a provider first"}
+              isLoading={isLoading}
+              disabled={
+                !isInitialized || !providerValue || (isSpeechSpecialty && !hasEnabledSpeechModels)
+              }
+            />
+          </>
         )}
-
-        <SearchableSelectField
-          size="sm"
-          name={fieldNames.model}
-          selectOptions={modelSelectOptions}
-          label="Model"
-          primaryText="Models"
-          placeholder={providerValue ? undefined : "Pick a provider first"}
-          isLoading={isLoading}
-          disabled={
-            !isInitialized || !providerValue || (isSpeechSpecialty && !hasEnabledSpeechModels)
-          }
-        />
 
         {showByok && currentProviderHasEnabledModels && (
           <VaultCredentialSelectField
