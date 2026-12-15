@@ -15,6 +15,7 @@ from app.features.llm_providers.kb_context_markers import (
     KB_CONTEXT_OPEN,
 )
 from app.features.llm_providers.llm_providers_schemas import LLMMessage, LLMRequest
+from app.features.litellm.core.provider_registry import normalize_provider
 from app.features.vector_stores.vector_stores_factory import get_vector_store
 from app.features.vector_stores.vector_stores_schemas import QueryDocRequest
 
@@ -109,6 +110,24 @@ def _resolve_kb_credential(kb_config: dict, name_key: str, fallback: str | None 
     return fallback
 
 
+def _providers_match(first: str | None, second: str | None) -> bool:
+    if not first or not second:
+        return False
+    return normalize_provider(str(first)) == normalize_provider(str(second))
+
+
+def _resolve_kb_embedding_credential(kb_config: dict, llm_request: LLMRequest) -> str | None:
+    # IMPORTANT NOTE: a KB without its own embedding credential may reuse the
+    # request credential only when both providers match; otherwise a Gemini LLM
+    # key would be sent to OpenAI embeddings or trip its missing base URL.
+    credential_name = kb_config.get("embedding_credential_name")
+    if credential_name:
+        return credential_name
+    if _providers_match(llm_request.provider, kb_config.get("embedding_provider")):
+        return llm_request.credential_name
+    return None
+
+
 def _kb_recency_key(row) -> tuple[int, datetime]:
     """Sortable (file_count, created_on) key that tolerates bad timestamps.
 
@@ -149,23 +168,41 @@ async def _resolve_kb_embedding_configs(
         query_sql = text(
             """
             SELECT
-                "Name"::text AS kb_name,
-                "EmbeddingProvider" AS embedding_provider,
-                "EmbeddingModel" AS embedding_model,
-                "EmbeddingCredentialId"::text AS embedding_credential_id,
-                "StoreCredentialId"::text AS store_credential_id,
-                "VectorStore" AS vector_store,
-                "CreatedOn" AS created_on,
+                kb."Name"::text AS kb_name,
+                kb."EmbeddingProvider" AS embedding_provider,
+                kb."EmbeddingModel" AS embedding_model,
+                kb."EmbeddingCredentialId"::text AS embedding_credential_id,
+                embed_cred."Name"::text AS embedding_credential_name,
+                kb."StoreCredentialId"::text AS store_credential_id,
+                store_cred."Name"::text AS store_credential_name,
+                kb."VectorStore" AS vector_store,
+                kb."CreatedOn" AS created_on,
                 (
                     SELECT COUNT(*)
                     FROM "ai_KnowledgeBaseFiles" AS files
-                    WHERE files."KnowledgeBaseId" = "ai_KnowledgeBases"."Id"
+                    WHERE files."KnowledgeBaseId" = kb."Id"
                       AND files."IsDisabled" = false
                 ) AS file_count
-            FROM "ai_KnowledgeBases"
-            WHERE "TenantId" = :tenant_id
-              AND lower("EnvType"::text) = :env_type
-              AND "Name"::text IN :kb_names
+            FROM "ai_KnowledgeBases" AS kb
+            LEFT JOIN "vault_Credentials" AS embed_cred
+              ON embed_cred."Id" = kb."EmbeddingCredentialId"
+             AND embed_cred."TenantId" = kb."TenantId"
+             AND embed_cred."IsDisabled" = false
+             AND (
+                 lower(embed_cred."Scope"::text) = 'tenant'
+                 OR lower(embed_cred."EnvType"::text) = :env_type
+             )
+            LEFT JOIN "vault_Credentials" AS store_cred
+              ON store_cred."Id" = kb."StoreCredentialId"
+             AND store_cred."TenantId" = kb."TenantId"
+             AND store_cred."IsDisabled" = false
+             AND (
+                 lower(store_cred."Scope"::text) = 'tenant'
+                 OR lower(store_cred."EnvType"::text) = :env_type
+             )
+            WHERE kb."TenantId" = :tenant_id
+              AND lower(kb."EnvType"::text) = :env_type
+              AND kb."Name"::text IN :kb_names
             """
         ).bindparams(bindparam("kb_names", expanding=True))
 
@@ -214,7 +251,9 @@ async def _resolve_kb_embedding_configs(
                 "embedding_provider": str(row["embedding_provider"]),
                 "embedding_model": str(row["embedding_model"]),
                 "embedding_credential_id": row["embedding_credential_id"],
+                "embedding_credential_name": row["embedding_credential_name"],
                 "store_credential_id": row["store_credential_id"],
+                "store_credential_name": row["store_credential_name"],
                 "vector_store": str(row["vector_store"]),
             }
         )
@@ -287,8 +326,8 @@ async def search_knowledge(query: str, llm_request: LLMRequest, user: User) -> s
                 store_credential = _resolve_kb_credential(
                     kb_config, "store_credential_name", llm_request.credential_name
                 )
-                embedding_credential = _resolve_kb_credential(
-                    kb_config, "embedding_credential_name", llm_request.credential_name
+                embedding_credential = _resolve_kb_embedding_credential(
+                    kb_config, llm_request
                 )
 
                 # Build query request for this KB

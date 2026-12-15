@@ -151,16 +151,7 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
     { key: "__TranscriptWebhookSecret__Voice", value: "" },
     { key: "__RedactionTranscriptEnabled__Voice", value: true },
     { key: "__RedactionRecordingEnabled__Voice", value: true },
-    {
-      key: "__RedactionCategories__Voice",
-      value: [
-        { name: "email" },
-        { name: "phone" },
-        { name: "credit_card" },
-        { name: "ssn" },
-        { name: "iban" },
-      ],
-    },
+    { key: "__RedactionCategories__Voice", value: [] },
     {
       key: "__ModelConfig__Redaction",
       value: {

@@ -45,6 +45,9 @@ public class AdminConversationService : IAdminConversationService
             var isArchived = conversationFilterDto.IsArchived;
 
             // Fetch conversations with related entities within the date range
+            // IMPORTANT NOTE: the mapping profile drops redacted rows through an in-memory
+            // helper that reads JsonDocument, so EF cannot translate the projection; the
+            // entities are materialized first and mapped after.
             var conversations = await _unitOfWork.ConversationRepo
                 .GetByConditionAsync(w =>
                     (isArchived
@@ -58,16 +61,16 @@ public class AdminConversationService : IAdminConversationService
                     (conversationFilterDto.FlowVersionIds == null || !conversationFilterDto.FlowVersionIds.Any() || (w.FlowVersionId != null && conversationFilterDto.FlowVersionIds.Contains(w.FlowVersionId.Value))) &&
                     (conversationFilterDto.Channel == null || w.Channel == conversationFilterDto.Channel)
                 )
-                .Include(i => i.LastModifiedByUser)
                 .Include(i => i.Messages)
                 .Include(i => i.User)
                 .Include(i => i.FlowVersion)
                     .ThenInclude(i2 => i2.Flow)
-                .ProjectToType<AdminConversationDto>()
+                .AsNoTracking()
                 .ToListAsync();
 
             // Order and return
             serviceResponse.Data = conversations
+                .Adapt<List<AdminConversationDto>>()
                 .OrderByDescending(o => o.Timestamp)
                 .ToList();
 

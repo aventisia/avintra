@@ -698,6 +698,30 @@ def test_gemini_stream_adds_the_api_version_to_a_vault_base():
     )
 
 
+@pytest.mark.parametrize(
+    "model",
+    [
+        "gemini/gemini-3.8-flash-tts",
+        "googlegemini/gemini-3.8-flash-tts",
+        "googleai/gemini-3.8-flash-tts",
+    ],
+)
+def test_gemini_stream_strips_the_litellm_model_prefix(model):
+    call = tts_provider._gemini_stream_call(
+        _gemini_stream_request(
+            provider="googlegemini",
+            model=model,
+        ),
+        {"api_base": "https://generativelanguage.googleapis.com"},
+        "gem-key",
+    )
+
+    assert call.url.startswith(
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        "gemini-3.8-flash-tts:streamGenerateContent"
+    )
+
+
 def test_gemini_stream_ignores_events_without_audio(monkeypatch):
     def handler(request: httpx.Request) -> httpx.Response:
         body = b'data: {"candidates":[{"content":{"parts":[{"text":"hi"}]}}]}\r\n\r\n'

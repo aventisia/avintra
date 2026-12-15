@@ -202,8 +202,14 @@ public class TwilioVoiceWebhookController : ControllerBase
             tenantId,
             HttpContext.RequestAborted);
         if (sessionResponse.StatusCode != 200 || sessionResponse.Data is null)
+        {
+            _logger.LogWarning(
+                "Inbound phone session did not start. status={StatusCode} message={Message}",
+                sessionResponse.StatusCode,
+                sessionResponse.Message);
             return TwiML(VoiceTelephonyUrls.BuildErrorTwiML(
                 "The assistant is not available right now. Please try again later."));
+        }
 
         var (callerToken, _) = VoiceStreamTokenHelper.CreateCallerToken(
             _environmentConfig,

@@ -832,7 +832,7 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
         {
             ConversationId = conversationId,
             RoomName = session.Data.RoomName,
-            CallerIdentity = BuildChannelCallerIdentity(conversationId),
+            CallerIdentity = BuildChannelCallerIdentity(ownerUserId),
         });
     }
 
@@ -875,7 +875,7 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
         {
             ConversationId = conversationId,
             RoomName = session.Data.RoomName,
-            CallerIdentity = BuildChannelCallerIdentity(conversationId),
+            CallerIdentity = BuildChannelCallerIdentity(outboundCallToken.OwnerUserId),
         });
     }
 
@@ -1398,8 +1398,10 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
                 .AsNoTracking()
                 .AnyAsync(cancellationToken);
 
-    private static string BuildChannelCallerIdentity(Guid conversationId) =>
-        conversationId == Guid.Empty ? "caller" : $"caller-{conversationId:N}";
+    // IMPORTANT NOTE: the worker links RoomIO to `user-{ownerUserId}` for every session,
+    // browser or phone, so a phone gateway that joined as anything else was never seen.
+    internal static string BuildChannelCallerIdentity(Guid ownerUserId) =>
+        ownerUserId == Guid.Empty ? "user" : $"user-{ownerUserId}";
 
     private string BuildInboundVoiceUrl() =>
         $"{_environmentConfig.VoiceTelephonyPublicBaseUrl.TrimEnd('/')}/assist/voice/telephony/inbound";

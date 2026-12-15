@@ -130,10 +130,14 @@ public class TenantModelProviderService : ITenantModelProviderService
         var tenantId = _currentTenantService.CurrentTenantId;
         try
         {
+            // IMPORTANT NOTE: the DbContext captures the tenant at construction, and an
+            // anonymous channel resolves its tenant after that, so bypass its stale filter
+            // and rely on the explicit tenant predicate below.
             var providers = await _unitOfWork.TenantModelProviderRepo
                 .GetByConditionAsync(w => w.TenantId == tenantId
                     && !w.IsDisabled
                     && (providerType == null || w.ProviderType == providerType))
+                .IgnoreQueryFilters()
                 .AsNoTracking()
                 .ToListAsync();
 

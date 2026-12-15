@@ -63,6 +63,17 @@ def normalize_provider(provider: str) -> str:
     return PROVIDER_ALIASES.get(normalized, normalized)
 
 
+def strip_catalog_prefix(model: str, provider: str) -> str:
+    """Return the bare model ID for a catalog ``provider/model`` ID."""
+    model_id = (model or "").strip()
+    prefix, separator, bare = model_id.partition("/")
+    if not separator or not bare:
+        return model_id
+    if normalize_provider(prefix) != normalize_provider(provider):
+        return model_id
+    return bare
+
+
 def capability_for_model(model: str) -> str | None:
     """Return the capability ('text'/'embedding'/'tts'/'stt') of a model id.
 
