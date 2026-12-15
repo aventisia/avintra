@@ -129,10 +129,10 @@ def compose_transcript_payload(
 
     for message in messages:
         content = message.content or ""
-        stored = (getattr(message, "message_metadata", None) or {}).get("redaction") or {}
+        metadata = getattr(message, "message_metadata", None) or {}
+        stored = metadata.get("redaction") or {}
         counts = add_counts(counts, stored.get("categories") or {})
         entry: dict[str, Any] = {"role": message.role or "unknown", "content": content}
-        metadata = getattr(message, "message_metadata", None) or {}
         agent = metadata.get("agent")
         if isinstance(agent, dict) and agent:
             entry["agent"] = agent
@@ -145,6 +145,19 @@ def compose_transcript_payload(
         voice_timing = metadata.get("voice_turn_timing")
         if isinstance(voice_timing, dict) and voice_timing:
             entry["voice_turn_timing"] = voice_timing
+        # IMPORTANT NOTE: redacted per-row annotations stay in the payload while
+        # their PII counts stay in the redaction summary; the internal session
+        # carrier never reaches here because send_transcript_webhook filters it.
+        voice_history = metadata.get("voice_history")
+        if isinstance(voice_history, dict) and voice_history.get("kind") == "annotations":
+            annotations: dict[str, Any] = {}
+            tool_args = voice_history.get("toolArgs")
+            if isinstance(tool_args, dict) and tool_args:
+                annotations["toolArgs"] = tool_args
+            if voice_history.get("interrupted") is True:
+                annotations["interrupted"] = True
+            if annotations:
+                entry["voice_history"] = annotations
         transcript.append(entry)
 
     has_handover = any("voice_handover" in entry for entry in transcript)
@@ -366,11 +379,18 @@ async def send_transcript_webhook(
         .where(ConversationMessage.conversation_id == conversation_uuid)
         .order_by(ConversationMessage.created_on)
     )
-    messages = [
-        record
-        for record in message_result.scalars().all()
-        if not (record.message_metadata or {}).get("ui_transcript")
-    ]
+    messages: list[ConversationMessage] = []
+    for record in message_result.scalars().all():
+        metadata = record.message_metadata or {}
+        if metadata.get("ui_transcript"):
+            continue
+        # IMPORTANT NOTE: only the external (.NET) session carrier
+        # (voice_history.internal) is skipped; per-row annotations
+        # (toolArgs/interrupted) are delivered as transcript rows.
+        voice_history = metadata.get("voice_history")
+        if isinstance(voice_history, dict) and voice_history.get("internal") is True:
+            continue
+        messages.append(record)
 
     policy = RedactionPolicy.from_settings(redaction)
     entries = await _redact_for_delivery(

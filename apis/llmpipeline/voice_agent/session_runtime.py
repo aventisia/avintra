@@ -1416,6 +1416,7 @@ class VoiceSession:
                 item.id,
                 timing,
                 turn_id=turn_id,
+                interrupted=True if bool(getattr(item, "interrupted", False)) else None,
             )
 
     def _consume_realtime_turn_marks(

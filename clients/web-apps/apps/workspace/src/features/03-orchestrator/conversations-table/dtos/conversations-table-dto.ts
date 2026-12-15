@@ -82,8 +82,19 @@ export interface AdminConversationDto {
   /** Aggregated transcript redaction audit. */
   redactionAudit?: RedactionAudit | null;
 
+  /** Voice-history session envelope for test or legacy voice rows. */
+  voiceHistory?: AdminVoiceHistorySessionDto | null;
+
   /**
    *  Gets or sets the collection of messages that belong to the conversation.
    */
   messages?: ConversationMessageDto[];
+}
+
+/** Sanitized voice-history session envelope. */
+export interface AdminVoiceHistorySessionDto {
+  schemaVersion: number;
+  recorded: boolean;
+  mode: string;
+  config?: Record<string, unknown> | null;
 }

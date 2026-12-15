@@ -12,9 +12,11 @@ import { NavLink, useParams } from "react-router-dom";
 
 import { useCarryParams } from "@/hooks/useForwardQueryParams";
 
+import { ConversationChannelEnum } from "../../enums/conversation-channel.enum";
 import { useFetchConversationDetails } from "../../hooks/useFetchConversationDetails";
 import ChatSection from "./ChatSection";
 import ConversationMeta from "./ConversationMeta";
+import VoiceHistoryDetail from "./VoiceHistoryDetail";
 
 export default function ConversationDetail() {
   // Get conversation id form url
@@ -60,7 +62,11 @@ export default function ConversationDetail() {
             </div>
 
             <div className={"w-full md:w-[70%] lg:w-[75%] flex-shrink-0 flex flex-col"}>
-              <ChatSection data={data?.data} />
+              {data.data.channel === ConversationChannelEnum.Voice ? (
+                <VoiceHistoryDetail key={data.data.id} data={data?.data} />
+              ) : (
+                <ChatSection data={data?.data} />
+              )}
             </div>
           </div>
         )}
