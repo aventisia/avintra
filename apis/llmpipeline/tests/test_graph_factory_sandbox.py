@@ -49,7 +49,7 @@ def _select(
     )
     monkeypatch.setattr(
         skill_registry,
-        "get_script_skill_names",
+        "get_visible_skill_names",
         lambda tenant_id, user_id, space_id="", env_type="": allowed,
     )
     request = LLMRequest(
@@ -222,7 +222,7 @@ def test_the_selector_reads_the_turn_user_not_the_cached_graph_user(monkeypatch)
     skill_registry = SkillRegistry()
     monkeypatch.setattr(
         skill_registry,
-        "get_script_skill_names",
+        "get_visible_skill_names",
         lambda tenant, user, space="", env_type="": (
             seen.update(tenant=tenant, user=user, space=space, env=env_type)
             or frozenset()

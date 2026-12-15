@@ -391,12 +391,17 @@ const ReasoningBlock: FC<{ text: string }> = ({ text }) => {
 };
 
 /** A skill the planner selected for this turn. */
-const SkillChip: FC<{ name?: string }> = ({ name }) => {
+const SkillChip: FC<{ name?: string; source?: "typed" | "automatic" }> = ({ name, source }) => {
   if (!name) return null;
   return (
     <div className="aui-assistant-skill-chip my-1 inline-flex items-center gap-1.5 rounded-full border border-line/60 bg-surface/60 px-2.5 py-1 text-muted-foreground text-xs">
       <SparkleIcon className="size-3" />
       <span>Using skill: {name}</span>
+      {source && (
+        <span className="rounded-full border border-line/60 bg-sunken/60 px-1.5 py-0.5 text-[11px]">
+          {source === "typed" ? "Typed" : "Automatic"}
+        </span>
+      )}
     </div>
   );
 };
@@ -451,9 +456,12 @@ const AssistantMessage: FC = () => {
                 );
               }
               case "data":
-                return part.name === "skill" ? (
-                  <SkillChip name={(part.data as { name?: string } | undefined)?.name} />
-                ) : null;
+                if (part.name === "skill") {
+                  const skillData = part.data as
+                    { name?: string; source?: "typed" | "automatic" } | undefined;
+                  return <SkillChip name={skillData?.name} source={skillData?.source} />;
+                }
+                return null;
               case "text":
                 if (!part.text || part.text.trim() === "") return null;
                 // Render Markdown if there is text.
