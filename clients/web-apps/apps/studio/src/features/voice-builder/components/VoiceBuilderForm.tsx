@@ -11,7 +11,6 @@ import {
   ModelConfigField,
   RenderField,
   ToolsConfigField,
-  VoicePronunciationTab,
   stableStringify,
   useDefineDCPForm,
 } from "@/features/dynamic-config-panel";
@@ -204,19 +203,6 @@ export const VoiceBuilderForm = ({ onRetry }: { onRetry: () => void }) => {
             {fieldsByName.has(VOICE_FIELDS.tools) && (
               <ToolsConfigField name={VOICE_FIELDS.tools} lockApprovalToAuto hideGroup />
             )}
-          </VoiceBuilderSection>
-          <VoiceBuilderSection
-            id="pronunciation"
-            intro={
-              <div className="space-y-1">
-                <VoiceTabHeading label="Pronunciation" title="How the agent says tricky words" />
-                <p className="text-hint text-muted-foreground">
-                  Teach it product names, acronyms and jargon so it never stumbles on them.
-                </p>
-              </div>
-            }
-          >
-            <VoicePronunciationTab />
           </VoiceBuilderSection>
           <VoiceHandoverSection />
           <VoicePrivacySection renderField={renderField} renderModelField={renderModelField} />

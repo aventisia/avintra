@@ -3,7 +3,7 @@ import { BrainIcon, EarIcon, LightningIcon, SpeakerHighIcon } from "@phosphor-ic
 import type { ReactNode } from "react";
 import { useFormContext } from "react-hook-form";
 
-import { ModelConfigField } from "@/features/dynamic-config-panel";
+import { ModelConfigField, VoicePronunciationTab } from "@/features/dynamic-config-panel";
 
 import { VOICE_FIELDS } from "../constants/voice-builder.constant";
 import type { VoiceRealtimeModelConfig } from "../types/voice-builder.type";
@@ -106,6 +106,7 @@ export const VoiceEngineSection = ({ renderModelField }: VoiceEngineSectionProps
           </>
         )}
       </ol>
+      <VoicePronunciationTab />
       {engineMode === "realtime" ? null : (
         <div className="space-y-2 border-t border-line pt-4">
           <VoiceTabHeading label="Turn handling" title="When the agent starts preparing a reply" />
