@@ -6,84 +6,149 @@ import {
 } from "@avplatform/assistant-chat/voice";
 import type { VoiceCallState } from "@avplatform/voice-client";
 import {
+  BrainIcon,
+  EarIcon,
   MicrophoneIcon,
   MicrophoneSlashIcon,
   PhoneDisconnectIcon,
   PhoneIcon,
+  PhoneOutgoingIcon,
   SpeakerHighIcon,
+  WarningIcon,
+  WaveformIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import { memo, useDeferredValue, useEffect, useState } from "react";
+import { memo, useDeferredValue, useEffect, useRef, useState } from "react";
 
 import { WidgetConversation } from "./WidgetConversation";
 import { type WidgetConfig, closeWidget, readWidgetBootstrap } from "./widget-config.util";
+import {
+  type WidgetActivePhase,
+  type WidgetOrbLook,
+  getWidgetActivePhase,
+  getWidgetEmptyHint,
+  getWidgetOrbLook,
+  getWidgetStatusLabel,
+  getWidgetStatusTone,
+} from "./widget-stage.util";
 
 type WidgetPanelState = "idle" | "open" | "closed";
-type StatusTone = "idle" | "live" | "warn" | "bad" | "muted";
-
-const STATE_LABELS: Record<VoiceCallState, string> = {
-  idle: "Ready when you are",
-  connecting: "Connecting…",
-  listening: "Listening",
-  thinking: "Thinking…",
-  speaking: "Speaking",
-  transferred: "A person is handling this call",
-  ended: "Call ended",
-  error: "Could not connect",
-};
 
 const formatCallTime = (ms: number) => {
   const totalSeconds = Math.floor(ms / 1000);
   return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
 };
 
-const getStatusLabel = (
-  state: VoiceCallState,
-  isReconnecting: boolean,
-  isMuted: boolean,
-  isActive: boolean,
-) => {
-  if (isReconnecting) return "Reconnecting…";
-  if (isMuted && isActive) return "Muted";
-  return STATE_LABELS[state];
-};
+const CallTimer = memo(function CallTimer({ ms }: { ms: number }) {
+  return <span className="vw-timer">{formatCallTime(ms)}</span>;
+});
 
-const getStatusTone = (
-  state: VoiceCallState,
-  isReconnecting: boolean,
-  isMuted: boolean,
-  isActive: boolean,
-): StatusTone => {
-  if (state === "error") return "bad";
-  if (isReconnecting) return "warn";
-  if (isMuted && isActive) return "muted";
-  if (state === "idle" || state === "ended") return "idle";
-  return "live";
-};
+const ORB_BAR_SHAPES = ["vw-bar-1", "vw-bar-2", "vw-bar-3", "vw-bar-4", "vw-bar-5"];
 
-const getEmptyHint = (state: VoiceCallState, agentName: string) => {
-  switch (state) {
+const OrbMark = ({ look }: { look: WidgetOrbLook }) => {
+  if (look === "speaking")
+    return (
+      <span className="vw-bars" aria-hidden="true">
+        {ORB_BAR_SHAPES.map((shape) => (
+          <span key={shape} className={`vw-bar ${shape}`} />
+        ))}
+      </span>
+    );
+  if (look === "thinking")
+    return (
+      <span className="vw-dots vw-dots-mark" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </span>
+    );
+
+  switch (look) {
     case "connecting":
-      return `Connecting you with ${agentName}…`;
-    case "listening":
-      return `Go ahead — ${agentName} is listening.`;
-    case "thinking":
-      return `${agentName} is thinking…`;
-    case "speaking":
-      return `${agentName} is speaking…`;
     case "transferred":
-      return "A person is handling this call.";
+      return <PhoneOutgoingIcon aria-hidden="true" weight="duotone" className="vw-orb-icon" />;
+    case "listening":
+      return <MicrophoneIcon aria-hidden="true" weight="duotone" className="vw-orb-icon" />;
+    case "muted":
+      return <MicrophoneSlashIcon aria-hidden="true" weight="duotone" className="vw-orb-icon" />;
     case "ended":
-      return "Call ended. Start again to keep talking.";
+      return <PhoneDisconnectIcon aria-hidden="true" weight="duotone" className="vw-orb-icon" />;
     case "error":
-      return "The call could not connect. Use Call again to retry.";
+      return <WarningIcon aria-hidden="true" weight="duotone" className="vw-orb-icon" />;
     default:
-      return `Start a call to talk with ${agentName}.`;
+      return <WaveformIcon aria-hidden="true" weight="duotone" className="vw-orb-icon" />;
   }
 };
 
-const CallTimer = memo(function CallTimer({ ms }: { ms: number }) {
-  return <span className="vw-timer">{formatCallTime(ms)}</span>;
+const WidgetOrb = memo(function WidgetOrb({
+  state,
+  isMuted,
+  isActive,
+  label,
+}: {
+  state: VoiceCallState;
+  isMuted: boolean;
+  isActive: boolean;
+  label: string;
+}) {
+  const look = getWidgetOrbLook(state, isMuted, isActive);
+
+  return (
+    <div
+      className="vw-orb"
+      data-look={look}
+      role="img"
+      aria-label={look === "muted" ? "Microphone muted" : label}
+    >
+      <span className="vw-orb-aura" aria-hidden="true" />
+      {look === "speaking" && (
+        <>
+          <span className="vw-orb-ripple" aria-hidden="true" />
+          <span className="vw-orb-ripple vw-orb-ripple-delay" aria-hidden="true" />
+        </>
+      )}
+      <span className="vw-orb-ring" aria-hidden="true" />
+      {(look === "connecting" || look === "thinking") && (
+        <span className="vw-orb-arc" aria-hidden="true" />
+      )}
+      <span className="vw-orb-core" aria-hidden="true" />
+      <span className="vw-orb-mark">
+        <OrbMark look={look} />
+      </span>
+    </div>
+  );
+});
+
+const WIDGET_PHASES = [
+  { key: "listening", label: "Listening", Icon: EarIcon },
+  { key: "thinking", label: "Processing", Icon: BrainIcon },
+  { key: "speaking", label: "Speaking", Icon: SpeakerHighIcon },
+] as const;
+
+const WidgetPhaseTrack = memo(function WidgetPhaseTrack({
+  activePhase,
+}: {
+  activePhase: WidgetActivePhase;
+}) {
+  return (
+    <div className="vw-phases" aria-hidden="true">
+      {WIDGET_PHASES.map((phase, index) => (
+        <span key={phase.key} className="vw-phase-wrap">
+          {index > 0 && <span className="vw-phase-gap" aria-hidden="true" />}
+          <span
+            className="vw-phase"
+            data-phase={phase.key}
+            data-active={activePhase === phase.key ? "true" : "false"}
+          >
+            <span className="vw-phase-tile">
+              <phase.Icon aria-hidden="true" />
+            </span>
+            <span className="vw-phase-label">{phase.label}</span>
+          </span>
+        </span>
+      ))}
+    </div>
+  );
 });
 
 const WidgetCall = ({
@@ -93,7 +158,6 @@ const WidgetCall = ({
   config: WidgetConfig;
   panelState: WidgetPanelState;
 }) => {
-  const [isClosed, setIsClosed] = useState(false);
   const call = useLiveVoiceCall({
     flowVersionId: "widget",
     mode: "live",
@@ -111,24 +175,42 @@ const WidgetCall = ({
   }, [panelState, call.isActive, end]);
 
   const displayState = call.state;
-  const statusLabel = getStatusLabel(
+  const statusLabel = getWidgetStatusLabel(
     displayState,
     call.isReconnecting,
     call.isMuted,
     call.isActive,
   );
-  const statusTone = getStatusTone(displayState, call.isReconnecting, call.isMuted, call.isActive);
+  const statusTone = getWidgetStatusTone(
+    displayState,
+    call.isReconnecting,
+    call.isMuted,
+    call.isActive,
+  );
+  const activePhase = getWidgetActivePhase(
+    displayState,
+    call.isMuted,
+    call.isActive,
+    call.isReconnecting,
+  );
   const audioConsent = call.consents.audio_recording;
   const isRecording = call.isActive && audioConsent?.decision === "granted";
   const deferredTurns = useDeferredValue(call.turns);
+  const showPhaseTrack = call.isActive && displayState !== "transferred";
 
   const close = () => {
     if (call.isActive) end();
-    setIsClosed(true);
+    // IMPORTANT NOTE: an embedded widget must let the host hide the popup, never blank
+    // its own iframe; the host may reuse that iframe on the next open. A standalone
+    // page has no host, so it keeps the ended state instead of blanking itself.
+    if (window.parent === window) {
+      window.close();
+      return;
+    }
     closeWidget(config.hostOrigin);
   };
 
-  if (isClosed || panelState === "closed") return null;
+  if (panelState === "closed") return null;
 
   return (
     <div className="vw-root">
@@ -143,6 +225,16 @@ const WidgetCall = ({
             <span className="vw-status-text" aria-live="polite">
               {statusLabel}
             </span>
+            {call.isActive && (
+              <span
+                className="vw-mic-chip"
+                data-muted={call.isMuted ? "true" : undefined}
+                aria-hidden="true"
+              >
+                <span className="vw-mic-dot" />
+                {call.isMuted ? "Muted" : "Mic on"}
+              </span>
+            )}
             {isRecording && (
               <>
                 <span className="vw-separator" aria-hidden="true">
@@ -166,6 +258,19 @@ const WidgetCall = ({
           <XIcon aria-hidden="true" />
         </button>
       </header>
+
+      <section className="vw-stage" aria-label="Call status">
+        <WidgetOrb
+          state={displayState}
+          isMuted={call.isMuted}
+          isActive={call.isActive}
+          label={statusLabel}
+        />
+        <p className="vw-stage-label" aria-hidden="true">
+          {statusLabel}
+        </p>
+        {showPhaseTrack && <WidgetPhaseTrack activePhase={activePhase} />}
+      </section>
 
       <main className="vw-main">
         {(call.error ||
@@ -211,19 +316,11 @@ const WidgetCall = ({
         <WidgetConversation
           turns={deferredTurns}
           agentName={config.title}
-          emptyHint={getEmptyHint(displayState, config.title)}
+          emptyHint={getWidgetEmptyHint(displayState, config.title)}
         />
       </main>
 
       <footer className="vw-dock">
-        {!call.isActive && (
-          <div className="vw-mic-row">
-            <span className="vw-mic-icon" aria-hidden="true">
-              <MicrophoneSlashIcon />
-            </span>
-            <span className="vw-mic-label">Microphone off</span>
-          </div>
-        )}
         <div className="vw-actions">
           {call.isActive ? (
             <>
@@ -279,6 +376,8 @@ const SetupIssue = ({ issue }: { issue: string }) => (
 export const VoiceWidgetApp = () => {
   const [bootstrap] = useState(readWidgetBootstrap);
   const [panelState, setPanelState] = useState<WidgetPanelState>("idle");
+  const [openKey, setOpenKey] = useState(0);
+  const panelStateRef = useRef<WidgetPanelState>("idle");
   const config = bootstrap.config;
 
   useEffect(() => {
@@ -300,8 +399,15 @@ export const VoiceWidgetApp = () => {
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== config.hostOrigin) return;
       if (event.source !== window.parent) return;
-      if (event.data?.type === "avintra-voice-widget:open") setPanelState("open");
-      if (event.data?.type === "avintra-voice-widget:hide") setPanelState("closed");
+      if (event.data?.type === "avintra-voice-widget:open") {
+        if (panelStateRef.current === "closed") setOpenKey((key) => key + 1);
+        panelStateRef.current = "open";
+        setPanelState("open");
+      }
+      if (event.data?.type === "avintra-voice-widget:hide") {
+        panelStateRef.current = "closed";
+        setPanelState("closed");
+      }
     };
     window.addEventListener("message", onMessage);
     window.parent.postMessage({ type: "avintra-voice-widget:ready" }, config.hostOrigin);
@@ -309,5 +415,5 @@ export const VoiceWidgetApp = () => {
   }, [config]);
 
   if (!config) return <SetupIssue issue={bootstrap.issue ?? "Configuration is missing."} />;
-  return <WidgetCall config={config} panelState={panelState} />;
+  return <WidgetCall key={openKey} config={config} panelState={panelState} />;
 };

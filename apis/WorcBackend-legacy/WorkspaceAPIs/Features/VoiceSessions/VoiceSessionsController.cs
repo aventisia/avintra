@@ -91,7 +91,7 @@ public class VoiceSessionsController : BaseApiController
     }
 
     /// <summary>
-    /// Retrieves a short-lived download URL for one of the caller's voice recordings.
+    /// Retrieves a short-lived download URL for one of the caller's voice recordings, or any same-tenant voice recording for an operations manager.
     /// </summary>
     [HttpGet("sessions/{conversationId:guid}/recording")]
     public async Task<ActionResult<ServiceResponse<VoiceRecordingDto>>> GetRecording(Guid conversationId)
