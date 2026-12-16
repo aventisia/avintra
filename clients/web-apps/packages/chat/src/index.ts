@@ -39,7 +39,11 @@ export { appendToComposerDraft } from "./utils/composer-draft.util";
 export { focusComposerAtEnd } from "./utils/composer-focus.util";
 export { composeSelectionQuote } from "./utils/selection-quote.util";
 export type { ChatSelectionQuote } from "./utils/selection-quote.util";
-export type { ChatPreviewFile, ChatPreviewVersion } from "./components/ChatFilePreview";
+export type {
+  ChatPreviewFile,
+  ChatPreviewVersion,
+  ChatSlideSource,
+} from "./components/ChatFilePreview";
 export type { ChatFileHandlers, ChatFileState } from "./constants/chat-file.constant";
 export { CHAT_FILE_ICONS } from "./constants/chat-file.constant";
 export { PROJECT_NAME_MAX_LENGTH } from "./constants/chat-name.constant";

@@ -22,6 +22,8 @@ import { ROLE_TA } from "@/constants/roles";
 import {
   createChatArtifact,
   getChatArtifact,
+  getChatArtifactSlide,
+  getChatArtifactSlides,
 } from "@/features/04-assist/workspace-chat/apis/workspace-chat.apis";
 import { useChatArtifactText } from "@/features/04-assist/workspace-chat/hooks/useChatArtifactText.hook";
 
@@ -74,6 +76,11 @@ type HomeChatThreadProps = {
   onConversationCreated: (conversationId: string, flowVersionId?: string | null) => void;
   onConversationMissing: () => void;
 };
+
+const loadSlideCount = async (artifactId: string) =>
+  (await getChatArtifactSlides(artifactId)).data.slideCount;
+
+const loadSlide = (artifactId: string, number: number) => getChatArtifactSlide(artifactId, number);
 
 /** One Home conversation, from its first message or its saved history. */
 export const HomeChatThread = (props: HomeChatThreadProps) => {
@@ -310,6 +317,7 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     contentType: preview.data.contentType,
     sizeBytes: preview.data.sizeBytes,
     url: preview.data.blobPath.startsWith("data:") ? preview.data.blobPath : null,
+    slides: { artifactId: preview.data.id, loadCount: loadSlideCount, loadSlide },
   };
   const previewVersions = useMemo(
     () =>

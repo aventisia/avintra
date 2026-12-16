@@ -1,0 +1,23 @@
+meta {
+  name: Get slide image
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chat-artifacts/{{SLIDE_DECK_ID}}/slides/1
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("slide 1 is a PNG", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getHeader("content-type")).to.equal("image/png");
+    expect(res.getHeader("x-content-type-options")).to.equal("nosniff");
+  });
+}

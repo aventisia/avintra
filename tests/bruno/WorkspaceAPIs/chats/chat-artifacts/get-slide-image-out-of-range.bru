@@ -1,0 +1,21 @@
+meta {
+  name: Get slide image out of range
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chat-artifacts/{{SLIDE_DECK_ID}}/slides/99
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("a slide the deck does not have is not available", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+}
