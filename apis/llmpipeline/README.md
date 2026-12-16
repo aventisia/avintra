@@ -17,7 +17,7 @@ Install these with apt (for Ubuntu/Debian):
 
 ```sh
 sudo apt update
-sudo apt -y install python3 python3-pip python3-venv tesseract-ocr ffmpeg pandoc
+sudo apt -y install python3 python3-pip python3-venv tesseract-ocr ffmpeg pandoc libreoffice-impress poppler-utils
 ```
 
 ### Python dependencies

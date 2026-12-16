@@ -4,6 +4,7 @@ import { type AxiosRequestConfig } from "axios";
 import { axiosInstance } from "@/react-toolkit/lib/axios-instance";
 import { getSpaceHeaders } from "@/utils/space-headers";
 
+import { ChatArtifactSlidesDto } from "../dtos/chat-artifact-slides.dto";
 import { ChatArtifactDto } from "../dtos/chat-artifact.dto";
 import { ConversationDto } from "../dtos/conversation.dto";
 import { GenerateFromSpecDto } from "../dtos/generate-from-spec.dto";
@@ -12,6 +13,7 @@ import { UpdateChatArtifactDto } from "../dtos/update-chat-artifact.dto";
 
 const baseAPIURL: string = `${import.meta.env.VITE_WORKSPACE_API_PATH}/assist/conversations`;
 const artifactAPIURL: string = `${import.meta.env.VITE_WORKSPACE_API_PATH}/assist/chat-artifacts`;
+const SLIDE_TIMEOUT_MS = 120_000;
 
 /**
  * Retrieves active agent-less landing conversations for the current user.
@@ -64,6 +66,31 @@ export const getChatArtifact = (chatArtifactId: string) => {
   return axiosInstance
     .get<IHttpResponse<ChatArtifactDto>>(`${artifactAPIURL}/${chatArtifactId}`, {
       headers: getSpaceHeaders(),
+    })
+    .then((res) => res.data);
+};
+
+/**
+ * Prepares the slide pictures of a PowerPoint chat artifact and returns how many there are.
+ */
+export const getChatArtifactSlides = (chatArtifactId: string) => {
+  return axiosInstance
+    .get<IHttpResponse<ChatArtifactSlidesDto>>(`${artifactAPIURL}/${chatArtifactId}/slides`, {
+      headers: getSpaceHeaders(),
+      timeout: SLIDE_TIMEOUT_MS,
+    })
+    .then((res) => res.data);
+};
+
+/**
+ * Retrieves one slide picture (PNG, numbered from 1) of a PowerPoint chat artifact.
+ */
+export const getChatArtifactSlide = (chatArtifactId: string, slideNumber: number) => {
+  return axiosInstance
+    .get<Blob>(`${artifactAPIURL}/${chatArtifactId}/slides/${slideNumber}`, {
+      headers: getSpaceHeaders(),
+      responseType: "blob",
+      timeout: SLIDE_TIMEOUT_MS,
     })
     .then((res) => res.data);
 };

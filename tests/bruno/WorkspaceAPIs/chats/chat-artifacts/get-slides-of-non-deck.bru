@@ -1,0 +1,21 @@
+meta {
+  name: Get slides of a file that is not a deck
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chat-artifacts/{{CHAT_ARTIFACT_ID}}/slides
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("a text file has no slides", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+}

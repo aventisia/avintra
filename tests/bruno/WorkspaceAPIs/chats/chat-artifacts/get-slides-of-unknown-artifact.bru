@@ -1,0 +1,21 @@
+meta {
+  name: Get slides of an artifact that does not exist or is not the caller's
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chat-artifacts/00000000-0000-0000-0000-000000000000/slides
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("an unknown artifact answers the same not-available 404", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+}

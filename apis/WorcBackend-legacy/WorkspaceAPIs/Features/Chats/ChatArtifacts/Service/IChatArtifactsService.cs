@@ -26,6 +26,23 @@ public interface IChatArtifactsService
     Task<ServiceResponse<ChatArtifactDto>> GetChatArtifactAsync(Guid chatArtifactId);
 
     /// <summary>
+    /// Prepares the slide pictures of a PowerPoint chat artifact and reports how many there are.
+    /// </summary>
+    /// <param name="chatArtifactId">The unique identifier of the artifact.</param>
+    /// <param name="accessToken">The caller's bearer token, forwarded to the slide renderer.</param>
+    /// <returns>A service response containing the slide count.</returns>
+    Task<ServiceResponse<ChatArtifactSlidesDto>> GetChatArtifactSlidesAsync(Guid chatArtifactId, string accessToken);
+
+    /// <summary>
+    /// Retrieves one slide of a PowerPoint chat artifact as a PNG picture.
+    /// </summary>
+    /// <param name="chatArtifactId">The unique identifier of the artifact.</param>
+    /// <param name="number">The 1-based slide number.</param>
+    /// <param name="accessToken">The caller's bearer token, forwarded to the slide renderer.</param>
+    /// <returns>A service response containing the PNG bytes.</returns>
+    Task<ServiceResponse<byte[]>> GetChatArtifactSlideAsync(Guid chatArtifactId, int number, string accessToken);
+
+    /// <summary>
     /// Inserts a new chat artifact.
     /// </summary>
     /// <param name="insertChatArtifactDto">The artifact to store.</param>
