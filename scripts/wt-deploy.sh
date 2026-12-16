@@ -17,6 +17,11 @@
 #   wt-deploy.sh vhost <slot>                   print the nginx server block for a slot
 # Services: accounts workspace studio (web apps), accounts-api workspace-api llmpipeline corsair.
 # Groups: web (the three web apps), dotnet (both .NET APIs), all.
+#
+# Databases: the four backends share data (sessions, tenants, vault credentials), so a slot's backends all use one set of databases.
+#   Branch adds no migration: the backends you deploy run against the baseline's databases, and the rest keep forwarding to the baseline.
+#   Branch adds a migration (a new file under a Migrations/ folder, or a change to corsair's migration.sql / migrate.ts): all four backends are
+#   deployed together on the slot's own WT<N>_* databases, so the migration never touches the baseline's data.
 
 set -euo pipefail
 
@@ -52,6 +57,31 @@ port_of() { # slot service -> port
 }
 
 src_of() { echo "$WT_BASE/wt-$1"; }
+db_mode_file() { echo "$RUN_ROOT/slot$1/db-mode"; }
+db_mode_of() { # slot -> own (WT<N>_* databases) | baseline (the baseline's databases)
+  if [ "$1" = "$BASELINE" ]; then echo own
+  elif [ -f "$(db_mode_file "$1")" ]; then cat "$(db_mode_file "$1")"
+  elif [ -n "$(active_backends "$1")" ]; then echo own
+  else echo baseline; fi
+}
+baseline_db() { # env key -> the baseline's database name
+  local v
+  v="$(sed -n "s/^$1=//p" "$(src_of "$BASELINE")/apis/WorcBackend-legacy/AccountsAPIs/.env.local" | tail -1)"
+  [ -n "$v" ] || die "no $1 in slot $BASELINE's AccountsAPIs/.env.local"
+  echo "$v"
+}
+DB_KEYS=(POSTGRESQL_ACCOUNTS_DB_NAME POSTGRESQL_WORKSPACE_DB_NAME POSTGRESQL_DATABASE)
+db_pin_lines() { # slot -> Environment= lines that point a backend at the baseline's databases
+  local k
+  [ "$1" != "$BASELINE" ] && [ "$(db_mode_of "$1")" = baseline ] || return 0
+  for k in "${DB_KEYS[@]}"; do echo "Environment=$k=$(baseline_db "$k")"; done
+}
+branch_has_migrations() { # src
+  local base files
+  base="$(git -C "$1" merge-base origin/main HEAD)" || die "no merge base with origin/main in $1"
+  files="$({ git -C "$1" diff --name-only "$base"; git -C "$1" ls-files --others --exclude-standard; } | sort -u)"
+  [ -n "$(grep -E '^apis/WorcBackend-legacy/[^/]+/Migrations/|^apis/corsair/(migration\.sql|src/migrate\.ts)$' <<<"$files" || true)" ]
+}
 existing_slots() { local n; for n in $(seq 1 "$MAX_SLOT"); do [ ! -d "$(src_of "$n")" ] || echo "$n"; done; }
 
 # IMPORTANT NOTE: JWT issuer and audience are https://$APP_BASE_URL, so every slot's services must share the baseline's value or a token from one slot is rejected by another.
@@ -100,7 +130,7 @@ write_if_changed() { # path ; content on stdin
 }
 
 write_real_unit() { # slot service
-  local n="$1" s="$2" src name exec wd extra="" issuer
+  local n="$1" s="$2" src name exec wd extra="" issuer pins
   src="$(src_of "$n")"; name="$(unit_name "$n" "$s")"; issuer="$(issuer_host)"
   [ -n "$issuer" ] || die "no APP_BASE_URL in slot $BASELINE's AccountsAPIs/.env.local"
   case "$s" in
@@ -110,11 +140,14 @@ write_real_unit() { # slot service
       extra="Environment=\"EXTRA_ALLOWED_HOSTS=$(slot_hosts ';')\""$'\n'"Environment=\"EXTRA_CORS_ORIGINS=$(slot_hosts ';' https://)\""$'\n'"Environment=ASPNETCORE_ENVIRONMENT=Localhost"$'\n'"Environment=DOTNET_gcServer=0"$'\n'"Environment=DOTNET_GCHeapHardLimitPercent=25" ;;
     llmpipeline)
       wd="$src/apis/llmpipeline"
-      exec="$wd/venv/bin/python -c \"import os, uvicorn; from dotenv import load_dotenv; load_dotenv('.env'); load_dotenv('.env.local', override=True); os.environ['APP_BASE_URL']='$issuer'; uvicorn.run('app.main:app', port=int(os.getenv('UVICORN_PORT') or '$(port_of "$n" llmpipeline)'))\""
-      extra="Environment=ENV=local" ;;
+      # IMPORTANT NOTE: the app reloads .env.local with override=True at import; the wrapper re-applies the values pinned in this unit afterwards.
+      exec="$wd/venv/bin/python -c \"import os, dotenv, uvicorn; K=('APP_BASE_URL','ACCOUNTS_API_URL','WORKSPACE_API_URL','UVICORN_PORT','POSTGRESQL_ACCOUNTS_DB_NAME','POSTGRESQL_WORKSPACE_DB_NAME','POSTGRESQL_DATABASE'); P={k: os.environ[k] for k in K if k in os.environ}; L=dotenv.load_dotenv; dotenv.load_dotenv=lambda *a, **k: (L(*a, **k), os.environ.update(P))[0]; uvicorn.run('app.main:app', port=int(os.environ['UVICORN_PORT']))\""
+      extra="Environment=ENV=local"$'\n'"Environment=UVICORN_PORT=$(port_of "$n" llmpipeline)"$'\n'"Environment=APP_BASE_URL=$issuer"$'\n'"Environment=ACCOUNTS_API_URL=http://localhost:$(port_of "$n" accounts-api)/api"$'\n'"Environment=WORKSPACE_API_URL=http://localhost:$(port_of "$n" workspace-api)/api"
+      pins="$(db_pin_lines "$n")"; [ -z "$pins" ] || extra+=$'\n'"$pins" ;;
     corsair)
       wd="$src/apis/corsair"
-      extra="Environment=APP_BASE_URL=$issuer"
+      extra="Environment=APP_BASE_URL=$issuer"$'\n'"Environment=WORKSPACE_API_BASE_URL=http://localhost:$(port_of "$n" workspace-api)"
+      pins="$(db_pin_lines "$n")"; [ -z "$pins" ] || extra+=$'\n'"$pins"
       exec="/bin/sh -c '$(command -v node) dist/migrate.js && exec $(command -v node) dist/main.js'" ;;
   esac
   write_if_changed "$UNIT_DIR/$name.service" <<EOF || true
@@ -236,7 +269,7 @@ build_web() { # src slot app
 dotnet_project() { [ "$1" = accounts-api ] && echo AccountsAPIs || echo WorkspaceAPIs; }
 
 require_own_databases() { # slot envfile
-  [ "$1" = "$BASELINE" ] && return 0
+  [ "$(db_mode_of "$1")" = own ] || return 0
   grep -q "^POSTGRESQL_.*=WT$1_" "$2" || die "$2 does not point at WT$1_* databases; this API runs migrations on startup and would change a shared database"
 }
 
@@ -251,7 +284,11 @@ build_dotnet() { # src slot service
   rm -rf "$stage"
   with_build_lock nice -n 10 dotnet publish "$src/apis/WorcBackend-legacy/$proj/$proj.csproj" -c Release -o "$stage" \
     -p:UseAppHost=false -p:DebugType=None --nologo -v q
-  sed "s/^APP_BASE_URL=.*/APP_BASE_URL=$(issuer_host)/" "$envfile" >"$stage/.env.local"
+  local edits=(-e "s/^APP_BASE_URL=.*/APP_BASE_URL=$(issuer_host)/") k
+  if [ "$(db_mode_of "$n")" = baseline ]; then
+    for k in "${DB_KEYS[@]}"; do edits+=(-e "s/^$k=.*/$k=$(baseline_db "$k")/"); done
+  fi
+  sed "${edits[@]}" "$envfile" >"$stage/.env.local"
   sctl stop "$(unit_name "$n" "$s").service" 2>/dev/null || true
   rm -rf "$bin" && mv "$stage" "$bin"
 }
@@ -289,16 +326,54 @@ start_backend() { # slot service
   die "$s did not start on port $p"
 }
 
+backend_env_file() { # src service
+  case "$2" in
+    accounts-api) echo "$1/apis/WorcBackend-legacy/AccountsAPIs/.env.local" ;;
+    workspace-api) echo "$1/apis/WorcBackend-legacy/WorkspaceAPIs/.env.local" ;;
+    llmpipeline) echo "$1/apis/llmpipeline/.env.local" ;;
+    corsair) echo "$1/apis/corsair/.env.local" ;;
+  esac
+}
+
+active_backends() { # slot
+  local s
+  for s in "${BACKEND_SERVICES[@]}"; do ! sctl is-active --quiet "$(unit_name "$1" "$s").service" || echo "$s"; done
+}
+
+choose_database_mode() { # src servicesArrayName; may add services and records the slot's mode
+  local src="$1" mode prev="" s wants=0
+  local -n list="$2"
+  local running; mapfile -t running < <(active_backends "$SLOT")
+  for s in "${list[@]}"; do is_backend "$s" && wants=1; done
+  [ "$wants" = 1 ] || return 0
+  [ ! -f "$(db_mode_file "$SLOT")" ] || prev="$(cat "$(db_mode_file "$SLOT")")"
+  [ -n "$prev" ] || [ "${#running[@]}" -eq 0 ] || prev=own
+  mode=baseline; ! branch_has_migrations "$src" || mode=own
+  if [ "$mode" = own ]; then
+    say "branch adds migrations: deploying all backends of slot $SLOT on its own WT${SLOT}_* databases"
+    list+=("${BACKEND_SERVICES[@]}")
+  else
+    say "no new migrations: backends of slot $SLOT use the baseline's databases"
+    [ "$prev" != own ] || { say "slot $SLOT's running backends move to the baseline's databases"; list+=("${running[@]}"); }
+  fi
+  mapfile -t list < <(printf '%s\n' "${list[@]}" | awk '!seen[$0]++')
+  mkdir -p "$RUN_ROOT/slot$SLOT"; echo "$mode" >"$(db_mode_file "$SLOT")"
+}
+
 cmd_deploy() {
   detect_slot; check_slot "$SLOT"
   [ "$#" -gt 0 ] || die "name the services to deploy"
   local services s src; mapfile -t services < <(expand_services "$@")
   src="$(src_of "$SLOT")"
+  [ "$SLOT" = "$BASELINE" ] || choose_database_mode "$src" services
   [ -d "$WEB_ROOT" ] || die "run '$0 setup' first"
   [ -f "/etc/nginx/conf.d/avplatform-wt$SLOT.conf" ] || die "no nginx vhost for slot $SLOT; run '$0 setup'"
   init_slot "$SLOT"
   for s in "${services[@]}"; do
     if is_web "$s"; then build_web "$src" "$SLOT" "$s"; fi
+  done
+  for s in "${services[@]}"; do
+    is_web "$s" || require_own_databases "$SLOT" "$(backend_env_file "$src" "$s")"
   done
   for s in "${services[@]}"; do
     case "$s" in
@@ -320,6 +395,12 @@ cmd_reset() {
   local services s name old
   if [ "$#" -eq 0 ]; then set -- all; fi
   mapfile -t services < <(expand_services "$@")
+  if [ "$(db_mode_of "$SLOT")" = own ]; then
+    for s in "${services[@]}"; do
+      ! is_backend "$s" || { services+=("${BACKEND_SERVICES[@]}"); break; }
+    done
+    mapfile -t services < <(printf '%s\n' "${services[@]}" | awk '!seen[$0]++')
+  fi
   init_slot "$SLOT"
   for s in "${services[@]}"; do
     if is_web "$s"; then
@@ -334,6 +415,7 @@ cmd_reset() {
     fi
     rm -f "$RUN_ROOT/slot$SLOT/info/$s"
   done
+  [ -n "$(active_backends "$SLOT")" ] || rm -f "$(db_mode_file "$SLOT")"
   say "slot $SLOT: reset ${services[*]}"
 }
 
@@ -354,6 +436,9 @@ cmd_status() {
       fi
       printf '%-5s %-14s %-9s %s\n' "$n" "$s" "$state" "$([ "$state" = own ] && cat "$RUN_ROOT/slot$n/info/$s" 2>/dev/null || true)"
     done
+  done
+  for n in "${slots[@]}"; do
+    [ "$n" = "$BASELINE" ] || [ -z "$(active_backends "$n")" ] || printf 'slot %s backends use the %s databases\n' "$n" "$([ "$(db_mode_of "$n")" = own ] && echo "slot's own WT${n}_*" || echo "baseline's")"
   done
   printf '\nmemory of running Avintra units:\n'
   sctl list-units 'avintra-*.service' --no-legend --plain 2>/dev/null | awk '{print $1}' | while read -r u; do
