@@ -53,15 +53,23 @@ type SkillScriptArgs = {
   skill_name?: unknown;
   file_name?: unknown;
   inputs?: unknown;
+  arguments?: unknown;
 };
 
 /** Reads a skill-script step into the skill and script it named. */
 export const readSkillScriptRun = (args: unknown): string | null => {
-  const { skill_name: skill, file_name: script, inputs } = (args ?? {}) as SkillScriptArgs;
+  const {
+    skill_name: skill,
+    file_name: script,
+    inputs,
+    arguments: scriptArguments,
+  } = (args ?? {}) as SkillScriptArgs;
   if (typeof skill !== "string" || !skill || typeof script !== "string" || !script) return null;
 
   const lines = [`Skill: ${skill}`, `Script: ${script}`];
   if (inputs && typeof inputs === "object" && Object.keys(inputs).length > 0)
     lines.push(`Inputs: ${JSON.stringify(inputs)}`);
+  if (Array.isArray(scriptArguments) && scriptArguments.length > 0)
+    lines.push(`Arguments: ${scriptArguments.map(String).join(" ")}`);
   return lines.join("\n");
 };

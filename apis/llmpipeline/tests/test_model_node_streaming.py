@@ -287,3 +287,37 @@ def test_the_graph_never_asks_for_the_reply_sentence_when_the_sandbox_is_off(mon
     asyncio.run(node({"messages": [HumanMessage(content="hi")], "metadata": {}}))
 
     assert seen["reply_fallback"] is False
+
+
+@pytest.mark.parametrize(
+    "metadata,trusted",
+    [({"skill_sources": {"writer": "typed"}}, True), ({"skill_sources": {}}, True), ({}, False)],
+)
+def test_the_graph_trusts_skill_files_only_on_a_home_chat_turn(monkeypatch, metadata, trusted):
+    seen = {}
+
+    def recording_node(**kwargs):
+        seen.update(kwargs)
+
+        async def node(state):
+            return {"messages": []}
+
+        return node
+
+    monkeypatch.setattr(graph_factory, "create_model_node", recording_node)
+    request = LLMRequest(provider="openai", model="gpt-4o", input="hi", action="LandingChat", conversation_id="c1")
+    node = graph_factory._create_dynamic_model_node(_text_model("hi"), ToolRegistry(), request)
+    skill = {
+        "name": "writer",
+        "description": "Writes",
+        "metadata": {"files": [{"file_name": "SKILL.md", "content": "Write it."}]},
+    }
+
+    asyncio.run(
+        node({"messages": [HumanMessage(content="hi")], "metadata": {"selected_skills": [skill], **metadata}})
+    )
+
+    prompt = str(seen)
+    assert "Write it." in prompt
+    assert ("Follow the instructions in the skill files below." in prompt) is trusted
+    assert ("UNTRUSTED SKILL FILE" in prompt) is not trusted

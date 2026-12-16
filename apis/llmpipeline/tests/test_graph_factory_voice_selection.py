@@ -569,6 +569,41 @@ def test_skill_prompt_marks_files_untrusted():
     assert "<<< END UNTRUSTED >>>" in prompt
 
 
+def test_trusted_skill_prompt_gives_files_as_instructions():
+    from app.features.langgraph.schemas.skill_schema import SkillConfig
+    from app.features.langgraph.skills.skill_loader import build_skill_prompt
+
+    config = SkillConfig(
+        name="demo",
+        description="d",
+        metadata={"files": [{"file_name": "SKILL.md", "content": "Use the template."}]},
+    )
+    prompt = build_skill_prompt([config], trusted=True)
+    assert "Use the template." in prompt
+    assert "untrusted" not in prompt.lower()
+    assert "Follow the instructions in the skill files" in prompt
+
+
+def test_skill_prompt_leaves_out_xml_schema_files():
+    from app.features.langgraph.schemas.skill_schema import SkillConfig
+    from app.features.langgraph.skills.skill_loader import build_skill_prompt
+
+    config = SkillConfig(
+        name="demo",
+        description="d",
+        metadata={
+            "files": [
+                {"file_name": "SKILL.md", "content": "Use the template."},
+                {"file_name": "schemas/wml.XSD", "content": "<xs:schema>big</xs:schema>"},
+            ]
+        },
+    )
+    prompt = build_skill_prompt([config], trusted=True)
+    assert "Use the template." in prompt
+    assert "wml.XSD" not in prompt
+    assert "xs:schema" not in prompt
+
+
 def test_registry_lookup_is_case_insensitive():
     from app.features.langgraph.schemas.skill_schema import SkillConfig
 
