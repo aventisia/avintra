@@ -148,10 +148,14 @@ async def read_slide(content_hash: str, number: int) -> bytes:
     conversion = _conversions.get(content_hash)
     if conversion is not None:
         await conversion.wait_for_slide(number)
-    path = _slide_dir(content_hash) / f"{number}.png"
+    cache_root = os.path.realpath(_cache_dir())
+    path = os.path.realpath(os.path.join(cache_root, content_hash, f"{number}.png"))
+    if not path.startswith(cache_root + os.sep):
+        raise HTTPException(status_code=404, detail="Slide not found.")
     try:
-        data = path.read_bytes()
-        os.utime(path.parent)
+        with open(path, "rb") as slide:
+            data = slide.read()
+        os.utime(os.path.dirname(path))
     except OSError:
         raise HTTPException(status_code=404, detail="Slide not found.")
     return data
