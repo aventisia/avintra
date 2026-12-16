@@ -1,0 +1,28 @@
+meta {
+  name: Get recording of another user's voice conversation as OM
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/sessions/{{VOICE_OTHER_USER_CONVERSATION_ID}}/recording
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.data: neq null
+  res.body.data.url: neq null
+}
+
+docs {
+  > An operations manager reads another same-tenant user's voice recording URL.
+  > Run `00-login` with OM credentials first, then set
+  > `VOICE_OTHER_USER_CONVERSATION_ID` to a voice conversation owned by a
+  > different user of the same tenant. A non-owner without the OM role gets
+  > 200 with null data instead.
+}
