@@ -27,6 +27,7 @@ from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
 from app.features.langgraph.tools.sandbox.skill_script_tool_ee import (
     RUN_SKILL_SCRIPT_TOOL_NAME,
     run_skill_script_call,
+    skill_files_for_run_python,
 )
 from app.features.llm_providers.llm_providers_schemas import LLMRequest, ToolConfig
 from app.features.llm_providers.services.corsair_sidecar_service import (
@@ -174,7 +175,13 @@ class ToolExecutor:
 
     async def _run_python(self, args: dict, tool_call_id: str) -> ToolMessage:
         content, is_error = await run_python_call(
-            self._request, self._user, args, attachments=attachments_in(self._messages)
+            self._request,
+            self._user,
+            args,
+            attachments=attachments_in(self._messages),
+            skill_files=skill_files_for_run_python(
+                self._selected_skills, self._user, self._script_skill_names
+            ),
         )
         return tool_message(
             content,

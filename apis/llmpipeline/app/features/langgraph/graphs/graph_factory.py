@@ -608,6 +608,8 @@ def _create_dynamic_model_node(
             script_skill_names=script_skill_names,
             hide_runnable_scripts=sandbox_offered(current_request),
             skill_sources=metadata.get("skill_sources"),
+            # IMPORTANT NOTE: skill_sources is set only for Home chat turns; agent, voice and direct requests must stay untrusted.
+            trusted=metadata.get("skill_sources") is not None,
         )
 
         # When a knowledge base is configured, add a directive that tells the

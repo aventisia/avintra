@@ -432,7 +432,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 FileName = filePath,
                 Content = registerSkillFileDto.Content,
                 FileType = fileType,
-                IsRunnable = false,
+                IsRunnable = filePath.EndsWith(".py", StringComparison.OrdinalIgnoreCase) && !LacksSkillScriptRole(),
                 CreatedByUserId = _userId,
                 LastModifiedByUserId = _userId,
                 CreatedOn = DateTimeOffset.UtcNow,

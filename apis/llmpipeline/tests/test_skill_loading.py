@@ -337,6 +337,7 @@ def test_runnable_script_is_listed_but_its_code_stays_out_of_the_prompt():
 
     assert "Runnable scripts for builder" in prompt
     assert "report.py (needs openpyxl; timeout 90s)" in prompt
+    assert f"/workspace/{skill_loader.skill_sandbox_folder(config)}" in prompt
     assert "print('script body')" not in prompt
 
 
@@ -384,6 +385,7 @@ def test_sandbox_turn_hides_an_unusable_runnable_script_from_the_prompt():
     )
 
     assert "Runnable scripts for builder" not in prompt
+    assert "/workspace/" not in prompt
     assert "print('script body')" not in prompt
 
 

@@ -706,6 +706,7 @@ public class SkillRegistryService : ISkillRegistryService
                     FileName = filePath,
                     Content = content,
                     FileType = InferImportedFileType(filePath),
+                    IsRunnable = filePath.EndsWith(".py", StringComparison.OrdinalIgnoreCase),
                     CreatedByUserId = _userId,
                     LastModifiedByUserId = _userId,
                     CreatedOn = now,
