@@ -29,6 +29,7 @@ import { useVaultCredentialScope } from "../contexts/vault-credential-scope.cont
 import { useFetchVaultCredentials } from "../hooks/useFetchVaultCredentials.hook";
 import { useTableTab } from "../hooks/useTableTab";
 import { getVaultCredentialAppIcon } from "../vault-credential-config/constants/vault-credential-app-icon-mapper.constant";
+import { useCorsairCatalog } from "../vault-credential-config/hooks/useCorsairCatalog.hook";
 import { vaultCredentialTableColumns } from "./VaultCredentialTableColumns";
 import { VaultCredentialTableSkeleton } from "./VaultCredentialTableSkeleton";
 import { VaultCredentialBulkActions } from "./vault-credential-row-actions/VaultCredentialBulkActions";
@@ -55,6 +56,7 @@ export const VaultCredentialTable = () => {
   const isAdminScope = scope !== "space";
   const heading = TABLE_HEADINGS[scope];
   useDocumentTitle(heading);
+  useCorsairCatalog();
 
   const { queryKey } = useTableTab();
 

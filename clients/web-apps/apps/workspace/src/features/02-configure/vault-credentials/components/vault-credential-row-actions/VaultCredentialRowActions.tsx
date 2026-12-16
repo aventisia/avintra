@@ -14,6 +14,7 @@ import { useVaultCredentialScope } from "../../contexts/vault-credential-scope.c
 import { useTableTab } from "../../hooks/useTableTab";
 import { isCorsairCredentialType } from "../../vault-credential-config/constants/corsair-integration-mapper";
 import { isOAuthCredentialType } from "../../vault-credential-config/constants/vault-credential-oauth-types.constant";
+import { useCorsairCatalog } from "../../vault-credential-config/hooks/useCorsairCatalog.hook";
 import { VaultCredentialRowDeleteAction } from "./VaultCredentialRowDeleteAction";
 import { VaultCredentialRowReconnectAction } from "./VaultCredentialRowReconnectAction";
 import { VaultCredentialRowTestConnectionAction } from "./VaultCredentialRowTestConnectionAction";
@@ -37,6 +38,7 @@ export const VaultCredentialRowActions = ({
 }: VaultCredentialRowActionsProps) => {
   const { queryKey } = useTableTab();
   const scope = useVaultCredentialScope();
+  useCorsairCatalog();
 
   const { actions, isProd, resourceActions } = useConfigureResourceAccessActions(accessLevel);
 

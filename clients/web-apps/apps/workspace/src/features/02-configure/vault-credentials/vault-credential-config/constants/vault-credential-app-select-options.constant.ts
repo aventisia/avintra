@@ -1,7 +1,10 @@
 import { modelProviderDefinitions } from "@/features/05-tenant-admin/model-providers/constants/model-provider-definitions";
 
 import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";
-import catalog from "./corsair-integration-catalog.json";
+import {
+  type CorsairIntegrationCatalogEntry,
+  getCachedCorsairCatalog,
+} from "./corsair-integration-catalog-loader.util";
 import { isOAuthCredentialType } from "./vault-credential-oauth-types.constant";
 
 export const vaultCredentialAppsSelectOptions: Record<string, { label: string; value: string }> = {
@@ -186,41 +189,55 @@ export const vaultCredentialAppsSelectOptions: Record<string, { label: string; v
   [VaultCredentialAppsEnum.Zai]: { label: "Zai", value: "Zai" },
 };
 
-for (const integration of catalog) {
-  if (!(integration.vaultCredentialType in vaultCredentialAppsSelectOptions)) {
-    vaultCredentialAppsSelectOptions[integration.vaultCredentialType] = {
-      label: integration.providerName,
-      value: integration.vaultCredentialType,
-    };
+function mergedSelectOptions(): Record<string, { label: string; value: string }> {
+  const merged: Record<string, { label: string; value: string }> = {
+    ...vaultCredentialAppsSelectOptions,
+  };
+  for (const integration of getCachedCorsairCatalog() ?? []) {
+    if (!(integration.vaultCredentialType in merged)) {
+      merged[integration.vaultCredentialType] = {
+        label: integration.providerName,
+        value: integration.vaultCredentialType,
+      };
+    }
   }
+  return merged;
 }
 
-const oauthConfiguredTypes = new Set(
-  catalog
-    .filter((integration) => integration.oauthConfig)
-    .map((integration) => integration.vaultCredentialType),
-);
+function hiddenVaultCredentialTypes(catalog: CorsairIntegrationCatalogEntry[]): Set<string> {
+  const configured = new Set(
+    catalog
+      .filter((integration) => integration.oauthConfig)
+      .map((integration) => integration.vaultCredentialType),
+  );
+  return new Set(
+    catalog
+      .filter(
+        (integration) =>
+          integration.defaultAuthMode === "oauth_2" &&
+          !configured.has(integration.vaultCredentialType),
+      )
+      .map((integration) => integration.vaultCredentialType),
+  );
+}
 
-/** Catalog types whose default is OAuth but that cannot complete consent: no OAuth app settings. */
-const hiddenVaultCredentialTypes = new Set(
-  catalog
-    .filter(
-      (integration) =>
-        integration.defaultAuthMode === "oauth_2" &&
-        !oauthConfiguredTypes.has(integration.vaultCredentialType),
-    )
-    .map((integration) => integration.vaultCredentialType),
-);
+export function getVaultCredentialAppSelectOption(
+  value: string | number | undefined,
+): { label: string; value: string } | undefined {
+  if (value === undefined) return undefined;
+  return mergedSelectOptions()[value as string];
+}
 
 export function getDistinctVaultCredentialAppSelectOptions(): Array<{
   label: string;
   value: string;
 }> {
   const seenProviders = new Set<string>();
+  const hidden = hiddenVaultCredentialTypes(getCachedCorsairCatalog() ?? []);
 
-  return Object.values(vaultCredentialAppsSelectOptions).filter((option) => {
+  return Object.values(mergedSelectOptions()).filter((option) => {
     const providerKey = option.value.toLowerCase();
-    if (hiddenVaultCredentialTypes.has(option.value)) return false;
+    if (hidden.has(option.value)) return false;
     if (seenProviders.has(providerKey)) return false;
     seenProviders.add(providerKey);
     return true;

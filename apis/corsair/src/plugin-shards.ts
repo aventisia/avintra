@@ -46,8 +46,12 @@ export async function runPluginShards<T>(
   options: Record<string, unknown> = {},
   pluginIds: readonly string[] = PLUGIN_IDS,
 ): Promise<T[]> {
+  console.log(
+    `[corsair:shards] mode=${mode} slices=${Math.ceil(pluginIds.length / SHARD_SIZE)} concurrency=${SHARD_CONCURRENCY} cpus=${os.cpus().length}`,
+  );
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "corsair-shards-"));
   const results: T[] = [];
+  const failedSlices: string[] = [];
   try {
     for (
       let start = 0;
@@ -69,9 +73,26 @@ export async function runPluginShards<T>(
           })),
         );
       }
-      const settled = await Promise.all(wave);
-      settled.sort((a, b) => a.index - b.index);
-      for (const shard of settled) results.push(shard.value);
+      const settled = await Promise.allSettled(wave);
+      const fulfilled: { index: number; value: T }[] = [];
+      settled.forEach((outcome, position) => {
+        const index = start + position * SHARD_SIZE;
+        const ids = pluginIds.slice(index, index + SHARD_SIZE);
+        if (outcome.status === "fulfilled") fulfilled.push(outcome.value);
+        else {
+          failedSlices.push(ids.join(","));
+          console.warn(
+            `[corsair:shards] skipping failed ${mode} slice [${ids.join(",")}]: ${outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)}`,
+          );
+        }
+      });
+      fulfilled.sort((a, b) => a.index - b.index);
+      for (const shard of fulfilled) results.push(shard.value);
+    }
+    if (failedSlices.length > 0) {
+      console.warn(
+        `[corsair:shards] ${mode}: ${failedSlices.length} slice(s) skipped, ${results.length} succeeded`,
+      );
     }
     return results;
   } finally {
@@ -109,7 +130,7 @@ function runShard(
       else
         reject(
           new Error(
-            `${mode} shard failed (exit ${code}): ${stderr.trim() || "no stderr"}`,
+            `${mode} shard [${ids.join(",")}] failed (exit ${code}): ${stderr.trim() || "no stderr"}`,
           ),
         );
     });

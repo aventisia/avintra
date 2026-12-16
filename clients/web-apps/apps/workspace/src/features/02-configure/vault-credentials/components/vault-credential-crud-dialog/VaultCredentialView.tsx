@@ -45,8 +45,9 @@ import {
   CustomApiToolAuthTypeEnum,
 } from "../../vault-credential-config/constants/custom-api-tool-schema.constant";
 import { getVaultCredentialAppIcon } from "../../vault-credential-config/constants/vault-credential-app-icon-mapper.constant";
-import { vaultCredentialAppsSelectOptions } from "../../vault-credential-config/constants/vault-credential-app-select-options.constant";
+import { getVaultCredentialAppSelectOption } from "../../vault-credential-config/constants/vault-credential-app-select-options.constant";
 import { isOAuthCredentialType } from "../../vault-credential-config/constants/vault-credential-oauth-types.constant";
+import { useCorsairCatalog } from "../../vault-credential-config/hooks/useCorsairCatalog.hook";
 
 const CUSTOM_API_TOOL = VaultCredentialAppsEnum[VaultCredentialAppsEnum.CustomApiTool];
 
@@ -78,6 +79,7 @@ export const VaultCredentialView = ({ rowId }: VaultCredentialViewProps) => {
   useCrudDialogRecordView(credential?.name);
 
   const isCustomApiTool = credential?.type === CUSTOM_API_TOOL;
+  useCorsairCatalog();
   const { data: fieldConfig } = useQuery({
     queryKey: ["vaultCredentialFieldConfig", credential?.type],
     queryFn: () => getNodeConfig(credential?.type ?? ""),
@@ -101,10 +103,10 @@ export const VaultCredentialView = ({ rowId }: VaultCredentialViewProps) => {
   const lastChangedOn = credential.lastModifiedOn ?? credential.createdOn;
   const appLogoPath = getVaultCredentialAppIcon(credential.type) ?? DEFAULT_BRAND_ICON_PATH;
   const appLabel =
-    vaultCredentialAppsSelectOptions[
-      VaultCredentialAppsEnum[credential.type as keyof typeof VaultCredentialAppsEnum]
-    ]?.label ??
-    vaultCredentialAppsSelectOptions[credential.type]?.label ??
+    getVaultCredentialAppSelectOption(
+      VaultCredentialAppsEnum[credential.type as keyof typeof VaultCredentialAppsEnum],
+    )?.label ??
+    getVaultCredentialAppSelectOption(credential.type)?.label ??
     credential.type;
 
   return (

@@ -24,7 +24,7 @@ import { useVaultCredentialScope } from "../../contexts/vault-credential-scope.c
 import { VaultCredentialDto } from "../../dtos/vault-credentials.dto";
 import { useTableTab } from "../../hooks/useTableTab";
 import { resolveVaultCredentialType } from "../../utils/vault-credential-type.util";
-import { appToVaultCredentialNameMapper } from "../constants/app-to-vault-credential-name-mapper.constant";
+import { getAppToVaultCredentialName } from "../constants/app-to-vault-credential-name-mapper.constant";
 import {
   getCustomApiToolDefaultValues,
   getCustomApiToolVaultCredentialSchema,
@@ -33,7 +33,7 @@ import {
 import {
   getDistinctVaultCredentialAppSelectOptions,
   getTenantVaultCredentialAppSelectOptions,
-  vaultCredentialAppsSelectOptions,
+  getVaultCredentialAppSelectOption,
 } from "../constants/vault-credential-app-select-options.constant";
 
 interface UseVaultCredentialDynamicFormOptions {
@@ -191,14 +191,12 @@ export const useVaultCredentialDynamicForm = ({
 
     const savedData = vaultCredentialData?.data || {};
 
-    const selectedTypeOption = Object.values(vaultCredentialAppsSelectOptions).find(
-      (option) =>
-        option.value ===
-        (vaultCredentialData ? vaultCredentialData?.type : form.watch("selectedType")?.value),
+    const selectedTypeOption = getVaultCredentialAppSelectOption(
+      vaultCredentialData ? vaultCredentialData?.type : form.watch("selectedType")?.value,
     );
 
     const selectedTypeValue = vaultCredentialData?.type ?? form.watch("selectedType")?.value;
-    const name = vaultCredentialData?.name ?? appToVaultCredentialNameMapper[selectedTypeValue];
+    const name = vaultCredentialData?.name ?? getAppToVaultCredentialName(selectedTypeValue) ?? "";
 
     setCredName(name);
 

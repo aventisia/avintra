@@ -1,5 +1,5 @@
 import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";
-import catalog from "./corsair-integration-catalog.json";
+import { getCachedCorsairCatalog } from "./corsair-integration-catalog-loader.util";
 
 export const vaultCredentialAppIconMapper: Record<string, string> = {
   [VaultCredentialAppsEnum.OpenAI]: "/brand-img/openai.svg",
@@ -167,26 +167,13 @@ export const vaultCredentialAppIconMapper: Record<string, string> = {
   [VaultCredentialAppsEnum.Zai]: "/brand-img/zai-org.png",
 };
 
-for (const integration of catalog) {
-  if (integration.vaultCredentialType in vaultCredentialAppIconMapper) continue;
-
-  // IMPORTANT NOTE: a catalog type that is already a curated VaultCredentialAppsEnum
-  // member keeps its curated icon instead of the catalog plugin's icon.
-  const enumValue =
-    VaultCredentialAppsEnum[
-      integration.vaultCredentialType as keyof typeof VaultCredentialAppsEnum
-    ];
-  vaultCredentialAppIconMapper[integration.vaultCredentialType] =
-    vaultCredentialAppIconMapper[enumValue] ?? integration.icon;
-}
-
 /**
  * Resolves the brand icon for a vault credential type.
  *
  * The map is keyed by both `VaultCredentialAppsEnum` members and raw type strings, so a
  * single lookup covers curated types and catalog-only integrations alike.
- * Curated entries always win: the catalog backfill above reuses the enum's
- * icon whenever a catalog `vaultCredentialType` is already a curated member.
+ * Curated entries always win: a catalog `vaultCredentialType` that is already a curated
+ * member reuses the enum's icon instead of the catalog plugin's icon.
  *
  * @param type Credential type as stored on the vault record (e.g. "Outlook").
  * @returns The icon path, or undefined when the type is unknown.
@@ -195,5 +182,19 @@ export function getVaultCredentialAppIcon(type: string | undefined): string | un
   if (!type) return undefined;
 
   const enumValue = VaultCredentialAppsEnum[type as keyof typeof VaultCredentialAppsEnum];
-  return vaultCredentialAppIconMapper[type] ?? vaultCredentialAppIconMapper[enumValue];
+  const curated = vaultCredentialAppIconMapper[type] ?? vaultCredentialAppIconMapper[enumValue];
+  if (curated) return curated;
+
+  const entry = (getCachedCorsairCatalog() ?? []).find(
+    (integration) => integration.vaultCredentialType === type,
+  );
+  if (!entry) return undefined;
+
+  // IMPORTANT NOTE: a catalog type that is already a curated VaultCredentialAppsEnum
+  // member keeps its curated icon instead of the catalog plugin's icon.
+  return (
+    vaultCredentialAppIconMapper[
+      VaultCredentialAppsEnum[entry.vaultCredentialType as keyof typeof VaultCredentialAppsEnum]
+    ] ?? entry.icon
+  );
 }

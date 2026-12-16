@@ -45,6 +45,21 @@ export function validatePayload(schema: any, payload: any): string[] {
 }
 
 /**
+ * Redact a tenant (vault credential) id for server-side logs.
+ *
+ * The raw UUID would let anyone with log access target one credential's rows,
+ * so logs carry only a short hash. Responses still carry the full id because
+ * the backend needs it to address the credential.
+ */
+export function redactTenantId(tenantId: string): string {
+  let hash = 0;
+  for (let i = 0; i < tenantId.length; i++) {
+    hash = (hash * 31 + tenantId.charCodeAt(i)) >>> 0;
+  }
+  return `tenant#${hash.toString(16).padStart(8, "0")}`;
+}
+
+/**
  * Build a safe, credential-free description of an unknown thrown value.
  *
  * Used for server-side diagnostics ONLY — the result is written to the sidecar

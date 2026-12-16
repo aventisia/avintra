@@ -1,5 +1,5 @@
 import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";
-import catalog from "./corsair-integration-catalog.json";
+import { getCachedCorsairCatalog } from "./corsair-integration-catalog-loader.util";
 
 export const appToVaultCredentialNameMapper: Record<string, string> = {
   [VaultCredentialAppsEnum.OpenAI]: "openai_api_key",
@@ -167,9 +167,12 @@ export const appToVaultCredentialNameMapper: Record<string, string> = {
   [VaultCredentialAppsEnum.Zai]: "zai_credentials",
 };
 
-for (const integration of catalog) {
-  if (!(integration.vaultCredentialType in appToVaultCredentialNameMapper)) {
-    appToVaultCredentialNameMapper[integration.vaultCredentialType] =
-      `${integration.vaultCredentialType.toLowerCase()}_credentials`;
-  }
+export function getAppToVaultCredentialName(type: string | undefined): string | undefined {
+  if (!type) return undefined;
+  const curated = appToVaultCredentialNameMapper[type];
+  if (curated) return curated;
+  const entry = (getCachedCorsairCatalog() ?? []).find(
+    (integration) => integration.vaultCredentialType === type,
+  );
+  return entry ? `${entry.vaultCredentialType.toLowerCase()}_credentials` : undefined;
 }

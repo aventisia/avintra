@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Caching.Memory;
+
 [Route("cloud-connector/config-file")]
 [ApiController]
 [Authorize]
@@ -6,19 +8,23 @@ public class CloudConnectorsConfigFilesController : ControllerBase
     private readonly IWebHostEnvironment _env;
     private readonly IConfiguration _configuration;
     private readonly AppDefaultConfig _appDefaultConfig;
+    private readonly IMemoryCache _memoryCache;
 
     public CloudConnectorsConfigFilesController(
         IWebHostEnvironment env,
         IConfiguration configuration,
-        AppDefaultConfig appDefaultConfig)
+        AppDefaultConfig appDefaultConfig,
+        IMemoryCache memoryCache)
     {
         _env = env;
         _configuration = configuration;
         _appDefaultConfig = appDefaultConfig;
+        _memoryCache = memoryCache;
     }
 
+    /// <summary>Retrieves a cloud connector config file.</summary>
     [HttpGet("{*filePath}")]
-    public IActionResult GetConfigFile(string filePath)
+    public async Task<IActionResult> GetConfigFile(string filePath)
     {
         // The thousands of per-plugin Corsair configs are deployed to a shared
         // server path (derived from the upload directory) so they do not bloat
@@ -71,7 +77,26 @@ public class CloudConnectorsConfigFilesController : ControllerBase
         if (!fullPath.StartsWith(root) || !System.IO.File.Exists(fullPath))
             return NotFound();
 
-        return PhysicalFile(fullPath, GetContentType(filePath));
+        // IMPORTANT NOTE: the thousands of per-plugin Corsair configs are read
+        // from disk on every vault/action-selector open, so serve them from a
+        // short-lived cache keyed by path and invalidated on file writes.
+        var cacheKey = $"config-file:{fullPath.ToLowerInvariant()}";
+        var lastWriteUtc = System.IO.File.GetLastWriteTimeUtc(fullPath);
+        if (_memoryCache.TryGetValue<CachedConfigFile>(cacheKey, out var cached)
+            && cached is not null
+            && cached.LastWriteUtc == lastWriteUtc)
+        {
+            return File(cached.Bytes, cached.ContentType);
+        }
+
+        var bytes = await System.IO.File.ReadAllBytesAsync(fullPath);
+        var contentType = GetContentType(filePath);
+        _memoryCache.Set(cacheKey, new CachedConfigFile(bytes, contentType, lastWriteUtc), new MemoryCacheEntryOptions
+        {
+            SlidingExpiration = TimeSpan.FromMinutes(5),
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30),
+        });
+        return File(bytes, contentType);
     }
 
     private static string GetContentType(string? filePath)
@@ -80,4 +105,6 @@ public class CloudConnectorsConfigFilesController : ControllerBase
             ? "application/json"
             : "application/octet-stream";
     }
+
+    private sealed record CachedConfigFile(byte[] Bytes, string ContentType, DateTime LastWriteUtc);
 }

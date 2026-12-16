@@ -22,8 +22,9 @@ import {
   getDistinctVaultCredentialAppSelectOptions,
   getTenantVaultCredentialAppSelectOptions,
 } from "../constants/vault-credential-app-select-options.constant";
-import { OAUTH_CREDENTIAL_TYPES } from "../constants/vault-credential-oauth-types.constant";
+import { isOAuthCredentialType } from "../constants/vault-credential-oauth-types.constant";
 import { useAddVaultCredentialMutation } from "../hooks/useAddVaultCredentialMutation";
+import { useCorsairCatalog } from "../hooks/useCorsairCatalog.hook";
 import { useUpdateVaultCredentialMutation } from "../hooks/useUpdateVaultCredentialMutation";
 import { useVaultCredentialDynamicForm } from "../hooks/useVaultCredentialDynamicForm.hook";
 import { AppSelector } from "./AppSelector";
@@ -92,7 +93,8 @@ const VaultCredentialDynamicForm = ({ rowId, crudAction }: VaultCredentialDynami
   const isType = watch("selectedType")?.value;
   const isCustomApiToolSelected =
     isType === "CustomApiTool" || vaultCredentialData?.type === "CustomApiTool";
-  const isOAuthCredential = Boolean(isType && OAUTH_CREDENTIAL_TYPES.has(isType));
+  useCorsairCatalog();
+  const isOAuthCredential = isOAuthCredentialType(isType);
 
   const onSubmit = (formData: z.infer<typeof vaultCredentialConfigZodSchema>) => {
     setIsSubmitting(true);

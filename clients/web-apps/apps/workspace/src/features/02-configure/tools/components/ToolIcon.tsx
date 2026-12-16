@@ -2,6 +2,7 @@ import { cn } from "@avplatform/ui/lib";
 import { WrenchIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 
+import { useCorsairCatalog } from "../../vault-credentials/vault-credential-config/hooks/useCorsairCatalog.hook";
 import { getToolIcon } from "../constants/tool-icon-mapper.constant";
 import { isValidIconUrl } from "../utils/tool-icon.util";
 
@@ -18,6 +19,7 @@ type ToolIconProps = {
  */
 export const ToolIcon = ({ name, iconUrl, className }: ToolIconProps) => {
   const [hasError, setHasError] = useState(false);
+  useCorsairCatalog();
   const basePath = import.meta.env.VITE_WORKSPACE_PATH?.replace(/\/$/, "") || "";
   const brandIcon = getToolIcon(name);
   const userIcon = isValidIconUrl(iconUrl) ? iconUrl?.trim() : undefined;

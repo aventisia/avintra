@@ -10,7 +10,7 @@
  *   npm run test:validation
  */
 import { ApiError } from "corsair/http";
-import { validatePayload, normalizeInvokeError, describeError } from "./validation.js";
+import { validatePayload, normalizeInvokeError, describeError, redactTenantId } from "./validation.js";
 
 function assert(cond: boolean, message: string): void {
   if (!cond) throw new Error(`ASSERTION FAILED: ${message}`);
@@ -157,10 +157,20 @@ function testDescribeError(): void {
   console.log("PASS: describeError");
 }
 
+function testRedactTenantId(): void {
+  const tenant = "9f3a2b1c-4d5e-6f70-81a2-b3c4d5e6f708";
+  const redacted = redactTenantId(tenant);
+  assert(!redacted.includes(tenant), "redacted id must not contain the raw tenant id");
+  assert(redacted === redactTenantId(tenant), "redaction must be deterministic");
+  assert(redacted !== redactTenantId("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), "different tenants must redact differently");
+  console.log("PASS: redactTenantId");
+}
+
 function main(): void {
   testValidatePayload();
   testNormalizeInvokeError();
   testDescribeError();
+  testRedactTenantId();
   console.log("ALL VALIDATION TESTS PASSED");
 }
 

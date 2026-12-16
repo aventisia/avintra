@@ -1,19 +1,19 @@
-import { appToVaultCredentialNameMapper } from "./app-to-vault-credential-name-mapper.constant";
-import catalog from "./corsair-integration-catalog.json";
+import { getAppToVaultCredentialName } from "./app-to-vault-credential-name-mapper.constant";
+import {
+  type CorsairIntegrationCatalogEntry,
+  getCachedCorsairCatalog,
+} from "./corsair-integration-catalog-loader.util";
 
-type CorsairIntegration = (typeof catalog)[number];
+type CorsairIntegration = CorsairIntegrationCatalogEntry;
 
-const integrations = catalog as CorsairIntegration[];
+function integrations(): CorsairIntegration[] {
+  return (getCachedCorsairCatalog() ?? []) as CorsairIntegration[];
+}
 
 const normalizeName = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-const iconByPluginId = new Map(integrations.map(({ pluginId, icon }) => [pluginId, icon]));
-const iconByProviderName = new Map(
-  integrations.map(({ providerName, icon }) => [normalizeName(providerName), icon]),
-);
-
 export function getCorsairIntegration(type: string | undefined): CorsairIntegration | undefined {
-  return integrations.find((integration) => integration.vaultCredentialType === type);
+  return integrations().find((integration) => integration.vaultCredentialType === type);
 }
 
 export function isCorsairCredentialType(type: string | undefined): boolean {
@@ -22,7 +22,12 @@ export function isCorsairCredentialType(type: string | undefined): boolean {
 
 export function getCorsairPluginIcon(pluginId: string | undefined): string | undefined {
   if (!pluginId) return undefined;
-  return iconByPluginId.get(pluginId) ?? iconByProviderName.get(normalizeName(pluginId));
+  const all = integrations();
+  const byId = new Map(all.map(({ pluginId, icon }) => [pluginId, icon]));
+  const byProvider = new Map(
+    all.map(({ providerName, icon }) => [normalizeName(providerName), icon]),
+  );
+  return byId.get(pluginId) ?? byProvider.get(normalizeName(pluginId));
 }
 
 export function isCorsairOAuthCredentialType(type: string | undefined): boolean {
@@ -32,7 +37,7 @@ export function isCorsairOAuthCredentialType(type: string | undefined): boolean 
 export function getCorsairCredentialName(type: string | undefined): string | undefined {
   const integration = getCorsairIntegration(type);
   return integration
-    ? (appToVaultCredentialNameMapper[integration.vaultCredentialType] ??
+    ? (getAppToVaultCredentialName(integration.vaultCredentialType) ??
         `${integration.vaultCredentialType.toLowerCase()}_credentials`)
     : undefined;
 }

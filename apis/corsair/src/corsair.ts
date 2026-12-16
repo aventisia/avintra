@@ -94,7 +94,7 @@ export const corsair = createCorsair({
   },
 });
 
-let loadChain: Promise<void> = Promise.resolve();
+let pluginLoadFlights = new Map<string, Promise<void>>();
 
 let registryVersion = 0;
 let setupDoneVersion = -1;
@@ -146,23 +146,42 @@ async function registerPlugins(
 }
 
 /**
- * Imports and registers a plugin's module on first use. Serialized so two
- * concurrent first uses cannot register or provision it twice. Returns false
+ * Imports and registers a plugin's module on first use. First loads of
+ * distinct plugins proceed concurrently (one in-flight load per plugin id);
+ * concurrent first uses of the same plugin share its flight. Returns false
  * when `pluginId` is not an onboarded plugin.
  */
 export async function ensurePluginLoaded(pluginId: string): Promise<boolean> {
   const basePluginId = resolveBasePluginId(pluginId);
   if (!isKnownPlugin(basePluginId)) return false;
+  if (loadedPluginIds.has(basePluginId)) {
+    if (isAliasId(pluginId)) ensureAliasPlugin(pluginId);
+    return true;
+  }
 
-  await (loadChain = loadChain
-    .catch(() => {})
-    .then(async () => {
-      if (!loadedPluginIds.has(basePluginId)) {
-        const plugin = (await loadPlugin(basePluginId)) as RegisteredPlugin;
-        await registerPlugins([plugin]);
+  let flight = pluginLoadFlights.get(basePluginId);
+  if (!flight) {
+    flight = (async () => {
+      const startedAt = Date.now();
+      try {
+        if (!loadedPluginIds.has(basePluginId)) {
+          const plugin = (await loadPlugin(basePluginId)) as RegisteredPlugin;
+          await registerPlugins([plugin]);
+        }
+      } finally {
+        const elapsedMs = Date.now() - startedAt;
+        const budgetMs = 30_000;
+        const verdict = elapsedMs <= budgetMs ? "within-budget" : "OVER-BUDGET";
+        (elapsedMs <= budgetMs ? console.log : console.warn)(
+          `[corsair:cold-start] plugin=${basePluginId} import+provision=${elapsedMs}ms budget=${budgetMs}ms ${verdict}`,
+        );
+        pluginLoadFlights.delete(basePluginId);
       }
-      if (isAliasId(pluginId)) ensureAliasPlugin(pluginId);
-    }));
+    })();
+    pluginLoadFlights.set(basePluginId, flight);
+  }
+  await flight;
+  if (isAliasId(pluginId)) ensureAliasPlugin(pluginId);
   return true;
 }
 
@@ -291,8 +310,11 @@ export function resolveRegisteredPluginId(pluginId: string, tenantId: string): s
 
 /** Re-registers aliases persisted in the integration table at startup. */
 async function rehydrateAliasPlugins(): Promise<void> {
+  // IMPORTANT NOTE: alias rows carry a '__' + 32-hex suffix that base plugin
+  // names never contain, so the scan reads only alias rows instead of every
+  // stored credential row.
   const { rows } = await pool.query<{ name: string }>(
-    "SELECT name FROM corsair_integrations",
+    "SELECT name FROM corsair_integrations WHERE name LIKE '%\\_\\_%' ESCAPE '\\'",
   );
   let registered = 0;
   for (const row of rows) {

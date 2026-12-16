@@ -47,6 +47,7 @@ import {
   validatePayload,
   normalizeInvokeError,
   describeError,
+  redactTenantId,
 } from "./validation.js";
 
 // --- Variable selection precedence ---
@@ -113,10 +114,9 @@ app.use((req, res, next) => {
 // --- List all available tools across registered plugins ---
 // Mount BEFORE the catch-all Corsair handler, which uses app.use and would otherwise 404 this path.
 // Sharded: each child imports a slice of the registry and exits, so this never
-// needs the whole registry resident in one heap. The registry is fixed per
-// deploy, so the merged list is memoized for the life of the process instead
-// of forking shard children on every call.
-let cachedTools: CorsairTool[] | null = null;
+// needs the whole registry resident in one heap. Results are memoized per plugin
+// only; the merged full list is never held permanently, so memory grows with the
+// configured plugins rather than with the registry size.
 const pluginToolsCache = new Map<string, CorsairTool[]>();
 const PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 
@@ -145,14 +145,12 @@ app.get("/api/corsair/tools", async (req, res) => {
   try {
     const requested = parsePluginsQuery(req.query.plugins);
     if (requested === null) {
-      if (!cachedTools) {
-        cachedTools = (await runPluginShards<CorsairTool[]>("tools")).flat();
-        const have = new Set(pluginToolsCache.keys());
-        addToolsToCache(
-          cachedTools.filter((tool) => !have.has(tool.plugin.toLowerCase())),
-        );
-      }
-      res.json({ tools: cachedTools, count: cachedTools.length });
+      // Unfiltered: shard on demand every call and memoize only the per-plugin
+      // slices, so the running server never holds the full 40k-tool list.
+      const shards = await runPluginShards<CorsairTool[]>("tools");
+      const tools = shards.flat();
+      addToolsToCache(tools);
+      res.json({ tools, count: tools.length });
       return;
     }
     const valid = requested.filter((id) => {
@@ -169,14 +167,6 @@ app.get("/api/corsair/tools", async (req, res) => {
     });
     if (valid.length === 0) {
       res.json({ tools: [], count: 0 });
-      return;
-    }
-    if (cachedTools) {
-      const wanted = new Set(valid);
-      const filtered = cachedTools.filter((tool) =>
-        wanted.has(tool.plugin.toLowerCase()),
-      );
-      res.json({ tools: filtered, count: filtered.length });
       return;
     }
     const missing = valid.filter((id) => !pluginToolsCache.has(id));
@@ -625,8 +615,9 @@ app.post("/api/corsair/invoke", async (req, res) => {
       .json({ success: false, error: `Unknown action: ${pluginId}.${action}` });
 
   // Validate the payload against the plugin's declared input schema before
-  // dispatching to the provider SDK. This prevents malformed/oversized input
-  // (and path/URL injection via interpolated fields) from reaching the provider.
+  // dispatching to the provider SDK. These are shallow structural checks only
+  // (required fields, primitive kinds, enum membership): they do not enforce
+  // string-length caps, nested-object depth, or path/URL-injection rules.
   const schema = getStructuredSchema(corsair, `${pluginId}.api.${action}`);
   if (
     pluginId === "supabase" &&
@@ -687,7 +678,7 @@ app.post("/api/corsair/invoke", async (req, res) => {
     // ECONNREFUSED, UND_ERR_CONNECT_TIMEOUT, ...) so a 503 network_error can be
     // told apart from an unexpected plugin exception.
     console.error(
-      `[corsair:invoke] ${pluginId}.${action} failed: ${normalized.body.errorType} (${normalized.status}) tenant=${connectionId} in ${Date.now() - startedAt}ms — ${describeError(err)}`,
+      `[corsair:invoke] ${pluginId}.${action} failed: ${normalized.body.errorType} (${normalized.status}) tenant=${redactTenantId(String(connectionId))} in ${Date.now() - startedAt}ms — ${describeError(err)}`,
     );
     res.status(normalized.status).json(normalized.body);
   }
