@@ -16,6 +16,16 @@ Shared reference for testing a change on the running app, which happens only in 
 2. Run `dekit start --wait --wait-timeout 5m <service>` for each. It starts the runner with everything else idle and returns once they are ready; a service that fails is a failed check, so read `dekit screen <service>`.
 3. Run the tests, then `dekit down`, even when they failed.
 
+## Preview a worktree in the browser
+
+`scripts/wt-deploy.sh` (run inside `wt-<N>`) builds only the services you name and serves them at `https://wt<N>-avintra.aventisia.com`. Slot 1 (`wt-1`, a worktree of `origin/main`) is the always-on baseline; slots 2-50 are the overlays; every service a slot does not override is an idle systemd forwarder to it, so a frontend-only change runs no process. Never `dekit up` in a worktree for this.
+
+- `scripts/wt-deploy.sh deploy workspace` (web apps `accounts` `workspace` `studio`; APIs `accounts-api` `workspace-api` `llmpipeline` `corsair`; groups `web` `dotnet` `all`). Builds wait on one lock, so parallel agents queue.
+- `scripts/wt-deploy.sh status` shows which slot overrides what; `reset [service...]` returns a slot to the baseline; `logs <service>` reads the unit log.
+- `scripts/wt-deploy.sh baseline` moves slot 1 to the latest `origin/main`. First-time machine setup: `scripts/wt-deploy.sh setup`, then `scripts/create-worktree.sh 1`, then `baseline`; after each new `create-worktree.sh <n>`, rerun `setup` (nginx vhost, hosts entry).
+- IMPORTANT NOTE: an API overlay uses the worktree's own `WT<N>_*` databases and runs migrations on startup; a frontend-only slot uses the baseline's `WT9_*` data, so data created in one slot is not visible in another.
+- IMPORTANT NOTE: every slot's services take the baseline's `APP_BASE_URL` because JWT issuer and audience derive from it; password-reset and SSO links therefore point at `wt1-avintra`, and the session cookies carry that domain, which each slot's nginx vhost rewrites with `proxy_cookie_domain` (rerun `scripts/wt-deploy.sh setup` after a vhost change).
+
 ## Where things are
 
 - Web apps in the main checkout: through the local reverse proxy at `https://local-avintra.aventisia.com/<app>/`, such as `/workspace/` and `/accounts/login`. Open these, never `http://localhost:<VITE_PORT>`. The ports in `clients/web-apps/apps/<app>/.env` are only what the proxy forwards to.
