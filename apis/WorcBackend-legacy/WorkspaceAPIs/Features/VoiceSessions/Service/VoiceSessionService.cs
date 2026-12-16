@@ -29,7 +29,7 @@ public interface IVoiceSessionService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns a short-lived download URL for one of the caller's voice recordings, or no data when there is none.
+    /// Returns a short-lived download URL for one of the caller's voice recordings, or any same-tenant voice recording for an operations manager, or no data when there is none.
     /// </summary>
     Task<ServiceResponse<VoiceRecordingDto>> GetRecordingAsync(
         Guid conversationId,
@@ -73,6 +73,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
     private readonly int _maxActiveVoiceSessionsPerUser;
     private readonly int _maxActiveVoiceSessionsPerTenant;
     private readonly Guid _userId;
+    private readonly IUserManagementGuardService _userManagementGuardService;
     private readonly string _accessToken;
 
     /// <summary>Initializes the voice session bootstrap.</summary>
@@ -85,6 +86,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         IHttpClientFactory httpClientFactory,
         IServiceProvider serviceProvider,
         ILogger<VoiceSessionService> logger,
+        IUserManagementGuardService userManagementGuardService,
         IHttpContextAccessor httpContextAccessor)
     {
         _unitOfWork = unitOfWork;
@@ -102,6 +104,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
             out var userId)
             ? userId
             : Guid.Empty;
+        _userManagementGuardService = userManagementGuardService;
         _accessToken = GetJwtOfRequestUtil.GetJwtOfRequest(httpContextAccessor.HttpContext) ?? string.Empty;
     }
 
@@ -374,7 +377,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
             .GetByConditionAsync(existing =>
                 existing.Id == conversationId &&
                 existing.TenantId == tenantId &&
-                existing.UserId == _userId &&
+                (_userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()) || existing.UserId == _userId) &&
                 existing.Channel == ConversationChannelEnum.Voice)
             .IgnoreQueryFilters()
             .FirstOrDefaultAsync(cancellationToken);

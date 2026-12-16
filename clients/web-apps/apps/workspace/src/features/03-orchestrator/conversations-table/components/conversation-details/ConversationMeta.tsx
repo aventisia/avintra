@@ -2,6 +2,7 @@ import { ScrollArea } from "@avplatform/ui/scroll";
 import { format } from "date-fns";
 
 import { AdminConversationDto } from "../../dtos/conversations-table-dto";
+import ConversationRecording from "./ConversationRecording";
 
 export default function ConversationMeta({ data }: { data: AdminConversationDto }) {
   return (
@@ -54,12 +55,11 @@ export default function ConversationMeta({ data }: { data: AdminConversationDto 
           </div>
         </div>
 
-        {data.recordingStatus && (
-          <div className="space-y-2">
-            <p className="text-xs text-muted-foreground">Recording</p>
-            <p className="font-medium capitalize">{data.recordingStatus.replace(/_/g, " ")}</p>
-          </div>
-        )}
+        <ConversationRecording
+          conversationId={data.id}
+          channel={data.channel}
+          recordingStatus={data.recordingStatus}
+        />
 
         {(data.redactionAudit?.total ?? 0) > 0 ? (
           <div className="space-y-2">
