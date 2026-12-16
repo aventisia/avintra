@@ -498,6 +498,7 @@ Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsa
 | Voice calls do not connect | `LIVEKIT_WS_URL` is `wss://` plus your host name plus `/livekit`, the nginx `/livekit/` block is present, and ports 7881/tcp and 7882/udp are open in both firewalls |
 | File uploads or downloads fail | `AZURE_BLOB_STORAGE_CONNECTION_STRING` |
 | A call recording shows "could not be played" and the browser console reports a `media-src` violation | The nginx `Content-Security-Policy` must list your storage account: replace `<storage-account>` in `media-src` with the `AccountName` of `AZURE_BLOB_STORAGE_CONNECTION_STRING`, then `sudo nginx -t` and reload nginx |
+| A PowerPoint file in chat shows "Preview not available right now" | `docker compose logs llmpipeline-api workspace-api`. Previews need no setting; they use up to 512 MB of temporary disk and two conversions run at a time, so try again when the server is less busy. Download still works |
 | The admin password is lost | Use **Forgot password** on the sign-in page (needs SMTP), or ask another admin to reset it |
 | The deploy script says "replace CHANGE_ME in .env first" | Fill in each listed setting (line number and name are shown), then run the script again |
 | The deploy script says a setting "is GENERATE_ON_FIRST_DEPLOY on a server that has deployed before" | A secret was reset to the placeholder, for example by downloading the templates again. Put back the value from your backup; the script never creates new secrets once Avintra has data |

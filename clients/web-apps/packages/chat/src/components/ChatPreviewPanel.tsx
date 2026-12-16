@@ -24,13 +24,16 @@ const MIN_PANEL_WIDTH = 320;
 const MIN_THREAD_WIDTH = 360;
 const KEY_STEP = 24;
 
-const useReturnFocusOnClose = () =>
-  useEffect(() => {
-    const opener = document.activeElement;
-    return () => {
+const useReturnFocusOnClose = () => {
+  // IMPORTANT NOTE: read while rendering, because the slide viewer takes the focus before this hook's effect runs.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(
+    () => () => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, []);
+    },
+    [opener],
+  );
+};
 
 /** The open file: a panel beside the thread from 1024px, a full-screen sheet below. */
 export const ChatPreviewPanel = ({

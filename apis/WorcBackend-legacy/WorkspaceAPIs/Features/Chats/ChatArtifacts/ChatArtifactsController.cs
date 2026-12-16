@@ -40,6 +40,32 @@ public class ChatArtifactsController : BaseApiController
     }
 
     /// <summary>
+    /// Prepares the slide pictures of a PowerPoint chat artifact and reports how many there are.
+    /// </summary>
+    [HttpGet("{chatArtifactId}/slides")]
+    public async Task<ActionResult<ServiceResponse<ChatArtifactSlidesDto>>> GetChatArtifactSlides(Guid chatArtifactId)
+    {
+        var accessToken = GetJwtOfRequestUtil.GetJwtOfRequest(HttpContext) ?? string.Empty;
+        return ResultHelper(await _chatArtifactsService.GetChatArtifactSlidesAsync(chatArtifactId, accessToken));
+    }
+
+    /// <summary>
+    /// Retrieves one slide of a PowerPoint chat artifact as a PNG picture.
+    /// </summary>
+    [HttpGet("{chatArtifactId}/slides/{number:int}")]
+    public async Task<ActionResult> GetChatArtifactSlide(Guid chatArtifactId, int number)
+    {
+        var accessToken = GetJwtOfRequestUtil.GetJwtOfRequest(HttpContext) ?? string.Empty;
+        var slide = await _chatArtifactsService.GetChatArtifactSlideAsync(chatArtifactId, number, accessToken);
+        if (slide.StatusCode != 200 || slide.Data is null)
+            return PlainTextError(slide.StatusCode, slide.Message);
+
+        Response.Headers.CacheControl = "private, max-age=3600";
+        Response.Headers.XContentTypeOptions = "nosniff";
+        return File(slide.Data, "image/png");
+    }
+
+    /// <summary>
     /// Inserts a new chat artifact.
     /// </summary>
     [HttpPost]

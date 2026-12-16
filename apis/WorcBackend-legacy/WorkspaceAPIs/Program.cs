@@ -49,6 +49,7 @@ builder.Services.AddDbContextConfig(config);
 
 // ASP.NET & App services
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddMemoryCache();
 builder.Services.AddEmailService();
 builder.Services.AddSharedDependencies(config);
 builder.Services.AddAppDependencies(config);
@@ -79,11 +80,7 @@ builder.Services.AddHttpClient("CustomTool", client =>
 builder.Services.AddHttpClient(StreamingChatService.LlmPipelineStreamClientName, client => client.Timeout = Timeout.InfiniteTimeSpan);
 builder.Services.AddHttpClient("LLMPipeline", client =>
 {
-    var appBaseUrl = config["EnvironmentConfig:AppBaseUrl"]?.Trim().TrimEnd('/');
-    if (!string.IsNullOrWhiteSpace(appBaseUrl))
-    {
-        client.BaseAddress = new Uri($"https://{appBaseUrl}/llmpipeline/");
-    }
+    client.BaseAddress = new Uri($"{config["EnvironmentConfig:LlmPipelineApiBaseUrl"]}/");
     // IMPORTANT NOTE: a tool test spends up to 5 s on DNS, 60 s on the vault fetch and 30 s upstream in LLMPipeline, so this must stay above that budget.
     client.Timeout = TimeSpan.FromSeconds(120);
 });

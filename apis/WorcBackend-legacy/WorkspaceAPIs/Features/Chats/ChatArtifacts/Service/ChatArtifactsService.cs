@@ -1,12 +1,16 @@
+using Microsoft.Extensions.Caching.Memory;
+
 namespace WorkspaceAPIs.Services;
 
-public class ChatArtifactsService : IChatArtifactsService
+public partial class ChatArtifactsService : IChatArtifactsService
 {
     private readonly ILogger<ChatArtifactsService> _logger;
     private readonly IUnitOfWork _unitOfWork;
     private readonly EnvironmentConfig _environmentConfig;
     private readonly ICurrentTenantService _currentTenantService;
     private readonly IServiceProvider _serviceProvider;
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IMemoryCache _memoryCache;
     private readonly Guid _userId;
 
     public ChatArtifactsService(
@@ -15,6 +19,8 @@ public class ChatArtifactsService : IChatArtifactsService
         EnvironmentConfig environmentConfig,
         ICurrentTenantService currentTenantService,
         IServiceProvider serviceProvider,
+        IHttpClientFactory httpClientFactory,
+        IMemoryCache memoryCache,
         IHttpContextAccessor httpContextAccessor)
     {
         _logger = logger;
@@ -22,6 +28,8 @@ public class ChatArtifactsService : IChatArtifactsService
         _environmentConfig = environmentConfig;
         _currentTenantService = currentTenantService;
         _serviceProvider = serviceProvider;
+        _httpClientFactory = httpClientFactory;
+        _memoryCache = memoryCache;
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
     }
 

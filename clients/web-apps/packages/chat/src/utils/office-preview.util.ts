@@ -1,21 +1,17 @@
-import { DOCX_TYPE, PPTX_TYPE, XLSX_TYPE } from "./chat-file.util";
+import { DOCX_TYPE, XLSX_TYPE } from "./chat-file.util";
 import { type SheetPreview, readWorkbookPreview } from "./sheet-preview.util";
-import { type SlidePreview, readSlidesPreview } from "./slide-preview.util";
 import { buildWordPage } from "./word-preview.util";
 
 const MAX_UNPACKED_BYTES = 100 * 1024 * 1024;
 
-export type OfficeKind = "word" | "excel" | "powerpoint";
+export type OfficeKind = "word" | "excel";
 
 export type OfficePreviewData =
-  | { kind: "word"; html: string }
-  | { kind: "excel"; sheets: SheetPreview[] }
-  | { kind: "powerpoint"; slides: SlidePreview[] };
+  { kind: "word"; html: string } | { kind: "excel"; sheets: SheetPreview[] };
 
 const OFFICE_KINDS: Record<string, OfficeKind> = {
   [DOCX_TYPE]: "word",
   [XLSX_TYPE]: "excel",
-  [PPTX_TYPE]: "powerpoint",
 };
 
 /** The Office family a content type belongs to, or null for every other file. */
@@ -62,6 +58,5 @@ export const readOfficePreview = async (
   if (declaredUnpackedSize(bytes) > MAX_UNPACKED_BYTES)
     throw new Error("The file is too large to preview.");
   if (kind === "word") return { kind, html: await buildWordPage(bytes) };
-  if (kind === "excel") return { kind, sheets: await readWorkbookPreview(bytes) };
-  return { kind, slides: await readSlidesPreview(bytes) };
+  return { kind, sheets: await readWorkbookPreview(bytes) };
 };

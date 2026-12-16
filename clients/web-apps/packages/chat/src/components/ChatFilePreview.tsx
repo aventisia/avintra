@@ -22,6 +22,7 @@ import {
 } from "@phosphor-icons/react";
 import {
   type ComponentProps,
+  type KeyboardEvent,
   type MouseEvent,
   type RefObject,
   useEffect,
@@ -32,9 +33,12 @@ import {
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { NOT_PREVIEWABLE_FILE_MESSAGE } from "../constants/chat-file.constant";
+import {
+  NOT_PREVIEWABLE_FILE_MESSAGE,
+  SLIDE_PREVIEW_UNAVAILABLE_MESSAGE,
+} from "../constants/chat-file.constant";
 import { chatProseComponents } from "../constants/chat-prose.constant";
-import { formatFileSize, parseDelimited, readDataUrl } from "../utils/chat-file.util";
+import { PPTX_TYPE, formatFileSize, parseDelimited, readDataUrl } from "../utils/chat-file.util";
 import { openHtmlInPreviewTab } from "../utils/chat-preview-host.util";
 import { defaultComparePair, sortVersions } from "../utils/chat-version-diff.util";
 import { escapeHtml } from "../utils/escape-html.util";
@@ -51,7 +55,17 @@ import { ChatIconButton } from "./ChatIconButton";
 import { ChatJsxPreviewFrame } from "./ChatJsxPreviewFrame";
 import { ChatOfficePreview } from "./ChatOfficePreview";
 import { ChatQuoteSelectionButton } from "./ChatQuoteSelectionButton";
+import { ChatSlideViewer } from "./ChatSlideViewer";
 import { ChatVersionCompare } from "./ChatVersionCompare";
+
+/** Where a PowerPoint deck's slide pictures come from; the app supplies the loaders. */
+export type ChatSlideSource = {
+  artifactId: string;
+  /** Prepares the slides and answers how many there are. */
+  loadCount: (artifactId: string) => Promise<number>;
+  /** Loads one slide, numbered from 1, as a PNG. */
+  loadSlide: (artifactId: string, number: number) => Promise<Blob>;
+};
 
 export type ChatPreviewFile = {
   name: string;
@@ -59,6 +73,8 @@ export type ChatPreviewFile = {
   sizeBytes: number;
   /** A URL the browser can load, such as a data: URL; null when the file can't be shown. */
   url: string | null;
+  /** Where the slide pictures of a `.pptx` come from; without it the deck shows as not available. */
+  slides?: ChatSlideSource;
 };
 
 export type ChatPreviewVersion = {
@@ -193,7 +209,15 @@ const isPrintableType = (file: ChatPreviewFile) => {
 const officeKindOfFile = (file: { url: string; contentType: string }) =>
   file.url.startsWith("data:") ? officeKindOf(file.contentType) : null;
 
+const isSlideDeck = (file: { contentType: string }) => file.contentType.toLowerCase() === PPTX_TYPE;
+
 const renderFileBody = (file: ChatPreviewFile & { url: string }) => {
+  if (isSlideDeck(file))
+    return file.slides ? (
+      <ChatSlideViewer key={file.slides.artifactId} source={file.slides} />
+    ) : (
+      <p className="p-6 text-sm text-muted-foreground">{SLIDE_PREVIEW_UNAVAILABLE_MESSAGE}</p>
+    );
   const officeKind = officeKindOfFile(file);
   if (officeKind)
     return <ChatOfficePreview key={file.url} name={file.name} url={file.url} kind={officeKind} />;
@@ -251,7 +275,8 @@ export const ChatFilePreview = ({
 }: ChatFilePreviewProps) => {
   const loadable = file?.url ? { ...file, url: file.url } : null;
   const language = loadable && SOURCE_LANGUAGES[loadable.contentType.toLowerCase()];
-  const isOffice = !!loadable && officeKindOfFile(loadable) !== null;
+  const isSlides = !!loadable && isSlideDeck(loadable);
+  const isOffice = !!loadable && (isSlides || officeKindOfFile(loadable) !== null);
   const body = loadable && !isOffice ? readDataUrl(loadable.url) : null;
   const source = language && body !== null ? body : null;
   const isTextual =
@@ -315,6 +340,9 @@ export const ChatFilePreview = ({
     void (
       isFullscreen ? document.exitFullscreen() : sectionRef.current?.requestFullscreen()
     )?.catch(() => {});
+  const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === "Escape" && !event.defaultPrevented && !document.fullscreenElement) onClose();
+  };
   const fileBody = showsSource ? (
     <ChatCodeBlock components={SOURCE_COMPONENTS} language={language!} code={source} />
   ) : (
@@ -326,6 +354,7 @@ export const ChatFilePreview = ({
       ref={sectionRef}
       aria-label={file ? `Preview of ${file.name}` : "File preview"}
       className="flex h-full min-h-0 flex-col bg-surface dark:bg-bg"
+      onKeyDown={isSlides ? closeOnEscape : undefined}
     >
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line pl-4 pr-2">
         <div className="min-w-0 flex-1">
@@ -418,7 +447,7 @@ export const ChatFilePreview = ({
             )}
             {loadable && (
               <>
-                <div className={cn("hidden items-center", !isComparing && "sm:flex")}>
+                <div className={cn("hidden items-center", !isComparing && !isSlides && "sm:flex")}>
                   <ChatIconButton
                     label="Zoom out"
                     disabled={zoomIndex === 0}
