@@ -554,6 +554,10 @@ def _runnable_needs(file_info: dict) -> str:
     return f" ({'; '.join(parts)})" if parts else ""
 
 
+def _is_schema_data_file(file_info: dict) -> bool:
+    return str(file_info.get("file_name") or "").lower().endswith(".xsd")
+
+
 def build_skill_prompt(
     skills: list[SkillConfig] | None,
     scripts_runnable: bool = False,
@@ -563,6 +567,10 @@ def build_skill_prompt(
     trusted: bool = False,
 ) -> str | None:
     """Build a system prompt fragment describing selected skills.
+
+    XML schema (``.xsd``) files stay out of the prompt: they are data for the
+    skill's scripts, which still get them in the sandbox, and run to hundreds
+    of kilobytes.
 
     ``trusted`` is set only for Home chat, where a skill reaching the turn has
     passed the admin, tenant and visibility controls: its files are given as
@@ -637,6 +645,8 @@ def build_skill_prompt(
             ):
                 continue
             content = file_info.get("content")
+            if _is_schema_data_file(file_info):
+                continue
             if content:
                 lines.append("")
                 lines.append(f"  --- {file_info.get('file_name')} ---")
