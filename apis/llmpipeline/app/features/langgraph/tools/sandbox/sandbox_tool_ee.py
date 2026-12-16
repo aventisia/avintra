@@ -27,6 +27,7 @@ from app.features.langgraph.tools.sandbox.backend_ee import (
     SandboxUserBusy,
 )
 from app.features.langgraph.tools.sandbox.remote_docker_backend_ee import RemoteDockerBackend
+from app.features.langgraph.tools.sandbox.skill_staging_ee import stage_skill_files
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 RUN_PYTHON_TOOL_NAME = "run_python"
@@ -58,7 +59,7 @@ async def run_python(code: str, timeout_seconds: int = DEFAULT_TIMEOUT_S) -> dic
     arrives as its extracted text, named like report.xlsx.txt), so read them there instead of
     pasting their content into the code. Installed: pandas, numpy, scipy, scikit-learn, statsmodels,
     matplotlib, seaborn, openpyxl, xlsxwriter, python-docx, python-pptx, pypdf, reportlab, pillow,
-    beautifulsoup4, lxml. The network is closed except PyPI: pip install works only when this server
+    beautifulsoup4, lxml, defusedxml. The network is closed except PyPI: pip install works only when this server
     allows it, and nothing else can be downloaded. Work in /workspace (or /tmp). The sandbox is removed after
     a few minutes idle and when the user uses it in another of their chats. Then the files you saved to
     /workspace/outputs/ in this chat (allowed file types, up to 10 MB each) are copied back under their own names
@@ -114,6 +115,7 @@ async def run_python_call(
     backend: SandboxBackend | None = None,
     attachments: Sequence[Attachment] = (),
     files: dict[str, bytes] | None = None,
+    skill_files: dict[str, bytes] | None = None,
 ) -> tuple[str, bool]:
     # IMPORTANT NOTE: re-checked here, not only when the tool is offered, so a model that names the tool
     # on a request that was never offered it (voice, agents, Community) still gets nothing.
@@ -137,6 +139,8 @@ async def run_python_call(
             except SandboxError:
                 logger.warning("could not copy a skill script into the sandbox")
                 return "The skill's script could not be copied into the sandbox.", True
+        if skill_files:
+            await stage_skill_files(backend, ref, skill_files)
         await stage_attachments(backend, ref, attachments)
         result = await backend.exec(ref, code, timeout_s)
         queue_run_audit(result.audit_entry, user=user)

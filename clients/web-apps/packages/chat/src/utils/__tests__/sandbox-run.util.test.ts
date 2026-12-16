@@ -76,6 +76,16 @@ describe("readSkillScriptRun", () => {
     ).toBe('Skill: report-builder\nScript: report.py\nInputs: {"month":"May"}');
   });
 
+  it("lists the command-line arguments", () => {
+    expect(
+      readSkillScriptRun({
+        skill_name: "pptx",
+        file_name: "scripts/thumbnail.py",
+        arguments: ["deck.pptx", "--cols", 3],
+      }),
+    ).toBe("Skill: pptx\nScript: scripts/thumbnail.py\nArguments: deck.pptx --cols 3");
+  });
+
   it("names a call without inputs", () => {
     expect(readSkillScriptRun({ skill_name: "report-builder", file_name: "report.py" })).toBe(
       "Skill: report-builder\nScript: report.py",
