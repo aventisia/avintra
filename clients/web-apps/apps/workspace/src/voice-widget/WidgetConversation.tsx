@@ -1,7 +1,25 @@
 import { formatVoiceHandoverStatus } from "@avplatform/assistant-chat/voice";
 import type { VoiceCaptionTurn } from "@avplatform/voice-client";
-import { CircleNotchIcon } from "@phosphor-icons/react";
+import {
+  CircleNotchIcon,
+  SparkleIcon,
+  UserIcon,
+  WaveformIcon,
+  WrenchIcon,
+} from "@phosphor-icons/react";
 import { memo, useEffect, useRef } from "react";
+
+const WidgetHandover = ({ turn }: { turn: VoiceCaptionTurn }) => {
+  if (!turn.handover) return null;
+  const isFailure = turn.handover.phase === "failed";
+  return (
+    <div className="vw-handover" data-tone={isFailure ? "bad" : undefined}>
+      <span className="vw-handover-line" aria-hidden="true" />
+      <span role={isFailure ? "alert" : "status"}>{formatVoiceHandoverStatus(turn.handover)}</span>
+      <span className="vw-handover-line" aria-hidden="true" />
+    </div>
+  );
+};
 
 const WidgetMessage = memo(function WidgetMessage({
   turn,
@@ -10,40 +28,73 @@ const WidgetMessage = memo(function WidgetMessage({
   turn: VoiceCaptionTurn;
   agentName: string;
 }) {
-  const handover = turn.handover ? (
-    <p
-      className="vw-system"
-      data-tone={turn.handover.phase === "failed" ? "bad" : undefined}
-      role={turn.handover.phase === "failed" ? "alert" : "status"}
-    >
-      {formatVoiceHandoverStatus(turn.handover)}
-    </p>
-  ) : null;
+  const isAgent = turn.speaker === "agent";
   const isWorking = !turn.text && Boolean(turn.toolCalls?.length || turn.skillCalls?.length);
 
-  if (!turn.text && !isWorking) return handover;
+  if (!turn.text && !isWorking) return <WidgetHandover turn={turn} />;
 
   return (
     <>
-      {handover}
-      <div className="vw-message" data-speaker={turn.speaker}>
-        <span className="vw-speaker">
-          {turn.speaker === "agent" ? turn.agent?.name || agentName : "You"}
-        </span>
-        <p
-          className="vw-bubble"
-          data-interim={turn.isInterim ? "true" : undefined}
-          data-working={isWorking ? "true" : undefined}
+      <WidgetHandover turn={turn} />
+      <div className="vw-turn" data-speaker={turn.speaker}>
+        <span
+          className="vw-turn-avatar"
+          data-tone={isAgent ? "primary" : "neutral"}
+          aria-hidden="true"
         >
+          {isAgent ? <WaveformIcon /> : <UserIcon />}
+        </span>
+        <div className="vw-turn-body">
+          <span className="vw-turn-name">{isAgent ? turn.agent?.name || agentName : "You"}</span>
+          {turn.skillCalls?.length ? (
+            <div className="vw-chips">
+              {turn.skillCalls.map((skill, index) => (
+                <span key={`${skill}-${index}`} className="vw-chip" data-kind="skill">
+                  <SparkleIcon aria-hidden="true" weight="fill" className="vw-chip-icon" />
+                  {skill}
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {turn.toolCalls?.length ? (
+            <div className="vw-chips">
+              {turn.toolCalls.map((tool, index) => (
+                <span key={`${tool.name}-${index}`} className="vw-chip" data-kind="tool">
+                  {tool.isRunning ? (
+                    <CircleNotchIcon aria-hidden="true" className="vw-chip-icon vw-spin" />
+                  ) : (
+                    <WrenchIcon aria-hidden="true" className="vw-chip-icon" />
+                  )}
+                  {tool.name}
+                  <span className="vw-chip-meta">
+                    {tool.isRunning
+                      ? "running…"
+                      : tool.durationMs !== undefined
+                        ? `${tool.durationMs} ms`
+                        : "called"}
+                  </span>
+                </span>
+              ))}
+            </div>
+          ) : null}
           {isWorking ? (
-            <>
+            <p className="vw-bubble" data-working="true">
               <CircleNotchIcon aria-hidden="true" className="vw-spin" />
               Working on it…
-            </>
+            </p>
           ) : (
-            turn.text
+            <p className="vw-bubble" data-interim={turn.isInterim ? "true" : undefined}>
+              {turn.text}
+              {turn.isInterim ? (
+                <span className="vw-dots" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              ) : null}
+            </p>
           )}
-        </p>
+        </div>
       </div>
     </>
   );
