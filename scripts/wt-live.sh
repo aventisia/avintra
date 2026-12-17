@@ -3,10 +3,11 @@
 # The URL stays https://wt<N>-avintra.aventisia.com/<app>/.
 #
 # Usage (run inside a worktree named wt-<N>; calls sudo for nginx, or run it with sudo):
-#   wt-live.sh                  pick apps from a checklist (needs a terminal)
-#   wt-live.sh on <app...>      start `npm run dev` for these apps and point the slot's nginx vhost at them
-#   wt-live.sh off <app...>     back to the static build, and stop the dev servers this script started
+#   wt-live.sh                  menu: choose on or off, then the apps (arrow keys, space, enter)
+#   wt-live.sh on [app...]      start `npm run dev` for these apps and point the slot's nginx vhost at them
+#   wt-live.sh off [app...]     back to the static build, and stop the dev servers this script started
 #   wt-live.sh status           what serves each app
+# on and off without an app open the menu; without a terminal (scripts, agents) name the apps.
 # Apps: accounts workspace studio, or all. global-admin and desktop-app have no slot URL, so they are not supported.
 # PID, port and log files: local-logs/live/ in the worktree.
 
@@ -17,7 +18,7 @@ START_TIMEOUT=90
 
 die() { printf 'wt-live: %s\n' "$*" >&2; exit 1; }
 say() { printf '==> %s\n' "$*"; }
-usage() { sed -n '2,12p' "$0"; }
+usage() { sed -n '2,13p' "$0"; }
 
 USER_ENV=()
 if [ "$EUID" -eq 0 ]; then
@@ -127,7 +128,7 @@ rollback_on() {
 
 cmd_on() {
   local apps app port
-  [ "$#" -gt 0 ] || die "name the apps to switch on (${APPS[*]}, all)"
+  [ "$#" -gt 0 ] || { pick_apps on; set -- "${PICKED[@]}"; }
   apps="$(expand_apps "$@")"; mapfile -t apps <<<"$apps"
   [ -f "$CONF" ] || die "no nginx vhost for slot $SLOT; run 'scripts/wt-deploy.sh setup' first"
   [ -x "$ROOT/clients/web-apps/node_modules/.bin/vite" ] || die "dependencies are missing; run 'npm install --force' in clients/web-apps"
@@ -158,7 +159,7 @@ cmd_on() {
 
 cmd_off() {
   local apps app removed=()
-  [ "$#" -gt 0 ] || die "name the apps to switch off (${APPS[*]}, all)"
+  [ "$#" -gt 0 ] || { pick_apps off; set -- "${PICKED[@]}"; }
   apps="$(expand_apps "$@")"; mapfile -t apps <<<"$apps"
   for app in "${apps[@]}"; do
     [ -f "$LIVE_DIR/$app.port" ] || continue
@@ -192,47 +193,102 @@ cmd_status() {
   done
 }
 
-PICKED=()
-pick_apps() { # verb app...
-  local verb="$1" reply i token; shift
-  local options=("$@") checked=()
-  for i in "${!options[@]}"; do checked[i]=" "; done
+C_TITLE="" C_ACTIVE="" C_CHECKED="" C_DIM="" C_RESET=""
+CAN_REDRAW=0
+if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then
+  CAN_REDRAW=1
+  if [ -z "${NO_COLOR:-}" ]; then
+    C_TITLE=$'\033[1;32m' C_ACTIVE=$'\033[1;36m' C_CHECKED=$'\033[32m' C_DIM=$'\033[2m' C_RESET=$'\033[0m'
+  fi
+fi
+
+has_terminal() { [ -t 0 ] && [ -t 1 ]; }
+
+restore_terminal() {
+  [ "$CAN_REDRAW" = 0 ] || printf '\033[?25h'
+  stty "$1" 2>/dev/null || true
+}
+
+# Sets CHOSEN to the indexes of the chosen labels.
+CHOSEN=()
+menu() { # single|multi title label...
+  local mode="$1" title="$2"; shift 2
+  local labels=("$@") count=$# checked=() cursor=0 drawn=0 hint="" key rest i pointer box color all tty_state
+  for i in "${!labels[@]}"; do checked[i]=0; done
+  tty_state="$(stty -g)"
+  # shellcheck disable=SC2064
+  trap "restore_terminal '$tty_state'" EXIT
+  trap 'exit 130' INT TERM
+  [ "$CAN_REDRAW" = 0 ] || printf '\033[?25l'
+  printf '\n%s%s%s\n\n' "$C_TITLE" "$title" "$C_RESET"
   while :; do
-    printf '\nApps to switch %s:\n' "$verb"
-    for i in "${!options[@]}"; do printf '  %d) [%s] %s\n' "$((i + 1))" "${checked[i]}" "${options[i]}"; done
-    read -rp "Numbers to toggle, a = select all, Enter = confirm, q = quit: " reply || exit 1
-    case "$reply" in
-      "") break ;;
-      q) exit 0 ;;
-      a) for i in "${!options[@]}"; do checked[i]=x; done; continue ;;
-    esac
-    for token in ${reply//,/ }; do
-      if [[ "$token" =~ ^[1-9]$ ]] && [ "$token" -le "${#options[@]}" ]; then
-        i=$((token - 1))
-        if [ "${checked[i]}" = x ]; then checked[i]=" "; else checked[i]=x; fi
-      else
-        echo "'$token' is not in the list"
-      fi
+    [ "$CAN_REDRAW" = 0 ] || [ "$drawn" = 0 ] || printf '\033[%dA\033[J' "$((count + 2))"
+    for i in "${!labels[@]}"; do
+      pointer=" "; box=""; color=""
+      if [ "$mode" = multi ]; then box="[ ] "; [ "${checked[i]}" = 0 ] || { box="[x] "; color="$C_CHECKED"; }; fi
+      [ "$i" != "$cursor" ] || { pointer=">"; color="$C_ACTIVE"; }
+      printf '  %s%s %s%s%s\n' "$color" "$pointer" "$box" "${labels[i]}" "$C_RESET"
     done
+    if [ -n "$hint" ]; then printf '\n  %s\n' "$hint"
+    elif [ "$mode" = multi ]; then printf '\n  %sup/down move, space select, a all, enter confirm, q quit%s\n' "$C_DIM" "$C_RESET"
+    else printf '\n  %sup/down move, enter confirm, q quit%s\n' "$C_DIM" "$C_RESET"; fi
+    drawn=1; hint=""
+    IFS= read -rsn1 key || exit 1
+    if [ "$key" = $'\033' ]; then
+      rest=""; IFS= read -rsn2 -t 0.1 rest || true
+      key="esc$rest"
+    fi
+    case "$key" in
+      'esc[A'|escOA|k) cursor=$(((cursor + count - 1) % count)) ;;
+      'esc[B'|escOB|j) cursor=$(((cursor + 1) % count)) ;;
+      " ") [ "$mode" = single ] || checked[cursor]=$((1 - checked[cursor])) ;;
+      a)
+        all=1
+        for i in "${!labels[@]}"; do [ "${checked[i]}" = 1 ] || all=0; done
+        for i in "${!labels[@]}"; do checked[i]=$((1 - all)); done ;;
+      "")
+        CHOSEN=()
+        if [ "$mode" = single ]; then CHOSEN=("$cursor"); break; fi
+        for i in "${!labels[@]}"; do [ "${checked[i]}" = 0 ] || CHOSEN+=("$i"); done
+        [ "${#CHOSEN[@]}" = 0 ] || break
+        hint="Nothing selected: press space to select an app, then enter." ;;
+      q|esc) echo "  Cancelled, nothing changed."; exit 0 ;;
+    esac
   done
-  for i in "${!options[@]}"; do [ "${checked[i]}" != x ] || PICKED+=("${options[i]}"); done
-  [ "${#PICKED[@]}" -gt 0 ] || { echo "nothing selected"; exit 0; }
+  restore_terminal "$tty_state"
+  trap - EXIT INT TERM
+  echo
+}
+
+PICKED=()
+pick_apps() { # on|off
+  local app i title options=() labels=()
+  has_terminal || die "name the apps to switch $1 (${APPS[*]}, all)"
+  for app in "${APPS[@]}"; do
+    if is_static "$app"; then [ "$1" = off ] || options+=("$app")
+    else [ "$1" = on ] || options+=("$app"); fi
+  done
+  if [ "${#options[@]}" -eq 0 ]; then
+    if [ "$1" = on ]; then echo "Every app is already live."; else echo "No app is live."; fi
+    exit 0
+  fi
+  for app in "${options[@]}"; do labels+=("$(printf '%-10s %s/%s/' "$app" "${URL#https://}" "$app")"); done
+  title="Slot $SLOT: which apps should run live with hot reload?"
+  [ "$1" = on ] || title="Slot $SLOT: which live apps should go back to the static build?"
+  menu multi "$title" "${labels[@]}"
+  for i in "${CHOSEN[@]}"; do PICKED+=("${options[i]}"); done
 }
 
 cmd_interactive() {
-  local app reply static=() live=()
-  [ -t 0 ] && [ -t 1 ] || { usage >&2; exit 1; }
-  for app in "${APPS[@]}"; do if is_static "$app"; then static+=("$app"); else live+=("$app"); fi; done
-  reply=on
-  if [ "${#live[@]}" -gt 0 ]; then
-    echo "Live now: ${live[*]}"
-    read -rp "Switch apps on or off? [on/off]: " reply || exit 1
-  fi
-  case "$reply" in
-    on) [ "${#static[@]}" -gt 0 ] || { echo "every app is already live"; exit 0; }
-        pick_apps on "${static[@]}"; cmd_on "${PICKED[@]}" ;;
-    off) pick_apps off "${live[@]}"; cmd_off "${PICKED[@]}" ;;
-    *) die "answer on or off" ;;
+  local app live=()
+  has_terminal || { usage >&2; exit 1; }
+  for app in "${APPS[@]}"; do is_static "$app" || live+=("$app"); done
+  if [ "${#live[@]}" -eq 0 ]; then cmd_on; return; fi
+  menu single "Slot $SLOT: live now: ${live[*]}" "Switch apps on" "Switch apps off" "Show status"
+  case "${CHOSEN[0]}" in
+    0) cmd_on ;;
+    1) cmd_off ;;
+    2) cmd_status ;;
   esac
 }
 
