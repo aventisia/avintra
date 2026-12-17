@@ -15,7 +15,7 @@ If any command fails, stop at that step and report the exact error.
 ## Steps
 
 1. **Check where you are.**
-   - The repository root must be a worktree named `wt-<N>` with `<N>` from 2 to 50; slot 1 is the shared baseline and is never deployed to. Otherwise stop. Call `<N>` the slot.
+   - The repository root must be a worktree named `wt-<N>` with `<N>` from 1 to 50; the main checkout is the shared baseline and is never deployed to. Otherwise stop. Call `<N>` the slot.
    - `<n>` is the argument; without one, stop and ask for it. `git branch --show-current` must match `<n>/*`; otherwise stop and name the mismatch.
    - `local-issues/<n>/brief.md` and `local-issues/<n>/e2e-guide.md` must exist in this worktree. A missing guide means `/implement-issue` wrote none: say so and stop.
 
