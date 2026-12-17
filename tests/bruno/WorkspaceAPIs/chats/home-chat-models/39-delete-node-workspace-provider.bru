@@ -1,0 +1,21 @@
+meta {
+  name: Delete the temporary node workspace provider
+  type: http
+  seq: 39
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-model-provider/{{HOME_CHAT_NODE_PROVIDER_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TA_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the node test provider is removed", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

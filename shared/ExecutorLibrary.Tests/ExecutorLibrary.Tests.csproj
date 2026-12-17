@@ -13,6 +13,10 @@
     </ItemGroup>
 
     <ItemGroup>
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="8.0.7" />
+    </ItemGroup>
+
+    <ItemGroup>
         <Compile Include="..\..\apis\WorcBackend-legacy\WorkspaceAPIs\Helpers\VoiceAgentGraphHelpers.cs" />
         <Compile Include="..\..\apis\WorcBackend-legacy\WorkspaceAPIs\Features\VoiceSessions\DTOs\VoiceAgentSettingsDto.cs" />
         <Compile Include="..\..\apis\WorcBackend-legacy\WorkspaceAPIs\Features\VoiceSessions\Service\VoiceAgentSettingsFactory.cs" />

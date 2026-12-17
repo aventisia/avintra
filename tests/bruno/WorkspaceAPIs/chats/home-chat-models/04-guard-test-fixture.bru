@@ -16,27 +16,31 @@ auth:bearer {
 
 script:post-response {
   const providers = res.getBody()?.data ?? [];
-  const existing = providers.find((provider) => provider.providerType === "Deepinfra");
+  const fixtureProviders = ["Deepinfra", "Anthropic"]
+    .map((providerType) => providers.find((provider) => provider.providerType === providerType))
+    .filter(Boolean);
 
-  if (existing) {
-    test("skips the fixture because the tenant already configures Deepinfra", function() {
+  if (fixtureProviders.length > 0) {
+    test("skips the folder because the tenant already configures a fixture provider", function() {
       expect(res.getStatus()).to.equal(200);
-      expect(existing).to.be.an("object");
+      expect(fixtureProviders).to.be.an("array").and.not.empty;
     });
     bru.runner.setNextRequest(null);
     return;
   }
 
-  test("no existing Deepinfra provider would be overwritten", function() {
+  test("no existing Deepinfra or Anthropic provider would be overwritten", function() {
     expect(res.getStatus()).to.equal(200);
-    expect(existing).to.equal(undefined);
+    expect(fixtureProviders).to.be.an("array").and.empty;
   });
 
   bru.setVar("HOME_CHAT_TEST_CREDENTIAL_NAME", "Home chat model test credential " + Date.now());
+  bru.setVar("HOME_CHAT_NODE_CREDENTIAL_NAME", "Home chat node test credential " + Date.now());
 }
 
 docs {
-  > `UpsertModelProviderAsync` matches by provider type, so creating and deleting a
-  > Deepinfra fixture would overwrite and then remove a real tenant configuration.
-  > The folder stops before any write when a Deepinfra provider already exists.
+  > `UpsertModelProviderAsync` matches by provider type, so creating and deleting
+  > the Deepinfra and Anthropic fixtures would overwrite and then remove real
+  > tenant configuration. The folder stops before any write when either provider
+  > already exists.
 }

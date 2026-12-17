@@ -28,8 +28,23 @@ public static class CredentialReferenceUtil
             : null);
 
     // IMPORTANT NOTE: an all-zero GUID is how the flow builder clears a credential reference.
+    // llmpipeline strips credential names with Python str.strip(), which also treats
+    // U+001C..U+001F as whitespace though .NET does not; those must count as absent.
     private static string? Normalize(string? value) =>
-        string.IsNullOrWhiteSpace(value) || value == "00000000-0000-0000-0000-000000000000"
+        string.IsNullOrWhiteSpace(value) ||
+        value == "00000000-0000-0000-0000-000000000000" ||
+        IsPipelineWhitespaceOnly(value)
             ? null
             : value;
+
+    private static bool IsPipelineWhitespaceOnly(string value)
+    {
+        foreach (var c in value)
+            if (!IsPipelineWhitespace(c))
+                return false;
+        return true;
+    }
+
+    private static bool IsPipelineWhitespace(char c) =>
+        char.IsWhiteSpace(c) || c is >= '\u001c' and <= '\u001f';
 }

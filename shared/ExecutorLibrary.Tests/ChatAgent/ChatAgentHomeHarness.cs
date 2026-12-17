@@ -1,4 +1,7 @@
+using System.Text.Json.Nodes;
 using AspNetToolkit.Enums;
+using AspNetToolkit.Utils;
+using ExecutorLibrary.Models;
 using Mapster;
 using WorkspaceAPIs.DTOs;
 using WorkspaceAPIs.Entities;
@@ -206,6 +209,61 @@ public static class ChatAgentHomeHarness
             AssertEqual(
                 "Untitled Conversation",
                 ConversationHelpers.BuildConversationTitle(Guid.NewGuid(), null, null, null, null));
+        });
+
+        failures += RunCase("CredentialReferenceTreatsPipelineWhitespaceAsAbsent", () =>
+        {
+            foreach (var blank in new[] { "\u001c", "\u001d\u001e\u001f", " \u001c " })
+                AssertTrue(CredentialReferenceUtil.Resolve(new JsonObject { ["credential_name"] = blank }) is null);
+
+            AssertTrue(CredentialReferenceUtil.Resolve(new JsonObject
+            {
+                ["credential_name"] = "",
+                ["credential_id"] = "\u001c",
+            }) is null);
+            AssertEqual(
+                "vault credential",
+                CredentialReferenceUtil.Resolve(new JsonObject { ["credential_name"] = "vault credential" }));
+
+            var graph = new ReactFlowDataModel
+            {
+                Nodes =
+                [
+                    new ReactFlowNodeModel
+                    {
+                        Data = new ReactFlowNodeData
+                        {
+                            Inputs =
+                            [
+                                new ReactFlowNodeInput
+                                {
+                                    Key = "__ModelConfig__Conversation",
+                                    Value = new Dictionary<string, object?>
+                                    {
+                                        ["provider"] = "openai",
+                                        ["model"] = "gpt-4o",
+                                        ["credential_name"] = "",
+                                        ["credential_id"] = "\u001c",
+                                    },
+                                },
+                                new ReactFlowNodeInput
+                                {
+                                    Key = "__ModelConfig__",
+                                    Value = new Dictionary<string, object?>
+                                    {
+                                        ["provider"] = "openai",
+                                        ["model"] = "gpt-4o-mini",
+                                        ["credential_name"] = "",
+                                        ["credential_id"] = "legacy real credential",
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                ],
+            };
+            var references = ResourceFlowAccessHelpers.CollectReferencedResourceNames(graph);
+            AssertEqual("legacy real credential", references["credentials"].Single());
         });
 
         failures += RunCase("AgentTitleReplacesOldPrefixOnRename", () =>
