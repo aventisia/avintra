@@ -3,7 +3,6 @@ using System.Reflection;
 using NodeLibrary.CloudConnectorNodes;
 using NodeLibrary.Core;
 using WorkspaceAPIs.Features.CloudConnectors;
-using WorkspaceAPIs.Features.CloudConnectors.Camel.Services;
 using static ExecutorLibrary.Tests.TestHarness;
 
 namespace ExecutorLibrary.Tests.FlowProcessor;
@@ -37,9 +36,6 @@ public static class CloudConnectorAuthErrorsTestHarness
         failures += RunCase("ProviderReasonScrubsJsonSecretKey", ProviderReasonScrubsJsonSecretKey);
         failures += RunCase("ProviderReasonRemovesKnownSecret", ProviderReasonRemovesKnownSecret);
         failures += RunCase("CustomToolQueryApiKeyEchoIsRedacted", CustomToolQueryApiKeyEchoIsRedacted);
-        failures += RunCase("CamelHarnessBodySecretIsRedacted", CamelHarnessBodySecretIsRedacted);
-        failures += RunCase("CamelHarnessPlainUrlStaysVisible", CamelHarnessPlainUrlStaysVisible);
-        failures += RunCase("CamelHarnessCredentialUrlIsSecret", CamelHarnessCredentialUrlIsSecret);
         failures += RunCase("CorsairNeedsConnectSecretIsRedacted", CorsairNeedsConnectSecretIsRedacted);
         failures += RunCase("AzureGenericErrorRedactsConnectionString", AzureGenericErrorRedactsConnectionString);
         failures += RunCase("AzurePartialAccountKeyIsScrubbed", AzurePartialAccountKeyIsScrubbed);
@@ -227,85 +223,6 @@ public static class CloudConnectorAuthErrorsTestHarness
         AssertTrue(message.Contains("credential 'Stripe key'"), message);
     }
 
-    private static void CamelHarnessBodySecretIsRedacted()
-    {
-        const string token = "camel-harness-secret-value";
-        var structuredRequest = new Dictionary<string, object?>
-        {
-            ["authentication"] = new Dictionary<string, object?>
-            {
-                ["type"] = "accessToken",
-                ["credential"] = new Dictionary<string, object?>
-                {
-                    ["name"] = "GitHub PAT",
-                    ["value"] = new Dictionary<string, object?> { ["token"] = token }
-                }
-            }
-        };
-
-        var secrets = CamelConnectorService.HarnessSecretValues(structuredRequest);
-        var message = CredentialResolution.ToLogMessage(
-            CredentialResolutionReason.RejectedUpstream,
-            "GitHub PAT",
-            CloudConnectorLogRedactor.RedactProviderReason(
-                $"{{\"error\":{{\"message\":\"harness rejected token {token}\"}}}}", secrets));
-
-        AssertTrue(!message.Contains(token), message);
-        AssertTrue(message.Contains("harness rejected token"), message);
-        AssertTrue(message.Contains("credential 'GitHub PAT'"), message);
-        AssertTrue(secrets.Contains(token), string.Join(",", secrets));
-    }
-
-    private static void CamelHarnessPlainUrlStaysVisible()
-    {
-        var structuredRequest = new Dictionary<string, object?>
-        {
-            ["authentication"] = new Dictionary<string, object?>
-            {
-                ["type"] = "database",
-                ["credential"] = new Dictionary<string, object?>
-                {
-                    ["value"] = new Dictionary<string, object?>
-                    {
-                        ["properties"] = new Dictionary<string, object?>
-                        {
-                            ["url"] = "https://api.example.com/v1",
-                            ["password"] = "db-password-value"
-                        }
-                    }
-                }
-            }
-        };
-
-        var secrets = CamelConnectorService.HarnessSecretValues(structuredRequest);
-
-        AssertTrue(!secrets.Contains("https://api.example.com/v1"), string.Join(",", secrets));
-        AssertTrue(secrets.Contains("db-password-value"), string.Join(",", secrets));
-    }
-
-    private static void CamelHarnessCredentialUrlIsSecret()
-    {
-        const string url = "postgresql://user:pass@db.internal:5432/app";
-        var structuredRequest = new Dictionary<string, object?>
-        {
-            ["authentication"] = new Dictionary<string, object?>
-            {
-                ["type"] = "database",
-                ["credential"] = new Dictionary<string, object?>
-                {
-                    ["value"] = new Dictionary<string, object?>
-                    {
-                        ["properties"] = new Dictionary<string, object?> { ["url"] = url }
-                    }
-                }
-            }
-        };
-
-        var secrets = CamelConnectorService.HarnessSecretValues(structuredRequest);
-
-        AssertTrue(secrets.Contains(url), string.Join(",", secrets));
-    }
-
     private static void CorsairNeedsConnectSecretIsRedacted()
     {
         const string secret = "corsair-api-secret-value";
@@ -394,11 +311,11 @@ public static class CloudConnectorAuthErrorsTestHarness
 
     private static void NodeErrorStatusWithoutAuthenticationDetail()
     {
-        const string body = """{"data":null,"statusCode":502,"message":"Camel connector 'sql' returned 502."}""";
+        const string body = """{"data":null,"statusCode":502,"message":"Connector 'sql' returned 502."}""";
 
         var status = ConnectorNodeErrors.BuildErrorStatus(HttpStatusCode.BadGateway, body);
 
-        AssertTrue(status.Contains("Camel connector 'sql' returned 502."), status);
+        AssertTrue(status.Contains("Connector 'sql' returned 502."), status);
         AssertTrue(!status.Contains("REDACTED"), status);
     }
 

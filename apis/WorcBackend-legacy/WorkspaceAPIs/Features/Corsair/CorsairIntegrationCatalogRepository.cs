@@ -1,13 +1,11 @@
 using System.Reflection;
 
-namespace WorkspaceAPIs.Features.CloudConnectors.Camel.Services;
+namespace WorkspaceAPIs.Features.Corsair;
 
 /// <summary>
 /// Loads the Corsair integration catalog from
-/// <c>Features/CloudConnectors/Camel/Helpers/CorsairIntegrationCatalog.json</c>
-/// and exposes the set of <c>pluginId</c> values. These identifiers are used
-/// to exclude any Apache Camel connector whose family name conflicts with a
-/// Corsair-managed integration, so the same integration is not seeded twice.
+/// <c>Features/Corsair/Helpers/CorsairIntegrationCatalog.json</c>
+/// and exposes its <c>pluginId</c> values and brand icons.
 /// </summary>
 public class CorsairIntegrationCatalogRepository
 {
@@ -21,7 +19,7 @@ public class CorsairIntegrationCatalogRepository
     private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(15);
 
     private const string FileName = "CorsairIntegrationCatalog.json";
-    private const string RelativePath = "Features/CloudConnectors/Camel/Helpers/" + FileName;
+    private const string RelativePath = "Features/Corsair/Helpers/" + FileName;
 
     public CorsairIntegrationCatalogRepository(
         ILogger<CorsairIntegrationCatalogRepository> logger,

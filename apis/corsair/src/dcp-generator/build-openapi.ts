@@ -1,6 +1,5 @@
 /**
- * Builds deterministic OpenAPI specs per plugin (used to seed ai_Tools,
- * mirroring the Camel connector specs).
+ * Builds deterministic OpenAPI specs per plugin (used to seed ai_Tools).
  *
  * Field labels/descriptions come from the same per-plugin node field mapping
  * used by the Cloud Connector config generator, so Corsair-generated tools show

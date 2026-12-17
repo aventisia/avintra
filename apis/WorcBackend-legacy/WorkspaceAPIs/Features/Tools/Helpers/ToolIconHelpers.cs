@@ -1,10 +1,8 @@
-using WorkspaceAPIs.Features.CloudConnectors.Camel.Models;
-
 namespace WorkspaceAPIs.Features.Tools.Helpers;
 
 /// <summary>
 /// Resolves brand icons for platform tools by normalizing tool names against the
-/// Camel and Corsair integration catalogs.
+/// Corsair integration catalog.
 /// </summary>
 public static class ToolIconHelpers
 {
@@ -28,23 +26,6 @@ public static class ToolIconHelpers
         }
 
         return buffer.ToString();
-    }
-
-    // Adds normalized connector-name and display-label entries from the Camel catalog.
-    public static void AddCamelIcons(
-        Dictionary<string, string> lookup,
-        IReadOnlyDictionary<string, CamelConnectorCatalogEntry> camelCatalog)
-    {
-        foreach (var entry in camelCatalog.Values)
-        {
-            if (string.IsNullOrWhiteSpace(entry.Icon))
-            {
-                continue;
-            }
-
-            AddIconEntry(lookup, entry.GetDisplayLabel(), entry.Icon);
-            AddIconEntry(lookup, entry.Name, entry.Icon);
-        }
     }
 
     // Adds normalized plugin-id, alias and provider-name entries from the Corsair catalog.

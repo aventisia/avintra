@@ -34,7 +34,7 @@ dekit attach                 # watch them; select a service and press r to resta
 | --- | --- |
 | .NET APIs (Accounts, Workspace, Global Admin) | `apis/WorcBackend-legacy/` |
 | LLM pipeline (Python, FastAPI) | `apis/llmpipeline/` |
-| Connector services | `apis/apache-camel/`, `apis/corsair/` |
+| Connector services | `apis/corsair/` |
 | Web apps (React, Turborepo) | `clients/web-apps/` |
 | Desktop App (Tauri) and Runner | `clients/web-apps/apps/desktop-app/`, `clients/RunnerApp/` |
 | Flow engine and nodes | `shared/ExecutorLibrary/`, `shared/NodeLibrary/` |
