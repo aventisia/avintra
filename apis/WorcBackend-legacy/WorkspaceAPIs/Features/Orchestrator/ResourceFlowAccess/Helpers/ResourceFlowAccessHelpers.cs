@@ -70,8 +70,8 @@ public static class ResourceFlowAccessHelpers
                 {
                     continue;
                 }
-                var credId = ReadCredentialReference(mc);
-                if (credId is not null && !IsEmptyCredential(credId))
+                var credId = CredentialReferenceUtil.Resolve(mc);
+                if (credId is not null)
                 {
                     AddIfNotPresent(references[CredentialsReferenceKey], credId);
                 }
@@ -93,8 +93,8 @@ public static class ResourceFlowAccessHelpers
                     {
                         AddIfNotPresent(references[ToolsReferenceKey], toolNode.ToString());
                     }
-                    var toolCred = ReadCredentialReference(toolObj);
-                    if (toolCred is not null && !IsEmptyCredential(toolCred))
+                    var toolCred = CredentialReferenceUtil.Resolve(toolObj);
+                    if (toolCred is not null)
                     {
                         AddIfNotPresent(references[CredentialsReferenceKey], toolCred);
                     }
@@ -298,25 +298,6 @@ public static class ResourceFlowAccessHelpers
         {
             return null;
         }
-    }
-
-    private static bool IsEmptyCredential(string? value) =>
-        string.IsNullOrWhiteSpace(value) ||
-        value == "00000000-0000-0000-0000-000000000000";
-
-    // Reads a credential reference from a config object. Accepts both the canonical
-    // "credential_name" key and the legacy "credential_id" key (Q12 back-compat).
-    private static string? ReadCredentialReference(JsonObject obj)
-    {
-        if (obj.TryGetPropertyValue("credential_name", out var nameNode) && nameNode is not null)
-        {
-            return nameNode.ToString();
-        }
-        if (obj.TryGetPropertyValue("credential_id", out var idNode) && idNode is not null)
-        {
-            return idNode.ToString();
-        }
-        return null;
     }
 
     private static void AddIfNotPresent(List<string> list, string? value)

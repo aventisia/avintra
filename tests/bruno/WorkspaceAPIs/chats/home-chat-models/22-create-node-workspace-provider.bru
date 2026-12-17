@@ -1,0 +1,37 @@
+meta {
+  name: Create a temporary Anthropic workspace model provider
+  type: http
+  seq: 22
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-model-provider
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "providerType": "Anthropic",
+    "credentialName": "{{HOME_CHAT_NODE_CREDENTIAL_NAME}}",
+    "enabledModelIds": ["home-chat-node-workspace-model"],
+    "enabledModels": [
+      { "modelId": "home-chat-node-workspace-model", "capability": "Text" }
+    ],
+    "isDisabled": false
+  }
+}
+
+script:post-response {
+  test("the node workspace provider is created", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.message).to.equal("Model provider created successfully.");
+  });
+  if (res.getStatus() == 200 && res.getBody()?.data?.id) {
+    bru.setGlobalEnvVar("HOME_CHAT_NODE_PROVIDER_ID", res.getBody().data.id);
+  }
+}

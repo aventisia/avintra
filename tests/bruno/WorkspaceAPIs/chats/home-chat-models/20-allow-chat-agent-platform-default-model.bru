@@ -1,0 +1,38 @@
+meta {
+  name: Allow a Chat Agent node naming the platform default model
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chats/stream/completions
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TU_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "flowVersionId": "{{HOME_CHAT_NODE_FLOW_VERSION_ID}}",
+    "isTempChat": true,
+    "userInput": "Hello"
+  }
+}
+
+script:post-response {
+  const body = typeof res.getBody() === "string" ? res.getBody() : JSON.stringify(res.getBody());
+  test("the platform default model is not refused", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(body).to.not.include("The selected model is not available in this workspace.");
+    expect(body).to.include("LLM pipeline request failed (UnprocessableEntity).");
+  });
+}
+
+docs {
+  > `max_output_tokens: -1` makes the pipeline reject the request during validation
+  > before any provider call, proving the node selection reached the pipeline without
+  > spending platform credits during the test.
+}

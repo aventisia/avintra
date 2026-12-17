@@ -1,0 +1,35 @@
+meta {
+  name: Refuse a Chat Agent node model the workspace has not enabled
+  type: http
+  seq: 18
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chats/stream/completions
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TU_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "flowVersionId": "{{HOME_CHAT_NODE_FLOW_VERSION_ID}}",
+    "isTempChat": true,
+    "userInput": "Hello"
+  }
+}
+
+script:post-response {
+  const body = typeof res.getBody() === "string" ? res.getBody() : JSON.stringify(res.getBody());
+  test("an unenabled Chat Agent node model is refused instead of running on platform credits", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(body).to.include("The selected model is not available in this workspace.");
+  });
+  test("the refusal exposes no credential reference", function() {
+    expect(body).to.not.include("00000000-0000-0000-0000-000000000000");
+    expect(body).to.not.include("credential");
+  });
+}

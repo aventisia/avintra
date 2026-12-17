@@ -1,0 +1,36 @@
+meta {
+  name: Create a draft Chat Agent flow for node model checks
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TU_ACCESS_TOKEN}}
+}
+
+body:json {
+  {}
+}
+
+script:pre-request {
+  req.setBody({
+    type: "ChatAgent",
+    name: "Home chat node guard agent " + Date.now(),
+    description: "Temporary Chat Agent for node model checks.",
+  });
+}
+
+script:post-response {
+  test("a Chat Agent flow is created", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  if (res.getStatus() == 200 && res.getBody()?.data?.id) {
+    bru.setGlobalEnvVar("HOME_CHAT_NODE_FLOW_ID", res.getBody().data.id);
+  }
+}
