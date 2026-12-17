@@ -1,0 +1,21 @@
+meta {
+  name: Delete the temporary Chat Agent flow
+  type: http
+  seq: 37
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/{{HOME_CHAT_NODE_FLOW_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TU_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the node test Chat Agent is removed", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

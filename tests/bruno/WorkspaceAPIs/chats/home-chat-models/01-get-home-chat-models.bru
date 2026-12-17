@@ -27,4 +27,21 @@ script:post-response {
       expect(model).to.not.have.property("credential");
     }
   });
+
+  const providerNames = { OpenAI: "openai", Gemini: "googlegemini" };
+  const models = body.data ?? [];
+  const platformModels = models.filter(
+    (model) => model.usesPlatformCredits === true && providerNames[model.providerType]
+  );
+  const platformDefault =
+    platformModels.find((model) => providerNames[model.providerType] === "openai") ??
+    platformModels[0] ??
+    models.find((model) => model.providerType === "OpenAI" && model.modelId === "gpt-4o-mini") ??
+    models.find((model) => model.providerType === "Gemini" && model.modelId === "gemini-2.5-flash-lite") ??
+    { providerType: "OpenAI", modelId: "gpt-4o-mini" };
+  bru.setGlobalEnvVar(
+    "HOME_CHAT_PLATFORM_DEFAULT_PROVIDER",
+    providerNames[platformDefault.providerType] ?? "openai"
+  );
+  bru.setGlobalEnvVar("HOME_CHAT_PLATFORM_DEFAULT_MODEL", platformDefault.modelId);
 }
