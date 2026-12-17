@@ -22,9 +22,11 @@ import {
 } from "@phosphor-icons/react";
 import {
   type ComponentProps,
+  type ComponentType,
   type KeyboardEvent,
   type MouseEvent,
   type RefObject,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -37,6 +39,11 @@ import {
   NOT_PREVIEWABLE_FILE_MESSAGE,
   SLIDE_PREVIEW_UNAVAILABLE_MESSAGE,
 } from "../constants/chat-file.constant";
+import {
+  ChatPdfPagesContext,
+  type ChatPdfPagesProps,
+  PDF_UNAVAILABLE_MESSAGE,
+} from "../constants/chat-pdf.constant";
 import { chatProseComponents } from "../constants/chat-prose.constant";
 import { PPTX_TYPE, formatFileSize, parseDelimited, readDataUrl } from "../utils/chat-file.util";
 import { openHtmlInPreviewTab } from "../utils/chat-preview-host.util";
@@ -192,11 +199,7 @@ const PdfFrame = ({ file }: { file: ChatPreviewFile & { url: string } }) => {
     return () => document.removeEventListener("securitypolicyviolation", onViolation);
   }, []);
   if (isBlocked)
-    return (
-      <p className="p-6 text-sm text-muted-foreground">
-        This PDF can't be shown here. Use Download or Open in new tab to read it.
-      </p>
-    );
+    return <p className="p-6 text-sm text-muted-foreground">{PDF_UNAVAILABLE_MESSAGE}</p>;
   return <iframe src={file.url} title={file.name} className="size-full border-0" />;
 };
 
@@ -211,7 +214,10 @@ const officeKindOfFile = (file: { url: string; contentType: string }) =>
 
 const isSlideDeck = (file: { contentType: string }) => file.contentType.toLowerCase() === PPTX_TYPE;
 
-const renderFileBody = (file: ChatPreviewFile & { url: string }) => {
+const renderFileBody = (
+  file: ChatPreviewFile & { url: string },
+  PdfPages: ComponentType<ChatPdfPagesProps> | null,
+) => {
   if (isSlideDeck(file))
     return file.slides ? (
       <ChatSlideViewer key={file.slides.artifactId} source={file.slides} />
@@ -230,7 +236,12 @@ const renderFileBody = (file: ChatPreviewFile & { url: string }) => {
         <img src={file.url} alt={file.name} className="max-h-full max-w-full" />
       </div>
     );
-  if (type === "application/pdf") return <PdfFrame key={file.url} file={file} />;
+  if (type === "application/pdf")
+    return PdfPages ? (
+      <PdfPages key={file.url} url={file.url} name={file.name} />
+    ) : (
+      <PdfFrame key={file.url} file={file} />
+    );
   if (body === null) return null;
   if (type === "text/html") return <ChatHtmlPreviewFrame html={body} title={file.name} />;
   if (type === "text/jsx") return <ChatJsxPreviewFrame source={body} title={file.name} />;
@@ -276,6 +287,9 @@ export const ChatFilePreview = ({
   const loadable = file?.url ? { ...file, url: file.url } : null;
   const language = loadable && SOURCE_LANGUAGES[loadable.contentType.toLowerCase()];
   const isSlides = !!loadable && isSlideDeck(loadable);
+  const PdfPages = useContext(ChatPdfPagesContext);
+  const hasPdfPages =
+    !!loadable && !!PdfPages && loadable.contentType.toLowerCase() === "application/pdf";
   const isOffice = !!loadable && (isSlides || officeKindOfFile(loadable) !== null);
   const body = loadable && !isOffice ? readDataUrl(loadable.url) : null;
   const source = language && body !== null ? body : null;
@@ -346,7 +360,7 @@ export const ChatFilePreview = ({
   const fileBody = showsSource ? (
     <ChatCodeBlock components={SOURCE_COMPONENTS} language={language!} code={source} />
   ) : (
-    loadable && renderFileBody(loadable)
+    loadable && renderFileBody(loadable, PdfPages)
   );
 
   return (
@@ -354,7 +368,7 @@ export const ChatFilePreview = ({
       ref={sectionRef}
       aria-label={file ? `Preview of ${file.name}` : "File preview"}
       className="flex h-full min-h-0 flex-col bg-surface dark:bg-bg"
-      onKeyDown={isSlides ? closeOnEscape : undefined}
+      onKeyDown={isSlides || hasPdfPages ? closeOnEscape : undefined}
     >
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line pl-4 pr-2">
         <div className="min-w-0 flex-1">
@@ -447,7 +461,12 @@ export const ChatFilePreview = ({
             )}
             {loadable && (
               <>
-                <div className={cn("hidden items-center", !isComparing && !isSlides && "sm:flex")}>
+                <div
+                  className={cn(
+                    "hidden items-center",
+                    !isComparing && !isSlides && !hasPdfPages && "sm:flex",
+                  )}
+                >
                   <ChatIconButton
                     label="Zoom out"
                     disabled={zoomIndex === 0}

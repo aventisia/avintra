@@ -3,6 +3,7 @@ import { type ChatModelSelection } from "@avplatform/assistant-chat";
 import {
   type ChatEffort,
   ChatEffortPicker,
+  ChatPdfPagesContext,
   ChatThread,
   ChatWebSearchToggle,
   toDataUrl,
@@ -57,6 +58,7 @@ import {
 import { HomeChatComposerToolsSkeleton } from "./HomeChatComposerToolsSkeleton";
 import { HomeChatConfigureModelsLink } from "./HomeChatConfigureModelsLink";
 import { HomeChatNoModelNotice } from "./HomeChatNoModelNotice";
+import { HomeChatPdfPages } from "./HomeChatPdfPages";
 import { HomeChatPreview } from "./HomeChatPreview";
 import { HomeChatWelcome } from "./HomeChatWelcome";
 
@@ -83,7 +85,7 @@ const loadSlideCount = async (artifactId: string) =>
 const loadSlide = (artifactId: string, number: number) => getChatArtifactSlide(artifactId, number);
 
 /** One Home conversation, from its first message or its saved history. */
-export const HomeChatThread = (props: HomeChatThreadProps) => {
+const HomeChatThreadBody = (props: HomeChatThreadProps) => {
   const {
     models,
     groups,
@@ -525,3 +527,9 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     </AssistantRuntimeProvider>
   );
 };
+
+export const HomeChatThread = (props: HomeChatThreadProps) => (
+  <ChatPdfPagesContext.Provider value={HomeChatPdfPages}>
+    <HomeChatThreadBody {...props} />
+  </ChatPdfPagesContext.Provider>
+);
