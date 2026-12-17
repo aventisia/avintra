@@ -1,0 +1,25 @@
+meta {
+  name: Load the draft Voice Agent flow version
+  type: http
+  seq: 30
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/load/{{HOME_CHAT_NODE_VOICE_FLOW_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TU_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the draft voice flow version is loaded", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data?.versionId).to.be.a("string");
+  });
+  if (res.getStatus() == 200 && res.getBody()?.data?.versionId) {
+    bru.setGlobalEnvVar("HOME_CHAT_NODE_VOICE_FLOW_VERSION_ID", res.getBody().data.versionId);
+  }
+}

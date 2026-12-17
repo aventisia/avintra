@@ -1,0 +1,36 @@
+meta {
+  name: Create a draft Voice Agent flow for the unchanged behavior check
+  type: http
+  seq: 29
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TU_ACCESS_TOKEN}}
+}
+
+body:json {
+  {}
+}
+
+script:pre-request {
+  req.setBody({
+    type: "VoiceAgent",
+    name: "Home chat node guard voice agent " + Date.now(),
+    description: "Temporary Voice Agent for node model checks.",
+  });
+}
+
+script:post-response {
+  test("a Voice Agent flow is created", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  if (res.getStatus() == 200 && res.getBody()?.data?.id) {
+    bru.setGlobalEnvVar("HOME_CHAT_NODE_VOICE_FLOW_ID", res.getBody().data.id);
+  }
+}

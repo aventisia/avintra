@@ -333,6 +333,17 @@ public class StreamingChatService : IStreamingChatService
             yield break;
         }
 
+        if (modelSelection is null && !hasRequestedModel && flowVersion.Flow?.Type != FlowTypesEnum.VoiceAgent)
+        {
+            var (nodeSelection, nodeAllowed) = await ResolveNodeModelSelectionAsync(nodeConfig);
+            if (!nodeAllowed)
+            {
+                yield return SerializeError("The selected model is not available in this workspace.");
+                yield break;
+            }
+            modelSelection = nodeSelection;
+        }
+
         var llmPayload = BuildLlmPayload(request, flowVersion, nodeConfig, modelSelection);
         var replyText = new StringBuilder();
         await foreach (var chunk in RelayPipelineStreamAsync(
@@ -348,7 +359,7 @@ public class StreamingChatService : IStreamingChatService
 
         if (request.ConversationId is Guid conversationId && !request.IsTempChat && !cancellationToken.IsCancellationRequested)
         {
-            var titleModel = await ResolveAgentTitleModelAsync(request, flowVersion, nodeConfig);
+            var titleModel = await ResolveAgentTitleModelAsync(flowVersion, nodeConfig, modelSelection);
             if (titleModel is not null)
                 await RefineAgentConversationTitleAsync(conversationId, flowVersion.Id, request.UserInput, replyText.ToString(), titleModel, cancellationToken);
         }
@@ -589,20 +600,19 @@ public class StreamingChatService : IStreamingChatService
     }
 
     /// <summary>
-    /// Resolves the model a title call runs on: the turn's override, then the agent node's model, then the tenant default.
+    /// Resolves the model a title call runs on: the turn's selection, then the agent node's own-credential model, then the tenant default.
     /// </summary>
     private async Task<LlmModelSelection?> ResolveAgentTitleModelAsync(
-        StreamingChatRequestDto request,
         WorkspaceAPIs.Entities.FlowVersion flowVersion,
-        JsonNode nodeConfig)
+        JsonNode nodeConfig,
+        LlmModelSelection? modelSelection)
     {
-        var modelSelection = await ResolveModelSelectionAsync(request);
         if (modelSelection is not null)
             return modelSelection;
 
         if (flowVersion.Flow?.Type != FlowTypesEnum.VoiceAgent)
         {
-            var modelConfig = GetObjectProperty(nodeConfig, "__ModelConfig__Conversation") ?? GetObjectProperty(nodeConfig, "__ModelConfig__");
+            var modelConfig = GetChatNodeModelConfig(nodeConfig);
             var provider = GetStringProperty(modelConfig, "provider");
             var model = GetStringProperty(modelConfig, "model");
             if (!string.IsNullOrWhiteSpace(provider) && !string.IsNullOrWhiteSpace(model))
@@ -1018,7 +1028,7 @@ public class StreamingChatService : IStreamingChatService
 
         var modelConfig = isVoiceAgent
             ? null
-            : GetObjectProperty(nodeConfig, "__ModelConfig__Conversation") ?? GetObjectProperty(nodeConfig, "__ModelConfig__");
+            : GetChatNodeModelConfig(nodeConfig);
         var prompt = isVoiceAgent ? null : BuildChatSystemPrompt(nodeConfig);
         var kbConfig = isVoiceAgent
             ? null
@@ -1413,19 +1423,39 @@ public class StreamingChatService : IStreamingChatService
         if (string.IsNullOrWhiteSpace(request.ModelProvider) || string.IsNullOrWhiteSpace(request.ModelId))
             return null;
 
-        var provider = NormalizePipelineProvider(request.ModelProvider);
-        if (provider is null)
+        return await ResolveAllowedModelSelectionAsync(request.ModelProvider, request.ModelId);
+    }
+
+    private async Task<(LlmModelSelection? Selection, bool Allowed)> ResolveNodeModelSelectionAsync(JsonNode nodeConfig)
+    {
+        var modelConfig = GetChatNodeModelConfig(nodeConfig);
+        var provider = GetStringProperty(modelConfig, "provider");
+        var model = GetStringProperty(modelConfig, "model");
+        if (string.IsNullOrWhiteSpace(provider) || string.IsNullOrWhiteSpace(model))
+            return (null, true);
+
+        if (CredentialReferenceUtil.Resolve(modelConfig) is not null)
+            return (null, true);
+
+        var selection = await ResolveAllowedModelSelectionAsync(provider, model);
+        return selection is null ? (null, false) : (selection, true);
+    }
+
+    private async Task<LlmModelSelection?> ResolveAllowedModelSelectionAsync(string provider, string modelId)
+    {
+        var pipelineProvider = NormalizePipelineProvider(provider);
+        if (pipelineProvider is null)
             return null;
 
-        var modelId = EnabledModelHelpers.ToModelId(provider, request.ModelId);
-        var tenantSelection = await ResolveTenantModelSelectionAsync(provider, modelId);
+        var normalizedModelId = EnabledModelHelpers.ToModelId(pipelineProvider, modelId);
+        var tenantSelection = await ResolveTenantModelSelectionAsync(pipelineProvider, normalizedModelId);
         if (tenantSelection is not null)
             return tenantSelection;
 
         var platformSelection = await ResolvePlatformDefaultModelSelectionAsync();
         return platformSelection is not null
-            && string.Equals(platformSelection.Provider, provider, StringComparison.Ordinal)
-            && string.Equals(platformSelection.Model, modelId, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(platformSelection.Provider, pipelineProvider, StringComparison.Ordinal)
+            && string.Equals(platformSelection.Model, normalizedModelId, StringComparison.OrdinalIgnoreCase)
                 ? platformSelection
                 : null;
     }
@@ -1653,6 +1683,9 @@ public class StreamingChatService : IStreamingChatService
         channel.ToString().ToLowerInvariant();
 
     // --- JsonNode helpers ---
+
+    private static JsonObject? GetChatNodeModelConfig(JsonNode? nodeConfig) =>
+        GetObjectProperty(nodeConfig, "__ModelConfig__Conversation") ?? GetObjectProperty(nodeConfig, "__ModelConfig__");
 
     private static JsonObject? GetObjectProperty(JsonNode? node, string key)
     {
