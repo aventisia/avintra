@@ -2,6 +2,7 @@ import { type ChatModelSelection } from "@avplatform/assistant-chat";
 import {
   type ChatEffort,
   ChatEffortPicker,
+  ChatPdfPagesContext,
   ChatSession,
   ChatWebSearchToggle,
   toSuggestedActionStarters,
@@ -51,6 +52,7 @@ import {
 import { HomeChatComposerToolsSkeleton } from "./HomeChatComposerToolsSkeleton";
 import { HomeChatConfigureModelsLink } from "./HomeChatConfigureModelsLink";
 import { HomeChatNoModelNotice } from "./HomeChatNoModelNotice";
+import { HomeChatPdfPages } from "./HomeChatPdfPages";
 import { HomeChatWelcome } from "./HomeChatWelcome";
 
 const PREVIEW_PARAM = "file";
@@ -420,4 +422,8 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
   );
 };
 
-export const HomeChatThread = (props: HomeChatThreadProps) => <HomeChatThreadBody {...props} />;
+export const HomeChatThread = (props: HomeChatThreadProps) => (
+  <ChatPdfPagesContext.Provider value={HomeChatPdfPages}>
+    <HomeChatThreadBody {...props} />
+  </ChatPdfPagesContext.Provider>
+);
