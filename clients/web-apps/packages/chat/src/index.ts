@@ -54,6 +54,8 @@ export type {
   ChatPreviewVersion,
   ChatSlideSource,
 } from "./components/ChatFilePreview";
+export { ChatPdfPagesContext, PDF_UNAVAILABLE_MESSAGE } from "./constants/chat-pdf.constant";
+export type { ChatPdfPagesProps } from "./constants/chat-pdf.constant";
 export type { ChatFileHandlers, ChatFileState } from "./constants/chat-file.constant";
 export { CHAT_FILE_ICONS } from "./constants/chat-file.constant";
 export { PROJECT_NAME_MAX_LENGTH } from "./constants/chat-name.constant";
