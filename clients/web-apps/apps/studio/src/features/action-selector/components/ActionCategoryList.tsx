@@ -329,7 +329,6 @@ export const ActionCategoryList = ({ inputRef, firstItemRef }: ActionCategoryLis
               const hasCorsairAction = item.actions?.some((action) =>
                 action.name?.includes("Corsair"),
               );
-              const hasCamelAction = item.actions?.some((action) => action.name?.includes("Camel"));
               return (
                 <button
                   key={item.label}
@@ -360,9 +359,6 @@ export const ActionCategoryList = ({ inputRef, firstItemRef }: ActionCategoryLis
                   </span>
                   {import.meta.env.MODE !== "production" && hasCorsairAction && (
                     <Badge variant="outline">Corsair</Badge>
-                  )}
-                  {import.meta.env.MODE !== "production" && hasCamelAction && (
-                    <Badge variant="outline">Camel</Badge>
                   )}
                   <span
                     className={cn(

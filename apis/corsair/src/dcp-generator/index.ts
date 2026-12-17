@@ -4,7 +4,7 @@
  * Builds, for one shard of plugins:
  *   1. Per-action Cloud Connector config JSON files (Studio DCP format)
  *   2. Action-selector metadata for the Corsair mapping
- *   3. Deterministic OpenAPI specs (used to seed ai_Tools, mirroring Camel)
+ *   3. Deterministic OpenAPI specs (used to seed ai_Tools)
  *
  * A shard is generated in a child process so the full registry never has to be
  * resident in one heap; the parent merges the shard results and writes the

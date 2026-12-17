@@ -15,7 +15,6 @@
     "test:accounts": "bru run -r --env localhost AccountsAPIs",
     "test:workspace": "bru run -r --env localhost WorkspaceAPIs",
     "test:llmpipeline": "bru run -r --env localhost llmpipelineapis",
-    "test:camel": "bru run -r --env localhost CamelAPIs",
     "test:corsair": "bru run -r --env localhost Corsair",
     "test:globaladmin": "bru run -r --env localhost GlobalAdminAPIs",
     "test:report": "bru run --env localhost --reporter-html results/report.html --reporter-json results/report.json --reporter-junit results/report.xml",

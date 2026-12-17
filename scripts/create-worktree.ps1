@@ -55,7 +55,7 @@ $ErrorActionPreference = 'Stop'
 $MaxWorktrees = 50
 $TotalSteps = 7
 $Step = 0
-$BasePorts = @(2999, 3001, 3002, 3006, 3007, 4000, 4001, 4003, 4005, 4006)
+$BasePorts = @(2999, 3001, 3002, 3006, 3007, 4000, 4001, 4003, 4006)
 
 $UseColor = -not [Console]::IsOutputRedirected -and [bool]$Host.UI.SupportsVirtualTerminal -and -not $env:NO_COLOR
 if ($UseColor) {

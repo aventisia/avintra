@@ -86,34 +86,6 @@
       "isBackground": true
     },
     {
-      "label": "apache_camel_apis",
-      "type": "shell",
-      "command": ".\\mvnw.cmd",
-      "args": ["spring-boot:run"],
-      "options": {
-        "cwd": "${workspaceFolder}/apis/apache-camel"
-      },
-      "windows": {
-        "command": ".\\mvnw.cmd",
-        "options": {
-          "cwd": "${workspaceFolder}/apis/apache-camel"
-        }
-      },
-      "linux": {
-        "command": "./mvnw",
-        "options": {
-          "cwd": "${workspaceFolder}/apis/apache-camel"
-        }
-      },
-      "osx": {
-        "command": "./mvnw",
-        "options": {
-          "cwd": "${workspaceFolder}/apis/apache-camel"
-        }
-      },
-      "isBackground": true
-    },
-    {
       "label": "corsair",
       "type": "shell",
       "command": "npm run dev",
@@ -146,7 +118,7 @@
     },
     {
       "label": "Run Backends",
-      "dependsOn": ["accounts_apis", "workspace_apis", "llmpipeline_apis", "apache_camel_apis", "corsair", "globaladmin_apis"]
+      "dependsOn": ["accounts_apis", "workspace_apis", "llmpipeline_apis", "corsair", "globaladmin_apis"]
     },
     {
       "label": "Run All",

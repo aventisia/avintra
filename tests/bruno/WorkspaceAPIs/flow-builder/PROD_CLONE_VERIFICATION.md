@@ -101,7 +101,7 @@ WHERE "TenantId" = :tenant_id
   AND "Name" IN (:tool_names)
 ORDER BY "Name", "EnvType";
 -- Expect: a Dev and a Prod row per configured *custom* tool, same Name/SpaceId.
--- Platform tools (library tools in ai_PlatformTools, Camel-seeded Type = 'Platform'
+-- Platform tools (library tools in ai_PlatformTools and Type = 'Platform'
 -- rows in ai_Tools) must never get a Prod clone (see §2.7).
 ```
 
@@ -201,14 +201,6 @@ LEFT JOIN "ai_TenantPlatformTools" tpt
 WHERE pt."Name" IN (:platform_tool_names);
 -- Expect: one row per library tool, IsDisabled = false, enabled_for_tenant = true,
 -- and no ai_Tools row (Dev or Prod) created for that name by the publish.
-
--- Camel-seeded platform tools stay in ai_Tools with TenantId = guid-empty, SpaceId = null.
-SELECT "Name", "Type", "TenantId", "SpaceId", "EnvType"
-FROM "ai_Tools"
-WHERE "Name" IN (:camel_platform_tool_names)
-  AND "Type" = 'Platform';
--- Expect: exactly one row per Camel platform tool, TenantId = '00000000-0000-0000-0000-000000000000',
--- SpaceId IS NULL, EnvType = 'Dev', and no matching 'Prod' row exists for that name.
 
 -- Platform skills are seeded Type = 'Platform', SpaceId = null.
 SELECT "Name", "Type", "SpaceId", "EnvType"

@@ -117,7 +117,6 @@ public static class EnvironmentConfigurationExtension
         var ACCOUNTS_API_BASE_URL = Environment.GetEnvironmentVariable("ACCOUNTS_API_BASE_URL") ?? config["EnvironmentConfig:AccountsApiBaseUrl"] ?? "http://accounts-apis:4000";
         var WORKSPACE_API_BASE_URL = Environment.GetEnvironmentVariable("WORKSPACE_API_BASE_URL") ?? config["EnvironmentConfig:WorkspaceApiBaseUrl"] ?? "http://workspace-apis:4001";
         var LLMPIPELINE_API_BASE_URL = Environment.GetEnvironmentVariable("LLMPIPELINE_API_BASE_URL") ?? config["EnvironmentConfig:LlmPipelineApiBaseUrl"] ?? "http://llmpipeline-apis:4003";
-        var CAMEL_API_BASE_URL = Environment.GetEnvironmentVariable("CAMEL_API_BASE_URL") ?? config["EnvironmentConfig:CamelApiBaseUrl"] ?? "http://camel-connector-harness:4005";
         var CORSAIR_API_BASE_URL = Environment.GetEnvironmentVariable("CORSAIR_API_BASE_URL") ?? config["EnvironmentConfig:CorsairApiBaseUrl"] ?? "http://corsair:4006";
         var configuredCorsairRedirectUri = Environment.GetEnvironmentVariable("CORSAIR_REDIRECT_URI") ?? config["EnvironmentConfig:CorsairRedirectUri"];
         var CORSAIR_REDIRECT_URI = configuredCorsairRedirectUri ?? $"https://{APP_BASE_URL}/workspace/api/integration/oauth-callback";
@@ -275,7 +274,7 @@ public static class EnvironmentConfigurationExtension
                 .Distinct());
 
         var EXTRA_ALLOWED_HOSTS = Environment.GetEnvironmentVariable("EXTRA_ALLOWED_HOSTS") ?? string.Empty;
-        var SERVICE_HOSTS = new[] { ACCOUNTS_API_BASE_URL, WORKSPACE_API_BASE_URL, LLMPIPELINE_API_BASE_URL, CAMEL_API_BASE_URL, CORSAIR_API_BASE_URL }
+        var SERVICE_HOSTS = new[] { ACCOUNTS_API_BASE_URL, WORKSPACE_API_BASE_URL, LLMPIPELINE_API_BASE_URL, CORSAIR_API_BASE_URL }
             .Select(url => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : string.Empty)
             .Where(host => host.Length > 0);
         var ALLOWED_HOSTS = string.Join(
@@ -372,7 +371,6 @@ public static class EnvironmentConfigurationExtension
                     { "EnvironmentConfig:AccountsApiBaseUrl", ACCOUNTS_API_BASE_URL.TrimEnd('/') },
                     { "EnvironmentConfig:WorkspaceApiBaseUrl", WORKSPACE_API_BASE_URL.TrimEnd('/') },
                     { "EnvironmentConfig:LlmPipelineApiBaseUrl", LLMPIPELINE_API_BASE_URL.TrimEnd('/') },
-                    { "EnvironmentConfig:CamelApiBaseUrl", CAMEL_API_BASE_URL.TrimEnd('/') },
                     { "EnvironmentConfig:CorsairApiBaseUrl", CORSAIR_API_BASE_URL.TrimEnd('/') },
                     { "EnvironmentConfig:CorsairRedirectUri", CORSAIR_REDIRECT_URI },
 
