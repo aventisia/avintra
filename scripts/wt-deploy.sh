@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # wt-deploy: look at a worktree's change in the browser without running its full dev stack.
 #
-# Slot 1 is the baseline: a worktree of origin/main built in release mode and always running.
-# Slots 2-50 (the worktrees that exist) are overlays: a worktree runs only the services it changed; every other service port of the
-# slot is an idle systemd socket that forwards to slot 1, and every web app is a symlink to slot 1's build.
+# Slot 0 is the baseline: the main checkout on the main branch, built in release mode and always running at https://local-avintra.aventisia.com
+# on its own ports (4000, 4001, 4003, 4006) and databases. Keep that checkout read-only, and never `dekit up` in it while the baseline runs.
+# Slots 1-50 (the worktrees that exist) are overlays: a worktree runs only the services it changed; every other service port of the
+# slot is an idle systemd socket that forwards to slot 0, and every web app is a symlink to slot 0's build.
 # Open https://wt<N>-avintra.aventisia.com after `deploy`.
 #
 # Usage (run inside a worktree named wt-<N>, or pass --slot N):
-#   wt-deploy.sh setup                          web root, SELinux label, nginx vhosts and hosts entries for every existing worktree (uses sudo; rerun after create-worktree.sh)
+#   wt-deploy.sh setup                          web root, SELinux label, nginx vhosts and hosts entries for the baseline and every existing worktree (uses sudo; rerun after create-worktree.sh)
 #   wt-deploy.sh deploy <service...>            build and run these services for this slot
 #   wt-deploy.sh reset [service...]             back to the baseline for these services (default: all)
 #   wt-deploy.sh status [slot]                  what each slot overrides
 #   wt-deploy.sh logs <service> [journalctl args]
-#   wt-deploy.sh baseline [--ref origin/main]   update slot 1 to a ref and rebuild everything
+#   wt-deploy.sh baseline [--ref <ref>]         fast-forward the main checkout to origin/main (or detach it at a ref) and rebuild everything
 #   wt-deploy.sh units                          rewrite every slot's systemd units and restart the running ones
 #   wt-deploy.sh vhost <slot>                   print the nginx server block for a slot
 # Services: accounts workspace studio (web apps), accounts-api workspace-api llmpipeline corsair.
@@ -25,7 +26,7 @@
 
 set -euo pipefail
 
-BASELINE=1
+BASELINE=0
 MAX_SLOT=50
 WEB_SERVICES=(accounts workspace studio)
 BACKEND_SERVICES=(accounts-api workspace-api llmpipeline corsair)
@@ -46,17 +47,20 @@ RUN_ROOT="${AVINTRA_RUN:-$(dirname "$MAIN")/$(basename "$MAIN")-run}"
 BUILD_LOCK="$RUN_ROOT/.build.lock"
 
 port_of() { # slot service -> port
-  local n="$1"
+  local base=$(($1 * 1000 + 400))
+  [ "$1" != "$BASELINE" ] || base=4000
   case "$2" in
-    accounts-api) echo $((n * 1000 + 400)) ;;
-    workspace-api) echo $((n * 1000 + 401)) ;;
-    llmpipeline) echo $((n * 1000 + 403)) ;;
-    corsair) echo $((n * 1000 + 406)) ;;
+    accounts-api) echo "$base" ;;
+    workspace-api) echo $((base + 1)) ;;
+    llmpipeline) echo $((base + 3)) ;;
+    corsair) echo $((base + 6)) ;;
     *) die "no port for $2" ;;
   esac
 }
 
-src_of() { echo "$WT_BASE/wt-$1"; }
+src_of() { if [ "$1" = "$BASELINE" ]; then echo "$MAIN"; else echo "$WT_BASE/wt-$1"; fi; }
+host_of() { if [ "$1" = "$BASELINE" ]; then issuer_host; else echo "wt$1-avintra.aventisia.com"; fi; }
+vhost_file() { if [ "$1" = "$BASELINE" ]; then echo /etc/nginx/conf.d/avplatform-main.conf; else echo "/etc/nginx/conf.d/avplatform-wt$1.conf"; fi; }
 db_mode_file() { echo "$RUN_ROOT/slot$1/db-mode"; }
 db_mode_of() { # slot -> own (WT<N>_* databases) | baseline (the baseline's databases)
   if [ "$1" = "$BASELINE" ]; then echo own
@@ -67,7 +71,12 @@ db_mode_of() { # slot -> own (WT<N>_* databases) | baseline (the baseline's data
 baseline_db() { # env key -> the baseline's database name
   local v
   v="$(sed -n "s/^$1=//p" "$(src_of "$BASELINE")/apis/WorcBackend-legacy/AccountsAPIs/.env.local" | tail -1)"
-  [ -n "$v" ] || die "no $1 in slot $BASELINE's AccountsAPIs/.env.local"
+  [ -n "$v" ] || case "$1" in
+    POSTGRESQL_ACCOUNTS_DB_NAME) v=AccountsDb ;;
+    POSTGRESQL_WORKSPACE_DB_NAME) v=WorkspaceDb ;;
+    POSTGRESQL_DATABASE) v=CorsairDb ;;
+    *) die "no default database for $1" ;;
+  esac
   echo "$v"
 }
 DB_KEYS=(POSTGRESQL_ACCOUNTS_DB_NAME POSTGRESQL_WORKSPACE_DB_NAME POSTGRESQL_DATABASE)
@@ -82,7 +91,7 @@ branch_has_migrations() { # src
   files="$({ git -C "$1" diff --name-only "$base"; git -C "$1" ls-files --others --exclude-standard; } | sort -u)"
   [ -n "$(grep -E '^apis/WorcBackend-legacy/[^/]+/Migrations/|^apis/corsair/(migration\.sql|src/migrate\.ts)$' <<<"$files" || true)" ]
 }
-existing_slots() { local n; for n in $(seq 1 "$MAX_SLOT"); do [ ! -d "$(src_of "$n")" ] || echo "$n"; done; }
+existing_slots() { local n; for n in $(seq "$BASELINE" "$MAX_SLOT"); do [ ! -d "$(src_of "$n")" ] || echo "$n"; done; }
 
 # IMPORTANT NOTE: JWT issuer and audience are https://$APP_BASE_URL, so every slot's services must share the baseline's value or a token from one slot is rejected by another.
 # IMPORTANT NOTE: ASP.NET host filtering and CORS accept only APP_BASE_URL's host, so a baseline API serving wt<N> hosts must list every slot host.
@@ -110,12 +119,13 @@ detect_slot() {
   [ -n "${SLOT:-}" ] && return 0
   local top
   top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  [ "$top" != "$MAIN" ] || { SLOT="$BASELINE"; return 0; }
   [[ "$(basename "$top")" =~ ^wt-([0-9]+)$ ]] || die "not inside a wt-<N> worktree; pass --slot N"
   SLOT="${BASH_REMATCH[1]}"
 }
 
 check_slot() {
-  [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le "$MAX_SLOT" ] || die "slot '$1' is not a number from 1 to $MAX_SLOT"
+  [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge "$BASELINE" ] && [ "$1" -le "$MAX_SLOT" ] || die "slot '$1' is not a number from $BASELINE to $MAX_SLOT"
   [ -d "$(src_of "$1")" ] || die "worktree $(src_of "$1") is missing; run scripts/create-worktree.sh $1"
 }
 
@@ -228,7 +238,7 @@ init_slot() {
     done
     mkdir -p "$WEB_ROOT/slot$n"
     for s in "${WEB_SERVICES[@]}"; do
-      [ -e "$WEB_ROOT/slot$n/$s" ] || ln -sfn "../slot$BASELINE/$s" "$WEB_ROOT/slot$n/$s"
+      [[ "$(readlink "$WEB_ROOT/slot$n/$s" || true)" == .dist/* ]] || ln -sfn "../slot$BASELINE/$s" "$WEB_ROOT/slot$n/$s"
     done
   fi
 }
@@ -269,7 +279,7 @@ build_web() { # src slot app
 dotnet_project() { [ "$1" = accounts-api ] && echo AccountsAPIs || echo WorkspaceAPIs; }
 
 require_own_databases() { # slot envfile
-  [ "$(db_mode_of "$1")" = own ] || return 0
+  [ "$1" != "$BASELINE" ] && [ "$(db_mode_of "$1")" = own ] || return 0
   grep -q "^POSTGRESQL_.*=WT$1_" "$2" || die "$2 does not point at WT$1_* databases; this API runs migrations on startup and would change a shared database"
 }
 
@@ -362,12 +372,17 @@ choose_database_mode() { # src servicesArrayName; may add services and records t
 
 cmd_deploy() {
   detect_slot; check_slot "$SLOT"
+  [ "$SLOT" != "$BASELINE" ] || die "slot $BASELINE is the baseline every slot shares; update it with '$0 baseline'"
   [ "$#" -gt 0 ] || die "name the services to deploy"
+  deploy_services "$@"
+}
+
+deploy_services() {
   local services s src; mapfile -t services < <(expand_services "$@")
   src="$(src_of "$SLOT")"
   [ "$SLOT" = "$BASELINE" ] || choose_database_mode "$src" services
   [ -d "$WEB_ROOT" ] || die "run '$0 setup' first"
-  [ -f "/etc/nginx/conf.d/avplatform-wt$SLOT.conf" ] || die "no nginx vhost for slot $SLOT; run '$0 setup'"
+  [ -f "$(vhost_file "$SLOT")" ] || die "no nginx vhost for slot $SLOT; run '$0 setup'"
   init_slot "$SLOT"
   for s in "${services[@]}"; do
     if is_web "$s"; then build_web "$src" "$SLOT" "$s"; fi
@@ -386,7 +401,7 @@ cmd_deploy() {
     start_backend "$SLOT" "$s"
   done
   [ "$SLOT" != "$BASELINE" ] || sctl enable --now avintra-azurite.service >/dev/null 2>&1 || true
-  say "slot $SLOT: https://wt$SLOT-avintra.aventisia.com/"
+  say "slot $SLOT: https://$(host_of "$SLOT")/"
 }
 
 cmd_reset() {
@@ -464,53 +479,66 @@ cmd_logs() {
 }
 
 cmd_baseline() {
-  local ref="origin/main"
+  local ref=""
   [ "${1:-}" != "--ref" ] || ref="${2:?ref}"
-  check_slot "$BASELINE"
-  local src; src="$(src_of "$BASELINE")"
-  say "updating slot $BASELINE to $ref"
-  git -C "$src" fetch --quiet origin
-  git -C "$src" checkout --quiet --detach "$ref"
+  [ -z "$(git -C "$MAIN" status --porcelain)" ] || die "$MAIN has uncommitted or untracked files; the baseline builds only a clean checkout"
+  say "updating the main checkout to ${ref:-origin/main}"
+  git -C "$MAIN" fetch --quiet origin
+  if [ -n "$ref" ]; then
+    git -C "$MAIN" checkout --quiet --detach "$ref"
+  else
+    git -C "$MAIN" switch --quiet main
+    git -C "$MAIN" merge --quiet --ff-only origin/main
+    [ "$(git -C "$MAIN" rev-parse HEAD)" = "$(git -C "$MAIN" rev-parse origin/main)" ] || die "local main has commits that are not on origin/main"
+  fi
   SLOT="$BASELINE"
-  cmd_deploy all
+  deploy_services all
 }
 
 # ---------------------------------------------------------------------------
 # nginx
 # ---------------------------------------------------------------------------
 cmd_vhost() {
-  local n="${1:?slot}" p=$(( ${1} * 1000 )) cookie_domain=""
-  [ "$n" = "$BASELINE" ] || cookie_domain="
+  local n="${1:?slot}" accounts workspace llm corsair cookie_domain="" extra=""
+  accounts="$(port_of "$n" accounts-api)"; workspace="$(port_of "$n" workspace-api)"
+  llm="$(port_of "$n" llmpipeline)"; corsair="$(port_of "$n" corsair)"
+  if [ "$n" = "$BASELINE" ]; then extra="
+    # Services outside wt-deploy, served when started by hand.
+    location /atlas/ { proxy_pass http://localhost:3007; }
+    location /crm/api { proxy_pass http://localhost:4101/api/; }
+    location /crm/ { proxy_pass http://localhost:3102; }
+    location /apachecamel/api/ { proxy_pass http://localhost:4005/api/; }
+"; else cookie_domain="
     # IMPORTANT NOTE: every slot's APIs run with the baseline's APP_BASE_URL, which they use as the cookie Domain; without this rewrite the browser rejects the session cookies.
-    proxy_cookie_domain $(issuer_host) wt$n-avintra.aventisia.com;"
+    proxy_cookie_domain $(issuer_host) $(host_of "$n");"; fi
   cat <<EOF
 # Generated by scripts/wt-deploy.sh vhost $n; do not edit.
 server {
     listen 443 ssl;
-    server_name wt$n-avintra.aventisia.com;
+    server_name $(host_of "$n");
     http2 on;
 
     include /etc/nginx/snippets/avplatform-common.conf;
 $cookie_domain
 
     # NOTE: API locations first. Each API port is the slot's own service or an idle forwarder to the baseline.
-    location /files/ { proxy_pass http://localhost:$((p + 400))/api/; }
+    location /files/ { proxy_pass http://localhost:$accounts/api/; }
 
     location ~ ^/accounts/api/(auth|me) {
         gzip off;
         rewrite ^/accounts/api/(.*)\$ /api/\$1 break;
-        proxy_pass http://localhost:$((p + 400));
+        proxy_pass http://localhost:$accounts;
     }
-    location /accounts/api/ { proxy_pass http://localhost:$((p + 400))/api/; }
-    location /corsair/api/ { proxy_pass http://localhost:$((p + 406))/api/; }
-    location /llmpipeline/api/ { proxy_pass http://localhost:$((p + 403))/api/; }
+    location /accounts/api/ { proxy_pass http://localhost:$accounts/api/; }
+    location /corsair/api/ { proxy_pass http://localhost:$corsair/api/; }
+    location /llmpipeline/api/ { proxy_pass http://localhost:$llm/api/; }
     location ~ ^/workspace/api/(vault-credential) {
         gzip off;
         rewrite ^/workspace/api/(.*)\$ /api/\$1 break;
-        proxy_pass http://localhost:$((p + 401));
+        proxy_pass http://localhost:$workspace;
     }
-    location /workspace/api/ { proxy_pass http://localhost:$((p + 401))/api/; }
-
+    location /workspace/api/ { proxy_pass http://localhost:$workspace/api/; }
+$extra
     # Web apps: static builds, each slot directory a symlink to its own build or the baseline's.
     root $WEB_ROOT/slot$n;
     absolute_redirect off;
@@ -528,7 +556,7 @@ EOF
 }
 
 cmd_setup() {
-  local n tmp ctx
+  local n tmp conf host
   say "web root $WEB_ROOT"
   sudo install -d -o "$USER" -g "$(id -gn)" -m 755 "$WEB_ROOT"
   if command -v semanage >/dev/null; then
@@ -541,10 +569,11 @@ cmd_setup() {
   say "nginx snippets and vhosts (old vhosts are kept as .bak)"
   sudo install -m 644 "$MAIN/deploy/nginx/common_chat_preview_headers.conf" /etc/nginx/snippets/common_chat_preview_headers.conf
   for n in $(existing_slots); do
+    conf="$(vhost_file "$n")"; host="$(host_of "$n")"
     tmp="$(mktemp)"; cmd_vhost "$n" >"$tmp"
-    [ ! -f "/etc/nginx/conf.d/avplatform-wt$n.conf" ] || sudo cp -n "/etc/nginx/conf.d/avplatform-wt$n.conf" "/etc/nginx/conf.d/avplatform-wt$n.conf.bak.disabled"
-    sudo install -m 644 "$tmp" "/etc/nginx/conf.d/avplatform-wt$n.conf"; rm -f "$tmp"
-    grep -q "wt$n-avintra.aventisia.com" /etc/hosts || echo "127.0.0.1 wt$n-avintra.aventisia.com" | sudo tee -a /etc/hosts >/dev/null
+    [ ! -f "$conf" ] || sudo cp -n "$conf" "$conf.bak.disabled"
+    sudo install -m 644 "$tmp" "$conf"; rm -f "$tmp"
+    grep -q "$host" /etc/hosts || echo "127.0.0.1 $host" | sudo tee -a /etc/hosts >/dev/null
   done
   sudo nginx -t
   sudo systemctl reload nginx
@@ -571,5 +600,5 @@ case "$cmd" in
   baseline) cmd_baseline "$@" ;;
   units) cmd_units ;;
   vhost) cmd_vhost "$@" ;;
-  *) sed -n '2,21p' "$0"; exit 1 ;;
+  *) sed -n '2,27p' "$0"; exit 1 ;;
 esac
