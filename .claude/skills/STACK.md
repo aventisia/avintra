@@ -1,14 +1,8 @@
 # Local Stack
 
-Shared reference for testing a change on the running app, which happens only in the main checkout on `local-main`. `dekit.yaml` lists the services and their commands.
+Shared reference for testing a change on the running app: code-level tests start only the services they need with `dekit`, and the browser walk runs on the worktree's own `wt-deploy.sh` slot. `dekit.yaml` lists the services and their commands.
 
 ## Ready the stack
-
-**Main checkout, on `local-main`** (the UI walkthrough):
-
-1. Run `dekit ls`; when the stack is down, run `dekit up`.
-2. Run `dekit restart <service>` for each service the change does not hot-reload into: `accounts_apis` and `workspace_apis` (`dotnet run`) after any change to what they build from, including `AspNetToolkit`, and any service whose env file or dependencies changed.
-3. Done when `dekit screen <service>` shows each restarted service listening. A service that fails to start is a failed check; read its output before going further.
 
 **Worktree** (Bruno or Playwright evidence only; never `dekit up`, which starts every service):
 
@@ -16,9 +10,9 @@ Shared reference for testing a change on the running app, which happens only in 
 2. Run `dekit start --wait --wait-timeout 5m <service>` for each. It starts the runner with everything else idle and returns once they are ready; a service that fails is a failed check, so read `dekit screen <service>`.
 3. Run the tests, then `dekit down`, even when they failed.
 
-## Preview a worktree in the browser
+## Browser walk and preview of a worktree
 
-`scripts/wt-deploy.sh` (run inside `wt-<N>`) builds only the services you name and serves them at `https://wt<N>-avintra.aventisia.com`. Slot 1 (`wt-1`, a worktree of `origin/main`) is the always-on baseline; slots 2-50 are the overlays; every service a slot does not override is an idle systemd forwarder to it, so a frontend-only change runs no process. Never `dekit up` in a worktree for this.
+`scripts/wt-deploy.sh` (run inside `wt-<N>`) builds only the services you name and serves them at `https://wt<N>-avintra.aventisia.com`; `/e2e-test` deploys the changed services this way and walks the ACs there. Slot 1 (`wt-1`, a worktree of `origin/main`) is the always-on baseline; slots 2-50 are the overlays; every service a slot does not override is an idle systemd forwarder to it, so a frontend-only change runs no process. Never `dekit up` in a worktree for this.
 
 - `scripts/wt-deploy.sh deploy workspace` (web apps `accounts` `workspace` `studio`; APIs `accounts-api` `workspace-api` `llmpipeline` `corsair`; groups `web` `dotnet` `all`). Builds wait on one lock, so parallel agents queue.
 - `scripts/wt-deploy.sh status` shows which slot overrides what; `reset [service...]` returns a slot to the baseline; `logs <service>` reads the unit log.
@@ -28,6 +22,6 @@ Shared reference for testing a change on the running app, which happens only in 
 
 ## Where things are
 
-- Web apps in the main checkout: through the local reverse proxy at `https://local-avintra.aventisia.com/<app>/`, such as `/workspace/` and `/accounts/login`. Open these, never `http://localhost:<VITE_PORT>`. The ports in `clients/web-apps/apps/<app>/.env` are only what the proxy forwards to.
+- Web apps of a worktree slot: `https://wt<N>-avintra.aventisia.com/<app>/`, such as `/workspace/` and `/accounts/login`. Open these, never `http://localhost:<VITE_PORT>`.
 - API base URLs and fixture users: `tests/bruno/environments/localhost.bru`.
 - Service output after it scrolls away: `local-logs/dekit/<service>.log`.
