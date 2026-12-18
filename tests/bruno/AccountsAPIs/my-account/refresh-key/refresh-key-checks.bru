@@ -1,0 +1,197 @@
+meta {
+  name: Refresh key checks
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{MY_EMAIL}}",
+    "pwd": "{{MY_PWD}}"
+  }
+}
+
+script:post-response {
+  const axios = require('axios');
+  const base = bru.getEnvVar('ACCOUNTS_API_BASE_URL');
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const parseCookies = (setCookie) => {
+    const cookies = {};
+    // The script sandbox joins repeated set-cookie headers into one comma-separated string
+    [].concat(setCookie || []).flatMap((value) => value.split(/,\s*(?=[A-Za-z][A-Za-z0-9_]*=)/)).forEach((line) => {
+      const [pair] = line.split(';');
+      const index = pair.indexOf('=');
+      cookies[pair.slice(0, index).trim()] = pair.slice(index + 1).trim();
+    });
+    return cookies;
+  };
+  const cookieHeader = (cookies) =>
+    Object.entries(cookies).map(([name, value]) => `${name}=${value}`).join('; ');
+  const send = async (config) => {
+    try {
+      return await axios({ ...config, validateStatus: () => true });
+    } catch (error) {
+      if (error.response) return error.response;
+      throw error;
+    }
+  };
+  const call = (method, path, cookies, headers = {}) =>
+    send({
+      method,
+      url: `${base}${path}`,
+      headers: { ...(cookies ? { Cookie: cookieHeader(cookies) } : {}), ...headers },
+    });
+  const refresh = (cookies, headers) => call('put', '/me/refresh-session', cookies, headers);
+  const cookiesAfter = (response, previous) => ({ ...previous, ...parseCookies(response.headers['set-cookie']) });
+  const loginSecondSession = () =>
+    send({
+      method: 'post',
+      url: `${base}/auth/login`,
+      data: { email: bru.getEnvVar('MY_EMAIL'), pwd: bru.getEnvVar('MY_PWD') },
+      headers: { 'User-Agent': 'bruno-refresh-key-second-session' },
+    });
+
+  const results = { loginStatus: res.getStatus() };
+  const sessionA = parseCookies(res.getHeaders()['set-cookie']);
+  results.hasLoginCookies = Boolean(sessionA.SessionId && sessionA.RefreshToken);
+
+  if (results.hasLoginCookies) {
+    const secondLogin = await loginSecondSession();
+    const sessionB = parseCookies(secondLogin.headers['set-cookie']);
+
+    // Current key renews; cookie and body agree on the new key
+    const renewed = await refresh(sessionA);
+    const renewedCookies = cookiesAfter(renewed, sessionA);
+    results.renewStatus = renewed.status;
+    results.renewedKeyIsNew = renewedCookies.RefreshToken !== sessionA.RefreshToken;
+    results.renewedCookieMatchesBody =
+      decodeURIComponent(renewedCookies.RefreshToken) === renewed.data?.data?.refreshToken;
+
+    // Same old key within the grace window still works and returns the current key
+    const replayInWindow = await refresh(sessionA);
+    results.replayInWindowStatus = replayInWindow.status;
+    results.replayInWindowReturnsCurrentKey =
+      cookiesAfter(replayInWindow, sessionA).RefreshToken === renewedCookies.RefreshToken;
+
+    // Concurrent renewals with the same current key
+    const concurrent = await Promise.all([refresh(renewedCookies), refresh(renewedCookies)]);
+    results.concurrentStatuses = concurrent.map((r) => r.status);
+    const currentCookies = cookiesAfter(concurrent[0], renewedCookies);
+
+    // Wrong key and missing key are refused, and the refused call clears the cookies
+    const wrongKey = await refresh({ ...currentCookies, RefreshToken: 'not-the-key' });
+    results.wrongKeyStatus = wrongKey.status;
+    const missingKeyCookies = { ...currentCookies };
+    delete missingKeyCookies.RefreshToken;
+    const missingKey = await refresh(missingKeyCookies);
+    results.missingKeyStatus = missingKey.status;
+
+    // A refused call leaves the session able to renew
+    const stillWorks = await refresh(currentCookies);
+    results.afterRefusalStatus = stillWorks.status;
+    const latestCookies = cookiesAfter(stillWorks, currentCookies);
+
+    // A different User-Agent does not end the session
+    const otherAgent = await refresh(latestCookies, { 'User-Agent': 'bruno-refresh-key-other-device' });
+    results.otherAgentStatus = otherAgent.status;
+    const latestAfterAgent = cookiesAfter(otherAgent, latestCookies);
+
+    // Device list shows no key and marks exactly the caller's session
+    const devices = await call('get', '/me/active-sessions', latestAfterAgent);
+    results.devicesStatus = devices.status;
+    results.devicesText = JSON.stringify(devices.data);
+    const sessions = devices.data?.data || [];
+    results.currentSessionCount = sessions.filter((s) => s.isCurrentSession).length;
+    results.currentSessionIsCaller = sessions.some((s) => s.isCurrentSession && s.id === sessionA.SessionId);
+
+    // Old key after the grace window is refused, and the other session stays signed in
+    const staleKey = latestAfterAgent.RefreshToken;
+    const rotated = await refresh(latestAfterAgent);
+    const rotatedCookies = cookiesAfter(rotated, latestAfterAgent);
+    await wait(11000);
+    const staleKeyAfterWindow = await refresh({ ...rotatedCookies, RefreshToken: staleKey });
+    results.staleKeyAfterWindowStatus = staleKeyAfterWindow.status;
+    const otherSession = await refresh(sessionB);
+    results.otherSessionStatus = otherSession.status;
+
+    await call('put', '/me/logoff', cookiesAfter(otherSession, sessionB));
+    await call('put', '/me/logoff', rotatedCookies);
+  }
+
+  bru.setVar('refreshKeyResults', results);
+}
+
+tests {
+  const results = bru.getVar('refreshKeyResults') || {};
+
+  test("signs in and receives the session cookies", function () {
+    expect(results.loginStatus).to.equal(200);
+    expect(results.hasLoginCookies).to.equal(true);
+  });
+
+  test("renewing with the current key succeeds and cookie and body hold the same new key", function () {
+    expect(results.renewStatus).to.equal(200);
+    expect(results.renewedKeyIsNew).to.equal(true);
+    expect(results.renewedCookieMatchesBody).to.equal(true);
+  });
+
+  test("replaying the replaced key inside the grace window succeeds and returns the current key", function () {
+    expect(results.replayInWindowStatus).to.equal(200);
+    expect(results.replayInWindowReturnsCurrentKey).to.equal(true);
+  });
+
+  test("two renewals sent together with the same key both succeed", function () {
+    expect(results.concurrentStatuses).to.deep.equal([200, 200]);
+  });
+
+  test("a wrong key is refused", function () {
+    expect(results.wrongKeyStatus).to.be.at.least(400);
+  });
+
+  test("a missing key is refused", function () {
+    expect(results.missingKeyStatus).to.be.at.least(400);
+  });
+
+  test("the session still renews after refused calls", function () {
+    expect(results.afterRefusalStatus).to.equal(200);
+  });
+
+  test("a changed User-Agent does not end the session", function () {
+    expect(results.otherAgentStatus).to.equal(200);
+  });
+
+  test("device list carries no renewal key and marks only the caller's session", function () {
+    expect(results.devicesStatus).to.equal(200);
+    expect(results.devicesText.toLowerCase()).to.not.contain('refreshtoken');
+    expect(results.currentSessionCount).to.equal(1);
+    expect(results.currentSessionIsCaller).to.equal(true);
+  });
+
+  test("a replaced key past the grace window is refused", function () {
+    expect(results.staleKeyAfterWindowStatus).to.be.at.least(400);
+  });
+
+  test("another session of the same user stays signed in", function () {
+    expect(results.otherSessionStatus).to.equal(200);
+  });
+}
+
+docs {
+  > Covers the refresh-key rules of `PUT me/refresh-session`: current key renews and rotates, the replaced key
+  > works for 10 seconds, a wrong, missing or long-replaced key is refused, a changed User-Agent is fine,
+  > and `GET me/active-sessions` carries no key and marks the caller's session.
+  >
+  > The script sends each cookie set explicitly, so it is independent of the Bruno cookie jar. It signs in
+  > two sessions of `MY_EMAIL` and signs both out at the end. It waits 11 seconds for the grace window.
+  >
+  > Against an https slot URL whose CA Node does not trust, run with `NODE_OPTIONS=--use-system-ca`.
+  >
+  > Requires: `MY_EMAIL`, `MY_PWD` (no 2FA on the account).
+}
