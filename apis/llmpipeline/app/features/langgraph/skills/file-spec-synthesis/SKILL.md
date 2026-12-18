@@ -1,6 +1,6 @@
 ---
 name: file-spec-synthesis
-description: Emit a doc-spec, sheet-spec or slide-spec fenced block so the chat can build a real .docx, .xlsx or .pptx binary from the spec.
+description: Emit a doc-spec, sheet-spec or slide-spec fenced block so the chat can build a real .docx, .xlsx or .pptx binary from the spec, or a slide-html block for a designed slide deck.
 providers: []
 license:
   name: MIT
@@ -68,4 +68,31 @@ bullet, or both. The top-level `title` is optional and names the `.pptx` file.
 
 ```slide-spec
 {"title": "Launch", "slides": [{"title": "Goal", "bullets": ["Ship it", "Measure"]}, {"title": "Thanks", "layout": "title"}]}
+```
+
+## slide-html (designed deck)
+
+Use `slide-spec` only for a quick outline of titles and bullets. When the user wants a
+presentation with real design (layout, colours, images, shapes, charts), write exactly
+one fenced block tagged `slide-html` holding one complete HTML page. The chat shows it
+slide by slide and downloads it as an editable PowerPoint file made in the browser.
+
+Rules, so the deck shows and exports the same:
+
+- 1 to 50 slides, each a `<section class="slide">` exactly 1280px wide and 720px tall
+  (16:9), with `overflow: hidden`.
+- All CSS inline in the page `<head>`; no scripts and no external stylesheets. Fonts only from
+  Google Fonts, and expect PowerPoint to substitute an unusual font.
+- Images only as `data:` URIs or inline SVG; draw charts as inline SVG.
+- Solid colours, plain text elements and simple shapes (boxes, lines, circles). Avoid
+  filters, blend modes, `clip-path` and complex gradients: PowerPoint cannot express them.
+
+```slide-html
+<!doctype html>
+<html><head><title>Launch</title><style>
+.slide{position:relative;width:1280px;height:720px;overflow:hidden;background:#0f172a;color:#fff;font-family:Arial,sans-serif}
+.slide h1{position:absolute;left:80px;top:240px;margin:0;font-size:72px}
+</style></head><body>
+<section class="slide"><h1>Launch plan</h1></section>
+</body></html>
 ```

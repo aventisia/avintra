@@ -19,6 +19,9 @@ export const NOT_PREVIEWABLE_FILE_MESSAGE =
 export const SLIDE_PREVIEW_UNAVAILABLE_MESSAGE =
   "Preview not available right now. Use Download to open the file.";
 
+export const SLIDE_DESIGN_BLOCKED_MESSAGE =
+  "The slide design can't be shown here, so this is its text. Use Download to open the file.";
+
 /** Where a reply's file is: stored (with its id and, for binaries, its stored size), being saved, or not stored. */
 export type ChatFileState = { id: string; sizeBytes?: number } | "saving" | null;
 

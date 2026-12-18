@@ -20,7 +20,11 @@ vi.mock("react-pdf", () => ({
     documentProps.current = props;
     return <div data-testid="document">{props.children as never}</div>;
   },
-  Page: ({ pageNumber }: { pageNumber: number }) => <div data-testid="page">{pageNumber}</div>,
+  Page: ({ pageNumber, width }: { pageNumber: number; width: number }) => (
+    <div data-testid="page" data-width={width}>
+      {pageNumber}
+    </div>
+  ),
 }));
 vi.mock("@avplatform/ui", () => ({ Skeleton: () => null }));
 vi.mock("@avplatform/ui/buttons", () => ({
@@ -35,7 +39,21 @@ vi.mock("@avplatform/ui/buttons", () => ({
     </button>
   ),
 }));
-vi.mock("@avplatform/chat", () => ({ PDF_UNAVAILABLE_MESSAGE: "cannot be shown" }));
+vi.mock("@avplatform/chat", () => ({
+  PDF_UNAVAILABLE_MESSAGE: "cannot be shown",
+  ZOOM_LEVELS: [1, 2],
+  DEFAULT_ZOOM_INDEX: 0,
+  isTyping: () => false,
+  ChatZoomControls: ({
+    zoomIndex,
+    onZoomIndexChange,
+  }: {
+    zoomIndex: number;
+    onZoomIndexChange: (zoomIndex: number) => void;
+  }) => (
+    <button type="button" aria-label="Zoom in" onClick={() => onZoomIndexChange(zoomIndex + 1)} />
+  ),
+}));
 vi.mock("../../hooks/useElementWidth.hook", () => ({ useElementWidth: () => 600 }));
 
 const render = async () => {
@@ -67,12 +85,14 @@ describe("HomeChatPdfDocument", () => {
     expect(button(container, "Next").disabled).toBe(true);
   });
 
-  it("stops zoom at its smallest and largest", async () => {
+  it("draws the page wider when zoomed in", async () => {
     const container = await render();
     await act(async () => documentProps.current!.onLoadSuccess({ numPages: 1 }));
-    for (let i = 0; i < 5; i++) await act(async () => button(container, "Zoom in").click());
-    expect(button(container, "Zoom in").disabled).toBe(true);
-    expect(container.textContent).toContain("200%");
+    const pageWidth = () =>
+      Number(container.querySelector<HTMLElement>('[data-testid="page"]')!.dataset.width);
+    const before = pageWidth();
+    await act(async () => button(container, "Zoom in").click());
+    expect(pageWidth()).toBe(before * 2);
   });
 
   it.each(["onLoadError", "onPassword"] as const)(

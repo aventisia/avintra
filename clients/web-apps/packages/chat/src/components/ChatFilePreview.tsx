@@ -14,8 +14,7 @@ import {
   DownloadSimpleIcon,
   EyeIcon,
   FileImageIcon,
-  MagnifyingGlassMinusIcon,
-  MagnifyingGlassPlusIcon,
+  FilePptIcon,
   PencilSimpleIcon,
   PrinterIcon,
   XIcon,
@@ -28,7 +27,6 @@ import {
   type RefObject,
   useContext,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -45,14 +43,18 @@ import {
   PDF_UNAVAILABLE_MESSAGE,
 } from "../constants/chat-pdf.constant";
 import { chatProseComponents } from "../constants/chat-prose.constant";
+import { DEFAULT_ZOOM_INDEX, ZOOM_LEVELS } from "../constants/zoom.constant";
+import { useIsFrameBlocked } from "../hooks/useIsFrameBlocked.hook";
 import { PPTX_TYPE, formatFileSize, parseDelimited, readDataUrl } from "../utils/chat-file.util";
 import { openHtmlInPreviewTab } from "../utils/chat-preview-host.util";
 import { defaultComparePair, sortVersions } from "../utils/chat-version-diff.util";
 import { escapeHtml } from "../utils/escape-html.util";
+import { pptxFileName, slideDeckToPptx } from "../utils/export-slide-deck.util";
 import { buildJsxAppPage } from "../utils/jsx-app.util";
 import { officeKindOf } from "../utils/office-preview.util";
 import { printArtifact } from "../utils/print-chat.util";
 import { type ChatSelectionQuote } from "../utils/selection-quote.util";
+import { isSlideDeckHtml } from "../utils/slide-deck.util";
 import { pngFileName, svgToPngBlob } from "../utils/svg-image.util";
 import { ChatCodeBlock } from "./ChatCodeBlock";
 import { ChatCopyButton } from "./ChatCopyButton";
@@ -62,8 +64,10 @@ import { ChatIconButton } from "./ChatIconButton";
 import { ChatJsxPreviewFrame } from "./ChatJsxPreviewFrame";
 import { ChatOfficePreview } from "./ChatOfficePreview";
 import { ChatQuoteSelectionButton } from "./ChatQuoteSelectionButton";
+import { ChatSlideDeckViewer } from "./ChatSlideDeckViewer";
 import { ChatSlideViewer } from "./ChatSlideViewer";
 import { ChatVersionCompare } from "./ChatVersionCompare";
+import { ChatZoomControls } from "./ChatZoomControls";
 
 /** Where a PowerPoint deck's slide pictures come from; the app supplies the loaders. */
 export type ChatSlideSource = {
@@ -156,8 +160,6 @@ const openInNewTab = (
   openHtmlInPreviewTab(type === "text/jsx" ? buildJsxAppPage(body, file.name) : body, file.name);
 };
 
-const ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 2];
-
 const useIsFullscreen = (ref: RefObject<HTMLElement>) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
   useEffect(() => {
@@ -188,16 +190,7 @@ const SourceCode = (props: ComponentProps<"code">) => <code {...props} />;
 const SOURCE_COMPONENTS = { Pre: SourcePre, Code: SourceCode };
 
 const PdfFrame = ({ file }: { file: ChatPreviewFile & { url: string } }) => {
-  const [isBlocked, setIsBlocked] = useState(false);
-  useLayoutEffect(() => {
-    // IMPORTANT NOTE: the production frame-src policy blocks the PDF frame without an error; the policy-violation event is the only signal.
-    const onViolation = (event: SecurityPolicyViolationEvent) => {
-      if (event.effectiveDirective === "frame-src" || event.effectiveDirective === "child-src")
-        setIsBlocked(true);
-    };
-    document.addEventListener("securitypolicyviolation", onViolation);
-    return () => document.removeEventListener("securitypolicyviolation", onViolation);
-  }, []);
+  const isBlocked = useIsFrameBlocked();
   if (isBlocked)
     return <p className="p-6 text-sm text-muted-foreground">{PDF_UNAVAILABLE_MESSAGE}</p>;
   return <iframe src={file.url} title={file.name} className="size-full border-0" />;
@@ -243,7 +236,12 @@ const renderFileBody = (
       <PdfFrame key={file.url} file={file} />
     );
   if (body === null) return null;
-  if (type === "text/html") return <ChatHtmlPreviewFrame html={body} title={file.name} />;
+  if (type === "text/html")
+    return isSlideDeckHtml(body) ? (
+      <ChatSlideDeckViewer key={body} html={body} title={file.name} />
+    ) : (
+      <ChatHtmlPreviewFrame html={body} title={file.name} />
+    );
   if (type === "text/jsx") return <ChatJsxPreviewFrame source={body} title={file.name} />;
   if (type === "text/csv" || type === "text/tab-separated-values")
     return <ChatDelimitedTable rows={parseDelimited(body, type === "text/csv" ? "," : "\t")} />;
@@ -292,6 +290,16 @@ export const ChatFilePreview = ({
     !!loadable && !!PdfPages && loadable.contentType.toLowerCase() === "application/pdf";
   const isOffice = !!loadable && (isSlides || officeKindOfFile(loadable) !== null);
   const body = loadable && !isOffice ? readDataUrl(loadable.url) : null;
+  const isHtmlDeck =
+    loadable?.contentType.toLowerCase() === "text/html" && body !== null && isSlideDeckHtml(body);
+  const [isCreatingPowerPoint, setIsCreatingPowerPoint] = useState(false);
+  const downloadPowerPoint = () => {
+    setIsCreatingPowerPoint(true);
+    void slideDeckToPptx(body!)
+      .then((blob) => downloadBlob(blob, pptxFileName(loadable!.name)))
+      .catch(() => toast.error("Couldn't create the PowerPoint file."))
+      .finally(() => setIsCreatingPowerPoint(false));
+  };
   const source = language && body !== null ? body : null;
   const isTextual =
     !!loadable &&
@@ -334,8 +342,8 @@ export const ChatFilePreview = ({
     !isComparing &&
     !showsSource &&
     isPrintableType(loadable);
-  const [zoomFor, setZoomFor] = useState({ url: "", index: ZOOM_LEVELS.indexOf(1) });
-  const zoomIndex = zoomFor.url === loadable?.url ? zoomFor.index : ZOOM_LEVELS.indexOf(1);
+  const [zoomFor, setZoomFor] = useState({ url: "", index: DEFAULT_ZOOM_INDEX });
+  const zoomIndex = zoomFor.url === loadable?.url ? zoomFor.index : DEFAULT_ZOOM_INDEX;
   const zoom = ZOOM_LEVELS[zoomIndex]!;
   const zoomTo = (index: number) => setZoomFor({ url: loadable!.url, index });
   const sectionRef = useRef<HTMLElement>(null);
@@ -368,7 +376,7 @@ export const ChatFilePreview = ({
       ref={sectionRef}
       aria-label={file ? `Preview of ${file.name}` : "File preview"}
       className="flex h-full min-h-0 flex-col bg-surface dark:bg-bg"
-      onKeyDown={isSlides || hasPdfPages ? closeOnEscape : undefined}
+      onKeyDown={isSlides || isHtmlDeck || hasPdfPages ? closeOnEscape : undefined}
     >
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line pl-4 pr-2">
         <div className="min-w-0 flex-1">
@@ -464,33 +472,10 @@ export const ChatFilePreview = ({
                 <div
                   className={cn(
                     "hidden items-center",
-                    !isComparing && !isSlides && !hasPdfPages && "sm:flex",
+                    !isComparing && !isSlides && !isHtmlDeck && !hasPdfPages && "sm:flex",
                   )}
                 >
-                  <ChatIconButton
-                    label="Zoom out"
-                    disabled={zoomIndex === 0}
-                    onClick={() => zoomTo(zoomIndex - 1)}
-                  >
-                    <MagnifyingGlassMinusIcon />
-                  </ChatIconButton>
-                  <Tooltip content="Reset zoom" side="bottom">
-                    <button
-                      type="button"
-                      aria-label="Reset zoom"
-                      onClick={() => zoomTo(ZOOM_LEVELS.indexOf(1))}
-                      className="h-8 min-w-11 rounded-lg px-1 text-xs tabular-nums text-muted-foreground transition-colors hover:bg-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                    >
-                      {Math.round(zoom * 100)}%
-                    </button>
-                  </Tooltip>
-                  <ChatIconButton
-                    label="Zoom in"
-                    disabled={zoomIndex === ZOOM_LEVELS.length - 1}
-                    onClick={() => zoomTo(zoomIndex + 1)}
-                  >
-                    <MagnifyingGlassPlusIcon />
-                  </ChatIconButton>
+                  <ChatZoomControls zoomIndex={zoomIndex} onZoomIndexChange={zoomTo} />
                 </div>
                 {document.fullscreenEnabled && (
                   <ChatIconButton
@@ -510,6 +495,15 @@ export const ChatFilePreview = ({
                     <DownloadSimpleIcon />
                   </a>
                 </Tooltip>
+                {isHtmlDeck && !isComparing && (
+                  <ChatIconButton
+                    label={isCreatingPowerPoint ? "Creating PowerPoint…" : "Download as PowerPoint"}
+                    disabled={isCreatingPowerPoint}
+                    onClick={downloadPowerPoint}
+                  >
+                    <FilePptIcon />
+                  </ChatIconButton>
+                )}
                 {isSvg && !isComparing && (
                   <ChatIconButton
                     label="Download as PNG"

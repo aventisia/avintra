@@ -1,7 +1,13 @@
-import { type ChatPdfPagesProps, PDF_UNAVAILABLE_MESSAGE } from "@avplatform/chat";
+import {
+  type ChatPdfPagesProps,
+  ChatZoomControls,
+  DEFAULT_ZOOM_INDEX,
+  PDF_UNAVAILABLE_MESSAGE,
+  ZOOM_LEVELS,
+  isTyping,
+} from "@avplatform/chat";
 import { Skeleton } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
-import { MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 
@@ -9,8 +15,6 @@ import { useElementWidth } from "../hooks/useElementWidth.hook";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "/workspace/assets/pdf.worker.min.js";
 
-const ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 2];
-const DEFAULT_ZOOM_INDEX = ZOOM_LEVELS.indexOf(1);
 const PAGE_PADDING = 32;
 
 /** A read-only PDF preview that draws one page at a time, with Previous, Next and zoom. */
@@ -23,11 +27,7 @@ const HomeChatPdfDocument = ({ url, name }: ChatPdfPagesProps) => {
   const [isFailed, setIsFailed] = useState(false);
 
   useEffect(() => {
-    if (
-      !(document.activeElement instanceof HTMLElement) ||
-      !document.activeElement.matches("input, textarea, select, [contenteditable='true']")
-    )
-      scroller?.focus({ preventScroll: true });
+    if (!isTyping()) scroller?.focus({ preventScroll: true });
   }, [scroller]);
 
   return (
@@ -84,27 +84,7 @@ const HomeChatPdfDocument = ({ url, name }: ChatPdfPagesProps) => {
           >
             Next
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="Zoom out"
-            disabled={zoomIndex === 0}
-            onClick={() => setZoomIndex(zoomIndex - 1)}
-          >
-            <MagnifyingGlassMinusIcon />
-          </Button>
-          <span className="w-10 text-center text-xs tabular-nums text-muted-foreground">
-            {Math.round(ZOOM_LEVELS[zoomIndex]! * 100)}%
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="Zoom in"
-            disabled={zoomIndex === ZOOM_LEVELS.length - 1}
-            onClick={() => setZoomIndex(zoomIndex + 1)}
-          >
-            <MagnifyingGlassPlusIcon />
-          </Button>
+          <ChatZoomControls zoomIndex={zoomIndex} onZoomIndexChange={setZoomIndex} />
         </div>
       )}
     </div>
