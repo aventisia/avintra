@@ -25,7 +25,6 @@ import { usePreventClose } from "@/hooks/usePreventClose";
 import { useRecoverCrashLogs } from "@/hooks/useRecoverCrashLogs";
 import { useTauriMachineIdentity } from "@/hooks/useTauriMachineIdentity";
 import useWebSocket from "@/hooks/useWebSocket";
-import { ChatAssistant } from "@/react-toolkit/features/chat/ChatAssistant";
 import { UnreadNotificationsPoller } from "@/react-toolkit/features/unread-notifications/components/UnreadNotificationsPoller";
 import { NOTIFICATIONS_ROUTE } from "@/react-toolkit/features/unread-notifications/constants/constants";
 import { useValidateUserSession } from "@/react-toolkit/hooks/useValidateUserSession";
@@ -258,7 +257,6 @@ export const AppLayout = () => {
               <HelpPanel />
             </div>
           </div>
-          {import.meta.env.MODE !== "production" && <ChatAssistant />}
           <UnreadNotificationsPoller />
           <AccountDialog />
           <GetStartedDialog />
