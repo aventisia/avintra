@@ -32,9 +32,10 @@ Kestrel binds. `dotnet run` applies `Properties/launchSettings.json` first, whos
 `.env.local`; pass `--no-launch-profile` to let the file's `ASPNETCORE_URLS` decide the address.
 
 Values are validated in **every** environment, `Localhost` included: a missing or blank required variable ends startup
-with a non-zero exit and `<NAME> environment variable cannot be null or empty`. Secrets are exported per developer in
-the shell/session (the same source `AccountsAPIs` and `WorkspaceAPIs` use); none are committed. Non-secret local
-overrides belong in the ignored `.env.local`.
+with a non-zero exit and `<NAME> environment variable cannot be null or empty`. `scripts/initial-setup.sh` (or
+`initial-setup.ps1`) creates the ignored `.env.local` from the committed `.env.example`, with local PostgreSQL defaults
+and a generated `JWT_SECRET_KEY` equal to the `AccountsAPIs` one; no secret is committed. Edit `.env.local` for other
+local values, and start PostgreSQL with a `GlobalAdminDb` database before `dotnet run`.
 
 | Required                  | Purpose                                                        |
 | ------------------------- | -------------------------------------------------------------- |
