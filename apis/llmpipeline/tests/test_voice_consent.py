@@ -15,6 +15,7 @@ from uuid import UUID
 import pytest
 
 from app.features.auth.authenticated_user import User
+from app.features.litellm.text_generation.openai_text import OpenAIText
 from voice_agent.consent import classifier as classifier_module
 from voice_agent.consent import state as consent_state
 from voice_agent.consent.classifier import ConsentClassifier, ConsentVerdict, PurposeVerdict
@@ -209,12 +210,11 @@ def test_classifier_falls_back_to_the_redaction_model(monkeypatch):
     }
     captured = {}
 
-    async def complete(request, **_kwargs):
+    async def complete(request, *_args, **_kwargs):
         captured["request"] = request
-        message = SimpleNamespace(content=json.dumps(payload))
-        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+        return OpenAIText(json.dumps(payload), "stop", 0, 0)
 
-    monkeypatch.setattr(classifier_module.litellm_service, "chat_completion", complete)
+    monkeypatch.setattr(classifier_module.openai_text, "generate", complete)
     classifier = build_classifier(
         {
             "redaction": {
@@ -246,11 +246,7 @@ def test_model_verdict_grants_only_above_threshold(monkeypatch):
         "conditions": [],
         "requires_clarification": False,
     }
-    monkeypatch.setattr(
-        classifier_module.litellm_service,
-        "chat_completion",
-        _completion(payload),
-    )
+    monkeypatch.setattr(classifier_module.openai_text, "generate", _completion(payload))
     classifier = ConsentClassifier(
         user=_user(), provider="openai", model="small", threshold=0.8
     )
@@ -270,11 +266,7 @@ def test_low_confidence_is_unclear(monkeypatch):
         "conditions": [],
         "requires_clarification": False,
     }
-    monkeypatch.setattr(
-        classifier_module.litellm_service,
-        "chat_completion",
-        _completion(payload),
-    )
+    monkeypatch.setattr(classifier_module.openai_text, "generate", _completion(payload))
     classifier = ConsentClassifier(
         user=_user(), provider="openai", model="small", threshold=0.8
     )
@@ -294,11 +286,7 @@ def test_conditions_and_clarification_are_unclear(monkeypatch):
         "conditions": ["only if deleted in 30 days"],
         "requires_clarification": False,
     }
-    monkeypatch.setattr(
-        classifier_module.litellm_service,
-        "chat_completion",
-        _completion(payload),
-    )
+    monkeypatch.setattr(classifier_module.openai_text, "generate", _completion(payload))
     classifier = ConsentClassifier(
         user=_user(), provider="openai", model="small", threshold=0.8
     )
@@ -310,10 +298,49 @@ def test_conditions_and_clarification_are_unclear(monkeypatch):
 
 def _completion(payload: dict):
     async def complete(*_args, **_kwargs):
+        return OpenAIText(json.dumps(payload), "stop", 0, 0)
+
+    return complete
+
+
+def test_a_non_openai_classifier_model_still_goes_through_litellm(monkeypatch):
+    payload = {
+        "intent": "explicit_positive",
+        "refers_to_recording": True,
+        "purposes": {"audio_recording": {"decision": "granted", "confidence": 0.95}},
+        "conditions": [],
+        "requires_clarification": False,
+    }
+    seen = {}
+
+    async def complete(request, **_kwargs):
+        seen["provider"] = request.provider
         message = SimpleNamespace(content=json.dumps(payload))
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
-    return complete
+    async def refuse(*_args, **_kwargs):
+        raise AssertionError("only OpenAI goes through the OpenAI library")
+
+    monkeypatch.setattr(classifier_module.litellm_service, "chat_completion", complete)
+    monkeypatch.setattr(classifier_module.openai_text, "generate", refuse)
+    classifier = ConsentClassifier(user=_user(), provider="gemini", model="flash", threshold=0.8)
+
+    verdict = asyncio.run(classifier.classify("that would be acceptable to me"))
+
+    assert verdict.decision(PURPOSE_AUDIO).decision == GRANTED
+    assert seen["provider"] == "gemini"
+
+
+def test_an_openai_classifier_failure_is_unclear_not_an_error(monkeypatch):
+    async def fail(*_args, **_kwargs):
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr(classifier_module.openai_text, "generate", fail)
+    classifier = ConsentClassifier(user=_user(), provider="openai", model="small", threshold=0.8)
+
+    verdict = asyncio.run(classifier.classify("that would be acceptable to me"))
+
+    assert verdict.decision(PURPOSE_AUDIO).decision == UNCLEAR
 
 
 def test_a_grant_is_issued_as_soon_as_the_caller_agrees():
@@ -463,3 +490,32 @@ def test_gate_off_topic_turn_is_answered_normally():
 
     assert asyncio.run(gate.handle_turn("what is your name")) is None
     assert service.awaiting is True
+
+
+def test_an_openai_classifier_sends_the_user_credential_and_schema(monkeypatch):
+    seen = {}
+
+    async def complete(request, messages, response_format, user):
+        seen.update(credential=request.credential_name, schema=response_format["json_schema"]["name"], user=user)
+        return OpenAIText("{}", "stop", 0, 0)
+
+    monkeypatch.setattr(classifier_module.openai_text, "generate", complete)
+    owner = _user()
+    classifier = ConsentClassifier(user=owner, provider="openai", model="small", credential_name="cred", threshold=0.8)
+
+    asyncio.run(classifier.classify("that would be acceptable to me"))
+
+    assert seen == {"credential": "cred", "schema": "consent", "user": owner}
+
+
+def test_an_openai_classifier_timeout_is_unclear(monkeypatch):
+    async def slow(*_args, **_kwargs):
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(classifier_module.openai_text, "generate", slow)
+    monkeypatch.setattr(classifier_module, "CLASSIFIER_TIMEOUT_SECONDS", 0.01)
+    classifier = ConsentClassifier(user=_user(), provider="openai", model="small", threshold=0.8)
+
+    verdict = asyncio.run(classifier.classify("that would be acceptable to me"))
+
+    assert verdict.decision(PURPOSE_AUDIO).decision == UNCLEAR

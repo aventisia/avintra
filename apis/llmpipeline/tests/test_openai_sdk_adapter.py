@@ -282,7 +282,7 @@ def test_v2_generate_uses_the_library_with_the_resolved_credential_and_counts_in
     call = client.calls[0]
     assert built == {"api_key": KEY, "base_url": "https://proxy.example.com/v1", "timeout": GENERATION_TIMEOUT_SECONDS}
     assert call["input"] == [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}]
-    assert call["text"] == {"format": {"type": "json_schema", "name": "response", "schema": {"type": "object"}}}
+    assert call["text"] == {"format": {"type": "json_schema", "name": "response", "schema": {"type": "object"}, "strict": False}}
     assert (call["temperature"], call["top_p"], call["max_output_tokens"]) == (0.4, 0.5, 20)
     assert (response.output, response.status, response.finish_reason) == ('{"a": 1}', "completed", "stop")
     assert (response.input_tokens, response.output_tokens) == (11, 7)

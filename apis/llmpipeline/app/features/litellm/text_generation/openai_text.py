@@ -58,7 +58,8 @@ def _text_format(response_format: dict | None) -> dict | None:
     if response_format is None:
         return None
     if response_format["type"] == "json_schema":
-        return {"format": {"type": "json_schema", "name": "response", "schema": response_format["json_schema"]["schema"]}}
+        # IMPORTANT NOTE: the Responses API treats a schema as strict unless told otherwise, and strict rejects schemas without additionalProperties false that worked before.
+        return {"format": {"type": "json_schema", "name": "response", "schema": response_format["json_schema"]["schema"], "strict": False}}
     return {"format": {"type": "json_object"}}
 
 
