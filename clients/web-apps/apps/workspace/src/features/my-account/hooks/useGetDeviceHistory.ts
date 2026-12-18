@@ -1,7 +1,4 @@
-import type { UserSessionDto } from "@avplatform/ui/dtos/response/user-session-dto";
 import { useEffect, useState } from "react";
-
-import { getMySession } from "@/react-toolkit/apis/accounts-me-apis";
 
 import { browserImages } from "../constants/browsers";
 import type { ActiveSessionDto } from "../dtos/active-session-dto";
@@ -15,15 +12,12 @@ const getImageSourceOfBrowser = (browserType: string) => {
 const useGetDeviceHistory = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [activeSessions, setActiveSessions] = useState<ActiveSessionDto[]>([]);
-  const [currentSession, setCurrentSession] = useState<UserSessionDto>();
   const { data: activeSessionsData } = useFetchActiveSessions();
   useEffect(() => {
     const fetchGetMyAccountInfo = async () => {
       setIsLoading(true);
       try {
-        const { data: currentSessionsData } = await getMySession();
         if (activeSessionsData) setActiveSessions(activeSessionsData?.data);
-        setCurrentSession(currentSessionsData);
       } catch (error) {
         console.error(error);
       } finally {
@@ -36,7 +30,6 @@ const useGetDeviceHistory = () => {
   return {
     isLoading,
     activeSessions,
-    currentSession,
     getImageSourceOfBrowser,
   };
 };

@@ -90,7 +90,7 @@ branch_has_migrations() { # src
   local base files
   base="$(git -C "$1" merge-base origin/main HEAD)" || die "no merge base with origin/main in $1"
   files="$({ git -C "$1" diff --name-only "$base"; git -C "$1" ls-files --others --exclude-standard; } | sort -u)"
-  [ -n "$(grep -E '^apis/WorcBackend-legacy/[^/]+/Migrations/|^apis/corsair/(migration\.sql|src/migrate\.ts)$' <<<"$files" || true)" ]
+  [ -n "$(grep -E '^apis/WorcBackend-legacy/[^/]+/(.+/)?Migrations/|^apis/corsair/(migration\.sql|src/migrate\.ts)$' <<<"$files" || true)" ]
 }
 live_port() { cat "$(src_of "$1")/local-logs/live/$2.port" 2>/dev/null || true; } # slot app -> dev server port set by wt-live.sh
 note_live() { # slot

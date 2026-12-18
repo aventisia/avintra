@@ -347,6 +347,10 @@ namespace AccountsAPIs.Data.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<string>("PreviousRefreshToken")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("RefreshToken")
                         .IsRequired()
                         .HasMaxLength(100)
