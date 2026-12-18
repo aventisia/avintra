@@ -49,10 +49,6 @@ export type ChatRuntimeInput = {
   getDestinations?: () => readonly ChatDestination[];
   /** Files the user can `@`-mention, read on every send. */
   getMentions?: () => readonly ChatMention[];
-  /** Connector catalog entries for this turn, read on every send. */
-  getConnectorTurn?: (
-    text: string,
-  ) => { connectorIds: string[]; mentionedConnectorIds: string[] } | undefined;
   /** Receives the suggested next messages for the latest reply; an empty list clears them. */
   onSuggestions?: (suggestions: readonly string[]) => void;
   /** Blocks sends while set: the run ends with this notice instead of reaching the server. */
@@ -79,7 +75,6 @@ export const useChatRuntime = ({
   getModelSelection,
   getDestinations,
   getMentions,
-  getConnectorTurn,
   onSuggestions,
   sendBlockedNotice,
   events,
@@ -101,7 +96,6 @@ export const useChatRuntime = ({
     getModelSelection,
     getDestinations,
     getMentions,
-    getConnectorTurn,
     onSuggestions,
     onConversationCreated,
     onConversationMissing,
@@ -115,7 +109,6 @@ export const useChatRuntime = ({
     getModelSelection,
     getDestinations,
     getMentions,
-    getConnectorTurn,
     onSuggestions,
     onConversationCreated,
     onConversationMissing,
@@ -158,7 +151,6 @@ export const useChatRuntime = ({
           getExtraHeaders: () => latest.current.host.getHeaders(),
           getModelSelection: () => latest.current.getModelSelection?.() ?? null,
           getDestinations: () => latest.current.getDestinations?.() ?? NO_DESTINATIONS,
-          getConnectorTurn: (text) => latest.current.getConnectorTurn?.(text),
           getKeepUserTurns: isTemporary ? undefined : getKeepUserTurns,
           onReplyStart: () => latest.current.events?.onReplyStart?.(),
           onTextDelta: (delta) => latest.current.events?.onTextDelta?.(delta),

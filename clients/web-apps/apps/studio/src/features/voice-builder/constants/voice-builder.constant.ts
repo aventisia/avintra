@@ -103,7 +103,6 @@ export const VOICE_BUILDER_SECTION_META: Record<VoiceBuilderSectionId, VoiceBuil
   handover: {
     id: "handover",
     label: "Handover",
-    description: "The manager agent that takes over when this agent cannot help.",
     icon: ArrowsLeftRightIcon,
   },
   privacy: {
