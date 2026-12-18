@@ -23,6 +23,7 @@ from app.features.redaction import (
     redact_values,
     search_text,
 )
+from app.features.litellm.text_generation.openai_text import OpenAIText
 from app.features.redaction import ai_detector
 from app.features.redaction.ai_detector import AiPiiDetector, AiRedaction
 from voice_agent import redaction_batcher
@@ -194,23 +195,13 @@ def _batcher(monkeypatch, database, detector, policy=None):
 def _stub_model(monkeypatch, items):
     captured = {}
 
-    async def chat_completion(request, *, messages, response_format, user):
+    async def generate(request, messages, response_format, user):
         captured["request"] = request
         captured["messages"] = messages
         captured["response_format"] = response_format
-        return SimpleNamespace(
-            choices=[
-                SimpleNamespace(
-                    message=SimpleNamespace(
-                        content=json.dumps({"items": items})
-                    )
-                )
-            ]
-        )
+        return OpenAIText(json.dumps({"items": items}), "stop", 0, 0)
 
-    monkeypatch.setattr(
-        ai_detector.litellm_service, "chat_completion", chat_completion
-    )
+    monkeypatch.setattr(ai_detector.openai_text, "generate", generate)
     return captured
 
 
@@ -415,9 +406,7 @@ def test_detector_with_no_categories_never_calls_the_provider(monkeypatch):
     async def chat_completion(*_args, **_kwargs):
         calls.append(1)
 
-    monkeypatch.setattr(
-        ai_detector.litellm_service, "chat_completion", chat_completion
-    )
+    monkeypatch.setattr(ai_detector.openai_text, "generate", chat_completion)
     detector = AiPiiDetector(
         RedactionAiConfig("openai", "gpt-4o-mini"),
         _user(),
@@ -604,9 +593,7 @@ def test_detector_without_a_model_never_calls_the_provider(monkeypatch):
     async def chat_completion(*_args, **_kwargs):
         calls.append(1)
 
-    monkeypatch.setattr(
-        ai_detector.litellm_service, "chat_completion", chat_completion
-    )
+    monkeypatch.setattr(ai_detector.openai_text, "generate", chat_completion)
     detector = AiPiiDetector(
         RedactionAiConfig("", ""),
         _user(),
@@ -621,14 +608,10 @@ def test_detector_without_a_model_never_calls_the_provider(monkeypatch):
 
 
 def test_detector_rejects_an_invalid_response(monkeypatch):
-    async def chat_completion(*_args, **_kwargs):
-        return SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content="not json"))]
-        )
+    async def generate(*_args, **_kwargs):
+        return OpenAIText("not json", "stop", 0, 0)
 
-    monkeypatch.setattr(
-        ai_detector.litellm_service, "chat_completion", chat_completion
-    )
+    monkeypatch.setattr(ai_detector.openai_text, "generate", generate)
 
     detector = _detector()
     try:
@@ -1021,3 +1004,31 @@ def test_failed_batch_never_logs_the_detected_value(monkeypatch, caplog):
 
     assert "Jane Doe" not in caplog.text
     assert row.content == "Call Jane Doe"
+
+
+def test_a_non_openai_detector_model_still_goes_through_litellm(monkeypatch):
+    seen = {}
+
+    async def chat_completion(request, *, messages, response_format, user):
+        seen["provider"] = request.provider
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({"items": []})))]
+        )
+
+    async def refuse(*_args, **_kwargs):
+        raise AssertionError("only OpenAI goes through the OpenAI library")
+
+    monkeypatch.setattr(ai_detector.litellm_service, "chat_completion", chat_completion)
+    monkeypatch.setattr(ai_detector.openai_text, "generate", refuse)
+    detector = AiPiiDetector(
+        RedactionAiConfig("gemini", "gemini-2.5-flash"),
+        _user(),
+        categories=("person",),
+        mode="mask",
+        ref_id=str(FLOW_ID),
+        ref_name="Test agent",
+    )
+
+    asyncio.run(detector.redact(["Jane Doe"]))
+
+    assert seen["provider"] == "gemini"

@@ -22,6 +22,7 @@ from ..core.litellm_service import litellm_service
 from ..core.provider_registry import get_credit_service_type, should_post_usage, validate_model
 from ..core.schemas import EmbeddingRequest, EmbeddingResponse
 from app.features.llm_providers.provider_dispatcher import decide
+from . import openai_embeddings
 
 
 def _normalize_input(input_value) -> list[str]:
@@ -55,11 +56,19 @@ class EmbeddingService:
         start = time.perf_counter()
 
         try:
-            result = await self._litellm.embed(
-                req,
-                input_texts=texts,
-                user=user,
-            )
+            if req.provider == "openai":
+                embeddings, input_tokens = await openai_embeddings.embed(req, texts, user)
+            else:
+                result = await self._litellm.embed(
+                    req,
+                    input_texts=texts,
+                    user=user,
+                )
+                data = getattr(result, "data", None) or []
+                embeddings = [d.get("embedding") or d.get("embedding", []) for d in data] \
+                    if data and isinstance(data[0], dict) else [d.embedding for d in data]
+                usage = getattr(result, "usage", None) or {}
+                input_tokens = usage.get("prompt_tokens") or usage.get("total_tokens")
         except HTTPException:
             raise
         except Exception as e:
@@ -72,12 +81,6 @@ class EmbeddingService:
                 error=str(e),
             )
 
-        data = getattr(result, "data", None) or []
-        embeddings = [d.get("embedding") or d.get("embedding", []) for d in data] \
-            if data and isinstance(data[0], dict) else [d.embedding for d in data]
-
-        usage = getattr(result, "usage", None) or {}
-        input_tokens = usage.get("prompt_tokens") or usage.get("total_tokens")
         if input_tokens is None:
             input_tokens = _estimate_tokens(texts)
 

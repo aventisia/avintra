@@ -16,7 +16,9 @@ from app.core.config import settings
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.litellm.core.litellm_service import litellm_service
+from app.features.litellm.core.provider_registry import normalize_provider
 from app.features.litellm.core.schemas import LLMGenerationRequest
+from app.features.litellm.text_generation import openai_text
 
 from .state import DECLINED, GRANTED, PURPOSE_AUDIO, UNCLEAR
 
@@ -297,22 +299,33 @@ class ConsentClassifier:
             is_temp_chat=True,
         )
 
+        messages = [
+            {"role": "system", "content": _SYSTEM_PROMPT},
+            {"role": "user", "content": transcript},
+        ]
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {"name": "consent", "schema": CONSENT_JSON_SCHEMA},
+        }
         try:
-            result = await asyncio.wait_for(
-                litellm_service.chat_completion(
-                    request,
-                    messages=[
-                        {"role": "system", "content": _SYSTEM_PROMPT},
-                        {"role": "user", "content": transcript},
-                    ],
-                    response_format={
-                        "type": "json_schema",
-                        "json_schema": {"name": "consent", "schema": CONSENT_JSON_SCHEMA},
-                    },
-                    user=self._user,
-                ),
-                timeout=CLASSIFIER_TIMEOUT_SECONDS,
-            )
+            if normalize_provider(request.provider) == "openai":
+                request.provider = "openai"
+                served = await asyncio.wait_for(
+                    openai_text.generate(request, messages, response_format, self._user),
+                    timeout=CLASSIFIER_TIMEOUT_SECONDS,
+                )
+                payload = _parse_json_object(served.output)
+            else:
+                result = await asyncio.wait_for(
+                    litellm_service.chat_completion(
+                        request,
+                        messages=messages,
+                        response_format=response_format,
+                        user=self._user,
+                    ),
+                    timeout=CLASSIFIER_TIMEOUT_SECONDS,
+                )
+                payload = _payload(result)
         except TimeoutError:
             logger.warning("[voice-agent] consent classification timed out")
             return _unclear("timeout")
@@ -323,7 +336,6 @@ class ConsentClassifier:
             )
             return _unclear("provider_error")
 
-        payload = _payload(result)
         if payload is None:
             return _unclear("invalid_response")
         return _validate(payload, self._threshold)
@@ -337,6 +349,10 @@ def _payload(result: Any) -> dict | None:
     content = getattr(message, "content", None)
     if isinstance(content, dict):
         return content
+    return _parse_json_object(content)
+
+
+def _parse_json_object(content: Any) -> dict | None:
     if not isinstance(content, str) or not content.strip():
         return None
     text = content.strip()
