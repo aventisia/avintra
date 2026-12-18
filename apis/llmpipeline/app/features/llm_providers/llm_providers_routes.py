@@ -4,7 +4,7 @@ from app.features.auth.authenticated_user import User
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from .llm_providers_schemas import EmbeddingRequest, LLMRequest
-from .llm_providers_factory import get_llm_provider
+from .provider_dispatcher import get_provider_for_request
 from .llm_kb_retrieval import retrieve_and_inject_kb_context
 from .llm_skill_retrieval import resolve_and_inject_skill_context
 from app.features.llm_providers.llm_job_manager import start_llm_streaming_job, cancel_llm_job, get_active_llm_jobs
@@ -16,10 +16,6 @@ router = APIRouter()
 @router.post('/llm/generate')
 async def generate_llm_response_route(llm_request: LLMRequest, _user: User = Depends(authorize())):
     try:
-        # Get llm provider instance based on request
-        llm_provider = get_llm_provider(llm_request.provider)
-        
-        
         # Normalize credential_name:
         # - Convert to string and trim surrounding whitespace.
         # - Treat None, empty strings, and whitespace-only values as "no credential".
@@ -35,6 +31,8 @@ async def generate_llm_response_route(llm_request: LLMRequest, _user: User = Dep
         else:
             # Preserve the normalized credential name.
             llm_request.credential_name = credential_name
+
+        llm_provider = get_provider_for_request(llm_request.provider, llm_request.credential_name)
 
         # Retrieve KB context chunks and inject into input if kb_names are provided
         if llm_request.kb_names:
@@ -84,9 +82,6 @@ async def generate_embedding_route(
     _user: User = Depends(authorize())
 ):
     try:
-        # Get embedding provider instance
-        embedding_provider = get_llm_provider(embedding_request.provider)
-
         # Normalize credential_name:
         # - Convert to string and trim surrounding whitespace.
         # - Treat None, empty strings, and whitespace-only values as "no credential".
@@ -102,6 +97,10 @@ async def generate_embedding_route(
         else:
             # Preserve the normalized credential name.
             embedding_request.credential_name = credential_name
+
+        embedding_provider = get_provider_for_request(
+            embedding_request.provider, embedding_request.credential_name
+        )
 
         # Call provider to generate embeddings
         return await embedding_provider.generate_embeddings(
