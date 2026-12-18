@@ -164,6 +164,7 @@ export const groupHomeChatModels = (models: readonly HomeChatModel[]): HomeChatM
 export const createHomeChatAgentModel = (
   provider: string,
   rawModelId: string,
+  providerIcon?: string,
 ): HomeChatModel | null => {
   const pipelineProvider =
     PIPELINE_PROVIDERS[provider.trim().toLowerCase()] ?? provider.trim().toLowerCase();
@@ -175,6 +176,7 @@ export const createHomeChatAgentModel = (
     providerLabel: PROVIDER_LABELS[pipelineProvider] ?? pipelineProvider,
     modelId,
     label: modelDisplayName(modelId),
+    providerIcon,
     supportsEffort: modelSupportsEffort(pipelineProvider, modelId),
     // IMPORTANT NOTE: platform credits never charge a provider's per-search fee, and the locked agent picker carries no workspace key, so search stays off.
     supportsWebSearch: false,

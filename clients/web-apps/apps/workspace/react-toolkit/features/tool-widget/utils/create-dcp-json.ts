@@ -1,4 +1,4 @@
-import { LLMToolsOutputDto } from "../../av-platform-assistant-ui/dtos/execute-flow-response-dto";
+import { LLMToolsOutputDto } from "../dtos/execute-flow-response-dto";
 
 type FieldType = "text" | "number" | "switch";
 

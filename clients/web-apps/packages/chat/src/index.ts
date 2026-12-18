@@ -10,6 +10,20 @@ export { ChatWebSearchToggle } from "./components/ChatWebSearchToggle";
 export type { ChatWebSearchToggleProps } from "./components/ChatWebSearchToggle";
 export type { ChatStarterGroup } from "./components/ChatStarters";
 export { ChatThread } from "./components/ChatThread";
+export { ChatWelcome } from "./components/ChatWelcome";
+export { toSuggestedActionStarters } from "./utils/chat-starters.util";
+export { ChatSession } from "./components/ChatSession";
+export type { ChatSessionProps } from "./components/ChatSession";
+export { ChatPreviewPanel } from "./components/ChatPreviewPanel";
+export { useMediaQuery } from "./hooks/useMediaQuery.hook";
+export { CHAT_FILES_QUERY_KEY, CHAT_FILE_QUERY_KEY } from "./constants/chat-query-keys.constant";
+export type { ChatRuntimeEvents } from "./hooks/useChatRuntime.hook";
+export { createWorkspaceChatSessionHost } from "./utils/chat-session-host.util";
+export type {
+  ChatArtifactInsert,
+  ChatSessionHost,
+  ChatStoredArtifact,
+} from "./types/chat-session-host.type";
 export type { ChatCommand } from "./components/ChatCommandMenu";
 export type { ChatMention } from "./components/ChatMentionMenu";
 export { ChatSkillToken } from "./components/ChatSkillToken";
@@ -24,6 +38,7 @@ export { extractOfficeText } from "./utils/office-text.util";
 export {
   createConversationHistoryAdapter,
   toChatMarkdown,
+  toThreadMessages,
 } from "./utils/conversation-history.util";
 export { createConversationIdAllocator } from "./utils/conversation-id-allocator.util";
 export type { ConversationIdAllocatorInput } from "./utils/conversation-id-allocator.util";
