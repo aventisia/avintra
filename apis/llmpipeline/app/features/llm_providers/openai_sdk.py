@@ -1,4 +1,4 @@
-# OpenAI adapter: the one place that builds the official OpenAI client for both text routes and both embedding routes.
+# OpenAI adapter: the one place that builds the official OpenAI client for text, embeddings, speech and images.
 from __future__ import annotations
 
 from openai import AsyncOpenAI
@@ -29,6 +29,19 @@ def readable_error(error: Exception, api_key: str | None) -> str:
     if api_key and api_key in message:
         message = message.replace(api_key, "[hidden]")
     return message
+
+
+class OpenAICallError(Exception):
+    """A failed OpenAI call whose message is safe to show and whose status the callers read."""
+
+    def __init__(self, message: str, status_code: int | None):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+def call_error(error: Exception, api_key: str | None) -> OpenAICallError:
+    return OpenAICallError(readable_error(error, api_key), getattr(error, "status_code", None))
 
 
 def finish_reason_of(response_data: dict) -> str:

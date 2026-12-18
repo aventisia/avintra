@@ -45,7 +45,7 @@ def _content_blocks(content, role: str) -> list[dict]:
     return blocks
 
 
-def _responses_input(messages: list[dict]) -> list[dict]:
+def responses_input(messages: list[dict]) -> list[dict]:
     items = []
     for message in messages:
         role = "assistant" if message["role"] == "model" else message["role"]
@@ -63,7 +63,7 @@ def _text_format(response_format: dict | None) -> dict | None:
 
 
 def _request_kwargs(req: LLMGenerationRequest, messages: list[dict], response_format: dict | None) -> dict:
-    kwargs: dict = {"model": req.model, "input": _responses_input(messages), "store": False}
+    kwargs: dict = {"model": req.model, "input": responses_input(messages), "store": False}
     # IMPORTANT NOTE: OpenAI reasoning models reject temperature and top_p, which LiteLLM used to drop for them.
     if req.model.lower().startswith(_REASONING_MODEL_PREFIXES):
         if req.reasoning_effort:
@@ -92,14 +92,14 @@ async def _client(req: LLMGenerationRequest, user: User):
 def _final(response_data: dict) -> OpenAIText:
     usage = response_data.get("usage") or {}
     return OpenAIText(
-        output=_output_text(response_data),
+        output=output_text(response_data),
         finish_reason=finish_reason_of(response_data),
         input_tokens=usage.get("input_tokens", 0) or 0,
         output_tokens=usage.get("output_tokens", 0) or 0,
     )
 
 
-def _output_text(response_data: dict) -> str:
+def output_text(response_data: dict) -> str:
     for item in response_data.get("output") or []:
         if item.get("type") == "message":
             for part in item.get("content") or []:
