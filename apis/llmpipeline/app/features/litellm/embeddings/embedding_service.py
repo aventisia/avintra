@@ -19,8 +19,9 @@ from ..core.credit_utils import (
 )
 from ..core.credentials import resolve_credential_name
 from ..core.litellm_service import litellm_service
-from ..core.provider_registry import get_credit_service_type, should_post_usage, validate_model, validate_provider
+from ..core.provider_registry import get_credit_service_type, should_post_usage, validate_model
 from ..core.schemas import EmbeddingRequest, EmbeddingResponse
+from app.features.llm_providers.provider_dispatcher import decide
 
 
 def _normalize_input(input_value) -> list[str]:
@@ -41,8 +42,13 @@ class EmbeddingService:
         self._litellm = litellm_service
 
     async def embed(self, req: EmbeddingRequest, user: User) -> EmbeddingResponse:
-        validate_provider(req.provider, req.credential_name)
+        req.provider = decide(req.provider, req.credential_name)
         validate_model(req.provider, req.model, req.credential_name)
+        if should_post_usage(req.credential_name) and not get_credit_service_type(req.provider, req.model, "service"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Model '{req.model}' is not available on platform credits. Use your own credential.",
+            )
 
         check_sufficient_credits(req.credential_name, req.provider, user.access_token)
         texts = _normalize_input(req.input)
