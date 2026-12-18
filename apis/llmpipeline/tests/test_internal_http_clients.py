@@ -8,6 +8,7 @@ edit cannot quietly go back to a connection per call.
 """
 
 import asyncio
+from types import SimpleNamespace
 from uuid import uuid4
 
 from app.core import byok_usage_manager, credit_manager, vault_credential_manager
@@ -50,14 +51,20 @@ class _Session:
         return _Response(self._payload)
 
 
-class _AsyncClient:
+class _OpenAIClient:
     def __init__(self, payload):
         self._payload = payload
-        self.posts: list[tuple[str, dict]] = []
+        self.built_with: dict = {}
+        self.embeddings = SimpleNamespace(create=self._create)
 
-    async def post(self, url, **kwargs):
-        self.posts.append((url, kwargs))
-        return _Response(self._payload)
+    async def _create(self, **_):
+        return SimpleNamespace(model_dump=lambda **__: self._payload)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return False
 
 
 def test_sessions_are_shared_across_calls():
@@ -73,14 +80,18 @@ def test_shared_requests_session_drops_cookies_between_calls():
     assert requests_session().cookies.get("tenant") is None
 
 
-def test_openai_embeddings_use_the_shared_async_client(monkeypatch):
-    client = _AsyncClient(
+def test_openai_embeddings_reach_the_credential_url_through_the_library(monkeypatch):
+    client = _OpenAIClient(
         {
             "data": [{"embedding": [0.25, 0.5]}],
             "usage": {"total_tokens": 3},
         }
     )
-    monkeypatch.setattr(llm_providers_openai, "async_httpx_client", lambda: client)
+    monkeypatch.setattr(
+        llm_providers_openai,
+        "build_client",
+        lambda api_key, base_url, timeout: client.built_with.update(api_key=api_key, base_url=base_url) or client,
+    )
     monkeypatch.setattr(llm_providers_openai, "is_byok", lambda name: True)
     monkeypatch.setattr(
         llm_providers_openai.VaultCredentialManager,
@@ -115,9 +126,7 @@ def test_openai_embeddings_use_the_shared_async_client(monkeypatch):
 
     assert response.status == "completed"
     assert response.embeddings == [[0.25, 0.5]]
-    [(url, kwargs)] = client.posts
-    assert url == "https://provider.test/v1/embeddings"
-    assert kwargs["headers"]["Authorization"] == "Bearer key"
+    assert client.built_with == {"api_key": "key", "base_url": "https://provider.test/v1"}
 
 
 def test_vault_credentials_use_the_shared_session(monkeypatch):
