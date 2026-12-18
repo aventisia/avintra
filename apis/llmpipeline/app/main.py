@@ -18,6 +18,7 @@ from app.features.langgraph.graphs.langraph_routes import router as langgraph_ro
 from app.features.vector_stores.vector_stores_routes import router as vector_stores_router
 from app.features.auth.authenticated_user import User
 from app.features.convert_to_pdf.convert_to_pdf_routes import router as convert_to_pdf_router
+from app.features.slide_previews.slide_previews_routes import router as slide_previews_router
 from app.features.tts_providers.tts_providers_routes import router as tts_router
 from app.features.stt_providers.stt_providers_routes import router as stt_router
 from app.features.custom_tools.routes import router as custom_tools_router
@@ -93,6 +94,7 @@ app.include_router(llm_v2_router)
 app.include_router(langgraph_router, tags=["LangGraph"],)
 app.include_router(vector_stores_router, tags=["Vector Stores"])
 app.include_router(convert_to_pdf_router, tags=["Convert to PDF"])
+app.include_router(slide_previews_router, tags=["Slide Previews"])
 app.include_router(tts_router, tags=["Text to Speech"])
 app.include_router(stt_router, tags=["Speech to Text"])
 app.include_router(custom_tools_router, tags=["Custom Tools"])

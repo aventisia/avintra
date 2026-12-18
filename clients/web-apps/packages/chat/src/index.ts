@@ -4,6 +4,10 @@ export { ChatSidebarHistory } from "./components/ChatSidebarHistory";
 export type { ChatSidebarHistoryProps } from "./components/ChatSidebarHistory";
 export { ChatTitle } from "./components/ChatTitle";
 export { ChatIconButton } from "./components/ChatIconButton";
+export { ChatZoomControls } from "./components/ChatZoomControls";
+export type { ChatZoomControlsProps } from "./components/ChatZoomControls";
+export { DEFAULT_ZOOM_INDEX, ZOOM_LEVELS } from "./constants/zoom.constant";
+export { isTyping } from "./utils/is-typing.util";
 export { ChatEffortPicker } from "./components/ChatEffortPicker";
 export type { ChatEffortPickerProps } from "./components/ChatEffortPicker";
 export { ChatWebSearchToggle } from "./components/ChatWebSearchToggle";
@@ -49,7 +53,13 @@ export { appendToComposerDraft } from "./utils/composer-draft.util";
 export { focusComposerAtEnd } from "./utils/composer-focus.util";
 export { composeSelectionQuote } from "./utils/selection-quote.util";
 export type { ChatSelectionQuote } from "./utils/selection-quote.util";
-export type { ChatPreviewFile, ChatPreviewVersion } from "./components/ChatFilePreview";
+export type {
+  ChatPreviewFile,
+  ChatPreviewVersion,
+  ChatSlideSource,
+} from "./components/ChatFilePreview";
+export { ChatPdfPagesContext, PDF_UNAVAILABLE_MESSAGE } from "./constants/chat-pdf.constant";
+export type { ChatPdfPagesProps } from "./constants/chat-pdf.constant";
 export type { ChatFileHandlers, ChatFileState } from "./constants/chat-file.constant";
 export { CHAT_FILE_ICONS } from "./constants/chat-file.constant";
 export { PROJECT_NAME_MAX_LENGTH } from "./constants/chat-name.constant";

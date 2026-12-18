@@ -49,6 +49,7 @@ builder.Services.AddDbContextConfig(config);
 
 // ASP.NET & App services
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddMemoryCache();
 builder.Services.AddEmailService();
 builder.Services.AddSharedDependencies(config);
 builder.Services.AddAppDependencies(config);

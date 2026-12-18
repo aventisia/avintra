@@ -16,7 +16,7 @@ FROM python:3.12-slim
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends tesseract-ocr ffmpeg pandoc \
+    && apt-get install -y --no-install-recommends tesseract-ocr ffmpeg pandoc libreoffice-impress poppler-utils fonts-liberation fonts-dejavu-core fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy only the installed packages from the builder

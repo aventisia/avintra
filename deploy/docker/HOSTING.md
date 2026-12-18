@@ -523,6 +523,10 @@ diff <(curl -fsSL https://raw.githubusercontent.com/aventisia/avintra/$OLD_REF/d
 
 Apply with `docker compose up -d`.
 
+## Slide previews
+
+Home chat shows PowerPoint files as slide pictures on every edition. There is nothing to turn on: LibreOffice is in the LLM Pipeline image (about 400 MB more). Pictures stay in the `llmpipeline-api` container's temporary folder, up to 512 MB, and are deleted when it restarts. Each container converts two decks at a time; when it is busy or fails, the user sees "Preview not available right now" and can still download the file. `docker compose logs llmpipeline-api workspace-api` shows why.
+
 ## Code sandbox (optional)
 
 Lets the chat assistant run Python in a locked-down container per person (Commercial and Enterprise tenants, Home chat only). It is off by default; with it off no service has the Docker socket. Try it on UAT first. It is a prototype: two sandboxes at most by default (`SANDBOX_MAX_LIVE`), one per person.
