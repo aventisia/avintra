@@ -24,6 +24,7 @@
 | `ChatAgentPersona` | `GenerateChatAgentPersonaInstructions.txt` | `ImproveChatAgentPersonaInstructions.txt` |
 | `VoiceAgentSystemPrompt` | `GenerateVoiceAgentPromptInstructions.txt` | `ImproveVoiceAgentPromptInstructions.txt` |
 | `ImageAgentPrompt` | `GenerateImageAgentPromptInstructions.txt` | `ImproveImageAgentPromptInstructions.txt` |
+| `TextAgentPrompt` | `GenerateTextAgentPromptInstructions.txt` | `ImproveTextAgentPromptInstructions.txt` |
 | `Template`, or absent | `refType` picks the template | same |
 
 `promptTarget` matching is case-insensitive. With `Template` (or no target), `refType` decides: `Agent` uses `GenerateAgentTemplateDescriptionPrompt.txt`, `Platform` uses `ImprovedPromptInstructions.txt`. An unknown `promptTarget` or `refType` is rejected with 400. Every call uses `openai` / `gpt-4o-mini`, and `{{PAYLOAD_CONTENT}}` in the template is replaced with `payload`.
