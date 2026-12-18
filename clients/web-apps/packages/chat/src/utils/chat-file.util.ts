@@ -23,6 +23,7 @@ const FILE_FENCES: Record<string, { name: string; contentType: string }> = {
   markdown: { name: "Document.md", contentType: "text/markdown" },
   md: { name: "Document.md", contentType: "text/markdown" },
   jsx: { name: "Generated App.jsx", contentType: "text/jsx" },
+  "slide-html": { name: "Slides.html", contentType: "text/html" },
   "doc-spec": { name: "Document.docx", contentType: DOCX_TYPE },
   "sheet-spec": { name: "Data.xlsx", contentType: XLSX_TYPE },
   "slide-spec": { name: "Slides.pptx", contentType: PPTX_TYPE },
@@ -30,7 +31,7 @@ const FILE_FENCES: Record<string, { name: string; contentType: string }> = {
 
 // Code, ```chart and ```blueprint fences stay inline; only these languages are stored as files.
 const FILE_FENCE_PATTERN =
-  /^```(html|svg|csv|tsv|markdown|md|jsx)(?:[ \t]+[^\n`]*)?[ \t]*\n([\s\S]*?)(^```[ \t]*$|$(?![\s\S]))/gim;
+  /^```(html|svg|csv|tsv|markdown|md|jsx|slide-html)(?:[ \t]+[^\n`]*)?[ \t]*\n([\s\S]*?)(^```[ \t]*$|$(?![\s\S]))/gim;
 const isStoredFileFence = (match: RegExpExecArray) =>
   match[1]!.toLowerCase() !== "jsx" || !match[3] || /\bexport\s+default\b/.test(match[2]!);
 const fileFence = {

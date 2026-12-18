@@ -103,6 +103,17 @@ describe("findChatFile", () => {
     });
   });
 
+  it("stores a slide-html fence as an HTML file named after the page title", () => {
+    const body = '<!doctype html><title>Launch</title><section class="slide">Hi</section>';
+    expect(findChatFile("A deck\n```slide-html\n" + body + "\n```")).toEqual({
+      name: "Launch.html",
+      contentType: "text/html",
+      body,
+      isComplete: true,
+    });
+    expect(findChatFile('```slide-html\n<section class="slide">')?.name).toBe("Slides.html");
+  });
+
   it("names a jsx file from the fence line", () => {
     expect(findChatFile("```jsx budget.jsx\nexport default () => null;\n```")?.name).toBe(
       "budget.jsx",

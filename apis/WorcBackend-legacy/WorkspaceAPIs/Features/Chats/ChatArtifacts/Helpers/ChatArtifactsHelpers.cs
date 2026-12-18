@@ -33,11 +33,12 @@ public static class ChatArtifactsHelpers
         ["markdown"] = ("Document.md", "text/markdown"),
         ["md"] = ("Document.md", "text/markdown"),
         ["jsx"] = ("Generated App.jsx", "text/jsx"),
+        ["slide-html"] = ("Slides.html", "text/html"),
     };
 
     // IMPORTANT NOTE: mirrors findChatFile in @avplatform/chat; the browser matches a stored file to its reply by type and UTF-8 size, so both must extract the same body.
     private static readonly Regex FileFencePattern = new(
-        @"^```(html|svg|csv|tsv|markdown|md|jsx)(?:[ \t]+([^\n`]*\S))?[ \t]*\n([\s\S]*?)^```[ \t]*$",
+        @"^```(html|svg|csv|tsv|markdown|md|jsx|slide-html)(?:[ \t]+([^\n`]*\S))?[ \t]*\n([\s\S]*?)^```[ \t]*$",
         RegexOptions.Multiline | RegexOptions.IgnoreCase);
 
     private static readonly Regex ExportDefaultPattern = new(@"\bexport\s+default\b");

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { SLIDE_PREVIEW_UNAVAILABLE_MESSAGE } from "../constants/chat-file.constant";
 import { useSlideCount } from "../hooks/useSlideCount.hook";
 import { useSlidePicture } from "../hooks/useSlidePicture.hook";
+import { isTyping } from "../utils/is-typing.util";
 import { type ChatSlideSource } from "./ChatFilePreview";
 
 const DEFAULT_ASPECT_RATIO = 16 / 9;
@@ -73,10 +74,6 @@ const SlidePicture = ({
     </section>
   );
 };
-
-const isTyping = () =>
-  document.activeElement instanceof HTMLElement &&
-  document.activeElement.matches("input, textarea, select, [contenteditable='true']");
 
 /** A read-only PowerPoint preview: every slide as a picture, one under the other, loaded as it scrolls into view. */
 export const ChatSlideViewer = ({ source }: { source: ChatSlideSource }) => {
