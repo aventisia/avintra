@@ -20,7 +20,8 @@ const restoreTextAttachments = (message: ThreadMessageLike): ThreadMessageLike =
     : message;
 };
 
-const toThreadMessages = (messages: readonly ConversationMessageLike[]) =>
+/** Rebuilds stored messages for the thread, restoring text attachments as chips. */
+export const toThreadMessages = (messages: readonly ConversationMessageLike[]) =>
   groupConversationMessages(messages).map(restoreTextAttachments);
 
 const textOf = ({ content }: ThreadMessageLike) =>

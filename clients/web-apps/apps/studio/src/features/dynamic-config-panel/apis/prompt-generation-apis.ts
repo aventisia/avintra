@@ -4,7 +4,7 @@ import { axiosInstance } from "@avplatform/ui/lib";
 import { getStudioConfigHeaders } from "@/utils/space-headers";
 
 import { ChatAgentPromptRequestDto } from "../dtos/chat-agent-prompt-dto";
-import { VoiceAgentPromptRequestDto } from "../dtos/voice-agent-prompt-dto";
+import { PersonaPromptRequestDto } from "../dtos/persona-prompt-dto";
 
 const baseAPIURL: string = `${import.meta.env.VITE_LLMPIPELINE_API_PATH}/v2/llm/prompts/generate`;
 
@@ -22,10 +22,10 @@ const generateChatAgentPrompt = (request: ChatAgentPromptRequestDto) => {
 };
 
 /**
- * Generates a sample VoiceAgent Goal/Role/Instructions block when the payload is
- * empty, or refines the provided block otherwise.
+ * Generates a sample voice or chat agent Goal/Role/Instructions block when the
+ * payload is empty, or refines the provided block otherwise.
  */
-const generateVoiceAgentPrompt = (request: VoiceAgentPromptRequestDto) => {
+const generatePersonaPrompt = (request: PersonaPromptRequestDto) => {
   return axiosInstance
     .post<IHttpResponse<string>>(baseAPIURL, request, {
       headers: getStudioConfigHeaders(),
@@ -34,4 +34,4 @@ const generateVoiceAgentPrompt = (request: VoiceAgentPromptRequestDto) => {
     .then((res) => res.data);
 };
 
-export { generateChatAgentPrompt, generateVoiceAgentPrompt };
+export { generateChatAgentPrompt, generatePersonaPrompt };

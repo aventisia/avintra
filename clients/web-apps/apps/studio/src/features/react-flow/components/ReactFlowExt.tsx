@@ -33,7 +33,6 @@ import { useLiveExecutionStore } from "@/features/execute-flow/stores/live-execu
 import { VoiceAgentStudio } from "@/features/voice-builder";
 import { useHistoryTracker } from "@/hooks/useHistoryTracker";
 import { useUndoRedoShortcuts } from "@/hooks/useUndoRedoShortcuts";
-import { AvPlatformAssistantUI } from "@/react-toolkit/features/av-platform-assistant-ui/components/AvPlatformAssistantUI";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/react-toolkit/ui/resizable";
 import { useContextMenuActionsStore } from "@/stores/context-menu-actions-store";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
@@ -56,9 +55,11 @@ import { saveViewport } from "../utils/viewport-persistence";
 import { getVoiceAgentEngineMode } from "../utils/voice-agent-graph.util";
 import { AutoFollowExecutingNode } from "./AutoFollowExecutingNode";
 import { BackgroundExt } from "./BackgroundExt";
+import { ChatAgentSetup } from "./ChatAgentSetup";
 import { FlowBreadcrumbs } from "./FlowBreadcrumbs";
 import { MiniMapExt } from "./MiniMapExt";
 import { ReactFlowDialogWrapper } from "./ReactFlowDialogWrapper";
+import { StudioTestChat } from "./StudioTestChat";
 import { ReactFlowContextMenu } from "./context-menu";
 import { ViewControls } from "./view-controls";
 
@@ -114,7 +115,7 @@ export const ReactFlowExt = () => {
 
   // Model label for the always-visible single-node agent test panel, read from the
   // AI node's model config so the tester knows what is being exercised.
-  const chatModelLabel = useMemo(() => {
+  const chatModel = useMemo(() => {
     if (flowType !== FlowTypesEnum.ChatAgent && flowType !== FlowTypesEnum.VoiceAgent)
       return undefined;
     const aiNode = nodes.find((node) => node.type === "aiNode");
@@ -128,9 +129,15 @@ export const ReactFlowExt = () => {
           ? "__ModelConfig__Voice"
           : "__ModelConfig__Conversation";
     const modelConfig = inputs?.find((input) => input.key === modelKey)?.value as
-      { model?: unknown } | undefined;
-    return typeof modelConfig?.model === "string" ? modelConfig.model : undefined;
+      { model?: unknown; provider?: unknown } | undefined;
+    return typeof modelConfig?.model === "string"
+      ? {
+          model: modelConfig.model,
+          provider: typeof modelConfig.provider === "string" ? modelConfig.provider : undefined,
+        }
+      : undefined;
   }, [engineMode, flowType, nodes]);
+  const chatModelLabel = chatModel?.model;
 
   const isTestChatDisabled = currentFlow.isPublished === true;
   const isVoiceAgentFlow = flowType === FlowTypesEnum.VoiceAgent;
@@ -232,9 +239,6 @@ export const ReactFlowExt = () => {
 
   const voiceIntroMessages = useVoiceIntroduction();
   const testPanelActions = recommendActions?.defaultActions ?? [];
-  const testPanelDescription = chatModelLabel
-    ? `Live test · ${chatModelLabel} · history is not saved`
-    : "Live test · history is not saved";
 
   const calculateMenuPosition = (event: MouseEvent | React.MouseEvent<Element, MouseEvent>) => {
     const pane = reactFlowWrapper.current?.getBoundingClientRect();
@@ -365,86 +369,90 @@ export const ReactFlowExt = () => {
 
   // Render ReactFlow component
   return (
-    <ResizablePanelGroup orientation="horizontal" className="!bg-bg p-1.5">
+    <ResizablePanelGroup
+      orientation="horizontal"
+      className={isSingleNodeAgentFlow(flowType) ? "!bg-bg" : "!bg-bg p-1.5"}
+    >
       <ResizablePanel
         defaultSize="60%"
-        minSize="35%"
-        className="overflow-hidden rounded-xl bg-surface"
+        minSize={isSingleNodeAgentFlow(flowType) ? "30%" : "35%"}
+        maxSize={isSingleNodeAgentFlow(flowType) ? "70%" : undefined}
+        className={
+          isSingleNodeAgentFlow(flowType)
+            ? "overflow-hidden bg-surface"
+            : "overflow-hidden rounded-xl bg-surface"
+        }
       >
-        <div ref={reactFlowWrapper} className="relative h-full w-full">
-          <FlowBreadcrumbs />
-          <ReactFlow
-            colorMode={isDark ? "dark" : "light"}
-            fitView
-            minZoom={0.1}
-            panOnDrag={panOnDrag}
-            panOnScroll
-            defaultEdgeOptions={defaultEdgeOptions}
-            nodeTypes={customNodeTypeObjMemo}
-            edgeTypes={customEdgesTypeObjMemo}
-            nodes={nodes}
-            edges={edges}
-            onNodesChange={onNodesChange}
-            onNodesDelete={handleNodesDelete}
-            onSelectionChange={handleSelectionChange}
-            onEdgesChange={onEdgesChange}
-            onBeforeDelete={() => onBeforeDelete({ nodes, edges })}
-            onConnect={onConnect}
-            deleteKeyCode={"Delete"}
-            onNodeContextMenu={onNodeContextMenu}
-            onEdgeContextMenu={onEdgeContextMenu}
-            onPaneContextMenu={onPaneContextMenu}
-            onPaneClick={onPaneClick}
-            onPaneMouseMove={onPaneMouseMove}
-            // onlyRenderVisibleElements
-            snapToGrid={true}
-            snapGrid={[16, 16]}
-          >
-            <AutoFollowExecutingNode />
-            <ViewControls />
-            <ClearRunResultsPanel />
-            <BackgroundExt />
-            <MiniMapExt />
-            <RemoteCursors />
-          </ReactFlow>
-          <ReactFlowContextMenu />
-          <CanvasNodeDetailPanel />
-          {/* Non-modal node config drawer — canvas-level mount next to the other
+        {flowType === FlowTypesEnum.ChatAgent ? (
+          <ChatAgentSetup isLoading={isLoading || isVersionTransitioning} />
+        ) : (
+          <div ref={reactFlowWrapper} className="relative h-full w-full">
+            <FlowBreadcrumbs />
+            <ReactFlow
+              colorMode={isDark ? "dark" : "light"}
+              fitView
+              minZoom={0.1}
+              panOnDrag={panOnDrag}
+              panOnScroll
+              defaultEdgeOptions={defaultEdgeOptions}
+              nodeTypes={customNodeTypeObjMemo}
+              edgeTypes={customEdgesTypeObjMemo}
+              nodes={nodes}
+              edges={edges}
+              onNodesChange={onNodesChange}
+              onNodesDelete={handleNodesDelete}
+              onSelectionChange={handleSelectionChange}
+              onEdgesChange={onEdgesChange}
+              onBeforeDelete={() => onBeforeDelete({ nodes, edges })}
+              onConnect={onConnect}
+              deleteKeyCode={"Delete"}
+              onNodeContextMenu={onNodeContextMenu}
+              onEdgeContextMenu={onEdgeContextMenu}
+              onPaneContextMenu={onPaneContextMenu}
+              onPaneClick={onPaneClick}
+              onPaneMouseMove={onPaneMouseMove}
+              // onlyRenderVisibleElements
+              snapToGrid={true}
+              snapGrid={[16, 16]}
+            >
+              <AutoFollowExecutingNode />
+              <ViewControls />
+              <ClearRunResultsPanel />
+              <BackgroundExt />
+              <MiniMapExt />
+              <RemoteCursors />
+            </ReactFlow>
+            <ReactFlowContextMenu />
+            <CanvasNodeDetailPanel />
+            {/* Non-modal node config drawer — canvas-level mount next to the other
               fixed panels so it shares their stacking context. */}
-          <DCPDialog closeWhenNodeRemoved />
-          <div className="pointer-events-none absolute left-1/2 top-3 z-20 flex -translate-x-1/2 flex-col items-center gap-2">
-            <FlowActionLockBanner />
-            <ViewOnlyBanner />
-          </div>
-          {(isLoading || isVersionTransitioning) && (
-            <div className="absolute inset-0 -top-16 flex items-center justify-center  backdrop-blur-sm">
-              <LoadingSpinner className="h-6 w-6 text-primary" />
+            <DCPDialog closeWhenNodeRemoved />
+            <div className="pointer-events-none absolute left-1/2 top-3 z-20 flex -translate-x-1/2 flex-col items-center gap-2">
+              <FlowActionLockBanner />
+              <ViewOnlyBanner />
             </div>
-          )}
-        </div>
+            {(isLoading || isVersionTransitioning) && (
+              <div className="absolute inset-0 -top-16 flex items-center justify-center  backdrop-blur-sm">
+                <LoadingSpinner className="h-6 w-6 text-primary" />
+              </div>
+            )}
+          </div>
+        )}
 
         <ReactFlowDialogWrapper />
       </ResizablePanel>
       {isSingleNodeAgentFlow(flowType) && (
         <>
-          <ResizableHandle withHandle className="w-1.5 mr-px bg-transparent" />
-          <ResizablePanel defaultSize="40%" minSize="35%" className="overflow-hidden rounded-xl">
-            <AvPlatformAssistantUI
+          <ResizableHandle withHandle />
+          <ResizablePanel defaultSize="40%" minSize="30%" maxSize="70%" className="overflow-hidden">
+            <StudioTestChat
               flowVersionId={currentFlow.versionId}
-              mode="temporary"
-              allowNewSession
-              readOnly={isTestChatDisabled}
-              readOnlyMessage={
-                isTestChatDisabled
-                  ? "Testing is unavailable while this agent is published."
-                  : undefined
-              }
-              title="Test chat"
-              badge="Test mode"
-              description={testPanelDescription}
-              initialMessages={voiceIntroMessages}
-              onRequestComplete={handleChatRequestComplete}
+              model={chatModel}
               defaultActions={testPanelActions}
+              initialMessages={voiceIntroMessages}
+              isLocked={isTestChatDisabled}
+              lockedMessage="Testing is unavailable while this agent is published."
+              onRequestComplete={handleChatRequestComplete}
             />
           </ResizablePanel>
         </>

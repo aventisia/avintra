@@ -4,6 +4,7 @@ import {
   type ChatFileHandlers,
   ChatHistory,
   type ChatHistoryItem,
+  ChatPreviewPanel,
   ChatSidebarHistory,
   type ChatSidebarHistoryProps,
   ChatThread,
@@ -19,7 +20,6 @@ import { useNavigate } from "react-router-dom";
 
 import { getSidebarMenuBasedOnPermissions } from "@/components/layout/sidebar-menu-sections";
 import { HomeChatFrame } from "@/features/home-chat/components/HomeChatFrame";
-import { HomeChatPreview } from "@/features/home-chat/components/HomeChatPreview";
 import { HomeChatWelcome } from "@/features/home-chat/components/HomeChatWelcome";
 import { toHomeChatDestinations } from "@/features/home-chat/hooks/useHomeChatDestinations.hook";
 import { useHomeChatStarters } from "@/features/home-chat/hooks/useHomeChatStarters.hook";
@@ -184,7 +184,7 @@ const LabThread = () => {
           />
         </div>
         {previewId && (
-          <HomeChatPreview
+          <ChatPreviewPanel
             file={previewFile ? toPreviewFile(previewFile) : null}
             isLoading={false}
             onClose={() => setPreviewId(null)}

@@ -19,7 +19,7 @@ export * from "./components/fields-for-form/ConfigPanelOuputField";
 export { PromptConfigFieldV2 } from "./components/fields-for-form/prompt-field/PromptConfigFieldV2";
 export { SkillsConfigField } from "./components/fields-for-form/SkillsConfigField";
 export { ToolsConfigField } from "./components/fields-for-form/ToolsConfigField";
-export { VoiceAgentPromptAction } from "./components/fields-for-form/prompt-field/VoiceAgentPromptAction";
+export { PersonaPromptAction } from "./components/fields-for-form/prompt-field/PersonaPromptAction";
 export { VoicePronunciationTab } from "./components/fields-for-form/VoicePronunciationTab";
 export { VaultCredentialSelectField } from "./components/fields-for-form/VaultCredentialSelectField";
 export {

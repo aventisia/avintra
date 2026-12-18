@@ -23,7 +23,6 @@ export type VoiceAgentTemplate = {
 export type VoiceBuilderSectionMeta = {
   id: VoiceBuilderSectionId;
   label: string;
-  description: string;
   icon: Icon;
 };
 

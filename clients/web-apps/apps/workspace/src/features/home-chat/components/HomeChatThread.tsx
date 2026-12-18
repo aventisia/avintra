@@ -1,17 +1,16 @@
-import { AssistantRuntimeProvider } from "@assistant-ui/react";
 import { type ChatModelSelection } from "@avplatform/assistant-chat";
 import {
   type ChatEffort,
   ChatEffortPicker,
-  ChatThread,
+  ChatSession,
   ChatWebSearchToggle,
-  toDataUrl,
+  toSuggestedActionStarters,
 } from "@avplatform/chat";
 import { Skeleton } from "@avplatform/ui";
-import { useBranding, useShowAlertHandler } from "@avplatform/ui/hooks";
+import { ModelProviderEnum } from "@avplatform/ui/enums";
+import { useBranding } from "@avplatform/ui/hooks";
 import { ModelPicker } from "@avplatform/ui/model-picker";
 import { useBaseLayoutStore, useUserSessionStore } from "@avplatform/ui/stores";
-import { SparkleIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -19,29 +18,26 @@ import { toast } from "sonner";
 
 import { BrandIcon } from "@/components/brand-icon/BrandIcon";
 import { ROLE_TA } from "@/constants/roles";
+import { workspaceChatSessionHost } from "@/features/04-assist/workspace-chat/utils/workspace-chat-session-host.util";
 import {
-  createChatArtifact,
-  getChatArtifact,
-} from "@/features/04-assist/workspace-chat/apis/workspace-chat.apis";
-import { useChatArtifactText } from "@/features/04-assist/workspace-chat/hooks/useChatArtifactText.hook";
+  findModelProviderDefinition,
+  getProviderIconByType,
+} from "@/features/05-tenant-admin/model-providers/constants/model-provider-definitions";
 
 import { getConversation, updateLandingConversationSettings } from "../apis/conversation.apis";
 import { transcribeSpeech } from "../apis/speech.apis";
 import {
   HOME_CHAT_AGENT_PARAM,
   HOME_CHAT_CONVERSATION_QUERY_KEY,
-  HOME_CHAT_FILES_QUERY_KEY,
-  HOME_CHAT_FILE_QUERY_KEY,
+  HOME_CHAT_HISTORY_QUERY_KEY,
   HOME_CHAT_NEW_DRAFT_KEY,
 } from "../constants/home-chat.constant";
 import { type AssistChatAgentDto } from "../dtos/assist-chat-agent.dto";
 import { useHomeChatAgent } from "../hooks/useHomeChatAgent.hook";
 import { useHomeChatCommands } from "../hooks/useHomeChatCommands.hook";
 import { useHomeChatDestinations } from "../hooks/useHomeChatDestinations.hook";
-import { useHomeChatFiles } from "../hooks/useHomeChatFiles.hook";
 import { useHomeChatMentions } from "../hooks/useHomeChatMentions.hook";
 import { createHomeChatAgentModel, useHomeChatModels } from "../hooks/useHomeChatModels.hook";
-import { useHomeChatRuntime } from "../hooks/useHomeChatRuntime.hook";
 import { useHomeChatStarters } from "../hooks/useHomeChatStarters.hook";
 import { resolveHomeChatFlowVersionId } from "../utils/home-chat-link.util";
 import {
@@ -53,14 +49,14 @@ import {
 } from "../utils/home-chat-model-preference.util";
 import { HomeChatComposerToolsSkeleton } from "./HomeChatComposerToolsSkeleton";
 import { HomeChatConfigureModelsLink } from "./HomeChatConfigureModelsLink";
-import { HomeChatModelsErrorNotice } from "./HomeChatModelsErrorNotice";
 import { HomeChatNoModelNotice } from "./HomeChatNoModelNotice";
-import { HomeChatPreview } from "./HomeChatPreview";
 import { HomeChatWelcome } from "./HomeChatWelcome";
 
 const PREVIEW_PARAM = "file";
 
 type HomeChatThreadProps = {
+  /** Thread instance key from the session hook; changes on chat navigation. */
+  sessionKey?: number;
   conversationId?: string;
   /** The published agent this thread runs on, when the URL names one. */
   flowVersionId?: string;
@@ -74,7 +70,7 @@ type HomeChatThreadProps = {
 };
 
 /** One Home conversation, from its first message or its saved history. */
-export const HomeChatThread = (props: HomeChatThreadProps) => {
+const HomeChatThreadBody = (props: HomeChatThreadProps) => {
   const {
     models,
     groups,
@@ -82,7 +78,6 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     hasUsableModel,
     isSuccess: areModelsLoaded,
     isError: haveModelsFailed,
-    refetch: refetchModels,
   } = useHomeChatModels();
   const tenantId = useUserSessionStore((state) => state.userSession?.tenantId ?? "");
   const userEmail = useUserSessionStore((state) => state.userSession?.email ?? "");
@@ -126,7 +121,13 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
   const agentModel = useMemo(
     () =>
       agent?.modelProvider && agent.modelId
-        ? createHomeChatAgentModel(agent.modelProvider, agent.modelId)
+        ? createHomeChatAgentModel(
+            agent.modelProvider,
+            agent.modelId,
+            getProviderIconByType(
+              findModelProviderDefinition(agent.modelProvider)?.value as ModelProviderEnum,
+            ),
+          )
         : null,
     [agent?.modelProvider, agent?.modelId],
   );
@@ -238,26 +239,13 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
   const destinationsRef = useRef(destinations);
   destinationsRef.current = destinations;
   const genericStarters = useHomeChatStarters(destinations);
-  const agentStarters = useMemo(() => {
-    if (!isAgentChat) return [];
-    const seen = new Set<string>();
-    const actions = (agent?.defaultActions ?? []).filter((action): action is string => {
-      const trimmed = action?.trim();
-      if (!trimmed || seen.has(trimmed)) return false;
-      seen.add(trimmed);
-      return true;
-    });
-    if (actions.length === 0) return [];
-    return [
-      {
-        label: "Suggested actions",
-        icon: SparkleIcon,
-        prompts: actions.map((action) => action.trim()),
-      },
-    ];
-  }, [isAgentChat, agent]);
+  const agentStarters = useMemo(
+    () => (isAgentChat ? toSuggestedActionStarters(agent?.defaultActions) : []),
+    [isAgentChat, agent],
+  );
   const starters = isAgentRoute ? agentStarters : genericStarters;
-  const mentions = useHomeChatMentions();
+  const fileMentions = useHomeChatMentions();
+  const mentions = fileMentions;
   const mentionsRef = useRef(mentions);
   mentionsRef.current = mentions;
   const navigate = useNavigate();
@@ -290,95 +278,15 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
       },
       { replace: true },
     );
-  const files = useHomeChatFiles(props.conversationId, setPreviewId);
-  const preview = useQuery({
-    queryKey: [...HOME_CHAT_FILE_QUERY_KEY, previewId],
-    queryFn: async () => (await getChatArtifact(previewId!)).data,
-    enabled: !!previewId,
-  });
-  const previewFile = preview.data && {
-    name: preview.data.name,
-    contentType: preview.data.contentType,
-    sizeBytes: preview.data.sizeBytes,
-    url: preview.data.blobPath.startsWith("data:") ? preview.data.blobPath : null,
-  };
-  const previewVersions = useMemo(
-    () =>
-      preview.data
-        ? files.artifacts
-            .filter(
-              (artifact) =>
-                artifact.conversationId === preview.data!.conversationId &&
-                artifact.name === preview.data!.name,
-            )
-            .map((artifact) => ({ id: artifact.id, versionNumber: artifact.versionNumber }))
-        : [],
-    [files.artifacts, preview.data],
-  );
-
-  const [suggestions, setSuggestions] = useState<readonly string[]>([]);
-  const runtime = useHomeChatRuntime({
-    conversationId: props.conversationId,
-    isTemporary: props.isTemporary,
-    onConversationCreated: props.onConversationCreated,
-    onConversationMissing: props.onConversationMissing,
-    flowVersionId: runtimeFlowVersionId,
-    sendBlockedNotice,
-    getModelSelection: () => modelSelectionRef.current,
-    getDestinations: () =>
-      destinationsRef.current.map(({ route, label, section }) => ({
-        route,
-        label: `${section} › ${label}`,
-      })),
-    getMentions: () => mentionsRef.current,
-    onReplyComplete: files.refreshAfterReply,
-    onSuggestions: setSuggestions,
-  });
-  const { companyName } = useBranding();
   const queryClient = useQueryClient();
-  const loadVersionText = useChatArtifactText(HOME_CHAT_FILE_QUERY_KEY);
-  const [isSavingVersion, setIsSavingVersion] = useState(false);
-  const { showCustomAlertDialog } = useShowAlertHandler();
-
-  const saveVersion = async (body: string) => {
-    const current = preview.data;
-    if (!current || isSavingVersion) return;
-    if (new Blob([body]).size > 10 * 1024 * 1024) {
-      showCustomAlertDialog({
-        isDestructive: false,
-        title: "File too large",
-        description: "Each file must be 10 MB or smaller.",
-        confirmBtnText: "OK",
-        confirmActionFn: () => {},
-      });
-      return;
-    }
-    setIsSavingVersion(true);
-    try {
-      const saved = await createChatArtifact({
-        conversationId: current.conversationId,
-        name: current.name,
-        contentType: current.contentType,
-        sizeBytes: new Blob([body]).size,
-        blobPath: toDataUrl(current.contentType, body),
-        sourceArtifact: null,
-        origin: "Generated",
-      });
-      await queryClient.invalidateQueries({ queryKey: HOME_CHAT_FILES_QUERY_KEY });
-      setPreviewId(saved.data.id);
-    } catch {
-      showCustomAlertDialog({
-        isDestructive: false,
-        title: "Version not saved",
-        description: "The edited file could not be saved. Try again.",
-        confirmBtnText: "OK",
-        confirmActionFn: () => {},
-      });
-    } finally {
-      setIsSavingVersion(false);
-    }
+  // The server titles and reorders the chat as the turn starts, so the history refreshes on the first reply frame and again once the turn ends.
+  const isHistoryFreshRef = useRef(false);
+  const refreshHistory = (onlyOncePerTurn: boolean) => {
+    if (onlyOncePerTurn && isHistoryFreshRef.current) return;
+    isHistoryFreshRef.current = onlyOncePerTurn;
+    void queryClient.invalidateQueries({ queryKey: HOME_CHAT_HISTORY_QUERY_KEY });
   };
-
+  const { companyName } = useBranding();
   const isNewAgentPending = isAgentRoute && !props.conversationId && isAgentPending;
   if (isNewAgentPending)
     return (
@@ -401,108 +309,103 @@ export const HomeChatThread = (props: HomeChatThreadProps) => {
     );
 
   return (
-    <AssistantRuntimeProvider runtime={runtime}>
-      <div className="flex h-full min-h-0">
-        <div className="min-w-0 flex-1">
-          <ChatThread
-            placeholder={
-              isAgentRoute
-                ? agent?.name
-                  ? `Ask ${agent.name}…`
-                  : "Ask…"
-                : `Ask ${companyName ?? "anything"}…`
-            }
-            welcome={
-              <HomeChatWelcome
-                isSavedChat={!!props.conversationId}
-                isTemporary={props.isTemporary}
-                agentName={isAgentRoute ? agent?.name : undefined}
-                agentDescription={isAgentRoute ? agent?.description : undefined}
-                isAgentPending={isAgentPending}
-                isAgentUnavailable={isAgentRoute && !isAgentPending && !agent}
+    <ChatSession
+      host={workspaceChatSessionHost}
+      conversationId={props.conversationId}
+      flowVersionId={runtimeFlowVersionId}
+      isTemporary={props.isTemporary}
+      hasArtifactViewer
+      previewId={previewId}
+      onPreviewChange={setPreviewId}
+      onConversationCreated={props.onConversationCreated}
+      onConversationMissing={props.onConversationMissing}
+      sendBlockedNotice={sendBlockedNotice}
+      getModelSelection={() => modelSelectionRef.current}
+      getDestinations={() =>
+        destinationsRef.current.map(({ route, label, section }) => ({
+          route,
+          label: `${section} › ${label}`,
+        }))
+      }
+      getMentions={() => mentionsRef.current}
+      events={{
+        onReplyStart: () => refreshHistory(true),
+        onRunFinished: () => refreshHistory(false),
+      }}
+      thread={{
+        placeholder: isAgentRoute
+          ? agent?.name
+            ? `Ask ${agent.name}…`
+            : "Ask…"
+          : `Ask ${companyName ?? "anything"}…`,
+        welcome: (
+          <HomeChatWelcome
+            isSavedChat={!!props.conversationId}
+            isTemporary={props.isTemporary}
+            agentName={isAgentRoute ? agent?.name : undefined}
+            agentDescription={isAgentRoute ? agent?.description : undefined}
+            isAgentPending={isAgentPending}
+            isAgentUnavailable={isAgentRoute && !isAgentPending && !agent}
+          />
+        ),
+        starters,
+        destinations,
+        onNavigate: navigate,
+        commands,
+        mentions,
+        draftKey: props.isTemporary
+          ? undefined
+          : props.conversationId
+            ? `home:${props.conversationId}`
+            : HOME_CHAT_NEW_DRAFT_KEY,
+        transcribe: (audio) => transcribeSpeech(audio, speechModel, props.conversationId),
+        composerTools: isRestoringSettings ? (
+          <HomeChatComposerToolsSkeleton />
+        ) : isAgentChat ? (
+          agentModel ? (
+            <div className="flex min-w-0 items-center gap-0.5">
+              <ModelPicker
+                groups={agentGroups}
+                value={agentModel.key}
+                onChange={() => {}}
+                allowAuto={false}
+                disabled
+                renderIcon={(icon, className) => (
+                  <BrandIcon iconPath={icon} className={className} />
+                )}
               />
-            }
-            starters={starters}
-            suggestions={suggestions}
-            destinations={destinations}
-            onNavigate={navigate}
-            files={files.handlers}
-            commands={commands}
-            mentions={mentions}
-            draftKey={
-              props.isTemporary
-                ? undefined
-                : props.conversationId
-                  ? `home:${props.conversationId}`
-                  : HOME_CHAT_NEW_DRAFT_KEY
-            }
-            transcribe={(audio) => transcribeSpeech(audio, speechModel, props.conversationId)}
-            composerTools={
-              isRestoringSettings ? (
-                <HomeChatComposerToolsSkeleton />
-              ) : isAgentChat ? (
-                agentModel ? (
-                  <div className="flex min-w-0 items-center gap-0.5">
-                    <ModelPicker
-                      groups={agentGroups}
-                      value={agentModel.key}
-                      onChange={() => {}}
-                      allowAuto={false}
-                      disabled
-                      renderIcon={(icon, className) => (
-                        <BrandIcon iconPath={icon} className={className} />
-                      )}
-                    />
-                  </div>
-                ) : (
-                  <span
-                    role="alert"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm text-ink-2"
-                  >
-                    This agent is unavailable.
-                  </span>
-                )
-              ) : haveModelsFailed ? (
-                <HomeChatModelsErrorNotice onRetry={() => void refetchModels()} />
-              ) : groups.length > 0 ? (
-                <div className="flex min-w-0 items-center gap-0.5">
-                  <ModelPicker
-                    groups={groups}
-                    value={selectedModel?.key ?? null}
-                    onChange={selectModel}
-                    allowAuto={false}
-                    footer={isAdminRoleSelected ? <HomeChatConfigureModelsLink /> : undefined}
-                    renderIcon={(icon, className) => (
-                      <BrandIcon iconPath={icon} className={className} />
-                    )}
-                  />
-                  {selectedModel?.supportsEffort && (
-                    <ChatEffortPicker value={effort} onChange={selectEffort} />
-                  )}
-                  {selectedModel?.supportsWebSearch && (
-                    <ChatWebSearchToggle value={webSearch} onChange={toggleWebSearch} />
-                  )}
-                </div>
-              ) : (
-                areModelsLoaded && !hasUsableModel && <HomeChatNoModelNotice />
-              )
-            }
-          />
-        </div>
-        {previewId && (
-          <HomeChatPreview
-            file={previewFile ?? null}
-            versions={previewVersions}
-            activeVersionId={previewId}
-            onSelectVersion={setPreviewId}
-            onSaveVersion={saveVersion}
-            isSavingVersion={isSavingVersion}
-            loadVersionText={loadVersionText}
-            isLoading={preview.isLoading}
-            onClose={() => setPreviewId(null)}
-          />
-        )}
-      </div>
-    </AssistantRuntimeProvider>
+            </div>
+          ) : (
+            <span
+              role="alert"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm text-ink-2"
+            >
+              This agent is unavailable.
+            </span>
+          )
+        ) : groups.length > 0 ? (
+          <div className="flex min-w-0 items-center gap-0.5">
+            <ModelPicker
+              groups={groups}
+              value={selectedModel?.key ?? null}
+              onChange={selectModel}
+              allowAuto={false}
+              footer={isAdminRoleSelected ? <HomeChatConfigureModelsLink /> : undefined}
+              renderIcon={(icon, className) => <BrandIcon iconPath={icon} className={className} />}
+            />
+            {selectedModel?.supportsEffort && (
+              <ChatEffortPicker value={effort} onChange={selectEffort} />
+            )}
+            {selectedModel?.supportsWebSearch && (
+              <ChatWebSearchToggle value={webSearch} onChange={toggleWebSearch} />
+            )}
+          </div>
+        ) : (
+          areModelsLoaded && !hasUsableModel && <HomeChatNoModelNotice />
+        ),
+      }}
+    />
   );
 };
+
+export const HomeChatThread = (props: HomeChatThreadProps) => <HomeChatThreadBody {...props} />;

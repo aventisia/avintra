@@ -1,3 +1,4 @@
+import { ChatSession, ChatWelcome, toSuggestedActionStarters } from "@avplatform/chat";
 import { Separator } from "@avplatform/ui";
 import { Badge } from "@avplatform/ui/badge";
 import { Button } from "@avplatform/ui/buttons";
@@ -8,11 +9,12 @@ import { useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 
+import { workspaceChatSessionHost } from "@/features/04-assist/workspace-chat/utils/workspace-chat-session-host.util";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { AvPlatformAssistantUI } from "@/react-toolkit/features/av-platform-assistant-ui/components/AvPlatformAssistantUI";
 
 import { EXTERNAL_CHATS_BASE } from "../constants/external-chats-route.constant";
 import { useArchiveConversationMutation } from "../hooks/useArchiveConversationMutation";
+import { useChatSessionKey } from "../hooks/useChatSessionKey.hook";
 import { useFetchChatAgents } from "../hooks/useFetchChatAgents";
 import { AgentIcon } from "./chat-agents-list/AgentIcon";
 
@@ -26,6 +28,8 @@ export default function ChatSection({ mode = "page" }: { mode?: LayoutMode }) {
   const { flowVersionId, conversationId } = useParams();
 
   const navigate = useNavigate();
+
+  const { sessionKey, markAllocated } = useChatSessionKey(flowVersionId, conversationId);
 
   const { mutate: archiveConversation } = useArchiveConversationMutation();
 
@@ -111,6 +115,7 @@ export default function ChatSection({ mode = "page" }: { mode?: LayoutMode }) {
    * Handle a newly allocated conversation.
    */
   const handleAllocation = (newId: string) => {
+    markAllocated(newId);
     navigate(`${EXTERNAL_CHATS_BASE}/${flowVersionId}/${newId}`, {
       replace: true,
     });
@@ -181,15 +186,27 @@ export default function ChatSection({ mode = "page" }: { mode?: LayoutMode }) {
 
       {/* CHAT */}
       <div className="h-[calc(100%-4rem)] w-full">
-        <AvPlatformAssistantUI
-          title={`Hello${userSession?.firstName ? `, ${userSession.firstName}` : ""}`}
-          archived={isArchived}
-          flowVersionId={flowVersionId || ""}
+        <ChatSession
+          key={`${sessionKey}-${flowData ? "agent" : "pending"}`}
+          host={workspaceChatSessionHost}
           conversationId={conversationId}
-          defaultActions={flowData?.defaultActions ?? []}
-          initialMessages={initialMessages}
-          mode="production"
-          onConversationAllocated={handleAllocation}
+          flowVersionId={flowVersionId}
+          initialMessages={conversationId ? undefined : initialMessages}
+          hasArtifactViewer
+          onConversationCreated={handleAllocation}
+          onConversationMissing={handleNewConversation}
+          thread={{
+            readOnly: isArchived,
+            placeholder: agentMeta.name ? `Ask ${agentMeta.name}…` : "Message",
+            welcome: (
+              <ChatWelcome
+                title={`Hello${userSession?.firstName ? `, ${userSession.firstName}` : ""}`}
+                description={agentMeta.description || undefined}
+              />
+            ),
+            starters: toSuggestedActionStarters(flowData?.defaultActions),
+            draftKey: `external:${flowVersionId}:${conversationId ?? "new"}`,
+          }}
         />
       </div>
     </div>
