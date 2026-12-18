@@ -944,9 +944,7 @@ public class StreamingChatService : IStreamingChatService
         var modelConfig = isVoiceAgent
             ? null
             : GetChatNodeModelConfig(nodeConfig);
-        var prompt = isVoiceAgent
-            ? null
-            : GetStringProperty(nodeConfig, "__Prompt__Conversation") ?? GetStringProperty(nodeConfig, "__Prompt__");
+        var prompt = isVoiceAgent ? null : BuildChatSystemPrompt(nodeConfig);
         var kbConfig = isVoiceAgent
             ? null
             : GetObjectProperty(nodeConfig, "__KbConfig__Conversation") ?? GetObjectProperty(nodeConfig, "__KbConfig__");
@@ -1585,10 +1583,28 @@ public class StreamingChatService : IStreamingChatService
     };
 
     /// <summary>
-    /// Composes the VoiceAgent persona system prompt from its Goal, Role, and
-    /// Instructions fields, in that order. Empty sections are omitted.
+    /// Builds the ChatAgent system prompt: Goal, Role, and Instructions sections when a goal or
+    /// role is set, otherwise the instructions as written, so agents saved before the persona
+    /// fields keep their exact prompt. {{name}} placeholders take their dynamic variable defaults.
     /// </summary>
-    private static string? ComposeVoiceSystemPrompt(string? goal, string? role, string? instructions)
+    private static string? BuildChatSystemPrompt(JsonNode nodeConfig)
+    {
+        var instructions = GetStringProperty(nodeConfig, ChatAgentGraphHelpers.InstructionsKey)
+            ?? GetStringProperty(nodeConfig, "__Prompt__");
+        var goal = GetStringProperty(nodeConfig, ChatAgentGraphHelpers.GoalKey);
+        var role = GetStringProperty(nodeConfig, ChatAgentGraphHelpers.RoleKey);
+
+        var prompt = string.IsNullOrWhiteSpace(goal) && string.IsNullOrWhiteSpace(role)
+            ? instructions
+            : ComposePersonaSystemPrompt(goal, role, instructions);
+
+        return ResolveChatVariables(nodeConfig, prompt);
+    }
+
+    /// <summary>
+    /// Joins the Goal, Role, and Instructions sections, in that order, omitting empty ones.
+    /// </summary>
+    private static string? ComposePersonaSystemPrompt(string? goal, string? role, string? instructions)
     {
         var sections = new List<string>();
 
@@ -1602,35 +1618,32 @@ public class StreamingChatService : IStreamingChatService
         return sections.Count > 0 ? string.Join("\n\n", sections) : null;
     }
 
-    private static readonly Regex VoiceVariablePattern = new(@"\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}", RegexOptions.Compiled);
+    private static readonly Regex PromptVariablePattern = new(@"\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}", RegexOptions.Compiled);
 
     /// <summary>
-    /// Replaces {{name}} placeholders in VoiceAgent text with the defaults from
-    /// <c>__Variables__Voice</c>; names without a default are left intact.
+    /// Replaces {{name}} placeholders with the defaults from <c>__Variables__Conversation</c>;
+    /// names without a default are left intact.
     /// </summary>
-    private static string? ResolveVoiceVariables(JsonNode? nodeConfig, string? text)
+    private static string? ResolveChatVariables(JsonNode? nodeConfig, string? text)
     {
         if (string.IsNullOrEmpty(text))
             return text;
 
-        var variables = ReadVoiceVariables(nodeConfig);
+        var variables = ReadChatVariables(nodeConfig);
         if (variables.Count == 0)
             return text;
 
-        return VoiceVariablePattern.Replace(text, match =>
+        return PromptVariablePattern.Replace(text, match =>
         {
             var name = match.Groups[1].Value;
             return variables.TryGetValue(name, out var value) ? value : match.Value;
         });
     }
 
-    private static Dictionary<string, string> ReadVoiceVariables(JsonNode? nodeConfig)
+    private static Dictionary<string, string> ReadChatVariables(JsonNode? nodeConfig)
     {
         var variables = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (GetBoolProperty(nodeConfig, VoiceAgentGraphHelpers.VariablesEnabledKey) == false)
-            return variables;
-
-        if (GetObjectProperty(nodeConfig, VoiceAgentGraphHelpers.VariablesKey) is not JsonObject obj)
+        if (GetObjectProperty(nodeConfig, ChatAgentGraphHelpers.VariablesKey) is not JsonObject obj)
             return variables;
 
         foreach (var pair in obj)
