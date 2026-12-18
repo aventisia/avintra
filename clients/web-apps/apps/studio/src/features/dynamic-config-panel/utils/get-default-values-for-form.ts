@@ -17,7 +17,7 @@ export function getDefaultValuesForForm(
 
     if (field.direction === "Input") {
       // Prefer input value from nodeData, fallback to field defaultValue
-      defaultValues[key] = inputMap[key] ?? field.defaultValue;
+      defaultValues[key] = withoutSamplingKeys(inputMap[key] ?? field.defaultValue);
     } else if (field.direction === "Output") {
       // Prefer output value from nodeData, fallback to field defaultValue
       defaultValues[key] = outputMap[key] ?? field.defaultValue;
@@ -25,4 +25,15 @@ export function getDefaultValuesForForm(
   }
 
   return defaultValues;
+}
+
+// IMPORTANT NOTE: model configs saved before sampling settings were removed still carry the dead keys; drop them so re-saving stops writing them back.
+function withoutSamplingKeys(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  if (!("provider" in value) || !("model" in value)) return value;
+
+  const copy = { ...(value as Record<string, unknown>) };
+  delete copy.temperature;
+  delete copy.top_p;
+  return copy;
 }

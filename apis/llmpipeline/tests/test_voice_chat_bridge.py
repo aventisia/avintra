@@ -87,8 +87,6 @@ def _agent_settings(**overrides) -> dict:
             "provider": "openai",
             "model": "gpt-4o-mini",
             "credentialName": "voice-key",
-            "temperature": 0.3,
-            "topP": 0.9,
             "maxOutputTokens": 256,
             "reasoningEffort": "low",
         },
@@ -162,8 +160,6 @@ class TestRequestMapping:
         assert request.provider == "openai"
         assert request.model == "gpt-4o-mini"
         assert request.input == "book a demo"
-        assert request.temperature == 0.3
-        assert request.top_p == 0.9
         assert request.reasoning_effort == "low"
         assert request.credential_name == "voice-key"
         assert not hasattr(request, "is_byok_enabled")
