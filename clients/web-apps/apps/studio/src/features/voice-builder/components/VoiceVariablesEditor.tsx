@@ -11,12 +11,17 @@ import {
   toVariableRows,
 } from "@/features/dynamic-config-panel";
 
-import { VOICE_FIELDS } from "../constants/voice-builder.constant";
 import { toVariableName } from "../utils/voice-builder.util";
 
 const ROW_GRID = "grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_4.5rem] items-center gap-2 px-3";
 
 type VoiceVariablesEditorProps = {
+  /** Form field holding the name to value map. */
+  name: string;
+  /** Form field whose flag must be on for the runtime to fill placeholders, when the agent has one. */
+  enabledName?: string;
+  /** Where placeholders can be typed, for the empty hint, e.g. "persona or instructions". */
+  sourceLabel: string;
   /** Placeholders the prompt uses, so a variable the prompt never mentions can say so. */
   usedNames: string[];
   /** Placeholders the prompt uses that no variable defines yet. */
@@ -32,9 +37,15 @@ const Placeholder = ({ name }: { name: string }) => (
 );
 
 /** Name and value rows that fill the prompt's `{{name}}` placeholders, with an add row beneath. */
-export const VoiceVariablesEditor = ({ usedNames, missingNames }: VoiceVariablesEditorProps) => {
+export const VoiceVariablesEditor = ({
+  name,
+  enabledName,
+  sourceLabel,
+  usedNames,
+  missingNames,
+}: VoiceVariablesEditorProps) => {
   const { setValue, getValues } = useFormContext();
-  const { field, fieldState } = useController({ name: VOICE_FIELDS.variables });
+  const { field, fieldState } = useController({ name });
   const [nameDraft, setNameDraft] = useState("");
   const [valueDraft, setValueDraft] = useState("");
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -50,12 +61,12 @@ export const VoiceVariablesEditor = ({ usedNames, missingNames }: VoiceVariables
   // IMPORTANT NOTE: the runtime skips every variable while the stored enabled flag is false, and the
   // builder has no switch for it, so the flag follows whether any variable exists.
   useEffect(() => {
-    if (hasVariables && getValues(VOICE_FIELDS.variablesEnabled) !== true)
-      setValue(VOICE_FIELDS.variablesEnabled, true, { shouldDirty: false });
-  }, [hasVariables, getValues, setValue]);
+    if (enabledName && hasVariables && getValues(enabledName) !== true)
+      setValue(enabledName, true, { shouldDirty: false });
+  }, [enabledName, hasVariables, getValues, setValue]);
 
   const writeVariables = (next: Record<string, unknown>) =>
-    setValue(VOICE_FIELDS.variables, next, { shouldDirty: true, shouldValidate: true });
+    setValue(name, next, { shouldDirty: true, shouldValidate: true });
 
   const addVariable = () => {
     if (!canAdd) return;
@@ -65,8 +76,8 @@ export const VoiceVariablesEditor = ({ usedNames, missingNames }: VoiceVariables
     nameInputRef.current?.focus();
   };
 
-  const startDefining = (name: string) => {
-    setNameDraft(name);
+  const startDefining = (missingName: string) => {
+    setNameDraft(missingName);
     valueInputRef.current?.focus();
   };
 
@@ -82,18 +93,18 @@ export const VoiceVariablesEditor = ({ usedNames, missingNames }: VoiceVariables
         <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-body-sm text-ink">
           <WarningIcon aria-hidden="true" className="size-4 shrink-0 text-warn" />
           <span className="mr-0.5">Used in the prompt but not defined:</span>
-          {missingNames.map((name) => (
+          {missingNames.map((missingName) => (
             <Button
-              key={name}
+              key={missingName}
               type="button"
               variant="outline"
               size="xs"
               className="font-mono"
-              aria-label={`Define ${name}`}
-              onClick={() => startDefining(name)}
+              aria-label={`Define ${missingName}`}
+              onClick={() => startDefining(missingName)}
             >
               <PlusIcon aria-hidden="true" className="size-3" />
-              {name}
+              {missingName}
             </Button>
           ))}
         </div>
@@ -159,8 +170,8 @@ export const VoiceVariablesEditor = ({ usedNames, missingNames }: VoiceVariables
         ) : (
           showEmptyHint && (
             <p className="px-3 py-2.5 text-hint text-muted-foreground">
-              No variables yet. Type <span className="font-mono">{"{{name}}"}</span> in the persona,
-              instructions, or introduction, then give it a value here.
+              No variables yet. Type <span className="font-mono">{"{{name}}"}</span> in the{" "}
+              {sourceLabel}, then give it a value here.
             </p>
           )
         )}

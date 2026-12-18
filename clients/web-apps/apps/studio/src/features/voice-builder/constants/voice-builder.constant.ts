@@ -83,25 +83,21 @@ export const VOICE_BUILDER_SECTION_META: Record<VoiceBuilderSectionId, VoiceBuil
   prompt: {
     id: "prompt",
     label: "Prompt",
-    description: "Who the agent is, what it must achieve, and how it opens the call.",
     icon: ChatTextIcon,
   },
   engine: {
     id: "engine",
     label: "Engine",
-    description: "The model that thinks, and the voice it hears and speaks with.",
     icon: CpuIcon,
   },
   context: {
     id: "context",
     label: "Context",
-    description: "What the agent can look up during a call.",
     icon: BookOpenTextIcon,
   },
   tools: {
     id: "tools",
     label: "Tools",
-    description: "Actions the agent can take during a call.",
     icon: WrenchIcon,
   },
   handover: {
@@ -113,8 +109,6 @@ export const VOICE_BUILDER_SECTION_META: Record<VoiceBuilderSectionId, VoiceBuil
   privacy: {
     id: "privacy",
     label: "Privacy",
-    description:
-      "Personal data removed from transcripts and audio before they are stored or delivered.",
     icon: ShieldCheckIcon,
   },
 };

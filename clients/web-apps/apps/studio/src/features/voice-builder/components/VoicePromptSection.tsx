@@ -11,7 +11,7 @@ import {
 import type { ReactNode } from "react";
 import { useFormContext } from "react-hook-form";
 
-import { VoiceAgentPromptAction } from "@/features/dynamic-config-panel";
+import { PersonaPromptAction } from "@/features/dynamic-config-panel";
 
 import { VOICE_AGENT_TEMPLATES, VOICE_FIELDS } from "../constants/voice-builder.constant";
 import type { VoiceAgentTemplate } from "../types/voice-builder.type";
@@ -27,6 +27,7 @@ import {
 import { VoiceBuilderSection } from "./VoiceBuilderSection";
 import { VoiceOpeningFields } from "./VoiceOpeningFields";
 import { VoiceStage } from "./VoiceStage";
+import { VoiceStageVariables } from "./VoiceStageVariables";
 import { VoiceTabHeading } from "./VoiceTabHeading";
 import { VoiceVariablesEditor } from "./VoiceVariablesEditor";
 
@@ -35,28 +36,6 @@ type VoicePromptSectionProps = {
   /** Renders a persona or instructions field without the Variables popover button. */
   renderPromptField: (name: string) => ReactNode;
 };
-
-/** Placeholders one stage's fields use, so each stage shows only the variables it writes. */
-const StageVariables = ({ names, emptyHint }: { names: string[]; emptyHint: string }) => (
-  <div className="flex flex-wrap items-center gap-1.5">
-    <span className="flex items-center gap-1 font-mono text-label uppercase text-muted-foreground">
-      <BracketsCurlyIcon aria-hidden="true" className="size-3.5" />
-      Variables
-    </span>
-    {names.length ? (
-      names.map((name) => (
-        <span
-          key={name}
-          className="rounded bg-sunken px-1.5 py-0.5 font-mono text-hint text-primary-text"
-        >
-          {`{{${name}}}`}
-        </span>
-      ))
-    ) : (
-      <span className="text-hint text-muted-foreground">{emptyHint}</span>
-    )}
-  </div>
-);
 
 /** Prompt fields a template overwrites, so Undo can restore exactly those. */
 const TEMPLATE_FIELDS = [
@@ -110,7 +89,7 @@ export const VoicePromptSection = ({ renderField, renderPromptField }: VoiceProm
   return (
     <VoiceBuilderSection
       id="prompt"
-      action={<VoiceAgentPromptAction />}
+      action={<PersonaPromptAction />}
       intro={
         <div>
           <VoiceTabHeading label="Prompt" title="Who the agent is and how it talks" />
@@ -160,7 +139,7 @@ export const VoicePromptSection = ({ renderField, renderPromptField }: VoiceProm
         >
           {renderPromptField(VOICE_FIELDS.role)}
           {renderPromptField(VOICE_FIELDS.goal)}
-          <StageVariables
+          <VoiceStageVariables
             names={getPersonaVariables(values)}
             emptyHint="No variables in the persona yet."
           />
@@ -176,7 +155,7 @@ export const VoicePromptSection = ({ renderField, renderPromptField }: VoiceProm
           mark={marks.instructions}
         >
           {renderPromptField(VOICE_FIELDS.instructions)}
-          <StageVariables
+          <VoiceStageVariables
             names={getInstructionVariables(values)}
             emptyHint="No variables in the instructions yet."
           />
@@ -203,6 +182,9 @@ export const VoicePromptSection = ({ renderField, renderPromptField }: VoiceProm
           mark={marks.variables}
         >
           <VoiceVariablesEditor
+            name={VOICE_FIELDS.variables}
+            enabledName={VOICE_FIELDS.variablesEnabled}
+            sourceLabel="persona, instructions, or introduction"
             usedNames={getUsedVariables(values)}
             missingNames={getUndefinedVariables(values)}
           />
