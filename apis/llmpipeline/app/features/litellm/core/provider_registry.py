@@ -188,6 +188,8 @@ PROVIDER_MODEL_MAP: dict[str, dict[str, dict[str, str | None]]] = {
         "gemini-2.5-flash": {"input": "Gemini25FlashInput", "output": "Gemini25FlashOutput", "cache": "Gemini25FlashCached"},
         "gemini-2.5-flash-lite": {"input": "Gemini25FlashLiteInput", "output": "Gemini25FlashLiteOutput", "cache": "Gemini25FlashLiteCached"},
         "gemini-3.1-flash-lite": {"input": "Gemini31FlashLiteInput", "output": "Gemini31FlashLiteOutput", "cache": "Gemini31FlashLiteCached"},
+        "gemini-embedding-001": {"service": "GeminiEmbeddingV1"},
+        "gemini-embedding-2-preview": {"service": "GeminiEmbeddingV2Preview"},
     },
     "ollama": {
         "llama3.1": {"input": None, "output": None, "cache": None},

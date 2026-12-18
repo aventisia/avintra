@@ -15,6 +15,7 @@ from app.utils.file_converter_utils import (
     file_to_base64,
 )
 
+from app.features.llm_providers.provider_dispatcher import decide
 from .kb_integration import augment_with_kb_context
 from .skill_integration import augment_with_skill_context
 from ..core.credit_utils import (
@@ -30,10 +31,8 @@ from ..core.credentials import resolve_credential_name
 from ..core.litellm_service import litellm_service
 from ..core.provider_registry import (
     get_credit_service_type,
-    normalize_provider,
     should_post_usage,
     validate_model,
-    validate_provider,
 )
 from ..core.schemas import LLMGenerationChunk, LLMGenerationRequest, LLMGenerationResponse
 from ..core.streaming_job_manager import v2_job_manager
@@ -266,8 +265,7 @@ class GenerationService:
     async def generate(self, req: LLMGenerationRequest, user: User) -> LLMGenerationResponse:
         # Normalize legacy provider aliases (e.g. "googlegemini" -> "gemini")
         # so the v2 route accepts the same names the legacy provider used.
-        req.provider = normalize_provider(req.provider)
-        validate_provider(req.provider, req.credential_name)
+        req.provider = decide(req.provider, req.credential_name)
         validate_model(req.provider, req.model, req.credential_name)
         check_sufficient_credits(req.credential_name, req.provider, user.access_token)
         await augment_with_kb_context(req, user)
@@ -330,8 +328,7 @@ class GenerationService:
         """
         # Normalize legacy provider aliases (e.g. "googlegemini" -> "gemini")
         # so the v2 route accepts the same names the legacy provider used.
-        req.provider = normalize_provider(req.provider)
-        validate_provider(req.provider, req.credential_name)
+        req.provider = decide(req.provider, req.credential_name)
         validate_model(req.provider, req.model, req.credential_name)
         check_sufficient_credits(req.credential_name, req.provider, user.access_token)
         await augment_with_kb_context(req, user)
