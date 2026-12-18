@@ -1,0 +1,41 @@
+meta {
+  name: Update skill file blocked in PROD (expect 400)
+  type: http
+  seq: 19
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{PROD_SKILL_ID}}/files/{{PROD_SKILL_FILE_ID}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PROD_TD_ACCESS_TOKEN}}
+}
+
+headers {
+  X-Env-Type: Prod
+}
+
+body:json {
+  {
+    "content": "PROD guard update"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  const message = typeof body?.message === "string" ? body.message : "";
+  if (res.getStatus() === 400 && message.includes("PROD environment")) {
+    bru.pass("Skill file updates are correctly blocked in PROD");
+  } else {
+    bru.fail("Expected 400 PROD guard, got " + res.getStatus() + " - " + message);
+  }
+}
+
+docs {
+  > Editing a skill file's content is blocked when `X-Env-Type` is `Prod`.
+  > Uses the existing `PROD_SKILL_ID`, `PROD_SKILL_FILE_ID` and
+  > `PROD_TD_ACCESS_TOKEN` fixtures.
+}

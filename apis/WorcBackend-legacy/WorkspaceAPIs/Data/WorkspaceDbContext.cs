@@ -60,6 +60,7 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<KnowledgeBaseFile>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<Skill>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<SkillFile>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
+        modelBuilder.Entity<SkillVersion>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<TenantSkill>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<Tool>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<TenantPlatformTool>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
@@ -109,6 +110,8 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<ApiKey>().HasOne(one => one.LastModifiedByUser).WithMany().HasForeignKey(f => f.LastModifiedByUserId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Skill>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();
         modelBuilder.Entity<SkillFile>().HasIndex(index => new { index.SkillId, index.FileName }).IsUnique();
+        modelBuilder.Entity<SkillVersion>().HasIndex(index => new { index.SkillId, index.VersionNumber }).IsUnique();
+        modelBuilder.Entity<SkillVersion>().HasIndex(index => index.SkillId).IsUnique().HasDatabaseName("IX_ai_SkillVersions_SkillId_Current").HasFilter("\"IsCurrent\" = true");
         modelBuilder.Entity<TenantSkill>().HasIndex(index => new { index.TenantId, index.SkillId }).IsUnique();
         modelBuilder.Entity<Tool>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();
         modelBuilder.Entity<PlatformTool>().HasIndex(index => index.Name).IsUnique();
@@ -260,6 +263,13 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<User_Tool>().HasOne(one => one.Tool).WithMany().HasForeignKey(f => f.ToolId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<User_Tool>().HasOne(one => one.Credential).WithMany().HasForeignKey(f => f.CredentialId).OnDelete(DeleteBehavior.SetNull);
         modelBuilder.Entity<User_Tool>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<SkillVersion>()
+            .HasOne(one => one.Skill)
+            .WithMany()
+            .HasForeignKey(fKey => fKey.SkillId)
+            .IsRequired()
+            .OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<TenantSkill>().HasOne(one => one.Skill).WithMany().HasForeignKey(f => f.SkillId).OnDelete(DeleteBehavior.Cascade);
 
@@ -445,6 +455,7 @@ public class WorkspaceDbContext : DbContext
     public DbSet<ResourceFlowAccess> ResourceFlowAccesses { get; set; }
     public DbSet<Skill> Skills { get; set; }
     public DbSet<SkillFile> SkillFiles { get; set; }
+    public DbSet<SkillVersion> SkillVersions { get; set; }
     public DbSet<TenantSkill> TenantSkills { get; set; }
     public DbSet<Tool> Tools { get; set; }
     public DbSet<PlatformTool> PlatformTools { get; set; }

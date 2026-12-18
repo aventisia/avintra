@@ -1,0 +1,40 @@
+meta {
+  name: Rename skill file blocked for PROD parent despite DEV header (expect 400)
+  type: http
+  seq: 25
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{PROD_SKILL_ID}}/files/{{PROD_SKILL_FILE_ID}}/rename
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PROD_TD_ACCESS_TOKEN}}
+}
+
+headers {
+  X-Env-Type: Dev
+}
+
+body:json {
+  {
+    "fileName": "renamed.md"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  const message = typeof body?.message === "string" ? body.message : "";
+  if (res.getStatus() === 400 && message.includes("published (PROD)")) {
+    bru.pass("Skill file renames are correctly blocked for a PROD parent");
+  } else {
+    bru.fail("Expected PROD parent guard, got " + res.getStatus() + " - " + message);
+  }
+}
+
+docs {
+  > Uses a PROD skill with `X-Env-Type: Dev` to verify the persisted parent's
+  > environment blocks child file renames too.
+}

@@ -1,13 +1,12 @@
 export interface SkillFileDto {
   id: string;
+  skillId?: string;
   fileName: string;
-  fileSize: string;
-  contentType?: string;
-  fileType: string;
+  content?: string | null;
+  fileType?: string | null;
   isRunnable: boolean;
   runnablePackages?: string | null;
   runnableTimeoutSeconds?: number | null;
-  content?: string;
-  createdBy: string;
-  createdOn: Date | string;
+  createdBy?: string | null;
+  createdOn?: string | Date | null;
 }

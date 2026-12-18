@@ -1,0 +1,160 @@
+meta {
+  name: Saving unchanged root SKILL.md still syncs front-matter metadata
+  type: http
+  seq: 46
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{UNCHANGED_META_SKILL_ID}}/files/{{UNCHANGED_META_FILE_ID}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{UNCHANGED_META_TOKEN}}
+}
+
+body:json {
+  {
+    "content": "---\nname: {{UNCHANGED_META_INITIAL_NAME}}\ndescription: Original description\n---\n# Sync"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const stamp = Date.now();
+  const initialName = `unchanged-meta-${stamp}`;
+  const initialSkillMd = `---\nname: ${initialName}\ndescription: Original description\n---\n# Sync`;
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: initialName,
+      description: "Original description",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the unchanged-meta skill: " + JSON.stringify(skill?.data));
+  }
+
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "SKILL.md", content: initialSkillMd, fileType: "markdown" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register SKILL.md: " + JSON.stringify(file?.data));
+  }
+
+  const updateDetails = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "PUT",
+    headers,
+    data: {
+      id: skillId,
+      name: initialName,
+      description: "Changed via Edit skill",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  if (updateDetails?.status !== 200) {
+    throw new Error("Could not update skill details: " + JSON.stringify(updateDetails?.data));
+  }
+
+  bru.setVar("UNCHANGED_META_SKILL_ID", skillId);
+  bru.setVar("UNCHANGED_META_FILE_ID", fileId);
+  bru.setVar("UNCHANGED_META_TOKEN", token);
+  bru.setVar("UNCHANGED_META_INITIAL_NAME", initialName);
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("an unchanged root SKILL.md save syncs description from front matter", function () {
+    expect(res.status).to.equal(200);
+    expect(res.getBody().message).to.include("updated");
+  });
+}
+
+script:post-response {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const skillId = bru.getVar("UNCHANGED_META_SKILL_ID");
+  const authHeaders = { Authorization: `Bearer ${bru.getVar("UNCHANGED_META_TOKEN")}` };
+  const jsonHeaders = { ...authHeaders, "Content-Type": "application/json" };
+  const initialSkillMd = `---\nname: ${bru.getVar("UNCHANGED_META_INITIAL_NAME")}\ndescription: Original description\n---\n# Sync`;
+
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}`,
+    method: "GET",
+    headers: authHeaders,
+  });
+  if (skill?.data?.data?.description !== "Original description") {
+    bru.fail("Unchanged SKILL.md save did not sync the front-matter description: " + JSON.stringify(skill?.data));
+    return;
+  }
+
+  const versions = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/versions`,
+    method: "GET",
+    headers: authHeaders,
+  });
+  if ((versions?.data?.data ?? []).length !== 4) {
+    bru.fail("Expected 4 versions after metadata sync: " + JSON.stringify(versions?.data));
+    return;
+  }
+
+  const repeat = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files/${bru.getVar("UNCHANGED_META_FILE_ID")}`,
+    method: "PUT",
+    headers: jsonHeaders,
+    data: { content: initialSkillMd },
+  });
+  const versionsAfter = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/versions`,
+    method: "GET",
+    headers: authHeaders,
+  });
+  if (
+    repeat?.status !== 200 ||
+    !String(repeat?.data?.message ?? "").includes("unchanged") ||
+    (versionsAfter?.data?.data ?? []).length !== 4
+  ) {
+    bru.fail(
+      "A truly unchanged save should not add a version: " +
+        JSON.stringify({ repeat: repeat?.data, versionsAfter: versionsAfter?.data }),
+    );
+  } else {
+    bru.pass("Unchanged SKILL.md save synced metadata once and then skipped duplicate versions");
+  }
+}
+
+docs {
+  > After the skill description is changed through the Edit skill dialog, saving
+  > root `SKILL.md` with unchanged content still reapplies its front-matter
+  > description/name, and a second identical save creates no duplicate version.
+}

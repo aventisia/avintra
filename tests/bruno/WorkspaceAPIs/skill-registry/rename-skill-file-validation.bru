@@ -1,0 +1,140 @@
+meta {
+  name: Rename skill file validates paths, duplicates and root SKILL.md
+  type: http
+  seq: 50
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{RENAME_VALIDATION_SKILL_ID}}/files/{{RENAME_VALIDATION_FILE_ID}}/rename
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{RENAME_VALIDATION_TOKEN}}
+}
+
+body:json {
+  {
+    "fileName": "../escape.md"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `rename-validation-${Date.now()}`,
+      description: "Skill file rename validation",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the rename-validation skill: " + JSON.stringify(skill?.data));
+  }
+
+  for (const fileName of ["a.md", "b.md", "SKILL.md"]) {
+    const registered = await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${skillId}/files`,
+      method: "POST",
+      headers,
+      data: { fileName, content: `# ${fileName}`, fileType: "Markdown" },
+    });
+    if (registered?.status !== 201) {
+      throw new Error(`Could not register ${fileName}: ` + JSON.stringify(registered?.data));
+    }
+    if (fileName === "a.md") bru.setVar("RENAME_VALIDATION_FILE_ID", registered.data.data.id);
+    if (fileName === "SKILL.md") bru.setVar("RENAME_VALIDATION_ROOT_FILE_ID", registered.data.data.id);
+  }
+
+  bru.setVar("RENAME_VALIDATION_SKILL_ID", skillId);
+  bru.setVar("RENAME_VALIDATION_TOKEN", token);
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("an unsafe path is rejected", function () {
+    expect(res.getBody().message).to.include("Invalid file path");
+  });
+}
+
+script:post-response {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const skillId = bru.getVar("RENAME_VALIDATION_SKILL_ID");
+  const headers = {
+    Authorization: `Bearer ${bru.getVar("RENAME_VALIDATION_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+
+  const duplicate = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files/${bru.getVar("RENAME_VALIDATION_FILE_ID")}/rename`,
+    method: "PUT",
+    headers,
+    data: { fileName: "B.MD" },
+  });
+  if (duplicate?.status !== 409 || !String(duplicate?.data?.message).includes("already exists")) {
+    bru.fail("Expected 409 for a case-insensitive duplicate: " + JSON.stringify(duplicate?.data));
+    return;
+  }
+
+  const toRoot = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files/${bru.getVar("RENAME_VALIDATION_FILE_ID")}/rename`,
+    method: "PUT",
+    headers,
+    data: { fileName: "skill.MD" },
+  });
+  if (toRoot?.status !== 400 || !String(toRoot?.data?.message).includes("root SKILL.md")) {
+    bru.fail("Expected 400 when renaming to root SKILL.md: " + JSON.stringify(toRoot?.data));
+    return;
+  }
+
+  const fromRoot = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files/${bru.getVar("RENAME_VALIDATION_ROOT_FILE_ID")}/rename`,
+    method: "PUT",
+    headers,
+    data: { fileName: "instructions.md" },
+  });
+  if (fromRoot?.status !== 400 || !String(fromRoot?.data?.message).includes("Root SKILL.md")) {
+    bru.fail("Expected 400 when renaming root SKILL.md: " + JSON.stringify(fromRoot?.data));
+    return;
+  }
+
+  const files = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "GET",
+    headers,
+  });
+  const names = (files?.data?.data ?? []).map((file) => file.fileName).sort();
+  if (JSON.stringify(names) !== JSON.stringify(["SKILL.md", "a.md", "b.md"])) {
+    bru.fail("Rejected renames changed the file list: " + JSON.stringify(names));
+  } else {
+    bru.pass("Unsafe, duplicate, root-target and root-source renames changed nothing");
+  }
+}
+
+docs {
+  > Verifies unsafe paths (400), case-insensitive duplicates (409), renaming
+  > another file to root SKILL.md (400), and renaming root SKILL.md (400) all
+  > leave the skill files untouched.
+}

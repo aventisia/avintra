@@ -1,17 +1,31 @@
-import { toast } from "@avplatform/ui/sonner";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
-import type { FileQueueItem } from "./file-upload.type";
-import { deduplicateFiles, fileToText } from "./file-upload.util";
+import {
+  validateSkillFileContent,
+  validateSkillFilePath,
+} from "../../../utils/skill-file-path.util";
+import type { FileQueueItem, SkillUploadFile } from "./file-upload.type";
+import { fileToText } from "./file-upload.util";
+
+const MAX_SKILL_FILES = 100;
+const MAX_FILE_BYTES = 1024 * 1024;
+const MAX_TOTAL_BYTES = 5 * 1024 * 1024;
+
+type UseFileUploadQueueOptions = {
+  existingPaths: string[];
+  existingFileCount: number;
+};
 
 /**
- * Manages the skill file upload queue.
+ * Manages the skill file upload queue and validates paths, duplicates, emptiness and size.
  */
-export const useFileUploadQueue = () => {
+export const useFileUploadQueue = ({
+  existingPaths,
+  existingFileCount,
+}: UseFileUploadQueueOptions) => {
   const [fileQueue, setFileQueue] = useState<FileQueueItem[]>([]);
   const [activeFileId, setActiveFileId] = useState<string | null>(null);
 
-  /** Update the status fields of a single file in the queue */
   const updateFileStatus = useCallback(
     (
       id: string,
@@ -22,31 +36,90 @@ export const useFileUploadQueue = () => {
     [],
   );
 
-  /** Handle new files being dropped or selected — deduplicates before adding */
-  const onDrop = useCallback(
-    async (acceptedFiles: File[]) => {
-      const dedupedFiles = deduplicateFiles(fileQueue, acceptedFiles);
-
-      if (dedupedFiles.length < acceptedFiles.length) {
-        const skipped = acceptedFiles.length - dedupedFiles.length;
-        toast.info(`${skipped} duplicate file(s) skipped`);
-      }
-
-      // Read files as plain text and queue them
-      const newItems: FileQueueItem[] = await Promise.all(
-        dedupedFiles.map(async (file) => ({
-          id: crypto.randomUUID(),
-          file,
-          content: await fileToText(file),
-          dataUri: "",
-          status: "queued" as const,
-          stageMessage: "Queued",
-        })),
+  const onDropFiles = useCallback(
+    async (incoming: SkillUploadFile[]) => {
+      const prepared = await Promise.all(
+        incoming.map(async (item) => {
+          const id = crypto.randomUUID();
+          let content = "";
+          let readError: string | null = null;
+          if (item.file.size <= MAX_FILE_BYTES) {
+            try {
+              content = await fileToText(item.file);
+            } catch {
+              readError = "Could not read this file as text.";
+            }
+          }
+          return { id, item, content, readError };
+        }),
       );
 
-      setFileQueue((prev) => [...prev, ...newItems]);
+      setFileQueue((prev) => {
+        const plannedPaths = [
+          ...existingPaths,
+          ...prev.filter((item) => item.status !== "failed").map((item) => item.relativePath),
+        ];
+        let acceptedCount =
+          existingFileCount + prev.filter((item) => item.status !== "failed").length;
+        let queuedBytes = prev
+          .filter((item) => item.status !== "failed")
+          .reduce((total, item) => total + new TextEncoder().encode(item.content).length, 0);
+
+        const newItems: FileQueueItem[] = [];
+        for (const entry of prepared) {
+          const { id, item, content, readError } = entry;
+          let errorMessage: string | null = null;
+          const trimmedPath = item.relativePath.trim();
+
+          errorMessage = validateSkillFilePath(trimmedPath, plannedPaths);
+
+          if (!errorMessage && item.file.size > MAX_FILE_BYTES) {
+            errorMessage = "File is too large (max 1 MB per file).";
+          }
+
+          if (!errorMessage && readError) {
+            errorMessage = readError;
+          }
+
+          if (!errorMessage && content.trim().length === 0) {
+            errorMessage = "File is empty.";
+          }
+
+          if (!errorMessage) {
+            errorMessage = validateSkillFileContent(content);
+          }
+
+          if (!errorMessage && acceptedCount >= MAX_SKILL_FILES) {
+            errorMessage = `A skill can have at most ${MAX_SKILL_FILES} files.`;
+          }
+
+          if (!errorMessage) {
+            queuedBytes += new TextEncoder().encode(content).length;
+            if (queuedBytes > MAX_TOTAL_BYTES) {
+              errorMessage = "Selected files are too large (max 5 MB total).";
+            }
+          }
+
+          if (!errorMessage) {
+            plannedPaths.push(trimmedPath);
+            acceptedCount += 1;
+          }
+
+          newItems.push({
+            id,
+            file: item.file,
+            relativePath: trimmedPath || item.relativePath,
+            content,
+            status: errorMessage ? "failed" : "queued",
+            stageMessage: errorMessage ? "Invalid file" : "Queued",
+            errorMessage: errorMessage ?? undefined,
+          });
+        }
+
+        return [...prev, ...newItems];
+      });
     },
-    [fileQueue],
+    [existingPaths, existingFileCount],
   );
 
   const handleRemoveFile = useCallback((id: string) => {
@@ -81,12 +154,15 @@ export const useFileUploadQueue = () => {
     [updateFileStatus],
   );
 
-  // -- Derived state ---------------------------------------------------------
-
   const completedCount = fileQueue.filter((f) => f.status === "completed").length;
+  const queuedCount = fileQueue.filter((f) => f.status === "queued").length;
   const totalCount = fileQueue.length;
   const activeFile = activeFileId ? fileQueue.find((f) => f.id === activeFileId) : null;
   const isPending = fileQueue.some((f) => f.status === "registering");
+  const hasInvalidFiles = useMemo(
+    () => fileQueue.some((f) => f.status === "failed" && f.stageMessage === "Invalid file"),
+    [fileQueue],
+  );
 
   return {
     fileQueue,
@@ -94,8 +170,10 @@ export const useFileUploadQueue = () => {
     activeFile,
     isPending,
     completedCount,
+    queuedCount,
     totalCount,
-    onDrop,
+    hasInvalidFiles,
+    onDropFiles,
     handleRemoveFile,
     setActive,
     markCompleted,
