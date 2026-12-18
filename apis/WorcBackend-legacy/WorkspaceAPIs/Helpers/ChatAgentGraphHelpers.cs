@@ -17,6 +17,26 @@ public static class ChatAgentGraphHelpers
     public const string ChatAgentNodeName = "CreateConversationAIAgent";
 
     /// <summary>
+    /// Input key holding the persona role.
+    /// </summary>
+    public const string RoleKey = "__Role__Conversation";
+
+    /// <summary>
+    /// Input key holding the persona goal.
+    /// </summary>
+    public const string GoalKey = "__Goal__Conversation";
+
+    /// <summary>
+    /// Input key holding the instructions, the agent's whole system prompt before Role and Goal existed.
+    /// </summary>
+    public const string InstructionsKey = "__Prompt__Conversation";
+
+    /// <summary>
+    /// Input key holding the dynamic variable defaults.
+    /// </summary>
+    public const string VariablesKey = "__Variables__Conversation";
+
+    /// <summary>
     /// Structural node types from the generic agent shape that are never allowed in a ChatAgent.
     /// </summary>
     public static readonly HashSet<string> ForbiddenNodeTypes = new(StringComparer.OrdinalIgnoreCase)

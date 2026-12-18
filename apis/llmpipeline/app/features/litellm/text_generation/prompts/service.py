@@ -23,6 +23,7 @@ PAYLOAD_PLACEHOLDER = "{{PAYLOAD_CONTENT}}"
 TEMPLATE_DIR = Path(__file__).parent
 
 CHAT_AGENT_TARGET = "ChatAgentSystemPrompt"
+CHAT_AGENT_PERSONA_TARGET = "ChatAgentPersona"
 VOICE_AGENT_TARGET = "VoiceAgentSystemPrompt"
 IMAGE_AGENT_TARGET = "ImageAgentPrompt"
 TEMPLATE_TARGET = "Template"
@@ -58,6 +59,12 @@ def _template_file_name(prompt_target: str, ref_type: str, payload: str) -> str:
             if is_improve
             else "GenerateChatAgentPromptInstructions.txt"
         )
+    if target == CHAT_AGENT_PERSONA_TARGET.lower():
+        return (
+            "ImproveChatAgentPersonaInstructions.txt"
+            if is_improve
+            else "GenerateChatAgentPersonaInstructions.txt"
+        )
     if target == VOICE_AGENT_TARGET.lower():
         return (
             "ImproveVoiceAgentPromptInstructions.txt"
@@ -80,7 +87,11 @@ def _template_file_name(prompt_target: str, ref_type: str, payload: str) -> str:
 
 def _temperature_for(prompt_target: str) -> float:
     target = prompt_target.strip().lower()
-    if target in (CHAT_AGENT_TARGET.lower(), VOICE_AGENT_TARGET.lower()):
+    if target in (
+        CHAT_AGENT_TARGET.lower(),
+        CHAT_AGENT_PERSONA_TARGET.lower(),
+        VOICE_AGENT_TARGET.lower(),
+    ):
         return AGENT_TARGET_TEMPERATURE
     return DEFAULT_TEMPERATURE
 

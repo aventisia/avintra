@@ -91,7 +91,10 @@ public static class InitialNodesAndEdgesUtil
 
         var chatInputs = new[]
         {
+            new { Key = "__Role__Conversation", Value = (object?)"" },
+            new { Key = "__Goal__Conversation", Value = (object?)"" },
             new { Key = "__Prompt__Conversation", Value = (object?)"" },
+            new { Key = "__Variables__Conversation", Value = (object?)new { } },
             new
             {
                 Key = "__ModelConfig__Conversation",
