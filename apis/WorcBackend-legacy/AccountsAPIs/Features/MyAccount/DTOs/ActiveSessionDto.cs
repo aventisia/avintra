@@ -37,12 +37,6 @@ public class ActiveSessionDto
     public string? Location { get; set; }
 
     /// <summary>
-    /// Gets or sets the refresh token for the session.
-    /// </summary>
-    [MaxLength(100)]
-    public required string RefreshToken { get; set; }
-
-    /// <summary>
     /// Gets or sets the date and time when the session expires.
     /// </summary>
     public DateTimeOffset SessionExpiresOn { get; set; }
@@ -67,6 +61,11 @@ public class ActiveSessionDto
     /// </summary>
     [ForeignKey("UserId")]
     public virtual AccountUser? User { get; set; }
+
+    /// <summary>
+    /// Gets or sets whether the request was made with this session.
+    /// </summary>
+    public bool IsCurrentSession { get; set; }
 
     /// <summary>
     /// Gets or sets the version number used for row versioning. Row versioning helps detect conflicts between concurrent transactions

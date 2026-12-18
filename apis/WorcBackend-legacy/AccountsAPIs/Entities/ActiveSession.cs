@@ -49,6 +49,12 @@ public class ActiveSession
     public required string RefreshToken { get; set; }
 
     /// <summary>
+    /// Gets or sets the refresh token the last refresh replaced; it stays valid only for a few seconds after that refresh.
+    /// </summary>
+    [MaxLength(100)]
+    public string? PreviousRefreshToken { get; set; }
+
+    /// <summary>
     /// Gets or sets the date and time when the session expires.
     /// </summary>
     public DateTimeOffset SessionExpiresOn { get; set; }
