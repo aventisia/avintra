@@ -10,13 +10,45 @@
   "fields": [
     {
       "direction": "Input",
+      "type": "textarea",
+      "name": "__Role__Conversation",
+      "label": "Role",
+      "description": "Who the agent is and how it presents itself.",
+      "defaultValue": "",
+      "required": false,
+      "category": "Prompt"
+    },
+    {
+      "direction": "Input",
+      "type": "textarea",
+      "name": "__Goal__Conversation",
+      "label": "Goal",
+      "description": "What the agent should achieve in the conversation.",
+      "defaultValue": "",
+      "required": false,
+      "category": "Prompt"
+    },
+    {
+      "direction": "Input",
       "type": "prompt-input-v2",
       "name": "__Prompt__Conversation",
+      "label": "Instructions",
+      "description": "Rules and guidance the agent follows in every reply.",
       "required": false,
       "min": 16,
       "defaultValue": "",
       "showTokenCount": false,
-      "category": "System Prompt"
+      "category": "Prompt"
+    },
+    {
+      "direction": "Input",
+      "type": "json-editor",
+      "name": "__Variables__Conversation",
+      "label": "Variables",
+      "description": "Default values for {{name}} placeholders used in the role, goal, and instructions. Names without a default are left as written.",
+      "defaultValue": {},
+      "required": false,
+      "category": "Prompt"
     },
     {
       "direction": "Input",
@@ -33,7 +65,7 @@
       },
       "required": false,
       "showJsonOutput": false,
-      "category": "Model"
+      "category": "Engine"
     },
     {
       "direction": "Input",
@@ -51,7 +83,7 @@
       "showJsonOutput": false,
       "hideByok": true,
       "specialty": "stt",
-      "category": "Voice"
+      "category": "Engine"
     },
     {
       "direction": "Input",
@@ -69,7 +101,7 @@
       "showJsonOutput": false,
       "hideByok": true,
       "specialty": "tts",
-      "category": "Voice"
+      "category": "Engine"
     },
     {
       "direction": "Input",
@@ -81,7 +113,7 @@
         "speed": 1
       },
       "required": false,
-      "category": "Voice"
+      "category": "Engine"
     },
     {
       "direction": "Input",

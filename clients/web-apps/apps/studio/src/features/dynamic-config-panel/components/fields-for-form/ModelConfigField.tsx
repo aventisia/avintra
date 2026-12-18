@@ -453,19 +453,37 @@ const ModelConfigField = ({
     setValue(fieldNames.model, picked.model, { shouldDirty: true });
   };
 
+  const sliderLayout = inline
+    ? { size: "sm" as const, formatValue: (value: number) => value.toFixed(1) }
+    : {};
+
   const modelAdvancedSettings = (
     <>
       <Controller
         {...temperatureField}
         render={({ field }) => (
-          <SliderField label="Temperature" name={field.name} min={0} max={1.2} step={0.1} />
+          <SliderField
+            label="Temperature"
+            name={field.name}
+            min={0}
+            max={1.2}
+            step={0.1}
+            {...sliderLayout}
+          />
         )}
       />
 
       <Controller
         {...topPField}
         render={({ field }) => (
-          <SliderField label="TopP" name={field.name} min={0} max={1.2} step={0.1} />
+          <SliderField
+            label={inline ? "Top P" : "TopP"}
+            name={field.name}
+            min={0}
+            max={1.2}
+            step={0.1}
+            {...sliderLayout}
+          />
         )}
       />
 
@@ -481,7 +499,7 @@ const ModelConfigField = ({
       <InputField
         name={fieldNames.max_output_tokens}
         type="number"
-        label="Max output token"
+        label={inline ? "Max output tokens" : "Max output token"}
         fieldSize="sm"
         description="Maximum number of tokens the model may generate in its reply. Leave empty to use the model default; values must be greater than 0 (0 is invalid)."
       />
@@ -519,15 +537,30 @@ const ModelConfigField = ({
   const content = (
     <div className="w-full space-y-3.5">
       {!hideByok && (
-        <div className="flex flex-row items-center justify-between gap-8 rounded-lg border p-2.5 pt-1.5">
-          <div className="space-y-0.5">
-            <p className="text-xs font-medium leading-none">Bring your own API key</p>
-            <p className="text-2xs text-muted-foreground">
+        <div
+          className={cn(
+            "flex flex-row items-center justify-between",
+            inline
+              ? "gap-4 rounded-md border border-line px-3 py-2"
+              : "gap-8 rounded-lg border p-2.5 pt-1.5",
+          )}
+        >
+          <div className={cn(!inline && "space-y-0.5")}>
+            <p
+              className={cn(
+                "font-medium",
+                inline ? "text-[13px]/[18px] text-ink" : "text-xs leading-none",
+              )}
+            >
+              Bring your own API key
+            </p>
+            <p className={cn("text-muted-foreground", inline ? "text-hint" : "text-2xs")}>
               Use your own provider API key instead of platform-hosted models.
             </p>
           </div>
           <Switch
             size="sm"
+            aria-label="Bring your own API key"
             checked={showByok}
             onCheckedChange={(checked) => {
               setByokView(checked);
@@ -708,7 +741,17 @@ const ModelConfigField = ({
           </p>
         )}
 
-      {enableModelSetup && <div className="space-y-3.5">{modelAdvancedSettings}</div>}
+      {enableModelSetup &&
+        (inline ? (
+          <fieldset className="rounded-md bg-sunken/60 p-3">
+            <legend className="float-left mb-2 w-full font-mono text-label uppercase text-muted-foreground">
+              Response
+            </legend>
+            <div className="clear-both grid gap-3 lg:grid-cols-2">{modelAdvancedSettings}</div>
+          </fieldset>
+        ) : (
+          <div className="space-y-3.5">{modelAdvancedSettings}</div>
+        ))}
 
       {!hideVoiceConfig && currentModel?.voices?.length ? (
         <SelectField

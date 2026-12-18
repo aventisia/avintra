@@ -3,12 +3,12 @@ import { useUserSessionStore } from "@avplatform/ui/stores";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useShallow } from "zustand/react/shallow";
 
-import { generateVoiceAgentPrompt } from "../apis/prompt-generation-apis";
+import { generatePersonaPrompt } from "../apis/prompt-generation-apis";
 
 /**
- * Generates or refines a VoiceAgent Goal/Role/Instructions block and refreshes credit usage.
+ * Generates or refines an agent Goal/Role/Instructions block and refreshes credit usage.
  */
-export const useVoiceAgentPromptMutation = () => {
+export const usePersonaPromptMutation = () => {
   const { userSession } = useUserSessionStore(
     useShallow((state) => ({
       userSession: state.userSession,
@@ -18,7 +18,7 @@ export const useVoiceAgentPromptMutation = () => {
   const queryClient = useQueryClient();
 
   const { isPending, mutate, isSuccess, data } = useMutation({
-    mutationFn: generateVoiceAgentPrompt,
+    mutationFn: generatePersonaPrompt,
 
     onSuccess: () => {
       if (userSession?.deploymentType == "Commercial")

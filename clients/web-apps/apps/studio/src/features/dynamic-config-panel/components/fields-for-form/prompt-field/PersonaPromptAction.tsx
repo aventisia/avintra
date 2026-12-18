@@ -8,7 +8,8 @@ import { useShallow } from "zustand/react/shallow";
 import { useIsVersionHistoryRoute } from "@/features/version-history/hooks/useIsVersionHistoryRoute";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
-import { useVoiceAgentPromptMutation } from "../../../hooks/useVoiceAgentPromptMutation";
+import type { PersonaPromptTarget } from "../../../dtos/persona-prompt-dto";
+import { usePersonaPromptMutation } from "../../../hooks/usePersonaPromptMutation";
 import {
   VOICE_AGENT_GOAL_FIELD,
   VOICE_AGENT_INSTRUCTIONS_FIELD,
@@ -19,16 +20,32 @@ import {
 import { PromptActionButton } from "../../dcp-tabs/PromptActionButton";
 import { CommunityPromptUpgradeButton } from "./CommunityPromptUpgradeButton";
 
-type VoiceAgentPromptActionProps = {
+type PersonaFieldNames = { goal: string; role: string; instructions: string };
+
+const VOICE_PERSONA_FIELDS: PersonaFieldNames = {
+  goal: VOICE_AGENT_GOAL_FIELD,
+  role: VOICE_AGENT_ROLE_FIELD,
+  instructions: VOICE_AGENT_INSTRUCTIONS_FIELD,
+};
+
+type PersonaPromptActionProps = {
   /** Disables the action (e.g. read-only panel). */
   disabled?: boolean;
+  /** Form fields of the persona; defaults to the voice agent's. */
+  fields?: PersonaFieldNames;
+  /** Generation template; defaults to the voice agent's. */
+  promptTarget?: PersonaPromptTarget;
 };
 
 /**
- * Single contextual action for the VoiceAgent persona: generates a sample
+ * Single contextual action for an agent persona: generates a sample
  * Goal/Role/Instructions block when all fields are empty, otherwise refines them.
  */
-const VoiceAgentPromptAction = ({ disabled }: VoiceAgentPromptActionProps) => {
+const PersonaPromptAction = ({
+  disabled,
+  fields = VOICE_PERSONA_FIELDS,
+  promptTarget = "VoiceAgentSystemPrompt",
+}: PersonaPromptActionProps) => {
   const { setValue, watch } = useFormContext();
 
   const { currentFlow } = useCurrentFlowStore(
@@ -37,7 +54,7 @@ const VoiceAgentPromptAction = ({ disabled }: VoiceAgentPromptActionProps) => {
     })),
   );
 
-  const { mutate, data, isPending } = useVoiceAgentPromptMutation();
+  const { mutate, data, isPending } = usePersonaPromptMutation();
   const isAgentHistory = useIsVersionHistoryRoute();
   const { userSession } = useUserSessionStore(
     useShallow((state) => ({
@@ -46,9 +63,9 @@ const VoiceAgentPromptAction = ({ disabled }: VoiceAgentPromptActionProps) => {
   );
   const isCommunity = isCommunityDeployment(userSession);
 
-  const goal = (watch(VOICE_AGENT_GOAL_FIELD) as string | undefined) ?? "";
-  const role = (watch(VOICE_AGENT_ROLE_FIELD) as string | undefined) ?? "";
-  const instructions = (watch(VOICE_AGENT_INSTRUCTIONS_FIELD) as string | undefined) ?? "";
+  const goal = (watch(fields.goal) as string | undefined) ?? "";
+  const role = (watch(fields.role) as string | undefined) ?? "";
+  const instructions = (watch(fields.instructions) as string | undefined) ?? "";
   const isImprove = [goal, role, instructions].some((value) => value.trim().length > 0);
 
   useEffect(() => {
@@ -61,17 +78,17 @@ const VoiceAgentPromptAction = ({ disabled }: VoiceAgentPromptActionProps) => {
       return;
     }
 
-    setValue(VOICE_AGENT_GOAL_FIELD, sections.goal, { shouldDirty: true });
-    setValue(VOICE_AGENT_ROLE_FIELD, sections.role, { shouldDirty: true });
-    setValue(VOICE_AGENT_INSTRUCTIONS_FIELD, sections.instructions, { shouldDirty: true });
-  }, [data, setValue]);
+    setValue(fields.goal, sections.goal, { shouldDirty: true });
+    setValue(fields.role, sections.role, { shouldDirty: true });
+    setValue(fields.instructions, sections.instructions, { shouldDirty: true });
+  }, [data, fields, setValue]);
 
   const handleClick = () => {
     if (isPending) return;
 
     mutate({
       refType: "Agent",
-      promptTarget: "VoiceAgentSystemPrompt",
+      promptTarget,
       refId: currentFlow.versionId,
       refName: currentFlow.name,
       payload: joinVoiceAgentPromptSections({ goal, role, instructions }),
@@ -97,4 +114,4 @@ const VoiceAgentPromptAction = ({ disabled }: VoiceAgentPromptActionProps) => {
   );
 };
 
-export { VoiceAgentPromptAction };
+export { PersonaPromptAction };

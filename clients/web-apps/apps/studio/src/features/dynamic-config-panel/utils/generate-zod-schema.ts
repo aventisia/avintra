@@ -4,6 +4,7 @@ import { ZodBoolean, ZodNumber, ZodString, ZodTypeAny, z } from "zod";
 import { validateRedactionCategories } from "@/utils/voice-redaction/voice-redaction.util";
 
 import { DCPFieldSchemaType } from "..";
+import { CHAT_AGENT_FIELDS } from "../constants/chat-agent-fields.constant";
 
 function applyFieldOptions<T extends ZodString | ZodNumber | ZodBoolean>(
   schema: T,
@@ -216,7 +217,7 @@ function getRedactionCategoriesSchema(field: DCPFieldSchemaType): ZodTypeAny {
 }
 
 function getJsonEditorSchema(field: DCPFieldSchemaType): ZodTypeAny {
-  if (field.name === "__Variables__Voice") {
+  if (field.name === "__Variables__Voice" || field.name === CHAT_AGENT_FIELDS.variables) {
     return z.record(z.string()).default({});
   }
 

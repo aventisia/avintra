@@ -11,6 +11,7 @@ import {
   ConfigPanelOuputField,
   DCPFieldSchemaType,
 } from "..";
+import { CHAT_AGENT_FIELDS } from "../constants/chat-agent-fields.constant";
 import { useDynamicConfigPanelStore } from "../stores/dcp-store";
 import { CardSelectField } from "./fields-for-form/CardSelectField";
 import { CloudExecutionSwitchField } from "./fields-for-form/CloudExecutionSwitchField";
@@ -30,6 +31,7 @@ import { ToolsConfigField } from "./fields-for-form/ToolsConfigField";
 import { VaultCredentialSelectField } from "./fields-for-form/VaultCredentialSelectField";
 import { VoiceFeaturesTab } from "./fields-for-form/VoiceFeaturesTab";
 import { VoiceRedactionCategoriesField } from "./fields-for-form/VoiceRedactionCategoriesField";
+import { VoiceVariablesField } from "./fields-for-form/VoiceVariablesField";
 import { PromptConfigFieldV2 } from "./fields-for-form/prompt-field/PromptConfigFieldV2";
 import { PromptConfigField } from "./fields-for-form/prompt-field/PromptField";
 import { ConfigPanelRichTextField } from "./fields-for-form/rich-text-field/ConfigPanelRichTextField";
@@ -143,7 +145,11 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
     case "memory-config":
       return <MemoryConfigField name={field.name} />;
     case "json-editor":
-      return <JsonEditorField {...baseProps} className={field.className} />;
+      return field.name === CHAT_AGENT_FIELDS.variables ? (
+        <VoiceVariablesField {...baseProps} />
+      ) : (
+        <JsonEditorField {...baseProps} className={field.className} />
+      );
     case "voice-redaction-categories":
       return <VoiceRedactionCategoriesField {...baseProps} />;
     case "queue-select":

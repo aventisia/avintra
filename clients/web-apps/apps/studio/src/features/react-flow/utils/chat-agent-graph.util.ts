@@ -48,7 +48,10 @@ const createDefaultChatAgentData = (): NodeDataType => ({
   img: "/assets/ConversationModel.svg",
   supportedPlatforms: ["cloud", "windows"],
   inputs: [
+    { key: "__Role__Conversation", value: "" },
+    { key: "__Goal__Conversation", value: "" },
     { key: "__Prompt__Conversation", value: "" },
+    { key: "__Variables__Conversation", value: {} },
     {
       key: "__ModelConfig__Conversation",
       value: {

@@ -19,8 +19,21 @@ import { VoiceBuilderSection } from "./VoiceBuilderSection";
 import { VoiceStage } from "./VoiceStage";
 import { VoiceTabHeading } from "./VoiceTabHeading";
 
+type ContextFieldNames = {
+  knowledgeBases: string;
+  skills: string;
+  memory: string;
+};
+
+type ContextStagesProps = {
+  /** Whether the node's config offers this field, so a stage shows only when it can save. */
+  hasField: (name: string) => boolean;
+  fields: ContextFieldNames;
+  /** What the agent's session is called in the copy, such as "call" or "chat". */
+  session: string;
+};
+
 type VoiceContextSectionProps = {
-  /** Whether the voice node's config offers this field, so a stage shows only when it can save. */
   hasField: (name: string) => boolean;
 };
 
@@ -45,13 +58,13 @@ const countIds = (value: unknown): number => {
 const plural = (count: number, singular: string, pluralForm: string) =>
   `${count} ${count === 1 ? singular : pluralForm}`;
 
-/** Context tab: what the agent knows, uses, and remembers during a call, on one rail. */
-export const VoiceContextSection = ({ hasField }: VoiceContextSectionProps) => {
+/** Context tab body: what the agent knows, uses, and remembers during a session, on one rail. */
+export const ContextStages = ({ hasField, fields, session }: ContextStagesProps) => {
   const [knowledgeBaseIds, skillIds, turnsRemembered] = useWatch({
     name: [
-      `${VOICE_FIELDS.knowledgeBases}.knowledgeBase`,
-      `${VOICE_FIELDS.skills}.skills`,
-      `${VOICE_FIELDS.memory}.maxDataStored`,
+      `${fields.knowledgeBases}.knowledgeBase`,
+      `${fields.skills}.skills`,
+      `${fields.memory}.maxDataStored`,
     ],
   });
 
@@ -61,7 +74,7 @@ export const VoiceContextSection = ({ hasField }: VoiceContextSectionProps) => {
 
   const stages: ContextStage[] = [
     {
-      field: VOICE_FIELDS.knowledgeBases,
+      field: fields.knowledgeBases,
       Icon: BookOpenTextIcon,
       tone: "sky",
       role: "Knows",
@@ -69,29 +82,29 @@ export const VoiceContextSection = ({ hasField }: VoiceContextSectionProps) => {
       description: "Documents the agent searches before it answers.",
       count: knowledgeBaseCount,
       summary: plural(knowledgeBaseCount, "source", "sources"),
-      content: <KnowledgeBaseConfigField name={VOICE_FIELDS.knowledgeBases} hideGroup />,
+      content: <KnowledgeBaseConfigField name={fields.knowledgeBases} hideGroup />,
     },
     {
-      field: VOICE_FIELDS.skills,
+      field: fields.skills,
       Icon: PuzzlePieceIcon,
       tone: "teal",
       role: "Uses",
       title: "Skills",
-      description: "Packaged know-how the agent loads when a call needs it.",
+      description: `Packaged know-how the agent loads when a ${session} needs it.`,
       count: skillCount,
       summary: plural(skillCount, "skill", "skills"),
-      content: <SkillsConfigField name={VOICE_FIELDS.skills} hideGroup />,
+      content: <SkillsConfigField name={fields.skills} hideGroup />,
     },
     {
-      field: VOICE_FIELDS.memory,
+      field: fields.memory,
       Icon: ClockCounterClockwiseIcon,
       tone: "magenta",
       role: "Remembers",
       title: "Short-term memory",
-      description: "Earlier turns of the call the agent keeps in mind.",
+      description: `Earlier turns of the ${session} the agent keeps in mind.`,
       count: turns,
       summary: `${plural(turns, "turn", "turns")} of memory`,
-      content: <MemoryConfigField name={VOICE_FIELDS.memory} hideGroup />,
+      content: <MemoryConfigField name={fields.memory} hideGroup />,
     },
   ];
 
@@ -99,19 +112,15 @@ export const VoiceContextSection = ({ hasField }: VoiceContextSectionProps) => {
   const summaries = shownStages.filter((stage) => stage.count > 0).map((stage) => stage.summary);
 
   return (
-    <VoiceBuilderSection
-      id="context"
-      intro={
-        <div className="space-y-1">
-          <VoiceTabHeading label="Context" title="What the agent knows during a call" />
-          <p className="text-hint text-muted-foreground">
-            {summaries.length > 0
-              ? `Grounded in ${summaries.join(", ")}.`
-              : "All optional. Without context, the agent answers from its prompt alone."}
-          </p>
-        </div>
-      }
-    >
+    <>
+      <div className="space-y-1">
+        <VoiceTabHeading label="Context" title={`What the agent knows during a ${session}`} />
+        <p className="text-hint text-muted-foreground">
+          {summaries.length > 0
+            ? `Grounded in ${summaries.join(", ")}.`
+            : "All optional. Without context, the agent answers from its prompt alone."}
+        </p>
+      </div>
       <ol aria-label="Context sources" className="pt-1">
         {shownStages.map((stage, index) => (
           <VoiceStage
@@ -128,6 +137,20 @@ export const VoiceContextSection = ({ hasField }: VoiceContextSectionProps) => {
           </VoiceStage>
         ))}
       </ol>
-    </VoiceBuilderSection>
+    </>
   );
 };
+
+export const VoiceContextSection = ({ hasField }: VoiceContextSectionProps) => (
+  <VoiceBuilderSection id="context" intro={null}>
+    <ContextStages
+      hasField={hasField}
+      session="call"
+      fields={{
+        knowledgeBases: VOICE_FIELDS.knowledgeBases,
+        skills: VOICE_FIELDS.skills,
+        memory: VOICE_FIELDS.memory,
+      }}
+    />
+  </VoiceBuilderSection>
+);
