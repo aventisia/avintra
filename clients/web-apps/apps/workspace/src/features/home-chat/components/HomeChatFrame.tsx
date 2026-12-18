@@ -1,4 +1,4 @@
-import { ChatIconButton } from "@avplatform/chat";
+import { ChatIconButton, useMediaQuery } from "@avplatform/chat";
 import { Dialog, DialogContent, DialogTitle } from "@avplatform/ui/dialog";
 import {
   ChatsCircleIcon,
@@ -9,7 +9,6 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 
-import { useMediaQuery } from "../hooks/useMediaQuery.hook";
 import { HomeChatShortcutsDialog } from "./HomeChatShortcutsDialog";
 
 type HomeChatFrameProps = {

@@ -2,19 +2,17 @@ import { ScrollArea } from "@avplatform/ui/scroll";
 import { TabsContent } from "@avplatform/ui/tabs";
 import type { ReactNode } from "react";
 
-import { VOICE_BUILDER_SECTION_META } from "../constants/voice-builder.constant";
-import type { VoiceBuilderSectionId } from "../types/voice-builder.type";
-
 type VoiceBuilderSectionProps = {
-  id: VoiceBuilderSectionId;
+  /** The tab this section belongs to. */
+  id: string;
   /** Section-specific action shown in the footer. */
   action?: ReactNode;
-  /** Replaces the tab's description line. */
-  intro?: ReactNode;
+  /** The tab's heading. */
+  intro: ReactNode;
   children: ReactNode;
 };
 
-/** One settings tab: a scrolling body with the tab's description, then an optional footer action. */
+/** One settings tab: a scrolling body with the tab's heading, then an optional footer action. */
 export const VoiceBuilderSection = ({ id, action, intro, children }: VoiceBuilderSectionProps) => (
   <TabsContent
     value={id}
@@ -22,11 +20,7 @@ export const VoiceBuilderSection = ({ id, action, intro, children }: VoiceBuilde
   >
     <ScrollArea className="min-h-0 flex-1">
       <div className="space-y-4 px-5 pb-4 pt-3">
-        {intro ?? (
-          <p className="text-hint text-muted-foreground">
-            {VOICE_BUILDER_SECTION_META[id].description}
-          </p>
-        )}
+        {intro}
         {children}
       </div>
     </ScrollArea>

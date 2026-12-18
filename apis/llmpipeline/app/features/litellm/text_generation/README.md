@@ -1,6 +1,6 @@
 # Text generation
 
-`POST /v2/llm/prompts/generate` (through the gateway: `POST /api/v2/llm/prompts/generate`) writes or refines a Studio prompt for you. Studio calls it for the Chat Agent, Voice Agent and Image AI "Generate" / "Improve with AI" buttons and for the save-as-template dialog's "Generate". The service picks the prompt template, asks the model, cleans the answer, and bills the call; nothing else is needed from the caller.
+`POST /v2/llm/prompts/generate` (through the gateway: `POST /api/v2/llm/prompts/generate`) writes or refines a Studio prompt for you. Studio calls it for the Chat Agent (`ChatAgentPersona` fills the chat agent's Goal, Role and Instructions), Voice Agent and Image AI "Generate" / "Improve with AI" buttons and for the save-as-template dialog's "Generate". The service picks the prompt template, asks the model, cleans the answer, and bills the call; nothing else is needed from the caller.
 
 ## Request
 
@@ -21,6 +21,7 @@
 | `promptTarget` | Empty `payload` | `payload` present | Temperature |
 | --- | --- | --- | --- |
 | `ChatAgentSystemPrompt` | `GenerateChatAgentPromptInstructions.txt` | `ImproveChatAgentPromptInstructions.txt` | 0.4 |
+| `ChatAgentPersona` | `GenerateChatAgentPersonaInstructions.txt` | `ImproveChatAgentPersonaInstructions.txt` | 0.4 |
 | `VoiceAgentSystemPrompt` | `GenerateVoiceAgentPromptInstructions.txt` | `ImproveVoiceAgentPromptInstructions.txt` | 0.4 |
 | `ImageAgentPrompt` | `GenerateImageAgentPromptInstructions.txt` | `ImproveImageAgentPromptInstructions.txt` | 1 |
 | `Template`, or absent | `refType` picks the template | same | 1 |

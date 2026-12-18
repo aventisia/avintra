@@ -85,6 +85,14 @@ def test_template_choice_covers_agent_targets():
         == "ImproveChatAgentPromptInstructions.txt"
     )
     assert (
+        _template_file_name("ChatAgentPersona", "Agent", "")
+        == "GenerateChatAgentPersonaInstructions.txt"
+    )
+    assert (
+        _template_file_name("chatagentpersona", "Agent", "x")
+        == "ImproveChatAgentPersonaInstructions.txt"
+    )
+    assert (
         _template_file_name("VoiceAgentSystemPrompt", "Agent", "")
         == "GenerateVoiceAgentPromptInstructions.txt"
     )
@@ -131,6 +139,7 @@ def test_temperature_matching_ignores_case():
     assert _temperature_for("Template") == 1
     assert _temperature_for("VoiceAgentSystemPrompt") == 0.4
     assert _temperature_for("chatagentsystemprompt") == 0.4
+    assert _temperature_for("ChatAgentPersona") == 0.4
 
 
 def test_clean_response_strips_think_block():

@@ -29,7 +29,8 @@ export const getDefinedVariables = (values: FormValues): string[] => {
   return Object.keys(variables);
 };
 
-const findPlaceholders = (texts: unknown[]): string[] => {
+/** Distinct `{{name}}` placeholders the texts use. */
+export const findPlaceholders = (texts: unknown[]): string[] => {
   const text = texts.filter(hasText).join("\n");
   return [...new Set([...text.matchAll(VARIABLE_PATTERN)].map((match) => match[1]))];
 };

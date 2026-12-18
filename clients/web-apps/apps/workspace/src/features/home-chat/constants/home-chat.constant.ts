@@ -1,3 +1,5 @@
+import { CHAT_FILES_QUERY_KEY } from "@avplatform/chat/query-keys";
+
 /** Route prefix of a saved Home conversation, `/c/:conversationId`. */
 export const HOME_CHAT_CONVERSATION_ROUTE = "/c";
 
@@ -27,6 +29,4 @@ export const HOME_CHAT_PROJECTS_QUERY_KEY = ["home-chat-projects"] as const;
 
 export const HOME_CHAT_PROJECT_FILES_QUERY_KEY = ["home-chat-project-files"] as const;
 
-export const HOME_CHAT_FILES_QUERY_KEY = ["home-chat-files"] as const;
-
-export const HOME_CHAT_FILE_QUERY_KEY = ["home-chat-file"] as const;
+export const HOME_CHAT_FILES_QUERY_KEY = CHAT_FILES_QUERY_KEY;
