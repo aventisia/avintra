@@ -11,11 +11,6 @@ public class ValidateTokenRequestDto
     public required string Token { get; set; }
 
     /// <summary>
-    /// Gets or sets the authentication provider used for login (e.g., 'Azure', 'Google', 'Facebook').
-    /// </summary>
-    public ExternalAuthProviderEnum Type { get; set; }
-
-    /// <summary>
     /// Gets or sets the client id the token was issued to. Required for Azure Entra audience validation.
     /// </summary>
     public string? ClientId { get; set; }
@@ -28,5 +23,6 @@ public class ValidateTokenRequestDto
     /// <summary>
     /// Gets or sets the domain-matched single sign-on tenant for just-in-time provisioning.
     /// </summary>
-    public Guid? SsoTenantId { get; set; }
+    [RequiredGuid]
+    public required Guid SsoTenantId { get; set; }
 }

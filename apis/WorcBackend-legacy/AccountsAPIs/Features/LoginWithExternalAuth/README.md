@@ -12,7 +12,8 @@ unimplemented on purpose.
    `state` and `nonce`. Otherwise the answer is empty and the user continues with a password.
 3. Entra sends the user back to `https://{AppBaseUrl}/accounts/sso-redirect` with `code` and `state`.
 4. The app calls `GET /auth/entra/token?code=...&state=...`. AccountsAPIs verifies the `id_token`, signs the
-   user in (creating them when they are new) and sets the normal session cookies.
+   user in (creating them as a member of the single sign-on workspace when they are new) and sets the
+   normal session cookies.
 
 `POST /auth/tenant-info` is kept for existing clients. It returns an Entra URL only when the deployment
 allows single sign-on, the tenant switch is on and the connection is bound, and `null` otherwise.
