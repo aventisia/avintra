@@ -149,7 +149,6 @@ class AiPiiDetector:
             provider=self._config.provider,
             model=self._config.model,
             input=serialized,
-            temperature=0,
             stream=False,
             is_json_output=True,
             json_schema=schema,

@@ -285,7 +285,6 @@ class ConsentClassifier:
             provider=self._provider,
             model=self._model,
             input=transcript,
-            temperature=0,
             max_output_tokens=CLASSIFIER_MAX_OUTPUT_TOKENS,
             is_json_output=True,
             json_schema=CONSENT_JSON_SCHEMA,
