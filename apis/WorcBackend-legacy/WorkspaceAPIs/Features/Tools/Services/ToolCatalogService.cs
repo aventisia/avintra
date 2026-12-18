@@ -1,4 +1,3 @@
-using WorkspaceAPIs.Features.CloudConnectors.Camel.Services;
 using WorkspaceAPIs.Features.Corsair;
 using WorkspaceAPIs.Features.Tools.Helpers;
 
@@ -11,7 +10,6 @@ public class ToolCatalogService : IToolCatalogService
     private readonly IResourceUserAccessService _resourceUserAccessService;
     private readonly ICurrentTenantService _currentTenantService;
     private readonly CorsairConfigRepository _corsairConfigRepository;
-    private readonly CamelConnectorCatalogRepository _camelConnectorCatalogRepository;
     private readonly CorsairIntegrationCatalogRepository _corsairIntegrationCatalogRepository;
     private readonly IPlatformToolTenantService _platformToolTenantService;
     private readonly IResourceFlowAccessService _resourceFlowAccessService;
@@ -22,7 +20,6 @@ public class ToolCatalogService : IToolCatalogService
         IResourceUserAccessService resourceUserAccessService,
         ICurrentTenantService currentTenantService,
         CorsairConfigRepository corsairConfigRepository,
-        CamelConnectorCatalogRepository camelConnectorCatalogRepository,
         CorsairIntegrationCatalogRepository corsairIntegrationCatalogRepository,
         IPlatformToolTenantService platformToolTenantService,
         IResourceFlowAccessService resourceFlowAccessService)
@@ -32,7 +29,6 @@ public class ToolCatalogService : IToolCatalogService
         _resourceUserAccessService = resourceUserAccessService;
         _currentTenantService = currentTenantService;
         _corsairConfigRepository = corsairConfigRepository;
-        _camelConnectorCatalogRepository = camelConnectorCatalogRepository;
         _corsairIntegrationCatalogRepository = corsairIntegrationCatalogRepository;
         _platformToolTenantService = platformToolTenantService;
         _resourceFlowAccessService = resourceFlowAccessService;
@@ -52,7 +48,6 @@ public class ToolCatalogService : IToolCatalogService
             var assignedToolIds = await _resourceFlowAccessService.GetAssignedResourceIdsForFlowAsync(ResourceTypeEnum.Tool, flowId);
 
             var iconLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            ToolIconHelpers.AddCamelIcons(iconLookup, _camelConnectorCatalogRepository.GetCatalog());
             ToolIconHelpers.AddCorsairIcons(iconLookup, _corsairIntegrationCatalogRepository.GetIconMap());
 
             var customTools = await _unitOfWork.ToolRepo
@@ -177,7 +172,6 @@ public class ToolCatalogService : IToolCatalogService
             var assignedToolIds = await _resourceFlowAccessService.GetAssignedResourceIdsForFlowAsync(ResourceTypeEnum.Tool, flowId);
 
             var iconLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            ToolIconHelpers.AddCamelIcons(iconLookup, _camelConnectorCatalogRepository.GetCatalog());
             ToolIconHelpers.AddCorsairIcons(iconLookup, _corsairIntegrationCatalogRepository.GetIconMap());
 
             var customTools = await _unitOfWork.ToolRepo

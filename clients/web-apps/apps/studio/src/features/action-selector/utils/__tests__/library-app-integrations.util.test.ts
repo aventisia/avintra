@@ -18,7 +18,7 @@ const buildCategories = (): PrimaryCategoryType[] => [
       {
         label: "SendGrid actions",
         description: "",
-        actions: [action("Camel/SendGrid/SendConnector")],
+        actions: [action("SendGridConnector")],
       },
       { label: "Slack", description: "", actions: [action("Corsair/Slack/PostMessageConnector")] },
       { label: "Gmail", description: "", actions: [action("Corsair/Gmail/SendEmailConnector")] },

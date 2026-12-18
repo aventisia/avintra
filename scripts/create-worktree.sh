@@ -51,7 +51,7 @@ MAX_WORKTREES=50
 TOTAL_STEPS=7
 
 # Canonical (main-checkout) service ports that participate in re-prefixing.
-BASE_PORTS=(2999 3001 3002 3006 3007 4000 4001 4003 4005 4006)
+BASE_PORTS=(2999 3001 3002 3006 3007 4000 4001 4003 4006)
 
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 step() { STEP=$((STEP + 1)); printf '\n%s[%d/%d] %s%s\n' "$C_STEP" "$STEP" "$TOTAL_STEPS" "$*" "$C_RESET"; }
@@ -186,7 +186,7 @@ fi
 # ---------------------------------------------------------------------------
 PERL_PROG="$(cat <<'PERL'
 BEGIN {
-  @base = (2999, 3001, 3002, 3006, 3007, 4000, 4001, 4003, 4005, 4006);
+  @base = (2999, 3001, 3002, 3006, 3007, 4000, 4001, 4003, 4006);
   for $c (@base) {
     $suffix{$c} = 1;
     $bySuffix{ int($c/1000)*100 + ($c % 100) } = $c;

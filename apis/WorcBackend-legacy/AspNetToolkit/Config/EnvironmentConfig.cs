@@ -118,9 +118,6 @@ public class EnvironmentConfig
     public string CorsairApiBaseUrl { get; set; } = string.Empty;
     public string CorsairRedirectUri { get; set; } = string.Empty;
 
-    // Apache Camel connector harness (internal)
-    public string CamelApiBaseUrl { get; set; } = string.Empty;
-
     // Sales emails
     public string SalesEmails { get; set; } = string.Empty;
 

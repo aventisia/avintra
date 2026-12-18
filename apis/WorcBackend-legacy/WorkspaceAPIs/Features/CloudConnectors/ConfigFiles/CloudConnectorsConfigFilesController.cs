@@ -22,7 +22,7 @@ public class CloudConnectorsConfigFilesController : ControllerBase
     {
         // The thousands of per-plugin Corsair configs are deployed to a shared
         // server path (derived from the upload directory) so they do not bloat
-        // the codebase. Everything else (Camel, in-house connectors, the global
+        // the codebase. Everything else (in-house connectors, the global
         // Cloud Connector mapping, and the small Corsair sibling artifacts) lives
         // in the codebase ConfigFiles folder.
         var codebaseRoot = Path.Combine(_env.ContentRootPath, "Features", "CloudConnectors", "ConfigFiles");
