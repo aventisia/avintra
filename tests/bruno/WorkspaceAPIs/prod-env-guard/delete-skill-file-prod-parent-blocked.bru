@@ -1,5 +1,5 @@
 meta {
-  name: Delete skill file blocked for PROD parent (expect 400)
+  name: Delete skill file blocked for PROD parent despite DEV header (expect 400)
   type: http
   seq: 17
 }
@@ -15,7 +15,7 @@ auth:bearer {
 }
 
 headers {
-  X-Env-Type: Prod
+  X-Env-Type: Dev
 }
 
 script:post-response {

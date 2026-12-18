@@ -38,6 +38,33 @@ public class SkillRegistryFileController : BaseApiController
     }
 
     /// <summary>
+    /// Updates the text content of a skill file.
+    /// </summary>
+    [HttpPut("{skillId}/files/{fileId}")]
+    public async Task<ActionResult<ServiceResponse<SkillFileDto>>> UpdateSkillFile(Guid skillId, Guid fileId, [FromBody] UpdateSkillFileDto updateSkillFileDto)
+    {
+        return ResultHelper(await _skillRegistryFileService.UpdateSkillFileAsync(skillId, fileId, updateSkillFileDto));
+    }
+
+    /// <summary>
+    /// Renames a skill file's path while preserving its content and script settings.
+    /// </summary>
+    [HttpPut("{skillId}/files/{fileId}/rename")]
+    public async Task<ActionResult<ServiceResponse<SkillFileDto>>> RenameSkillFile(Guid skillId, Guid fileId, [FromBody] RenameSkillFileDto renameSkillFileDto)
+    {
+        return ResultHelper(await _skillRegistryFileService.RenameSkillFileAsync(skillId, fileId, renameSkillFileDto));
+    }
+
+    /// <summary>
+    /// Renames a skill folder path, moving every file under it while preserving content and settings.
+    /// </summary>
+    [HttpPut("{skillId}/folders/rename")]
+    public async Task<ActionResult<ServiceResponse<IEnumerable<SkillFileDto>>>> RenameSkillFolder(Guid skillId, [FromBody] RenameSkillFolderDto renameSkillFolderDto)
+    {
+        return ResultHelper(await _skillRegistryFileService.RenameSkillFolderAsync(skillId, renameSkillFolderDto));
+    }
+
+    /// <summary>
     /// Marks a skill file runnable or not, with the packages and timeout it needs.
     /// </summary>
     [HttpPut("{skillId}/files/{fileId}/runnable")]

@@ -194,6 +194,8 @@ public static class AppServicesExtension
         services.AddScoped<IKnowledgeBaseFileService, KnowledgeBaseFileService>();
         services.AddScoped<ISkillRegistryService, SkillRegistryService>();
         services.AddScoped<ISkillRegistryFileService, SkillRegistryFileService>();
+        services.AddScoped<ISkillRegistryVersionService, SkillRegistryVersionService>();
+        services.AddScoped<ISkillRegistryVersionRecorder, SkillRegistryVersionRecorder>();
         services.AddScoped<IJobExecutionLogService, JobExecutionLogService>();
         services.AddScoped<INodeExecutionLogService, NodeExecutionLogService>();
         services.AddScoped<IResourceUserAccessService, ResourceUserAccessService>();

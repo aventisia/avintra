@@ -1,11 +1,11 @@
 import { TableCNSkeleton } from "@avplatform/ui/table-cn";
 import { Suspense, lazy } from "react";
 
-// Lazy load the SkillFilesTable component.
-const SkillFilesTable = lazy(() =>
-  import("@/features/02-configure/skill-registry/components/skill-details/SkillFilesTable").then(
+// Lazy load the SkillDetailsWorkspace component.
+const SkillDetailsWorkspace = lazy(() =>
+  import("@/features/02-configure/skill-registry/components/skill-details/SkillDetailsWorkspace").then(
     (module) => ({
-      default: module.SkillFilesTable,
+      default: module.SkillDetailsWorkspace,
     }),
   ),
 );
@@ -16,7 +16,7 @@ const SkillFilesTable = lazy(() =>
 export const SkillDetailsPage = () => {
   return (
     <Suspense fallback={<TableCNSkeleton />}>
-      <SkillFilesTable />
+      <SkillDetailsWorkspace />
     </Suspense>
   );
 };

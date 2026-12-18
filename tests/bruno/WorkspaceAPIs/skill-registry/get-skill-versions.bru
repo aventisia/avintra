@@ -1,0 +1,102 @@
+meta {
+  name: Get skill versions metadata list
+  type: http
+  seq: 41
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{VERSIONS_LIST_SKILL_ID}}/versions
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VERSIONS_LIST_TOKEN}}
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const stamp = Date.now();
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `versions-list-${stamp}`,
+      description: "Version list skill",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the versions-list skill: " + JSON.stringify(skill?.data));
+  }
+
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "SKILL.md", content: "# Version list", fileType: "markdown" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register SKILL.md: " + JSON.stringify(file?.data));
+  }
+
+  const update = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files/${fileId}`,
+    method: "PUT",
+    headers,
+    data: { content: "# Version list updated" },
+  });
+  if (update?.status !== 200) {
+    throw new Error("Could not update SKILL.md: " + JSON.stringify(update?.data));
+  }
+
+  bru.setVar("VERSIONS_LIST_SKILL_ID", skillId);
+  bru.setVar("VERSIONS_LIST_TOKEN", token);
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("lists versions newest first with one Current marker and metadata only", function () {
+    const versions = res.getBody().data;
+    expect(versions.length).to.equal(3);
+    expect(versions.map((version) => version.versionNumber)).to.deep.equal([3, 2, 1]);
+    expect(versions.map((version) => version.changeSummary)).to.deep.equal([
+      "Edited SKILL.md",
+      "Added SKILL.md",
+      "Created skill",
+    ]);
+    expect(versions.filter((version) => version.isCurrent).length).to.equal(1);
+    expect(versions[0].isCurrent).to.equal(true);
+    expect(versions[0].createdBy).to.be.a("string");
+    expect(versions[0].createdOn).to.be.a("string");
+    versions.forEach(function (version) {
+      expect(version).to.not.have.property("files");
+      expect(version).to.not.have.property("snapshotJson");
+    });
+  });
+}
+
+docs {
+  > Creates a skill and edits its SKILL.md, then checks the version list order,
+  > summaries, Current flag and metadata-only payload.
+}

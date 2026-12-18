@@ -87,6 +87,47 @@ public class RegisterSkillFileDto
 }
 
 /// <summary>
+/// Represents a payload to update a skill file's text content.
+/// </summary>
+public class UpdateSkillFileDto
+{
+    /// <summary>
+    /// Gets or sets the text content of the file.
+    /// </summary>
+    public required string Content { get; set; }
+}
+
+/// <summary>
+/// Represents a payload to rename a skill file's path.
+/// </summary>
+public class RenameSkillFileDto
+{
+    /// <summary>
+    /// Gets or sets the new file path relative to the skill folder, using forward slashes. Max-255 characters.
+    /// </summary>
+    [StringLength(255)]
+    public required string FileName { get; set; }
+}
+
+/// <summary>
+/// Represents a payload to rename a skill folder path.
+/// </summary>
+public class RenameSkillFolderDto
+{
+    /// <summary>
+    /// Gets or sets the current folder path relative to the skill folder, using forward slashes. Max-255 characters.
+    /// </summary>
+    [StringLength(255)]
+    public required string FolderPath { get; set; }
+
+    /// <summary>
+    /// Gets or sets the new folder path relative to the skill folder, using forward slashes. Max-255 characters.
+    /// </summary>
+    [StringLength(255)]
+    public required string NewFolderPath { get; set; }
+}
+
+/// <summary>
 /// Represents a payload to mark a skill file runnable and state what it needs.
 /// </summary>
 public class UpdateSkillFileRunnableDto

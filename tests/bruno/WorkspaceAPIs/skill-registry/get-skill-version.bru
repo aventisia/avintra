@@ -1,0 +1,109 @@
+meta {
+  name: Get skill version snapshot detail
+  type: http
+  seq: 42
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{VERSION_DETAIL_SKILL_ID}}/versions/{{VERSION_DETAIL_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VERSION_DETAIL_TOKEN}}
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const stamp = Date.now();
+  const skillName = `version-detail-${stamp}`;
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: skillName,
+      description: "Version detail skill",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the version-detail skill: " + JSON.stringify(skill?.data));
+  }
+
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "SKILL.md", content: "# Detail version", fileType: "markdown" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register SKILL.md: " + JSON.stringify(file?.data));
+  }
+
+  const update = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files/${fileId}`,
+    method: "PUT",
+    headers,
+    data: { content: "# Detail version two" },
+  });
+  if (update?.status !== 200) {
+    throw new Error("Could not update SKILL.md: " + JSON.stringify(update?.data));
+  }
+
+  const versions = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/versions`,
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const target = (versions?.data?.data ?? []).find((version) => version.versionNumber === 2);
+  if (!target?.id) {
+    throw new Error("Could not find version 2: " + JSON.stringify(versions?.data));
+  }
+
+  bru.setVar("VERSION_DETAIL_SKILL_ID", skillId);
+  bru.setVar("VERSION_DETAIL_ID", target.id);
+  bru.setVar("VERSION_DETAIL_TOKEN", token);
+  bru.setVar("VERSION_DETAIL_SKILL_NAME", skillName);
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("returns the selected version's metadata and files snapshot", function () {
+    const version = res.getBody().data;
+    expect(version.versionNumber).to.equal(2);
+    expect(version.isCurrent).to.equal(false);
+    expect(version.changeSummary).to.equal("Added SKILL.md");
+    expect(version.name).to.equal(bru.getVar("VERSION_DETAIL_SKILL_NAME"));
+    expect(version.description).to.equal("Version detail skill");
+    expect(version.files).to.have.lengthOf(1);
+    expect(version.files[0].fileName).to.equal("SKILL.md");
+    expect(version.files[0].content).to.equal("# Detail version");
+    expect(version.files[0].fileType).to.equal("Markdown");
+  });
+}
+
+docs {
+  > Creates a skill, registers and edits SKILL.md, then fetches the older
+  > metadata-only list entry's full snapshot.
+}

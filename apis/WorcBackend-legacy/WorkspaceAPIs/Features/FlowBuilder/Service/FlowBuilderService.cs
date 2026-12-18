@@ -19,6 +19,7 @@ public class FlowBuilderService : IFlowBuilderService
     private readonly ITenantModelProviderService _tenantModelProviderService;
     private readonly IPlatformToolTenantService _platformToolTenantService;
     private readonly IPublishProgressService _publishProgressService;
+    private readonly ISkillRegistryVersionRecorder _skillRegistryVersionRecorder;
     private readonly Guid _userId;
     private readonly string _userHolderId;
     private static readonly TimeSpan PublishLockWait = TimeSpan.FromSeconds(15);
@@ -47,7 +48,8 @@ public class FlowBuilderService : IFlowBuilderService
         IResourceFlowAccessService resourceFlowAccessService,
         ITenantModelProviderService tenantModelProviderService,
         IPlatformToolTenantService platformToolTenantService,
-        IPublishProgressService publishProgressService)
+        IPublishProgressService publishProgressService,
+        ISkillRegistryVersionRecorder skillRegistryVersionRecorder)
     {
         // Set _userId
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -70,6 +72,7 @@ public class FlowBuilderService : IFlowBuilderService
         _tenantModelProviderService = tenantModelProviderService;
         _platformToolTenantService = platformToolTenantService;
         _publishProgressService = publishProgressService;
+        _skillRegistryVersionRecorder = skillRegistryVersionRecorder;
     }
 
     // Fetch the parent flow details of given parent flow version id
@@ -2571,6 +2574,8 @@ public class FlowBuilderService : IFlowBuilderService
         var hasSkillFileChanges = false;
         var pendingFlowAccesses = new List<ResourceFlowAccess>();
         var pendingUserAccesses = new List<ResourceUserAccess>();
+        var changedProdSkills = new List<(Skill Skill, bool IsNew)>();
+        var hasProdSkillChanges = false;
 
         foreach (var name in distinctNames)
         {
@@ -2593,6 +2598,8 @@ public class FlowBuilderService : IFlowBuilderService
             var prodSkill = prodSkills.FirstOrDefault(w =>
                 string.Equals(w.Name, devSkill.Name, StringComparison.OrdinalIgnoreCase) &&
                 w.SpaceId == devSkill.SpaceId);
+            var isNewProdSkill = prodSkill == null;
+            var prodSkillChanged = false;
             if (prodSkill == null)
             {
                 prodSkill = new Skill
@@ -2618,6 +2625,8 @@ public class FlowBuilderService : IFlowBuilderService
             {
                 prodSkill.IsResourceAccessRestricted = true;
                 _unitOfWork.SkillRepo.Update(prodSkill);
+                hasProdSkillChanges = true;
+                prodSkillChanged = true;
             }
 
             StageFlowAccessSync(
@@ -2634,7 +2643,10 @@ public class FlowBuilderService : IFlowBuilderService
                 devUserAccess,
                 prodUserAccess,
                 pendingUserAccesses);
-            hasSkillFileChanges |= StageSkillFiles(devSkill.Id, prodSkill.Id, devSkillFiles, prodSkillFiles, pendingFiles);
+            var prodSkillFilesChanged = StageSkillFiles(devSkill.Id, prodSkill.Id, devSkillFiles, prodSkillFiles, pendingFiles);
+            hasSkillFileChanges |= prodSkillFilesChanged;
+            if (isNewProdSkill || prodSkillChanged || prodSkillFilesChanged)
+                changedProdSkills.Add((prodSkill, isNewProdSkill));
         }
 
         if (newSkills.Count > 0)
@@ -2653,9 +2665,21 @@ public class FlowBuilderService : IFlowBuilderService
         {
             await _unitOfWork.ResourceUserAccessRepo.InsertAsync(pendingUserAccesses);
         }
-        if (newSkills.Count > 0 || pendingFiles.Count > 0 || hasSkillFileChanges || pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0)
+        if (newSkills.Count > 0 || pendingFiles.Count > 0 || hasProdSkillChanges || hasSkillFileChanges || pendingFlowAccesses.Count > 0 || pendingUserAccesses.Count > 0)
         {
             await _unitOfWork.SaveAsync();
+        }
+
+        foreach (var (changedSkill, isNew) in changedProdSkills.DistinctBy(entry => entry.Skill.Id))
+        {
+            var prodFiles = await _unitOfWork.SkillFileRepo
+                .GetByConditionAsync(f => f.SkillId == changedSkill.Id)
+                .IgnoreQueryFilters()
+                .ToListAsync();
+            await _skillRegistryVersionRecorder.RecordSkillVersionAsync(
+                changedSkill,
+                prodFiles,
+                isNew ? "Published skill" : "Published skill changes");
         }
 
         return missing;

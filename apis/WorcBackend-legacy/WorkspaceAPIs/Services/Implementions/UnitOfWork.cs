@@ -54,6 +54,7 @@ public class UnitOfWork : IUnitOfWork
     public IResourceFlowAccessRepo ResourceFlowAccessRepo => new ResourceFlowAccessRepo(_workspaceDbContext);
     public ISkillRepo SkillRepo => new SkillRepo(_workspaceDbContext);
     public ISkillFileRepo SkillFileRepo => new SkillFileRepo(_workspaceDbContext);
+    public ISkillVersionRepo SkillVersionRepo => new SkillVersionRepo(_workspaceDbContext);
     public ITenantSkillRepo TenantSkillRepo => new TenantSkillRepo(_workspaceDbContext);
     public IToolRepo ToolRepo => new ToolRepo(_workspaceDbContext);
     public IPlatformToolRepo PlatformToolRepo => new PlatformToolRepo(_workspaceDbContext);

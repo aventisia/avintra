@@ -12,6 +12,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
     private readonly IResourceUserAccessService _resourceUserAccessService;
     private readonly IUserManagementGuardService _userManagementGuardService;
     private readonly SkillScriptConfig _skillScriptConfig;
+    private readonly ISkillRegistryVersionRecorder _versionRecorder;
 
     public SkillRegistryFileService(
         ILogger<SkillRegistryFileService> logger,
@@ -20,7 +21,8 @@ public class SkillRegistryFileService : ISkillRegistryFileService
         ICurrentTenantService currentTenantService,
         IResourceUserAccessService resourceUserAccessService,
         IUserManagementGuardService userManagementGuardService,
-        SkillScriptConfig skillScriptConfig)
+        SkillScriptConfig skillScriptConfig,
+        ISkillRegistryVersionRecorder versionRecorder)
     {
         // Extract current user ID from JWT claim; fallback to empty Guid when missing.
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -30,6 +32,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
         _resourceUserAccessService = resourceUserAccessService;
         _userManagementGuardService = userManagementGuardService;
         _skillScriptConfig = skillScriptConfig;
+        _versionRecorder = versionRecorder;
     }
 
     private bool LacksLibraryWriteRole(Skill skill)
@@ -52,6 +55,22 @@ public class SkillRegistryFileService : ISkillRegistryFileService
           _userManagementGuardService.HasRole(CustomRolesEnum.TA.ToString()) ||
           _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()));
 
+    private Task<(bool HasAccess, ResourceAccessTypeEnum? AccessLevel)> GetEditAccessAsync(Skill skill)
+    {
+        // IMPORTANT NOTE: tenant-wide access grants View only, and GetResourceAccessAsync returns
+        // success for it whatever levels are asked, so it is not passed here.
+        return _resourceUserAccessService.GetResourceAccessAsync(
+            _userId,
+            skill.Id,
+            ResourceTypeEnum.Skill,
+            skill.CreatedByUserId,
+            false,
+            new[]
+            {
+                ResourceAccessTypeEnum.Owner,
+                ResourceAccessTypeEnum.Edit,
+            });
+    }
 
     private bool IsCustomSkillOutsideCallerScope(Skill skill)
     {
@@ -308,8 +327,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 return prodBlock;
             }
 
-            // Normalize DTO string properties before validation and persistence.
-            registerSkillFileDto = TrimDtoStringPropsUtil.TrimDtoStringProps(registerSkillFileDto);
+            var filePath = registerSkillFileDto.FileName?.Trim() ?? string.Empty;
 
             // Validate the provided skill ID.
             if (skillId == Guid.Empty)
@@ -319,7 +337,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
             }
 
             // Validate that file name is provided.
-            if (string.IsNullOrWhiteSpace(registerSkillFileDto.FileName))
+            if (string.IsNullOrWhiteSpace(filePath))
             {
                 serviceResponse.Message = "File name is required";
                 return serviceResponse;
@@ -332,12 +350,25 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 return serviceResponse;
             }
 
-            if (!SkillRegistryHelpers.IsSafeRelativeFilePath(registerSkillFileDto.FileName))
+            if (!SkillRegistryHelpers.IsSafeRelativeFilePath(filePath))
             {
                 serviceResponse.Message = "Invalid file path; use a relative forward-slash path with no '.' or '..' segments, no Windows-invalid characters, reserved names, or trailing dots and spaces (max 255 characters)";
                 return serviceResponse;
             }
-            var filePath = registerSkillFileDto.FileName;
+
+            var inferredFileType = InferFileType(filePath);
+            if (inferredFileType == null)
+            {
+                serviceResponse.Message = "Unsupported file type. Use Markdown, Python, JavaScript, TypeScript, JSON, YAML, Shell, PowerShell, CSV or plain text";
+                return serviceResponse;
+            }
+
+            var newContentBytes = SkillRegistryHelpers.GetUtf8ByteCount(registerSkillFileDto.Content);
+            if (newContentBytes > SkillRegistryHelpers.MaxSkillFileBytes)
+            {
+                serviceResponse.Message = "File content is too large (max 1 MB per file)";
+                return serviceResponse;
+            }
 
             // Retrieve the skill and verify edit access.
             // IMPORTANT NOTE: platform rows are tenant-scoped by convention, so bypass the tenant/space filter and check visibility explicitly.
@@ -386,18 +417,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
             }
 
             // Verify the current user has edit access to the skill.
-            var (canEdit, _) = await _resourceUserAccessService.GetResourceAccessAsync(
-                _userId,
-                skill.Id,
-                ResourceTypeEnum.Skill,
-                skill.CreatedByUserId,
-                skill.IsTenantWideAccess && skill.Type != ComponentTypeEnum.Platform,
-                new[]
-                {
-                    ResourceAccessTypeEnum.Owner,
-                    ResourceAccessTypeEnum.Edit,
-                }
-            );
+            var (canEdit, _) = await GetEditAccessAsync(skill);
 
             // Return forbidden when user lacks edit permission.
             if (!canEdit || LacksLibraryWriteRole(skill))
@@ -406,23 +426,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 return serviceResponse;
             }
 
-            var normalizedFilePath = filePath.ToLowerInvariant();
-            var duplicate = await _unitOfWork.SkillFileRepo
-                .GetByConditionAsync(w => w.SkillId == skillId && w.FileName.ToLower() == normalizedFilePath)
-                .IgnoreQueryFilters()
-                .FirstOrDefaultAsync();
-
-            if (duplicate != null)
-            {
-                serviceResponse.Message = $"A file named '{filePath}' already exists in this skill";
-                serviceResponse.StatusCode = 409;
-                return serviceResponse;
-            }
-
-            // Derive the file type from the file name extension; fall back to an explicitly
-            // provided value only when the extension is unknown.
-            var fileType = InferFileType(filePath)
-                ?? (string.IsNullOrWhiteSpace(registerSkillFileDto.FileType) ? null : registerSkillFileDto.FileType);
+            var fileType = inferredFileType;
 
             // Build new skill file entity from the DTO.
             var skillFile = new SkillFile
@@ -441,9 +445,73 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 IsDisabled = false
             };
 
-            // Persist new skill file.
-            await _unitOfWork.SkillFileRepo.InsertAsync(skillFile);
-            await _unitOfWork.SaveAsync();
+            ServiceResponse<SkillFileDto>? earlyExit = null;
+
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _unitOfWork.AcquireAdvisoryLockAsync($"skill-version:{skillId}");
+
+                var lockedSkill = await _unitOfWork.SkillRepo
+                    .GetByConditionAsync(w => w.Id == skillId)
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync();
+                if (lockedSkill == null)
+                {
+                    earlyExit = serviceResponse.Update("Skill not found", 404);
+                    return;
+                }
+
+                var existingFiles = await _unitOfWork.SkillFileRepo
+                    .GetByConditionAsync(w => w.SkillId == skillId)
+                    .IgnoreQueryFilters()
+                    .ToListAsync();
+
+                var duplicate = existingFiles.FirstOrDefault(file =>
+                    string.Equals(file.FileName, filePath, StringComparison.OrdinalIgnoreCase));
+                if (duplicate != null)
+                {
+                    earlyExit = serviceResponse.Update($"A file named '{filePath}' already exists in this skill", 409);
+                    return;
+                }
+
+                if (existingFiles.Count >= SkillRegistryHelpers.MaxSkillFiles)
+                {
+                    earlyExit = serviceResponse.Update($"A skill can have at most {SkillRegistryHelpers.MaxSkillFiles} files", 400);
+                    return;
+                }
+
+                var totalBytes = existingFiles.Sum(file => SkillRegistryHelpers.GetUtf8ByteCount(file.Content)) + newContentBytes;
+                if (totalBytes > SkillRegistryHelpers.MaxSkillTotalBytes)
+                {
+                    earlyExit = serviceResponse.Update("Skill files are too large (max 5 MB total)", 400);
+                    return;
+                }
+
+                var oldSkillName = lockedSkill.Name;
+                if (SkillRegistryHelpers.IsRootSkillMarkdown(filePath))
+                {
+                    var metadataError = await _versionRecorder.ApplyRootSkillMarkdownMetadataAsync(lockedSkill, registerSkillFileDto.Content);
+                    if (metadataError != null)
+                    {
+                        earlyExit = serviceResponse.Update(metadataError, 400);
+                        return;
+                    }
+
+                    _unitOfWork.SkillRepo.Update(lockedSkill);
+                }
+
+                await _unitOfWork.SkillFileRepo.InsertAsync(skillFile);
+                await _unitOfWork.SaveAsync();
+
+                var snapshotFiles = existingFiles.Append(skillFile).ToList();
+                var summary = !string.Equals(oldSkillName, lockedSkill.Name, StringComparison.Ordinal)
+                    ? "Renamed skill"
+                    : $"Added {filePath}";
+                await _versionRecorder.RecordSkillVersionAsync(lockedSkill, snapshotFiles, summary);
+            });
+
+            if (earlyExit != null)
+                return earlyExit;
 
             // Reload file with creator information for the response.
             var createdFile = await _unitOfWork.SkillFileRepo
@@ -460,6 +528,716 @@ public class SkillRegistryFileService : ISkillRegistryFileService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error registering file for skill {SkillId} and user {UserId}", skillId, _userId);
+        }
+
+        return serviceResponse;
+    }
+
+    /// <summary>
+    /// Updates the text content of a skill file.
+    /// </summary>
+    public async Task<ServiceResponse<SkillFileDto>> UpdateSkillFileAsync(Guid skillId, Guid fileId, UpdateSkillFileDto updateSkillFileDto)
+    {
+        var serviceResponse = ServiceResponse<SkillFileDto>.Create("Failed to update skill file. Please try again", 400);
+
+        try
+        {
+            var prodBlock = CreateResourceGuard.Validate<SkillFileDto>(
+                _currentTenantService.CurrentEnvType,
+                "skill file");
+            if (prodBlock != null)
+            {
+                return prodBlock;
+            }
+
+            if (skillId == Guid.Empty || fileId == Guid.Empty)
+            {
+                serviceResponse.Message = "Valid skill ID and file ID are required";
+                return serviceResponse;
+            }
+
+            if (updateSkillFileDto.Content == null)
+            {
+                serviceResponse.Message = "File content is required";
+                return serviceResponse;
+            }
+
+            var newContentBytes = SkillRegistryHelpers.GetUtf8ByteCount(updateSkillFileDto.Content);
+            if (newContentBytes > SkillRegistryHelpers.MaxSkillFileBytes)
+            {
+                serviceResponse.Message = "File content is too large (max 1 MB per file)";
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: platform rows are tenant-scoped by convention, so bypass the tenant/space filter and check visibility explicitly.
+            var currentTenantIdForUpdate = _currentTenantService.CurrentTenantId;
+            var skill = await _unitOfWork.SkillRepo
+                .GetByConditionAsync(w => w.Id == skillId)
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            if (skill == null)
+            {
+                serviceResponse.Message = "Skill not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: a library row is visible only when global or owned by the caller tenant.
+            if ((skill.Type == ComponentTypeEnum.Platform &&
+                !(skill.IsGlobal || skill.TenantId == currentTenantIdForUpdate)) ||
+                IsCustomSkillOutsideCallerScope(skill))
+            {
+                serviceResponse.Message = "Skill not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: a tenant-disabled library skill hides its files, so writes through this path read as missing.
+            if (skill.Type == ComponentTypeEnum.Platform)
+            {
+                var isTenantDisabledForUpdate = await _unitOfWork.TenantSkillRepo
+                    .GetByConditionAsync(w => w.TenantId == currentTenantIdForUpdate && w.SkillId == skill.Id)
+                    .IgnoreQueryFilters()
+                    .AnyAsync();
+
+                if (isTenantDisabledForUpdate)
+                {
+                    serviceResponse.Message = "Skill not found";
+                    serviceResponse.StatusCode = 404;
+                    return serviceResponse;
+                }
+            }
+
+            var parentProdBlock = ChildResourceGuard.ValidateWrite<SkillFileDto>(skill.EnvType, "skill file");
+            if (parentProdBlock != null)
+            {
+                return parentProdBlock;
+            }
+
+            var (canEdit, _) = await GetEditAccessAsync(skill);
+
+            if (!canEdit || LacksLibraryWriteRole(skill))
+            {
+                serviceResponse.Message = "You do not have permission to update this skill file";
+                serviceResponse.StatusCode = 403;
+                return serviceResponse;
+            }
+
+            var skillFile = await _unitOfWork.SkillFileRepo
+                .GetByConditionAsync(w => w.Id == fileId && w.SkillId == skillId)
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            if (skillFile == null)
+            {
+                serviceResponse.Message = "Skill file not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            if (!SkillRegistryHelpers.IsRootSkillMarkdown(skillFile.FileName) &&
+                string.Equals(skillFile.Content, updateSkillFileDto.Content, StringComparison.Ordinal))
+            {
+                var unchangedDto = skillFile.Adapt<SkillFileDto>();
+                serviceResponse.Update("Skill file unchanged", 200, unchangedDto);
+                return serviceResponse;
+            }
+
+            ServiceResponse<SkillFileDto>? earlyExit = null;
+            SkillFile? savedFile = null;
+
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _unitOfWork.AcquireAdvisoryLockAsync($"skill-version:{skillId}");
+
+                var lockedSkill = await _unitOfWork.SkillRepo
+                    .GetByConditionAsync(w => w.Id == skillId)
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync();
+                if (lockedSkill == null)
+                {
+                    earlyExit = serviceResponse.Update("Skill not found", 404);
+                    return;
+                }
+
+                var lockedFile = await _unitOfWork.SkillFileRepo
+                    .GetByConditionAsync(w => w.Id == fileId && w.SkillId == skillId)
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync();
+                if (lockedFile == null)
+                {
+                    earlyExit = serviceResponse.Update("Skill file not found", 404);
+                    return;
+                }
+
+                var isRootSkillMarkdown = SkillRegistryHelpers.IsRootSkillMarkdown(lockedFile.FileName);
+                var contentChanged = !string.Equals(lockedFile.Content, updateSkillFileDto.Content, StringComparison.Ordinal);
+                if (!contentChanged && !isRootSkillMarkdown)
+                {
+                    earlyExit = serviceResponse.Update("Skill file unchanged", 200, lockedFile.Adapt<SkillFileDto>());
+                    return;
+                }
+
+                if (contentChanged)
+                {
+                    var existingFiles = await _unitOfWork.SkillFileRepo
+                        .GetByConditionAsync(w => w.SkillId == skillId)
+                        .IgnoreQueryFilters()
+                        .ToListAsync();
+
+                    var totalBytes = existingFiles
+                        .Where(file => file.Id != lockedFile.Id)
+                        .Sum(file => SkillRegistryHelpers.GetUtf8ByteCount(file.Content)) + newContentBytes;
+                    if (totalBytes > SkillRegistryHelpers.MaxSkillTotalBytes)
+                    {
+                        earlyExit = serviceResponse.Update("Skill files are too large (max 5 MB total)", 400);
+                        return;
+                    }
+                }
+
+                var oldSkillName = lockedSkill.Name;
+                var oldSkillDescription = lockedSkill.Description;
+                if (isRootSkillMarkdown)
+                {
+                    var metadataError = await _versionRecorder.ApplyRootSkillMarkdownMetadataAsync(lockedSkill, updateSkillFileDto.Content);
+                    if (metadataError != null)
+                    {
+                        earlyExit = serviceResponse.Update(metadataError, 400);
+                        return;
+                    }
+                }
+
+                var metadataChanged = !string.Equals(oldSkillName, lockedSkill.Name, StringComparison.Ordinal) ||
+                                      !string.Equals(oldSkillDescription, lockedSkill.Description, StringComparison.Ordinal);
+                if (!contentChanged && !metadataChanged)
+                {
+                    earlyExit = serviceResponse.Update("Skill file unchanged", 200, lockedFile.Adapt<SkillFileDto>());
+                    return;
+                }
+
+                if (isRootSkillMarkdown && metadataChanged)
+                    _unitOfWork.SkillRepo.Update(lockedSkill);
+
+                if (contentChanged)
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    lockedFile.Content = updateSkillFileDto.Content;
+                    lockedFile.LastModifiedByUserId = _userId;
+                    lockedFile.LastModifiedOn = now;
+                    _unitOfWork.SkillFileRepo.Update(lockedFile);
+                }
+                await _unitOfWork.SaveAsync();
+
+                var updatedFiles = await _unitOfWork.SkillFileRepo
+                    .GetByConditionAsync(w => w.SkillId == skillId)
+                    .IgnoreQueryFilters()
+                    .ToListAsync();
+
+                var summary = isRootSkillMarkdown
+                    ? !string.Equals(oldSkillName, lockedSkill.Name, StringComparison.Ordinal)
+                        ? "Renamed skill"
+                        : "Edited SKILL.md"
+                    : $"Edited {lockedFile.FileName}";
+                await _versionRecorder.RecordSkillVersionAsync(lockedSkill, updatedFiles, summary);
+                savedFile = lockedFile;
+            });
+
+            if (earlyExit != null)
+                return earlyExit;
+
+            var updatedFile = await _unitOfWork.SkillFileRepo
+                .GetByConditionAsync(w => w.Id == savedFile!.Id)
+                .Include(i => i.CreatedByUser)
+                .IgnoreAutoIncludes()
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            var resultDto = (updatedFile ?? savedFile!).Adapt<SkillFileDto>();
+            resultDto.Content = updateSkillFileDto.Content;
+
+            serviceResponse.Update("Skill file updated successfully", 200, resultDto);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating skill file {FileId} for skill {SkillId} and user {UserId}", fileId, skillId, _userId);
+        }
+
+        return serviceResponse;
+    }
+
+    /// <summary>
+    /// Renames a skill file path while preserving its content and script settings.
+    /// </summary>
+    public async Task<ServiceResponse<SkillFileDto>> RenameSkillFileAsync(Guid skillId, Guid fileId, RenameSkillFileDto renameSkillFileDto)
+    {
+        var serviceResponse = ServiceResponse<SkillFileDto>.Create("Failed to rename skill file. Please try again", 400);
+
+        try
+        {
+            var prodBlock = CreateResourceGuard.Validate<SkillFileDto>(
+                _currentTenantService.CurrentEnvType,
+                "skill file");
+            if (prodBlock != null)
+            {
+                return prodBlock;
+            }
+
+            if (skillId == Guid.Empty || fileId == Guid.Empty)
+            {
+                serviceResponse.Message = "Valid skill ID and file ID are required";
+                return serviceResponse;
+            }
+
+            var newPath = renameSkillFileDto.FileName?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(newPath))
+            {
+                serviceResponse.Message = "File name is required";
+                return serviceResponse;
+            }
+
+            if (!SkillRegistryHelpers.IsSafeRelativeFilePath(newPath))
+            {
+                serviceResponse.Message = "Invalid file path; use a relative forward-slash path with no '.' or '..' segments, no Windows-invalid characters, reserved names, or trailing dots and spaces (max 255 characters)";
+                return serviceResponse;
+            }
+
+            var inferredFileType = InferFileType(newPath);
+            if (inferredFileType == null)
+            {
+                serviceResponse.Message = "Unsupported file type. Use Markdown, Python, JavaScript, TypeScript, JSON, YAML, Shell, PowerShell, CSV or plain text";
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: platform rows are tenant-scoped by convention, so bypass the tenant/space filter and check visibility explicitly.
+            var currentTenantIdForRename = _currentTenantService.CurrentTenantId;
+            var skill = await _unitOfWork.SkillRepo
+                .GetByConditionAsync(w => w.Id == skillId)
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            if (skill == null)
+            {
+                serviceResponse.Message = "Skill not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: a library row is visible only when global or owned by the caller tenant.
+            if ((skill.Type == ComponentTypeEnum.Platform &&
+                !(skill.IsGlobal || skill.TenantId == currentTenantIdForRename)) ||
+                IsCustomSkillOutsideCallerScope(skill))
+            {
+                serviceResponse.Message = "Skill not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: a tenant-disabled library skill hides its files, so writes through this path read as missing.
+            if (skill.Type == ComponentTypeEnum.Platform)
+            {
+                var isTenantDisabledForRename = await _unitOfWork.TenantSkillRepo
+                    .GetByConditionAsync(w => w.TenantId == currentTenantIdForRename && w.SkillId == skill.Id)
+                    .IgnoreQueryFilters()
+                    .AnyAsync();
+
+                if (isTenantDisabledForRename)
+                {
+                    serviceResponse.Message = "Skill not found";
+                    serviceResponse.StatusCode = 404;
+                    return serviceResponse;
+                }
+            }
+
+            var parentProdBlock = ChildResourceGuard.ValidateWrite<SkillFileDto>(skill.EnvType, "skill file");
+            if (parentProdBlock != null)
+            {
+                return parentProdBlock;
+            }
+
+            var (canEdit, _) = await GetEditAccessAsync(skill);
+            if (!canEdit || LacksLibraryWriteRole(skill))
+            {
+                serviceResponse.Message = "You do not have permission to rename this skill file";
+                serviceResponse.StatusCode = 403;
+                return serviceResponse;
+            }
+
+            var skillFile = await _unitOfWork.SkillFileRepo
+                .GetByConditionAsync(w => w.Id == fileId && w.SkillId == skillId)
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+            if (skillFile == null)
+            {
+                serviceResponse.Message = "Skill file not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            if (SkillRegistryHelpers.IsRootSkillMarkdown(skillFile.FileName))
+            {
+                serviceResponse.Message = "Root SKILL.md cannot be renamed";
+                return serviceResponse;
+            }
+
+            if (SkillRegistryHelpers.IsRootSkillMarkdown(newPath))
+            {
+                serviceResponse.Message = "Another file cannot be renamed to root SKILL.md";
+                return serviceResponse;
+            }
+
+            if (skillFile.IsRunnable &&
+                !string.Equals(Path.GetExtension(newPath), ".py", StringComparison.OrdinalIgnoreCase))
+            {
+                serviceResponse.Message = "A runnable script must keep a .py extension";
+                return serviceResponse;
+            }
+
+            if (string.Equals(skillFile.FileName, newPath, StringComparison.Ordinal))
+            {
+                var unchangedDto = skillFile.Adapt<SkillFileDto>();
+                unchangedDto.Content = null;
+                serviceResponse.Update("Skill file name unchanged", 200, unchangedDto);
+                return serviceResponse;
+            }
+
+            ServiceResponse<SkillFileDto>? earlyExit = null;
+            SkillFile? savedFile = null;
+
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _unitOfWork.AcquireAdvisoryLockAsync($"skill-version:{skillId}");
+
+                var lockedSkill = await _unitOfWork.SkillRepo
+                    .GetByConditionAsync(w => w.Id == skillId)
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync();
+                if (lockedSkill == null)
+                {
+                    earlyExit = serviceResponse.Update("Skill not found", 404);
+                    return;
+                }
+
+                var lockedFile = await _unitOfWork.SkillFileRepo
+                    .GetByConditionAsync(w => w.Id == fileId && w.SkillId == skillId)
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync();
+                if (lockedFile == null)
+                {
+                    earlyExit = serviceResponse.Update("Skill file not found", 404);
+                    return;
+                }
+
+                if (SkillRegistryHelpers.IsRootSkillMarkdown(lockedFile.FileName))
+                {
+                    earlyExit = serviceResponse.Update("Root SKILL.md cannot be renamed", 400);
+                    return;
+                }
+
+                if (SkillRegistryHelpers.IsRootSkillMarkdown(newPath))
+                {
+                    earlyExit = serviceResponse.Update("Another file cannot be renamed to root SKILL.md", 400);
+                    return;
+                }
+
+                if (lockedFile.IsRunnable &&
+                    !string.Equals(Path.GetExtension(newPath), ".py", StringComparison.OrdinalIgnoreCase))
+                {
+                    earlyExit = serviceResponse.Update("A runnable script must keep a .py extension", 400);
+                    return;
+                }
+
+                var existingFiles = await _unitOfWork.SkillFileRepo
+                    .GetByConditionAsync(w => w.SkillId == skillId)
+                    .IgnoreQueryFilters()
+                    .ToListAsync();
+
+                var duplicate = existingFiles.FirstOrDefault(file =>
+                    file.Id != fileId &&
+                    string.Equals(file.FileName, newPath, StringComparison.OrdinalIgnoreCase));
+                if (duplicate != null)
+                {
+                    earlyExit = serviceResponse.Update($"A file named '{newPath}' already exists in this skill", 409);
+                    return;
+                }
+
+                var oldPath = lockedFile.FileName;
+                if (string.Equals(oldPath, newPath, StringComparison.Ordinal))
+                {
+                    var unchangedDto = lockedFile.Adapt<SkillFileDto>();
+                    unchangedDto.Content = null;
+                    earlyExit = serviceResponse.Update("Skill file name unchanged", 200, unchangedDto);
+                    return;
+                }
+
+                lockedFile.FileName = newPath;
+                lockedFile.FileType = inferredFileType;
+                lockedFile.LastModifiedByUserId = _userId;
+                lockedFile.LastModifiedOn = DateTimeOffset.UtcNow;
+                _unitOfWork.SkillFileRepo.Update(lockedFile);
+                await _unitOfWork.SaveAsync();
+
+                var updatedFiles = await _unitOfWork.SkillFileRepo
+                    .GetByConditionAsync(w => w.SkillId == skillId)
+                    .IgnoreQueryFilters()
+                    .ToListAsync();
+                await _versionRecorder.RecordSkillVersionAsync(
+                    lockedSkill,
+                    updatedFiles,
+                    $"Renamed {oldPath} to {newPath}");
+                savedFile = lockedFile;
+            });
+
+            if (earlyExit != null)
+                return earlyExit;
+
+            var renamedFile = await _unitOfWork.SkillFileRepo
+                .GetByConditionAsync(w => w.Id == savedFile!.Id)
+                .Include(i => i.CreatedByUser)
+                .IgnoreAutoIncludes()
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            var resultDto = (renamedFile ?? savedFile!).Adapt<SkillFileDto>();
+            resultDto.Content = null;
+
+            serviceResponse.Update("Skill file renamed successfully", 200, resultDto);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error renaming skill file {FileId} for skill {SkillId} and user {UserId}", fileId, skillId, _userId);
+        }
+
+        return serviceResponse;
+    }
+
+    /// <summary>
+    /// Renames a skill folder path, moving every file under it while preserving content and settings.
+    /// </summary>
+    public async Task<ServiceResponse<IEnumerable<SkillFileDto>>> RenameSkillFolderAsync(Guid skillId, RenameSkillFolderDto renameSkillFolderDto)
+    {
+        var serviceResponse = ServiceResponse<IEnumerable<SkillFileDto>>.Create("Failed to rename skill folder. Please try again", 400);
+
+        try
+        {
+            var prodBlock = CreateResourceGuard.Validate<IEnumerable<SkillFileDto>>(
+                _currentTenantService.CurrentEnvType,
+                "skill file");
+            if (prodBlock != null)
+            {
+                return prodBlock;
+            }
+
+            if (skillId == Guid.Empty)
+            {
+                serviceResponse.Message = "A valid skill ID is required";
+                return serviceResponse;
+            }
+
+            var oldFolderPath = renameSkillFolderDto.FolderPath?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(oldFolderPath))
+            {
+                serviceResponse.Message = "Folder path is required";
+                return serviceResponse;
+            }
+
+            var newFolderPath = renameSkillFolderDto.NewFolderPath?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(newFolderPath))
+            {
+                serviceResponse.Message = "New folder path is required";
+                return serviceResponse;
+            }
+
+            if (!SkillRegistryHelpers.IsSafeRelativeFilePath(oldFolderPath))
+            {
+                serviceResponse.Message = "Invalid folder path; use a relative forward-slash path with no '.' or '..' segments, no Windows-invalid characters, reserved names, or trailing dots and spaces (max 255 characters)";
+                return serviceResponse;
+            }
+
+            if (!SkillRegistryHelpers.IsSafeRelativeFilePath(newFolderPath))
+            {
+                serviceResponse.Message = "Invalid new folder path; use a relative forward-slash path with no '.' or '..' segments, no Windows-invalid characters, reserved names, or trailing dots and spaces (max 255 characters)";
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: platform rows are tenant-scoped by convention, so bypass the tenant/space filter and check visibility explicitly.
+            var currentTenantIdForFolderRename = _currentTenantService.CurrentTenantId;
+            var skill = await _unitOfWork.SkillRepo
+                .GetByConditionAsync(w => w.Id == skillId)
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync();
+
+            if (skill == null)
+            {
+                serviceResponse.Message = "Skill not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: a library row is visible only when global or owned by the caller tenant.
+            if ((skill.Type == ComponentTypeEnum.Platform &&
+                !(skill.IsGlobal || skill.TenantId == currentTenantIdForFolderRename)) ||
+                IsCustomSkillOutsideCallerScope(skill))
+            {
+                serviceResponse.Message = "Skill not found";
+                serviceResponse.StatusCode = 404;
+                return serviceResponse;
+            }
+
+            // IMPORTANT NOTE: a tenant-disabled library skill hides its files, so writes through this path read as missing.
+            if (skill.Type == ComponentTypeEnum.Platform)
+            {
+                var isTenantDisabledForFolderRename = await _unitOfWork.TenantSkillRepo
+                    .GetByConditionAsync(w => w.TenantId == currentTenantIdForFolderRename && w.SkillId == skill.Id)
+                    .IgnoreQueryFilters()
+                    .AnyAsync();
+
+                if (isTenantDisabledForFolderRename)
+                {
+                    serviceResponse.Message = "Skill not found";
+                    serviceResponse.StatusCode = 404;
+                    return serviceResponse;
+                }
+            }
+
+            var parentProdBlock = ChildResourceGuard.ValidateWrite<IEnumerable<SkillFileDto>>(skill.EnvType, "skill file");
+            if (parentProdBlock != null)
+            {
+                return parentProdBlock;
+            }
+
+            var (canEdit, _) = await GetEditAccessAsync(skill);
+            if (!canEdit || LacksLibraryWriteRole(skill))
+            {
+                serviceResponse.Message = "You do not have permission to rename this skill folder";
+                serviceResponse.StatusCode = 403;
+                return serviceResponse;
+            }
+
+            ServiceResponse<IEnumerable<SkillFileDto>>? earlyExit = null;
+            List<SkillFile>? renamedFiles = null;
+            var oldSegments = oldFolderPath.Split('/');
+
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _unitOfWork.AcquireAdvisoryLockAsync($"skill-version:{skillId}");
+
+                var lockedSkill = await _unitOfWork.SkillRepo
+                    .GetByConditionAsync(w => w.Id == skillId)
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync();
+                if (lockedSkill == null)
+                {
+                    earlyExit = serviceResponse.Update("Skill not found", 404);
+                    return;
+                }
+
+                var lockedFiles = await _unitOfWork.SkillFileRepo
+                    .GetByConditionAsync(w => w.SkillId == skillId)
+                    .IgnoreQueryFilters()
+                    .ToListAsync();
+
+                var movedFiles = lockedFiles
+                    .Where(file => IsSkillFileInFolder(file.FileName, oldSegments))
+                    .ToList();
+                if (movedFiles.Count == 0)
+                {
+                    earlyExit = serviceResponse.Update($"Folder '{oldFolderPath}' was not found", 404);
+                    return;
+                }
+
+                if (string.Equals(oldFolderPath, newFolderPath, StringComparison.Ordinal))
+                {
+                    var unchangedDtos = movedFiles.Select(file =>
+                    {
+                        var dto = file.Adapt<SkillFileDto>();
+                        dto.Content = null;
+                        return dto;
+                    }).ToList();
+                    earlyExit = serviceResponse.Update("Skill folder name unchanged", 200, unchangedDtos);
+                    return;
+                }
+
+                if (newFolderPath.StartsWith(oldFolderPath + "/", StringComparison.OrdinalIgnoreCase))
+                {
+                    earlyExit = serviceResponse.Update("A folder cannot be moved inside itself", 400);
+                    return;
+                }
+
+                var movedFileIds = movedFiles.Select(file => file.Id).ToHashSet();
+                var targetPrefix = newFolderPath + "/";
+                var targetCollision = lockedFiles
+                    .Where(file => !movedFileIds.Contains(file.Id))
+                    .Any(file =>
+                        string.Equals(file.FileName, newFolderPath, StringComparison.OrdinalIgnoreCase) ||
+                        file.FileName.StartsWith(targetPrefix, StringComparison.OrdinalIgnoreCase));
+                if (targetCollision)
+                {
+                    earlyExit = serviceResponse.Update(
+                        $"A file or folder named '{newFolderPath}' already exists in this skill",
+                        409);
+                    return;
+                }
+
+                var renamedPaths = new Dictionary<Guid, string>();
+                foreach (var file in movedFiles)
+                {
+                    var suffix = GetPathSuffixAfterFolder(file.FileName, oldSegments.Length);
+                    var nextFileName = $"{newFolderPath}/{suffix}";
+                    if (!SkillRegistryHelpers.IsSafeRelativeFilePath(nextFileName))
+                    {
+                        earlyExit = serviceResponse.Update(
+                            $"Renaming would make file path '{nextFileName}' invalid or longer than 255 characters",
+                            400);
+                        return;
+                    }
+
+                    renamedPaths[file.Id] = nextFileName;
+                }
+
+                var now = DateTimeOffset.UtcNow;
+                foreach (var file in movedFiles)
+                {
+                    file.FileName = renamedPaths[file.Id];
+                    file.LastModifiedByUserId = _userId;
+                    file.LastModifiedOn = now;
+                    _unitOfWork.SkillFileRepo.Update(file);
+                }
+                await _unitOfWork.SaveAsync();
+
+                await _versionRecorder.RecordSkillVersionAsync(
+                    lockedSkill,
+                    lockedFiles,
+                    $"Renamed folder {oldFolderPath} to {newFolderPath}");
+                renamedFiles = movedFiles;
+            });
+
+            if (earlyExit != null)
+                return earlyExit;
+
+            var renamedFileIds = renamedFiles!.Select(file => file.Id).ToList();
+            var persistedFiles = await _unitOfWork.SkillFileRepo
+                .GetByConditionAsync(file => file.SkillId == skillId && renamedFileIds.Contains(file.Id))
+                .Include(file => file.CreatedByUser)
+                .IgnoreAutoIncludes()
+                .IgnoreQueryFilters()
+                .ToListAsync();
+            var resultSource = persistedFiles.Count > 0 ? persistedFiles : renamedFiles!;
+            var resultDtos = resultSource
+                .OrderBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
+                .Select(file =>
+                {
+                    var dto = file.Adapt<SkillFileDto>();
+                    dto.Content = null;
+                    return dto;
+                })
+                .ToList();
+
+            serviceResponse.Update("Skill folder renamed successfully", 200, resultDtos);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error renaming skill folder {FolderPath} for skill {SkillId} and user {UserId}", renameSkillFolderDto.FolderPath, skillId, _userId);
         }
 
         return serviceResponse;
@@ -536,18 +1314,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 return parentProdBlock;
             }
 
-            var (canEdit, _) = await _resourceUserAccessService.GetResourceAccessAsync(
-                _userId,
-                skill.Id,
-                ResourceTypeEnum.Skill,
-                skill.CreatedByUserId,
-                skill.IsTenantWideAccess && skill.Type != ComponentTypeEnum.Platform,
-                new[]
-                {
-                    ResourceAccessTypeEnum.Owner,
-                    ResourceAccessTypeEnum.Edit,
-                }
-            );
+            var (canEdit, _) = await GetEditAccessAsync(skill);
 
             if (!canEdit)
             {
@@ -608,27 +1375,93 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 }
             }
 
-            skillFile.IsRunnable = updateSkillFileRunnableDto.IsRunnable;
-            skillFile.RunnablePackages = updateSkillFileRunnableDto.IsRunnable && packages.Count > 0
+            var newPackages = updateSkillFileRunnableDto.IsRunnable && packages.Count > 0
                 ? string.Join(", ", packages)
                 : null;
-            skillFile.RunnableTimeoutSeconds = updateSkillFileRunnableDto.IsRunnable
+            var newTimeout = updateSkillFileRunnableDto.IsRunnable
                 ? updateSkillFileRunnableDto.RunnableTimeoutSeconds
                 : null;
-            skillFile.LastModifiedByUserId = _userId;
-            skillFile.LastModifiedOn = DateTimeOffset.UtcNow;
 
-            _unitOfWork.SkillFileRepo.Update(skillFile);
-            await _unitOfWork.SaveAsync();
+            if (skillFile.IsRunnable == updateSkillFileRunnableDto.IsRunnable &&
+                string.Equals(skillFile.RunnablePackages, newPackages, StringComparison.Ordinal) &&
+                skillFile.RunnableTimeoutSeconds == newTimeout)
+            {
+                var unchangedDto = skillFile.Adapt<SkillFileDto>();
+                unchangedDto.Content = null;
+                serviceResponse.Update("Skill file runnable state unchanged", 200, unchangedDto);
+                return serviceResponse;
+            }
+
+            ServiceResponse<SkillFileDto>? earlyExit = null;
+            SkillFile? savedFile = null;
+
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _unitOfWork.AcquireAdvisoryLockAsync($"skill-version:{skillId}");
+
+                var lockedSkill = await _unitOfWork.SkillRepo
+                    .GetByConditionAsync(w => w.Id == skillId)
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync();
+                if (lockedSkill == null)
+                {
+                    earlyExit = serviceResponse.Update("Skill not found", 404);
+                    return;
+                }
+
+                var lockedFile = await _unitOfWork.SkillFileRepo
+                    .GetByConditionAsync(w => w.Id == fileId && w.SkillId == skillId)
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync();
+                if (lockedFile == null)
+                {
+                    earlyExit = serviceResponse.Update("Skill file not found", 404);
+                    return;
+                }
+
+                if (updateSkillFileRunnableDto.IsRunnable)
+                {
+                    var isLockedPython =
+                        string.Equals(Path.GetExtension(lockedFile.FileName), ".py", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(lockedFile.FileType, "Python", StringComparison.OrdinalIgnoreCase);
+                    if (!isLockedPython)
+                    {
+                        earlyExit = serviceResponse.Update("Only a Python script can be marked runnable", 400);
+                        return;
+                    }
+                }
+
+                lockedFile.IsRunnable = updateSkillFileRunnableDto.IsRunnable;
+                lockedFile.RunnablePackages = newPackages;
+                lockedFile.RunnableTimeoutSeconds = newTimeout;
+                lockedFile.LastModifiedByUserId = _userId;
+                lockedFile.LastModifiedOn = DateTimeOffset.UtcNow;
+
+                _unitOfWork.SkillFileRepo.Update(lockedFile);
+                await _unitOfWork.SaveAsync();
+
+                var skillFiles = await _unitOfWork.SkillFileRepo
+                    .GetByConditionAsync(w => w.SkillId == skillId)
+                    .IgnoreQueryFilters()
+                    .ToListAsync();
+                await _versionRecorder.RecordSkillVersionAsync(
+                    lockedSkill,
+                    skillFiles,
+                    $"Updated script settings for {lockedFile.FileName}");
+                savedFile = lockedFile;
+            });
+
+            if (earlyExit != null)
+                return earlyExit;
 
             var updatedFile = await _unitOfWork.SkillFileRepo
-                .GetByConditionAsync(w => w.Id == skillFile.Id)
+                .GetByConditionAsync(w => w.Id == savedFile!.Id)
                 .Include(i => i.CreatedByUser)
                 .IgnoreAutoIncludes()
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
 
-            var resultDto = (updatedFile ?? skillFile).Adapt<SkillFileDto>();
+            var resultDto = (updatedFile ?? savedFile!).Adapt<SkillFileDto>();
             resultDto.Content = null;
 
             serviceResponse.Update("Skill file runnable state updated", 200, resultDto);
@@ -651,6 +1484,14 @@ public class SkillRegistryFileService : ISkillRegistryFileService
 
         try
         {
+            var prodBlock = CreateResourceGuard.Validate<bool>(
+                _currentTenantService.CurrentEnvType,
+                "skill file");
+            if (prodBlock != null)
+            {
+                return prodBlock;
+            }
+
             // Validate the provided skill and file IDs.
             if (skillId == Guid.Empty || fileId == Guid.Empty)
             {
@@ -708,18 +1549,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
             }
 
             // Verify the current user has edit access to the skill.
-            var (canEdit, _) = await _resourceUserAccessService.GetResourceAccessAsync(
-                _userId,
-                skill.Id,
-                ResourceTypeEnum.Skill,
-                skill.CreatedByUserId,
-                skill.IsTenantWideAccess && skill.Type != ComponentTypeEnum.Platform,
-                new[]
-                {
-                    ResourceAccessTypeEnum.Owner,
-                    ResourceAccessTypeEnum.Edit,
-                }
-            );
+            var (canEdit, _) = await GetEditAccessAsync(skill);
 
             // Return forbidden when user lacks edit permission.
             if (!canEdit || LacksLibraryWriteRole(skill))
@@ -742,9 +1572,47 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                 return serviceResponse;
             }
 
-            // Delete file and save changes.
-            _unitOfWork.SkillFileRepo.Delete(skillFile);
-            await _unitOfWork.SaveAsync();
+            ServiceResponse<bool>? earlyExit = null;
+
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _unitOfWork.AcquireAdvisoryLockAsync($"skill-version:{skillId}");
+
+                var lockedSkill = await _unitOfWork.SkillRepo
+                    .GetByConditionAsync(w => w.Id == skillId)
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync();
+                if (lockedSkill == null)
+                {
+                    earlyExit = serviceResponse.Update("Skill not found", 404);
+                    return;
+                }
+
+                var lockedFile = await _unitOfWork.SkillFileRepo
+                    .GetByConditionAsync(w => w.Id == fileId && w.SkillId == skillId)
+                    .IgnoreQueryFilters()
+                    .FirstOrDefaultAsync();
+                if (lockedFile == null)
+                {
+                    earlyExit = serviceResponse.Update("Skill file not found", 404);
+                    return;
+                }
+
+                _unitOfWork.SkillFileRepo.Delete(lockedFile);
+                await _unitOfWork.SaveAsync();
+
+                var remainingFiles = await _unitOfWork.SkillFileRepo
+                    .GetByConditionAsync(w => w.SkillId == skillId)
+                    .IgnoreQueryFilters()
+                    .ToListAsync();
+                await _versionRecorder.RecordSkillVersionAsync(
+                    lockedSkill,
+                    remainingFiles,
+                    $"Deleted {lockedFile.FileName}");
+            });
+
+            if (earlyExit != null)
+                return earlyExit;
 
             serviceResponse.Update("Skill file deleted successfully", 200, true);
         }
@@ -887,6 +1755,27 @@ public class SkillRegistryFileService : ISkillRegistryFileService
         }
 
         return serviceResponse;
+    }
+
+    private static bool IsSkillFileInFolder(string fileName, string[] folderSegments)
+    {
+        var fileSegments = fileName.Split('/');
+        if (fileSegments.Length <= folderSegments.Length)
+            return false;
+
+        for (var index = 0; index < folderSegments.Length; index++)
+        {
+            if (!string.Equals(fileSegments[index], folderSegments[index], StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static string GetPathSuffixAfterFolder(string fileName, int folderSegmentCount)
+    {
+        var fileSegments = fileName.Split('/');
+        return string.Join('/', fileSegments.Skip(folderSegmentCount));
     }
 
     /// <summary>
