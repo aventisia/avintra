@@ -119,6 +119,8 @@ pip install -r requirements.txt
 ENV=local python dev.py
 ```
 
+The Global Admin APIs are not in the dekit stack. Setup creates their `.env.local`; with PostgreSQL running and a `GlobalAdminDb` database, run `cd apis/WorcBackend-legacy/GlobalAdminAPIs && ASPNETCORE_ENVIRONMENT=Localhost dotnet run --no-launch-profile` (port 4004, Swagger at `/swagger`).
+
 **Slide previews.** Install LibreOffice Impress and poppler (`sudo apt install libreoffice-impress poppler-utils`) for `apis/llmpipeline`; a Home chat deck then shows as slide pictures. Tests: `cd apis/llmpipeline && ENV=local python -m pytest tests/test_slide_previews.py` (needs `soffice`, `pdftoppm`, `pdfinfo` on the path).
 
 **Code sandbox (Commercial chat).** `dekit start sandbox_api` runs the sandbox service on port 4007 with `SANDBOX_RUNTIME=runc` (plain Docker, not gVisor, so development only: it warns on start). It needs a running Docker; `scripts/initial-setup.sh` generates `SANDBOX_API_TOKEN` for it and for `apis/llmpipeline`. Set `SANDBOX_ENABLED=true` in `apis/llmpipeline/.env.local` and use a Commercial tenant to offer `run_python` in Home chat. Tests need no Docker: `cd apis/sandbox && python -m pytest` and `cd apis/llmpipeline && python -m pytest tests/test_sandbox_tool.py`. Containment checks need a real server: `tests/sandbox/run-security-checks.sh`.
