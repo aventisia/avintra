@@ -7,8 +7,9 @@ Shared reference for testing a change on the running app: code-level tests start
 **Worktree** (Bruno or Playwright evidence only; never `dekit up`, which starts every service):
 
 1. Name only the services the tests call: a Bruno folder needs its own API (`accounts_apis`, `workspace_apis`, …) and `azurite` where it stores files; Playwright needs the app it drives and the APIs behind it.
-2. Run `dekit start --wait --wait-timeout 5m <service>` for each. It starts the runner with everything else idle and returns once they are ready; a service that fails is a failed check, so read `dekit screen <service>`.
-3. Run the tests, then `dekit down`, even when they failed.
+2. On a machine set up with `scripts/wt-deploy.sh`, the slot's forwarders hold the worktree's API ports, so `dekit start` of `accounts_apis`, `workspace_apis`, `llmpipeline_apis` or `corsair` fails with `Address already in use`. An API the branch leaves unchanged needs nothing started, since its port already forwards to the baseline; a changed one runs with `scripts/wt-deploy.sh deploy <api>` (`accounts-api`, `workspace-api`, `llmpipeline`, `corsair`), which takes over the same port. Without that setup, start the APIs with `dekit` like the other services.
+3. Run `dekit start --wait --wait-timeout 5m <service>` for each remaining service. It starts the runner with everything else idle and returns once they are ready; a service that fails is a failed check, so read `dekit screen <service>`.
+4. Run the tests, then `dekit down`, even when they failed.
 
 ## Browser walk and preview of a worktree
 
