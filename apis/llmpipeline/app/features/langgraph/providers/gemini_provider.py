@@ -161,11 +161,8 @@ def create_gemini_model(
 
     # Create Gemini model client.
     # Tool binding and structured output are applied later inside LangGraph nodes.
-    return ChatGoogleGenerativeAI(
-
+    chat_model = ChatGoogleGenerativeAI(
         model=llm_request.model,
-        temperature=llm_request.temperature,
-        top_p=llm_request.top_p,
         max_tokens=llm_request.max_output_tokens,
         api_key=resolved_api_key,
         base_url=_to_genai_endpoint(resolved_base_url),
@@ -174,3 +171,6 @@ def create_gemini_model(
             llm_request.reasoning_effort if llm_request.is_voice_agent else None,
         ),
     )
+    # IMPORTANT NOTE: the SDK assigns a default sampling value when none is passed, so clear it here to send nothing.
+    chat_model.temperature = None
+    return chat_model

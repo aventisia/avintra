@@ -63,8 +63,6 @@ def _request_payload(
         action=action,
         credential_name="cred",
         model=model,
-        temperature=1.0,
-        top_p=1.0,
         max_output_tokens=4096,
         reasoning_effort=reasoning_effort,
         is_voice_agent=is_voice_agent,
