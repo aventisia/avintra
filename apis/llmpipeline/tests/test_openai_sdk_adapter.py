@@ -1,0 +1,385 @@
+"""OpenAI adapter: both text routes and both embedding routes go through the official OpenAI library.
+
+Run from ``apis/llmpipeline``:
+
+    python -m pytest tests/test_openai_sdk_adapter.py -q
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+import httpx
+import openai
+import pytest
+from fastapi import HTTPException
+
+import app.features.litellm.embeddings.embedding_service as embedding_module
+import app.features.litellm.embeddings.openai_embeddings as openai_embeddings
+import app.features.litellm.text_generation.generation_service as generation_module
+import app.features.litellm.text_generation.openai_text as openai_text
+import app.features.llm_providers.llm_providers_openai as legacy_module
+from app.core.config import settings
+from app.features.litellm.core.schemas import EmbeddingRequest, LLMGenerationRequest
+from app.features.llm_providers.llm_job_manager import active_llm_jobs
+from app.features.llm_providers.llm_providers_schemas import LLMRequest
+from app.features.llm_providers.openai_sdk import EMBEDDING_TIMEOUT_SECONDS, GENERATION_TIMEOUT_SECONDS, build_client, finish_reason_of, readable_error
+
+KEY = "sk-test-secret-key-1234567890"  # gitleaks:allow
+
+
+class _Dumpable:
+    def __init__(self, data: dict):
+        self._data = data
+
+    def model_dump(self, **_kwargs):
+        return self._data
+
+
+class _FakeStream:
+    def __init__(self, events):
+        self._events = events
+        self.closed = False
+
+    def __aiter__(self):
+        async def run():
+            for event in self._events:
+                yield event
+
+        return run()
+
+    async def close(self):
+        self.closed = True
+
+
+class _FakeClient:
+    def __init__(self, *, response=None, events=None, error=None, embeddings=None):
+        self.calls: list[dict] = []
+        self._response, self._events, self._error, self._embeddings = response, events, error, embeddings
+        self.stream = None
+        self.responses = SimpleNamespace(create=self._create_response)
+        self.embeddings = SimpleNamespace(create=self._create_embeddings)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_exc):
+        return False
+
+    async def _create_response(self, **kwargs):
+        self.calls.append(kwargs)
+        if self._error:
+            raise self._error
+        if kwargs.get("stream"):
+            self.stream = _FakeStream(self._events)
+            return self.stream
+        return _Dumpable(self._response)
+
+    async def _create_embeddings(self, **kwargs):
+        self.calls.append(kwargs)
+        if self._error:
+            raise self._error
+        return self._embeddings
+
+
+def _status_error(status: int, message: str) -> openai.APIStatusError:
+    request = httpx.Request("POST", "https://api.openai.com/v1/responses")
+    body = {"error": {"message": message, "type": "invalid_request_error"}}
+    response = httpx.Response(status, json=body, request=request)
+    return openai.APIStatusError(message, response=response, body=body)
+
+
+def _response_dict(text="hello", status="completed", reason=None, input_tokens=11, output_tokens=7):
+    return {
+        "status": status,
+        "incomplete_details": {"reason": reason} if reason else None,
+        "created_at": 1_700_000_000.0,
+        "output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}],
+        "usage": {
+            "input_tokens": input_tokens,
+            "input_tokens_details": {"cached_tokens": 3},
+            "output_tokens": output_tokens,
+            "output_tokens_details": {"reasoning_tokens": 2},
+        },
+    }
+
+
+class _User:
+    access_token = "jwt"
+    space_id = "space-1"
+    env_type = "dev"
+    tenant_id = None
+    username = "u"
+
+
+def _run(coro):
+    return asyncio.run(coro)
+
+
+def test_client_has_no_retries_and_keeps_the_timeout_and_custom_url():
+    client = build_client(KEY, "https://proxy.example.com/v1/", GENERATION_TIMEOUT_SECONDS)
+    assert client.max_retries == 0
+    assert client.timeout == GENERATION_TIMEOUT_SECONDS
+    assert str(client.base_url).rstrip("/") == "https://proxy.example.com/v1"
+    assert build_client(KEY, None, EMBEDDING_TIMEOUT_SECONDS).timeout == EMBEDDING_TIMEOUT_SECONDS
+
+
+def test_client_ignores_platform_org_project_and_base_url_environment(monkeypatch):
+    monkeypatch.setenv("OPENAI_ORG_ID", "org-platform")
+    monkeypatch.setenv("OPENAI_PROJECT_ID", "proj-platform")
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://env.example.com/v1")
+
+    client = build_client(KEY, "https://customer.example.com/v1", GENERATION_TIMEOUT_SECONDS)
+    headers = client.auth_headers | client.default_headers
+
+    assert "OpenAI-Organization" not in {k for k, v in headers.items() if isinstance(v, str)}
+    assert "OpenAI-Project" not in {k for k, v in headers.items() if isinstance(v, str)}
+    assert str(build_client(KEY, None, 1.0).base_url).startswith(settings.OPENAI_API_URL.rstrip("/"))
+
+
+def test_error_message_is_the_provider_message_and_never_carries_the_key():
+    assert readable_error(_status_error(401, "Incorrect API key provided."), KEY) == "Incorrect API key provided."
+    assert KEY not in readable_error(_status_error(401, f"bad key {KEY}"), KEY)
+
+
+def test_finish_reason_maps_incomplete_responses():
+    assert finish_reason_of(_response_dict()) == "stop"
+    assert finish_reason_of(_response_dict(status="incomplete", reason="max_output_tokens")) == "length"
+    assert finish_reason_of(_response_dict(status="incomplete", reason="content_filter")) == "content_filter"
+
+
+# Legacy route (/llm/generate)
+
+
+def _legacy_provider(monkeypatch, client):
+    monkeypatch.setattr(legacy_module, "build_client", lambda *_a, **_k: client)
+    monkeypatch.setattr(legacy_module, "agent_has_fixed_credits", lambda *_a: False)
+    posted = []
+    monkeypatch.setattr(legacy_module.CreditManagerService, "has_sufficient_credits", lambda *_a, **_k: True)
+    monkeypatch.setattr(legacy_module.CreditManagerService, "post_credit_usage", lambda _s, **kw: posted.append(kw["request"]))
+    return legacy_module.OpenAIProvider(api_url="https://api.openai.com/v1", api_key=KEY), posted
+
+
+def _legacy_request(**overrides):
+    return LLMRequest(provider="openai", model="gpt-5-mini", input="hi", **overrides)
+
+
+def test_legacy_generate_sends_a_responses_request_and_records_all_token_kinds(monkeypatch):
+    client = _FakeClient(response=_response_dict())
+    provider, posted = _legacy_provider(monkeypatch, client)
+
+    response = _run(provider.generate_llm_response(_legacy_request(json_schema={"type": "object"}, max_output_tokens=50), _User()))
+
+    call = client.calls[0]
+    assert call["model"] == "gpt-5-mini" and call["store"] is False and "stream" not in call
+    assert call["max_output_tokens"] == 50
+    assert call["text"]["format"]["type"] == "json_schema" and call["text"]["format"]["strict"] is True
+    assert (response.output, response.status) == ("hello", "completed")
+    assert (response.input_tokens, response.input_cached_tokens, response.output_tokens, response.output_reasoning_tokens) == (11, 3, 7, 2)
+    assert {entry["ServiceType"] for entry in posted[0]} == {"Gpt5MiniInput", "Gpt5MiniCached", "Gpt5MiniOutput"}
+
+
+def test_legacy_generate_failure_is_a_failed_response_without_the_key(monkeypatch):
+    client = _FakeClient(error=_status_error(401, f"Incorrect API key provided: {KEY}"))
+    provider, _ = _legacy_provider(monkeypatch, client)
+
+    response = _run(provider.generate_llm_response(_legacy_request(), _User()))
+
+    assert response.status == "failed" and response.finish_reason == "error"
+    assert "Incorrect API key" in response.error and KEY not in response.error
+
+
+def test_legacy_stream_yields_deltas_then_the_final_response_and_stops_on_cancel(monkeypatch):
+    done = _response_dict(text="ab")
+    events = [
+        SimpleNamespace(model_dump=lambda **_: {"type": "response.output_text.delta", "delta": "a"}),
+        SimpleNamespace(model_dump=lambda **_: {"type": "response.output_text.delta", "delta": "b"}),
+        SimpleNamespace(model_dump=lambda **_: {"type": "response.completed", "response": done}),
+    ]
+    client = _FakeClient(events=events)
+    provider, _ = _legacy_provider(monkeypatch, client)
+    active_llm_jobs["job-1"] = object()
+    try:
+        frames = _run(_collect(provider.stream_llm_response(_legacy_request(stream=True), "job-1", _User())))
+    finally:
+        active_llm_jobs.pop("job-1", None)
+
+    assert client.calls[0]["stream"] is True
+    assert [json.loads(f).get("output") for f in frames] == ["a", "b", "ab"]
+    assert json.loads(frames[-1])["status"] == "completed"
+
+    client = _FakeClient(events=events)
+    provider, _ = _legacy_provider(monkeypatch, client)
+    cancelled = _run(_collect(provider.stream_llm_response(_legacy_request(stream=True), "job-gone", _User())))
+    assert cancelled == [] and client.stream.closed
+
+
+async def _collect(generator):
+    return [item async for item in generator]
+
+
+def test_legacy_embeddings_use_the_library_and_report_total_tokens(monkeypatch):
+    embeddings = _Dumpable({"data": [{"embedding": [0.1, 0.2]}], "usage": {"total_tokens": 4}})
+    client = _FakeClient(embeddings=embeddings)
+    provider, posted = _legacy_provider(monkeypatch, client)
+
+    response = _run(provider.generate_embeddings(
+        SimpleNamespace(provider="openai", model="text-embedding-3-small", input="hi", encoding_format="float", dimensions=256,
+                        credential_name=None, reference_type="", reference_id="", reference_name="", action=""),
+        _User(),
+    ))
+
+    assert client.calls[0] == {"model": "text-embedding-3-small", "input": "hi", "encoding_format": "float", "dimensions": 256}
+    assert response.embeddings == [[0.1, 0.2]] and response.input_tokens == 4 and response.status == "completed"
+
+
+# v2 route (/v2/llm/generate and /v2/embeddings)
+
+
+def _v2_setup(monkeypatch, client, api_base=None):
+    resolution = SimpleNamespace(kwargs={"api_key": KEY, **({"api_base": api_base} if api_base else {})}, credential_name="My Key" if api_base else None)
+    built = {}
+
+    def fake_build(api_key, base_url, timeout):
+        built.update(api_key=api_key, base_url=base_url, timeout=timeout)
+        return client
+
+    monkeypatch.setattr(openai_text, "resolve_credentials", lambda *_a, **_k: resolution)
+    monkeypatch.setattr(openai_embeddings, "resolve_credentials", lambda *_a, **_k: resolution)
+    monkeypatch.setattr(openai_text, "build_client", fake_build)
+    monkeypatch.setattr(openai_embeddings, "build_client", fake_build)
+
+    async def litellm_must_not_run(*_a, **_k):
+        raise AssertionError("OpenAI must not go through LiteLLM")
+
+    monkeypatch.setattr(generation_module.generation_service._litellm, "chat_completion", litellm_must_not_run)
+    monkeypatch.setattr(embedding_module.embedding_service._litellm, "embed", litellm_must_not_run)
+    for module in (generation_module, embedding_module):
+        monkeypatch.setattr(module, "check_sufficient_credits", lambda *_a, **_k: None)
+        monkeypatch.setattr(module, "validate_model", lambda *_a, **_k: None)
+    monkeypatch.setattr(generation_module, "augment_with_kb_context", _noop)
+    monkeypatch.setattr(generation_module, "augment_with_skill_context", _noop)
+    usage = []
+    monkeypatch.setattr(generation_module, "_post_credit_usage", lambda _r, resp, _u: usage.append(("credit", resp.input_tokens, resp.output_tokens)))
+    monkeypatch.setattr(generation_module, "_post_byok_usage", lambda _r, resp, _u: usage.append(("byok", resp.input_tokens, resp.output_tokens)))
+    return built, usage
+
+
+async def _noop(*_a, **_k):
+    return None
+
+
+def test_v2_generate_uses_the_library_with_the_resolved_credential_and_counts_input_and_output_only(monkeypatch):
+    client = _FakeClient(response=_response_dict(text='{"a": 1}'))
+    built, usage = _v2_setup(monkeypatch, client, api_base="https://proxy.example.com/v1")
+    req = LLMGenerationRequest(provider="openai", model="gpt-4o", input=[{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}],
+                               json_schema={"type": "object"}, max_output_tokens=20, temperature=0.4, top_p=0.5, credential_name="my-key")
+
+    response = _run(generation_module.generation_service.generate(req, _User()))
+
+    call = client.calls[0]
+    assert built == {"api_key": KEY, "base_url": "https://proxy.example.com/v1", "timeout": GENERATION_TIMEOUT_SECONDS}
+    assert call["input"] == [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}]
+    assert call["text"] == {"format": {"type": "json_schema", "name": "response", "schema": {"type": "object"}}}
+    assert (call["temperature"], call["top_p"], call["max_output_tokens"]) == (0.4, 0.5, 20)
+    assert (response.output, response.status, response.finish_reason) == ('{"a": 1}', "completed", "stop")
+    assert (response.input_tokens, response.output_tokens) == (11, 7)
+    assert response.credential_name == "My Key"
+    assert usage == [("credit", 11, 7), ("byok", 11, 7)]
+
+
+def test_v2_generate_sends_reasoning_effort_only_to_reasoning_models(monkeypatch):
+    client = _FakeClient(response=_response_dict())
+    _v2_setup(monkeypatch, client)
+    for model in ("gpt-4o", "gpt-5-mini"):
+        _run(generation_module.generation_service.generate(
+            LLMGenerationRequest(provider="openai", model=model, input="hi", reasoning_effort="low"), _User()))
+
+    assert "reasoning" not in client.calls[0]
+    assert client.calls[1]["reasoning"] == {"effort": "low"}
+
+
+def test_v2_stream_stop_closes_the_openai_stream_at_once(monkeypatch):
+    events = [SimpleNamespace(type="response.output_text.delta", delta="a")] * 3
+    client = _FakeClient(events=events)
+    _v2_setup(monkeypatch, client)
+    monkeypatch.setattr(generation_module.v2_job_manager, "is_active", lambda _job: False)
+    req = LLMGenerationRequest(provider="openai", model="gpt-4o", input="hi", stream=True)
+
+    async def run():
+        _, frames = await generation_service_start(req)
+        return [json.loads(f) async for f in frames]
+
+    async def generation_service_start(request):
+        return await generation_module.generation_service.start_streaming(request, _User())
+
+    frames = _run(run())
+
+    assert client.stream.closed and frames[-1]["status"] == "cancelled"
+
+
+def test_v2_generate_omits_temperature_and_top_p_for_reasoning_models_and_maps_files(monkeypatch):
+    client = _FakeClient(response=_response_dict(status="incomplete", reason="max_output_tokens"))
+    _v2_setup(monkeypatch, client)
+    image = "data:image/png;base64,AAAA"
+    req = LLMGenerationRequest(provider="openai", model="gpt-5-mini", input="look", files=[image], reasoning_effort="low", top_p=0.5)
+
+    response = _run(generation_module.generation_service.generate(req, _User()))
+
+    call = client.calls[0]
+    assert "temperature" not in call and "top_p" not in call and call["reasoning"] == {"effort": "low"}
+    assert call["input"] == [{"role": "user", "content": [{"type": "input_text", "text": "look"}, {"type": "input_image", "image_url": image}]}]
+    assert response.status == "incomplete" and response.finish_reason == "length"
+
+
+def test_v2_generate_failure_is_a_502_with_the_provider_message_and_no_key(monkeypatch):
+    client = _FakeClient(error=_status_error(429, f"Rate limit reached for {KEY}"))
+    _v2_setup(monkeypatch, client)
+    req = LLMGenerationRequest(provider="openai", model="gpt-4o", input="hi")
+
+    with pytest.raises(HTTPException) as error:
+        _run(generation_module.generation_service.generate(req, _User()))
+
+    assert error.value.status_code == 502
+    assert "Rate limit reached" in error.value.detail and KEY not in error.value.detail
+
+
+def test_v2_stream_emits_deltas_then_final_with_counts(monkeypatch):
+    done = _response_dict(text="ab")
+    events = [
+        SimpleNamespace(type="response.output_text.delta", delta="a"),
+        SimpleNamespace(type="response.output_text.delta", delta="b"),
+        SimpleNamespace(type="response.completed", response=_Dumpable(done)),
+    ]
+    client = _FakeClient(events=events)
+    _, usage = _v2_setup(monkeypatch, client)
+    req = LLMGenerationRequest(provider="openai", model="gpt-4o", input="hi", stream=True)
+
+    async def run():
+        job_id, frames = await generation_module.generation_service.start_streaming(req, _User())
+        return [json.loads(f) async for f in frames]
+
+    frames = _run(run())
+
+    assert [f["output"] for f in frames] == ["a", "b", "ab"]
+    assert (frames[-1]["status"], frames[-1]["input_tokens"], frames[-1]["output_tokens"]) == ("completed", 11, 7)
+    assert client.calls[0]["stream"] is True and client.stream.closed
+    assert usage == [("credit", 11, 7), ("byok", 11, 7)]
+
+
+def test_v2_embeddings_use_the_library_with_dimensions(monkeypatch):
+    embeddings = SimpleNamespace(data=[SimpleNamespace(embedding=[0.5])], usage=SimpleNamespace(prompt_tokens=6, total_tokens=6))
+    client = _FakeClient(embeddings=embeddings)
+    built, _ = _v2_setup(monkeypatch, client)
+    monkeypatch.setattr(embedding_module, "get_credit_service_type", lambda *_a, **_k: "OpenAIEmbedding3Small")
+    monkeypatch.setattr(embedding_module.embedding_service, "_post_credit_usage", lambda *_a: None)
+    monkeypatch.setattr(embedding_module.embedding_service, "_post_byok_usage", lambda *_a: None)
+    req = EmbeddingRequest(provider="openai", model="text-embedding-3-small", input="hi", dimensions=256)
+
+    response = _run(embedding_module.embedding_service.embed(req, _User()))
+
+    assert client.calls[0] == {"model": "text-embedding-3-small", "input": ["hi"], "encoding_format": "float", "dimensions": 256}
+    assert built["timeout"] == EMBEDDING_TIMEOUT_SECONDS
+    assert response.embeddings == [[0.5]] and response.input_tokens == 6 and response.status == "completed"
