@@ -20,6 +20,7 @@
     "@assistant-ui/tap": "^0.9.21",
     "@avplatform/agents": "*",
     "@avplatform/assistant-chat": "*",
+    "@avplatform/chat": "*",
     "@avplatform/layout": "*",
     "@avplatform/tauri-utils": "*",
     "@avplatform/ui": "*",

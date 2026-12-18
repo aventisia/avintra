@@ -1,15 +1,15 @@
-import { groupConversationMessages } from "@avplatform/assistant-chat";
+import { ChatSession, toThreadMessages } from "@avplatform/chat";
 import { Badge } from "@avplatform/ui/badge";
 
 import { AgentIcon } from "@/features/04-assist/my-chats/components/chat-agents-list/AgentIcon";
-import { AvPlatformAssistantUI } from "@/react-toolkit/features/av-platform-assistant-ui/components/AvPlatformAssistantUI";
+import { workspaceChatSessionHost } from "@/features/04-assist/workspace-chat/utils/workspace-chat-session-host.util";
 
 import { AdminConversationDto } from "../../dtos/conversations-table-dto";
 
 export default function ChatSection({ data }: { data: AdminConversationDto }) {
   // Persisted rows are grouped and their structured content (skills, tool
   // calls, approvals) is rebuilt from the recorded frame transcript.
-  const messages = groupConversationMessages(data?.messages ?? []);
+  const messages = toThreadMessages(data?.messages ?? []);
 
   return (
     <div className="flex flex-col h-full w-full">
@@ -27,7 +27,11 @@ export default function ChatSection({ data }: { data: AdminConversationDto }) {
       </div>
 
       <div className="h-[calc(100%-4rem)] w-full">
-        <AvPlatformAssistantUI flowVersionId="" readOnly={true} initialMessages={messages} />
+        <ChatSession
+          host={workspaceChatSessionHost}
+          initialMessages={messages}
+          thread={{ readOnly: true }}
+        />
       </div>
     </div>
   );
