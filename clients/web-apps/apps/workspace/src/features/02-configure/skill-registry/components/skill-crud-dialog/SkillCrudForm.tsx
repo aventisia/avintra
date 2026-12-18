@@ -2,6 +2,7 @@ import { SubmitButton } from "@avplatform/ui/buttons";
 import { CrudDialogActions, useCrudDialogDirty } from "@avplatform/ui/crud-dialog";
 import { Form, InputField, SwitchField, TextareaField } from "@avplatform/ui/form";
 import { useListOptimisticMutation } from "@avplatform/ui/hooks";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { z } from "zod";
 
@@ -16,6 +17,7 @@ import { skillZodSchema } from "../../constants/skill-zod-schema.constant";
 import { SkillTableDto } from "../../dtos/skill-table.dto";
 import { useDefineSkillForm } from "../../hooks/useDefineSkillForm.hook";
 import { useTableTab } from "../../hooks/useTableTab.hook";
+import { invalidateSkillQueries } from "../../utils/skill-query.util";
 
 interface SkillCrudFormProps {
   rowId: string;
@@ -24,6 +26,7 @@ interface SkillCrudFormProps {
 
 export const SkillCrudForm = ({ rowId, crudAction }: SkillCrudFormProps) => {
   const { onCloseConfirmed } = useCrudDialogDirty();
+  const queryClient = useQueryClient();
 
   // Define skill form
   const {
@@ -61,15 +64,14 @@ export const SkillCrudForm = ({ rowId, crudAction }: SkillCrudFormProps) => {
 
     // Reset the availability message
     setAvailabilityMessage(null);
-
-    // Close the dialog if not creating the record
-    if (crudAction !== "create") onCloseConfirmed();
   };
 
-  // Close dialog and reset form when mutation is successful
+  // Refresh detail views after an update and close the dialog once the mutation succeeds
   useEffect(() => {
-    if (crudAction === "create" && isSuccess) onCloseConfirmed();
-  }, [isSuccess, crudAction, onCloseConfirmed]);
+    if (!isSuccess) return;
+    if (crudAction === "update") invalidateSkillQueries(queryClient, rowId);
+    onCloseConfirmed();
+  }, [isSuccess, crudAction, onCloseConfirmed, queryClient, rowId]);
 
   return (
     <Form methods={form} onSubmit={form.handleSubmit(onSubmit)}>

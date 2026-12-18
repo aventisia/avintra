@@ -1,0 +1,98 @@
+meta {
+  name: Update skill file content
+  type: http
+  seq: 37
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{UPDATE_FILE_SKILL_ID}}/files/{{UPDATE_FILE_ID}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{UPDATE_FILE_TOKEN}}
+}
+
+body:json {
+  {
+    "content": "print('updated')"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `update-file-${Date.now()}`,
+      description: "Skill file update check",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the update-file skill: " + JSON.stringify(skill?.data));
+  }
+
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "scripts/task.py", content: "print('original')", fileType: "Python" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register the script file: " + JSON.stringify(file?.data));
+  }
+
+  bru.setVar("UPDATE_FILE_SKILL_ID", skillId);
+  bru.setVar("UPDATE_FILE_ID", fileId);
+  bru.setVar("UPDATE_FILE_TOKEN", token);
+}
+
+assert {
+  res.status: eq 200
+  res.body.data.fileName: eq "scripts/task.py"
+  res.body.data.content: eq "print('updated')"
+}
+
+tests {
+  test("saves the new text content for the file", function () {
+    expect(res.getBody().data.content).to.equal("print('updated')");
+  });
+}
+
+script:post-response {
+  const response = await bru.sendRequest({
+    url: `${bru.getEnvVar("WORKSPACE_API_BASE_URL")}/skill-registry/${bru.getVar("UPDATE_FILE_SKILL_ID")}/files/${bru.getVar("UPDATE_FILE_ID")}`,
+    method: "GET",
+    headers: { Authorization: `Bearer ${bru.getVar("UPDATE_FILE_TOKEN")}` },
+  });
+  if (response?.data?.data?.content !== "print('updated')") {
+    bru.fail("Reopening the file did not return the saved content");
+  } else {
+    bru.pass("Reopening the file returns the saved content");
+  }
+}
+
+docs {
+  > Creates a skill and script as a tenant admin, saves new text, then reopens
+  > the file to check the saved content.
+}

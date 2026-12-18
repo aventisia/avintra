@@ -8,7 +8,7 @@ const nameProps: InputFieldProps = {
   isRequired: true,
   placeholder: "e.g. pdf-report-generator",
   description:
-    "A **unique** name for your skill.\n\n- **Format:** lowercase letters (a-z), numbers (0-9) and single hyphens (`-`) only, in kebab-case (e.g. `pdf-report-generator`).\n- **Max length:** 255 characters.\n- **Cannot be changed** after creation.",
+    "A **unique** name for your skill.\n\n- **Format:** lowercase letters (a-z), numbers (0-9) and single hyphens (`-`) only, in kebab-case (e.g. `pdf-report-generator`).\n- **Max length:** 255 characters.\n- **Cannot be changed here** after creation. To rename, edit the `name` in the root `SKILL.md` and save it.",
 };
 
 // Description

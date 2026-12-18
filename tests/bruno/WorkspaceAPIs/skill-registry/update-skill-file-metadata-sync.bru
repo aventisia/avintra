@@ -1,0 +1,110 @@
+meta {
+  name: Update root SKILL.md syncs skill metadata
+  type: http
+  seq: 38
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{METADATA_SYNC_SKILL_ID}}/files/{{METADATA_SYNC_FILE_ID}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{METADATA_SYNC_TOKEN}}
+}
+
+body:json {
+  {
+    "content": "---\nname: {{METADATA_SYNC_NEW_NAME}}\ndescription: {{METADATA_SYNC_NEW_DESCRIPTION}}\n---\n# Updated"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const stamp = Date.now();
+  const initialName = `metadata-initial-${stamp}`;
+  const newName = `metadata-renamed-${stamp}`;
+  const newDescription = `Updated description ${stamp}`;
+
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: initialName,
+      description: "Initial description",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the metadata-sync skill: " + JSON.stringify(skill?.data));
+  }
+
+  const skillMd = `---\nname: ${initialName}\ndescription: Initial description\n---\n# Initial`;
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "SKILL.md", content: skillMd, fileType: "markdown" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register SKILL.md: " + JSON.stringify(file?.data));
+  }
+
+  bru.setVar("METADATA_SYNC_SKILL_ID", skillId);
+  bru.setVar("METADATA_SYNC_FILE_ID", fileId);
+  bru.setVar("METADATA_SYNC_TOKEN", token);
+  bru.setVar("METADATA_SYNC_NEW_NAME", newName);
+  bru.setVar("METADATA_SYNC_NEW_DESCRIPTION", newDescription);
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("saving root SKILL.md updates the skill name and description", function () {
+    expect(res.status).to.equal(200);
+    expect(res.getBody().data.content).to.contain(bru.getVar("METADATA_SYNC_NEW_NAME"));
+  });
+}
+
+script:post-response {
+  const skill = await bru.sendRequest({
+    url: `${bru.getEnvVar("WORKSPACE_API_BASE_URL")}/skill-registry/${bru.getVar("METADATA_SYNC_SKILL_ID")}`,
+    method: "GET",
+    headers: { Authorization: `Bearer ${bru.getVar("METADATA_SYNC_TOKEN")}` },
+  });
+  const data = skill?.data?.data;
+  if (
+    skill?.status !== 200 ||
+    data?.name !== bru.getVar("METADATA_SYNC_NEW_NAME") ||
+    data?.description !== bru.getVar("METADATA_SYNC_NEW_DESCRIPTION")
+  ) {
+    bru.fail("Skill metadata did not match the saved front-matter: " + JSON.stringify(data));
+  } else {
+    bru.pass("Skill name and description match the saved front-matter");
+  }
+}
+
+docs {
+  > Saves YAML front-matter into root `SKILL.md` and verifies the live skill
+  > row picks up the new name and description.
+}

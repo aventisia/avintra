@@ -1,0 +1,34 @@
+meta {
+  name: Make skill version current blocked for PROD parent despite DEV header (expect 400)
+  type: http
+  seq: 22
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{PROD_SKILL_ID}}/versions/{{PROD_SKILL_VERSION_ID}}/make-current
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PROD_TD_ACCESS_TOKEN}}
+}
+
+headers {
+  X-Env-Type: Dev
+}
+
+script:post-response {
+  const body = res.getBody();
+  const message = typeof body?.message === "string" ? body.message : "";
+  if (res.getStatus() === 400 && message.includes("published (PROD)")) {
+    bru.pass("Changing the current skill version is correctly blocked for a PROD parent");
+  } else {
+    bru.fail("Expected PROD parent guard, got " + res.getStatus() + " - " + message);
+  }
+}
+
+docs {
+  > Uses a PROD skill with `X-Env-Type: Dev` to verify the persisted parent's
+  > environment blocks version changes even when the request spoofs DEV.
+}

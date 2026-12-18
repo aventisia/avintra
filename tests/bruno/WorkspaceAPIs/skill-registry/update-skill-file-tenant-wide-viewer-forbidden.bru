@@ -1,0 +1,181 @@
+meta {
+  name: Tenant-wide viewers cannot edit, rename skill files or folders, or revert versions
+  type: http
+  seq: 48
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{TENANT_WIDE_EDIT_SKILL_ID}}/files/{{TENANT_WIDE_EDIT_FILE_ID}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{TENANT_WIDE_EDIT_VIEWER_TOKEN}}
+}
+
+body:json {
+  {
+    "content": "viewer overwrite attempt"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const accountsUrl = bru.getEnvVar("ACCOUNTS_API_BASE_URL");
+  const taLogin = await bru.sendRequest({
+    url: `${accountsUrl}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const taToken = taLogin?.data?.data?.accessToken;
+  if (!taToken) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const viewerLogin = await bru.sendRequest({
+    url: `${accountsUrl}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TU_EMAIL"), pwd: bru.getEnvVar("TU_PWD") },
+  });
+  const viewerToken = viewerLogin?.data?.data?.accessToken;
+  if (!viewerToken) {
+    throw new Error("TU login failed; set TU_EMAIL and TU_PWD");
+  }
+
+  const headers = { Authorization: `Bearer ${taToken}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `tenant-wide-viewer-${Date.now()}`,
+      description: "Tenant-wide viewer permission check",
+      isGlobal: false,
+      isTenantWideAccess: true,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the tenant-wide skill: " + JSON.stringify(skill?.data));
+  }
+
+  const originalContent = "# Tenant-wide skill";
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "SKILL.md", content: originalContent, fileType: "markdown" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register the tenant-wide skill file: " + JSON.stringify(file?.data));
+  }
+
+  const versions = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/versions`,
+    method: "GET",
+    headers: { Authorization: `Bearer ${taToken}` },
+  });
+  const older = (versions?.data?.data ?? []).find((version) => !version.isCurrent);
+  if (!older?.id) {
+    throw new Error("Could not find a non-current version: " + JSON.stringify(versions?.data));
+  }
+
+  bru.setVar("TENANT_WIDE_EDIT_SKILL_ID", skillId);
+  bru.setVar("TENANT_WIDE_EDIT_FILE_ID", fileId);
+  bru.setVar("TENANT_WIDE_EDIT_VERSION_ID", older.id);
+  bru.setVar("TENANT_WIDE_EDIT_TA_TOKEN", taToken);
+  bru.setVar("TENANT_WIDE_EDIT_VIEWER_TOKEN", viewerToken);
+  bru.setVar("TENANT_WIDE_EDIT_ORIGINAL_CONTENT", originalContent);
+}
+
+assert {
+  res.status: eq 403
+}
+
+tests {
+  test("a tenant-wide viewer cannot overwrite file content", function () {
+    expect(res.getBody().message).to.include("do not have permission");
+  });
+}
+
+script:post-response {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const viewerHeaders = {
+    Authorization: `Bearer ${bru.getVar("TENANT_WIDE_EDIT_VIEWER_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${bru.getVar("TENANT_WIDE_EDIT_SKILL_ID")}/files/${bru.getVar("TENANT_WIDE_EDIT_FILE_ID")}`,
+    method: "GET",
+    headers: viewerHeaders,
+  });
+  if (
+    file?.status !== 200 ||
+    file?.data?.data?.content !== bru.getVar("TENANT_WIDE_EDIT_ORIGINAL_CONTENT")
+  ) {
+    bru.fail("A rejected tenant-wide viewer edit changed the file: " + JSON.stringify(file?.data));
+  } else {
+    bru.pass("Viewer can still read the unchanged tenant-wide file");
+  }
+
+  const renameFolder = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${bru.getVar("TENANT_WIDE_EDIT_SKILL_ID")}/folders/rename`,
+    method: "PUT",
+    headers: viewerHeaders,
+    data: { folderPath: "scripts", newFolderPath: "tools" },
+  });
+  if (renameFolder?.status === 403) {
+    bru.pass("Tenant-wide viewer cannot rename skill folders");
+  } else {
+    bru.fail(
+      "Expected 403 for a tenant-wide viewer folder rename, got " +
+        renameFolder?.status +
+        " - " +
+        JSON.stringify(renameFolder?.data),
+    );
+  }
+
+  const makeCurrent = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${bru.getVar("TENANT_WIDE_EDIT_SKILL_ID")}/versions/${bru.getVar("TENANT_WIDE_EDIT_VERSION_ID")}/make-current`,
+    method: "POST",
+    headers: viewerHeaders,
+  });
+  if (makeCurrent?.status === 403) {
+    bru.pass("Tenant-wide viewer cannot change the current version");
+  } else {
+    bru.fail(
+      "Expected 403 for a tenant-wide viewer make-current, got " +
+        makeCurrent?.status +
+        " - " +
+        JSON.stringify(makeCurrent?.data),
+    );
+  }
+
+  const rename = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${bru.getVar("TENANT_WIDE_EDIT_SKILL_ID")}/files/${bru.getVar("TENANT_WIDE_EDIT_FILE_ID")}/rename`,
+    method: "PUT",
+    headers: viewerHeaders,
+    data: { fileName: "renamed.md" },
+  });
+  if (rename?.status === 403) {
+    bru.pass("Tenant-wide viewer cannot rename the file");
+  } else {
+    bru.fail(
+      "Expected 403 for a tenant-wide viewer rename, got " +
+        rename?.status +
+        " - " +
+        JSON.stringify(rename?.data),
+    );
+  }
+}
+
+docs {
+  > A custom skill marked tenant-wide is viewable by same-tenant users but
+  > editable only by its owner or an explicitly shared Edit/Owner user. Both
+  > the file update/rename, folder rename and make-current endpoints must reject a View-only viewer.
+}
