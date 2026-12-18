@@ -1,0 +1,155 @@
+meta {
+  name: Rename skill file preserves content, settings and records a version
+  type: http
+  seq: 49
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{RENAME_FILE_SKILL_ID}}/files/{{RENAME_FILE_ID}}/rename
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{RENAME_FILE_TOKEN}}
+}
+
+body:json {
+  {
+    "fileName": "scripts/new_name.py"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `rename-file-${Date.now()}`,
+      description: "Skill file rename check",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the rename-file skill: " + JSON.stringify(skill?.data));
+  }
+
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "scripts/old_name.py", content: "print('kept')", fileType: "Python" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register scripts/old_name.py: " + JSON.stringify(file?.data));
+  }
+
+  const runnable = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files/${fileId}/runnable`,
+    method: "PUT",
+    headers,
+    data: { isRunnable: true, runnableTimeoutSeconds: 45 },
+  });
+  if (runnable?.status !== 200) {
+    throw new Error("Could not mark scripts/old_name.py runnable: " + JSON.stringify(runnable?.data));
+  }
+
+  bru.setVar("RENAME_FILE_SKILL_ID", skillId);
+  bru.setVar("RENAME_FILE_ID", fileId);
+  bru.setVar("RENAME_FILE_TOKEN", token);
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("renames the path while preserving type, content and script settings", function () {
+    const data = res.getBody().data;
+    expect(data.fileName).to.equal("scripts/new_name.py");
+    expect(data.fileType).to.equal("Python");
+    expect(data.isRunnable).to.equal(true);
+    expect(data.runnableTimeoutSeconds).to.equal(45);
+  });
+}
+
+script:post-response {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const skillId = bru.getVar("RENAME_FILE_SKILL_ID");
+  const fileId = bru.getVar("RENAME_FILE_ID");
+  const headers = { Authorization: `Bearer ${bru.getVar("RENAME_FILE_TOKEN")}` };
+
+  const files = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "GET",
+    headers,
+  });
+  const names = (files?.data?.data ?? []).map((file) => file.fileName);
+  if (names.length !== 1 || names[0] !== "scripts/new_name.py") {
+    bru.fail("Expected only the renamed path in the file list: " + JSON.stringify(names));
+    return;
+  }
+
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files/${fileId}`,
+    method: "GET",
+    headers,
+  });
+  if (file?.data?.data?.content !== "print('kept')" || file?.data?.data?.fileName !== "scripts/new_name.py") {
+    bru.fail("Renamed file did not keep its content: " + JSON.stringify(file?.data));
+    return;
+  }
+
+  const versions = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/versions`,
+    method: "GET",
+    headers,
+  });
+  const latest = (versions?.data?.data ?? [])[0];
+  if (
+    latest?.changeSummary !== "Renamed scripts/old_name.py to scripts/new_name.py" ||
+    latest?.isCurrent !== true
+  ) {
+    bru.fail("Expected rename version summary: " + JSON.stringify(latest));
+    return;
+  }
+
+  const nonPython = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files/${fileId}/rename`,
+    method: "PUT",
+    headers: { ...headers, "Content-Type": "application/json" },
+    data: { fileName: "scripts/new_name.txt" },
+  });
+  if (
+    nonPython?.status !== 400 ||
+    !String(nonPython?.data?.message).includes("must keep a .py extension")
+  ) {
+    bru.fail("Expected runnable rename to reject a non-.py path: " + JSON.stringify(nonPython?.data));
+  } else {
+    bru.pass("Rename preserved content/settings and recorded a Current version");
+  }
+}
+
+docs {
+  > Renames a runnable Python skill file and verifies the old path is gone, the
+  > file ID keeps its content and runnable settings, and a new Current version
+  > records `Renamed scripts/old_name.py to scripts/new_name.py`.
+}

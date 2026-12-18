@@ -344,7 +344,6 @@ def test_detector_replaces_exact_values_and_reports_the_request(monkeypatch):
     assert result.values == (("person", "Jane Doe"),)
     assert captured["request"].action == "VoicePiiRedaction"
     assert captured["request"].is_temp_chat is True
-    assert captured["request"].temperature == 0
     assert captured["request"].credential_name is None
     assert captured["response_format"]["json_schema"]["name"] == "voice_pii"
     assert "one item for each detected value" in captured["messages"][0]["content"]

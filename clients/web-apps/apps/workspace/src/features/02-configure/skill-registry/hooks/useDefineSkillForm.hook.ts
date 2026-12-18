@@ -16,6 +16,7 @@ import { isSkillNameAvailable } from "../apis/skill-registry.apis";
 import { skillNameSchema, skillZodSchema } from "../constants/skill-zod-schema.constant";
 import { SkillTableDto } from "../dtos/skill-table.dto";
 import { ComponentTypeEnum } from "../enums/component-type.enum";
+import { useFetchSkillById } from "./useFetchSkillById.hook";
 import { useTableTab } from "./useTableTab.hook";
 
 interface UseDefineSkillFormOptions {
@@ -66,15 +67,19 @@ export const useDefineSkillForm = ({ rowId, crudAction }: UseDefineSkillFormOpti
   // Use this in place DATA_QUERY_KEY to handle Personal/Shared tabs list
   const { queryKey, scope } = useTableTab();
 
+  // The details page can be opened directly, so the list cache may be empty;
+  // fall back to the single-skill query used by the details header.
+  const { data: detailResponse } = useFetchSkillById(crudAction === "update" ? rowId : "");
+  const detailSkill = detailResponse?.data;
+
   // Fetch skill data when rowId changes
   useEffect(() => {
-    // Get skill data from the merged Personal/Shared list in the cache
+    // Get skill data from the merged Personal/Shared list in the cache, or from the details query.
     const skillDataList = queryClient.getQueryData<{
       data: SkillTableDto[];
     }>(queryKey);
-
-    // Get skill data by id
-    const skillData = skillDataList?.data?.find((item) => item.id === rowId);
+    const listSkill = skillDataList?.data?.find((item) => item.id === rowId);
+    const skillData = listSkill ?? (detailSkill?.id === rowId ? detailSkill : undefined);
 
     // Set skill name
     setSkillName(skillData?.name ?? "");
@@ -91,7 +96,7 @@ export const useDefineSkillForm = ({ rowId, crudAction }: UseDefineSkillFormOpti
       lastModifiedBy: skillData?.lastModifiedBy ?? getUserDisplayName(userSession),
       lastModifiedOn: skillData?.lastModifiedOn ? new Date(skillData?.lastModifiedOn) : new Date(),
     });
-  }, [rowId, form, queryClient, userSession, queryKey]);
+  }, [rowId, form, queryClient, userSession, queryKey, detailSkill]);
 
   // Get check availability state and methods
   const {
@@ -116,8 +121,9 @@ export const useDefineSkillForm = ({ rowId, crudAction }: UseDefineSkillFormOpti
     // payload carries no role branches.
     const isLibraryCreate = crudAction === "create" && scope !== "space";
     if (crudAction !== "create") {
-      const cached = queryClient.getQueryData<{ data: SkillTableDto[] }>(queryKey);
-      const existing = cached?.data?.find((item) => item.id === (formData.id || rowId));
+      const skillDataList = queryClient.getQueryData<{ data: SkillTableDto[] }>(queryKey);
+      const listSkill = skillDataList?.data?.find((item) => item.id === (formData.id || rowId));
+      const existing = listSkill ?? (detailSkill?.id === rowId ? detailSkill : undefined);
       return {
         id: formData.id || undefined,
         name: formData.name,

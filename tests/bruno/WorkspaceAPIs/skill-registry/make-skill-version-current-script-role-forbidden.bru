@@ -1,0 +1,175 @@
+meta {
+  name: Non-script-role editor cannot revert to a runnable snapshot
+  type: http
+  seq: 47
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{SCRIPT_REVERT_SKILL_ID}}/versions/{{SCRIPT_REVERT_VERSION_ID}}/make-current
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SCRIPT_REVERT_TU_TOKEN}}
+}
+
+script:pre-request {
+  const workspaceUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const accountsUrl = bru.getEnvVar("ACCOUNTS_API_BASE_URL");
+  const taLogin = await bru.sendRequest({
+    url: `${accountsUrl}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const taToken = taLogin?.data?.data?.accessToken;
+  if (!taToken) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const tuEmail = bru.getEnvVar("TU_EMAIL");
+  const tuLogin = await bru.sendRequest({
+    url: `${accountsUrl}/auth/login`,
+    method: "POST",
+    data: { email: tuEmail, pwd: bru.getEnvVar("TU_PWD") },
+  });
+  const tuToken = tuLogin?.data?.data?.accessToken;
+  if (!tuToken) {
+    throw new Error("TU login failed; set TU_EMAIL and TU_PWD");
+  }
+
+  const accountsUsers = await bru.sendRequest({
+    url: `${accountsUrl}/user/`,
+    method: "GET",
+    headers: { Authorization: `Bearer ${taToken}`, "X-App-Context": "workspace" },
+  });
+  const tuUser = (accountsUsers?.data?.data ?? []).find(
+    (user) => String(user.email ?? "").toLowerCase() === String(tuEmail).toLowerCase(),
+  );
+  if (!tuUser?.id) {
+    throw new Error("Could not resolve the TU user id: " + JSON.stringify(accountsUsers?.data));
+  }
+
+  const taHeaders = { Authorization: `Bearer ${taToken}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${workspaceUrl}/skill-registry`,
+    method: "POST",
+    headers: taHeaders,
+    data: {
+      name: `script-revert-role-${Date.now()}`,
+      description: "Version revert script role check",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the revert-role skill: " + JSON.stringify(skill?.data));
+  }
+
+  const file = await bru.sendRequest({
+    url: `${workspaceUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers: taHeaders,
+    data: { fileName: "scripts/task.py", content: "print('task')", fileType: "Python" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register scripts/task.py: " + JSON.stringify(file?.data));
+  }
+
+  const enable = await bru.sendRequest({
+    url: `${workspaceUrl}/skill-registry/${skillId}/files/${fileId}/runnable`,
+    method: "PUT",
+    headers: taHeaders,
+    data: { isRunnable: true, runnableTimeoutSeconds: 30 },
+  });
+  if (enable?.status !== 200) {
+    throw new Error("Could not mark scripts/task.py runnable: " + JSON.stringify(enable?.data));
+  }
+
+  const disable = await bru.sendRequest({
+    url: `${workspaceUrl}/skill-registry/${skillId}/files/${fileId}/runnable`,
+    method: "PUT",
+    headers: taHeaders,
+    data: { isRunnable: false },
+  });
+  if (disable?.status !== 200) {
+    throw new Error("Could not disable scripts/task.py runnable: " + JSON.stringify(disable?.data));
+  }
+
+  const share = await bru.sendRequest({
+    url: `${workspaceUrl}/resource-user-access`,
+    method: "POST",
+    headers: taHeaders,
+    data: {
+      resourceType: "Skill",
+      resourceId: skillId,
+      accessLevel: "Edit",
+      userId: tuUser.id,
+    },
+  });
+  if (!share?.status || share.status < 200 || share.status >= 300) {
+    throw new Error("Could not share the skill with TU: " + JSON.stringify(share?.data));
+  }
+
+  const versions = await bru.sendRequest({
+    url: `${workspaceUrl}/skill-registry/${skillId}/versions`,
+    method: "GET",
+    headers: { Authorization: `Bearer ${taToken}` },
+  });
+  const runnableVersion = (versions?.data?.data ?? []).find(
+    (version) => version.versionNumber === 3,
+  );
+  if (!runnableVersion?.id) {
+    throw new Error("Could not find the runnable snapshot version: " + JSON.stringify(versions?.data));
+  }
+
+  bru.setVar("SCRIPT_REVERT_SKILL_ID", skillId);
+  bru.setVar("SCRIPT_REVERT_VERSION_ID", runnableVersion.id);
+  bru.setVar("SCRIPT_REVERT_TU_TOKEN", tuToken);
+}
+
+assert {
+  res.status: eq 403
+}
+
+tests {
+  test("an editor without SA/TA/OM cannot reactivate runnable settings through revert", function () {
+    expect(res.getBody().message).to.include("Only super admins");
+  });
+}
+
+script:post-response {
+  const workspaceUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const skillId = bru.getVar("SCRIPT_REVERT_SKILL_ID");
+  const headers = { Authorization: `Bearer ${bru.getVar("SCRIPT_REVERT_TU_TOKEN")}` };
+  const files = await bru.sendRequest({
+    url: `${workspaceUrl}/skill-registry/${skillId}/files`,
+    method: "GET",
+    headers,
+  });
+  const versions = await bru.sendRequest({
+    url: `${workspaceUrl}/skill-registry/${skillId}/versions`,
+    method: "GET",
+    headers,
+  });
+  const liveFile = (files?.data?.data ?? [])[0];
+  const current = (versions?.data?.data ?? []).find((version) => version.isCurrent);
+  if (liveFile?.isRunnable !== false || current?.versionNumber !== 4) {
+    bru.fail(
+      "Rejected revert changed live script settings or Current version: " +
+        JSON.stringify({ liveFile, current }),
+    );
+  } else {
+    bru.pass("Rejected revert left the script non-runnable and version 4 Current");
+  }
+}
+
+docs {
+  > A TA creates a runnable script version, disables runnable, and shares Edit
+  > access with TU (who lacks SA/TA/OM). TU's make-current on the runnable
+  > snapshot must return 403 and change neither the live file nor Current.
+}

@@ -1,0 +1,205 @@
+meta {
+  name: Make an older skill version current again
+  type: http
+  seq: 43
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{MAKE_CURRENT_SKILL_ID}}/versions/{{MAKE_CURRENT_VERSION_ID}}/make-current
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{MAKE_CURRENT_TOKEN}}
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const stamp = Date.now();
+  const initialName = `version-revert-${stamp}`;
+  const renamedName = `version-renamed-${stamp}`;
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: initialName,
+      description: "Initial description",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the revert skill: " + JSON.stringify(skill?.data));
+  }
+
+  const firstSkillMd = `---\nname: ${initialName}\ndescription: Initial description\n---\n# Version one`;
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "SKILL.md", content: firstSkillMd, fileType: "markdown" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register SKILL.md: " + JSON.stringify(file?.data));
+  }
+
+  const secondSkillMd = `---\nname: ${renamedName}\ndescription: Renamed description\n---\n# Version two`;
+  const update = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files/${fileId}`,
+    method: "PUT",
+    headers,
+    data: { content: secondSkillMd },
+  });
+  if (update?.status !== 200) {
+    throw new Error("Could not update SKILL.md: " + JSON.stringify(update?.data));
+  }
+
+  const nestedFile = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "scripts/task.py", content: "print('task')", fileType: "Python" },
+  });
+  if (nestedFile?.status !== 201) {
+    throw new Error("Could not register scripts/task.py: " + JSON.stringify(nestedFile?.data));
+  }
+
+  const versions = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/versions`,
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const entries = versions?.data?.data ?? [];
+  const older = entries.find((version) => version.versionNumber === 2);
+  const latest = entries.find((version) => version.versionNumber === 4);
+  if (!older?.id || !latest?.id) {
+    throw new Error("Could not find versions 2 and 4: " + JSON.stringify(versions?.data));
+  }
+
+  bru.setVar("MAKE_CURRENT_SKILL_ID", skillId);
+  bru.setVar("MAKE_CURRENT_VERSION_ID", older.id);
+  bru.setVar("MAKE_CURRENT_LATEST_VERSION_ID", latest.id);
+  bru.setVar("MAKE_CURRENT_TOKEN", token);
+  bru.setVar("MAKE_CURRENT_INITIAL_NAME", initialName);
+  bru.setVar("MAKE_CURRENT_RENAMED_NAME", renamedName);
+  bru.setVar("MAKE_CURRENT_INITIAL_SKILL_MD", firstSkillMd);
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("reverting restores the snapshot metadata and files and marks it Current", function () {
+    const version = res.getBody().data;
+    expect(version.versionNumber).to.equal(2);
+    expect(version.isCurrent).to.equal(true);
+    expect(version.name).to.equal(bru.getVar("MAKE_CURRENT_INITIAL_NAME"));
+    expect(version.description).to.equal("Initial description");
+    expect(version.files).to.have.lengthOf(1);
+    expect(version.files[0].fileName).to.equal("SKILL.md");
+    expect(version.files[0].content).to.equal(bru.getVar("MAKE_CURRENT_INITIAL_SKILL_MD"));
+  });
+}
+
+script:post-response {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const skillId = bru.getVar("MAKE_CURRENT_SKILL_ID");
+  const token = bru.getVar("MAKE_CURRENT_TOKEN");
+  const authHeaders = { Authorization: `Bearer ${token}` };
+
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}`,
+    method: "GET",
+    headers: authHeaders,
+  });
+  const files = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "GET",
+    headers: authHeaders,
+  });
+  const versions = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/versions`,
+    method: "GET",
+    headers: authHeaders,
+  });
+
+  const liveFiles = files?.data?.data ?? [];
+  const versionRows = versions?.data?.data ?? [];
+  const currentRows = versionRows.filter((version) => version.isCurrent);
+
+  if (
+    skill?.data?.data?.name !== bru.getVar("MAKE_CURRENT_INITIAL_NAME") ||
+    skill?.data?.data?.description !== "Initial description" ||
+    liveFiles.length !== 1 ||
+    liveFiles[0]?.fileName !== "SKILL.md" ||
+    versionRows.length !== 4 ||
+    currentRows.length !== 1 ||
+    currentRows[0]?.versionNumber !== 2
+  ) {
+    bru.fail(
+      "Live skill/files or version list did not match the reverted snapshot: " +
+        JSON.stringify({ skill: skill?.data?.data, liveFiles, versionRows }),
+    );
+  } else {
+    bru.pass("Live skill and files match version 2 without creating or deleting versions");
+  }
+
+  const moveForward = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/versions/${bru.getVar("MAKE_CURRENT_LATEST_VERSION_ID")}/make-current`,
+    method: "POST",
+    headers: { ...authHeaders, "Content-Type": "application/json" },
+  });
+  const filesAfter = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "GET",
+    headers: authHeaders,
+  });
+  const versionsAfter = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/versions`,
+    method: "GET",
+    headers: authHeaders,
+  });
+  const versionsAfterRows = versionsAfter?.data?.data ?? [];
+  const currentAfterRows = versionsAfterRows.filter((version) => version.isCurrent);
+
+  if (
+    moveForward?.status !== 200 ||
+    moveForward?.data?.data?.name !== bru.getVar("MAKE_CURRENT_RENAMED_NAME") ||
+    moveForward?.data?.data?.description !== "Renamed description" ||
+    (filesAfter?.data?.data ?? []).length !== 2 ||
+    versionsAfterRows.length !== 4 ||
+    currentAfterRows.length !== 1 ||
+    currentAfterRows[0]?.versionNumber !== 4
+  ) {
+    bru.fail(
+      "Moving back to a newer version failed: " +
+        JSON.stringify({ moveForward: moveForward?.data, filesAfter: filesAfter?.data }),
+    );
+  } else {
+    bru.pass("Manager can move Current back to the newer version without duplicating versions");
+  }
+}
+
+docs {
+  > Builds four versions, reverts to version 2 (checking live metadata/files and
+  > that no version is added or removed), then moves Current forward to version 4.
+}

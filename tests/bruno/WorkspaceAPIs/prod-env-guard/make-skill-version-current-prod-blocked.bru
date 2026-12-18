@@ -1,0 +1,35 @@
+meta {
+  name: Make skill version current blocked in PROD (expect 400)
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{PROD_SKILL_ID}}/versions/{{PROD_SKILL_VERSION_ID}}/make-current
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PROD_TD_ACCESS_TOKEN}}
+}
+
+headers {
+  X-Env-Type: Prod
+}
+
+script:post-response {
+  const body = res.getBody();
+  const message = typeof body?.message === "string" ? body.message : "";
+  if (res.getStatus() === 400 && message.includes("PROD environment")) {
+    bru.pass("Changing the current skill version is correctly blocked in PROD");
+  } else {
+    bru.fail("Expected 400 PROD guard, got " + res.getStatus() + " - " + message);
+  }
+}
+
+docs {
+  > Reverting or making a skill version current is blocked when `X-Env-Type` is
+  > `Prod`. The PROD guard runs before version lookup, so any GUID in
+  > `PROD_SKILL_VERSION_ID` reaches the guard.
+}

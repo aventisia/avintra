@@ -1,0 +1,57 @@
+meta {
+  name: Entra callback refuses an email with no single sign-on workspace
+  type: http
+  seq: 23
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/entra/login-url?type=Azure&email=nobody@unconfigured-sso-workspace.invalid
+  body: none
+  auth: none
+}
+
+script:post-response {
+  const axios = require('axios');
+  const loginUrl = res.getBody()?.data ?? '';
+  const stateMatch = loginUrl.match(/[?&]state=([^&]+)/);
+  const state = stateMatch ? decodeURIComponent(stateMatch[1]) : '';
+  let callback;
+  try {
+    callback = await axios({
+      method: 'get',
+      url: `${bru.getEnvVar('ACCOUNTS_API_BASE_URL')}/auth/entra/token`,
+      params: { code: 'test-code', state },
+      validateStatus: () => true
+    });
+  } catch (error) {
+    callback = error.response ?? { status: 0, data: String(error) };
+  }
+
+  bru.setVar('noSsoWorkspaceResults', {
+    loginStatus: res.getStatus(),
+    hasState: Boolean(state),
+    callbackStatus: callback.status,
+    callbackBody: typeof callback.data === 'string' ? callback.data : JSON.stringify(callback.data)
+  });
+}
+
+tests {
+  const results = bru.getVar('noSsoWorkspaceResults') || {};
+
+  test("issues an Entra login URL with state", function() {
+    expect(results.loginStatus).to.equal(200);
+    expect(results.hasState).to.equal(true);
+  });
+
+  test("refuses the callback when no single sign-on workspace matches", function() {
+    expect(results.callbackStatus).to.equal(400);
+    expect(results.callbackBody).to.contain("Single sign-on is not configured for this tenant.");
+  });
+}
+
+docs {
+  > A Microsoft sign-in for an email whose domain belongs to no single sign-on Organization workspace is
+  > refused before any user or workspace is created. Requires `MICROSOFT_SSO_ENABLED=true`,
+  > `MICROSOFT_SSO_CLIENT_ID` and `MICROSOFT_SSO_CLIENT_SECRET` to be configured (see
+  > `apis/WorcBackend-legacy/AccountsAPIs/.env.local`).
+}

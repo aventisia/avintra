@@ -1,0 +1,198 @@
+meta {
+  name: Rename skill folder preserves files, settings and records a version
+  type: http
+  seq: 51
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{RENAME_FOLDER_SKILL_ID}}/folders/rename
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{RENAME_FOLDER_TOKEN}}
+}
+
+body:json {
+  {
+    "folderPath": "scripts",
+    "newFolderPath": "tools"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `rename-folder-${Date.now()}`,
+      description: "Skill folder rename check",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the rename-folder skill: " + JSON.stringify(skill?.data));
+  }
+
+  const filesToRegister = [
+    { fileName: "scripts/run.py", content: "print('kept')", fileType: "Python" },
+    { fileName: "scripts/lib/util.py", content: "def helper():\n    return 1\n", fileType: "Python" },
+    { fileName: "references/guide.md", content: "# Guide", fileType: "Markdown" },
+  ];
+  for (const file of filesToRegister) {
+    const registered = await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${skillId}/files`,
+      method: "POST",
+      headers,
+      data: file,
+    });
+    if (registered?.status !== 201) {
+      throw new Error(`Could not register ${file.fileName}: ` + JSON.stringify(registered?.data));
+    }
+    if (file.fileName === "scripts/run.py") {
+      bru.setVar("RENAME_FOLDER_RUNNABLE_FILE_ID", registered.data.data.id);
+    }
+  }
+
+  const runnable = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files/${bru.getVar("RENAME_FOLDER_RUNNABLE_FILE_ID")}/runnable`,
+    method: "PUT",
+    headers,
+    data: { isRunnable: true, runnableTimeoutSeconds: 45 },
+  });
+  if (runnable?.status !== 200) {
+    throw new Error("Could not mark scripts/run.py runnable: " + JSON.stringify(runnable?.data));
+  }
+
+  bru.setVar("RENAME_FOLDER_SKILL_ID", skillId);
+  bru.setVar("RENAME_FOLDER_TOKEN", token);
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("renames every file under the folder and preserves metadata", function () {
+    const data = res.getBody().data;
+    expect(data.length).to.equal(2);
+    expect(data.find((file) => file.fileName === "references/guide.md")).to.equal(undefined);
+    const script = data.find((file) => file.fileName === "tools/run.py");
+    expect(script.fileType).to.equal("Python");
+    expect(script.isRunnable).to.equal(true);
+    expect(script.runnableTimeoutSeconds).to.equal(45);
+    expect(script.content).to.equal(null);
+    const nested = data.find((file) => file.fileName === "tools/lib/util.py");
+    expect(nested).to.not.equal(undefined);
+  });
+}
+
+script:post-response {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const skillId = bru.getVar("RENAME_FOLDER_SKILL_ID");
+  const token = bru.getVar("RENAME_FOLDER_TOKEN");
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+
+  const files = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "GET",
+    headers,
+  });
+  const names = (files?.data?.data ?? []).map((file) => file.fileName).sort();
+  const expected = ["references/guide.md", "tools/lib/util.py", "tools/run.py"];
+  if (JSON.stringify(names) !== JSON.stringify(expected)) {
+    bru.fail("Expected only renamed folder paths in the file list: " + JSON.stringify(names));
+    return;
+  }
+
+  const script = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files/${bru.getVar("RENAME_FOLDER_RUNNABLE_FILE_ID")}`,
+    method: "GET",
+    headers,
+  });
+  if (
+    script?.data?.data?.content !== "print('kept')" ||
+    script?.data?.data?.fileName !== "tools/run.py"
+  ) {
+    bru.fail("Renamed folder script did not keep its content: " + JSON.stringify(script?.data));
+    return;
+  }
+
+  const versions = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/versions`,
+    method: "GET",
+    headers,
+  });
+  const latest = (versions?.data?.data ?? [])[0];
+  if (
+    latest?.changeSummary !== "Renamed folder scripts to tools" ||
+    latest?.isCurrent !== true
+  ) {
+    bru.fail("Expected folder rename version summary: " + JSON.stringify(latest));
+    return;
+  }
+
+  const caseOnly = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/folders/rename`,
+    method: "PUT",
+    headers,
+    data: { folderPath: "tools", newFolderPath: "Tools" },
+  });
+  if (caseOnly?.status !== 200) {
+    bru.fail("Expected a case-only folder rename to succeed: " + JSON.stringify(caseOnly?.data));
+    return;
+  }
+
+  const caseFiles = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "GET",
+    headers,
+  });
+  const caseNames = (caseFiles?.data?.data ?? []).map((file) => file.fileName).sort();
+  const caseExpected = ["Tools/lib/util.py", "Tools/run.py", "references/guide.md"];
+  if (JSON.stringify(caseNames) !== JSON.stringify(caseExpected)) {
+    bru.fail("Case-only folder rename did not update every path: " + JSON.stringify(caseNames));
+    return;
+  }
+
+  const caseVersions = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/versions`,
+    method: "GET",
+    headers,
+  });
+  const caseLatest = (caseVersions?.data?.data ?? [])[0];
+  if (
+    caseLatest?.changeSummary !== "Renamed folder tools to Tools" ||
+    caseLatest?.isCurrent !== true
+  ) {
+    bru.fail("Expected case-only folder rename version summary: " + JSON.stringify(caseLatest));
+    return;
+  }
+
+  bru.pass("Folder rename moved every path, preserved settings/content and recorded versions");
+}
+
+docs {
+  > Renames `scripts` to `tools` with nested files and a runnable script, verifies old
+  > paths are gone, content/runnable settings survive, and a Current version records
+  > `Renamed folder scripts to tools`. Then confirms a case-only rename `tools` to
+  > `Tools` updates every path and records a version too.
+}

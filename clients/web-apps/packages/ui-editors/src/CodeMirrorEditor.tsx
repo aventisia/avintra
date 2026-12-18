@@ -42,7 +42,8 @@ export type SupportedLanguage =
   | "groovy"
   | "haskell"
   | "toml"
-  | "dockerfile";
+  | "dockerfile"
+  | "text";
 
 export interface CodeEditorProps {
   value?: string;
@@ -183,6 +184,8 @@ async function loadLanguageExtension(language: SupportedLanguage): Promise<Exten
       const { dockerFile } = await import("@codemirror/legacy-modes/mode/dockerfile");
       return [StreamLanguage.define(dockerFile)];
     }
+    case "text":
+      return [];
     default:
       return [(await import("@codemirror/lang-javascript")).javascript()];
   }
