@@ -528,7 +528,6 @@ cmd_vhost() {
     location /atlas/ { proxy_pass http://localhost:3007; }
     location /crm/api { proxy_pass http://localhost:4101/api/; }
     location /crm/ { proxy_pass http://localhost:3102; }
-    location /apachecamel/api/ { proxy_pass http://localhost:4005/api/; }
 "; else cookie_domain="
     # IMPORTANT NOTE: every slot's APIs run with the baseline's APP_BASE_URL, which they use as the cookie Domain; without this rewrite the browser rejects the session cookies.
     proxy_cookie_domain $(issuer_host) $(host_of "$n");"; fi

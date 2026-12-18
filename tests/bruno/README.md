@@ -13,7 +13,6 @@ This directory contains [Bruno](https://www.usebruno.com/) collections used to m
 | `AccountsAPIs`    | Identity, accounts, tenants, subscriptions, billing  |
 | `WorkspaceAPIs`   | Flows, executions, files, chat, connectors, projects |
 | `llmpipelineapis` | Text extraction, OCR, TTS, STT, LLM providers        |
-| `CamelAPIs`       | Apache Camel connectors, operations, schemas         |
 | `Corsair`         | Corsair sidecar: connect links, tools, credentials   |
 | `GlobalAdminAPIs` | On-prem tenants, tenant instances, and instance execution data |
 
@@ -42,7 +41,6 @@ npm ci
 | `npm run test:accounts`    | Run one service folder, e.g. `AccountsAPIs` (`-r`)      |
 | `npm run test:workspace`   | Run `WorkspaceAPIs` (`-r`)                              |
 | `npm run test:llmpipeline` | Run `llmpipelineapis` (`-r`)                            |
-| `npm run test:camel`       | Run `CamelAPIs` (`-r`)                                  |
 | `npm run test:corsair`     | Run `Corsair` (`-r`)                                    |
 | `npm run test:globaladmin` | Run `GlobalAdminAPIs` (`-r`)                            |
 | `npm run test:report`      | Full run + HTML/JSON/JUnit reports in `results/`        |
@@ -70,7 +68,6 @@ MY_PWD='secret'
 ACCOUNTS_API_PORT=4000
 WORKSPACE_API_PORT=4001
 LLMPIPELINE_API_PORT=4003
-CAMEL_API_PORT=4005
 CORSAIR_API_PORT=4006
 GLOBALADMIN_API_PORT=4004
 
@@ -118,7 +115,7 @@ JUnit output lands in `results/junit.xml` (`results/` is gitignored). Never comm
 
 ## Environments vs Global Environment
 
-- `environments/*.bru` contain the API base URLs (`ACCOUNTS_API_BASE_URL`, `WORKSPACE_API_BASE_URL`, `LLMPIPELINE_API_BASE_URL`, `CAMEL_API_BASE_URL`, `CORSAIR_API_BASE_URL`, `GLOBALADMIN_API_BASE_URL`) plus login credentials (`MY_EMAIL`/`MY_PWD`, per-role `SA/TA/OM/TD/TU_EMAIL`/`_PWD`), the Global Admin session token (`SA_TOKEN`), the Global Admin on-prem instance credentials (`GLOBALADMIN_METADATA_*`, `GLOBALADMIN_VALIDATE_*`), and the localhost ports (`*_API_PORT`) mapped from `.env`. No literal secrets, no IDs.
+- `environments/*.bru` contain the API base URLs (`ACCOUNTS_API_BASE_URL`, `WORKSPACE_API_BASE_URL`, `LLMPIPELINE_API_BASE_URL`, `CORSAIR_API_BASE_URL`, `GLOBALADMIN_API_BASE_URL`) plus login credentials (`MY_EMAIL`/`MY_PWD`, per-role `SA/TA/OM/TD/TU_EMAIL`/`_PWD`), the Global Admin session token (`SA_TOKEN`), the Global Admin on-prem instance credentials (`GLOBALADMIN_METADATA_*`, `GLOBALADMIN_VALIDATE_*`), and the localhost ports (`*_API_PORT`) mapped from `.env`. No literal secrets, no IDs.
 - `LLM_DEPLOYMENT_TYPE` in `.env` is read directly by the `llmpipelineapis/llm-providers-v2/text_generation` scripts: set it to `Community` on a Community stack to run the Community checks and skip the generation checks; leave it empty (or `Commercial`) otherwise.
 - `SA_TOKEN` must be a session token for a user with the `SA` role in a `Commercial` deployment; the `GlobalAdminAPIs` folder sends it as a bearer token. Every other service authenticates through the login requests that chain `ACCESS_TOKEN`.
 - Login credentials (`MY_*`, `SA/TA/OM/TD/TU_*`) come from the gitignored `tests/bruno/.env`, not the Global Environment. The DB seed creates only the super user (random password) — create one user per role manually before using the role credentials.

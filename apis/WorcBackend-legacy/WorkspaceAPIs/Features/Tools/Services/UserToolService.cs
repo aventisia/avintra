@@ -1,4 +1,3 @@
-using WorkspaceAPIs.Features.CloudConnectors.Camel.Services;
 using WorkspaceAPIs.Features.Corsair;
 using WorkspaceAPIs.Features.Tools.Helpers;
 
@@ -30,7 +29,6 @@ public class UserToolService : IUserToolService
     private readonly IPlatformToolTenantService _platformToolTenantService;
     private readonly CorsairConfigRepository _corsairConfigRepository;
     private readonly CorsairIntegrationCatalogRepository _corsairIntegrationCatalogRepository;
-    private readonly CamelConnectorCatalogRepository _camelConnectorCatalogRepository;
 
     public UserToolService(
         IUnitOfWork unitOfWork,
@@ -39,8 +37,7 @@ public class UserToolService : IUserToolService
         IResourceUserAccessService resourceUserAccessService,
         IPlatformToolTenantService platformToolTenantService,
         CorsairConfigRepository corsairConfigRepository,
-        CorsairIntegrationCatalogRepository corsairIntegrationCatalogRepository,
-        CamelConnectorCatalogRepository camelConnectorCatalogRepository)
+        CorsairIntegrationCatalogRepository corsairIntegrationCatalogRepository)
     {
         _unitOfWork = unitOfWork;
         _logger = logger;
@@ -49,7 +46,6 @@ public class UserToolService : IUserToolService
         _platformToolTenantService = platformToolTenantService;
         _corsairConfigRepository = corsairConfigRepository;
         _corsairIntegrationCatalogRepository = corsairIntegrationCatalogRepository;
-        _camelConnectorCatalogRepository = camelConnectorCatalogRepository;
     }
 
     public async Task<ServiceResponse<IEnumerable<ConnectorToolDto>>> GetConnectorsAsync(bool addedOnly = false)
@@ -801,7 +797,6 @@ public class UserToolService : IUserToolService
     private Dictionary<string, string> BuildIconLookup()
     {
         var iconLookup = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        ToolIconHelpers.AddCamelIcons(iconLookup, _camelConnectorCatalogRepository.GetCatalog());
         ToolIconHelpers.AddCorsairIcons(iconLookup, _corsairIntegrationCatalogRepository.GetIconMap());
         return iconLookup;
     }

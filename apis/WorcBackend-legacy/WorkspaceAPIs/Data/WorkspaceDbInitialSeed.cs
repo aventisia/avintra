@@ -25,10 +25,6 @@ public static class WorkspaceDbInitialSeed
 
             await SeedGeminiBuilderModelAsync(_workspaceDbContext, _tenantDbContext, _logger);
 
-            // IMPORTANT NOTE: Camel tool seeding is now handled by the CamelStartupHostedService
-            // (independent of the DB seed process). It seeds ALL connectors from the
-            // harness catalog, superseding the old github/m365-only OpenAPI seeding.
-
             return app;
         }
     }

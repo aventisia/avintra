@@ -9,7 +9,6 @@ This repository contains the source code, shared libraries, clients, and deploym
 ├── apis/                       # Backend APIs and services
 │   ├── WorcBackend-legacy/     # The active .NET 8 backend (AccountsAPIs, WorkspaceAPIs, GlobalAdminAPIs, AspNetToolkit)
 │   ├── llmpipeline/            # FastAPI Python service for text extraction, OCR, LLM pipelines
-│   ├── apache-camel/           # Apache Camel connector harness
 │   └── corsair/                # Corsair app-integration service
 │
 ├── clients/                    # Frontend and desktop applications
@@ -46,7 +45,7 @@ The platform uses a set of custom `X-...` HTTP request/response headers to carry
 (app identity, tenant/space/env scoping, auth, client attribution, correlation, and streaming behavior)
 between clients, the reverse proxy, and the backend services. This is the single reference for what each
 header means and where it is set and read, so you don't have to grep across the .NET APIs, the Python LLM
-Pipeline, nginx, Apache Camel, and the web apps.
+Pipeline, nginx, and the web apps.
 
 > Scope: this table covers **platform-defined** custom headers only. Third-party provider headers
 > (e.g. `X-GitHub-*`, `X-Hub-Signature-256`, `X-Razorpay-Signature`), reverse-proxy headers
@@ -60,7 +59,7 @@ Pipeline, nginx, Apache Camel, and the web apps.
 | `X-Env-Type`                                  | Request   | Deployment env scoping (`dev`/`prod`) for config, vault/credential lookups, and LLM resource resolution.                                              | Resolve: `AspNetToolkit/Middleware/TenantResolver.cs`. Helper: `shared/NodeLibrary/NodeLibrary.Core/Helpers/NodeHttpHeaders.cs`.                                                                                                          |
 | `X-TENANT-ID` / `X-Tenant-Id`                 | Request   | Tenant identification for SuperAdmin/API-key/webhook endpoints where no user JWT is present. Canonical spelling: `X-TENANT-ID`.                       | Read: `AspNetToolkit/Middleware/TenantResolver.cs`, `WorkspaceAPIs/Features/MachineAuth/Service/MachineAuthService.cs`, `WorkspaceAPIs/.../WebhookController.cs`. Set: `AccountsAPIs/.../ManageTenantService.ee.cs`, `BackendHttpClient.cs`. |
 | `X-API-KEY`                                   | Request   | API-key **internal** auth for machine/webhook-protected service endpoints.                                                                            | Read: `AspNetToolkit/Attributes/CustomAuthorizeAttribute.cs`, `WorkspaceAPIs/Attributes/ApiKeyAuthorizeAttribute.cs`. Set: `BackendHttpClient.cs`, Bruno collections.                                                                     |
-| `X-Api-Key`                                   | Request   | API-key for **outbound connector/webhook** calls (Apache Camel cloud connectors and webhook-triggered flows). A different auth path than `X-API-KEY`. | Read/set: `apis/apache-camel/src/.../connectors/http/HttpConfigurer.java`, `WorkspaceAPIs/.../WebhookController.cs`.                                                                                                                      |
+| `X-Api-Key`                                   | Request   | API-key for **outbound connector/webhook** calls (webhook-triggered flows). A different auth path than `X-API-KEY`. | Read/set: `WorkspaceAPIs/.../WebhookController.cs`.                                                                                                                      |
 | `X-OnPrem-Tenant-Id`, `X-OnPrem-Instance-Key` | Request   | On-prem instance validation / metadata handshake for GlobalAdmin flows.                                                                               | Set: `AccountsAPIs/Setup/Services/InstanceService.cs`, `AspNetToolkit/Extensions/EnvironmentConfigurationExtension.cs`.                                                                                                                   |
 | `X-Client-Type`, `X-Client-Version`           | Request   | Attribute job execution to the desktop client type/version (complements `User-Agent`). Only sent under Tauri (`IS_TAURI`).                            | Set: `clients/web-apps/packages/ui/src/lib/axios-instance.ts`. Read: `WorkspaceAPIs/Helpers/ClientContextResolver.cs`.                                                                                                                    |
 | `X-Tenant-Scope`                              | Request   | Opts into tenant-less/"central" uploads of public files and templates (value `"Scope1"`).                                                             | Read: `AspNetToolkit/Services/Implementions/UploadFileService.cs`. Set: file-upload & template `.apis.ts` in studio/workspace.                                                                                                            |

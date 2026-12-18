@@ -78,7 +78,6 @@
   -->
   <ItemGroup>
     <EmbeddedResource Include="Features\CloudConnectors\ConfigFiles\CloudConnectorActionSelectorMappingFile.json" LogicalName="CloudConnectorActionSelectorMappingFile.json" />
-    <EmbeddedResource Include="Features\CloudConnectors\Camel\Helpers\CamelActionMapping.json" LogicalName="Camel.CamelActionMapping.json" />
   </ItemGroup>
 
 </Project>
