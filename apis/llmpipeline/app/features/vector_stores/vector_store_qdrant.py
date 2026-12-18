@@ -7,7 +7,7 @@ from fastapi import HTTPException, status
 from app.core.logger import log_exception, logger
 from app.core.config import settings
 from app.features.auth.authenticated_user import User
-from app.features.llm_providers.llm_providers_factory import get_llm_provider
+from app.features.llm_providers.provider_dispatcher import get_provider_for_request
 from app.features.llm_providers.llm_providers_schemas import EmbeddingRequest
 from app.features.vector_stores.vector_store_base import BaseVectorStore
 from app.features.vector_stores.vector_stores_schemas import (
@@ -156,7 +156,7 @@ class QdrantVectorStore(BaseVectorStore):
                 raise HTTPException(status_code=400, detail="Chunking failed")
 
             # Initialize embedding provider
-            provider = get_llm_provider(ingest_doc_request.embedding_provider)
+            provider = get_provider_for_request(ingest_doc_request.embedding_provider, ingest_doc_request.embedding_credential_name)
 
             # Generate embeddings for all chunks
             embedding_response = await provider.generate_embeddings(
@@ -289,7 +289,7 @@ class QdrantVectorStore(BaseVectorStore):
                 raise HTTPException(400, "Query cannot be empty")
 
             # Initialize embedding provider
-            provider = get_llm_provider(query_doc_request.embedding_provider)
+            provider = get_provider_for_request(query_doc_request.embedding_provider, query_doc_request.embedding_credential_name)
 
 
             # Generate embedding for query

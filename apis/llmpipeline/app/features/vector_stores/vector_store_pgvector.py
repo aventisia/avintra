@@ -8,7 +8,7 @@ from sqlalchemy import bindparam, text
 from app.core.database import TenantDB
 from app.core.logger import log_exception, logger
 from app.features.auth.authenticated_user import User
-from app.features.llm_providers.llm_providers_factory import get_llm_provider
+from app.features.llm_providers.provider_dispatcher import get_provider_for_request
 from app.features.llm_providers.llm_providers_schemas import EmbeddingRequest
 from app.features.vector_stores.vector_store_base import BaseVectorStore
 from app.features.vector_stores.vector_stores_schemas import (
@@ -58,7 +58,7 @@ class PgVectorStore(BaseVectorStore):
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No text chunks produced from input.")
 
             # Generate embeddings for chunks using specified embedding provider
-            embedding_model_provider = get_llm_provider(ingest_doc_request.embedding_provider)
+            embedding_model_provider = get_provider_for_request(ingest_doc_request.embedding_provider, ingest_doc_request.embedding_credential_name)
             embedding_request = EmbeddingRequest(
                 provider=ingest_doc_request.embedding_provider,
                 model=ingest_doc_request.embedding_model,
@@ -160,7 +160,7 @@ class PgVectorStore(BaseVectorStore):
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="query cannot be empty.")
 
             # Generate embedding for query text using specified embedding provider
-            embedding_model_provider = get_llm_provider(query_doc_request.embedding_provider)
+            embedding_model_provider = get_provider_for_request(query_doc_request.embedding_provider, query_doc_request.embedding_credential_name)
             embedding_request = EmbeddingRequest(
                 provider=query_doc_request.embedding_provider,
                 model=query_doc_request.embedding_model,
