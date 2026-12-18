@@ -275,7 +275,7 @@ def test_v2_generate_uses_the_library_with_the_resolved_credential_and_counts_in
     client = _FakeClient(response=_response_dict(text='{"a": 1}'))
     built, usage = _v2_setup(monkeypatch, client, api_base="https://proxy.example.com/v1")
     req = LLMGenerationRequest(provider="openai", model="gpt-4o", input=[{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}],
-                               json_schema={"type": "object"}, max_output_tokens=20, temperature=0.4, top_p=0.5, credential_name="my-key")
+                               json_schema={"type": "object"}, max_output_tokens=20, credential_name="my-key")
 
     response = _run(generation_module.generation_service.generate(req, _User()))
 
@@ -283,7 +283,7 @@ def test_v2_generate_uses_the_library_with_the_resolved_credential_and_counts_in
     assert built == {"api_key": KEY, "base_url": "https://proxy.example.com/v1", "timeout": GENERATION_TIMEOUT_SECONDS}
     assert call["input"] == [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}]
     assert call["text"] == {"format": {"type": "json_schema", "name": "response", "schema": {"type": "object"}, "strict": False}}
-    assert (call["temperature"], call["top_p"], call["max_output_tokens"]) == (0.4, 0.5, 20)
+    assert "temperature" not in call and "top_p" not in call and call["max_output_tokens"] == 20
     assert (response.output, response.status, response.finish_reason) == ('{"a": 1}', "completed", "stop")
     assert (response.input_tokens, response.output_tokens) == (11, 7)
     assert response.credential_name == "My Key"
@@ -320,11 +320,11 @@ def test_v2_stream_stop_closes_the_openai_stream_at_once(monkeypatch):
     assert client.stream.closed and frames[-1]["status"] == "cancelled"
 
 
-def test_v2_generate_omits_temperature_and_top_p_for_reasoning_models_and_maps_files(monkeypatch):
+def test_v2_generate_sends_reasoning_effort_and_maps_files(monkeypatch):
     client = _FakeClient(response=_response_dict(status="incomplete", reason="max_output_tokens"))
     _v2_setup(monkeypatch, client)
     image = "data:image/png;base64,AAAA"
-    req = LLMGenerationRequest(provider="openai", model="gpt-5-mini", input="look", files=[image], reasoning_effort="low", top_p=0.5)
+    req = LLMGenerationRequest(provider="openai", model="gpt-5-mini", input="look", files=[image], reasoning_effort="low")
 
     response = _run(generation_module.generation_service.generate(req, _User()))
 

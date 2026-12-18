@@ -65,14 +65,8 @@ def _text_format(response_format: dict | None) -> dict | None:
 
 def _request_kwargs(req: LLMGenerationRequest, messages: list[dict], response_format: dict | None) -> dict:
     kwargs: dict = {"model": req.model, "input": responses_input(messages), "store": False}
-    # IMPORTANT NOTE: OpenAI reasoning models reject temperature and top_p, which LiteLLM used to drop for them.
-    if req.model.lower().startswith(_REASONING_MODEL_PREFIXES):
-        if req.reasoning_effort:
-            kwargs["reasoning"] = {"effort": req.reasoning_effort}
-    else:
-        kwargs["temperature"] = 1.0 if req.temperature is None else req.temperature
-        if req.top_p is not None and req.top_p < 1.0:
-            kwargs["top_p"] = req.top_p
+    if req.reasoning_effort and req.model.lower().startswith(_REASONING_MODEL_PREFIXES):
+        kwargs["reasoning"] = {"effort": req.reasoning_effort}
     if req.max_output_tokens:
         kwargs["max_output_tokens"] = req.max_output_tokens
     text_format = _text_format(response_format)
