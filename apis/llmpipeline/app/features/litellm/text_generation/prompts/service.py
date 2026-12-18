@@ -26,6 +26,7 @@ CHAT_AGENT_TARGET = "ChatAgentSystemPrompt"
 CHAT_AGENT_PERSONA_TARGET = "ChatAgentPersona"
 VOICE_AGENT_TARGET = "VoiceAgentSystemPrompt"
 IMAGE_AGENT_TARGET = "ImageAgentPrompt"
+TEXT_AGENT_TARGET = "TextAgentPrompt"
 TEMPLATE_TARGET = "Template"
 
 TEMPLATE_BY_REF_TYPE = {
@@ -73,6 +74,12 @@ def _template_file_name(prompt_target: str, ref_type: str, payload: str) -> str:
             "ImproveImageAgentPromptInstructions.txt"
             if is_improve
             else "GenerateImageAgentPromptInstructions.txt"
+        )
+    if target == TEXT_AGENT_TARGET.lower():
+        return (
+            "ImproveTextAgentPromptInstructions.txt"
+            if is_improve
+            else "GenerateTextAgentPromptInstructions.txt"
         )
     if target != TEMPLATE_TARGET.lower():
         raise HTTPException(status_code=400, detail=UNKNOWN_TARGET_MESSAGE)

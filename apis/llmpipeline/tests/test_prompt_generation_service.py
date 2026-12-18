@@ -107,6 +107,21 @@ def test_template_choice_covers_agent_targets():
         _template_file_name("imageagentprompt", "Agent", "x")
         == "ImproveImageAgentPromptInstructions.txt"
     )
+    assert (
+        _template_file_name("TextAgentPrompt", "Agent", "")
+        == "GenerateTextAgentPromptInstructions.txt"
+    )
+    assert (
+        _template_file_name("textagentprompt", "Agent", "x")
+        == "ImproveTextAgentPromptInstructions.txt"
+    )
+
+
+def test_text_agent_templates_exist_and_only_improve_embeds_the_payload():
+    generate = (prompt_service.TEMPLATE_DIR / "GenerateTextAgentPromptInstructions.txt").read_text()
+    improve = (prompt_service.TEMPLATE_DIR / "ImproveTextAgentPromptInstructions.txt").read_text()
+    assert prompt_service.PAYLOAD_PLACEHOLDER not in generate
+    assert improve.count(prompt_service.PAYLOAD_PLACEHOLDER) == 1
 
 
 def test_template_choice_falls_back_to_ref_type():

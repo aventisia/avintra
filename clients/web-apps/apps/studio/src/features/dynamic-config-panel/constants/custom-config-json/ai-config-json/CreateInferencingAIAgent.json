@@ -10,10 +10,10 @@
   "fields": [
     {
       "direction": "Input",
-      "type": "prompt-input",
+      "type": "prompt-input-v2",
       "name": "__Prompt__Inferencing",
+      "showTokenCount": true,
       "required": false,
-      "min": 16,
       "defaultValue": "",
       "category": "Prompt"
     },
