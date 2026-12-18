@@ -1,0 +1,146 @@
+meta {
+  name: Tenant refresh key checks
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{MY_EMAIL}}",
+    "pwd": "{{MY_PWD}}"
+  }
+}
+
+script:post-response {
+  const axios = require('axios');
+  const base = bru.getEnvVar('ACCOUNTS_API_BASE_URL');
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const parseCookies = (setCookie) => {
+    const cookies = {};
+    // The script sandbox joins repeated set-cookie headers into one comma-separated string
+    [].concat(setCookie || []).flatMap((value) => value.split(/,\s*(?=[A-Za-z][A-Za-z0-9_]*=)/)).forEach((line) => {
+      const [pair] = line.split(';');
+      const index = pair.indexOf('=');
+      cookies[pair.slice(0, index).trim()] = pair.slice(index + 1).trim();
+    });
+    return cookies;
+  };
+  const cookieHeader = (cookies) =>
+    Object.entries(cookies).map(([name, value]) => `${name}=${value}`).join('; ');
+  const send = async (config) => {
+    try {
+      return await axios({ ...config, validateStatus: () => true });
+    } catch (error) {
+      if (error.response) return error.response;
+      throw error;
+    }
+  };
+  const call = (method, path, cookies) =>
+    send({ method, url: `${base}${path}`, headers: { Cookie: cookieHeader(cookies) } });
+  const refresh = (cookies) => call('put', '/sa/tenants/auth/tokens/refresh', cookies);
+  const cookiesAfter = (response, previous) => ({ ...previous, ...parseCookies(response.headers['set-cookie']) });
+
+  const results = { loginStatus: res.getStatus() };
+  const adminCookies = parseCookies(res.getHeaders()['set-cookie']);
+
+  // Tenant session of a signed-in Global Admin
+  const created = await send({
+    method: 'post',
+    url: `${base}/sa/tenants/auth/tokens`,
+    headers: { Cookie: cookieHeader(adminCookies), Authorization: `Bearer ${res.getBody()?.data?.accessToken}` },
+  });
+  results.createStatus = created.status;
+  const sessionCookies = cookiesAfter(created, {});
+  results.hasTenantCookies = Boolean(sessionCookies.SessionId && sessionCookies.RefreshToken);
+
+  if (results.hasTenantCookies) {
+    const renewed = await refresh(sessionCookies);
+    const renewedCookies = cookiesAfter(renewed, sessionCookies);
+    results.renewStatus = renewed.status;
+    results.renewedKeyIsNew = renewedCookies.RefreshToken !== sessionCookies.RefreshToken;
+    results.renewedCookieMatchesBody =
+      decodeURIComponent(renewedCookies.RefreshToken) === renewed.data?.data?.refreshToken;
+
+    const replayInWindow = await refresh(sessionCookies);
+    results.replayInWindowStatus = replayInWindow.status;
+
+    const wrongKey = await refresh({ ...renewedCookies, RefreshToken: 'not-the-key' });
+    results.wrongKeyStatus = wrongKey.status;
+    const missingKeyCookies = { ...renewedCookies };
+    delete missingKeyCookies.RefreshToken;
+    const missingKey = await refresh(missingKeyCookies);
+    results.missingKeyStatus = missingKey.status;
+
+    const stillWorks = await refresh(renewedCookies);
+    results.afterRefusalStatus = stillWorks.status;
+    const latestCookies = cookiesAfter(stillWorks, renewedCookies);
+
+    const staleKey = latestCookies.RefreshToken;
+    const rotated = await refresh(latestCookies);
+    const rotatedCookies = cookiesAfter(rotated, latestCookies);
+    await wait(11000);
+    const staleKeyAfterWindow = await refresh({ ...rotatedCookies, RefreshToken: staleKey });
+    results.staleKeyAfterWindowStatus = staleKeyAfterWindow.status;
+
+    await call('put', '/me/logoff', rotatedCookies);
+  }
+  await call('put', '/me/logoff', adminCookies);
+
+  bru.setVar('tenantRefreshKeyResults', results);
+}
+
+tests {
+  const results = bru.getVar('tenantRefreshKeyResults') || {};
+
+  test("signs in as a Global Admin and creates a tenant session", function () {
+    expect(results.loginStatus).to.equal(200);
+    expect(results.createStatus).to.equal(200);
+    expect(results.hasTenantCookies).to.equal(true);
+  });
+
+  test("renewing with the current key succeeds and cookie and body hold the same new key", function () {
+    expect(results.renewStatus).to.equal(200);
+    expect(results.renewedKeyIsNew).to.equal(true);
+    expect(results.renewedCookieMatchesBody).to.equal(true);
+  });
+
+  test("replaying the replaced key inside the grace window succeeds", function () {
+    expect(results.replayInWindowStatus).to.equal(200);
+  });
+
+  test("a wrong key is refused", function () {
+    expect(results.wrongKeyStatus).to.be.at.least(400);
+  });
+
+  test("a missing key is refused", function () {
+    expect(results.missingKeyStatus).to.be.at.least(400);
+  });
+
+  test("the session still renews after refused calls", function () {
+    expect(results.afterRefusalStatus).to.equal(200);
+  });
+
+  test("a replaced key past the grace window is refused", function () {
+    expect(results.staleKeyAfterWindowStatus).to.be.at.least(400);
+  });
+}
+
+docs {
+  > Covers the refresh-key rules of `PUT sa/tenants/auth/tokens/refresh` (Global Admin tenant session):
+  > current key renews and rotates, the replaced key works for 10 seconds, wrong, missing or long-replaced
+  > keys are refused.
+  >
+  > Signs in as `MY_EMAIL`, which MUST hold the SA role, creates a tenant session with
+  > `POST sa/tenants/auth/tokens`, and signs both sessions out at the end. Waits 11 seconds for the grace window.
+  >
+  > Against an https slot URL whose CA Node does not trust, run with `NODE_OPTIONS=--use-system-ca`.
+  >
+  > Requires: `MY_EMAIL`, `MY_PWD` (SA role, no 2FA).
+}

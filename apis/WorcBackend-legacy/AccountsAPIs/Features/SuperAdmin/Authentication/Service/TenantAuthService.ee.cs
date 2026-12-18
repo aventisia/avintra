@@ -298,20 +298,13 @@ public class TenantAuthService : ITenantAuthService
                 return serviceResponse;
             }
 
-            // TODO: Uncomment the DeviceId mismatch check when needed
-            // // DeviceId did not match
-            // if (activeSession.DeviceId != userAgent)
-            // {
-            //     serviceResponse.Message = "Invalid credentials";
-            //     return serviceResponse;
-            // }
+            var isCurrentKey = RefreshTokenHelpers.Matches(activeSession.RefreshToken, refreshToken);
 
-            // // RefreshToken did not match
-            // if (activeSession.RefreshToken != refreshToken)
-            // {
-            //     serviceResponse.Message = "Invalid credentials";
-            //     return serviceResponse;
-            // }
+            if (!isCurrentKey && !RefreshTokenHelpers.IsAcceptedReplacedKey(activeSession, refreshToken))
+            {
+                serviceResponse.Message = "Invalid credentials";
+                return serviceResponse;
+            }
 
             /*No need to check refreshToken expiry bcz 
             cookie won't exist if refreshToken is expired*/
@@ -332,53 +325,58 @@ public class TenantAuthService : ITenantAuthService
             // Create new Jwt string
             var jwt = CreateJwt(user, jwtExpiresOn, false, sessionId, currentPlan, tenant.Id, isReadOnly);
 
-            // Create new RefreshToken
-            var newRefreshToken = _authHelperService.CreateRefreshToken();
+            var newRefreshToken = activeSession.RefreshToken;
+            var sessionExpiresOn = activeSession.SessionExpiresOn;
 
-            // Update info of activeSession instance
-            activeSession.RefreshToken = newRefreshToken;
-            activeSession.SessionExpiresOn = refreshTokenExpiresOn;
-            activeSession.LastRefreshOn = DateTimeOffset.UtcNow;
-
-            // Update ActiveSession with concurrency handling
-            // This handles React Strict Mode causing duplicate refresh requests
-            try
+            if (isCurrentKey)
             {
-                _unitOfWork.ActiveSessionRepo.Update(activeSession);
+                // Create new RefreshToken
+                newRefreshToken = _authHelperService.CreateRefreshToken();
 
-                // Update ActiveSession failed
-                if (!await _unitOfWork.SaveAsync())
+                // Update info of activeSession instance
+                activeSession.PreviousRefreshToken = activeSession.RefreshToken;
+                activeSession.RefreshToken = newRefreshToken;
+                activeSession.SessionExpiresOn = refreshTokenExpiresOn;
+                activeSession.LastRefreshOn = DateTimeOffset.UtcNow;
+                sessionExpiresOn = refreshTokenExpiresOn;
+
+                // Update ActiveSession with concurrency handling
+                // This handles React Strict Mode causing duplicate refresh requests
+                try
                 {
-                    return serviceResponse;
+                    _unitOfWork.ActiveSessionRepo.Update(activeSession);
+
+                    // Update ActiveSession failed
+                    if (!await _unitOfWork.SaveAsync())
+                    {
+                        return serviceResponse;
+                    }
                 }
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                // Another concurrent request already refreshed this session (e.g., React Strict Mode double-call)
-                // Re-fetch the updated session and use its tokens
-
-                // Re-fetch the session that was updated by the concurrent request
-                activeSession = await _unitOfWork.ActiveSessionRepo
-                    .GetByConditionAsync(w => w.Id == sessionId && w.UserId == user.Id)
-                    .AsNoTracking()
-                    .SingleOrDefaultAsync();
-
-                if (activeSession == null)
+                catch (DbUpdateConcurrencyException)
                 {
-                    serviceResponse.Message = "Invalid credentials";
-                    return serviceResponse;
-                }
+                    // Another concurrent request already refreshed this session (e.g., React Strict Mode double-call)
+                    // Re-fetch the updated session and use its tokens
+                    activeSession = await _unitOfWork.ActiveSessionRepo
+                        .GetByConditionAsync(w => w.Id == sessionId && w.UserId == user.Id)
+                        .AsNoTracking()
+                        .SingleOrDefaultAsync();
 
-                // Use the tokens from the already-refreshed session
-                newRefreshToken = activeSession.RefreshToken;
-                refreshTokenExpiresOn = activeSession.SessionExpiresOn;
+                    if (activeSession == null)
+                    {
+                        serviceResponse.Message = "Invalid credentials";
+                        return serviceResponse;
+                    }
+
+                    newRefreshToken = activeSession.RefreshToken;
+                    sessionExpiresOn = activeSession.SessionExpiresOn;
+                }
             }
 
             // Append SessionId, Jwt/AccessToken, RefreshToken, and Username to cookies
-            _authHelperService.SetCookie(CookieNamesEnum.SessionId.ToString(), activeSession.Id.ToString(), refreshTokenExpiresOn);
+            _authHelperService.SetCookie(CookieNamesEnum.SessionId.ToString(), activeSession.Id.ToString(), sessionExpiresOn);
             _authHelperService.SetCookie(CookieNamesEnum.AccessToken.ToString(), jwt, jwtExpiresOn);
-            _authHelperService.SetCookie(CookieNamesEnum.RefreshToken.ToString(), newRefreshToken, refreshTokenExpiresOn);
-            _authHelperService.SetCookie(CookieNamesEnum.UserName.ToString(), user.UserName, refreshTokenExpiresOn);
+            _authHelperService.SetCookie(CookieNamesEnum.RefreshToken.ToString(), newRefreshToken, sessionExpiresOn);
+            _authHelperService.SetCookie(CookieNamesEnum.UserName.ToString(), user.UserName, sessionExpiresOn);
 
 
             // Create UserSessionDto
@@ -389,8 +387,8 @@ public class TenantAuthService : ITenantAuthService
                 LastName = user.LastName,
                 UserInitials = GetUserInitialsUtil.GetUserInitials(user.FirstName, user.LastName, user.Email),
                 AccessToken = jwt,
-                RefreshToken = refreshToken,
-                RTExpiresOn = refreshTokenExpiresOn,
+                RefreshToken = newRefreshToken,
+                RTExpiresOn = sessionExpiresOn,
                 Country = tenant != null ? tenant.Country.ToString() : "NA",
                 TenantType = tenant != null ? tenant.Type.ToString() : "NA",
                 PlatformVersion = _appDefaultConfig.PlatformVersion

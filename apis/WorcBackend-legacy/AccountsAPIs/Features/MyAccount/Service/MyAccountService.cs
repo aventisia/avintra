@@ -152,16 +152,6 @@ public class MyAccountService : IMyAccountService
                 return serviceResponse;
             }
 
-            // Get user request's deviceId
-            var userAgent = _httpContext.Request.Headers["User-Agent"].ToString();
-
-            // TODO: Uncomment to check for DeviceId mismatch when needed
-            // // DeviceId did not match
-            // if (currentSession.DeviceId != userAgent)
-            // {
-            //     return serviceResponse;
-            // }
-
             // Add sessionId to list (TerminateUserSessionsAsync accepts list of sessionId)
             var sessionIds = new List<Guid> { _sessionId };
 
@@ -301,22 +291,14 @@ public class MyAccountService : IMyAccountService
                 return serviceResponse;
             }
 
-            // TODO: Uncomment the DeviceId mismatch check when needed
-            // // DeviceId did not match
-            // if (activeSession.DeviceId != userAgent)
-            // {
-            //     _logger.LogInformation("Log:10 DeviceId mismatch: expected {ExpectedDeviceId}, found {ActualDeviceId} for session {SessionId} and user {UserName}", activeSession.DeviceId, userAgent, activeSession.Id, userName);
-            //     serviceResponse.Message = invalidcredentials;
-            //     return serviceResponse;
-            // }
+            var isCurrentKey = RefreshTokenHelpers.Matches(activeSession.RefreshToken, refreshToken);
+            var isRecentlyReplacedKey = RefreshTokenHelpers.IsAcceptedReplacedKey(activeSession, refreshToken);
 
-            // // RefreshToken did not match
-            // if (activeSession.RefreshToken != refreshToken)
-            // {
-            //     _logger.LogInformation("Log:11 RefreshToken mismatch for session {SessionId} and user {UserName}. Expected {ExpectedRefreshToken}, found {ActualRefreshToken}", activeSession.Id, userName, activeSession.RefreshToken, refreshToken);
-            //     serviceResponse.Message = invalidcredentials;
-            //     return serviceResponse;
-            // }
+            if (!isCurrentKey && !isRecentlyReplacedKey)
+            {
+                serviceResponse.Message = invalidcredentials;
+                return serviceResponse;
+            }
 
             /*No need to check refreshToken expiry bcz 
             cookie won't exist if refreshToken is expired*/
@@ -337,53 +319,58 @@ public class MyAccountService : IMyAccountService
             // Create Jwt string
             var jwt = _authHelperService.CreateJwt(user, jwtExpiresOn, false, sessionId, currentPlan);
 
-            // Create new RefreshToken
-            var newRefreshToken = _authHelperService.CreateRefreshToken();
+            var newRefreshToken = activeSession.RefreshToken;
+            var sessionExpiresOn = activeSession.SessionExpiresOn;
 
-            // Update info of activeSession instance
-            activeSession.RefreshToken = newRefreshToken;
-            activeSession.SessionExpiresOn = refreshTokenExpiresOn;
-            activeSession.LastRefreshOn = DateTimeOffset.UtcNow;
-
-            // Update ActiveSession with concurrency handling
-            // This handles React Strict Mode causing duplicate refresh requests
-            try
+            if (isCurrentKey)
             {
-                _unitOfWork.ActiveSessionRepo.Update(activeSession);
+                // Create new RefreshToken
+                newRefreshToken = _authHelperService.CreateRefreshToken();
 
-                // Update ActiveSession failed
-                if (!await _unitOfWork.SaveAsync())
+                // Update info of activeSession instance
+                activeSession.PreviousRefreshToken = activeSession.RefreshToken;
+                activeSession.RefreshToken = newRefreshToken;
+                activeSession.SessionExpiresOn = refreshTokenExpiresOn;
+                activeSession.LastRefreshOn = DateTimeOffset.UtcNow;
+                sessionExpiresOn = refreshTokenExpiresOn;
+
+                // Update ActiveSession with concurrency handling
+                // This handles React Strict Mode causing duplicate refresh requests
+                try
                 {
-                    return serviceResponse;
+                    _unitOfWork.ActiveSessionRepo.Update(activeSession);
+
+                    // Update ActiveSession failed
+                    if (!await _unitOfWork.SaveAsync())
+                    {
+                        return serviceResponse;
+                    }
                 }
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                // Another concurrent request already refreshed this session (e.g., React Strict Mode double-call)
-                // Re-fetch the updated session and use its tokens
-
-                // Re-fetch the session that was updated by the concurrent request
-                activeSession = await _unitOfWork.ActiveSessionRepo
-                    .GetByConditionAsync(w => w.Id == sessionId && w.UserId == user.Id)
-                    .AsNoTracking()
-                    .SingleOrDefaultAsync();
-
-                if (activeSession == null)
+                catch (DbUpdateConcurrencyException)
                 {
-                    serviceResponse.Message = invalidcredentials;
-                    return serviceResponse;
-                }
+                    // Another concurrent request already refreshed this session (e.g., React Strict Mode double-call)
+                    // Re-fetch the updated session and use its tokens
+                    activeSession = await _unitOfWork.ActiveSessionRepo
+                        .GetByConditionAsync(w => w.Id == sessionId && w.UserId == user.Id)
+                        .AsNoTracking()
+                        .SingleOrDefaultAsync();
 
-                // Use the tokens from the already-refreshed session
-                newRefreshToken = activeSession.RefreshToken;
-                refreshTokenExpiresOn = activeSession.SessionExpiresOn;
+                    if (activeSession == null)
+                    {
+                        serviceResponse.Message = invalidcredentials;
+                        return serviceResponse;
+                    }
+
+                    newRefreshToken = activeSession.RefreshToken;
+                    sessionExpiresOn = activeSession.SessionExpiresOn;
+                }
             }
 
             // Append SessionId, Jwt/AccessToken, RefreshToken, and Username to cookies
-            _authHelperService.SetCookie(CookieNamesEnum.SessionId.ToString(), activeSession.Id.ToString(), refreshTokenExpiresOn);
+            _authHelperService.SetCookie(CookieNamesEnum.SessionId.ToString(), activeSession.Id.ToString(), sessionExpiresOn);
             _authHelperService.SetCookie(CookieNamesEnum.AccessToken.ToString(), jwt, jwtExpiresOn);
-            _authHelperService.SetCookie(CookieNamesEnum.RefreshToken.ToString(), newRefreshToken, refreshTokenExpiresOn);
-            _authHelperService.SetCookie(CookieNamesEnum.UserName.ToString(), user.UserName, refreshTokenExpiresOn);
+            _authHelperService.SetCookie(CookieNamesEnum.RefreshToken.ToString(), newRefreshToken, sessionExpiresOn);
+            _authHelperService.SetCookie(CookieNamesEnum.UserName.ToString(), user.UserName, sessionExpiresOn);
 
             // Try to retrieve tenant by id
             var tenant = await _unitOfWork.TenantRepo.GetByConditionAsync(w => w.Id == user.TenantId).FirstOrDefaultAsync();
@@ -396,8 +383,8 @@ public class MyAccountService : IMyAccountService
                 LastName = user.LastName,
                 UserInitials = GetUserInitialsUtil.GetUserInitials(user.FirstName, user.LastName, user.Email),
                 AccessToken = jwt,
-                RefreshToken = refreshToken,
-                RTExpiresOn = refreshTokenExpiresOn,
+                RefreshToken = newRefreshToken,
+                RTExpiresOn = sessionExpiresOn,
                 Country = tenant != null ? tenant.Country.ToString() : "NA",
                 TenantType = tenant != null ? tenant.Type.ToString() : "NA",
                 IsTenantSetupPending = await TenantSetupHelpers.IsSetupPendingAsync(_unitOfWork, tenant),
@@ -884,7 +871,9 @@ public class MyAccountService : IMyAccountService
 
             // Map the ActiveSession entities to ActiveSessionDto using Mapster
             serviceResponse.Data = activeSessions
-                .Adapt<IEnumerable<ActiveSessionDto>>();
+                .Adapt<IEnumerable<ActiveSessionDto>>()
+                .Select(s => { s.IsCurrentSession = s.Id == _sessionId; return s; })
+                .ToList();
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Active sessions retrieved successfully.";
         }

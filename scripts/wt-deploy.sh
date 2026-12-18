@@ -89,7 +89,7 @@ branch_has_migrations() { # src
   local base files
   base="$(git -C "$1" merge-base origin/main HEAD)" || die "no merge base with origin/main in $1"
   files="$({ git -C "$1" diff --name-only "$base"; git -C "$1" ls-files --others --exclude-standard; } | sort -u)"
-  [ -n "$(grep -E '^apis/WorcBackend-legacy/[^/]+/Migrations/|^apis/corsair/(migration\.sql|src/migrate\.ts)$' <<<"$files" || true)" ]
+  [ -n "$(grep -E '^apis/WorcBackend-legacy/[^/]+/(.+/)?Migrations/|^apis/corsair/(migration\.sql|src/migrate\.ts)$' <<<"$files" || true)" ]
 }
 existing_slots() { local n; for n in $(seq "$BASELINE" "$MAX_SLOT"); do [ ! -d "$(src_of "$n")" ] || echo "$n"; done; }
 

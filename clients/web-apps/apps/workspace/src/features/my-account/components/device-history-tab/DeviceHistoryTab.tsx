@@ -80,12 +80,10 @@ const SessionRow = ({
 export const DeviceHistoryTab = ({ footerSlot }: AccountTabProps) => {
   const [currTermination, setCurrTermination] = useState<string>("");
 
-  const { isLoading, activeSessions, currentSession, getImageSourceOfBrowser } =
-    useGetDeviceHistory();
+  const { isLoading, activeSessions, getImageSourceOfBrowser } = useGetDeviceHistory();
   const { mutate: terminateSession, isPending } = useTerminateSessionMutation();
 
-  const isCurrentSession = (session: ActiveSessionDto) =>
-    session.refreshToken === currentSession?.refreshToken;
+  const isCurrentSession = (session: ActiveSessionDto) => session.isCurrentSession;
   const sortedSessions = [...activeSessions].sort(
     (a, b) => Number(isCurrentSession(b)) - Number(isCurrentSession(a)),
   );
