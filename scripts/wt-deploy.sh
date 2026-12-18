@@ -18,6 +18,7 @@
 #   wt-deploy.sh vhost <slot>                   print the nginx server block for a slot
 # Services: accounts workspace studio (web apps), accounts-api workspace-api llmpipeline corsair.
 # Groups: web (the three web apps), dotnet (both .NET APIs), all.
+# scripts/wt-live.sh serves a slot's web app from its Vite dev server instead of the build; the vhost printed here follows its port files.
 #
 # Databases: the four backends share data (sessions, tenants, vault credentials), so a slot's backends all use one set of databases.
 #   Branch adds no migration: the backends you deploy run against the baseline's databases, and the rest keep forwarding to the baseline.
@@ -90,6 +91,13 @@ branch_has_migrations() { # src
   base="$(git -C "$1" merge-base origin/main HEAD)" || die "no merge base with origin/main in $1"
   files="$({ git -C "$1" diff --name-only "$base"; git -C "$1" ls-files --others --exclude-standard; } | sort -u)"
   [ -n "$(grep -E '^apis/WorcBackend-legacy/[^/]+/Migrations/|^apis/corsair/(migration\.sql|src/migrate\.ts)$' <<<"$files" || true)" ]
+}
+live_port() { cat "$(src_of "$1")/local-logs/live/$2.port" 2>/dev/null || true; } # slot app -> dev server port set by wt-live.sh
+note_live() { # slot
+  local s
+  for s in "${WEB_SERVICES[@]}"; do
+    [ -z "$(live_port "$1" "$s")" ] || say "slot $1 serves $s from its live dev server, not the build; 'scripts/wt-live.sh off $s' ends that"
+  done
 }
 existing_slots() { local n; for n in $(seq "$BASELINE" "$MAX_SLOT"); do [ ! -d "$(src_of "$n")" ] || echo "$n"; done; }
 
@@ -401,6 +409,7 @@ deploy_services() {
     start_backend "$SLOT" "$s"
   done
   [ "$SLOT" != "$BASELINE" ] || sctl enable --now avintra-azurite.service >/dev/null 2>&1 || true
+  note_live "$SLOT"
   say "slot $SLOT: https://$(host_of "$SLOT")/"
 }
 
@@ -431,6 +440,7 @@ cmd_reset() {
     rm -f "$RUN_ROOT/slot$SLOT/info/$s"
   done
   [ -n "$(active_backends "$SLOT")" ] || rm -f "$(db_mode_file "$SLOT")"
+  note_live "$SLOT"
   say "slot $SLOT: reset ${services[*]}"
 }
 
@@ -455,6 +465,7 @@ cmd_status() {
   for n in "${slots[@]}"; do
     [ "$n" = "$BASELINE" ] || [ -z "$(active_backends "$n")" ] || printf 'slot %s backends use the %s databases\n' "$n" "$([ "$(db_mode_of "$n")" = own ] && echo "slot's own WT${n}_*" || echo "baseline's")"
   done
+  for n in "${slots[@]}"; do note_live "$n"; done
   printf '\nmemory of running Avintra units:\n'
   sctl list-units 'avintra-*.service' --no-legend --plain 2>/dev/null | awk '{print $1}' | while read -r u; do
     printf '  %-40s %s\n' "$u" "$(sctl show "$u" -p MemoryCurrent --value 2>/dev/null | awk '{ if ($1 ~ /^[0-9]+$/) printf "%d MB", $1/1048576; else print "n/a" }')"
@@ -498,8 +509,18 @@ cmd_baseline() {
 # ---------------------------------------------------------------------------
 # nginx
 # ---------------------------------------------------------------------------
+web_location() { # slot app
+  local port; port="$(live_port "$1" "$2")"
+  if [ -n "$port" ]; then
+    # IMPORTANT NOTE: ^~ keeps the static /assets/ regex location from answering for a live app.
+    echo "    location ^~ /$2/ { proxy_pass http://[::1]:$port; proxy_read_timeout 1h; }"
+  else
+    echo "    location /$2/ { add_header Cache-Control \"no-cache\"; try_files \$uri \$uri.html \$uri/ /$2/index.html; }"
+  fi
+}
+
 cmd_vhost() {
-  local n="${1:?slot}" accounts workspace llm corsair cookie_domain="" extra=""
+  local n="${1:?slot}" s accounts workspace llm corsair cookie_domain="" extra=""
   accounts="$(port_of "$n" accounts-api)"; workspace="$(port_of "$n" workspace-api)"
   llm="$(port_of "$n" llmpipeline)"; corsair="$(port_of "$n" corsair)"
   if [ "$n" = "$BASELINE" ]; then extra="
@@ -548,9 +569,7 @@ $extra
         include /etc/nginx/snippets/common_chat_preview_headers.conf;
         try_files \$uri =404;
     }
-    location /accounts/ { add_header Cache-Control "no-cache"; try_files \$uri \$uri.html \$uri/ /accounts/index.html; }
-    location /workspace/ { add_header Cache-Control "no-cache"; try_files \$uri \$uri.html \$uri/ /workspace/index.html; }
-    location /studio/ { add_header Cache-Control "no-cache"; try_files \$uri \$uri.html \$uri/ /studio/index.html; }
+$(for s in "${WEB_SERVICES[@]}"; do web_location "$n" "$s"; done)
 }
 EOF
 }
@@ -600,5 +619,5 @@ case "$cmd" in
   baseline) cmd_baseline "$@" ;;
   units) cmd_units ;;
   vhost) cmd_vhost "$@" ;;
-  *) sed -n '2,27p' "$0"; exit 1 ;;
+  *) sed -n '2,28p' "$0"; exit 1 ;;
 esac
