@@ -472,7 +472,7 @@ Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsa
 | Chat answers "AI model isn't configured" | No key for the model's provider: set it as in **AI provider keys** (step 4), then `docker compose up -d`, or add the key as a Vault credential in the space |
 | Knowledge base uploads fail | `OPENAI_API_KEY`, which creates the search index. With your own PostgreSQL, the pgvector extension. With Qdrant, `QDRANT_URL` and `QDRANT_API_KEY` |
 | Voice calls do not connect | `LIVEKIT_WS_URL` is `wss://` plus your host name plus `/livekit`, the nginx `/livekit/` block is present, and ports 7881/tcp and 7882/udp are open in both firewalls |
-| File uploads or downloads fail | `AZURE_BLOB_STORAGE_CONNECTION_STRING` |
+| File uploads or downloads fail, or files attached in chat are missing from the code sandbox | `AZURE_BLOB_STORAGE_CONNECTION_STRING` (originals of attached files are stored there for the chat's lifetime and removed when the chat is deleted) |
 | A call recording shows "could not be played" and the browser console reports a `media-src` violation | The nginx `Content-Security-Policy` must list your storage account: replace `<storage-account>` in `media-src` with the `AccountName` of `AZURE_BLOB_STORAGE_CONNECTION_STRING`, then `sudo nginx -t` and reload nginx |
 | A PowerPoint file in chat shows "Preview not available right now" | `docker compose logs llmpipeline-api workspace-api`. Previews need no setting; they use up to 512 MB of temporary disk and two conversions run at a time, so try again when the server is less busy. Download still works |
 | The admin password is lost | Use **Forgot password** on the sign-in page (needs SMTP), or ask another admin to reset it |
