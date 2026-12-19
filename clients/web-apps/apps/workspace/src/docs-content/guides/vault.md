@@ -28,11 +28,11 @@ Each row has a **⋮** menu with actions such as:
 - **Reconnect** — sign in again for apps connected with OAuth.
 - **Test connection** — check that the credential still works (for supported apps).
 - **Delete** — remove the credential.
-- **Remove** — removes a credential shared with you from your list.
+- **Remove access** — removes a credential shared with you from your list.
 
 ## Adding a credential
 
-Click the **Add credential** button. First pick the **App or service** (for example **OpenAI**, **AWS**, **M365**, **Google Workspace**, **Custom API tool**, or **General credentials**). Then fill in:
+Click the **Create credential** button. First pick the **App or service** (for example **OpenAI**, **AWS**, **M365**, **Google Workspace**, **Custom API tool**, or **General credentials**). Then fill in:
 
 - **Unique name** — _Required._ A unique name you will reference in agents.
 - The fields for the selected app, such as an API key, a username and password, or a connection string.

@@ -27,7 +27,7 @@ Each row has a **⋮** menu with actions such as:
 - **Assign agents** — choose which agents can use the key.
 - **Share** — share the key with other users.
 - **Delete** — remove the key.
-- **Remove** — removes a key shared with you from your list.
+- **Remove access** — removes a key shared with you from your list.
 
 ## Creating a key
 

@@ -35,7 +35,7 @@ export const RemoveResourceRowAction: React.FC<RemoveResourceRowActionProps> = (
     <SimpleDDMenuItem
       children={
         <>
-          <TrashIcon className={cn("", "h-4 w-4")} /> <>Remove</>
+          <TrashIcon className={cn("", "h-4 w-4")} /> <>Remove access</>
         </>
       }
       className={cn(
@@ -48,7 +48,7 @@ export const RemoveResourceRowAction: React.FC<RemoveResourceRowActionProps> = (
       onClick={() => {
         showCustomAlertDialog({
           confirmActionFn: () => mutate(rowId),
-          confirmBtnText: "Remove",
+          confirmBtnText: "Remove access",
           title: "Remove access",
           description: "Remove the access to shared resource",
         });

@@ -50,7 +50,7 @@ Enable or disable each automatic notification type for this tenant. All types ar
 - **Publish agent** — notifies orchestrator managers when an agent is published and ready for use.
 - **Agent risk assessment approval** — notifies the designated approver when an agent risk assessment is submitted for approval.
 
-Enabling **Low credit** or **Subscription** reveals the associated numeric input so you can set the threshold or reminder window. Changes are saved with the **Save** button.
+Enabling **Low credit** or **Subscription** reveals the associated numeric input so you can set the threshold or reminder window. Changes are saved with the **Save changes** button.
 
 ## Multi-tenant Notifications
 

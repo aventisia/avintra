@@ -147,7 +147,7 @@ export const MachineView = ({ rowId }: MachineViewProps) => {
                     target="_blank"
                     rel="noopener noreferrer"
                     draggable={false}
-                    title={`View ${flowVersion.flowName ?? flowVersion.label} v${flowVersion.versionNumber} in Agent Builder`}
+                    title={`Open ${flowVersion.flowName ?? flowVersion.label} v${flowVersion.versionNumber} in Agent Builder`}
                     className={cn(AGENT_NAME_LINK_CLASS, "text-ink")}
                   >
                     {flowVersion.flowName ?? flowVersion.label}

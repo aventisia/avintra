@@ -77,7 +77,7 @@ export const SkillFileRunnableDialog = ({
               disabled={isPending || Boolean(timeoutError)}
               isBusy={isPending}
             >
-              Save
+              Save changes
             </CardDialogButton>
           </div>
         </>

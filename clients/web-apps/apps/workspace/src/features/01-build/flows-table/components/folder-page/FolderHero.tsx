@@ -66,8 +66,8 @@ export const FolderHero = ({
           </button>
           <button
             type="button"
-            aria-label={`Delete folder ${folder.name}`}
-            title="Delete folder"
+            aria-label={`Delete ${folder.name}`}
+            title="Delete"
             onClick={() => openDialog({ kind: "delete", folder })}
             className="grid size-8 place-items-center rounded-md text-muted-foreground outline-none transition hover:bg-bad/10 hover:text-bad focus-visible:ring-2 focus-visible:ring-focus"
           >

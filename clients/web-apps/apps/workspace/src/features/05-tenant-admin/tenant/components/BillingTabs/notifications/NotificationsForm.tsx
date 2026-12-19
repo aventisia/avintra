@@ -116,7 +116,7 @@ const NotificationsForm = () => {
               <LoadingSpinner className="mr-1 h-4 w-4" /> Saving
             </>
           ) : (
-            "Save"
+            "Save changes"
           )}
         </Button>
       </div>

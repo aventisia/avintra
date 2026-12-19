@@ -18,7 +18,7 @@ type SaveFlowStatus = "hidden" | "saving" | "unsaved" | "saved";
 
 /**
  * Canvas save status beside the agent type in the header. Unsaved changes show with a Save
- * action; a finished save keeps "All changes saved" until the next edit.
+ * changes action; a finished save keeps "All changes saved" until the next edit.
  */
 export default function SaveFlow() {
   const { saveData, isSavePending } = useSaveFlow();
@@ -126,7 +126,7 @@ export default function SaveFlow() {
       </span>
       {status === "unsaved" ? (
         <Button size="sm" onClick={handleSave}>
-          Save
+          Save changes
         </Button>
       ) : null}
     </div>
