@@ -1,3 +1,4 @@
+import { getSameOriginRedirectPath } from "@avplatform/layout/default-pages";
 import { toast } from "@avplatform/ui/sonner";
 import { markFreshLogin, setUserSessionLocally } from "@avplatform/ui/utils";
 import { useMutation } from "@tanstack/react-query";
@@ -8,7 +9,6 @@ import { buildOnboardingUrl, getPostLoginDestination } from "@/constants/post-lo
 import { ADD_TENANT, NO_ACTIVE_SUBSCRIPTION } from "@/constants/variables";
 
 import { validateEntraToken } from "./sso-redirect-apis";
-import { getSameOriginRedirectPath } from "./utils/same-origin-redirect.util";
 
 export const useValidateEntraTokenMutation = () => {
   const navigate = useNavigate();
