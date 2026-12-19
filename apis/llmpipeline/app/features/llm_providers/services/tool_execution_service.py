@@ -17,12 +17,16 @@ class ToolExecutionService:
         cls,
         tool_calls,
         llm_request: LLMRequest,
-        user: User
+        user: User,
+        should_stop=None
     ):
 
         outputs = []
 
         for tool_call in tool_calls:
+
+            if should_stop and should_stop():
+                break
 
             tool_name = tool_call.get("name")
             arguments = tool_call.get("arguments", {})
