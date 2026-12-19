@@ -32,6 +32,7 @@ If any command fails, stop at that step and report the exact error.
    | `apis/WorcBackend-legacy/AspNetToolkit/`, `shared/` | `dotnet` (both .NET APIs) |
    | `apis/llmpipeline/` | `llmpipeline` |
    | `apis/corsair/` | `corsair` |
+   | `apis/sandbox/`, `deploy/docker/sandbox/` | `sandbox-api` |
 
    When the list is empty, no service needs deploying: say so, check `scripts/wt-deploy.sh status` and continue to the walk. Show the user the list before deploying.
 
