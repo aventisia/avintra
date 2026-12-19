@@ -15,6 +15,7 @@ import { testTool, testToolDirectly } from "../../apis/tools.apis";
 import { TestToolResponseDto } from "../../dtos/index";
 import { useToolWizardStore } from "../../stores/tool-wizard.store";
 import {
+  formatOperationName,
   normalizeParsedSchemaOperations,
   setParsedSchemaOperationVerification,
 } from "../../utils/tool-operations.util";
@@ -218,7 +219,8 @@ export const StepPlayground = ({ crudAction }: StepPlaygroundProps) => {
       : undefined;
   const lastTestedResponse = results[lastTestedId];
   const lastTestedLabel =
-    operations.find((operation) => operation.operationId === lastTestedId)?.summary || lastTestedId;
+    operations.find((operation) => operation.operationId === lastTestedId)?.summary ||
+    formatOperationName(lastTestedId);
 
   if (!draftTool) {
     return (
@@ -281,7 +283,7 @@ export const StepPlayground = ({ crudAction }: StepPlaygroundProps) => {
               const result = results[operation.operationId];
               const verified = result ? isVerifiedResult(result) : operation.isVerified === true;
               const isSelected = selectedIds.includes(operation.operationId);
-              const label = operation.summary || operation.operationId;
+              const label = operation.summary || formatOperationName(operation.operationId);
               return (
                 <li key={operation.operationId}>
                   <label
@@ -321,7 +323,7 @@ export const StepPlayground = ({ crudAction }: StepPlaygroundProps) => {
       {selectedSingle && (
         <FormField
           htmlFor={parametersId}
-          label={`Parameters for ${selectedSingle.summary || selectedSingle.operationId}`}
+          label={`Parameters for ${selectedSingle.summary || formatOperationName(selectedSingle.operationId)}`}
           hint={
             <FieldHint>JSON sent with the test call, for example a key/value object.</FieldHint>
           }
