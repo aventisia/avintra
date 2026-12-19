@@ -1,8 +1,12 @@
 import { LoadingSpinner } from "@avplatform/ui";
 import { buttonVariants } from "@avplatform/ui/buttons";
+import { IS_TAURI } from "@avplatform/ui/constants";
 import { cn } from "@avplatform/ui/lib";
+import { getSessionEndedUrl } from "@avplatform/ui/utils/redirect-util";
 import { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
+
+import { getRedirectTarget } from "./redirect-target.util";
 
 interface RedirectPageProps {
   appLogo: React.ReactNode;
@@ -10,6 +14,9 @@ interface RedirectPageProps {
   className?: string;
   message?: string;
 }
+
+const getRefusedRedirectTarget = (): string =>
+  IS_TAURI ? getSessionEndedUrl() : `${import.meta.env.VITE_ACCOUNTS_PATH}login`;
 
 /**
  * RedirectPage is a React functional component that handles redirection to a specified URL
@@ -25,7 +32,8 @@ interface RedirectPageProps {
  *
  * @remarks
  * - The component uses the `useSearchParams` hook to extract the `url` and `msg` query parameters.
- * - If the `url` parameter is present, the component redirects the user to the specified URL using `window.location.assign`.
+ * - If the `url` parameter is present, the component redirects the user to it using `window.location.assign`
+ *   only when it is a path or an address on the current origin; anything else goes to the sign-in screen.
  * - The `msg` parameter is displayed as a loading or wait message alongside a spinner.
  * - The "Help?" link is currently hidden and can be enabled by removing the `hidden` class.
  *
@@ -44,10 +52,12 @@ const RedirectPage = ({ appLogo, minimalFooter, className, message }: RedirectPa
   const text = message ?? searchParams.get("msg"); // loading or wait message
 
   useEffect(() => {
-    if (url) {
-      window.location.assign(url);
-    }
-  });
+    if (!url) return;
+
+    window.location.assign(
+      getRedirectTarget(url, window.location.origin, getRefusedRedirectTarget()),
+    );
+  }, [url]);
 
   return (
     <div

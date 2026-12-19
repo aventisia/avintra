@@ -56,4 +56,10 @@ describe("getSameOriginRedirectPath", () => {
   it("rejects a redirect that does not decode", () => {
     expect(getSameOriginRedirectPath("/%E0%A4%A", ORIGIN)).toBeNull();
   });
+
+  it("rejects paths that dot segments collapse into another host", () => {
+    expect(getSameOriginRedirectPath("/.//evil.com", ORIGIN)).toBeNull();
+    expect(getSameOriginRedirectPath("/..//evil.com", ORIGIN)).toBeNull();
+    expect(getSameOriginRedirectPath("https://app.example.com/.//evil.com", ORIGIN)).toBeNull();
+  });
 });
