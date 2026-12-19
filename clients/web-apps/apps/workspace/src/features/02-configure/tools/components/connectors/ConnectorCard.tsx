@@ -35,6 +35,7 @@ export const ConnectorCard = ({
           name={connector.name}
           iconUrl={connector.iconUrl ?? undefined}
           className="mt-0.5 size-8"
+          backdropPaddingClassName="dark:p-1"
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">

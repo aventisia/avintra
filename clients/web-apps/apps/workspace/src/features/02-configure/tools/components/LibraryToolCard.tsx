@@ -52,6 +52,7 @@ export const LibraryToolCard = ({
           name={tool.name}
           iconUrl={tool.iconUrl}
           className={cn("mt-0.5 size-8", !tenantOn && "opacity-50")}
+          backdropPaddingClassName="dark:p-1"
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">

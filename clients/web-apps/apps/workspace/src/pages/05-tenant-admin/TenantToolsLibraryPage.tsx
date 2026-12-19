@@ -66,7 +66,12 @@ const TenantToolCard = ({
         tool.isActive ? "border-line" : "border-line/70 bg-sunken/40",
       )}
     >
-      <ToolIcon name={tool.name} iconUrl={tool.iconUrl} className="mt-0.5 size-8" />
+      <ToolIcon
+        name={tool.name}
+        iconUrl={tool.iconUrl}
+        className="mt-0.5 size-8"
+        backdropPaddingClassName="dark:p-1"
+      />
       <div className="min-w-0 flex-1">
         <NavLink
           to={getScopedToolDetailsPath(LIBRARY_BASE_PATH, tool.id ?? "", tool.name)}

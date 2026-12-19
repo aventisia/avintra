@@ -83,7 +83,7 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
   const { draft } = editor;
   const credentialIconPath = getVaultCredentialAppIcon(editor.credentialType);
   const credentialIcon = credentialIconPath ? (
-    <BrandIcon iconPath={credentialIconPath} className="size-4 shrink-0" />
+    <BrandIcon iconPath={credentialIconPath} className="size-4 shrink-0 dark:p-0.5" />
   ) : (
     <KeyIcon className="size-4 shrink-0 text-muted-foreground" />
   );

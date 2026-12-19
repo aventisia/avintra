@@ -16,7 +16,7 @@ import { CaretDownIcon, CheckIcon } from "@phosphor-icons/react";
 import * as React from "react";
 
 import {
-  BUNDLED_ICON_DARK_CLASS,
+  BUNDLED_ICON_DARK_BG_CLASS,
   isBundledAssetSrc,
   resolveAssetSrc,
 } from "@/utils/resolve-asset-src.util";
@@ -104,7 +104,7 @@ export const SearchableSelect = ({
               <img
                 className={cn(
                   "flex h-4 w-4 shrink-0 items-center justify-center",
-                  isBundledAssetSrc(selectedOption?.icon) && BUNDLED_ICON_DARK_CLASS,
+                  isBundledAssetSrc(selectedOption?.icon) && BUNDLED_ICON_DARK_BG_CLASS,
                 )}
                 src={selectedSrc}
                 alt=""
@@ -159,7 +159,7 @@ export const SearchableSelect = ({
                             <img
                               className={cn(
                                 "flex h-4 w-4 shrink-0 items-center justify-center",
-                                isBundledAssetSrc(option.icon) && BUNDLED_ICON_DARK_CLASS,
+                                isBundledAssetSrc(option.icon) && BUNDLED_ICON_DARK_BG_CLASS,
                               )}
                               src={optionSrc}
                               alt=""

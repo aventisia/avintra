@@ -89,7 +89,7 @@ const VaultCredentialPickerField = ({
 
   const iconPath = getVaultCredentialAppIcon(resolvedType);
   const optionIcon = iconPath ? (
-    <BrandIcon iconPath={iconPath} className="size-4 shrink-0" />
+    <BrandIcon iconPath={iconPath} className="size-4 shrink-0 dark:p-0.5" />
   ) : (
     <KeyIcon className="size-4 shrink-0 text-muted-foreground" />
   );
