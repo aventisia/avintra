@@ -61,6 +61,9 @@ public class StreamingChatService : IStreamingChatService
         "new", "files", "table", "chart", "page", "diagram", "doc"
     };
 
+    private const string ChartSystemPrompt =
+        "To show a chart inline, write a fenced block tagged chart holding only JSON: {\"type\": \"bar\" | \"line\" | \"area\" | \"pie\", \"title\": string, \"x\": the key of each row's category, \"series\": the numeric keys to plot (at most 8; a pie plots the first), \"data\": an array of flat rows}. Always include the ```chart fence itself, never bare JSON. For example, write exactly this:\n```chart\n{\"type\": \"bar\", \"title\": \"Revenue by month\", \"x\": \"Month\", \"series\": [\"Revenue\"], \"data\": [{\"Month\": \"Jan\", \"Revenue\": 120}]}\n```\nUse one y-scale per chart; split measures with different units into separate charts. Draw charts only from real data present in the conversation or returned by tools; never invent chart data.";
+
     private const string LandingSystemPrompt =
         "You are the Avintra assistant. Answer questions and help the user create files from natural language: custom interfaces, images, spreadsheets, and documents. " +
         "When the user asks for an interface, produce a complete self-contained HTML document with inline CSS, plus optional inline plain JavaScript for interactivity. " +
@@ -73,7 +76,7 @@ public class StreamingChatService : IStreamingChatService
         "For a real Word, Excel or PowerPoint file instead of a text file, deliver exactly one spec block: ```doc-spec with the document's markdown for a .docx file, ```sheet-spec with JSON {\"title\", \"columns\": [...], \"rows\": [[...], ...]} for a .xlsx file, or ```slide-spec with JSON {\"title\", \"slides\": [{\"title\", \"bullets\": [...], \"layout\": \"title-bullets\"}]} for a .pptx file; the chat builds the binary from the spec. " +
         "Use slide-spec only for a quick outline of titles and bullets. When the user wants a presentation with real design (layout, colours, images, shapes, charts), deliver exactly one ```slide-html block instead: one complete HTML page with 1 to 50 slides, each a <section class=\"slide\"> exactly 1280px wide and 720px tall, all CSS inline in the page head, no scripts, images only as data: URIs or inline SVG, charts as inline SVG, and only solid colours, plain text and simple shapes (no filters, blend modes, clip-path or complex gradients) so the deck downloads as an editable PowerPoint file; the chat shows it slide by slide. " +
         "Show code (scripts, queries, config) in ordinary fenced code blocks tagged with their language; those stay inline and are not stored. " +
-        "To show a chart inline, write a fenced block tagged chart holding only JSON: {\"type\": \"bar\" | \"line\" | \"area\" | \"pie\", \"title\": string, \"x\": the key of each row's category, \"series\": the numeric keys to plot (at most 8; a pie plots the first), \"data\": an array of flat rows}. Use one y-scale per chart; split measures with different units into separate charts. " +
+        ChartSystemPrompt + " " +
         "When the user asks you to build, set up or automate something, first propose the plan as a fenced block tagged blueprint holding only JSON: {\"title\": string, \"summary\": string, \"steps\": [{\"title\": string, \"detail\": string}]} with 3 to 8 steps, then ask what to change before doing anything.";
 
     // workspace_navigate only acknowledges the call; the client renders the page button.
@@ -1708,10 +1711,10 @@ public class StreamingChatService : IStreamingChatService
 
     /// <summary>
     /// Builds the ChatAgent system prompt: Goal, Role, and Instructions sections when a goal or
-    /// role is set, otherwise the instructions as written, so agents saved before the persona
-    /// fields keep their exact prompt. {{name}} placeholders take their dynamic variable defaults.
+    /// role is set, otherwise the instructions as written, followed by the shared chart guidance.
+    /// {{name}} placeholders take their dynamic variable defaults.
     /// </summary>
-    private static string? BuildChatSystemPrompt(JsonNode nodeConfig)
+    private static string BuildChatSystemPrompt(JsonNode nodeConfig)
     {
         var instructions = GetStringProperty(nodeConfig, ChatAgentGraphHelpers.InstructionsKey)
             ?? GetStringProperty(nodeConfig, "__Prompt__");
@@ -1721,8 +1724,11 @@ public class StreamingChatService : IStreamingChatService
         var prompt = string.IsNullOrWhiteSpace(goal) && string.IsNullOrWhiteSpace(role)
             ? instructions
             : ComposePersonaSystemPrompt(goal, role, instructions);
+        var resolved = ResolveChatVariables(nodeConfig, prompt);
 
-        return ResolveChatVariables(nodeConfig, prompt);
+        return string.IsNullOrWhiteSpace(resolved)
+            ? ChartSystemPrompt
+            : $"{resolved}\n\n{ChartSystemPrompt}";
     }
 
     /// <summary>

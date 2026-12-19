@@ -2661,15 +2661,14 @@ class ChatService:
 
         if isinstance(output, dict):
             text_value = output.get("text")
-            text = (
-                text_value
-                if isinstance(text_value, str)
-                else json.dumps(
-                    text_value if text_value is not None else output,
-                    ensure_ascii=False,
-                    default=str,
+            if isinstance(text_value, str):
+                text = text_value
+            elif text_value is not None:
+                text = json.dumps(text_value, ensure_ascii=False, default=str)
+            else:
+                text = self._chart_fence(output) or json.dumps(
+                    output, ensure_ascii=False, default=str
                 )
-            )
             tools = output.get("tools", [])
 
             if include_followups:
@@ -2680,7 +2679,7 @@ class ChatService:
             # Chat agents sometimes return JSON strings even when the request
             # does not explicitly set ``is_json_output`` (custom prompt).
             parsed = self._extract_chat_agent_json_response(output)
-            if isinstance(parsed, dict):
+            if isinstance(parsed, dict) and "text" in parsed:
                 text_value = parsed.get("text")
                 text = (
                     text_value
@@ -2694,6 +2693,13 @@ class ChatService:
                 if include_followups:
                     followup_messages = parsed.get("followup_messages", [])
                     recommended_actions = parsed.get("recommended_actions", [])
+            elif (
+                isinstance(parsed, dict)
+                and "```chart" not in output.lower()
+                and (fence := self._chart_fence(parsed))
+            ):
+                # A bare chart object has no fence for the chat to render; wrap it.
+                text = fence
             else:
                 text = output
 
@@ -2731,6 +2737,21 @@ class ChatService:
             return extract_json_from_llm_response(output)
 
         return output
+
+    @staticmethod
+    def _chart_fence(spec: Any) -> str | None:
+        """Wrap a bare chart object in its fence, or None when it is not a chart spec."""
+        if not isinstance(spec, dict):
+            return None
+        if spec.get("type") not in ("bar", "line", "area", "pie"):
+            return None
+        if not isinstance(spec.get("x"), str):
+            return None
+        if not isinstance(spec.get("series"), list) or not isinstance(
+            spec.get("data"), list
+        ):
+            return None
+        return "```chart\n" + json.dumps(spec, ensure_ascii=False) + "\n```"
 
     @staticmethod
     def _extract_chat_agent_json_response(text: str) -> Any:
