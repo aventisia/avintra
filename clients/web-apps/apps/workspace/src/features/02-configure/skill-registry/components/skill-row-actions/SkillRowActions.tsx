@@ -70,7 +70,7 @@ export const SkillRowActions = ({
         : false;
 
   // The trailing separator only renders when a delete or remove action follows
-  // it, so read-only library rows show a clean Open-only menu.
+  // it, so read-only library rows show a clean View-only menu.
   const showRemoveAction =
     !isLibraryRow &&
     accessLevel !== ResourceAccessTypeEnum.Owner &&

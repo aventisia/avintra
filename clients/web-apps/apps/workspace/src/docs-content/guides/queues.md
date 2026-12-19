@@ -30,7 +30,7 @@ Each row has a **⋮** menu with actions such as:
 - **Upload items** — add work items from a JSON, CSV, or Excel file.
 - **Share** — share the queue with other users.
 - **Delete** — deletes the queue.
-- **Remove** — removes a queue shared with you from your list.
+- **Remove access** — removes a queue shared with you from your list.
 
 ## Creating a queue
 

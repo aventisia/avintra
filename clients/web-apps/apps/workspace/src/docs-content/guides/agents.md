@@ -55,7 +55,7 @@ Each agent has a **⋮** (three-dot) menu. Which actions you see depends on your
 - **Remove from folder** — return the agent to the top level.
 - **Share** — share the agent with other users.
 - **Delete** — permanently remove the agent.
-- **Remove** — remove an agent someone shared with you from your list.
+- **Remove access** — remove an agent someone shared with you from your list.
 
 ## Creating an agent
 

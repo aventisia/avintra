@@ -61,7 +61,7 @@ export const KnowledgeBaseTable = () => {
               <TableCNHeading heading={TABLE_HEADING} />
             </div>
             <div className="flex items-center gap-2">
-              <CrudCreateButton buttonText="Add" entity="knowledgeBase" />
+              <CrudCreateButton buttonText="Create knowledge base" entity="knowledgeBase" />
             </div>
           </div>
           {/* Search for the card list */}

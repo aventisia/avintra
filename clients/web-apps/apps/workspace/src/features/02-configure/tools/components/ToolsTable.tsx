@@ -85,7 +85,7 @@ export const ToolsTable = () => {
         </div>
         {!isReadOnly && (
           <div className="flex items-center gap-2">
-            <CrudCreateButton buttonText="Add" entity="tool" />
+            <CrudCreateButton buttonText="Create tool" entity="tool" />
           </div>
         )}
       </div>

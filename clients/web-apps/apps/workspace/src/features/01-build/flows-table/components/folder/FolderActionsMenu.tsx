@@ -32,12 +32,12 @@ export const FolderActionsMenu = ({ folder }: { folder: FoldersTableRowDto }) =>
         </MenuItem>
         <MenuItem onSelect={() => openEditFolderDialog(folder.id)}>
           <NotePencilIcon />
-          Edit details
+          Edit
         </MenuItem>
         <MenuSeparator />
         <MenuItem isDestructive onSelect={() => openDialog({ kind: "delete", folder })}>
           <TrashIcon />
-          Delete folder
+          Delete
         </MenuItem>
       </MenuContent>
     </DropdownMenu.Root>

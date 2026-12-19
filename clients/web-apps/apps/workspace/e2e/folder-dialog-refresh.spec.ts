@@ -62,7 +62,7 @@ const openCreateFromMenu = async (page: Page) => {
 
 const openEditFromTile = async (page: Page) => {
   await page.getByRole("button", { name: `Actions for folder ${EXISTING_NAME}` }).click();
-  await page.getByRole("menuitem", { name: "Edit details" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
   await expect(dialogOf(page)).toBeVisible();
 };
 
