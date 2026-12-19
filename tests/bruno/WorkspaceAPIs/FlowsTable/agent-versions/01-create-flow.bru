@@ -1,0 +1,41 @@
+meta {
+  name: Create flow for version summary
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+body:json {
+  {
+    "type": "Agent",
+    "name": "Agent versions fixture {{$randomProductName}} {{$randomInt}}",
+    "description": "Created to verify version count and statuses in the agents list."
+  }
+}
+
+script:post-response {
+  test("flow with its initial version is created", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("create response omits list-only version summary fields", function() {
+    expect(res.getBody().data).to.not.have.property("versionCount");
+    expect(res.getBody().data).to.not.have.property("versionStatuses");
+  });
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("AGENT_VERSIONS_FLOW_ID", res.getBody().data.id);
+    bru.setGlobalEnvVar("AGENT_VERSIONS_FLOW_NAME", res.getBody().data.name);
+  }
+}
+
+docs {
+  > Creating a flow also creates its first draft version (versionNumber 1).
+}

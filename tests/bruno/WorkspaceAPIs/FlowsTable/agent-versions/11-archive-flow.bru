@@ -1,0 +1,22 @@
+meta {
+  name: Archive draft-only flow
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/agent/{{AGENT_VERSIONS_ARCHIVED_FLOW_ID}}/archive
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+script:post-response {
+  test("draft-only flow is archived in one call", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data).to.equal(1);
+  });
+}

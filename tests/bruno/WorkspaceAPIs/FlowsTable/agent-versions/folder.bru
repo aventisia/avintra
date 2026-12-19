@@ -1,0 +1,23 @@
+meta {
+  name: agent-versions
+  seq: 50
+}
+
+docs {
+  > Covers the `versionCount` and `versionStatuses` summary on `GET /flow/list` and
+  > `GET /flow/list/shared` (issue #442).
+  >
+  > `00`–`20` and `28`–`33` run with `MY_EMAIL`/`MY_PWD` and are self-contained: they create an agent,
+  > add versions, publish v1 and v2, disable v1, and assert the newest-first summary
+  > `[v4 Draft, v3 Draft, v2 Published, v1 Disabled]`, then archive a draft-only agent and
+  > assert its summary is `0 versions` / `[]` (including with `includeArchived=true`).
+  > `15`–`19` archive only an agent's latest version through `PUT /agent` while an older
+  > version stays active, and assert the archived Build agent still reports `0 versions` / `[]`.
+  > `28`–`33` archive only an older version while the latest stays active, and assert the
+  > archived version is omitted from the count and statuses.
+  > `14` is skipped unless `SECOND_SPACE_ID` is set to a non-Central space id.
+  >
+  > `21`–`27` are optional and run only when `TD_EMAIL`/`TD_PWD` identify a tenant developer
+  > without OM/TU: TD creates a tenant-wide agent, TD's own `/flow/list` withholds the
+  > unpublished versions per the issue's permission rule, and MY's `/flow/list/shared` includes them.
+}

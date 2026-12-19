@@ -1,0 +1,26 @@
+meta {
+  name: Find initial version id for older-archive fixture
+  type: http
+  seq: 29
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/flow-version/list/{{AGENT_VERSIONS_OLDER_ARCHIVED_FLOW_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+script:post-response {
+  test("initial version 1 is listed", function() {
+    expect(res.getStatus()).to.equal(200);
+    const first = res.getBody().data.find(version => version.versionNumber === 1);
+    expect(first).to.not.equal(undefined);
+    if (first) {
+      bru.setGlobalEnvVar("AGENT_VERSIONS_OLDER_ARCHIVED_V1_ID", first.id);
+    }
+  });
+}

@@ -1,0 +1,32 @@
+meta {
+  name: Create draft-only flow for archive summary
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+body:json {
+  {
+    "type": "Agent",
+    "name": "Agent versions archived {{$randomProductName}} {{$randomInt}}",
+    "description": "Created to verify archived versions are excluded from the summary."
+  }
+}
+
+script:post-response {
+  test("draft-only flow is created", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("AGENT_VERSIONS_ARCHIVED_FLOW_ID", res.getBody().data.id);
+  }
+}

@@ -1,0 +1,40 @@
+meta {
+  name: TD creates tenant-wide flow (optional)
+  type: http
+  seq: 22
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TD_TOKEN}}
+}
+
+body:json {
+  {
+    "type": "Agent",
+    "name": "Agent versions TD {{$randomProductName}} {{$randomInt}}",
+    "description": "Created by a TD to verify unpublished visibility in shared lists.",
+    "isTenantWideAccess": true
+  }
+}
+
+script:pre-request {
+  if (!bru.getGlobalEnvVar("AGENT_VERSIONS_TD_TOKEN")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  test("TD creates a tenant-wide flow with its initial version", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("AGENT_VERSIONS_TD_FLOW_ID", res.getBody().data.id);
+    bru.setGlobalEnvVar("AGENT_VERSIONS_TD_FLOW_NAME", res.getBody().data.name);
+  }
+}

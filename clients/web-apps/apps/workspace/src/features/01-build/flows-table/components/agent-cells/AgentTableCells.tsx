@@ -77,7 +77,12 @@ export const AgentNameCell = ({
           {name}
         </NavLink>
       )}
-      <AgentVersion versionNumber={flow.versionNumber} lastModifiedOn={flow.lastModifiedOn} />
+      <AgentVersion
+        versionNumber={flow.versionNumber}
+        lastModifiedOn={flow.lastModifiedOn}
+        versionCount={flow.versionCount}
+        versionStatuses={flow.versionStatuses}
+      />
       {!flow.isArchived && flow.isPublished && <AgentPublishedMark />}
       {queueCount > 0 && (
         <span

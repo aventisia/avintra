@@ -10,6 +10,7 @@ public class FlowsTableService : IFlowsTableService
     private readonly IFlowUserService _flowUserService;
     private readonly IResourceUserAccessService _resourceUserAccessService;
     private readonly IResourceFlowAccessService _resourceFlowAccessService;
+    private readonly IUserManagementGuardService _userManagementGuardService;
 
     public FlowsTableService(
         ILogger<FlowsTableService> logger,
@@ -19,7 +20,8 @@ public class FlowsTableService : IFlowsTableService
         IFlowVersionService flowVersionService,
         IFlowUserService flowUserService,
         IResourceUserAccessService resourceUserAccessService,
-        IResourceFlowAccessService resourceFlowAccessService)
+        IResourceFlowAccessService resourceFlowAccessService,
+        IUserManagementGuardService userManagementGuardService)
     {
         // Set _userId
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -31,6 +33,7 @@ public class FlowsTableService : IFlowsTableService
         _flowUserService = flowUserService;
         _resourceUserAccessService = resourceUserAccessService;
         _resourceFlowAccessService = resourceFlowAccessService;
+        _userManagementGuardService = userManagementGuardService;
     }
 
     // Retrieves all flows created by the user.
@@ -118,9 +121,15 @@ public class FlowsTableService : IFlowsTableService
                     : resourceAccess.GetValueOrDefault(fe.Id, ResourceAccessTypeEnum.View);
             });
 
+            var flowById = flows.ToDictionary(flow => flow.Id);
+            var canViewUnpublishedVersions =
+                _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()) ||
+                _userManagementGuardService.HasRole(CustomRolesEnum.TU.ToString());
+
             foreach (var flowDto in flowDtoList)
             {
                 var latestVersion = latestVersionByFlowId.GetValueOrDefault(flowDto.Id);
+                var flow = flowById[flowDto.Id];
 
                 flowDto.IsArchived = latestVersion?.IsArchived ?? false;
                 flowDto.IsPublished = latestVersion?.IsPublished ?? false;
@@ -129,6 +138,26 @@ public class FlowsTableService : IFlowsTableService
                     flowDto.LastModifiedOn = latestVersion.LastModifiedOn;
                 }
                 flowDto.AiModels = AiModelHelper.ExtractModelNames(latestVersion?.ReactFlowObject);
+
+                var includeUnpublished =
+                    canViewUnpublishedVersions && CanViewFlowVersions(flow, resourceAccess, isPersonal);
+
+                var visibleVersions = (flow.FlowVersions ?? Enumerable.Empty<FlowVersion>())
+                    .Where(version =>
+                        !flowDto.IsArchived &&
+                        !version.IsArchived &&
+                        (version.IsPublished || includeUnpublished))
+                    .OrderByDescending(version => version.VersionNumber)
+                    .ToList();
+
+                flowDto.VersionStatuses = visibleVersions
+                    .Select(version => new FlowVersionStatusDto
+                    {
+                        VersionNumber = version.VersionNumber,
+                        Status = GetVersionStatus(version)
+                    })
+                    .ToList();
+                flowDto.VersionCount = flowDto.VersionStatuses.Count;
             }
 
             // Resolve the queues linked to the returned flows and attach them to the
@@ -181,6 +210,23 @@ public class FlowsTableService : IFlowsTableService
         }
 
         return serviceResponse;
+    }
+
+    private bool CanViewFlowVersions(
+        Flow flow,
+        Dictionary<Guid, ResourceAccessTypeEnum>? resourceAccess,
+        bool isPersonal)
+    {
+        if (flow.CreatedByUserId == _userId) return true;
+        if (flow.IsTenantWideAccess) return true;
+        return !isPersonal && resourceAccess?.ContainsKey(flow.Id) == true;
+    }
+
+    private static FlowVersionStatusEnum GetVersionStatus(FlowVersion version)
+    {
+        if (version.IsDisabled) return FlowVersionStatusEnum.Disabled;
+        if (version.IsPublished) return FlowVersionStatusEnum.Published;
+        return FlowVersionStatusEnum.Draft;
     }
 
     // Flow ids the user can run among the given flows: a published, non-archived version assigned
