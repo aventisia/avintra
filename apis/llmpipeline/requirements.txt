@@ -2,16 +2,16 @@ annotated-doc==0.0.4
 annotated-types==0.7.0
 anyio==4.16.0
 asyncpg==0.31.0
-camelot-py==1.0.9
+camelot-py==2.2.0
 certifi==2026.10.23
 cffi==2.0.0
 chardet==5.2.0
 charset-normalizer==3.4.4
 click==8.3.1
-cryptography==46.0.3
+cryptography==50.0.0
 docx2txt==0.9
 et_xmlfile==2.0.0
-fastapi==0.128.0
+fastapi==0.168.3
 greenlet==3.4.0
 gunicorn==25.0.0
 h11==0.16.0
@@ -32,28 +32,32 @@ pydantic-settings==2.16.3
 pydantic_core==2.41.5
 PyJWT==2.15.1
 pypandoc==1.16.2
-pypdf==5.9.0
+pypdf==6.21.4
 pypdfium2==5.3.0
 pytesseract==0.3.13
 python-dateutil==2.9.0.post0
 python-dotenv==1.2.4
 pytz==2025.2
-requests==2.32.5
+requests==2.33.0
 six==1.17.0
 SQLAlchemy==2.0.49
-starlette==0.50.0
+starlette==1.11.0
 tabulate==0.9.0
 typing-inspection==0.4.2
 typing_extensions==4.16.0
 tzdata==2025.3
-urllib3==2.6.3
+urllib3==2.8.0
 uvicorn==0.40.0
 websockets==16.0
 pydub==0.25.1
 azure-storage-blob>=12.20.0,<13.0.0
 
-langgraph>=0.2,<2.0
-langchain>=1.2.5,<1.3.0
+langgraph>=1.2.15,<1.3.0
+langgraph-sdk>=0.4.6,<1.0.0
+# langchain 1.3.9 and langgraph-sdk 0.4.4 fix published advisories.
+# IMPORTANT NOTE: langchain-core 1.9 gives every message a generated `lc_` id, which the checkpoint persistence would store as `message_id`; stay below 1.9 until that is handled.
+langchain>=1.3.9,<1.7.0
+langchain-core<1.9.0
 # Exact pin for repeatable builds. To bump: pick the newest release that `pip check` accepts with litellm, langchain-openai and livekit-plugins-openai,
 # then rerun `pytest tests/`, the OpenAI Bruno requests and the Docker build, and recheck `build_client` in app/features/llm_providers/openai_sdk.py.
 openai==3.74.0
