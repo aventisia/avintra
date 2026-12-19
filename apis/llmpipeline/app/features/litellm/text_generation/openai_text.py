@@ -9,7 +9,14 @@ from fastapi import HTTPException
 from app.features.auth.authenticated_user import User
 from openai import OpenAIError
 
-from app.features.llm_providers.openai_sdk import GENERATION_TIMEOUT_SECONDS, build_client, finish_reason_of, readable_error
+from app.features.llm_providers.openai_sdk import (
+    GENERATION_TIMEOUT_SECONDS,
+    build_client,
+    create_response,
+    finish_reason_of,
+    prompt_cache_params,
+    readable_error,
+)
 from ..core.credentials import resolve_credentials
 from ..core.schemas import LLMGenerationRequest
 
@@ -22,6 +29,7 @@ class OpenAIText:
     finish_reason: str
     input_tokens: int
     output_tokens: int
+    input_cached_tokens: int = 0
 
 
 @dataclass
@@ -63,7 +71,7 @@ def _text_format(response_format: dict | None) -> dict | None:
     return {"format": {"type": "json_object"}}
 
 
-def _request_kwargs(req: LLMGenerationRequest, messages: list[dict], response_format: dict | None) -> dict:
+def _request_kwargs(req: LLMGenerationRequest, messages: list[dict], response_format: dict | None, user: User) -> dict:
     kwargs: dict = {"model": req.model, "input": responses_input(messages), "store": False}
     if req.reasoning_effort and req.model.lower().startswith(_REASONING_MODEL_PREFIXES):
         kwargs["reasoning"] = {"effort": req.reasoning_effort}
@@ -72,6 +80,7 @@ def _request_kwargs(req: LLMGenerationRequest, messages: list[dict], response_fo
     text_format = _text_format(response_format)
     if text_format:
         kwargs["text"] = text_format
+    kwargs.update(prompt_cache_params(user.tenant_id, user.space_id, req.ref_type, req.ref_id))
     return kwargs
 
 
@@ -91,6 +100,7 @@ def _final(response_data: dict) -> OpenAIText:
         finish_reason=finish_reason_of(response_data),
         input_tokens=usage.get("input_tokens", 0) or 0,
         output_tokens=usage.get("output_tokens", 0) or 0,
+        input_cached_tokens=(usage.get("input_tokens_details") or {}).get("cached_tokens", 0) or 0,
     )
 
 
@@ -120,7 +130,7 @@ async def generate(req: LLMGenerationRequest, messages: list[dict], response_for
     client, api_key = await _client(req, user)
     try:
         async with client:
-            response = await client.responses.create(**_request_kwargs(req, messages, response_format))
+            response = await create_response(client, _request_kwargs(req, messages, response_format, user))
     except OpenAIError as error:
         raise _provider_failure(req, error, api_key) from error
     response_data = response.model_dump(mode="json")
@@ -132,7 +142,9 @@ async def stream(req: LLMGenerationRequest, messages: list[dict], response_forma
     client, api_key = await _client(req, user)
     try:
         async with client:
-            events = await client.responses.create(stream=True, **_request_kwargs(req, messages, response_format))
+            params = _request_kwargs(req, messages, response_format, user)
+            params["stream"] = True
+            events = await create_response(client, params)
             try:
                 async for event in events:
                     if event.type == "response.output_text.delta":

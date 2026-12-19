@@ -35,7 +35,7 @@ The reply is `{ "data": "<prompt text>", "statusCode": 200, "message": "..." }`;
 
 ## Credits
 
-Each call is billed as action `TemplateDescriptionGeneration`, with the caller's `refType`, `refId` and `refName` recorded for the ledger, under the caller's tenant and `X-Space-Id`. The balance is checked before the model call and the call at or below 10 credits is refused.
+Each call is billed as action `TemplateDescriptionGeneration`, with the caller's `refType`, `refId` and `refName` recorded for the ledger, under the caller's tenant and `X-Space-Id`. OpenAI calls send a stable tenant- and space-scoped prompt cache key (agent-scoped when the call has an agent reference) with 24h cache retention, and cached input tokens are recorded on the model's cache service line. The balance is checked before the model call and the call at or below 10 credits is refused.
 
 ## Community gate
 
