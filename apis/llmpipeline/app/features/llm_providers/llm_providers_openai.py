@@ -11,7 +11,7 @@ from app.core.config import settings
 from app.core.logger import log_exception, logger
 from app.features.llm_providers.llm_providers_schemas import ChatAgentResponse, EmbeddingRequest, EmbeddingResponse, LLMChunkResponse, LLMRequest, LLMResponse
 from app.features.llm_providers.llm_providers_utils import extract_json_from_llm_response, _file_input_filename
-from app.features.llm_providers.openai_sdk import EMBEDDING_TIMEOUT_SECONDS, GENERATION_TIMEOUT_SECONDS, build_client, readable_error
+from app.features.llm_providers.openai_sdk import EMBEDDING_TIMEOUT_SECONDS, GENERATION_TIMEOUT_SECONDS, build_client, create_response, prompt_cache_params, readable_error
 from .llm_providers_base import BaseLLMProvider
 from app.features.llm_providers.llm_job_manager import active_llm_jobs
 from fastapi import HTTPException
@@ -88,7 +88,7 @@ class OpenAIProvider(BaseLLMProvider):
         # Send request to OpenAI API
         try:
             async with build_client(self.api_key, self.api_url, GENERATION_TIMEOUT_SECONDS) as client:
-                response = await client.responses.create(**request_payload)
+                response = await create_response(client, request_payload)
 
                 # Convert the OpenAI Responses API result into a Python dictionary
                 response_data = response.model_dump(mode="json")
@@ -215,13 +215,13 @@ class OpenAIProvider(BaseLLMProvider):
         default_llm_response_obj = self._create_initial_llm_response_with_defaults(llm_request)
         start_time = time.perf_counter()
         
-        request_payload = self._create_request_payload(llm_request)
+        request_payload = self._create_request_payload(llm_request, user)
         request_payload["stream"] = True
 
         # Send streaming request to OpenAI API
         try:
             async with build_client(self.api_key, self.api_url, GENERATION_TIMEOUT_SECONDS) as client:
-                stream = await client.responses.create(**request_payload)
+                stream = await create_response(client, request_payload)
                 async for event in stream:
                     # Check for job cancellation
                     if job_id not in active_llm_jobs:
@@ -306,6 +306,8 @@ class OpenAIProvider(BaseLLMProvider):
             "stream": llm_request.stream,
             "store": False # Disabling openai parameter to store the generated model response for later retrieval via API.
         }
+        if user is not None:
+            request_payload.update(prompt_cache_params(user.tenant_id, user.space_id, llm_request.ref_type, llm_request.ref_id))
 
         if llm_request.is_chat_agent and llm_request.generate_followup_messages:
             request_payload["text"] = {
