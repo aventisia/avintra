@@ -361,9 +361,13 @@ build_dotnet() { # src slot service
   rm -rf "$bin" && mv "$stage" "$bin"
 }
 
+venv_works() { # dir
+  "$1/venv/bin/python" -m pip --version >/dev/null 2>&1
+}
+
 build_llmpipeline() {
   local src="$1"
-  [ -x "$src/apis/llmpipeline/venv/bin/python" ] || die "no venv in $src/apis/llmpipeline; run scripts/initial-setup.sh"
+  venv_works "$src/apis/llmpipeline" || die "no working venv in $src/apis/llmpipeline; delete its venv and run scripts/initial-setup.sh"
   ( cd "$src/apis/llmpipeline" && stamp_run "pip-llm" requirements.txt venv/bin/pip install -q -r requirements.txt )
 }
 
@@ -372,10 +376,10 @@ build_sandbox_api() { # src slot
   dir="$src/apis/sandbox"
   [ -f "$dir/.env.local" ] || die "missing $dir/.env.local (run scripts/initial-setup.sh / create-worktree.sh)"
   [ -S "$DOCKER_SOCK" ] && command -v sg >/dev/null && sandbox_docker info >/dev/null 2>&1 || die "the code sandbox needs Docker running, and $USER in the docker group"
-  if [ ! -x "$dir/venv/bin/python" ]; then
-    command -v python3.12 >/dev/null || die "no venv in $dir, and no python3.12 to create it"
+  if ! venv_works "$dir"; then
+    command -v python3.12 >/dev/null || die "no working venv in $dir, and no python3.12 to create it"
     say "creating the sandbox's Python 3.12 venv"
-    ( cd "$dir" && python3.12 -m venv venv && venv/bin/pip install -q -r requirements.txt )
+    ( cd "$dir" && rm -rf venv && python3.12 -m venv venv && venv/bin/pip install -q -r requirements.txt )
   fi
   ( cd "$dir" && stamp_run "pip-sandbox" requirements.txt venv/bin/pip install -q -r requirements.txt )
   image="$(sandbox_image "$n")"
