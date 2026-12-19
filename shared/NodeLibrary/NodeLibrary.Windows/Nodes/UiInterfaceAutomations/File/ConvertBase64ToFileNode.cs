@@ -17,7 +17,7 @@ public class ConvertBase64ToFileNode : BaseNode
     [DisplayName("If File Exists"), Description("Specifies the behavior when a file already exists in the destination folder.")]
     public required InArgument<IfExistsActionEnum> IfExistsAction { get; set; } = new InArgument<IfExistsActionEnum>(IfExistsActionEnum.DoNothing);
 
-    [DisplayName("Base64 Variant"), Description("The Base64 alphabet to accept: Standard, URL-safe, or Auto (both). Defaults to Auto so URL-safe file payloads decode.")]
+    [DisplayName("Base64 Variant"), Description("The Base64 format to accept: Standard, URL-safe, Auto (both), or Data URL (accepts a Data URL or raw Base64). Defaults to Auto so URL-safe file payloads decode.")]
     public InArgument<Base64VariantEnum> Base64Variant { get; set; } = new InArgument<Base64VariantEnum>(Base64VariantEnum.Auto);
 
 
