@@ -17,7 +17,7 @@
 #   wt-deploy.sh baseline [--ref <ref>]         fast-forward the main checkout to origin/main (or detach it at a ref) and rebuild everything
 #   wt-deploy.sh units                          rewrite every slot's systemd units and restart the running ones
 #   wt-deploy.sh vhost <slot>                   print the nginx server block for a slot
-# Services: accounts workspace studio (web apps), accounts-api workspace-api llmpipeline corsair.
+# Services: accounts workspace studio (web apps), accounts-api workspace-api llmpipeline corsair sandbox-api.
 # Groups: web (the three web apps), dotnet (both .NET APIs), all.
 # scripts/wt-live.sh serves a slot's web app from its Vite dev server instead of the build; the vhost printed here follows its port files.
 #
@@ -25,13 +25,19 @@
 #   Branch adds no migration: the backends you deploy run against the baseline's databases, and the rest keep forwarding to the baseline.
 #   Branch adds a migration (a new file under a Migrations/ folder, or a change to corsair's migration.sql / migrate.ts): all four backends are
 #   deployed together on the slot's own WT<N>_* databases, so the migration never touches the baseline's data.
+#
+# Code sandbox: sandbox-api has no database. It runs sandboxes in the machine's one Docker daemon, and the baseline serves every slot. A slot's
+#   llmpipeline always calls its own sandbox port, which forwards to the baseline until the slot deploys sandbox-api itself, built into the
+#   slot's own sandbox image tag (avintra-sandbox:wt<N>) so the baseline's image is never replaced.
 
 set -euo pipefail
 
 BASELINE=0
 MAX_SLOT=50
 WEB_SERVICES=(accounts workspace studio)
-BACKEND_SERVICES=(accounts-api workspace-api llmpipeline corsair)
+BACKEND_SERVICES=(accounts-api workspace-api llmpipeline corsair sandbox-api)
+DATABASE_SERVICES=(accounts-api workspace-api llmpipeline corsair)
+SANDBOX_IMAGE_DEFAULT=avintra-sandbox:dev
 ALL_SERVICES=("${WEB_SERVICES[@]}" "${BACKEND_SERVICES[@]}")
 
 WEB_ROOT="${AVINTRA_WEB:-/srv/avintra-web}"
@@ -78,6 +84,7 @@ port_of() { # slot service -> port
     workspace-api) echo $((base + 1)) ;;
     llmpipeline) echo $((base + 3)) ;;
     corsair) echo $((base + 6)) ;;
+    sandbox-api) echo $((base + 7)) ;;
     *) die "no port for $2" ;;
   esac
 }
@@ -129,7 +136,23 @@ existing_slots() { local n; for n in $(seq "$BASELINE" "$MAX_SLOT"); do [ ! -d "
 slot_hosts() { local n out=(); for n in $(seq 1 "$MAX_SLOT"); do out+=("${2:-}wt$n-avintra.aventisia.com"); done; local IFS="$1"; echo "${out[*]}"; }
 issuer_host() { sed -n 's/^APP_BASE_URL=//p' "$(src_of "$BASELINE")/apis/WorcBackend-legacy/AccountsAPIs/.env.local" | tail -1; }
 is_web() { [[ " ${WEB_SERVICES[*]} " == *" $1 "* ]]; }
-is_backend() { [[ " ${BACKEND_SERVICES[*]} " == *" $1 "* ]]; }
+uses_database() { [[ " ${DATABASE_SERVICES[*]} " == *" $1 "* ]]; }
+
+DOCKER_SOCK=/var/run/docker.sock
+# IMPORTANT NOTE: sandbox-api removes every sandbox container of its Docker daemon when it starts, so two instances on one machine remove each other's sandboxes.
+# IMPORTANT NOTE: Podman is not an option: it rejects the uid= option of the sandbox's tmpfs workspace mount.
+# IMPORTANT NOTE: a login session or systemd user manager started before the user joined the docker group lacks it, so Docker is reached through `sg docker`.
+sandbox_docker() { # docker arguments
+  if [ -w "$DOCKER_SOCK" ]; then docker -H "unix://$DOCKER_SOCK" "$@"
+  elif id -nG "$USER" | grep -qw docker; then sg docker -c "docker -H unix://$DOCKER_SOCK $(printf '%q ' "$@")"
+  else return 1; fi
+}
+sandbox_image() { # slot -> the sandbox image tag the slot's sandbox-api runs
+  local image
+  if [ "$1" != "$BASELINE" ]; then echo "avintra-sandbox:wt$1"; return; fi
+  image="$(sed -n 's/^SANDBOX_IMAGE=//p' "$(src_of "$BASELINE")/apis/sandbox/.env.local" 2>/dev/null | tail -1)"
+  echo "${image:-$SANDBOX_IMAGE_DEFAULT}"
+}
 unit_name() { echo "avintra-$1-$2"; } # slot service
 
 expand_services() {
@@ -182,9 +205,15 @@ write_real_unit() { # slot service
     llmpipeline)
       wd="$src/apis/llmpipeline"
       # IMPORTANT NOTE: the app reloads .env.local with override=True at import; the wrapper re-applies the values pinned in this unit afterwards.
-      exec="$wd/venv/bin/python -c \"import os, dotenv, uvicorn; K=('APP_BASE_URL','ACCOUNTS_API_URL','WORKSPACE_API_URL','UVICORN_PORT','POSTGRESQL_ACCOUNTS_DB_NAME','POSTGRESQL_WORKSPACE_DB_NAME','POSTGRESQL_DATABASE'); P={k: os.environ[k] for k in K if k in os.environ}; L=dotenv.load_dotenv; dotenv.load_dotenv=lambda *a, **k: (L(*a, **k), os.environ.update(P))[0]; uvicorn.run('app.main:app', port=int(os.environ['UVICORN_PORT']))\""
-      extra="Environment=ENV=local"$'\n'"Environment=UVICORN_PORT=$(port_of "$n" llmpipeline)"$'\n'"Environment=APP_BASE_URL=$issuer"$'\n'"Environment=ACCOUNTS_API_URL=http://localhost:$(port_of "$n" accounts-api)/api"$'\n'"Environment=WORKSPACE_API_URL=http://localhost:$(port_of "$n" workspace-api)/api"
+      exec="$wd/venv/bin/python -c \"import os, dotenv, uvicorn; K=('APP_BASE_URL','ACCOUNTS_API_URL','WORKSPACE_API_URL','SANDBOX_API_URL','UVICORN_PORT','POSTGRESQL_ACCOUNTS_DB_NAME','POSTGRESQL_WORKSPACE_DB_NAME','POSTGRESQL_DATABASE'); P={k: os.environ[k] for k in K if k in os.environ}; L=dotenv.load_dotenv; dotenv.load_dotenv=lambda *a, **k: (L(*a, **k), os.environ.update(P))[0]; uvicorn.run('app.main:app', port=int(os.environ['UVICORN_PORT']))\""
+      extra="Environment=ENV=local"$'\n'"Environment=UVICORN_PORT=$(port_of "$n" llmpipeline)"$'\n'"Environment=APP_BASE_URL=$issuer"$'\n'"Environment=ACCOUNTS_API_URL=http://localhost:$(port_of "$n" accounts-api)/api"$'\n'"Environment=WORKSPACE_API_URL=http://localhost:$(port_of "$n" workspace-api)/api"$'\n'"Environment=SANDBOX_API_URL=http://localhost:$(port_of "$n" sandbox-api)"
       pins="$(db_pin_lines "$n")"; [ -z "$pins" ] || extra+=$'\n'"$pins" ;;
+    sandbox-api)
+      # IMPORTANT NOTE: the app's .env.local overrides the OS environment, so the slot's image tag goes into a copy of it in the run directory.
+      wd="$RUN_ROOT/slot$n/sandbox-api"
+      exec="/usr/bin/sg docker -c \"exec $src/apis/sandbox/venv/bin/python -m uvicorn app.main_ee:create_app --factory --app-dir $src/apis/sandbox --host 127.0.0.1 --port $(port_of "$n" sandbox-api)\""
+      extra="Environment=ENV=local"
+      write_sandbox_env "$n" ;;
     corsair)
       wd="$src/apis/corsair"
       extra="Environment=APP_BASE_URL=$issuer"$'\n'"Environment=WORKSPACE_API_BASE_URL=http://localhost:$(port_of "$n" workspace-api)"
@@ -338,6 +367,32 @@ build_llmpipeline() {
   ( cd "$src/apis/llmpipeline" && stamp_run "pip-llm" requirements.txt venv/bin/pip install -q -r requirements.txt )
 }
 
+build_sandbox_api() { # src slot
+  local src="$1" n="$2" dir image
+  dir="$src/apis/sandbox"
+  [ -f "$dir/.env.local" ] || die "missing $dir/.env.local (run scripts/initial-setup.sh / create-worktree.sh)"
+  [ -S "$DOCKER_SOCK" ] && command -v sg >/dev/null && sandbox_docker info >/dev/null 2>&1 || die "the code sandbox needs Docker running, and $USER in the docker group"
+  if [ ! -x "$dir/venv/bin/python" ]; then
+    command -v python3.12 >/dev/null || die "no venv in $dir, and no python3.12 to create it"
+    say "creating the sandbox's Python 3.12 venv"
+    ( cd "$dir" && python3.12 -m venv venv && venv/bin/pip install -q -r requirements.txt )
+  fi
+  ( cd "$dir" && stamp_run "pip-sandbox" requirements.txt venv/bin/pip install -q -r requirements.txt )
+  image="$(sandbox_image "$n")"
+  say "building the sandbox image $image (cached layers make a repeat quick)"
+  ( cd "$src/deploy/docker/sandbox" && sandbox_docker build -q -t "$image" . >/dev/null )
+}
+
+write_sandbox_env() { # slot
+  local n="$1" dir audit
+  dir="$(src_of "$n")/apis/sandbox"
+  [ -f "$dir/.env.local" ] || return 0
+  audit="$(sed -n 's/^SANDBOX_AUDIT_DIR=//p' "$dir/.env.local" | tail -1)"; audit="${audit:-$(src_of "$n")/local-logs/sandbox}"
+  [[ "$audit" == /* ]] || audit="$(realpath -m "$dir/$audit")"
+  { grep -vE '^(SANDBOX_IMAGE|SANDBOX_AUDIT_DIR)=' "$dir/.env.local"; printf 'SANDBOX_IMAGE=%s\nSANDBOX_AUDIT_DIR=%s\n' "$(sandbox_image "$n")" "$audit"; } \
+    | write_if_changed "$RUN_ROOT/slot$n/sandbox-api/.env.local" || true
+}
+
 build_corsair() {
   local src="$1"
   ( cd "$src/apis/corsair"
@@ -354,6 +409,9 @@ start_backend() { # slot service
   local n="$1" s="$2" name p i
   name="$(unit_name "$n" "$s")"; p="$(port_of "$n" "$s")"
   sctl stop "$name-fwd.socket" "$name-fwd.service" 2>/dev/null || true
+  if ! sctl is-active --quiet "$name.service" && (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then
+    die "port $p is already served by another process (for example a 'dekit start' of $s); stop that one, then deploy again"
+  fi
   sctl enable "$name.service" >/dev/null 2>&1 || true
   sctl restart "$name.service"
   for i in $(seq 1 90); do
@@ -371,26 +429,27 @@ backend_env_file() { # src service
     workspace-api) echo "$1/apis/WorcBackend-legacy/WorkspaceAPIs/.env.local" ;;
     llmpipeline) echo "$1/apis/llmpipeline/.env.local" ;;
     corsair) echo "$1/apis/corsair/.env.local" ;;
+    sandbox-api) echo "$1/apis/sandbox/.env.local" ;;
   esac
 }
 
 active_backends() { # slot
   local s
-  for s in "${BACKEND_SERVICES[@]}"; do ! sctl is-active --quiet "$(unit_name "$1" "$s").service" || echo "$s"; done
+  for s in "${DATABASE_SERVICES[@]}"; do ! sctl is-active --quiet "$(unit_name "$1" "$s").service" || echo "$s"; done
 }
 
 choose_database_mode() { # src servicesArrayName; may add services and records the slot's mode
   local src="$1" mode prev="" s wants=0
   local -n list="$2"
   local running; mapfile -t running < <(active_backends "$SLOT")
-  for s in "${list[@]}"; do is_backend "$s" && wants=1; done
+  for s in "${list[@]}"; do uses_database "$s" && wants=1; done
   [ "$wants" = 1 ] || return 0
   [ ! -f "$(db_mode_file "$SLOT")" ] || prev="$(cat "$(db_mode_file "$SLOT")")"
   [ -n "$prev" ] || [ "${#running[@]}" -eq 0 ] || prev=own
   mode=baseline; ! branch_has_migrations "$src" || mode=own
   if [ "$mode" = own ]; then
     ok "databases: the branch adds migrations, so all backends of slot $SLOT deploy on its own WT${SLOT}_* databases"
-    list+=("${BACKEND_SERVICES[@]}")
+    list+=("${DATABASE_SERVICES[@]}")
   else
     ok "databases: no new migrations, so the backends of slot $SLOT use the baseline's databases"
     [ "$prev" != own ] || { say "slot $SLOT's running backends move to the baseline's databases"; list+=("${running[@]}"); }
@@ -423,7 +482,7 @@ deploy_services() {
     build_web "$src" "$SLOT" "$s"
     step_done "$s built; the slot serves it at /$s/"
   done
-  for s in "${backends[@]}"; do require_own_databases "$SLOT" "$(backend_env_file "$src" "$s")"; done
+  for s in "${backends[@]}"; do ! uses_database "$s" || require_own_databases "$SLOT" "$(backend_env_file "$src" "$s")"; done
   for s in "${backends[@]}"; do
     case "$s" in
       accounts-api|workspace-api)
@@ -435,6 +494,9 @@ deploy_services() {
       corsair)
         step "Build corsair (waits for other builds)"
         build_corsair "$src" ;;
+      sandbox-api)
+        step "Install the sandbox's Python packages and build its container image"
+        build_sandbox_api "$src" "$SLOT" ;;
     esac
     step_done "$s built"
     record "$SLOT" "$s" "$src"
@@ -455,7 +517,7 @@ cmd_reset() {
   mapfile -t services < <(expand_services "$@")
   if [ "$(db_mode_of "$SLOT")" = own ]; then
     for s in "${services[@]}"; do
-      ! is_backend "$s" || { services+=("${BACKEND_SERVICES[@]}"); break; }
+      ! uses_database "$s" || { services+=("${DATABASE_SERVICES[@]}"); break; }
     done
     mapfile -t services < <(printf '%s\n' "${services[@]}" | awk '!seen[$0]++')
   fi
@@ -472,6 +534,7 @@ cmd_reset() {
       sctl disable --now "$name.service" 2>/dev/null || true
       sctl start "$name-fwd.socket"
       rm -rf "$RUN_ROOT/slot$SLOT/$s"
+      [ "$s" != sandbox-api ] || sandbox_docker rmi "$(sandbox_image "$SLOT")" >/dev/null 2>&1 || true
       ok "$s stopped; port $(port_of "$SLOT" "$s") forwards to the baseline"
     fi
     rm -f "$RUN_ROOT/slot$SLOT/info/$s"
@@ -757,8 +820,10 @@ service_item() { # slot service deploy|reset -> menu item
       details="Pick it when the branch changes apis/llmpipeline. Installs its Python packages when requirements.txt changed, then starts it as a systemd user service." ;;
     corsair) summary="Node Corsair sidecar, port $(port_of "$n" "$s")"
       details="Pick it when the branch changes apis/corsair. Builds it with npm, then runs its migrations and starts it as a systemd user service." ;;
+    sandbox-api) summary="Python code sandbox API, port $(port_of "$n" "$s")"
+      details="Pick it when the branch changes apis/sandbox or deploy/docker/sandbox. Builds the slot's own sandbox image (avintra-sandbox:wt$n) with Docker, then starts it as a systemd user service. It removes every sandbox container of the engine when it starts, so running sandboxes of other slots restart their sessions." ;;
   esac
-  ! is_backend "$s" || details+=" If the branch adds a database migration, all four APIs deploy together on the slot's own WT${n}_* databases."
+  ! uses_database "$s" || details+=" If the branch adds a database migration, all four APIs deploy together on the slot's own WT${n}_* databases."
   if [ "$3" = reset ]; then
     if is_web "$s"; then details="The slot serves the baseline's build of $s again, and this slot's build is deleted."
     else details="This slot's $s stops, and its port forwards to the baseline's $s again."; fi
