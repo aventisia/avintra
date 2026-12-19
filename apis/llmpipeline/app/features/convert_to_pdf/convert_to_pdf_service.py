@@ -1,23 +1,61 @@
 
 import os
+import tempfile
 from pathlib import Path
+from urllib.parse import urlparse
+import requests
 from fastapi import HTTPException
 import pypandoc
 from PIL import Image
 from app.core.logger import logger
-from app.utils.file_converter_utils import file_to_local_path
+from app.features.custom_tools.url_guard import UnsafeUrlError, validate_public_http_url
+from app.utils.file_converter_utils import MAX_FILE_SIZE_MB, file_to_local_path
 
 SUPPORTED_DOC_FORMATS = ['.docx', '.rtf', '.odt']
 SUPPORTED_IMG_FORMATS = ['.tif', '.tiff']
+DOWNLOAD_TIMEOUT_SECONDS = 30
+
+def _download_public_file(url: str) -> str:
+	try:
+		validate_public_http_url(url)
+	except UnsafeUrlError as error:
+		raise HTTPException(status_code=400, detail=str(error))
+	max_bytes = MAX_FILE_SIZE_MB * 1024 * 1024
+	suffix = Path(urlparse(url).path).suffix.lower()
+	temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+	try:
+		with temp_file, requests.get(url, stream=True, timeout=DOWNLOAD_TIMEOUT_SECONDS, allow_redirects=False) as response:
+			if response.status_code != 200:
+				raise HTTPException(status_code=400, detail="Failed to download file from URL.")
+			size = 0
+			for chunk in response.iter_content(chunk_size=8192):
+				size += len(chunk)
+				if size > max_bytes:
+					raise HTTPException(status_code=400, detail=f"File size exceeds {MAX_FILE_SIZE_MB}MB.")
+				temp_file.write(chunk)
+	except HTTPException:
+		os.unlink(temp_file.name)
+		raise
+	except requests.RequestException:
+		os.unlink(temp_file.name)
+		raise HTTPException(status_code=400, detail="Failed to download file from URL.")
+	return temp_file.name
+
+def _resolve_source(file: str) -> tuple[str, bool]:
+	source = file.strip()
+	if source.lower().startswith(("http://", "https://")):
+		return _download_public_file(source), True
+	if source.lower().startswith("data:"):
+		return file_to_local_path(source)
+	raise HTTPException(status_code=400, detail="Only public http(s) URLs and data URIs are supported.")
 
 def convert_to_pdf(file: str) -> dict:
 	"""
 	Convert supported file types to PDF.
-	Accepts URL, data URI, or local file path.
+	Accepts a public http(s) URL or a data URI.
 	Returns a dict with file details for the new PDF file.
 	"""
-	# Resolve input to a local file path
-	local_path, is_temp = file_to_local_path(file)
+	local_path, is_temp = _resolve_source(file)
 
 	file_obj = Path(local_path)
 	if not file_obj.exists() or not file_obj.is_file():
@@ -36,7 +74,6 @@ def convert_to_pdf(file: str) -> dict:
 			image.save(pdf_path, "PDF", resolution=100.0)
 		else:
 			raise HTTPException(status_code=400, detail=f"Unsupported file type: {ext}")
-		# Delete the source file (always delete for temp files, also for local originals as before)
 		os.remove(local_path)
 		logger.debug(f"Deleted original file: {local_path}")
 		pdf_file = Path(pdf_path)
