@@ -9,12 +9,30 @@ TARGET="${1:-${SSH_ORIGINAL_COMMAND:-}}"
 [[ "$TARGET" =~ ^[0-9a-f]{40}$ || "$TARGET" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] \
   || { echo "usage: deploy.sh <release version like 1.4.0 | 40-char commit sha>" >&2; exit 2; }
 DIR=/opt/avintra
+STATE_FILE="$DIR/.seed-state"
 cd "$DIR"
 
 exec 9>"$DIR/.deploy.lock"
 flock -n 9 || { echo "another deploy is running" >&2; exit 3; }
 
 env_value() { sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" .env; }
+state_value() {
+  if [ -f "$STATE_FILE" ]; then
+    sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" "$STATE_FILE" 2>/dev/null || true
+  fi
+}
+
+image_signal() {
+  local layers
+  layers="$(docker image inspect --format '{{json .RootFS.Layers}}' "$1" 2>/dev/null)" || return 0
+  [ -n "$layers" ] && [ "$layers" != "null" ] || return 0
+  printf '%s' "$layers" | sha256sum 2>/dev/null | cut -d' ' -f1 || true
+}
+
+signal_unchanged() {
+  [ -n "$1" ] && [ "$1" = "$2" ]
+}
+
 PLACEHOLDER=GENERATE_ON_FIRST_DEPLOY
 
 require_filled_settings() {
@@ -88,6 +106,7 @@ IFS=: read -ra live_files <<< "$COMPOSE_FILE_LIST"
 next_files=("${live_files[@]/%.yml/.next.yml}")
 compose_files=("${next_files[@]}")
 changes_started=0
+seed_started=0
 
 dc() {
   local file args=()
@@ -170,8 +189,84 @@ wait_for_services() {
   if has_service sandbox-api; then wait_until sandbox-api sandbox_healthy; fi
 }
 
+# IMPORTANT NOTE: only this server's Avintra images (by source label or DOCKERHUB_NS/avintra-* repository) are removed, and never with -f while a container uses them.
+cleanup_old_images() {
+  local i line target tag ref image_id images tagged_images ns removed=0 kept label
+  local -a entries=() seen=() targets=() keep_tags=()
+  mapfile -t entries < deploy.log || {
+    echo "WARNING: could not read deploy.log; skipping image cleanup" >&2
+    return 0
+  }
+  # IMPORTANT NOTE: the current target is appended before cleanup, so this threshold counts entries from before this deploy.
+  if [ "${#entries[@]}" -lt 4 ]; then
+    echo "==> keeping all images: fewer than 3 entries in deploy.log before this deploy"
+    return 0
+  fi
+  for ((i = ${#entries[@]} - 1; i >= 0; i--)); do
+    line="${entries[$i]}"
+    target="${line##* }"
+    [ -n "$target" ] || continue
+    case " ${seen[*]-} " in *" $target "*) continue ;; esac
+    seen+=("$target")
+    targets+=("$target")
+    [ "${#targets[@]}" -eq 3 ] && break
+  done
+  for target in "${targets[@]}"; do
+    if [[ "$target" =~ ^[0-9a-f]{40}$ ]]; then
+      tag="${TAG_PREFIX}sha-${target:0:7}"
+    else
+      tag="${target#v}"
+    fi
+    keep_tags+=("$tag" "app-$tag" "api-$tag")
+  done
+  echo "==> keeping images for the last 3 deploy targets: ${targets[*]}"
+  images="$(docker image ls --no-trunc \
+    --filter "label=org.opencontainers.image.source=https://github.com/aventisia/avintra" \
+    --format '{{.ID}} {{.Repository}}:{{.Tag}}')" || {
+    echo "WARNING: could not list Avintra images; skipping image cleanup" >&2
+    return 0
+  }
+  ns="${HUB_NS:-}"
+  if [ -n "$ns" ]; then
+    tagged_images="$(docker image ls --no-trunc \
+      --filter "reference=${ns}/avintra-*" \
+      --format '{{.ID}} {{.Repository}}:{{.Tag}}')" || {
+      echo "WARNING: could not list Avintra images; skipping image cleanup" >&2
+      return 0
+    }
+    images="$(printf '%s\n%s\n' "$images" "$tagged_images" | sort -u)"
+  fi
+  while IFS=' ' read -r image_id ref; do
+    [ -n "$image_id" ] || continue
+    label="$ref"
+    if [ "$ref" = "<none>:<none>" ]; then
+      target="$image_id"
+      label="$image_id"
+    else
+      tag="${ref##*:}"
+      kept=0
+      for target in "${keep_tags[@]}"; do
+        if [ "$target" = "$tag" ]; then kept=1; break; fi
+      done
+      [ "$kept" -eq 1 ] && continue
+      target="$ref"
+    fi
+    if docker image rm "$target" >/dev/null 2>&1; then
+      echo "==> removed image reference $label"
+      removed=$((removed + 1))
+    else
+      echo "WARNING: keeping image $label (in use or could not be removed)" >&2
+    fi
+  done <<< "$images"
+  echo "==> removed $removed old Avintra image reference(s)"
+}
+
 # IMPORTANT NOTE: Corsair migrations are not reverted, so the restored release runs against the newer schema; safe while migrations only add.
 roll_back() {
+  if [ "$seed_started" -eq 1 ]; then
+    # IMPORTANT NOTE: seeding writes to the database and is not reverted; clear the record so the next deploy seeds again.
+    rm -f "$STATE_FILE" "$STATE_FILE.tmp"
+  fi
   if [ ! -f compose.yml ]; then
     echo "no previous release to restore; the new containers are left running (see them: cd $DIR && docker compose $(printf -- '-f %s ' "${next_files[@]}")ps)" >&2
     return 0
@@ -237,9 +332,40 @@ prepare_sandbox() {
 }
 if has_service sandbox-api; then prepare_sandbox; fi
 
+HUB_NS="$(env_value DOCKERHUB_NS)"
+SIGNAL_CORSAIR="$(image_signal "${HUB_NS}/avintra-corsair-api:${AVINTRA_TAG}")"
+SIGNAL_WORKSPACE="$(image_signal "${HUB_NS}/avintra-workspace-api:${AVINTRA_TAG}")"
+SIGNAL_ACCOUNTS="$(image_signal "${HUB_NS}/avintra-accounts-api:${AVINTRA_TAG}")"
+STATE_CORSAIR="$(state_value corsair)"
+STATE_WORKSPACE="$(state_value workspace)"
+STATE_ACCOUNTS="$(state_value accounts)"
+SEED_CORSAIR=1
+if signal_unchanged "$SIGNAL_CORSAIR" "$STATE_CORSAIR" && signal_unchanged "$SIGNAL_WORKSPACE" "$STATE_WORKSPACE"; then
+  SEED_CORSAIR=0
+fi
+SYNC_CORSAIR_CONFIGS=1
+if signal_unchanged "$SIGNAL_CORSAIR" "$STATE_CORSAIR"; then
+  SYNC_CORSAIR_CONFIGS=0
+fi
+SYNC_RUNNER_SCRIPT=1
+if signal_unchanged "$SIGNAL_ACCOUNTS" "$STATE_ACCOUNTS"; then
+  SYNC_RUNNER_SCRIPT=0
+fi
+
 changes_started=1
-echo "==> syncing Corsair configs and the Runner install script into $FILES"
-sync_seed_folders
+if [ "$SYNC_CORSAIR_CONFIGS" -eq 1 ] || [ "$SYNC_RUNNER_SCRIPT" -eq 1 ]; then
+  echo "==> syncing seed folders into $FILES"
+fi
+if [ "$SYNC_CORSAIR_CONFIGS" -eq 1 ]; then
+  sync_seed_folder corsair-api /seed/corsair-configs configs/Corsair
+else
+  echo "==> skipping Corsair configs copy: Corsair API image unchanged"
+fi
+if [ "$SYNC_RUNNER_SCRIPT" -eq 1 ]; then
+  sync_seed_folder accounts-api /seed/scripts scripts
+else
+  echo "==> skipping Runner App install script copy: Accounts API image unchanged"
+fi
 
 if has_service postgres; then
   echo "==> starting the bundled Postgres"
@@ -255,9 +381,14 @@ dc up -d --remove-orphans
 echo "==> waiting for every service to answer (up to 3 min each)"
 wait_for_services || { dc ps; exit 5; }
 
-# IMPORTANT NOTE: the seed writes to the Workspace database, whose tables exist only once Workspace API has migrated, so it runs after the stack is up.
-echo "==> Corsair seed"
-dc run --rm --no-deps corsair-api node dist/seed-corsair-tools.js
+if [ "$SEED_CORSAIR" -eq 1 ]; then
+  # IMPORTANT NOTE: the seed writes to the Workspace database, whose tables exist only once Workspace API has migrated, so it runs after the stack is up.
+  seed_started=1
+  echo "==> Corsair seed"
+  dc run --rm --no-deps corsair-api node dist/seed-corsair-tools.js
+else
+  echo "==> skipping Corsair seed: Corsair API and Workspace API images unchanged"
+fi
 
 for i in "${!live_files[@]}"; do
   mv "${next_files[$i]}" "${live_files[$i]}"
@@ -265,7 +396,8 @@ done
 sed -i "s/^AVINTRA_TAG=.*/AVINTRA_TAG=${AVINTRA_TAG}/" .env
 changes_started=0
 echo "$(date -Is) $TARGET" >> deploy.log
-# IMPORTANT NOTE: only Avintra's own images (CI labels them with this source) are pruned, never other images on the host.
-docker image prune -af --filter until=720h \
-  --filter "label=org.opencontainers.image.source=https://github.com/aventisia/avintra" >/dev/null
+cleanup_old_images
+printf 'corsair=%s\nworkspace=%s\naccounts=%s\n' \
+  "$SIGNAL_CORSAIR" "$SIGNAL_WORKSPACE" "$SIGNAL_ACCOUNTS" > "$STATE_FILE.tmp"
+mv "$STATE_FILE.tmp" "$STATE_FILE"
 echo "==> deployed $AVINTRA_TAG"
