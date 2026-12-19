@@ -1,0 +1,67 @@
+meta {
+  name: openai - stream response with tools
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{LLMPIPELINE_API_BASE_URL}}/llm/generate
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "provider": "openai",
+    "model": "gpt-4.1-mini",
+    "input": "Use the Outlook tool to send an email to user@example.com from sender@example.com with subject Welcome and content Welcome aboard!",
+    "files": null,
+    "tool_config": [
+      {
+        "tool": "outlook",
+        "credential_name": "DUMMY",
+        "actions": [
+          {
+            "approval": "auto",
+            "action": "send_email"
+          }
+        ]
+      }
+    ],
+    "is_chat_agent": true,
+    "generate_followup_messages": false,
+    "is_json_output": false,
+    "json_schema": null,
+    "max_output_tokens": 500,
+    "credential_name": null,
+    "stream": true,
+    "ref_type": "Agent",
+    "ref_id": "agent-test",
+    "ref_name": "Test Agent",
+    "action": "AgentExecution"
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+tests {
+  test("stream ends with the chat-agent reply carrying the tool result", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    const frames = typeof body === "string"
+      ? body.trim().split("\n").map(function(line) { return JSON.parse(line); })
+      : (Array.isArray(body) ? body : [body]);
+    const final = frames[frames.length - 1];
+    expect(final.status).to.equal("completed");
+    expect(final.output.tools).to.have.length(1);
+    expect(final.output.tools[0].type).to.equal("function_call_output");
+    expect(final.output.tools[0].output.payload.subject).to.equal("Welcome");
+  });
+}

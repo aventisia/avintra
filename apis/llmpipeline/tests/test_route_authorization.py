@@ -78,7 +78,7 @@ def test_formerly_open_routes_reject_a_missing_token(client, method, path, body)
 
 def test_v1_jobs_are_listed_and_cancelled_only_by_their_owner():
     owner, other = "owner", "other"
-    llm_job_manager.active_llm_jobs["job-1"] = _FakeTask()
+    llm_job_manager.active_llm_jobs["job-1"] = lambda: None
     llm_job_manager.job_owners["job-1"] = owner
     try:
         assert llm_job_manager.get_active_llm_jobs(other) == []
@@ -104,7 +104,7 @@ def test_v2_jobs_are_listed_and_cancelled_only_by_their_owner():
 
 def test_job_routes_scope_to_the_signed_in_user(client):
     owner, other = _user(), _user()
-    llm_job_manager.active_llm_jobs["job-2"] = _FakeTask()
+    llm_job_manager.active_llm_jobs["job-2"] = lambda: None
     llm_job_manager.job_owners["job-2"] = str(owner.user_id)
     try:
         _sign_in_as(other)
@@ -145,8 +145,3 @@ def test_convert_to_pdf_converts_a_data_uri_image(client):
     assert response.status_code == 200
     assert response.json()["extension"] == ".pdf"
     os.unlink(response.json()["path"])
-
-
-class _FakeTask:
-    def cancel(self) -> None:
-        pass
