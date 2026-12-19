@@ -39,11 +39,14 @@ export const NodeLogHeader = ({
   className,
 }: NodeLogIdentity & { className?: string }) => {
   const glyph = iconUrl ? (
-    <NodeImage src={iconUrl} className="h-6 w-6" />
+    <NodeImage src={iconUrl} className="h-6 w-6" backdropPaddingClassName="dark:p-[3px]" />
   ) : icon ? (
-    (canvasFallbackIcons[icon] ?? iconMapper[icon] ?? <NodeImage src={img} className="h-6 w-6" />)
+    (canvasFallbackIcons[icon] ??
+    iconMapper[icon] ?? (
+      <NodeImage src={img} className="h-6 w-6" backdropPaddingClassName="dark:p-[3px]" />
+    ))
   ) : (
-    <NodeImage src={img} className="h-6 w-6" />
+    <NodeImage src={img} className="h-6 w-6" backdropPaddingClassName="dark:p-[3px]" />
   );
 
   const secondary = isPresent(builtInName) && builtInName !== customName ? builtInName : undefined;

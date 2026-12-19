@@ -75,6 +75,7 @@ export const ToolDetailsHero = ({
         name={tool.name}
         iconUrl={tool.iconUrl}
         className="pointer-events-none absolute -bottom-10 right-28 -z-10 size-40 rotate-[-12deg] object-contain opacity-[0.06] grayscale"
+        isDecorative
       />
       <div className="flex items-start gap-4">
         <span className="grid size-14 shrink-0 place-items-center rounded-xl bg-popover shadow-sm ring-1 ring-line">
@@ -84,6 +85,7 @@ export const ToolDetailsHero = ({
             className={
               tool.isDisabled ? "size-8 object-contain opacity-50" : "size-8 object-contain"
             }
+            backdropPaddingClassName="dark:p-1"
           />
         </span>
         <div className="min-w-0 flex-1 pt-0.5">

@@ -8,8 +8,8 @@ import {
 } from "../constants/model-provider-definitions";
 
 const SIZES = {
-  md: { tile: "size-9 rounded-md bg-surface", image: "size-5" },
-  lg: { tile: "size-14 rounded-xl bg-popover", image: "size-8" },
+  md: { tile: "size-9 rounded-md bg-surface dark:bg-white", image: "size-5" },
+  lg: { tile: "size-14 rounded-xl bg-popover dark:bg-white", image: "size-8" },
 } as const;
 
 type ProviderLogoProps = {

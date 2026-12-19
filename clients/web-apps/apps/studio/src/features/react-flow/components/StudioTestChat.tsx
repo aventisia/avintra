@@ -6,6 +6,7 @@ import {
   toSuggestedActionStarters,
 } from "@avplatform/chat";
 import { Button } from "@avplatform/ui/buttons";
+import { cn } from "@avplatform/ui/lib";
 import { ModelPicker } from "@avplatform/ui/model-picker";
 import { Tooltip } from "@avplatform/ui/tooltip";
 import { PlusIcon } from "@phosphor-icons/react";
@@ -13,6 +14,7 @@ import { useCallback, useMemo, useState } from "react";
 
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 import { getProviderBrandIcon } from "@/utils/provider-brand-icons.util";
+import { BUNDLED_ICON_DARK_BG_CLASS } from "@/utils/resolve-asset-src.util";
 
 import { studioChatSessionHost } from "../utils/studio-chat-session-host.util";
 import { transcribeSpeechRecording } from "../utils/transcribe-speech-recording.util";
@@ -122,7 +124,7 @@ export const StudioTestChat = ({
                         <img
                           src={`${import.meta.env.BASE_URL}${icon.replace(/^\//, "")}`}
                           alt=""
-                          className={className}
+                          className={cn(className, BUNDLED_ICON_DARK_BG_CLASS, "dark:p-px")}
                         />
                       )}
                     />

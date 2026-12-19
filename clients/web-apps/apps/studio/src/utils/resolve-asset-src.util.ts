@@ -13,8 +13,8 @@ export const isSafeAssetSrc = (src?: string): boolean => {
 export const isBundledAssetSrc = (src?: string): boolean =>
   isSafeAssetSrc(src) && !SAFE_ABSOLUTE_SRC_PATTERN.test(src!);
 
-/** Dark-theme filter for bundled monochrome icons; flips lightness while keeping hues roughly intact. */
-export const BUNDLED_ICON_DARK_CLASS = "dark:invert dark:hue-rotate-180";
+/** White backdrop with inset padding for bundled icons in dark mode, so dark and monochrome marks stay legible as drawn. */
+export const BUNDLED_ICON_DARK_BG_CLASS = "dark:rounded-[3px] dark:bg-white dark:p-0.5";
 
 /**
  * Resolves an icon/image src for the studio's bundled assets, rejecting unsupported URL schemes.

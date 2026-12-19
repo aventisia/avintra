@@ -31,7 +31,7 @@ export const TemplateIntegrations = ({ icons, limit, size = "sm" }: TemplateInte
   return (
     <span className="flex min-w-0 items-center gap-1">
       {shown.map((url) => (
-        <span key={url} className={tileClassName}>
+        <span key={url} className={cn(tileClassName, "dark:bg-white")}>
           <img src={url} alt="" className={SIZES[size].image} />
         </span>
       ))}

@@ -126,11 +126,11 @@ const DCPDialogHeader = () => {
     ) : nodeData?.type === "branchNode1" ? (
       <GitBranchIcon className="size-4" />
     ) : nodeData?.iconUrl ? (
-      <NodeImage src={nodeData.iconUrl} />
+      <NodeImage src={nodeData.iconUrl} backdropPaddingClassName="dark:p-0.5" />
     ) : nodeData?.icon && iconMapper[nodeData.icon] ? (
       iconMapper[nodeData.icon]
     ) : (
-      <NodeImage src={nodeData?.img} />
+      <NodeImage src={nodeData?.img} backdropPaddingClassName="dark:p-0.5" />
     );
 
   // AI nodes keep their own text exactly as before; every other node resolves

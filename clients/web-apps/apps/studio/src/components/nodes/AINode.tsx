@@ -67,7 +67,13 @@ export const AINode = memo(
         nodeData={data}
         nodeId={id}
         shape="wide"
-        glyph={data.img ? <NodeImage src={data.img} /> : <BrainIcon />}
+        glyph={
+          data.img ? (
+            <NodeImage src={data.img} backdropPaddingClassName="dark:p-0.5" />
+          ) : (
+            <BrainIcon />
+          )
+        }
         kind={llm?.length ? `AI · ${llm.join(", ")}` : undefined}
       >
         <InputHandle position={targetPosition} id="main-in" />

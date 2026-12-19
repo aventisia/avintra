@@ -125,6 +125,7 @@ export const ToolsTable = () => {
                                 name={row.getValue("name") as string}
                                 iconUrl={row.original.iconUrl}
                                 className="h-6 w-6 object-contain"
+                                backdropPaddingClassName="dark:p-[3px]"
                               />
                             </div>
 

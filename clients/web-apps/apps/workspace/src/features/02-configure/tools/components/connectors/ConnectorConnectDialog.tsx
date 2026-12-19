@@ -364,6 +364,7 @@ export const ConnectorConnectDialog = ({
           name={connector.name}
           iconUrl={connector.iconUrl ?? undefined}
           className="size-10"
+          backdropPaddingClassName="dark:p-1.5"
         />
       }
       eyebrow="Connect"

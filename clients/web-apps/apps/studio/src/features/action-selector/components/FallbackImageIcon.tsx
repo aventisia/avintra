@@ -1,7 +1,7 @@
 import { cn } from "@avplatform/ui/lib";
 
 import {
-  BUNDLED_ICON_DARK_CLASS,
+  BUNDLED_ICON_DARK_BG_CLASS,
   isBundledAssetSrc,
   resolveAssetSrc,
 } from "@/utils/resolve-asset-src.util";
@@ -22,7 +22,7 @@ export const FallbackImageIcon = ({ className, src, ...props }: FallbackImageIco
         src={resolveAssetSrc(src, basePath)}
         className={cn(
           "aspect-square h-5 rounded-[3px] object-cover opacity-80 transition-all",
-          isBundledAssetSrc(src) && BUNDLED_ICON_DARK_CLASS,
+          isBundledAssetSrc(src) && BUNDLED_ICON_DARK_BG_CLASS,
           className,
         )}
         {...props}

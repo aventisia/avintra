@@ -39,9 +39,20 @@ const CONNECTOR_ICON_CLASS = "size-5 shrink-0 object-contain text-muted-foregrou
 const PlusConnectorIcon = ({ connector }: { connector: ChatConnectorItem }) => {
   const basePath = import.meta.env.VITE_WORKSPACE_PATH?.replace(/\/$/, "") || "";
   const [failed, setFailed] = useState(false);
-  const src = connector.iconUrl?.trim() || (connector.icon ? `${basePath}${connector.icon}` : "");
+  const remoteSrc = connector.iconUrl?.trim();
+  const src = remoteSrc || (connector.icon ? `${basePath}${connector.icon}` : "");
   if (!src || failed) return <PlugIcon className={CONNECTOR_ICON_CLASS} />;
-  return <img src={src} alt="" className={CONNECTOR_ICON_CLASS} onError={() => setFailed(true)} />;
+  return (
+    <img
+      src={src}
+      alt=""
+      className={cn(
+        CONNECTOR_ICON_CLASS,
+        !remoteSrc && "dark:rounded-[3px] dark:bg-white dark:p-0.5",
+      )}
+      onError={() => setFailed(true)}
+    />
+  );
 };
 
 /**

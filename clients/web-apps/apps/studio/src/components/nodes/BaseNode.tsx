@@ -58,17 +58,27 @@ const BaseNode: React.FC<BaseNodeProps> = ({
   };
 
   const isCollapsedGroup = nodeData?.isGroupHead && !nodeData?.isExpanded;
+  const nodeImageShape = shape === "circle" ? "circle" : "square";
+  const nodeImageBackdropPaddingClassName = shape === "wide" ? "dark:p-0.5" : "dark:p-1";
 
   const glyph = isCollapsedGroup ? (
     <SelectionPlusIcon />
   ) : glyphOverride ? (
     glyphOverride
   ) : nodeData.iconUrl ? (
-    <NodeImage src={nodeData.iconUrl} />
+    <NodeImage
+      src={nodeData.iconUrl}
+      shape={nodeImageShape}
+      backdropPaddingClassName={nodeImageBackdropPaddingClassName}
+    />
   ) : nodeData.icon ? (
     (customIconMapper[nodeData.icon] ?? iconMapper[nodeData.icon])
   ) : (
-    <NodeImage src={nodeData.img} />
+    <NodeImage
+      src={nodeData.img}
+      shape={nodeImageShape}
+      backdropPaddingClassName={nodeImageBackdropPaddingClassName}
+    />
   );
 
   return (
