@@ -474,7 +474,15 @@ In `/opt/avintra`:
 | Deploy a release (prod) | `sudo -H -u deploy ./deploy.sh <version>`                |
 | Roll back               | `sudo -H -u deploy ./deploy.sh <earlier sha or version>` |
 
-UAT deploys commits only. Images older than 30 days are pruned, so older rollbacks re-download.
+UAT deploys commits only. After each successful deploy the server keeps the images of the last 3 distinct targets in `deploy.log` (including the code sandbox image of the deployed release) and removes older Avintra images; images of other software and images a running container uses are never removed. A server with fewer than 3 entries in `deploy.log` before the deploy removes no image. Rolling back to one of those 3 releases downloads nothing; rolling back to an older release downloads its images again.
+
+A deploy skips the Corsair tool seeding and each seed folder copy when the images they depend on have not changed since the last successful deploy, and says which steps it skipped. If a failed deploy started the seeding and rolled back, it clears that record, so the next deploy runs those steps again. To force every skipped step to run on the next deploy, delete the seed record as `deploy`:
+
+```sh
+sudo -H -u deploy rm -f /opt/avintra/.seed-state
+```
+
+A database restored from a backup or a seed folder edited by hand is not detected; delete the seed record to repair it.
 
 ## Keep the server's files up to date
 
@@ -563,7 +571,7 @@ systemctl is-active avintra-sandbox-firewall
 
 - Sandboxes are removed after 3 minutes idle or 4 hours of life, and leftovers are removed at `sandbox-api` start.
 - The audit log (one JSON line per run, failed runs included: time, tenant, user, conversation, code, exit code, files, error, and capped stdout and stderr with secrets masked by pattern) is the `avintra_sandbox-audit` volume, `audit-YYYY-MM-DD.jsonl`. Nothing prunes it yet. Read it with `docker compose exec sandbox-api sh -c 'tail -n 20 /logs/audit-*.jsonl'`.
-- The sandbox image is pulled at each deploy, so one older than 30 days without a deploy can be pruned by `docker image prune`; the next deploy pulls it again.
+- The sandbox image is pulled at each deploy and follows the keep-3 image rule; rolling back to an older release downloads it again.
 - Turn it off: set `SANDBOX_ENABLED=false`, remove `sandbox` and `sandbox-egress` from the `COMPOSE_PROFILES` list (keep the others, such as `db`), then `docker compose up -d --remove-orphans` and `docker ps -a --filter label=avintra.sandbox=1` should list nothing.
 
 ## Back up
