@@ -46,10 +46,10 @@ async def list_models_route(
 
 @router.post("/v2/llm/cancel/{job_id}")
 async def cancel_llm_job_route(job_id: str, _user: User = Depends(authorize())):
-    success = v2_job_manager.cancel(job_id)
+    success = v2_job_manager.cancel(job_id, str(_user.user_id))
     return {"job_id": job_id, "status": "cancelled" if success else "not_found"}
 
 
 @router.get("/v2/llm/active-jobs")
 async def list_active_jobs_route(_user: User = Depends(authorize())):
-    return {"active_jobs": v2_job_manager.active_job_ids()}
+    return {"active_jobs": v2_job_manager.active_job_ids(str(_user.user_id))}
