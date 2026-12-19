@@ -1,0 +1,33 @@
+meta {
+  name: Disable published version 1
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/agent/disable-multiple
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+body:json {
+  [
+    "{{AGENT_VERSIONS_V1_ID}}"
+  ]
+}
+
+script:post-response {
+  test("version 1 is disabled", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data).to.equal(true);
+  });
+}
+
+docs {
+  > Disabling keeps `IsPublished` true, so v1 exercises the `Disabled` > `Published`
+  > status precedence in the list summary.
+}

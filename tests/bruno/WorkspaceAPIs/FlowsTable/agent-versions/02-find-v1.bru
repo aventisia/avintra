@@ -1,0 +1,27 @@
+meta {
+  name: Find initial version id
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/flow-version/list/{{AGENT_VERSIONS_FLOW_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+script:post-response {
+  test("initial version 1 is listed", function() {
+    expect(res.getStatus()).to.equal(200);
+    const versions = res.getBody().data;
+    const first = versions.find(version => version.versionNumber === 1);
+    expect(first).to.not.equal(undefined);
+    if (first) {
+      bru.setGlobalEnvVar("AGENT_VERSIONS_V1_ID", first.id);
+    }
+  });
+}

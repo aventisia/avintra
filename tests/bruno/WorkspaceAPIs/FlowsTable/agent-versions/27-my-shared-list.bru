@@ -1,0 +1,40 @@
+meta {
+  name: Shared list includes drafts for OM/TU (optional)
+  type: http
+  seq: 27
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/list/shared
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+script:pre-request {
+  if (!bru.getGlobalEnvVar("AGENT_VERSIONS_TD_FLOW_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  test("MY shared list reports all non-archived versions newest first", function() {
+    expect(res.getStatus()).to.equal(200);
+    const flow = res.getBody().data.find(item => item.id === bru.getGlobalEnvVar("AGENT_VERSIONS_TD_FLOW_ID"));
+    expect(flow).to.not.equal(undefined);
+    expect(flow.versionCount).to.equal(3);
+    expect(flow.versionStatuses).to.deep.equal([
+      { versionNumber: 3, status: "Draft" },
+      { versionNumber: 2, status: "Published" },
+      { versionNumber: 1, status: "Draft" }
+    ]);
+  });
+}
+
+docs {
+  > The tenant-wide flow created by TD appears in MY's shared list. Because MY holds OM/TU and
+  > has tenant-wide flow access, the unpublished v3 and v1 are included.
+}

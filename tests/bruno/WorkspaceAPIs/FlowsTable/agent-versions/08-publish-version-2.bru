@@ -1,0 +1,31 @@
+meta {
+  name: Publish version 2
+  type: http
+  seq: 8
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/publish
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{AGENT_VERSIONS_V2_ID}}",
+    "flowId": "{{AGENT_VERSIONS_FLOW_ID}}",
+    "name": "{{AGENT_VERSIONS_FLOW_NAME}}",
+    "type": "Agent"
+  }
+}
+
+script:post-response {
+  test("version 2 is published", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data).to.equal(true);
+  });
+}

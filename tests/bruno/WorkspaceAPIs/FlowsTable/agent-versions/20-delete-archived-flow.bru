@@ -1,0 +1,26 @@
+meta {
+  name: Delete archived fixture flow
+  type: http
+  seq: 20
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/{{AGENT_VERSIONS_ARCHIVED_FLOW_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+script:post-response {
+  test("archived draft-only flow is deleted", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  > The version-summary fixture cannot be deleted because it has published versions; that
+  > residue is expected and matches the existing archive-guard tests.
+}

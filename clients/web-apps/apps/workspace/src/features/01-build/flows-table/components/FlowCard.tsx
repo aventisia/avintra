@@ -5,7 +5,7 @@ import { Fragment } from "react";
 import { NavLink } from "react-router-dom";
 
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { AgentPublishedMark } from "@/components/AgentIdentity";
+import { AgentPublishedMark, AgentVersion } from "@/components/AgentIdentity";
 
 import { AGENT_PLATFORMS, AGENT_TYPES } from "../constants/agent-attributes.constant";
 import { FoldersTableRowDto } from "../dtos/folders-table-row.dto";
@@ -121,7 +121,11 @@ export const FlowCard = ({
           )}
           <span className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
             {agentType?.label ?? getFlowTypeLabel(String(flow.type))}
-            <span className="font-mono tabular-nums">v{flow.versionNumber}</span>
+            <AgentVersion
+              versionNumber={flow.versionNumber}
+              versionCount={flow.versionCount}
+              versionStatuses={flow.versionStatuses}
+            />
             {flow.isArchived ? (
               <span className="inline-flex items-center gap-1">
                 <ArchiveIcon className="size-3" />
