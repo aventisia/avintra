@@ -188,6 +188,30 @@ pub struct UserMetadata {
     pub app_version: String,
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn parse_platform_uuid(ioreg_output: &str) -> String {
+    ioreg_output
+        .lines()
+        .find_map(|line| {
+            let (_, rest) = line.split_once("\"IOPlatformUUID\"")?;
+            let (_, value) = rest.split_once('=')?;
+            let value = value.trim().trim_matches('"');
+            (!value.is_empty()).then_some(value.to_string())
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(target_os = "macos")]
+fn macos_platform_uuid() -> String {
+    Command::new("/usr/sbin/ioreg")
+        .args(["-rd1", "-c", "IOPlatformExpertDevice"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| parse_platform_uuid(&String::from_utf8_lossy(&output.stdout)))
+        .unwrap_or_default()
+}
+
 /// Retrieves complete user metadata for tracking and identification
 ///
 /// Returns OS installation ID, username, hostname, and app version.
@@ -195,10 +219,12 @@ pub struct UserMetadata {
 /// OS ID Sources:
 /// - Windows: MachineGuid from Registry (HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Cryptography)
 /// - Linux: /etc/machine-id (primary) or /var/lib/dbus/machine-id (fallback)
+/// - macOS: IOPlatformUUID from ioreg (IOPlatformExpertDevice)
 ///
 /// Username Sources:
 /// - Windows: USERNAME environment variable (e.g., "john.doe", "Administrator")
 /// - Linux: USER environment variable (e.g., "john", "root")
+/// - macOS: USER environment variable, falling back to LOGNAME
 ///
 /// Hostname Source:
 /// - tauri-plugin-os hostname() helper
@@ -240,9 +266,12 @@ pub fn get_user_metadata() -> Result<UserMetadata, String> {
         }
     };
 
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    let os_id = macos_platform_uuid();
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     let os_id: String =
-        return Err("OS installation GUID is only available on Windows and Linux".into());
+        return Err("OS installation GUID is only available on Windows, Linux, and macOS".into());
 
     // Get currently logged-in username
 
@@ -259,9 +288,20 @@ pub fn get_user_metadata() -> Result<UserMetadata, String> {
         std::env::var("USER").map_err(|_| "Failed to get USER environment variable".to_string())?
     };
 
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    let username = std::env::var("USER")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            std::env::var("LOGNAME")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .unwrap_or_default();
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     let username: String =
-        return Err("Username retrieval is only available on Windows and Linux".into());
+        return Err("Username retrieval is only available on Windows, Linux, and macOS".into());
 
     // Get hostname from the OS
     let hostname = tauri_plugin_os::hostname();
@@ -275,4 +315,30 @@ pub fn get_user_metadata() -> Result<UserMetadata, String> {
         hostname,
         app_version,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_platform_uuid_from_ioreg_output() {
+        let output = r#"+-o Root  <class IORegistryEntry>
+  +-o MacBookPro <class IOPlatformExpertDevice>
+    {
+      "IOPlatformSerialNumber" = "C02TEST"
+      "IOPlatformUUID" = "0A1B2C3D-4E5F-6789-ABCD-EF0123456789"
+    }"#;
+
+        assert_eq!(
+            parse_platform_uuid(output),
+            "0A1B2C3D-4E5F-6789-ABCD-EF0123456789"
+        );
+    }
+
+    #[test]
+    fn misses_platform_uuid_return_an_empty_string() {
+        assert_eq!(parse_platform_uuid(""), "");
+        assert_eq!(parse_platform_uuid(r#""IOPlatformUUID" = """#), "");
+    }
 }
