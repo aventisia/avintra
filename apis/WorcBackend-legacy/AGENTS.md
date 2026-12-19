@@ -94,3 +94,4 @@ Apply every item to each touched file:
 10. Service logic is correct, complete, and consistent; defects outside the task's scope are reported, not fixed.
 11. XML docs sit only on public boundaries; the only inline comments are `IMPORTANT NOTE:`s; logging is minimal.
 12. No `using` duplicates a `GlobalUsings.cs` import.
+13. New or widened related-data loading that is heavy — 3 or more `Include`s on one query, any `ThenInclude` chain, or any collection `Include` on a `list` endpoint — is flagged in the change or PR description with the relations loaded, the endpoint, and why each is needed; read-only single-entity lookups and projected `Select` queries are exempt. The reviewer challenges whether each relation is needed for the response, asks whether a projection, narrower DTO, pagination, or separate lookup would do instead, and explicitly accepts the cost.
