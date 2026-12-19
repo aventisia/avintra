@@ -453,6 +453,16 @@ Open `https://avintra.example.com/`, sign in with that email and password, and c
 
 If the new version does not start, the script brings back the previous one automatically. Your data, settings and files are kept.
 
+A successful deploy keeps the images of the last 3 distinct releases or commits in `/opt/avintra/deploy.log` (including the code sandbox image of the deployed release) and removes older Avintra images; images of other software and images a running container uses are never removed. A server with fewer than 3 entries in `deploy.log` before the deploy removes no image. Rolling back to one of those 3 releases downloads nothing; rolling back to an older release downloads its images again.
+
+When the images behind the Corsair tool seeding or a seed folder have not changed since the last successful deploy, the deploy skips that step and lists what it skipped. If a failed deploy started the seeding and rolled back, it clears that record, so the next deploy runs those steps again. To force all of them to run on the next deploy, delete the seed record as `deploy`:
+
+```sh
+sudo -H -u deploy rm -f /opt/avintra/.seed-state
+```
+
+A database restored from a backup or a seed folder edited by hand is not detected; delete the seed record to repair it.
+
 ## Back up
 
 Keep copies of:
