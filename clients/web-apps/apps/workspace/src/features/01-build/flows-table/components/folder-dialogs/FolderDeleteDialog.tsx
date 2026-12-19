@@ -97,7 +97,7 @@ export const FolderDeleteDialog = ({
       onClose={onClose}
       isDismissLocked={isDeleting}
       mark={<FolderMark color={getFolderColor(folder)} size="lg" />}
-      eyebrow="Delete folder"
+      eyebrow="Delete"
       eyebrowClassName="text-bad"
       title={folder.name}
       footer={
@@ -111,7 +111,7 @@ export const FolderDeleteDialog = ({
               Cancel
             </CardDialogButton>
             <CardDialogButton variant="danger" onClick={handleDelete} isBusy={isDeleting}>
-              {isDeleting ? "Deleting" : "Delete folder"}
+              {isDeleting ? "Deleting" : "Delete"}
             </CardDialogButton>
           </div>
         </>

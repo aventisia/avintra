@@ -67,7 +67,7 @@ export const agentsTableColumns = ({
             target="_blank"
             rel="noopener noreferrer"
             draggable={false}
-            title={`View ${agent.name} v${agent.versionNumber} in Agent Builder`}
+            title={`Open ${agent.name} v${agent.versionNumber} in Agent Builder`}
             className={cn(
               AGENT_NAME_LINK_CLASS,
               agent.isDisabled ? "text-muted-foreground" : "text-ink",

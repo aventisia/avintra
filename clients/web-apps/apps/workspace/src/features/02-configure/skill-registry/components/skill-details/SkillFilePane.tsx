@@ -166,7 +166,7 @@ export const SkillFilePane = ({
                 disabled={!isDirty || saveMutation.isPending || !canEdit}
                 onClick={handleSave}
               >
-                {saveMutation.isPending ? "Saving..." : "Save"}
+                {saveMutation.isPending ? "Saving..." : "Save changes"}
               </Button>
             </LockedActionTooltip>
           )}

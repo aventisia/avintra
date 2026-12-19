@@ -108,7 +108,7 @@ export const SetFixedCreditsDialog = () => {
               isBusy={isPending}
               onClick={handleSave}
             >
-              Save
+              Save changes
             </CardDialogButton>
           </div>
         </>

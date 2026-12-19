@@ -57,7 +57,7 @@ export const TriggerAgentsSection = ({
                   target="_blank"
                   rel="noopener noreferrer"
                   draggable={false}
-                  title={`View ${agent.name} v${agent.versionNumber} in Agent Builder`}
+                  title={`Open ${agent.name} v${agent.versionNumber} in Agent Builder`}
                   className={cn(AGENT_NAME_LINK_CLASS, "text-ink")}
                 >
                   {agent.name}

@@ -25,11 +25,11 @@ Each card has a **⋮** menu with actions such as:
 - **Assign agents** — choose which agents can use the knowledge base.
 - **Share** — share the knowledge base with other users.
 - **Delete** — remove the knowledge base.
-- **Remove** — removes a knowledge base shared with you from your list.
+- **Remove access** — removes a knowledge base shared with you from your list.
 
 ## Creating a knowledge base
 
-Click the **Add** button. Fill in:
+Click the **Create knowledge base** button. Fill in:
 
 - **Unique name** — _Required._ A unique, descriptive name. **Cannot be changed** after creation.
 - **Description** — _Optional_, but recommended.

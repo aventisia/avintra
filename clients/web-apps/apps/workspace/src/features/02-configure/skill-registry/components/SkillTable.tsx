@@ -61,7 +61,7 @@ export const SkillTable = () => {
 
   // Library creation lives on the scoped curation pages; the space scope only
   // creates personal custom skills from the All tab. The tenant scope creates
-  // tenant rows, so the Platform tab (globals only) offers no Add button.
+  // tenant rows, so the Platform tab (globals only) offers no Create button.
   const canCreate =
     scope === "platform" ||
     (scope === "tenant" && (activeTab ?? "tenant") !== "platform") ||
@@ -99,7 +99,7 @@ export const SkillTable = () => {
             </div>
             <div className="flex items-center gap-2">
               {canCreate ? (
-                <CrudCreateButton buttonText="Add" entity={SKILL_DIALOG_ENTITIES[scope]} />
+                <CrudCreateButton buttonText="Create skill" entity={SKILL_DIALOG_ENTITIES[scope]} />
               ) : null}
             </div>
           </div>

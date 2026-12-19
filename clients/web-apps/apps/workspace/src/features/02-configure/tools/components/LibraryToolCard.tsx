@@ -21,7 +21,7 @@ type LibraryToolCardProps = {
 
 /**
  * One tenant-enabled library tool: Add puts it in the catalog (Home list),
- * Connect attaches the credential, Remove drops it from the catalog.
+ * Connect attaches the credential, Remove from catalog drops it from the catalog.
  * Tools the tenant switched off render muted without an action; connected
  * tools are managed from the Connected section above.
  */

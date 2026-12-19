@@ -119,7 +119,7 @@ export const DCPForm = () => {
 
           <CrudDialogActions>
             <Button type="submit" className="min-w-[5rem]">
-              Save
+              Save changes
             </Button>
           </CrudDialogActions>
         </Form>

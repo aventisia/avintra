@@ -24,7 +24,7 @@ interface MachineFlowVersionRowActionsProps extends React.PropsWithChildren {
 /**
  * Renders a dropdown menu with actions for a machine flow version row.
  * For example, it can include actions like "Execute" (create job) for the flow version.
- * and a "View" action to view the flow version in the agent builder.
+ * and an "Open" action to open the flow version in the agent builder.
  */
 export const MachineFlowVersionRowActions: React.FC<MachineFlowVersionRowActionsProps> = ({
   machineId,
@@ -37,7 +37,7 @@ export const MachineFlowVersionRowActions: React.FC<MachineFlowVersionRowActions
 }) => {
   const { openCrudDialog } = useCrudDialogUrlState();
 
-  // Handle view flow version in agent builder action (open in new tab)
+  // Handle open flow version in agent builder action (open in new tab)
   const handleViewFlowVersionAction = () => {
     window.open(
       `${import.meta.env.VITE_STUDIO_PATH}agent?f=${flowId}&v=${flowVersionId}`,
@@ -78,7 +78,7 @@ export const MachineFlowVersionRowActions: React.FC<MachineFlowVersionRowActions
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className={cn("w-fit flex flex-col min-w-28", className)}>
         <SimpleDDMenuItem
-          content="View"
+          content="Open"
           Icon={ArrowSquareOutIcon}
           onClick={() => handleViewFlowVersionAction()}
         />

@@ -29,13 +29,13 @@ Each card has a **⋮** menu with actions such as:
 - **Assign agents** — choose which agents can use the tool.
 - **Share** — share the tool with other users.
 - **Delete** — remove the tool.
-- **Remove** — removes a tool shared with you from your list.
+- **Remove access** — removes a tool shared with you from your list.
 
 Library tools offer **View** and **Enable** / **Disable** instead.
 
 ## Creating a tool
 
-Click the **Add** button. Creating a tool takes three steps:
+Click the **Create tool** button. Creating a tool takes three steps:
 
 1. **Details** — enter the **Name**, an optional **Description**, the **Base URL** of the external API, an optional **Icon URL**, and the **Methods** the tool can call. Each method is one request (a name, HTTP method, and endpoint); the OpenAPI spec is generated from them.
 2. **Authenticate** — choose the **Authentication type** (**No authentication**, **API key (header)**, **API key (query)**, **Bearer token**, or **Basic authentication**) and, if needed, the Vault **Credential** to use.

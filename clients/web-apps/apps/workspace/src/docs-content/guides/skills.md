@@ -29,13 +29,13 @@ Each card has a **⋮** menu with actions such as:
 - **Assign agents** — choose which agents can use the skill.
 - **Share** — share the skill with other users.
 - **Delete** — remove the skill.
-- **Remove** — removes a skill shared with you from your list.
+- **Remove access** — removes a skill shared with you from your list.
 
 Library skills only offer **Open**.
 
 ## Creating a skill
 
-Click the **Add** button. Fill in:
+Click the **Create skill** button. Fill in:
 
 - **Unique name** — _Required._ A unique, descriptive name.
 - **Description** — _Optional_, but recommended.
@@ -51,9 +51,9 @@ Opening a skill shows a header with its live name and description, status and ac
 
 ### Viewing and editing files
 
-Select a file in the Contents tree to open it. Users who can manage the skill get a syntax-highlighted editor for Markdown, Python, JavaScript/TypeScript, JSON, YAML, Shell, PowerShell, CSV and plain text. The file header shows an unsaved-changes marker and a **Save** action. Switching files or views, or leaving the page with unsaved edits, asks before discarding them.
+Select a file in the Contents tree to open it. Users who can manage the skill get a syntax-highlighted editor for Markdown, Python, JavaScript/TypeScript, JSON, YAML, Shell, PowerShell, CSV and plain text. The file header shows an unsaved-changes marker and a **Save changes** action. Switching files or views, or leaving the page with unsaved edits, asks before discarding them.
 
-Markdown files, including `SKILL.md`, have an **Edit / Preview** switch so you can edit the text or render it. Rename a file or folder inline from the Contents tree: right-click its row, choose **Rename**, edit the name in the row, then click away or press Enter to save (Escape discards). An invalid name shows an inline error and keeps the editor focused so you can correct it or press Escape. File renames keep the folder path and the file's content and script settings, validate the path, duplicate names ignoring case and root `SKILL.md` protection, and record a version such as “Renamed scripts/old.py to scripts/new.py”. Folder renames keep the parent folder path, move all files under the folder to the new folder name with their content, type and script settings, reject unsafe paths, collisions with existing files or folders ignoring case, moving a folder inside itself and paths that would make a file exceed 255 characters, and record a version such as “Renamed folder scripts to tools”. References to old file or folder paths inside other files are not rewritten automatically. Save or discard unsaved edits before renaming; the **Rename** context-menu option is unavailable for root `SKILL.md`, read-only viewers and while a file has unsaved edits, and is locked in Prod. Read-only viewers can open, scroll and preview every file but never see **Save**, **Add file**, file or folder rename, **Delete**, script settings or version revert actions.
+Markdown files, including `SKILL.md`, have an **Edit / Preview** switch so you can edit the text or render it. Rename a file or folder inline from the Contents tree: right-click its row, choose **Rename**, edit the name in the row, then click away or press Enter to save (Escape discards). An invalid name shows an inline error and keeps the editor focused so you can correct it or press Escape. File renames keep the folder path and the file's content and script settings, validate the path, duplicate names ignoring case and root `SKILL.md` protection, and record a version such as “Renamed scripts/old.py to scripts/new.py”. Folder renames keep the parent folder path, move all files under the folder to the new folder name with their content, type and script settings, reject unsafe paths, collisions with existing files or folders ignoring case, moving a folder inside itself and paths that would make a file exceed 255 characters, and record a version such as “Renamed folder scripts to tools”. References to old file or folder paths inside other files are not rewritten automatically. Save or discard unsaved edits before renaming; the **Rename** context-menu option is unavailable for root `SKILL.md`, read-only viewers and while a file has unsaved edits, and is locked in Prod. Read-only viewers can open, scroll and preview every file but never see **Save changes**, **Add file**, file or folder rename, **Delete**, script settings or version revert actions.
 
 ### Adding files and folders
 

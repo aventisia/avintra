@@ -112,7 +112,7 @@ export const ManualMethodsEditor = ({
                     .map((operation) => operation.name)}
                   onSubmit={handleSubmit}
                   onCancel={closeForm}
-                  submitLabel="Save method"
+                  submitLabel="Save changes"
                 />
               )}
             </div>
@@ -127,7 +127,7 @@ export const ManualMethodsEditor = ({
           className="flex h-10 w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-line-strong text-[13px] font-medium text-ink-2 outline-none transition hover:bg-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-focus"
         >
           <PlusIcon className="size-4" />
-          Add method
+          Create method
         </button>
       )}
 
@@ -136,7 +136,7 @@ export const ManualMethodsEditor = ({
           existingNames={operations.map((operation) => operation.name)}
           onSubmit={handleSubmit}
           onCancel={closeForm}
-          submitLabel="Add method"
+          submitLabel="Create method"
         />
       )}
     </div>

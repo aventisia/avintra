@@ -27,7 +27,7 @@ Each row has a **⋮** menu with actions such as:
 - **Edit** — change the trigger's configuration.
 - **Share** — manage who can access the trigger.
 - **Delete** — remove the trigger.
-- **Remove** — removes a trigger shared with you from your list.
+- **Remove access** — removes a trigger shared with you from your list.
 
 ## Creating an email trigger
 

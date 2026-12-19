@@ -30,7 +30,7 @@ export const archivedFlowsTableColumns: ColumnDef<ArchivedFlowsTableDto>[] = [
         to={`${import.meta.env.VITE_STUDIO_PATH}agent?f=${row.original.refId}&v=${row.original.id}`}
         target="_blank"
         rel="noopener noreferrer"
-        title={`View ${row.original.name} v${row.original.versionNumber} in Agent Builder`}
+        title={`Open ${row.original.name} v${row.original.versionNumber} in Agent Builder`}
         flowName={row.original.name ?? "NAME_NOT_FOUND"}
         flowVersionNumber={`v${row.original.versionNumber}`}
       />
