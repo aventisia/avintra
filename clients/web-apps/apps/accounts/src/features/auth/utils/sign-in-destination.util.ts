@@ -1,3 +1,5 @@
+import { getSameOriginRedirectPath } from "@avplatform/layout/default-pages";
+
 import {
   getDesktopConfirmationAppPath,
   getDesktopConfirmationPath,
@@ -7,7 +9,6 @@ import {
   getPostLoginDestination,
   resolvePostLoginDestination,
 } from "@/constants/post-login-destination";
-import { getSameOriginRedirectPath } from "@/features/sso-redirect/utils/same-origin-redirect.util";
 
 type SocialSignInIntent = { redirectUrl: string | null; hasPlanIntent: boolean };
 

@@ -122,7 +122,7 @@ public static class SocialAuthHelpers
 
     /// <summary>
     /// True when the value is a site-relative path that cannot leave the origin. Mirrors the client rule:
-    /// protocol-relative, backslash, absolute, encoded-absolute and control-character forms are rejected.
+    /// protocol-relative, backslash, absolute, encoded-absolute, control-character and dot-segment forms are rejected.
     /// </summary>
     public static bool IsSameOriginPath(string? value)
     {
@@ -141,7 +141,18 @@ public static class SocialAuthHelpers
         if (!decoded.StartsWith('/') || decoded.StartsWith("//", StringComparison.Ordinal)) return false;
         if (decoded.Contains('\\') || decoded.Contains("://", StringComparison.Ordinal)) return false;
 
-        return !decoded.Any(character => character <= '\u001f' || character == '\u007f');
+        if (decoded.Any(character => character <= '\u001f' || character == '\u007f')) return false;
+
+        return !CollapsesToOtherHost(decoded);
+    }
+
+    private static bool CollapsesToOtherHost(string decodedPath)
+    {
+        var pathEnd = decodedPath.IndexOfAny(['?', '#']);
+        var path = pathEnd < 0 ? decodedPath : decodedPath[..pathEnd];
+
+        return path.Contains("//", StringComparison.Ordinal)
+            || path.Split('/').Any(segment => segment is "." or "..");
     }
 
     /// <summary>
