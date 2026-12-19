@@ -16,9 +16,10 @@ routes on purpose, so the social callback screen can hand a code challenge to `/
 | `code`         | Every emailed code: sign-up, password reset, two-step, and linking a provider to an existing account.                                                    |
 | `new-password` | The new password after a verified reset code.                                                                                                            |
 | `social-only`  | An account without a password whose provider redirect could not start.                                                                                   |
+| `set-password` | An account with no password and no provider: "Send code" starts the password reset instead of asking for a password.                                     |
 
 Continuing with an email asks the backend what it belongs to (`useDiscoverAccountMutation`): single
-sign-on and provider-only accounts redirect straight away, an existing account goes to `password`, and
+sign-on and provider-only accounts redirect straight away, an existing account goes to `password` (or `set-password` when it has none), and
 an unknown email goes to `create`. Sign-in and sign-up therefore reach the same screens; the route only
 changes the start copy and the story panel.
 
