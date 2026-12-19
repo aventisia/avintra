@@ -393,6 +393,7 @@ export const WorkspaceChatArtifactsGallery = () => {
                         createdOn={artifact.createdOn}
                         conversationTitle={artifact.conversationTitle}
                         versionNumber={artifact.versionNumber}
+                        origin={artifact.origin}
                         selected={selectedIds.has(artifact.id)}
                         onSelectedChange={toggleSelected}
                         chatHref={
