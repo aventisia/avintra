@@ -18,6 +18,7 @@ import { useAuthStore } from "../stores/auth-store";
 type AccountDiscovery =
   | { kind: "redirect"; email: string; url: string }
   | { kind: "password"; email: string }
+  | { kind: "no-password"; email: string }
   | { kind: "social-only"; email: string; provider: string }
   | { kind: "new"; email: string };
 
@@ -76,7 +77,7 @@ const discoverAccount = async ({ email }: EmailDto): Promise<AccountDiscovery> =
   if (!tenantInfo) return { kind: "new", email };
   if (!tenantInfo.data) throw tenantInfo.message || "Something went wrong. Please try again.";
 
-  const { userName, ssoConfigJson, socialLoginProvider } = tenantInfo.data;
+  const { userName, ssoConfigJson, socialLoginProvider, hasPassword } = tenantInfo.data;
 
   if (ssoConfigJson && isMicrosoftLoginUrl(ssoConfigJson)) {
     return { kind: "redirect", email: userName, url: ssoConfigJson };
@@ -89,7 +90,9 @@ const discoverAccount = async ({ email }: EmailDto): Promise<AccountDiscovery> =
       : { kind: "social-only", email: userName, provider: socialLoginProvider };
   }
 
-  return { kind: "password", email: userName };
+  return hasPassword
+    ? { kind: "password", email: userName }
+    : { kind: "no-password", email: userName };
 };
 
 /** Works out what an email continues to: single sign-on, a password, its provider, or sign-up. */
@@ -110,6 +113,9 @@ const useDiscoverAccountMutation = () => {
           return;
         case "password":
           continueAs(discovery.email, "password");
+          return;
+        case "no-password":
+          continueAs(discovery.email, "set-password");
           return;
         case "social-only":
           continueAs(discovery.email, "social-only", discovery.provider);
