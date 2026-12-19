@@ -60,11 +60,52 @@ class ChatOfficeAdapter extends SimpleTextAttachmentAdapter {
   }
 }
 
+const BASE64_CHUNK = 0x8000;
+
+const TYPE_BY_EXTENSION: Record<string, string> = {
+  txt: "text/plain",
+  md: "text/markdown",
+  csv: "text/csv",
+  tsv: "text/tab-separated-values",
+  xml: "application/xml",
+  json: "application/json",
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  xls: "application/vnd.ms-excel",
+  ods: "application/vnd.oasis.opendocument.spreadsheet",
+};
+
+const contentTypeOf = (file: File) =>
+  file.type ||
+  TYPE_BY_EXTENSION[file.name.split(".").pop()?.toLowerCase() ?? ""] ||
+  "application/octet-stream";
+
+const readAsDataUrl = async (file: File, contentType: string) => {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK));
+  }
+  return `data:${contentType};base64,${btoa(binary)}`;
+};
+
+export type SaveOriginalAttachment = (file: {
+  name: string;
+  contentType: string;
+  sizeBytes: number;
+  dataUrl: string;
+}) => Promise<void>;
+
 /**
  * Accepts images and PDFs (sent to the model as files), and text files, Word
  * documents and spreadsheets (inlined into the message as text), up to 10 MB each.
+ * `saveOriginal` keeps the untouched file for the chat; a failed save never blocks the send.
  */
-export const createChatAttachmentAdapter = () => {
+export const createChatAttachmentAdapter = (options?: {
+  saveOriginal?: SaveOriginalAttachment;
+  onSaveFailed?: (name: string) => void;
+}) => {
   const adapter = new CompositeAttachmentAdapter([
     new ChatImageAdapter(),
     new ChatPdfAdapter(),
@@ -73,6 +114,7 @@ export const createChatAttachmentAdapter = () => {
   ]);
   const trayIds = new Set<string>();
   let addsInFlight = 0;
+  let saves: Promise<unknown> = Promise.resolve();
 
   return {
     accept: adapter.accept,
@@ -93,9 +135,27 @@ export const createChatAttachmentAdapter = () => {
           addsInFlight -= 1;
         });
     },
-    send: (attachment, options?: { signal?: AbortSignal }) => {
+    send: async (attachment, sendOptions?: { signal?: AbortSignal }) => {
       trayIds.delete(attachment.id);
-      return adapter.send(attachment, options);
+      if (options?.saveOriginal) {
+        const save = async () => {
+          try {
+            const contentType = contentTypeOf(attachment.file);
+            await options.saveOriginal?.({
+              name: attachment.file.name,
+              contentType,
+              sizeBytes: attachment.file.size,
+              dataUrl: await readAsDataUrl(attachment.file, contentType),
+            });
+          } catch {
+            options.onSaveFailed?.(attachment.name);
+          }
+        };
+        // IMPORTANT NOTE: saves run one at a time so two attachments with the same name get consecutive versions.
+        saves = saves.then(save);
+        await saves;
+      }
+      return adapter.send(attachment, sendOptions);
     },
     remove: (attachment) => {
       trayIds.delete(attachment.id);

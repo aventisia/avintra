@@ -43,6 +43,8 @@ type WorkspaceChatFileCardProps = {
   onDelete?: (artifactId: string) => void;
   /** Opens the share dialog; without it no share item is shown. */
   onShare?: (artifactId: string) => void;
+  /** "Uploaded" marks a file the person attached to the chat; it shows an "Uploaded" badge. */
+  origin?: string | null;
   /** Shows a "Shared" badge while a read-only link is active. */
   isShared?: boolean;
   /** Saves a new name for the file and its versions; without it no rename action is shown. */
@@ -97,6 +99,7 @@ export const WorkspaceChatFileCard: FC<WorkspaceChatFileCardProps> = ({
   createdOn,
   conversationTitle,
   versionNumber,
+  origin,
   chatHref,
   onPreview,
   onDelete,
@@ -166,6 +169,11 @@ export const WorkspaceChatFileCard: FC<WorkspaceChatFileCardProps> = ({
               <span className="line-clamp-2 break-words text-sm font-medium leading-5 text-ink">
                 {label}
               </span>
+              {origin === "Uploaded" && (
+                <Badge variant="secondary" className="mr-1 mt-1">
+                  Uploaded
+                </Badge>
+              )}
               {isShared && (
                 <Badge variant="secondary" className="mt-1 gap-1">
                   <LinkSimpleIcon className="size-3" />
