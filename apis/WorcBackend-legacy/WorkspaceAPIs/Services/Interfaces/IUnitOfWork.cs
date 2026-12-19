@@ -28,6 +28,7 @@ public interface IUnitOfWork
     IEncryptedKeyValueRepo EncryptedKeyValueRepo { get; }
     IOnPremModelRepo OnPremModelRepo { get; }
     ITenantModelProviderRepo TenantModelProviderRepo { get; }
+    ITenantVoiceSettingsRepo TenantVoiceSettingsRepo { get; }
     IConversationRepo ConversationRepo { get; }
     IConversationMessageRepo ConversationMessageRepo { get; }
     IChatArtifactRepo ChatArtifactRepo { get; }

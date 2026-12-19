@@ -1,0 +1,94 @@
+meta {
+  name: Member reads unsaved workspace defaults
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TU_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("a non-admin member can read effective voice settings", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  if (res.getStatus() == 200) {
+    const body = res.getBody();
+    const data = body?.data;
+    const dictation = data?.dictation;
+    const readAloud = data?.readAloud;
+
+    test("a member reads both sections without secrets", function() {
+      expect(dictation).to.be.an("object");
+      expect(readAloud).to.be.an("object");
+      expect(Object.keys(dictation).sort()).to.eql([
+        "credentialName",
+        "enabled",
+        "modelId",
+        "provider",
+        "providerType",
+        "savedChoiceInEffect",
+        "savedModelId",
+        "savedProviderType",
+        "savedUsesPlatformCredits",
+        "usesPlatformCredits",
+        "warning",
+      ]);
+      expect(Object.keys(readAloud).sort()).to.eql([
+        "credentialName",
+        "enabled",
+        "modelId",
+        "provider",
+        "providerType",
+        "savedChoiceInEffect",
+        "savedModelId",
+        "savedProviderType",
+        "savedVoiceId",
+        "voiceId",
+        "warning",
+      ]);
+      const raw = JSON.stringify(body);
+      expect(raw).to.not.include("credentialId");
+      expect(raw).to.not.include("providerUrl");
+      expect(raw).to.not.include("apiKey");
+    });
+
+    if (dictation?.savedChoiceInEffect === null && readAloud?.savedChoiceInEffect === null) {
+      test("unsaved workspace defaults to platform Dictation and browser Read aloud", function() {
+        expect(dictation.enabled).to.equal(true);
+        expect(dictation.usesPlatformCredits).to.equal(true);
+        expect(dictation.provider).to.equal("elevenlabs");
+        expect(dictation.modelId).to.equal("scribe_v2");
+        expect(dictation.credentialName).to.equal(null);
+        expect(dictation.savedProviderType).to.equal(null);
+        expect(dictation.savedModelId).to.equal(null);
+        expect(dictation.savedUsesPlatformCredits).to.equal(null);
+        expect(dictation.warning).to.equal(null);
+        expect(readAloud.enabled).to.equal(true);
+        expect(readAloud.providerType).to.equal(null);
+        expect(readAloud.provider).to.equal(null);
+        expect(readAloud.modelId).to.equal(null);
+        expect(readAloud.credentialName).to.equal(null);
+        expect(readAloud.voiceId).to.equal(null);
+        expect(readAloud.savedProviderType).to.equal(null);
+        expect(readAloud.savedModelId).to.equal(null);
+        expect(readAloud.savedVoiceId).to.equal(null);
+        expect(readAloud.warning).to.equal(null);
+      });
+    }
+  }
+}
+
+docs {
+  > On a workspace with no saved voice settings row, Home chat defaults to the
+  > platform Dictation model on platform credits and the browser Read aloud voice.
+  > Re-runs after this folder leave a saved platform/browser row, so the unsaved
+  > assertion only runs when `savedChoiceInEffect` is null.
+}

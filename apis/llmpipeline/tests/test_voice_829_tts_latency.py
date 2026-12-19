@@ -60,7 +60,7 @@ def counters(monkeypatch) -> _Counters:
     def _check(*_args):
         counted.credit_checks += 1
 
-    def _resolve(provider, credential_name, user):
+    def _resolve(provider, credential_name, user, **_kwargs):
         counted.credential_lookups += 1
         return CredentialResolution(kwargs={"api_key": "el-key"})
 
@@ -183,7 +183,7 @@ def test_a_first_sentence_arriving_during_the_warm_up_shares_its_lookups(monkeyp
         release_lookups.wait(5)
         counters.credit_checks += 1
 
-    def _slow_resolve(provider, credential_name, user):
+    def _slow_resolve(provider, credential_name, user, **_kwargs):
         release_lookups.wait(5)
         counters.credential_lookups += 1
         return CredentialResolution(kwargs={"api_key": "el-key"})
@@ -206,6 +206,36 @@ def test_a_first_sentence_arriving_during_the_warm_up_shares_its_lookups(monkeyp
 
     assert counters.credit_checks == 1
     assert counters.credential_lookups == 1
+
+
+def test_stream_credentials_are_cached_per_model(monkeypatch):
+    calls = []
+
+    def _resolve(provider, credential_name, user, **kwargs):
+        calls.append((provider, kwargs.get("model"), kwargs.get("capability")))
+        return CredentialResolution(kwargs={"api_key": "el-key"})
+
+    monkeypatch.setattr(tts_provider, "resolve_credentials", _resolve)
+    provider = LiteLLMTTSProvider()
+    user = _user()
+
+    async def scenario():
+        await provider._credentials_for_stream(
+            _request(model="eleven_multilingual_v2"), user
+        )
+        await provider._credentials_for_stream(
+            _request(model="eleven_multilingual_v2"), user
+        )
+        await provider._credentials_for_stream(
+            _request(model="eleven_flash_v2"), user
+        )
+
+    asyncio.run(scenario())
+
+    assert calls == [
+        ("elevenlabs", "eleven_multilingual_v2", "tts"),
+        ("elevenlabs", "eleven_flash_v2", "tts"),
+    ]
 
 
 def test_a_failed_credit_check_is_not_remembered(monkeypatch, counters):

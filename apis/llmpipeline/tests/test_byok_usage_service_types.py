@@ -56,7 +56,7 @@ def posted(monkeypatch) -> list[tuple[str, list[dict], str]]:
         lambda provider, entries, jwt: calls.append((provider, entries, jwt)),
     )
     monkeypatch.setattr(
-        module, "resolve_credential_name", lambda name, jwt=None: "Vault OpenAI"
+        module, "resolve_credential_name", lambda name, jwt=None, **_kwargs: "Vault OpenAI"
     )
     return calls
 

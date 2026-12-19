@@ -1,0 +1,17 @@
+meta {
+  name: Unauthenticated member cannot read voice settings
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: none
+  auth: none
+}
+
+script:post-response {
+  test("an unauthenticated request is refused", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

@@ -76,9 +76,14 @@ class VaultCredentialManager:
         space_id: str | None,
         api_url: str | None = None,
         list_models: bool = False,
+        provider: str | None = None,
+        model: str | None = None,
+        capability: str | None = None,
     ) -> tuple:
         # IMPORTANT NOTE: the token is part of the key, so a cached secret never
         # crosses users even though the vault itself scopes by tenant and space.
+        # The model-call binding is part of the key because the backend only
+        # authorizes a tenant credential for the bound provider/model/capability.
         token = hashlib.sha256((jwt or "").encode()).hexdigest()
         return (
             credential,
@@ -88,6 +93,9 @@ class VaultCredentialManager:
             str(space_id or ""),
             api_url or "",
             list_models,
+            (provider or "").strip().lower(),
+            (model or "").strip().lower(),
+            (capability or "").strip().lower(),
         )
 
     def get_vault_credential_secret_by_name(
@@ -99,6 +107,9 @@ class VaultCredentialManager:
         space_id: str | None = None,
         model_call: bool = False,
         list_models: bool = False,
+        provider: str | None = None,
+        model: str | None = None,
+        capability: str | None = None,
     ) -> Dict[str, Any] | None:
         """
         Fetches vault credential details by its NAME from the API.
@@ -107,7 +118,9 @@ class VaultCredentialManager:
         (never by id/GUID). The backend scopes the lookup by tenant_id + space_id
         + env_type, so the credential_name + tenant_id combination must be unique.
         A successful lookup is cached for ``VAULT_CACHE_TTL_SECONDS``; failures
-        are never cached.
+        are never cached. Model-call and model-listing lookups are never cached
+        so every call revalidates provider, model and credential state with the
+        workspace.
 
         :param credential: The NAME of the vault credential to retrieve.
         :param jwt: Optional JWT token for authorization.
@@ -116,14 +129,31 @@ class VaultCredentialManager:
         :param space_id: The space id used to scope the credential lookup (X-Space-Id header).
         :param model_call: True only at sites that run or attribute a model call; it attaches a short-lived token that lets the backend also resolve tenant-level credentials.
         :param list_models: True only when an admin lists a provider's models, before the credential is used by an enabled provider; the token then also reaches any tenant-level credential, and the backend still requires a tenant admin.
+        :param provider: The provider bound to the model call, claimed as `prv` for tenant-credential authorization.
+        :param model: The model bound to the model call, claimed as `mdl` for tenant-credential authorization.
+        :param capability: The capability bound to the model call, claimed as `cap` for tenant-credential authorization.
         :return: A dictionary containing vault credential data or an error message.
         """
         if not credential:
             return None
-        key = self._cache_key(credential, jwt, env_type, tenant_id, space_id, self.api_url, list_models)
-        cached = self._cached(key)
-        if cached is not None:
-            return dict(cached)
+        cacheable = not (model_call or list_models)
+        key = None
+        if cacheable:
+            key = self._cache_key(
+                credential,
+                jwt,
+                env_type,
+                tenant_id,
+                space_id,
+                self.api_url,
+                list_models,
+                provider,
+                model,
+                capability,
+            )
+            cached = self._cached(key)
+            if cached is not None:
+                return dict(cached)
         data = self._get_vault_credential_secret_by_name(
             credential,
             jwt,
@@ -132,9 +162,13 @@ class VaultCredentialManager:
             space_id=space_id,
             model_call=model_call,
             list_models=list_models,
+            provider=provider,
+            model=model,
+            capability=capability,
         )
         if data:
-            self._store(key, data)
+            if key is not None:
+                self._store(key, data)
             return dict(data)
         return data
 
@@ -208,7 +242,13 @@ class VaultCredentialManager:
             return None, PLATFORM_CREDENTIAL_FAILURE_CACHE_SECONDS
 
     def _issue_model_call_token(
-        self, credential_name: str, tenant_id: str | None = None, list_models: bool = False
+        self,
+        credential_name: str,
+        tenant_id: str | None = None,
+        list_models: bool = False,
+        provider: str | None = None,
+        model: str | None = None,
+        capability: str | None = None,
     ) -> str:
         base = f"https://{settings.APP_BASE_URL}"
         now = int(time.time())
@@ -217,6 +257,12 @@ class VaultCredentialManager:
             claims["tid"] = str(tenant_id)
         if list_models:
             claims["lst"] = True
+        if provider and str(provider).strip():
+            claims["prv"] = str(provider).strip()
+        if model and str(model).strip():
+            claims["mdl"] = str(model).strip()
+        if capability and str(capability).strip():
+            claims["cap"] = str(capability).strip()
         return pyjwt.encode(
             claims,
             settings.JWT_SECRET_KEY,
@@ -232,6 +278,9 @@ class VaultCredentialManager:
         space_id: str | None = None,
         model_call: bool = False,
         list_models: bool = False,
+        provider: str | None = None,
+        model: str | None = None,
+        capability: str | None = None,
     ) -> Dict[str, Any] | None:
         """Fetches vault credential details by its NAME from the API."""
         try:
@@ -250,7 +299,12 @@ class VaultCredentialManager:
 
             if model_call or list_models:
                 headers["X-Model-Call-Token"] = self._issue_model_call_token(
-                    vault_credential_name, tenant_id, list_models
+                    vault_credential_name,
+                    tenant_id,
+                    list_models,
+                    provider,
+                    model,
+                    capability,
                 )
 
             # Include Authorization header if JWT is provided

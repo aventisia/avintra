@@ -23,6 +23,8 @@ from ..core.credit_utils import build_byok_entry, post_byok_usage, should_record
 from ..core.credentials import is_byok, resolve_credential_name
 from ..core.litellm_service import (
     _fetch_image_bytes,
+    _is_conversational_image_model,
+    _is_text_vision_model,
     litellm_service,
     sniff_image_mime_type,
 )
@@ -252,6 +254,19 @@ class LiteLLMImageProvider:
                     f"{image_request.provider}/{image_request.model}."
                 )
                 return
+            if _is_text_vision_model(image_request.provider, image_request.model):
+                capability = "text"
+            elif (
+                image_request.operation == "generate"
+                and image_request.reference_images
+                and not (
+                    image_request.provider != "openai"
+                    and _is_conversational_image_model(image_request.provider, image_request.model)
+                )
+            ):
+                capability = "image_edit"
+            else:
+                capability = "image_generation"
             entry = build_byok_entry(
                 service,
                 image_request.provider,
@@ -265,7 +280,13 @@ class LiteLLMImageProvider:
                 image_request.action,
                 triggered_by_agent=image_request.ref_name,
                 space_id=user.space_id,
-                display_name=resolve_credential_name(image_request.credential_name, user),
+                display_name=resolve_credential_name(
+                    image_request.credential_name,
+                    user,
+                    provider=image_request.provider,
+                    model=image_request.model,
+                    capability=capability,
+                ),
             )
             post_byok_usage(image_request.provider, [entry], user.access_token)
         except Exception as exc:

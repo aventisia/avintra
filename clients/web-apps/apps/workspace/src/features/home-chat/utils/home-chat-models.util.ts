@@ -1,6 +1,8 @@
 import { modelDisplayName, modelSupportsEffort, modelSupportsWebSearch } from "@avplatform/chat";
 import { type ModelProviderEnum } from "@avplatform/ui/enums";
 
+import { toPipelineModelId } from "@/utils/pipeline-model-id.util";
+
 import { type HomeChatModelDto } from "../dtos/home-chat-model.dto";
 
 /** A model shown in the Home composer's model picker. */
@@ -56,27 +58,12 @@ const PLATFORM_CREDITS_DETAIL = "Runs on platform credits";
 const toPipelineProvider = (providerName: string) =>
   PIPELINE_PROVIDERS[providerName.trim().toLowerCase()] ?? null;
 
-const MODEL_ID_PREFIXES: Record<string, readonly string[]> = {
-  // IMPORTANT NOTE: Gemini catalogs prefix their models with gemini/, google/ or googleai/ while the pipeline provider is googlegemini.
-  googlegemini: ["googlegemini", "gemini", "google", "googleai"],
-};
-
-/** Strips a provider alias prefix and a legacy token-limit suffix from a model ID. */
-export const toModelId = (provider: string, modelId: string) => {
-  const trimmed = modelId.trim();
-  const lower = trimmed.toLowerCase();
-  const prefixes = MODEL_ID_PREFIXES[provider] ?? [provider];
-  const prefix = prefixes.find((candidate) => lower.startsWith(`${candidate}/`));
-  const unprefixed = prefix ? trimmed.slice(prefix.length + 1) : trimmed;
-  return unprefixed.replace(/\/\d+$/, "");
-};
-
 const createModel = (
   row: HomeChatModelDto,
   provider: string,
   providerIcon?: string,
 ): HomeChatModel | null => {
-  const modelId = toModelId(provider, row.modelId);
+  const modelId = toPipelineModelId(provider, row.modelId);
   if (!modelId) return null;
   return {
     key: `${provider}::${modelId}`,
@@ -168,7 +155,7 @@ export const createHomeChatAgentModel = (
 ): HomeChatModel | null => {
   const pipelineProvider =
     PIPELINE_PROVIDERS[provider.trim().toLowerCase()] ?? provider.trim().toLowerCase();
-  const modelId = toModelId(pipelineProvider, rawModelId);
+  const modelId = toPipelineModelId(pipelineProvider, rawModelId);
   if (!modelId) return null;
   return {
     key: `${pipelineProvider}::${modelId}`,

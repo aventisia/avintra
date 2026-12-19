@@ -1,4 +1,5 @@
 using WorkspaceAPIs.Features.Corsair;
+using WorkspaceAPIs.Features.TenantModelProvider.Helpers;
 
 namespace WorkspaceAPIs.Services;
 
@@ -1057,7 +1058,12 @@ public class VaultCredentialService : IVaultCredentialService
         return serviceResponse;
     }
 
-    public async Task<ServiceResponse<VaultCredentialDto>> GetVaultCredentialDetailByNameAsync(string vaultCredentialName, TenantCredentialAccessEnum tenantAccess = TenantCredentialAccessEnum.None)
+    public async Task<ServiceResponse<VaultCredentialDto>> GetVaultCredentialDetailByNameAsync(
+        string vaultCredentialName,
+        TenantCredentialAccessEnum tenantAccess = TenantCredentialAccessEnum.None,
+        string? provider = null,
+        string? model = null,
+        string? capability = null)
     {
         var serviceResponse = new ServiceResponse<VaultCredentialDto>
         {
@@ -1072,18 +1078,30 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse;
             }
 
-            // IMPORTANT NOTE: IgnoreQueryFilters below also drops this subquery's tenant filter, so it filters on TenantId itself.
-            var enabledProviderCredentialIds = _unitOfWork.TenantModelProviderRepo
-                .GetByConditionAsync(w => w.TenantId == _currentTenantService.CurrentTenantId && !w.IsDisabled && w.CredentialId != null)
-                .Select(w => w.CredentialId!.Value);
+            var currentTenantId = _currentTenantService.CurrentTenantId;
+            Guid[] allowedTenantCredentialIds = Array.Empty<Guid>();
+            if (tenantAccess == TenantCredentialAccessEnum.ProviderCredentials)
+            {
+                var tenantProviders = await _unitOfWork.TenantModelProviderRepo
+                    .GetByConditionAsync(w => w.TenantId == currentTenantId && !w.IsDisabled && w.CredentialId != null)
+                    .AsNoTracking()
+                    .ToListAsync();
 
+                allowedTenantCredentialIds = tenantProviders
+                    .Where(w => EnabledModelHelpers.IsModelCallAuthorized(w, provider, model, capability))
+                    .Select(w => w.CredentialId!.Value)
+                    .Distinct()
+                    .ToArray();
+            }
+
+            // IMPORTANT NOTE: IgnoreQueryFilters below drops the implicit tenant filter, so the query filters on TenantId itself.
             var vaultCredentialCandidates = await _unitOfWork.VaultCredentialRepo
                 .GetByConditionAsync(w =>
-                    w.TenantId == _currentTenantService.CurrentTenantId &&
+                    w.TenantId == currentTenantId &&
                     w.Name == vaultCredentialName &&
                     ((w.Scope == VaultCredentialScopeEnum.Space && w.EnvType == _currentTenantService.CurrentEnvType) ||
                         (tenantAccess != TenantCredentialAccessEnum.None && w.Scope == VaultCredentialScopeEnum.Tenant && !w.IsDisabled &&
-                            (tenantAccess == TenantCredentialAccessEnum.All || enabledProviderCredentialIds.Contains(w.Id))))
+                            (tenantAccess == TenantCredentialAccessEnum.All || allowedTenantCredentialIds.Contains(w.Id))))
                 )
                 .AsNoTracking()
                 .Include(i => i.EncryptedKeyValues)

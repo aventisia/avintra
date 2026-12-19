@@ -142,7 +142,13 @@ class EmbeddingService:
                 req.reference_name,
                 req.action,
                 space_id=user.space_id,
-                display_name=resolve_credential_name(req.credential_name, user),
+                display_name=resolve_credential_name(
+                    req.credential_name,
+                    user,
+                    provider=req.provider,
+                    model=req.model,
+                    capability="embedding",
+                ),
             )
             post_byok_usage(req.provider, [entry], user.access_token)
         except Exception as e:

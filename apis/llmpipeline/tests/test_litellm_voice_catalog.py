@@ -182,11 +182,12 @@ def test_elevenlabs_voices_use_the_provider_preview_url(monkeypatch):
 def test_elevenlabs_byok_credential_is_trimmed_and_used(monkeypatch):
     captured: dict = {}
 
-    def _resolve(provider, credential_name, user):
+    def _resolve(provider, credential_name, user, **kwargs):
         captured.update(
             {
                 "provider": provider,
                 "credential_name": credential_name,
+                **kwargs,
             }
         )
         return CredentialResolution(
@@ -214,6 +215,8 @@ def test_elevenlabs_byok_credential_is_trimmed_and_used(monkeypatch):
     assert captured == {
         "provider": "elevenlabs",
         "credential_name": "byok-credential",
+        "model": "eleven_multilingual_v2",
+        "capability": "tts",
         "path": "/voices?page_size=100",
         "api_base": "https://byok.test/v1",
         "api_key": "byok-key",
