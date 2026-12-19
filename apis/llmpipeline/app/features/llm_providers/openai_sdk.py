@@ -1,13 +1,20 @@
 # OpenAI adapter: the one place that builds the official OpenAI client for text, embeddings, speech and images.
 from __future__ import annotations
 
-from openai import AsyncOpenAI
+import hashlib
+import json
+
+from openai import AsyncOpenAI, OpenAIError
 
 from app.core.config import settings
 from app.features.llm_providers.llm_providers_utils import extract_error_message
 
 GENERATION_TIMEOUT_SECONDS = 600.0
 EMBEDDING_TIMEOUT_SECONDS = 300.0
+PROMPT_CACHE_RETENTION = "24h"
+_PROMPT_CACHE_PARAMS = ("prompt_cache_key", "prompt_cache_retention")
+_UNSUPPORTED_CACHE_PARAMS: dict[tuple[str, str], frozenset[str]] = {}
+_UNSUPPORTED_CACHE_PARAMS_LIMIT = 1024
 
 
 def build_client(api_key: str | None, base_url: str | None, timeout: float) -> AsyncOpenAI:
@@ -42,6 +49,75 @@ class OpenAICallError(Exception):
 
 def call_error(error: Exception, api_key: str | None) -> OpenAICallError:
     return OpenAICallError(readable_error(error, api_key), getattr(error, "status_code", None))
+
+
+def prompt_cache_params(tenant_id: object, space_id: str | None, ref_type: str = "", ref_id: str = "") -> dict:
+    material: list[str] = [str(tenant_id or ""), str(space_id or "")]
+    identity = (ref_id or "").strip()
+    if identity:
+        material += [(ref_type or "").strip(), identity]
+    digest = hashlib.sha256(json.dumps(material, separators=(",", ":")).encode()).hexdigest()[:48]
+    return {"prompt_cache_key": f"avk1-{digest}", "prompt_cache_retention": PROMPT_CACHE_RETENTION}
+
+
+def _cache_target(client, params: dict) -> tuple[str, str] | None:
+    base_url = getattr(client, "base_url", None)
+    if not base_url:
+        return None
+    return str(base_url).rstrip("/"), str(params.get("model") or "")
+
+
+def _rejected_cache_params(error: OpenAIError) -> set[str]:
+    if getattr(error, "status_code", None) not in (400, 422):
+        return set()
+    details: list[str] = []
+    body = getattr(error, "body", None)
+    inner = body.get("error") if isinstance(body, dict) and isinstance(body.get("error"), dict) else body
+    if isinstance(inner, dict):
+        details = [inner[key] for key in ("param", "code", "message") if isinstance(inner.get(key), str)]
+    if not details:
+        details.append(extract_error_message(error))
+    text = " ".join(details).lower()
+    rejected = {key for key in _PROMPT_CACHE_PARAMS if key in text}
+    if "cache_key" in text or "cache key" in text:
+        rejected.add("prompt_cache_key")
+    if "cache_retention" in text or "cache retention" in text:
+        rejected.add("prompt_cache_retention")
+    if rejected:
+        return rejected
+    if "prompt_cache" in text or "prompt cache" in text or "cache hint" in text:
+        return set(_PROMPT_CACHE_PARAMS)
+    return set()
+
+
+def _remember_unsupported_cache_params(target: tuple[str, str] | None, params: set[str]) -> None:
+    if target is None or not params:
+        return
+    if target not in _UNSUPPORTED_CACHE_PARAMS and len(_UNSUPPORTED_CACHE_PARAMS) >= _UNSUPPORTED_CACHE_PARAMS_LIMIT:
+        _UNSUPPORTED_CACHE_PARAMS.pop(next(iter(_UNSUPPORTED_CACHE_PARAMS)))
+    _UNSUPPORTED_CACHE_PARAMS[target] = _UNSUPPORTED_CACHE_PARAMS.get(target, frozenset()) | frozenset(params)
+
+
+async def create_response(client, params: dict):
+    target = _cache_target(client, params)
+    omitted = _UNSUPPORTED_CACHE_PARAMS.get(target, frozenset()) if target else frozenset()
+    request_params = {key: value for key, value in params.items() if key not in omitted}
+    learned: set[str] = set()
+    while True:
+        try:
+            response = await client.responses.create(**request_params)
+            _remember_unsupported_cache_params(target, learned)
+            return response
+        except OpenAIError as error:
+            rejected = _rejected_cache_params(error)
+            if not rejected or not any(key in request_params for key in rejected):
+                raise
+            drop = set(rejected)
+            if "prompt_cache_key" in drop:
+                drop.update(_PROMPT_CACHE_PARAMS)
+            # IMPORTANT NOTE: only rejected cache hints are retried; generated calls still have no retry.
+            request_params = {key: value for key, value in request_params.items() if key not in drop}
+            learned.update(drop)
 
 
 def finish_reason_of(response_data: dict) -> str:

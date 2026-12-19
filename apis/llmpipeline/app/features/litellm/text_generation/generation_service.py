@@ -218,6 +218,13 @@ def _post_credit_usage(req: LLMGenerationRequest, resp: LLMGenerationResponse, u
                     service, resp.input_tokens, req.ref_type, req.ref_id, req.ref_name,
                     req.action, triggered_by_agent=req.ref_name, space_id=user.space_id,
                 ))
+        if (resp.input_cached_tokens or 0) > 0:
+            service = get_credit_service_type(req.provider, req.model, "cache")
+            if service:
+                entries.append(build_credit_entry(
+                    service, resp.input_cached_tokens, req.ref_type, req.ref_id, req.ref_name,
+                    req.action, triggered_by_agent=req.ref_name, space_id=user.space_id,
+                ))
         if (resp.output_tokens or 0) > 0:
             service = get_credit_service_type(req.provider, req.model, "output")
             if service:
@@ -242,6 +249,15 @@ def _post_byok_usage(req: LLMGenerationRequest, resp: LLMGenerationResponse, use
             if service:
                 entries.append(build_byok_entry(
                     service, req.provider, req.model, resp.input_tokens, "Tokens",
+                    req.credential_name,
+                    req.ref_type, req.ref_id, req.ref_name, req.action, triggered_by_agent=req.ref_name, space_id=user.space_id,
+                    display_name=display_name,
+                ))
+        if (resp.input_cached_tokens or 0) > 0:
+            service = get_credit_service_type(req.provider, req.model, "cache")
+            if service:
+                entries.append(build_byok_entry(
+                    service, req.provider, req.model, resp.input_cached_tokens, "Tokens",
                     req.credential_name,
                     req.ref_type, req.ref_id, req.ref_name, req.action, triggered_by_agent=req.ref_name, space_id=user.space_id,
                     display_name=display_name,
@@ -276,11 +292,13 @@ class GenerationService:
         messages = _messages_from_request(req)
         response_format = _build_response_format(req)
         start = time.perf_counter()
+        cached_tokens = 0
         try:
             if req.provider == "openai":
                 served = await openai_text.generate(req, messages, response_format, user)
                 output, finish_reason = served.output, served.finish_reason
                 usage = {"prompt_tokens": served.input_tokens, "completion_tokens": served.output_tokens}
+                cached_tokens = served.input_cached_tokens
             else:
                 result = await self._litellm.chat_completion(
                     req,
@@ -313,6 +331,7 @@ class GenerationService:
             stream=False,
             time_taken=round(time.perf_counter() - start, 2),
             input_tokens=usage.get("prompt_tokens", 0),
+            input_cached_tokens=cached_tokens,
             output_tokens=usage.get("completion_tokens", 0),
             is_json_output=req.is_json_output,
             credential_name=req.credential_name,
@@ -351,6 +370,7 @@ class GenerationService:
             # Token usage is only present on the final stream chunk; capture it
             # so the response carries accurate input/output token counts.
             input_tokens = 0
+            input_cached_tokens = 0
             output_tokens = 0
             start = time.perf_counter()
             try:
@@ -364,6 +384,7 @@ class GenerationService:
                             if piece.final:
                                 finish_reason = piece.final.finish_reason
                                 input_tokens = piece.final.input_tokens
+                                input_cached_tokens = piece.final.input_cached_tokens
                                 output_tokens = piece.final.output_tokens
                             if piece.text:
                                 streamed_text.append(piece.text)
@@ -430,6 +451,7 @@ class GenerationService:
                 stream=True,
                 time_taken=round(time.perf_counter() - start, 2),
                 input_tokens=input_tokens,
+                input_cached_tokens=input_cached_tokens,
                 output_tokens=output_tokens,
                 is_json_output=req.is_json_output,
                 credential_name=req.credential_name,
