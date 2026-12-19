@@ -167,6 +167,30 @@ def _legacy_request(**overrides):
     return LLMRequest(provider="openai", model="gpt-5-mini", input="hi", **overrides)
 
 
+def _stream_event(payload):
+    return SimpleNamespace(model_dump=lambda **_: payload)
+
+
+def _tool_request(**overrides):
+    return _legacy_request(
+        stream=True,
+        tool_config=[{"tool": "outlook", "actions": [{"action": "send_email", "approval": "auto"}]}],
+        **overrides,
+    )
+
+
+def _tool_call(call_id="call-1"):
+    return {"type": "function_call", "name": "outlook_send_email", "arguments": '{"subject": "Welcome"}', "call_id": call_id}
+
+
+def _fake_tool_executor(monkeypatch, calls):
+    async def execute_tool(tool_name, arguments, user, llm_request):
+        calls.append((tool_name, arguments))
+        return {"success": True}
+
+    monkeypatch.setattr(legacy_module.ToolExecutionService, "execute_tool", staticmethod(execute_tool))
+
+
 def test_legacy_generate_sends_a_responses_request_and_records_all_token_kinds(monkeypatch):
     client = _FakeClient(response=_response_dict())
     provider, posted = _legacy_provider(monkeypatch, client)
@@ -215,6 +239,112 @@ def test_legacy_stream_yields_deltas_then_the_final_response_and_stops_on_cancel
     provider, _ = _legacy_provider(monkeypatch, client)
     cancelled = _run(_collect(provider.stream_llm_response(_legacy_request(stream=True), "job-gone", _User())))
     assert cancelled == [] and client.stream.closed
+
+
+def test_legacy_stream_runs_tools_and_matches_non_streaming_reply_and_credits(monkeypatch):
+    done = _response_dict(text="Sending it")
+    done["output"].insert(0, _tool_call())
+    calls = []
+    _fake_tool_executor(monkeypatch, calls)
+    request = _tool_request(is_chat_agent=True)
+    active_llm_jobs["job-1"] = object()
+    try:
+        streaming_client = _FakeClient(events=[
+            _stream_event({"type": "response.output_text.delta", "delta": "Sending it"}),
+            _stream_event({"type": "response.completed", "response": done}),
+        ])
+        provider, streaming_credits = _legacy_provider(monkeypatch, streaming_client)
+        frames = _run(_collect(provider.stream_llm_response(request, "job-1", _User())))
+    finally:
+        active_llm_jobs.pop("job-1", None)
+
+    non_streaming_client = _FakeClient(response=done)
+    provider, non_streaming_credits = _legacy_provider(monkeypatch, non_streaming_client)
+    non_streaming = _run(provider.generate_llm_response(request.model_copy(update={"stream": False}), _User()))
+
+    final = json.loads(frames[-1])
+    assert streaming_client.calls[0]["stream"] is True and "tools" in streaming_client.calls[0]
+    assert non_streaming_client.calls[0].get("stream") is not True and "tools" in non_streaming_client.calls[0]
+    assert final["output"] == non_streaming.output.model_dump(mode="json")
+    assert non_streaming.output.tools == [{"type": "function_call_output", "call_id": "call-1", "output": {"success": True}}]
+    assert [json.loads(f)["output"] for f in frames[:-1]] == ["Sending it"]
+    assert (final["input_tokens"], final["input_cached_tokens"], final["output_tokens"], final["output_reasoning_tokens"]) == (11, 3, 7, 2)
+    assert len(streaming_credits) == 1 and streaming_credits[0] == non_streaming_credits[0]
+    assert calls == [("outlook_send_email", {"subject": "Welcome"})] * 2
+
+
+def test_legacy_stream_stopped_before_tool_runs_skips_the_tool(monkeypatch):
+    calls = []
+    _fake_tool_executor(monkeypatch, calls)
+    done = _response_dict(text="Sending it")
+    done["output"].insert(0, _tool_call())
+    client = _FakeClient(events=[
+        _stream_event({"type": "response.output_text.delta", "delta": "Sending it"}),
+        _stream_event({"type": "response.completed", "response": done}),
+    ])
+    provider, _ = _legacy_provider(monkeypatch, client)
+    active_llm_jobs["job-1"] = object()
+    try:
+        async def run():
+            stream = provider.stream_llm_response(_tool_request(is_chat_agent=True), "job-1", _User())
+            first = await stream.__anext__()
+            active_llm_jobs.pop("job-1")
+            return first, [frame async for frame in stream]
+
+        first, rest = _run(run())
+    finally:
+        active_llm_jobs.pop("job-1", None)
+
+    assert json.loads(first)["output"] == "Sending it"
+    assert rest == [] and calls == [] and client.stream.closed
+
+
+def test_legacy_stream_stopped_during_a_tool_skips_the_next_tool(monkeypatch):
+    calls = []
+
+    async def execute_tool(tool_name, arguments, user, llm_request):
+        calls.append(tool_name)
+        active_llm_jobs.pop("job-1", None)
+        return {"success": True}
+
+    monkeypatch.setattr(legacy_module.ToolExecutionService, "execute_tool", staticmethod(execute_tool))
+    done = _response_dict(text="Sending")
+    done["output"] = [_tool_call("call-1"), _tool_call("call-2"), *done["output"]]
+    client = _FakeClient(events=[_stream_event({"type": "response.completed", "response": done})])
+    provider, _ = _legacy_provider(monkeypatch, client)
+    active_llm_jobs["job-1"] = object()
+    try:
+        frames = _run(_collect(provider.stream_llm_response(_tool_request(is_chat_agent=True), "job-1", _User())))
+    finally:
+        active_llm_jobs.pop("job-1", None)
+
+    assert calls == ["outlook_send_email"]
+    assert frames == [] and client.stream.closed
+
+
+def test_legacy_stream_bad_tool_arguments_end_with_a_failed_response(monkeypatch):
+    done = _response_dict(text="Sending it")
+    done["output"].insert(0, {
+        "type": "function_call",
+        "name": "outlook_send_email",
+        "arguments": '{"subject": "Wel',
+        "call_id": "call-1",
+    })
+    client = _FakeClient(events=[
+        _stream_event({"type": "response.output_text.delta", "delta": "Sending it"}),
+        _stream_event({"type": "response.completed", "response": done}),
+    ])
+    provider, posted = _legacy_provider(monkeypatch, client)
+    active_llm_jobs["job-1"] = object()
+    try:
+        frames = _run(_collect(provider.stream_llm_response(_tool_request(is_chat_agent=True), "job-1", _User())))
+    finally:
+        active_llm_jobs.pop("job-1", None)
+
+    final = json.loads(frames[-1])
+    assert [json.loads(f)["output"] for f in frames[:-1]] == ["Sending it"]
+    assert final["status"] == "failed" and final["finish_reason"] == "error"
+    assert final["error"] and posted == []
 
 
 async def _collect(generator):

@@ -215,38 +215,58 @@ class OpenAIProvider(BaseLLMProvider):
                         await stream.close()
                         break
 
-                    # Get content from chunk and yield as LLMChunkResponse
+                    # Get content from chunk
                     try:
                         chunk = event.model_dump(mode="json")
-                        chunk_delta = chunk.get("delta", "")
-                        event_type = chunk.get("type")
-
-                        # Adjust event_type to remove "response." prefix if present
-                        if event_type and event_type.startswith("response."):
-                            event_type = event_type.replace("response.", "")
-
-                        # Break if completed and yield the final llm response
-                        if event_type in ("completed", "incomplete", "failed"):
-                            full_response = chunk.get("response", {})
-
-                            # Extract output text using robust helper method
-                            raw_output = self._extract_output_text_from_response(full_response)
-
-                            # Handle is_json_output if requested
-                            output = extract_json_from_llm_response(raw_output) if llm_request.is_json_output else raw_output
-
-                            final_llm_response = self._create_final_llm_response(llm_request, default_llm_response_obj, start_time, output, user.access_token, full_response, user.space_id)
-                            yield final_llm_response.model_dump_json() + "\n"
-                            break
-
-                        # Stream chunk delta if available
-                        if event_type == "output_text.delta" and chunk_delta:
-                            buffer_output += chunk_delta # Accumulate output in buffer for json/structured output
-                            if not llm_request.is_json_output:
-                                chunk_response.output = chunk_delta
-                                yield chunk_response.model_dump_json() + "\n"
                     except Exception as chunk_exc:
                         log_exception(logger, chunk_exc, f"[STREAMING] Failed to parse OpenAI stream chunk: {chunk_exc}")
+                        continue
+
+                    chunk_delta = chunk.get("delta", "")
+                    event_type = chunk.get("type")
+
+                    # Adjust event_type to remove "response." prefix if present
+                    if event_type and event_type.startswith("response."):
+                        event_type = event_type.replace("response.", "")
+
+                    # Break if completed and yield the final llm response
+                    if event_type in ("completed", "incomplete", "failed"):
+                        full_response = chunk.get("response", {})
+
+                        # Extract output text using robust helper method
+                        raw_output = self._extract_output_text_from_response(full_response)
+
+                        tool_calls = ToolCallExtractor.extract_openai_tool_calls(
+                            full_response
+                        )
+                        if tool_calls:
+                            tool_outputs = await ToolExecutionService.execute_tool_calls(
+                                tool_calls,
+                                llm_request,
+                                user,
+                                should_stop=lambda: job_id not in active_llm_jobs,
+                            )
+                            if job_id not in active_llm_jobs:
+                                await stream.close()
+                                break
+                            raw_output = self._build_chat_agent_output(
+                                conversation=raw_output,
+                                tool_outputs=tool_outputs
+                            )
+
+                        # Handle is_json_output if requested
+                        output = extract_json_from_llm_response(raw_output) if llm_request.is_json_output else raw_output
+
+                        final_llm_response = self._create_final_llm_response(llm_request, default_llm_response_obj, start_time, output, user.access_token, full_response, user.space_id)
+                        yield final_llm_response.model_dump_json() + "\n"
+                        break
+
+                    # Stream chunk delta if available
+                    if event_type == "output_text.delta" and chunk_delta:
+                        buffer_output += chunk_delta # Accumulate output in buffer for json/structured output
+                        if not llm_request.is_json_output:
+                            chunk_response.output = chunk_delta
+                            yield chunk_response.model_dump_json() + "\n"
         except HTTPException:
             raise
         except Exception as e:
