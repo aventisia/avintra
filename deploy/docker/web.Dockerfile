@@ -1,17 +1,26 @@
 # IMPORTANT NOTE: the lockfile holds only linux-x64 native packages, so build with --platform linux/amd64.
-FROM node:22-bookworm-slim AS deps
+FROM node:22-bookworm-slim AS manifests
 WORKDIR /src/clients/web-apps
 COPY clients/web-apps/ ./
+RUN find . -type f ! -name package.json ! -name package-lock.json ! -name .npmrc -delete \
+ && find . -mindepth 1 -depth -type d -empty -delete
+
+FROM node:22-bookworm-slim AS deps
+WORKDIR /src/clients/web-apps
+COPY --from=manifests /src/clients/web-apps/ ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 
-FROM deps AS build-frontend
+FROM deps AS source
+COPY clients/web-apps/ ./
+
+FROM source AS build-frontend
 ARG BUILD_MODE=production
 # IMPORTANT NOTE: the build context holds no .git, so vite.config.ts cannot read a release tag; CI passes the version instead.
 ARG APP_VERSION=
 ENV VITE_APP_VERSION=${APP_VERSION}
 RUN npx turbo run build --filter=accounts --filter=workspace --filter=studio -- --mode=${BUILD_MODE}
 
-FROM deps AS build-global-admin
+FROM source AS build-global-admin
 ARG BUILD_MODE=production
 RUN npx turbo run build --filter=global-admin -- --mode=${BUILD_MODE}
 
