@@ -6,9 +6,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
-    },
+    alias: [
+      { find: "@/ui", replacement: path.resolve(__dirname, "../../packages/ui/src") },
+      { find: "@", replacement: path.resolve(__dirname, "./src") },
+    ],
   },
   test: {
     environment: "node",

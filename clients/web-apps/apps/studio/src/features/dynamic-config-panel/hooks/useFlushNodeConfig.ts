@@ -47,8 +47,9 @@ export const stableStringify = (value: unknown): string => {
  * Reads priors from the DCP store at flush time so boundary handlers never
  * use a stale closure. Values are persisted as-is regardless of validation:
  * incomplete/invalid configs are intentional mid-edit state the user expects
- * to keep after closing the panel and complete later. No validation runs and
- * no error/revert toasts are shown at any boundary.
+ * to keep after closing the panel and complete later. No validation blocks the
+ * commit and no error/revert toasts are shown at any boundary; existing field
+ * errors stay visible until the value is fixed.
  *
  * IMPORTANT NOTE: selector extras (selectAgent/selectModel) are
  * part of the change check — comparing inputs/outputs alone silently drops
@@ -136,10 +137,9 @@ export const useFlushNodeConfig = ({
       }
     }
 
-    form.clearErrors();
     // Re-baseline the form so a subsequent boundary does not re-commit changes
     // that were just committed
-    form.reset(form.getValues());
+    form.reset(form.getValues(), { keepErrors: true });
   };
 
   return { flushNow };
