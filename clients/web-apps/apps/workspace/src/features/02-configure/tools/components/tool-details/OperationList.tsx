@@ -15,7 +15,7 @@ import { ComponentTypeEnum } from "../../enums/component-type-enum";
 import { needsAdminOAuthApp } from "../../utils/connector-admin-app.util";
 import { isConnectorReady } from "../../utils/connector-readiness.util";
 import { getHttpMethodBadgeClass } from "../../utils/http-method-badge.util";
-import type { ToolOperation } from "../../utils/tool-operations.util";
+import { type ToolOperation, formatOperationName } from "../../utils/tool-operations.util";
 
 const SEARCH_MIN_OPERATIONS = 8;
 
@@ -54,6 +54,7 @@ const matchesSearch = (operation: ToolOperation, query: string) =>
     operation.method,
     operation.summary,
     operation.operationId,
+    formatOperationName(operation.operationId),
     operation.path,
     operation.description,
   ].some((field) => field?.toLowerCase().includes(query));
@@ -278,7 +279,7 @@ export const OperationList = ({ operations, wiring }: OperationListProps) => {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-medium text-ink">
-                    {operation.summary || operation.operationId}
+                    {operation.summary || formatOperationName(operation.operationId)}
                   </p>
                   <p
                     className="truncate font-mono text-[11.5px] text-muted-foreground"
@@ -300,7 +301,7 @@ export const OperationList = ({ operations, wiring }: OperationListProps) => {
                   >
                     <SelectTrigger
                       size="sm"
-                      aria-label={`Approval for ${operation.summary || operation.operationId}`}
+                      aria-label={`Approval for ${operation.summary || formatOperationName(operation.operationId)}`}
                       className="w-32 shrink-0"
                     >
                       <SelectValue />
