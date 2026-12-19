@@ -2,7 +2,8 @@ import { create } from "zustand";
 
 type AuthIntent = "sign-in" | "sign-up" | "reset";
 
-type AuthStep = "start" | "password" | "create" | "code" | "new-password" | "social-only";
+type AuthStep =
+  "start" | "password" | "create" | "code" | "new-password" | "social-only" | "set-password";
 
 type EmailCodeChallenge = {
   purpose: "verify-email" | "reset-pwd" | "two-fa";
@@ -33,6 +34,9 @@ type State = {
   /** Held in memory only, to create the account after its email is verified or to resend a 2FA code */
   pwd: string;
 
+  /** Whether the email belongs to an account with no password, so "back to sign in" has nowhere to go */
+  isPasswordless: boolean;
+
   /** The provider a passwordless account is linked to */
   socialLoginProvider: string | null;
 
@@ -53,6 +57,7 @@ const initialState: State = {
   step: "start",
   email: "",
   pwd: "",
+  isPasswordless: false,
   socialLoginProvider: null,
   codeChallenge: null,
 };
@@ -66,7 +71,13 @@ const useAuthStore = create<State & Actions>((set) => ({
 
   showStep: (step) => set({ step }),
   continueAs: (email, step, socialLoginProvider = null) =>
-    set({ email, step, socialLoginProvider, codeChallenge: null }),
+    set({
+      email,
+      step,
+      socialLoginProvider,
+      isPasswordless: step === "set-password",
+      codeChallenge: null,
+    }),
   setPwd: (pwd) => set({ pwd }),
   startCodeChallenge: (codeChallenge) =>
     set({ codeChallenge, email: codeChallenge.email, step: "code" }),
