@@ -57,6 +57,7 @@ import { TenantSkillsLibraryPage } from "./pages/05-tenant-admin/TenantSkillsLib
 import { TenantTemplatesApprovalPage } from "./pages/05-tenant-admin/TenantTemplatesApprovalPage";
 import { TenantToolsLibraryPage } from "./pages/05-tenant-admin/TenantToolsLibraryPage";
 import { TenantVaultCredentialsPage } from "./pages/05-tenant-admin/TenantVaultCredentialsPage";
+import { TenantVoicePage } from "./pages/05-tenant-admin/TenantVoicePage";
 import { UsersPage } from "./pages/05-tenant-admin/UsersPage";
 import { VoiceTelephonyPage } from "./pages/05-tenant-admin/VoiceTelephonyPage";
 import { CreditPlansPage } from "./pages/06-super-admin/CreditPlansPage";
@@ -330,6 +331,10 @@ const routerConfig: RouteObject[] = [
           {
             path: "code-audit",
             element: <CodeAuditPage />,
+          },
+          {
+            path: "voice",
+            element: <TenantVoicePage />,
           },
           {
             path: "credentials",

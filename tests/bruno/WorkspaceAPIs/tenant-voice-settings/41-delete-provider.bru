@@ -1,0 +1,21 @@
+meta {
+  name: Delete the temporary provider
+  type: http
+  seq: 41
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-model-provider/{{VOICE_TEST_PROVIDER_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the temporary provider is removed", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

@@ -40,6 +40,7 @@ public class UnitOfWork : IUnitOfWork
     public ITelephonyMenuOptionRepo TelephonyMenuOptionRepo => new TelephonyMenuOptionRepo(_workspaceDbContext);
     public ICodeAuditEntryRepo CodeAuditEntryRepo => new CodeAuditEntryRepo(_workspaceDbContext);
     public ICodeAuditSettingsRepo CodeAuditSettingsRepo => new CodeAuditSettingsRepo(_workspaceDbContext);
+    public ITenantVoiceSettingsRepo TenantVoiceSettingsRepo => new TenantVoiceSettingsRepo(_workspaceDbContext);
     public IConversationRepo ConversationRepo => new ConversationRepo(_workspaceDbContext);
     public IConversationMessageRepo ConversationMessageRepo => new ConversationMessageRepo(_workspaceDbContext);
     public IChatArtifactRepo ChatArtifactRepo => new ChatArtifactRepo(_workspaceDbContext);

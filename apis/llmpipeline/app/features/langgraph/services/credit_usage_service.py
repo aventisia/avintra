@@ -366,7 +366,13 @@ class CreditUsageService:
                 service_map,
                 usage,
                 space_id,
-                resolve_credential_name(request.credential_name, jwt=jwt),
+                resolve_credential_name(
+                    request.credential_name,
+                    jwt=jwt,
+                    provider=request.provider,
+                    model=request.model,
+                    capability="text",
+                ),
             )
 
             if not byok_usage:

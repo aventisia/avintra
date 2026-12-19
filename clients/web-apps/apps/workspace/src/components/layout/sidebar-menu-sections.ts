@@ -23,6 +23,7 @@ import {
   QuestionIcon,
   ShieldCheckIcon,
   ShieldIcon,
+  SpeakerHighIcon,
   UsersIcon,
   WalletIcon,
   WrenchIcon,
@@ -264,6 +265,14 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         route: "/tenant/code-audit",
         hub: "admin",
         type: ["Commercial", "Enterprise"],
+      },
+      {
+        permissions: ["TA"],
+        Icon: SpeakerHighIcon,
+        name: "Voice",
+        route: "/tenant/voice",
+        hub: "admin",
+        type: ["Commercial", "Enterprise", "Community"],
       },
       {
         permissions: ["TA"],

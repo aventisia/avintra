@@ -1,0 +1,58 @@
+meta {
+  name: Member sees warnings and defaults when the saved provider is disabled
+  type: http
+  seq: 24
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TU_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("a disabled provider falls back with a warning for each section", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+    const dictation = data?.dictation;
+    const readAloud = data?.readAloud;
+
+    expect(dictation.enabled).to.equal(true);
+    expect(dictation.savedChoiceInEffect).to.equal(false);
+    expect(dictation.savedProviderType).to.equal("OpenAI");
+    expect(dictation.savedModelId).to.equal("gpt-4o-mini-transcribe");
+    expect(dictation.savedUsesPlatformCredits).to.equal(false);
+    expect(dictation.warning).to.equal(
+      'Saved Dictation model "gpt-4o-mini-transcribe" is not in effect because its provider is disabled or removed on Models. Home is using the default.',
+    );
+    expect(dictation.credentialName).to.not.equal(bru.getVar("VOICE_TEST_CREDENTIAL_NAME"));
+    if (dictation.usesPlatformCredits) {
+      expect(dictation.provider).to.equal("elevenlabs");
+      expect(dictation.modelId).to.equal("scribe_v2");
+      expect(dictation.credentialName).to.equal(null);
+    }
+
+    expect(readAloud.enabled).to.equal(true);
+    expect(readAloud.savedChoiceInEffect).to.equal(false);
+    expect(readAloud.savedProviderType).to.equal("OpenAI");
+    expect(readAloud.savedModelId).to.equal("gpt-4o-mini-tts");
+    expect(readAloud.savedVoiceId).to.equal("alloy");
+    expect(readAloud.warning).to.equal(
+      'Saved Read aloud model "gpt-4o-mini-tts" is not in effect because its provider is disabled or removed on Models. Home is using the browser voice.',
+    );
+    expect(readAloud.providerType).to.equal(null);
+    expect(readAloud.provider).to.equal(null);
+    expect(readAloud.modelId).to.equal(null);
+    expect(readAloud.credentialName).to.equal(null);
+    expect(readAloud.voiceId).to.equal(null);
+  });
+}
+
+docs {
+  > Dictation falls back to the default model (the platform model when no other
+  > credentialed STT provider exists) while Read aloud falls back to browser voice.
+}

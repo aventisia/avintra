@@ -1,0 +1,35 @@
+meta {
+  name: Member still reads defaults after fixture cleanup
+  type: http
+  seq: 43
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TU_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("settings remain readable and effective after cleanup", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+
+    expect(data.dictation.enabled).to.equal(true);
+    expect(data.dictation.provider).to.equal("elevenlabs");
+    expect(data.dictation.modelId).to.equal("scribe_v2");
+    expect(data.dictation.credentialName).to.equal(null);
+    expect(data.dictation.usesPlatformCredits).to.equal(true);
+    expect(data.dictation.savedChoiceInEffect).to.equal(true);
+    expect(data.dictation.warning).to.equal(null);
+    expect(data.readAloud.enabled).to.equal(true);
+    expect(data.readAloud.providerType).to.equal(null);
+    expect(data.readAloud.modelId).to.equal(null);
+    expect(data.readAloud.savedChoiceInEffect).to.equal(null);
+    expect(data.readAloud.warning).to.equal(null);
+  });
+}

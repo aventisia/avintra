@@ -1,23 +1,23 @@
 import { Button } from "@avplatform/ui/buttons";
 import { MetaLine } from "@avplatform/ui/meta-line";
 
-type ProviderSaveBarProps = {
+type SaveChangesBarProps = {
   isDirty: boolean;
   isSaving: boolean;
   canSave: boolean;
-  /** Model counts to summarise; left out until a credential is chosen. */
+  /** Counts to summarise beside the unsaved state; left out when there is nothing to count. */
   summary?: { enabledCount: number; availableCount?: number };
   onSave: () => void;
 };
 
-/** The provider page's bar pinned to the bottom edge: unsaved state, model counts, and the Save action. */
-export const ProviderSaveBar = ({
+/** A settings page's bar pinned to the bottom edge: unsaved state, optional counts, and the Save action. */
+export const SaveChangesBar = ({
   isDirty,
   isSaving,
   canSave,
   summary,
   onSave,
-}: ProviderSaveBarProps) => (
+}: SaveChangesBarProps) => (
   <div className="sticky bottom-0 z-10 -mx-3 flex items-center justify-between gap-4 border-t border-line bg-bg px-3 py-3 md:-mx-7 md:px-7">
     <div className="flex min-w-0 items-center gap-3 text-[13px]">
       {isDirty && (

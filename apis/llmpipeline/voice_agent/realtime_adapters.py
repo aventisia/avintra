@@ -136,7 +136,7 @@ def build_realtime_model(agent_settings: dict, user: User) -> llm.RealtimeModel:
         profile,
     )
 
-    credentials = _resolve_credentials(provider, realtime_settings, user)
+    credentials = _resolve_credentials(provider, model, realtime_settings, user)
     voice_settings = agent_settings.get("ttsVoice") or {}
     voice = voice_settings.get("voice") or None
     speed = voice_settings.get("speed")
@@ -217,6 +217,7 @@ def _gemini_input_config(profile: str) -> google_types.RealtimeInputConfig | Non
 
 def _resolve_credentials(
     provider: str,
+    model: str,
     realtime_settings: dict,
     user: User,
 ) -> CredentialResolution:
@@ -225,6 +226,8 @@ def _resolve_credentials(
             provider,
             realtime_settings.get("credentialName") or None,
             user,
+            model=model,
+            capability="realtime",
         )
     except Exception as error:
         raise RealtimeConfigurationError(

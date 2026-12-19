@@ -166,6 +166,7 @@ public static class AppServicesExtension
         services.AddScoped<IOnPremModelService, OnPremModelService>();
         services.AddScoped<ITenantModelProviderService, TenantModelProviderService>();
         services.AddScoped<ICodeAuditService, CodeAuditService>();
+        services.AddScoped<ITenantVoiceSettingsService, TenantVoiceSettingsService>();
         services.AddScoped<ILLMProviderService, LLMProviderService>();
         services.AddScoped<IManageTenantService, ManageTenantService>();
         services.AddScoped<ISpaceSummaryService, SpaceSummaryService>();

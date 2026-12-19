@@ -2777,6 +2777,81 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.ToTable("run_TenantTelephonySettings");
                 });
 
+            modelBuilder.Entity("WorkspaceAPIs.Entities.TenantVoiceSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedOn")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DictationCredentialId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("DictationEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("DictationModelId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("DictationProviderType")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("DictationUsesPlatformCredits")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDisabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("LastModifiedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("LastModifiedOn")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReadAloudCredentialId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("ReadAloudEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ReadAloudModelId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ReadAloudProviderType")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ReadAloudVoiceId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("LastModifiedByUserId");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique();
+
+                    b.ToTable("ai_TenantVoiceSettings");
+                });
+
             modelBuilder.Entity("WorkspaceAPIs.Entities.Ticket", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4436,6 +4511,25 @@ namespace WorkspaceAPIs.Data.Migrations
                         .WithMany()
                         .HasForeignKey("LastModifiedByUserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("LastModifiedByUser");
+                });
+
+            modelBuilder.Entity("WorkspaceAPIs.Entities.TenantVoiceSettings", b =>
+                {
+                    b.HasOne("WorkspaceAPIs.Entities.WorkspaceUser", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("WorkspaceAPIs.Entities.WorkspaceUser", "LastModifiedByUser")
+                        .WithMany()
+                        .HasForeignKey("LastModifiedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("CreatedByUser");

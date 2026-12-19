@@ -1,0 +1,38 @@
+meta {
+  name: Enable the temporary provider again
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-model-provider
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "providerType": "OpenAI",
+      "credentialName": "{{VOICE_TEST_CREDENTIAL_NAME}}",
+      "enabledModelIds": ["gpt-4o-mini-transcribe", "gpt-4o-mini-tts", "gpt-4o-mini", "gpt-4o-transcribe", "tts-1"],
+      "enabledModels": [
+          { "modelId": "gpt-4o-mini-transcribe", "capability": "Stt" },
+          { "modelId": "gpt-4o-mini-tts", "capability": "Tts" },
+          { "modelId": "gpt-4o-mini", "capability": "Text" },
+          { "modelId": "gpt-4o-transcribe", "capability": "Stt" },
+          { "modelId": "tts-1", "capability": "Tts" }
+      ],
+      "isDisabled": false
+  }
+}
+
+script:post-response {
+  test("the temporary provider is enabled again", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data?.isDisabled).to.equal(false);
+  });
+}

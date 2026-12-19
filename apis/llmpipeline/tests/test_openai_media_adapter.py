@@ -101,7 +101,7 @@ def fake(monkeypatch):
         monkeypatch.setattr(
             service_module,
             "resolve_credentials",
-            lambda provider, name, user: SimpleNamespace(kwargs={"api_key": KEY, "api_base": "https://proxy.example.com/v1"}, credential_name=name),
+            lambda provider, name, user, **_kwargs: SimpleNamespace(kwargs={"api_key": KEY, "api_base": "https://proxy.example.com/v1"}, credential_name=name),
         )
         return built
 

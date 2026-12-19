@@ -1,0 +1,24 @@
+meta {
+  name: Tenant voice settings
+  seq: 93
+}
+
+docs {
+  > Tenant-admin Home chat voice settings (issue #850). Run the folder in order.
+  >
+  > Prerequisites:
+  > - `MY_EMAIL` / `MY_PWD` is a tenant admin (TA) and the tenant has no OpenAI
+  >   model provider. If one exists, `02-` stops the folder so the fixture never
+  >   overwrites real configuration.
+  > - `TU_EMAIL` / `TU_PWD` is a non-admin workspace member of the same tenant.
+  > - `OTHER_TENANT_ACCESS_TOKEN` is a tenant admin's access token from a separate
+  >   disposable tenant, used by the isolation checks.
+  >
+  > The folder creates a temporary OpenAI credential and provider with STT and TTS
+  > models, exercises unsaved defaults, effective member reads, admin-only saves,
+  > disabled flags, stale provider/model/credential fallbacks and validation, then
+  > deletes the provider and credential. Because the API has no delete for saved
+  > voice settings, the tenant is left saved at enabled platform Dictation and
+  > browser Read aloud. The unsaved-default checks only assert on a workspace with
+  > no saved row; the remaining checks pass on re-runs.
+}

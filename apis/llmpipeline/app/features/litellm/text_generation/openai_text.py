@@ -86,7 +86,14 @@ def _request_kwargs(req: LLMGenerationRequest, messages: list[dict], response_fo
 
 async def _client(req: LLMGenerationRequest, user: User):
     # IMPORTANT NOTE: a BYOK resolve can reach the vault over HTTP; keep it off the event loop.
-    resolution = await asyncio.to_thread(resolve_credentials, req.provider, req.credential_name, user)
+    resolution = await asyncio.to_thread(
+        resolve_credentials,
+        req.provider,
+        req.credential_name,
+        user,
+        model=req.model,
+        capability="text",
+    )
     # Carry the resolved vault credential name for BYOK usage attribution.
     req.credential_name = resolution.credential_name
     api_key = resolution.kwargs.get("api_key")

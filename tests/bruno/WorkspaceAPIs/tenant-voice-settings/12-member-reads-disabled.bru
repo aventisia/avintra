@@ -1,0 +1,40 @@
+meta {
+  name: Member reads disabled platform Dictation and Read aloud voice
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TU_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("disabled flags and the Read aloud voice are effective for a member", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+
+    expect(data.dictation.enabled).to.equal(false);
+    expect(data.dictation.usesPlatformCredits).to.equal(true);
+    expect(data.dictation.providerType).to.equal("ElevenLabs");
+    expect(data.dictation.provider).to.equal("elevenlabs");
+    expect(data.dictation.modelId).to.equal("scribe_v2");
+    expect(data.dictation.credentialName).to.equal(null);
+    expect(data.dictation.savedChoiceInEffect).to.equal(true);
+    expect(data.dictation.warning).to.equal(null);
+
+    expect(data.readAloud.enabled).to.equal(false);
+    expect(data.readAloud.providerType).to.equal("OpenAI");
+    expect(data.readAloud.provider).to.equal("openai");
+    expect(data.readAloud.modelId).to.equal("gpt-4o-mini-tts");
+    expect(data.readAloud.credentialName).to.equal(bru.getVar("VOICE_TEST_CREDENTIAL_NAME"));
+    expect(data.readAloud.voiceId).to.equal("alloy");
+    expect(data.readAloud.savedChoiceInEffect).to.equal(true);
+    expect(data.readAloud.warning).to.equal(null);
+  });
+}

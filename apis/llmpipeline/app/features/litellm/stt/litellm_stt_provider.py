@@ -214,7 +214,13 @@ class LiteLLMSTTProvider(BaseSpeechToTextProvider):
         if should_record_byok(stt_request.credential_name):
             try:
                 # Resolve the vault credential name for attribution.
-                resolved_name = resolve_credential_name(stt_request.credential_name, user)
+                resolved_name = resolve_credential_name(
+                    stt_request.credential_name,
+                    user,
+                    provider=stt_request.provider,
+                    model=stt_request.model,
+                    capability="stt",
+                )
                 service = get_credit_service_type(stt_request.provider, stt_request.model, "service")
                 if service:
                     entry = build_byok_entry(

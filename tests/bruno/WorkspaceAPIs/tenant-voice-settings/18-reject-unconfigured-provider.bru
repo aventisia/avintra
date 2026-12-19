@@ -1,0 +1,38 @@
+meta {
+  name: Reject a model on an unconfigured provider
+  type: http
+  seq: 18
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "dictation": {
+          "enabled": true,
+          "usesPlatformCredits": false,
+          "providerType": "Anthropic",
+          "modelId": "claude-voice-test"
+      },
+      "readAloud": {
+          "enabled": true,
+          "providerType": null,
+          "modelId": null
+      }
+  }
+}
+
+script:post-response {
+  test("an unconfigured Dictation provider is rejected", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(String(res.getBody())).to.equal("The chosen Dictation provider is disabled or not set up on Models.");
+  });
+}

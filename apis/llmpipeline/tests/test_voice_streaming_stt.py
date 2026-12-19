@@ -59,7 +59,7 @@ def _patch_credentials(monkeypatch, resolved: dict) -> None:
     monkeypatch.setattr(
         stt_adapter,
         "resolve_credentials",
-        lambda provider, credential_name, user: CredentialResolution(
+        lambda provider, credential_name, user, **_kwargs: CredentialResolution(
             kwargs=resolved,
             uses_platform_credentials=not credential_name,
             credential_name=credential_name,

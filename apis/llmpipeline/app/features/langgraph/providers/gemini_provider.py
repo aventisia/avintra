@@ -90,6 +90,9 @@ def create_gemini_model(
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
             space_id=user.space_id,
             model_call=True,
+            provider="gemini",
+            model=llm_request.model,
+            capability="text",
         )
 
         # Validate credential exists

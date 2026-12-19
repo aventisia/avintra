@@ -1,0 +1,37 @@
+meta {
+  name: This tenant's saved choice is unchanged after the other tenant save
+  type: http
+  seq: 38
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TU_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the other tenant's save did not change this workspace's settings", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+
+    expect(data.dictation.providerType).to.equal("OpenAI");
+    expect(data.dictation.provider).to.equal("openai");
+    expect(data.dictation.modelId).to.equal("gpt-4o-mini-transcribe");
+    expect(data.dictation.credentialName).to.equal(bru.getVar("VOICE_TEST_CREDENTIAL_NAME"));
+    expect(data.dictation.usesPlatformCredits).to.equal(false);
+    expect(data.dictation.savedChoiceInEffect).to.equal(true);
+    expect(data.dictation.warning).to.equal(null);
+
+    expect(data.readAloud.providerType).to.equal("OpenAI");
+    expect(data.readAloud.modelId).to.equal("gpt-4o-mini-tts");
+    expect(data.readAloud.credentialName).to.equal(bru.getVar("VOICE_TEST_CREDENTIAL_NAME"));
+    expect(data.readAloud.voiceId).to.equal("alloy");
+    expect(data.readAloud.savedChoiceInEffect).to.equal(true);
+    expect(data.readAloud.warning).to.equal(null);
+  });
+}

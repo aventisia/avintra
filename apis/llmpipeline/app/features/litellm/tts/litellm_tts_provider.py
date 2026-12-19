@@ -251,7 +251,7 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
         # still posts for every sentence, after its audio.
         self._credit_checks: dict[str, asyncio.Task[None]] = {}
         self._stream_credentials: dict[
-            tuple[str, str, str], asyncio.Task[CredentialResolution]
+            tuple[str, str, str, str], asyncio.Task[CredentialResolution]
         ] = {}
 
     async def warm(self, tts_request: TTSRequest, user: User) -> None:
@@ -394,6 +394,7 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
     ) -> CredentialResolution:
         key = (
             tts_request.provider,
+            tts_request.model,
             tts_request.credential_name or "",
             user.access_token or "",
         )
@@ -405,6 +406,8 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
                 tts_request.provider,
                 tts_request.credential_name,
                 user,
+                model=tts_request.model,
+                capability="tts",
             ),
         )
 
@@ -479,7 +482,13 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
         if should_record_byok(tts_request.credential_name):
             try:
                 # Resolve the vault credential name for attribution.
-                resolved_name = resolve_credential_name(tts_request.credential_name, user)
+                resolved_name = resolve_credential_name(
+                    tts_request.credential_name,
+                    user,
+                    provider=tts_request.provider,
+                    model=tts_request.model,
+                    capability="tts",
+                )
                 service = get_credit_service_type(tts_request.provider, tts_request.model, "service")
                 if service:
                     entry = build_byok_entry(

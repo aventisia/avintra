@@ -135,6 +135,8 @@ def _build_streaming_stt(request: STTRequest, user: User) -> stt.STT | None:
             request.provider,
             request.credential_name,
             user,
+            model=request.model,
+            capability="stt",
         )
     except Exception as error:
         raise STTConfigurationError(
