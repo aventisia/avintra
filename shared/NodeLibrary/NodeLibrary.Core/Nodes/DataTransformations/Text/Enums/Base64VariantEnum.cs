@@ -10,5 +10,8 @@ public enum Base64VariantEnum
     UrlSafe = 1,
 
     [Display(Name = "Auto", Description = "Decode-only: accepts both alphabets; on encode behaves as Standard.")]
-    Auto = 2
+    Auto = 2,
+
+    [Display(Name = "Data URL", Description = "Data URL ('data:<mime-type>;base64,<data>'). Encode uses the MIME Type input and standard Base64 with '=' padding; decode accepts a Data URL or raw Base64.")]
+    DataUrl = 3
 }
