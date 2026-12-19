@@ -7,4 +7,4 @@
 # loads .env / .env.local for settings):
 #     ./venv/bin/python -m pytest tests/ -q
 
-pytest==8.4.2
+pytest==9.0.3

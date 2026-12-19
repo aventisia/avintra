@@ -85,8 +85,9 @@ def test_image_capabilities_are_mapped():
 
 
 def test_route_is_mounted_on_the_litellm_router():
-    paths = {route.path for route in litellm_router.routes}
-    assert PATH in paths
+    app = FastAPI()
+    app.include_router(litellm_router)
+    assert PATH in app.openapi()["paths"]
 
 
 def test_generate_without_reference_images_uses_generation(monkeypatch):
