@@ -11,12 +11,22 @@ type ToolIconProps = {
   /** User-supplied icon URL; takes precedence over any mapped brand asset. */
   iconUrl?: string;
   className?: string;
+  /** Padding for the dark-mode white backdrop on a mapped brand asset, sized to match the rendered icon. */
+  backdropPaddingClassName?: string;
+  /** Draws the icon without the dark-mode white backdrop, for decorative watermarks. */
+  isDecorative?: boolean;
 };
 
 /**
  * Renders a tool's icon with layered fallbacks: user-supplied icon URL, mapped brand asset, then the shared Wrench glyph.
  */
-export const ToolIcon = ({ name, iconUrl, className }: ToolIconProps) => {
+export const ToolIcon = ({
+  name,
+  iconUrl,
+  className,
+  backdropPaddingClassName = "dark:p-0.5",
+  isDecorative = false,
+}: ToolIconProps) => {
   const [hasError, setHasError] = useState(false);
   const basePath = import.meta.env.VITE_WORKSPACE_PATH?.replace(/\/$/, "") || "";
   const brandIcon = getToolIcon(name);
@@ -33,7 +43,10 @@ export const ToolIcon = ({ name, iconUrl, className }: ToolIconProps) => {
       <img
         src={`${basePath}${brandIcon}`}
         alt={name}
-        className={className}
+        className={cn(
+          className,
+          !isDecorative && ["dark:rounded-[3px] dark:bg-white", backdropPaddingClassName],
+        )}
         onError={() => setHasError(true)}
       />
     );

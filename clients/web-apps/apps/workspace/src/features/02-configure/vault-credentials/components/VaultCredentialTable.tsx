@@ -111,7 +111,7 @@ export const VaultCredentialTable = () => {
                           DEFAULT_BRAND_ICON_PATH
                         }
                         alt="icon"
-                        className="size-6"
+                        className="size-6 dark:p-[3px]"
                       />
                     </div>
 

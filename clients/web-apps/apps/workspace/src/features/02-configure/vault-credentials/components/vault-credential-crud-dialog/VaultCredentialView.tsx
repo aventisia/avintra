@@ -138,7 +138,9 @@ export const VaultCredentialView = ({ rowId }: VaultCredentialViewProps) => {
             Icon={AppWindowIcon}
             label="App"
             value={appLabel}
-            prefix={<BrandIcon iconPath={appLogoPath} className="size-4 object-contain" />}
+            prefix={
+              <BrandIcon iconPath={appLogoPath} className="size-4 object-contain dark:p-0.5" />
+            }
           />
           {isCustomApiTool && (
             <RecordFact

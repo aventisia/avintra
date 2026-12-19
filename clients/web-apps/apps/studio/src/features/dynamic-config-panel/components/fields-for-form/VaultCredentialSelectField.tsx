@@ -15,7 +15,7 @@ import { FieldPath, FieldValues, useFormContext } from "react-hook-form";
 
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 import {
-  BUNDLED_ICON_DARK_CLASS,
+  BUNDLED_ICON_DARK_BG_CLASS,
   isBundledAssetSrc,
   resolveAssetSrc,
 } from "@/utils/resolve-asset-src.util";
@@ -118,7 +118,7 @@ const VaultCredentialSelectField = ({
       alt=""
       className={cn(
         "size-4 shrink-0 object-contain",
-        isBundledAssetSrc(rawIcon) && BUNDLED_ICON_DARK_CLASS,
+        isBundledAssetSrc(rawIcon) && BUNDLED_ICON_DARK_BG_CLASS,
       )}
     />
   ) : (

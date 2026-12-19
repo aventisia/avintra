@@ -1,7 +1,7 @@
 import { Badge } from "@avplatform/ui/badge";
 import { MetaLine } from "@avplatform/ui/meta-line";
 
-import { BrandIcon } from "@/components/brand-icon/BrandIcon";
+import { getBrandIconUrl } from "@/components/brand-icon/brand-icon.constant";
 import { pluralize } from "@/utils/pluralize.util";
 
 import {
@@ -46,8 +46,9 @@ export const ProviderHero = ({
   isMuted,
 }: ProviderHeroProps) => (
   <section className="relative isolate overflow-hidden rounded-lg bg-surface px-5 py-4 ring-1 ring-line">
-    <BrandIcon
-      iconPath={getProviderIconPath(provider)}
+    <img
+      src={getBrandIconUrl(getProviderIconPath(provider))}
+      alt=""
       className="pointer-events-none absolute -bottom-10 right-28 -z-10 size-40 rotate-[-12deg] object-contain opacity-[0.06] grayscale"
     />
     <div className="flex items-start gap-4">

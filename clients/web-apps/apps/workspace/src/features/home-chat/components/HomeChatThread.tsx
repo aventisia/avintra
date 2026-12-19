@@ -10,6 +10,7 @@ import {
 import { Skeleton } from "@avplatform/ui";
 import { ModelProviderEnum } from "@avplatform/ui/enums";
 import { useBranding } from "@avplatform/ui/hooks";
+import { cn } from "@avplatform/ui/lib";
 import { ModelPicker } from "@avplatform/ui/model-picker";
 import { useBaseLayoutStore, useUserSessionStore } from "@avplatform/ui/stores";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -385,7 +386,7 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
                 allowAuto={false}
                 disabled
                 renderIcon={(icon, className) => (
-                  <BrandIcon iconPath={icon} className={className} />
+                  <BrandIcon iconPath={icon} className={cn(className, "dark:p-px")} />
                 )}
               />
             </div>
@@ -405,7 +406,9 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
               onChange={selectModel}
               allowAuto={false}
               footer={isAdminRoleSelected ? <HomeChatConfigureModelsLink /> : undefined}
-              renderIcon={(icon, className) => <BrandIcon iconPath={icon} className={className} />}
+              renderIcon={(icon, className) => (
+                <BrandIcon iconPath={icon} className={cn(className, "dark:p-px")} />
+              )}
             />
             {selectedModel?.supportsEffort && (
               <ChatEffortPicker value={effort} onChange={selectEffort} />

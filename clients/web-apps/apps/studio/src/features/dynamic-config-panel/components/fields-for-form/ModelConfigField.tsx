@@ -24,7 +24,7 @@ import {
 } from "@/features/dynamic-config-panel/constants/model-providers";
 import { SearchableSelectField } from "@/react-toolkit/ui/searchable-select/SearchableSelectField";
 import { getProviderBrandIcon } from "@/utils/provider-brand-icons.util";
-import { BUNDLED_ICON_DARK_CLASS } from "@/utils/resolve-asset-src.util";
+import { BUNDLED_ICON_DARK_BG_CLASS } from "@/utils/resolve-asset-src.util";
 
 import { embeddingModelProviders } from "../../constants/embedding-model-providers";
 import { sttModelProviders } from "../../constants/stt-model-provider";
@@ -543,7 +543,11 @@ const ModelConfigField = ({
                     onChange={pickModel}
                     allowAuto={false}
                     renderIcon={(icon, className) => (
-                      <img src={icon} alt="" className={cn(className, BUNDLED_ICON_DARK_CLASS)} />
+                      <img
+                        src={icon}
+                        alt=""
+                        className={cn(className, BUNDLED_ICON_DARK_BG_CLASS, "dark:p-px")}
+                      />
                     )}
                     disabled={!isInitialized || isProviderPickerDisabled}
                     placeholder={isLoading ? "Loading models..." : "Select a model"}
@@ -562,7 +566,7 @@ const ModelConfigField = ({
                 <img
                   src={basePath + providerIcon}
                   alt=""
-                  className={cn("mb-1 h-5 w-5 shrink-0", BUNDLED_ICON_DARK_CLASS)}
+                  className={cn("mb-1 h-5 w-5 shrink-0", BUNDLED_ICON_DARK_BG_CLASS)}
                 />
               )}
               <div className="flex-grow">

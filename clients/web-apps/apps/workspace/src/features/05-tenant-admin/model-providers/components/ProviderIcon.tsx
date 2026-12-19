@@ -10,5 +10,9 @@ type ProviderIconProps = {
 };
 
 export const ProviderIcon = ({ provider }: ProviderIconProps) => (
-  <BrandIcon iconPath={getProviderIconPath(provider)} alt={provider.label} className="h-6 w-6" />
+  <BrandIcon
+    iconPath={getProviderIconPath(provider)}
+    alt={provider.label}
+    className="h-6 w-6 dark:p-[3px]"
+  />
 );

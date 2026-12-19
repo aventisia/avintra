@@ -61,7 +61,7 @@ const POPULAR_VALUES = new Set([
 const AppIcon = ({ value }: { value: string }) => (
   <BrandIcon
     iconPath={getVaultCredentialAppIcon(value) ?? DEFAULT_BRAND_ICON_PATH}
-    className="size-4 shrink-0 object-contain"
+    className="size-4 shrink-0 object-contain dark:p-0.5"
     onError={(event) => {
       event.currentTarget.src = getBrandIconUrl(DEFAULT_BRAND_ICON_PATH);
     }}
