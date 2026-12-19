@@ -10,7 +10,7 @@ public interface IChatArtifactsService
     /// </summary>
     /// <param name="conversationId">The unique identifier of the conversation.</param>
     /// <returns>A service response containing the conversation artifacts.</returns>
-    Task<ServiceResponse<IEnumerable<ChatArtifactDto>>> GetChatArtifactsAsync(Guid conversationId);
+    Task<ServiceResponse<IEnumerable<ChatArtifactDto>>> GetChatArtifactsAsync(Guid conversationId, bool withContent = true);
 
     /// <summary>
     /// Retrieves list of all chat artifacts.

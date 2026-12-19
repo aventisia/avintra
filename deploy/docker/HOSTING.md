@@ -89,6 +89,8 @@ sudo install -o root -g root -m 755 /tmp/deploy.sh /opt/avintra/deploy.sh
 | `ON_PREM_TENANT_ID`                    | Global Admin → **On-prem Tenants**                | Same                                  |
 | `ON_PREM_INSTANCE_KEY`                 | This server's instance key                        | Production instance key               |
 
+The storage account also holds the original of every file a person attaches in chat (so the code sandbox can open it) until the chat or file is deleted; size it with that in mind.
+
 Also uncomment and set:
 
 - **Razorpay:** `RAZORPAY_ENABLED=true` plus `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (test keys on UAT, live on production).

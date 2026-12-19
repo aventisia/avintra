@@ -53,7 +53,7 @@ public static class ChatArtifactsHelpers
         ".pdf", ".doc", ".docx", ".txt", ".md",
         ".csv", ".tsv", ".json", ".xml",
         ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp",
-        ".xls", ".xlsx", ".ppt", ".pptx",
+        ".xls", ".xlsx", ".ods", ".ppt", ".pptx",
     };
 
     private static readonly HashSet<string> DeniedMimeTypes = new(StringComparer.OrdinalIgnoreCase)
@@ -156,7 +156,8 @@ public static class ChatArtifactsHelpers
             mimeType.Contains("officedocument", StringComparison.OrdinalIgnoreCase) ||
             mimeType.Contains("msword", StringComparison.OrdinalIgnoreCase) ||
             mimeType.Contains("ms-excel", StringComparison.OrdinalIgnoreCase) ||
-            mimeType.Contains("ms-powerpoint", StringComparison.OrdinalIgnoreCase);
+            mimeType.Contains("ms-powerpoint", StringComparison.OrdinalIgnoreCase) ||
+            mimeType.Equals("application/vnd.oasis.opendocument.spreadsheet", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string? ValidateFile(string file)
@@ -209,6 +210,25 @@ public static class ChatArtifactsHelpers
         var padding = base64.EndsWith("==") ? 2 : base64.EndsWith('=') ? 1 : 0;
         sizeBytes = base64.Length * 3L / 4 - padding;
         return true;
+    }
+
+    /// <summary>
+    /// Decodes a base64 data URL into its bytes.
+    /// </summary>
+    /// <param name="dataUrl">Data URL to decode.</param>
+    /// <returns>The bytes, or null when the value is not a valid base64 data URL.</returns>
+    public static byte[]? TryDecodeBase64DataUrl(string dataUrl)
+    {
+        var commaIndex = dataUrl.IndexOf(',');
+        if (commaIndex < 0 ||
+            !dataUrl.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
+            !dataUrl[..commaIndex].EndsWith(";base64", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var bytes = new byte[(dataUrl.Length - commaIndex - 1) * 3 / 4 + 3];
+        return Convert.TryFromBase64Chars(dataUrl.AsSpan(commaIndex + 1), bytes, out var written)
+            ? bytes[..written]
+            : null;
     }
 
     /// <summary>
