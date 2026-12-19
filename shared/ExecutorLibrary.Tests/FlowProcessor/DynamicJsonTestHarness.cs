@@ -32,6 +32,8 @@ public static class DynamicJsonTestHarness
 
         failures += NodeLogRedactionTestHarness.Run();
 
+        failures += Base64HelperTestHarness.Run();
+
         failures += CloudConnectorAuthErrorsTestHarness.Run();
 
         failures += ChatAgent.ChatAgentHomeHarness.Run();

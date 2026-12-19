@@ -58,7 +58,7 @@
       "type": "select",
       "name": "Base64Variant",
       "label": "Base64 Variant",
-      "description": "The Base64 alphabet to emit: Standard, URL-safe, or Auto (behaves as Standard). URL-safe uses '-' and '_' with no '=' padding.",
+      "description": "The Base64 format to emit: Standard, URL-safe, Auto (behaves as Standard), or Data URL (uses the MIME Type input and standard alphabet). URL-safe uses \u0027-\u0027 and \u0027_\u0027 with no \u0027=\u0027 padding.",
       "defaultValue": "Standard",
       "required": false,
       "selectOptions": [
@@ -76,8 +76,22 @@
           "label": "Auto",
           "value": "Auto",
           "description": "Decode-only: accepts both alphabets; on encode behaves as Standard."
+        },
+        {
+          "label": "Data URL",
+          "value": "DataUrl",
+          "description": "Data URL (\u0027data:\u003Cmime-type\u003E;base64,\u003Cdata\u003E\u0027). Encode uses the MIME Type input and standard Base64 with \u0027=\u0027 padding; decode accepts a Data URL or raw Base64."
         }
       ]
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "MimeType",
+      "label": "MIME Type",
+      "description": "The MIME type written into the Data URL header when Base64 Variant is Data URL. Defaults to application/octet-stream.",
+      "defaultValue": "application/octet-stream",
+      "required": false
     },
     {
       "direction": "Output",
