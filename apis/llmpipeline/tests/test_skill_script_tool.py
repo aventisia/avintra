@@ -543,7 +543,7 @@ def test_an_office_file_becomes_a_chat_artifact(commercial, monkeypatch):
 
     assert not is_error
     assert json.loads(content)["files_saved_to_chat"] == ["report.xlsx"]
-    assert len(posted) == 1
+    assert [request.method for request in posted if request.method == "POST"] == ["POST"]
 
 
 def test_refuses_a_skill_with_too_many_files(commercial):

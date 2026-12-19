@@ -53,10 +53,11 @@ async def run_python(code: str, timeout_seconds: int = DEFAULT_TIMEOUT_S) -> dic
     Use it for calculations, data analysis, charts and building files. Each call starts a
     fresh process, so keep state in files rather than variables. Files written to
     /workspace/outputs/ are attached to the chat (png, jpg, svg, csv, json, txt, html, pdf,
-    xlsx, docx, pptx; up to 10 MB each). Text files the user attached to the chat are copied to
-    /workspace/inputs/ under their own names before each run (a spreadsheet or Word document
-    arrives as its extracted text, named like report.xlsx.txt), so read them there instead of
-    pasting their content into the code. Installed: pandas, numpy, scipy, scikit-learn, statsmodels,
+    xlsx, docx, pptx; up to 10 MB each). Files the user attached to the chat are in
+    /workspace/inputs/ under their own names as the original files (a real .xlsx, .docx, .pdf or image),
+    so open them there instead of pasting their content into the code. When an original could not be
+    saved, a text, Word or spreadsheet file arrives as its extracted text instead (named like
+    report.xlsx.txt); the run result says which. Installed: pandas, numpy, scipy, scikit-learn, statsmodels,
     matplotlib, seaborn, openpyxl, xlsxwriter, python-docx, python-pptx, pypdf, reportlab, pillow,
     beautifulsoup4, lxml, defusedxml. The network is closed except PyPI: pip install works only when this server
     allows it, and nothing else can be downloaded. Work in /workspace (or /tmp). The sandbox is removed after
@@ -140,7 +141,7 @@ async def run_python_call(
                 return "The skill's script could not be copied into the sandbox.", True
         if skill_files:
             await stage_skill_files(backend, ref, skill_files)
-        await stage_attachments(backend, ref, attachments)
+        text_copies = await stage_attachments(backend, ref, attachments, restore.originals)
         result = await backend.exec(ref, code, timeout_s)
         outcomes = []
         if result.files:
@@ -174,7 +175,7 @@ async def run_python_call(
             "Tell the user and carry on without running code.",
             True,
         )
-    return _describe(result, outcomes, ref.previous_end, restore), False
+    return _describe(result, outcomes, ref.previous_end, restore, text_copies), False
 
 
 def _clamp_timeout(value) -> int:
@@ -190,7 +191,11 @@ def _clip(text: str, truncated: bool) -> str:
 
 
 def _describe(
-    result: ExecResult, outcomes, previous_end: str | None = None, restore: RestoreReport | None = None
+    result: ExecResult,
+    outcomes,
+    previous_end: str | None = None,
+    restore: RestoreReport | None = None,
+    text_copies: Sequence[str] = (),
 ) -> str:
     report = {
         "exit_code": result.exit_code,
@@ -210,6 +215,11 @@ def _describe(
             f"workspace, so working files from earlier runs are gone{kept}."
         )
     notes.extend(_restore_notes(restore))
+    if text_copies:
+        notes.append(
+            "These attached files have only a text copy in /workspace/inputs/, because the original could not be used: "
+            f"{', '.join(text_copies)}."
+        )
     if result.timed_out:
         notes.append("The run hit its time limit and was stopped.")
     if result.oom_killed:
@@ -237,6 +247,11 @@ def _restore_notes(restore: RestoreReport | None) -> list[str]:
             "Files from this chat were restored into /workspace/outputs/ under their own names: "
             f"{', '.join(restore.restored)}. Open and change them there; a file you change is saved as a new version, "
             "and one you leave alone is not saved again."
+        )
+    if restore.placed_originals:
+        notes.append(
+            "Files the user attached were placed in /workspace/inputs/ as the original files under their own names: "
+            f"{', '.join(restore.placed_originals)}."
         )
     if restore.skipped:
         shown = restore.skipped[:MAX_REPORTED_SKIPPED]
