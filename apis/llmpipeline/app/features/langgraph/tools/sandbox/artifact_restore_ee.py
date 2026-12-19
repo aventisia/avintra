@@ -13,6 +13,7 @@ from app.core.config import settings, workspace_api_url
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.tools.sandbox.artifact_upload_ee import MAX_ARTIFACT_BYTES, OUTPUTS_DIR, artifact_name
+from app.features.langgraph.tools.sandbox.attachment_staging_ee import INPUTS_DIR
 from app.features.langgraph.tools.sandbox.backend_ee import FileTooLarge, PathNotAllowed, SandboxBackend, SandboxError, SandboxRef
 from app.features.langgraph.tools.sandbox.workspace_memory_ee import remember
 
@@ -23,13 +24,17 @@ RESTORE_DEADLINE_S = 45
 MAX_REPORTED_SKIPPED = 20
 REMEMBERED_WORKSPACES = 512
 GENERATED_ORIGIN = "Generated"
+UPLOADED_ORIGIN = "Uploaded"
 
 _restored: OrderedDict[str, None] = OrderedDict()
+_originals: OrderedDict[str, dict[str, str]] = OrderedDict()
 
 
 @dataclass
 class RestoreReport:
     restored: list[str] = field(default_factory=list)
+    placed_originals: list[str] = field(default_factory=list)
+    originals: frozenset[str] = frozenset()
     skipped: list[tuple[str, str]] = field(default_factory=list)
     unreachable: bool = False
 
@@ -42,8 +47,9 @@ async def restore_chat_files(
     backend: SandboxBackend, ref: SandboxRef, user: User, conversation_id: str | None
 ) -> RestoreReport:
     report = RestoreReport()
-    if ref.workspace_id in _restored:
-        return report
+    placed = remember(_originals, ref.workspace_id, {}, REMEMBERED_WORKSPACES)
+    report.originals = frozenset(placed)
+    generated_done = ref.workspace_id in _restored
     try:
         conversation_guid = str(UUID(conversation_id or ""))
     except ValueError:
@@ -52,12 +58,19 @@ async def restore_chat_files(
     try:
         async with asyncio.timeout(RESTORE_DEADLINE_S):
             async with httpx.AsyncClient(timeout=httpx.Timeout(60.0), verify=settings.SSL_VERIFY) as client:
-                candidates = await _latest_generated_files(client, user, conversation_guid)
-                await _copy(client, backend, ref, user, candidates, report)
+                stored = await _stored_files(client, user, conversation_guid)
+                uploaded = [
+                    (item, INPUTS_DIR)
+                    for item in _latest_files(stored, UPLOADED_ORIGIN)
+                    if placed.get(artifact_name(item["name"])) != item.get("id")
+                ]
+                generated = [] if generated_done else [(item, OUTPUTS_DIR) for item in _latest_files(stored, GENERATED_ORIGIN)]
+                await _copy(client, backend, ref, user, uploaded + generated, report, placed)
     except TimeoutError:
         logger.warning("restoring the chat's files into the sandbox took too long")
         report.unreachable = True
         remember(_restored, ref.workspace_id, None, REMEMBERED_WORKSPACES)
+        report.originals = frozenset(placed)
         return report
     except _ChatFilesUnreachable:
         logger.warning("could not read the chat's files to restore them into the sandbox")
@@ -66,21 +79,27 @@ async def restore_chat_files(
     except SandboxError:
         logger.warning("could not copy the chat's files into the sandbox")
         report.unreachable = True
+        report.originals = frozenset(placed)
         return report
 
     remember(_restored, ref.workspace_id, None, REMEMBERED_WORKSPACES)
+    report.originals = frozenset(placed)
     return report
 
 
-async def _latest_generated_files(client: httpx.AsyncClient, user: User, conversation_guid: str) -> list[dict]:
-    response = await _get(client, user, f"/assist/chat-artifacts/list/{conversation_guid}")
+async def _stored_files(client: httpx.AsyncClient, user: User, conversation_guid: str) -> list[dict]:
+    response = await _get(client, user, f"/assist/chat-artifacts/list/{conversation_guid}?withContent=false")
     if response.status_code == 404:
         return []
+    return _items(response)
+
+
+def _latest_files(stored: list[dict], origin: str) -> list[dict]:
     latest: dict[str, dict] = {}
-    for item in _items(response):
+    for item in stored:
         name = item.get("name")
         version = item.get("versionNumber")
-        if item.get("origin") != GENERATED_ORIGIN or not isinstance(name, str) or not isinstance(version, int):
+        if item.get("origin") != origin or not isinstance(name, str) or not isinstance(version, int):
             continue
         key = name.lower()
         if key not in latest or version > latest[key]["versionNumber"]:
@@ -93,14 +112,15 @@ async def _copy(
     backend: SandboxBackend,
     ref: SandboxRef,
     user: User,
-    candidates: list[dict],
+    candidates: list[tuple[dict, str]],
     report: RestoreReport,
+    placed: dict[str, str],
 ) -> None:
     total = 0
-    for item in candidates:
+    for item, directory in candidates:
         name = artifact_name(item["name"])
         size = item.get("sizeBytes")
-        problem = _problem(name, size, len(report.restored), total)
+        problem = _problem(name, size, len(report.restored) + len(report.placed_originals), total)
         if problem:
             _skip(report, item["name"], problem)
             continue
@@ -112,11 +132,15 @@ async def _copy(
             _skip(report, item["name"], "the file is larger than 10 MB")
             continue
         try:
-            await backend.write_file(ref, f"{OUTPUTS_DIR}/{name}", data)
+            await backend.write_file(ref, f"{directory}/{name}", data)
         except (PathNotAllowed, FileTooLarge):
             _skip(report, item["name"], "the file could not be placed in the sandbox")
             continue
-        report.restored.append(name)
+        if directory == INPUTS_DIR:
+            report.placed_originals.append(name)
+            placed[name] = str(item.get("id"))
+        else:
+            report.restored.append(name)
         total += max(size, len(data))
 
 

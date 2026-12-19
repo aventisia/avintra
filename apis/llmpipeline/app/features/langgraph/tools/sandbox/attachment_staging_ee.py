@@ -8,6 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from app.core.logger import logger
+from app.features.langgraph.tools.sandbox.artifact_upload_ee import artifact_name
 from app.features.langgraph.tools.sandbox.backend_ee import (
     SandboxBackend,
     SandboxError,
@@ -50,10 +51,15 @@ def attachments_in(messages: Iterable) -> list[Attachment]:
     return found
 
 
-async def stage_attachments(backend: SandboxBackend, ref: SandboxRef, attachments: Iterable[Attachment]) -> None:
-    files = _plan(attachments)
+async def stage_attachments(
+    backend: SandboxBackend,
+    ref: SandboxRef,
+    attachments: Iterable[Attachment],
+    originals: frozenset[str] = frozenset(),
+) -> list[str]:
+    files = _plan(attachments, originals)
     if not files:
-        return
+        return []
     done = remember(_staged, ref.workspace_id, set(), REMEMBERED_SESSIONS)
     for file_name, text in files.items():
         marker = hashlib.sha256(f"{file_name}\0{text}".encode()).hexdigest()[:16]
@@ -63,16 +69,19 @@ async def stage_attachments(backend: SandboxBackend, ref: SandboxRef, attachment
             await backend.write_file(ref, f"{INPUTS_DIR}/{file_name}", text.encode("utf-8"))
         except (SandboxGone, SandboxUnavailable):
             logger.warning("could not copy attachments into the sandbox")
-            return
+            return []
         except SandboxError:
             logger.warning("could not copy an attachment into the sandbox")
             continue
         done.add(marker)
+    return list(files)
 
 
-def _plan(attachments: Iterable[Attachment]) -> dict[str, str]:
+def _plan(attachments: Iterable[Attachment], originals: frozenset[str] = frozenset()) -> dict[str, str]:
     files: dict[str, str] = {}
     for attachment in reversed(list(attachments)):
+        if artifact_name(re.split(r"[\\/]", attachment.name)[-1]) in originals:
+            continue
         file_name = _file_name(attachment.name)
         if files.get(file_name, attachment.text) != attachment.text:
             stem, suffix = posixpath.splitext(file_name)

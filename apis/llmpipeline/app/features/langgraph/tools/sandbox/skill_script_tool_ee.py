@@ -47,7 +47,8 @@ async def run_skill_script(
     string in its first argument, followed by any arguments, which it reads like ordinary
     command-line arguments (sys.argv). Passing arguments without inputs leaves the JSON string out,
     so for a script that reads only command-line options pass arguments, [] for none. The skill's
-    other text files are copied beside it at the same relative paths. It has the same packages,
+    other text files are copied beside it at the same relative paths. Files the user attached to the
+    chat are in /workspace/inputs/ under their own names as the original files. It has the same packages,
     limits and closed network as run_python.
 
     Args:
