@@ -1,0 +1,21 @@
+meta {
+  name: Delete older-archive fixture flow
+  type: http
+  seq: 33
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/{{AGENT_VERSIONS_OLDER_ARCHIVED_FLOW_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+script:post-response {
+  test("unpublished older-archive fixture flow is deleted", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

@@ -1,0 +1,32 @@
+meta {
+  name: Login as MY user
+  type: http
+  seq: 0
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{MY_EMAIL}}",
+    "pwd": "{{MY_PWD}}"
+  }
+}
+
+script:post-response {
+  test("MY login succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  if (res.getStatus() == 200 && res.getBody()?.data?.accessToken) {
+    bru.setGlobalEnvVar("AGENT_VERSIONS_TOKEN", res.getBody().data.accessToken);
+  }
+}
+
+docs {
+  > Populates `AGENT_VERSIONS_TOKEN` for this folder. Set `MY_EMAIL` and `MY_PWD` via a
+  > Bruno environment or collection secret. Do not commit real credentials.
+}

@@ -102,6 +102,16 @@ export interface FlowsTableDto {
   lastModifiedOn?: Date;
 
   /**
+   * Number of non-archived versions in the current space visible to the viewer.
+   */
+  versionCount?: number | null;
+
+  /**
+   * Visible non-archived versions in the current space, newest first.
+   */
+  versionStatuses?: FlowVersionStatusDto[] | null;
+
+  /**
    * Gets or sets the distinct AI model names referenced by the agent's latest workflow.
    */
   aiModels?: string[];
@@ -110,6 +120,19 @@ export interface FlowsTableDto {
    * Gets or sets the queues linked to the agent (flow).
    */
   queues?: FlowQueueDto[];
+}
+
+/**
+ * Derived state of a version in an agent's history.
+ */
+export type FlowVersionStatusEnum = "Disabled" | "Published" | "Draft";
+
+/**
+ * One version's number and derived status in an agent list summary.
+ */
+export interface FlowVersionStatusDto {
+  versionNumber: number;
+  status: FlowVersionStatusEnum;
 }
 
 /**

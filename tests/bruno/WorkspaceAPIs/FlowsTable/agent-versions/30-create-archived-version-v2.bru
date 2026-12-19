@@ -1,0 +1,28 @@
+meta {
+  name: Add latest version to the older-archive fixture
+  type: http
+  seq: 30
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow-version/create
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+body:json {
+  {
+    "flowId": "{{AGENT_VERSIONS_OLDER_ARCHIVED_FLOW_ID}}"
+  }
+}
+
+script:post-response {
+  test("version 2 is created and stays active", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.versionNumber).to.equal(2);
+  });
+}
