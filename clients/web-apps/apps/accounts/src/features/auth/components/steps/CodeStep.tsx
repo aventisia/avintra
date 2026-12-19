@@ -71,6 +71,7 @@ const ChallengeIdentity = ({ codeChallenge }: { codeChallenge: CodeChallenge }) 
 const CodeStep = ({ intent }: { intent: AuthIntent }) => {
   const codeChallenge = useAuthStore((state) => state.codeChallenge);
   const continueAs = useAuthStore((state) => state.continueAs);
+  const isPasswordless = useAuthStore((state) => state.isPasswordless);
 
   const form = useForm<z.infer<typeof codeFormSchema>>({
     resolver: zodResolver(codeFormSchema),
@@ -82,7 +83,8 @@ const CodeStep = ({ intent }: { intent: AuthIntent }) => {
   if (!codeChallenge) return null;
 
   const { title, description, submitText, pendingText } = getCopy(codeChallenge);
-  const canGoBackToPassword = codeChallenge.purpose === "reset-pwd" && intent !== "reset";
+  const canGoBackToPassword =
+    codeChallenge.purpose === "reset-pwd" && intent !== "reset" && !isPasswordless;
 
   return (
     <AuthStepLayout

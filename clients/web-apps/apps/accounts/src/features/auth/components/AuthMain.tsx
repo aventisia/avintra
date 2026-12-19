@@ -18,6 +18,7 @@ import { CreateStep } from "./steps/CreateStep";
 import { NewPasswordStep } from "./steps/NewPasswordStep";
 import { PasswordStep } from "./steps/PasswordStep";
 import { ResetStartStep } from "./steps/ResetStartStep";
+import { SetPasswordStep } from "./steps/SetPasswordStep";
 import { SocialOnlyStep } from "./steps/SocialOnlyStep";
 import { StartStep } from "./steps/StartStep";
 
@@ -54,6 +55,8 @@ const CurrentStep = ({ intent, step }: AuthMainProps & { step: AuthStep }) => {
       return <NewPasswordStep />;
     case "social-only":
       return <SocialOnlyStep />;
+    case "set-password":
+      return <SetPasswordStep />;
   }
 };
 
