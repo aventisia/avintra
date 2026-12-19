@@ -122,7 +122,7 @@ def fake_plugins(monkeypatch):
 def _resolver(monkeypatch, **credentials):
     calls: list[tuple] = []
 
-    def resolve(provider, credential_name, user):
+    def resolve(provider, credential_name, user, **_kwargs):
         calls.append((provider, credential_name, user))
         return realtime_adapters.CredentialResolution(
             kwargs=credentials,
@@ -448,7 +448,7 @@ def test_a_credential_less_setup_is_rejected_as_credentials_unavailable(
 def test_unresolvable_credential_is_rejected_as_credentials_unavailable(
     monkeypatch, fake_plugins
 ):
-    def resolve(*_args):
+    def resolve(*_args, **_kwargs):
         raise RuntimeError("vault unavailable")
 
     monkeypatch.setattr(realtime_adapters, "resolve_credentials", resolve)

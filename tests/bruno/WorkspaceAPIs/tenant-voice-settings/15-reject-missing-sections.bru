@@ -1,0 +1,31 @@
+meta {
+  name: Reject save with a missing section
+  type: http
+  seq: 15
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "dictation": {
+          "enabled": true,
+          "usesPlatformCredits": true
+      }
+  }
+}
+
+script:post-response {
+  test("both sections are required", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(String(res.getBody())).to.equal("Both Dictation and Read aloud settings are required.");
+  });
+}

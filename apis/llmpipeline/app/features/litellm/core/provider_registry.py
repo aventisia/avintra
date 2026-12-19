@@ -10,6 +10,9 @@
 # `provider/model` string (e.g. "openai/gpt-4o-mini").
 from __future__ import annotations
 
+import re
+from functools import lru_cache
+
 import litellm
 from fastapi import HTTPException
 
@@ -26,6 +29,16 @@ PROVIDER_ALIASES: dict[str, str] = {
     "vertex": "vertex_ai",
     "amazon_nova": "bedrock",
     "amazon-nova": "bedrock",
+}
+
+_KNOWN_PROVIDER_TOKENS = {
+    "azure_ai",
+    "aws_polly",
+    "vertex_ai",
+    "a2a_agent",
+    "amazon_nova",
+    "nano-gpt",
+    "ollamacloud",
 }
 
 # Providers whose model list comes live from the provider's own API (using the selected
@@ -55,12 +68,38 @@ CAPABILITY_BY_MODE: dict[str, str] = {
 }
 
 
+def _compact_provider(value: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", value.strip().lower())
+
+
+@lru_cache(maxsize=1)
+def _provider_lookup() -> dict[str, str]:
+    lookup: dict[str, str] = {}
+    for alias, canonical in PROVIDER_ALIASES.items():
+        lookup[_compact_provider(alias)] = canonical
+    tokens = (
+        set(PROVIDER_MODEL_MAP)
+        | set(OLLAMA_PROVIDERS)
+        | set(LIVE_SOURCE_PROVIDERS)
+        | set(PROVIDER_ALIASES.values())
+        | _KNOWN_PROVIDER_TOKENS
+        | _litellm_providers()
+    )
+    for token in sorted(tokens):
+        if not token:
+            continue
+        lookup.setdefault(_compact_provider(token), token.strip().lower())
+    return lookup
+
+
 def normalize_provider(provider: str) -> str:
     """Resolve a user-facing provider alias to its LiteLLM prefix."""
     if not provider:
         return provider
     normalized = provider.strip().lower()
-    return PROVIDER_ALIASES.get(normalized, normalized)
+    if normalized in PROVIDER_ALIASES:
+        return PROVIDER_ALIASES[normalized]
+    return _provider_lookup().get(_compact_provider(normalized), normalized)
 
 
 def capability_for_model(model: str) -> str | None:

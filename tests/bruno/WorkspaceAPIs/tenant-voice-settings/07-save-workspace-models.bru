@@ -1,0 +1,81 @@
+meta {
+  name: TA saves OpenAI Dictation and browser Read aloud
+  type: http
+  seq: 7
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "dictation": {
+          "enabled": true,
+          "usesPlatformCredits": false,
+          "providerType": "OpenAI",
+          "modelId": "gpt-4o-mini-transcribe"
+      },
+      "readAloud": {
+          "enabled": true,
+          "providerType": null,
+          "modelId": null,
+          "voiceId": null
+      }
+  }
+}
+
+script:post-response {
+  test("the tenant admin saves the workspace voice models", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.message).to.equal("Voice settings saved successfully.");
+  });
+
+  if (res.getStatus() == 200) {
+    const data = res.getBody()?.data;
+    const dictation = data?.dictation;
+    const readAloud = data?.readAloud;
+
+    test("the response reports the saved Dictation model in effect", function() {
+      expect(dictation.enabled).to.equal(true);
+      expect(dictation.providerType).to.equal("OpenAI");
+      expect(dictation.provider).to.equal("openai");
+      expect(dictation.modelId).to.equal("gpt-4o-mini-transcribe");
+      expect(dictation.credentialName).to.equal(bru.getVar("VOICE_TEST_CREDENTIAL_NAME"));
+      expect(dictation.usesPlatformCredits).to.equal(false);
+      expect(dictation.savedProviderType).to.equal("OpenAI");
+      expect(dictation.savedModelId).to.equal("gpt-4o-mini-transcribe");
+      expect(dictation.savedUsesPlatformCredits).to.equal(false);
+      expect(dictation.savedChoiceInEffect).to.equal(true);
+      expect(dictation.warning).to.equal(null);
+    });
+
+    test("the response reports browser Read aloud without a saved model", function() {
+      expect(readAloud.enabled).to.equal(true);
+      expect(readAloud.providerType).to.equal(null);
+      expect(readAloud.provider).to.equal(null);
+      expect(readAloud.modelId).to.equal(null);
+      expect(readAloud.credentialName).to.equal(null);
+      expect(readAloud.voiceId).to.equal(null);
+      expect(readAloud.savedProviderType).to.equal(null);
+      expect(readAloud.savedModelId).to.equal(null);
+      expect(readAloud.savedVoiceId).to.equal(null);
+      expect(readAloud.savedChoiceInEffect).to.equal(null);
+      expect(readAloud.warning).to.equal(null);
+    });
+
+    test("the response carries no keys, credential identifiers or provider URLs", function() {
+      const raw = JSON.stringify(res.getBody());
+      expect(raw).to.not.include("credentialId");
+      expect(raw).to.not.include("providerUrl");
+      expect(raw).to.not.include("apiKey");
+      expect(raw).to.not.include("sk-bruno-voice-test-placeholder");
+    });
+  }
+}

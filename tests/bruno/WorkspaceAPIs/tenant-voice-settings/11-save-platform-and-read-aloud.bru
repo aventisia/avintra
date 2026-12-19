@@ -1,0 +1,71 @@
+meta {
+  name: TA saves disabled platform Dictation and a Read aloud model with voice
+  type: http
+  seq: 11
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "dictation": {
+          "enabled": false,
+          "usesPlatformCredits": true,
+          "providerType": "OpenAI",
+          "modelId": "ignored-when-using-platform-credits"
+      },
+      "readAloud": {
+          "enabled": false,
+          "providerType": "OpenAI",
+          "modelId": "gpt-4o-mini-tts",
+          "voiceId": "  alloy  "
+      }
+  }
+}
+
+script:post-response {
+  test("the platform Dictation choice is saved with disabled flags and a trimmed voice", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+    const dictation = data?.dictation;
+    const readAloud = data?.readAloud;
+
+    expect(dictation.enabled).to.equal(false);
+    expect(dictation.providerType).to.equal("ElevenLabs");
+    expect(dictation.provider).to.equal("elevenlabs");
+    expect(dictation.modelId).to.equal("scribe_v2");
+    expect(dictation.credentialName).to.equal(null);
+    expect(dictation.usesPlatformCredits).to.equal(true);
+    expect(dictation.savedProviderType).to.equal("ElevenLabs");
+    expect(dictation.savedModelId).to.equal("scribe_v2");
+    expect(dictation.savedUsesPlatformCredits).to.equal(true);
+    expect(dictation.savedChoiceInEffect).to.equal(true);
+    expect(dictation.warning).to.equal(null);
+
+    expect(readAloud.enabled).to.equal(false);
+    expect(readAloud.providerType).to.equal("OpenAI");
+    expect(readAloud.provider).to.equal("openai");
+    expect(readAloud.modelId).to.equal("gpt-4o-mini-tts");
+    expect(readAloud.credentialName).to.equal(bru.getVar("VOICE_TEST_CREDENTIAL_NAME"));
+    expect(readAloud.voiceId).to.equal("alloy");
+    expect(readAloud.savedProviderType).to.equal("OpenAI");
+    expect(readAloud.savedModelId).to.equal("gpt-4o-mini-tts");
+    expect(readAloud.savedVoiceId).to.equal("alloy");
+    expect(readAloud.savedChoiceInEffect).to.equal(true);
+    expect(readAloud.warning).to.equal(null);
+  });
+}
+
+docs {
+  > Choosing platform credits ignores any submitted model and runs ElevenLabs
+  > `scribe_v2` on platform credits. A Read aloud model may carry an optional
+  > trimmed `voiceId`, and both sections persist their enabled flags.
+}

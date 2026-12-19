@@ -44,6 +44,9 @@ class OpenAIProvider(BaseLLMProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=llm_request.provider,
+                model=llm_request.model,
+                capability="text",
             )
 
             if credential:
@@ -172,6 +175,9 @@ class OpenAIProvider(BaseLLMProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=llm_request.provider,
+                model=llm_request.model,
+                capability="text",
             )
 
             if credential:
@@ -689,7 +695,13 @@ class OpenAIProvider(BaseLLMProvider):
             }
 
         # Resolve the vault credential name for attribution
-        credential_name = resolve_credential_name(llm_request.credential_name, jwt=jwt)
+        credential_name = resolve_credential_name(
+            llm_request.credential_name,
+            jwt=jwt,
+            provider=llm_request.provider,
+            model=llm_request.model,
+            capability="text",
+        )
 
         # Helper to build entry (DRY)
         def build_entry(service_type, tokens):
@@ -738,6 +750,9 @@ class OpenAIProvider(BaseLLMProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=embedding_request.provider,
+                model=embedding_request.model,
+                capability="embedding",
             )
 
             if credential:
@@ -923,7 +938,13 @@ class OpenAIProvider(BaseLLMProvider):
             return []
 
         # Resolve the vault credential name for attribution
-        credential_name = resolve_credential_name(embedding_request.credential_name, jwt=jwt)
+        credential_name = resolve_credential_name(
+            embedding_request.credential_name,
+            jwt=jwt,
+            provider=embedding_request.provider,
+            model=embedding_request.model,
+            capability="embedding",
+        )
 
         # Build and return usage payload
         return [{

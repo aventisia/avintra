@@ -33,7 +33,7 @@ def test_chat_completion_sends_no_sampling_params(monkeypatch):
     monkeypatch.setattr(
         litellm_service_module,
         "resolve_credentials",
-        lambda *args: SimpleNamespace(credential_name=None, kwargs={}),
+        lambda *args, **kwargs: SimpleNamespace(credential_name=None, kwargs={}),
     )
 
     request = LLMGenerationRequest.model_validate(

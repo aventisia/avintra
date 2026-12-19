@@ -23,7 +23,7 @@ import { workspaceChatSessionHost } from "@/features/04-assist/workspace-chat/ut
 import {
   findModelProviderDefinition,
   getProviderIconByType,
-} from "@/features/05-tenant-admin/model-providers/constants/model-provider-definitions";
+} from "@/features/05-tenant-admin/model-providers";
 
 import { getConversation, updateLandingConversationSettings } from "../apis/conversation.apis";
 import { transcribeSpeech } from "../apis/speech.apis";
@@ -78,6 +78,7 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
     models,
     groups,
     speechModel,
+    dictationEnabled,
     hasUsableModel,
     isSuccess: areModelsLoaded,
     isError: haveModelsFailed,
@@ -370,7 +371,9 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
           : props.conversationId
             ? `home:${props.conversationId}`
             : HOME_CHAT_NEW_DRAFT_KEY,
-        transcribe: (audio) => transcribeSpeech(audio, speechModel, props.conversationId),
+        transcribe: dictationEnabled
+          ? (audio) => transcribeSpeech(audio, speechModel, props.conversationId)
+          : undefined,
         connectors: isAgentChat ? undefined : connectors,
         isConnectorsLoading: areConnectorsLoading,
         composerTools: isRestoringSettings ? (

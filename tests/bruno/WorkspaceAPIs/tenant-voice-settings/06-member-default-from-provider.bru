@@ -1,0 +1,40 @@
+meta {
+  name: Unsaved workspace defaults Dictation to the first usable STT model
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TU_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the member reads effective settings once the provider exists", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  const dictation = res.getBody()?.data?.dictation;
+  if (res.getStatus() == 200 && dictation?.savedChoiceInEffect === null) {
+    test("an unsaved workspace default uses the provider's enabled STT model", function() {
+      expect(dictation.enabled).to.equal(true);
+      expect(dictation.providerType).to.equal("OpenAI");
+      expect(dictation.provider).to.equal("openai");
+      expect(dictation.modelId).to.equal("gpt-4o-mini-transcribe");
+      expect(dictation.credentialName).to.equal(bru.getVar("VOICE_TEST_CREDENTIAL_NAME"));
+      expect(dictation.usesPlatformCredits).to.equal(false);
+      expect(dictation.warning).to.equal(null);
+    });
+  }
+}
+
+docs {
+  > With no saved choice, the default is the first enabled speech-to-text model on
+  > an active-credential provider; the platform model remains the fallback when no
+  > such provider exists. The assertion only runs while no saved row exists.
+}

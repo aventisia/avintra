@@ -1,0 +1,36 @@
+meta {
+  name: Reject an STT model as the Read aloud model
+  type: http
+  seq: 20
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "dictation": {
+          "enabled": true,
+          "usesPlatformCredits": true
+      },
+      "readAloud": {
+          "enabled": true,
+          "providerType": "OpenAI",
+          "modelId": "gpt-4o-mini-transcribe"
+      }
+  }
+}
+
+script:post-response {
+  test("Read aloud requires a TTS-enabled model", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(String(res.getBody())).to.equal("The chosen Read aloud model is not enabled for text-to-speech on Models.");
+  });
+}

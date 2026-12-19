@@ -235,7 +235,13 @@ def _post_byok_usage(req: LLMGenerationRequest, resp: LLMGenerationResponse, use
     if not should_record_byok(req.credential_name):
         return
     try:
-        display_name = resolve_credential_name(req.credential_name, user)
+        display_name = resolve_credential_name(
+            req.credential_name,
+            user,
+            provider=req.provider,
+            model=req.model,
+            capability="text",
+        )
         entries = []
         if (resp.input_tokens or 0) > 0:
             service = get_credit_service_type(req.provider, req.model, "input")

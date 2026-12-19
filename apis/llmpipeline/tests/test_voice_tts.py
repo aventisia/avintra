@@ -288,7 +288,7 @@ def test_pronunciations_are_forwarded_and_replaced_by_the_provider(monkeypatch):
         return _wav_bytes()
 
     monkeypatch.setattr(litellm_service, "synthesize", _transport)
-    monkeypatch.setattr(litellm_tts_provider, "resolve_credential_name", lambda name, user: name)
+    monkeypatch.setattr(litellm_tts_provider, "resolve_credential_name", lambda name, user, **_kwargs: name)
 
     adapter = LiteLLMTTS(
         request=build_tts_request(_claims(), AGENT_SETTINGS),

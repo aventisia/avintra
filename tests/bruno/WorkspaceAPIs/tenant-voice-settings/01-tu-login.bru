@@ -1,0 +1,33 @@
+meta {
+  name: TU login and obtain access token
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+      "email": "{{TU_EMAIL}}",
+      "pwd": "{{TU_PWD}}"
+  }
+}
+
+script:post-response {
+  test("the non-admin member signs in", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data?.accessToken).to.be.a("string");
+  });
+  if (res.getStatus() == 200 && res.getBody()?.data?.accessToken) {
+      bru.setVar("VOICE_TU_ACCESS_TOKEN", res.getBody().data.accessToken);
+  }
+}
+
+docs {
+  > A workspace member without the TA role. Set `TU_EMAIL` and `TU_PWD` via an
+  > environment or `--env-var`. Do not commit real credentials.
+}

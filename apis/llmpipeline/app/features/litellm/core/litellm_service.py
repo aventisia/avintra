@@ -299,6 +299,8 @@ class LiteLLMService:
             request.provider,
             request.credential_name,
             user,
+            model=request.model,
+            capability="text",
         )
         # Carry the resolved vault credential name for BYOK usage attribution.
         request.credential_name = credential_resolution.credential_name
@@ -362,6 +364,8 @@ class LiteLLMService:
             request.provider,
             request.credential_name,
             user,
+            model=request.model,
+            capability="embedding",
         )
         # Carry the resolved vault credential name for BYOK usage attribution.
         request.credential_name = credential_resolution.credential_name
@@ -423,6 +427,8 @@ class LiteLLMService:
             provider,
             credential_name,
             user,
+            model=model,
+            capability="stt",
         )
         kwargs: dict = dict(credential_resolution.kwargs)
         kwargs.update(
@@ -481,6 +487,8 @@ class LiteLLMService:
             provider,
             credential_name,
             user,
+            model=model,
+            capability="tts",
         )
         kwargs: dict = dict(credential_resolution.kwargs)
         
@@ -554,11 +562,19 @@ class LiteLLMService:
         # IMPORTANT NOTE: OpenAI draws images through its image endpoints, never a chat turn.
         conversational = provider != "openai" and _is_conversational_image_model(provider, model)
         text_vision = _is_text_vision_model(provider, model)
+        if text_vision:
+            image_capability = "text"
+        elif operation == "generate" and reference_images and not conversational:
+            image_capability = "image_edit"
+        else:
+            image_capability = "image_generation"
         litellm_model = build_litellm_model(provider, model)
         credential_resolution = resolve_credentials(
             provider,
             credential_name,
             user,
+            model=model,
+            capability=image_capability,
         )
         kwargs: dict = dict(credential_resolution.kwargs)
         kwargs.update(

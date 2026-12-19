@@ -38,6 +38,8 @@ public static class DynamicJsonTestHarness
         failures += ChatAgent.ChatAgentTitleSelectionHarness.Run();
         failures += ChatAgent.LandingSkillSelectionHarness.Run();
 
+        failures += VoiceSettings.TenantVoiceSettingsHarness.Run();
+
         failures += RunCase("DotNotationOnJsonObject", () =>
         {
             var ctx = new FlowExecutionContext();

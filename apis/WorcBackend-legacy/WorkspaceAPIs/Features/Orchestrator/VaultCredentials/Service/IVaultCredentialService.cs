@@ -35,8 +35,13 @@ public interface IVaultCredentialService
     /// <summary>Retrieves a vault credential with decrypted values by its ID.</summary>
     Task<ServiceResponse<VaultCredentialDto>> GetVaultCredentialDetailAsync(Guid vaultCredentialId);
 
-    /// <summary>Retrieves a vault credential with decrypted values by its name.</summary>
-    Task<ServiceResponse<VaultCredentialDto>> GetVaultCredentialDetailByNameAsync(string vaultCredentialName, TenantCredentialAccessEnum tenantAccess = TenantCredentialAccessEnum.None);
+    /// <summary>Retrieves a vault credential with decrypted values by its name, optionally bound to a requested provider/model/capability.</summary>
+    Task<ServiceResponse<VaultCredentialDto>> GetVaultCredentialDetailByNameAsync(
+        string vaultCredentialName,
+        TenantCredentialAccessEnum tenantAccess = TenantCredentialAccessEnum.None,
+        string? provider = null,
+        string? model = null,
+        string? capability = null);
 
     /// <summary>Retrieves the tenant-level vault credentials with no secret values.</summary>
     Task<ServiceResponse<IEnumerable<VaultCredentialDto>>> GetTenantVaultCredentialsAsync();

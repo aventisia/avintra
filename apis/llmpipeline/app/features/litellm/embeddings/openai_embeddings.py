@@ -14,7 +14,14 @@ from ..core.schemas import EmbeddingRequest
 
 async def embed(req: EmbeddingRequest, input_texts: list[str], user: User) -> tuple[list, int | None]:
     # IMPORTANT NOTE: a BYOK resolve can reach the vault over HTTP; keep it off the event loop.
-    resolution = await asyncio.to_thread(resolve_credentials, req.provider, req.credential_name, user)
+    resolution = await asyncio.to_thread(
+        resolve_credentials,
+        req.provider,
+        req.credential_name,
+        user,
+        model=req.model,
+        capability="embedding",
+    )
     # Carry the resolved vault credential name for BYOK usage attribution.
     req.credential_name = resolution.credential_name
     api_key = resolution.kwargs.get("api_key")

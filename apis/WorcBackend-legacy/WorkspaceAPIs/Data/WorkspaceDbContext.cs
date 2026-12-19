@@ -39,6 +39,7 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<ResourceFlowAccess>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<OnPremModel>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<TenantModelProvider>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
+        modelBuilder.Entity<TenantVoiceSettings>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<ConversationMessage>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<VectorStore>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<JobNodeExecutionLog>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
@@ -164,6 +165,11 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<OnPremModel>().Property(e => e.ProviderType).HasConversion(new EnumToStringConverter<OnPremModelProviderEnum>());
         modelBuilder.Entity<OnPremModel>().Property(e => e.Status).HasConversion(new EnumToStringConverter<OnPremModelStatusEnum>());
         modelBuilder.Entity<TenantModelProvider>().Property(e => e.ProviderType).HasConversion(new EnumToStringConverter<LLMProviderTypesEnum>());
+        modelBuilder.Entity<TenantVoiceSettings>().Property(e => e.DictationProviderType).HasConversion(new EnumToStringConverter<LLMProviderTypesEnum>());
+        modelBuilder.Entity<TenantVoiceSettings>().Property(e => e.ReadAloudProviderType).HasConversion(new EnumToStringConverter<LLMProviderTypesEnum>());
+        modelBuilder.Entity<TenantVoiceSettings>().HasIndex(index => index.TenantId).IsUnique();
+        modelBuilder.Entity<TenantVoiceSettings>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<TenantVoiceSettings>().HasOne(one => one.LastModifiedByUser).WithMany().HasForeignKey(f => f.LastModifiedByUserId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantModelProvider>().Property(e => e.EnabledModelIds)
             .HasColumnType("jsonb")
             .HasConversion(
@@ -447,6 +453,7 @@ public class WorkspaceDbContext : DbContext
     public DbSet<EncryptedKeyValue> EncryptedKeyValues { get; set; }
     public DbSet<OnPremModel> OnPremModels { get; set; }
     public DbSet<TenantModelProvider> TenantModelProviders { get; set; }
+    public DbSet<TenantVoiceSettings> TenantVoiceSettings { get; set; }
     public DbSet<VectorStore> VectorStores { get; set; }
     public DbSet<KnowledgeBase> KnowledgeBases { get; set; }
     public DbSet<KnowledgeBaseFile> KnowledgeBaseFiles { get; set; }

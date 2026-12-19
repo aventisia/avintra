@@ -13,7 +13,21 @@ public static class EnabledModelHelpers
         if (string.IsNullOrWhiteSpace(capability))
             return null;
 
-        return Enum.TryParse<ModelCapabilityEnum>(capability.Trim(), true, out var parsed) ? parsed : null;
+        var normalized = new string(capability
+            .Trim()
+            .Where(character => character != '_' && character != '-' && !char.IsWhiteSpace(character))
+            .ToArray());
+        if (normalized.Length == 0)
+            return null;
+
+        var unsigned = normalized[0] is '+' or '-' ? normalized[1..] : normalized;
+        if (unsigned.Length == 0 || unsigned.All(char.IsDigit))
+            return null;
+
+        return Enum.TryParse<ModelCapabilityEnum>(normalized, true, out var parsed)
+            && Enum.IsDefined(typeof(ModelCapabilityEnum), parsed)
+                ? parsed
+                : null;
     }
 
     /// <summary>
@@ -49,9 +63,56 @@ public static class EnabledModelHelpers
     /// </summary>
     public static bool IsChatModelId(string modelId) => !NonChatModelIdPattern.IsMatch(modelId);
 
-    private static readonly Regex NonChatModelIdPattern = new(
-        "embed|tts|whisper|transcribe|dall-e|imagen|image|realtime|moderation|rerank|scribe|eleven_",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    /// <summary>
+    /// Whether an enabled tenant provider authorizes a model call for the requested provider, model and capability.
+    /// </summary>
+    public static bool IsModelCallAuthorized(
+        WorkspaceAPIs.Entities.TenantModelProvider provider,
+        string? requestedProvider,
+        string? requestedModel,
+        string? requestedCapability)
+    {
+        if (provider.IsDisabled
+            || string.IsNullOrWhiteSpace(requestedProvider)
+            || string.IsNullOrWhiteSpace(requestedModel)
+            || string.IsNullOrWhiteSpace(requestedCapability))
+            return false;
+
+        if (ParseCapability(requestedCapability) is not ModelCapabilityEnum requestedCapabilityEnum)
+            return false;
+
+        if (!string.Equals(
+                NormalizeProviderKey(provider.ProviderType.ToString()),
+                NormalizeProviderKey(requestedProvider),
+                StringComparison.Ordinal))
+            return false;
+
+        var normalizedRequestedModel = ToModelId(requestedProvider, requestedModel);
+        if (string.IsNullOrWhiteSpace(normalizedRequestedModel))
+            return false;
+
+        if (provider.EnabledModels is { Count: > 0 })
+        {
+            return provider.EnabledModels.Any(model =>
+                !string.IsNullOrWhiteSpace(model.ModelId)
+                && IsStoredCapabilityAllowed(model.Capability, model.ModelId, requestedCapabilityEnum)
+                && string.Equals(
+                    ToModelId(requestedProvider, model.ModelId),
+                    normalizedRequestedModel,
+                    StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (requestedCapabilityEnum != ModelCapabilityEnum.Text)
+            return false;
+
+        return provider.EnabledModelIds.Any(modelId =>
+            !string.IsNullOrWhiteSpace(modelId)
+            && IsChatModelId(modelId)
+            && string.Equals(
+                ToModelId(requestedProvider, modelId),
+                normalizedRequestedModel,
+                StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>
     /// Maps a provider type to the LiteLLM provider name the chat pipeline accepts.
@@ -73,18 +134,90 @@ public static class EnabledModelHelpers
     public static string ToModelId(string provider, string modelId)
     {
         var trimmed = modelId.Trim();
-        var prefixes = ModelIdPrefixes.GetValueOrDefault(provider) ?? new[] { provider };
-        var prefix = prefixes.FirstOrDefault(p =>
+        var prefix = GetModelIdPrefixes(provider).FirstOrDefault(p =>
             trimmed.StartsWith($"{p}/", StringComparison.OrdinalIgnoreCase));
         var unprefixed = prefix is null ? trimmed : trimmed[(prefix.Length + 1)..];
         return LegacyLimitSuffixPattern.Replace(unprefixed, string.Empty);
     }
 
-    private static readonly Dictionary<string, string[]> ModelIdPrefixes = new(StringComparer.OrdinalIgnoreCase)
+    private static bool IsStoredCapabilityAllowed(
+        string? storedCapability,
+        string modelId,
+        ModelCapabilityEnum requestedCapability)
     {
-        // IMPORTANT NOTE: Gemini catalogs prefix their models with gemini/, google/ or googleai/ while the pipeline provider is googlegemini.
-        ["googlegemini"] = new[] { "googlegemini", "gemini", "google", "googleai" },
+        if (string.IsNullOrWhiteSpace(storedCapability))
+            return requestedCapability == ModelCapabilityEnum.Text && IsChatModelId(modelId);
+
+        if (ParseCapability(storedCapability) is not ModelCapabilityEnum storedCapabilityEnum)
+            return false;
+
+        // IMPORTANT NOTE: Studio's image operation chooses generation or editing by
+        // reference presence, so one enabled image model must authorize both image capabilities.
+        return storedCapabilityEnum == requestedCapability
+            || (storedCapabilityEnum == ModelCapabilityEnum.ImageGeneration && requestedCapability == ModelCapabilityEnum.ImageEdit)
+            || (storedCapabilityEnum == ModelCapabilityEnum.ImageEdit && requestedCapability == ModelCapabilityEnum.ImageGeneration);
+    }
+
+    private static string NormalizeProviderKey(string? provider)
+    {
+        if (string.IsNullOrWhiteSpace(provider))
+            return string.Empty;
+
+        var compact = new string(provider
+            .Trim()
+            .ToLowerInvariant()
+            .Where(char.IsLetterOrDigit)
+            .ToArray());
+        return ProviderAliases.GetValueOrDefault(compact) ?? compact;
+    }
+
+    private static string[] GetModelIdPrefixes(string provider)
+    {
+        var trimmedProvider = provider.Trim();
+        var normalizedProvider = NormalizeProviderKey(trimmedProvider);
+        var prefixes = new List<string>();
+
+        void AddPrefix(string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value)
+                && !prefixes.Contains(value, StringComparer.OrdinalIgnoreCase))
+                prefixes.Add(value);
+        }
+
+        AddPrefix(trimmedProvider);
+        AddPrefix(normalizedProvider);
+        if (normalizedProvider == "gemini")
+        {
+            foreach (var alias in new[] { "googlegemini", "gemini", "google", "googleai", "google_gemini" })
+                AddPrefix(alias);
+        }
+        if (normalizedProvider == "vertexai")
+        {
+            foreach (var alias in new[] { "vertexai", "vertex_ai", "vertex" })
+                AddPrefix(alias);
+        }
+        if (normalizedProvider == "bedrock")
+        {
+            foreach (var alias in new[] { "bedrock", "amazon_nova", "amazon-nova", "amazonnova" })
+                AddPrefix(alias);
+        }
+
+        return prefixes.ToArray();
+    }
+
+    private static readonly Dictionary<string, string> ProviderAliases = new(StringComparer.Ordinal)
+    {
+        // IMPORTANT NOTE: Pipeline aliases must match the stored provider enum after compacting.
+        ["google"] = "gemini",
+        ["googlegemini"] = "gemini",
+        ["googleai"] = "gemini",
+        ["vertex"] = "vertexai",
+        ["amazonnova"] = "bedrock",
     };
+
+    private static readonly Regex NonChatModelIdPattern = new(
+        "embed|tts|whisper|transcribe|dall-e|imagen|image|realtime|moderation|rerank|scribe|eleven_",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex LegacyLimitSuffixPattern = new(@"/\d+$", RegexOptions.Compiled);
 }

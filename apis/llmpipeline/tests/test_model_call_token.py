@@ -66,8 +66,152 @@ def test_model_call_token_has_no_listing_claim():
     assert "lst" not in _decode(_fetch(True)["X-Model-Call-Token"])
 
 
+def _fetch_bound_call(credential="my-cred", tenant_id="tenant-1", **binding):
+    response = MagicMock(ok=True)
+    response.json.return_value = {"data": {"apiKey": "x"}}
+    with patch("app.core.vault_credential_manager.requests_session") as session:
+        get = session.return_value.get
+        get.return_value = response
+        VaultCredentialManager(api_url="http://x/vault-credential").get_vault_credential_secret_by_name(
+            credential,
+            jwt="t",
+            tenant_id=tenant_id,
+            model_call=True,
+            **binding,
+        )
+    return get
+
+
+def test_model_call_token_carries_model_binding_claims():
+    claims = _decode(
+        _fetch_bound_call(
+            provider="openai",
+            model="gpt-4o-mini",
+            capability="text",
+        ).call_args.kwargs["headers"]["X-Model-Call-Token"]
+    )
+
+    assert claims["prv"] == "openai"
+    assert claims["mdl"] == "gpt-4o-mini"
+    assert claims["cap"] == "text"
+
+
+def test_listing_token_has_no_model_binding_claims():
+    claims = _decode(_fetch_listing().call_args.kwargs["headers"]["X-Model-Call-Token"])
+
+    assert "prv" not in claims
+    assert "mdl" not in claims
+    assert "cap" not in claims
+
+
+def test_model_binding_lookups_are_not_cached():
+    response = MagicMock(ok=True)
+    response.json.return_value = {"data": {"apiKey": "x"}}
+    manager = VaultCredentialManager(api_url="http://x/vault-credential")
+    with patch("app.core.vault_credential_manager.requests_session") as session:
+        get = session.return_value.get
+        get.return_value = response
+        manager.get_vault_credential_secret_by_name(
+            "my-cred",
+            jwt="t",
+            tenant_id="tenant-1",
+            model_call=True,
+            provider="openai",
+            model="gpt-4o-mini",
+            capability="text",
+        )
+        manager.get_vault_credential_secret_by_name(
+            "my-cred",
+            jwt="t",
+            tenant_id="tenant-1",
+            model_call=True,
+            provider="openai",
+            model="gpt-4o-mini",
+            capability="text",
+        )
+        manager.get_vault_credential_secret_by_name(
+            "my-cred",
+            jwt="t",
+            tenant_id="tenant-1",
+            model_call=True,
+            provider="openai",
+            model="gpt-4o",
+            capability="text",
+        )
+
+    assert get.call_count == 3
+    assert VaultCredentialManager._cache == {}
+
+
+def test_model_call_lookup_revalidates_after_the_cached_default_entry():
+    response = MagicMock(ok=True)
+    response.json.return_value = {"data": {"apiKey": "x"}}
+    manager = VaultCredentialManager(api_url="http://x/vault-credential")
+    with patch("app.core.vault_credential_manager.requests_session") as session:
+        get = session.return_value.get
+        get.return_value = response
+        manager.get_vault_credential_secret_by_name("my-cred", jwt="t", tenant_id="tenant-1")
+        manager.get_vault_credential_secret_by_name("my-cred", jwt="t", tenant_id="tenant-1")
+        assert get.call_count == 1
+        manager.get_vault_credential_secret_by_name(
+            "my-cred",
+            jwt="t",
+            tenant_id="tenant-1",
+            model_call=True,
+            provider="openai",
+            model="gpt-4o-mini",
+            capability="text",
+        )
+        manager.get_vault_credential_secret_by_name(
+            "my-cred",
+            jwt="t",
+            tenant_id="tenant-1",
+            model_call=True,
+            provider="openai",
+            model="gpt-4o-mini",
+            capability="text",
+        )
+
+    assert get.call_count == 3
+
+
+def test_listing_lookup_is_never_cached():
+    response = MagicMock(ok=True)
+    response.json.return_value = {"data": {"apiKey": "x"}}
+    manager = VaultCredentialManager(api_url="http://x/vault-credential")
+    with patch("app.core.vault_credential_manager.requests_session") as session:
+        get = session.return_value.get
+        get.return_value = response
+        manager.get_vault_credential_secret_by_name(
+            "my-cred", jwt="t", tenant_id="tenant-1", list_models=True
+        )
+        manager.get_vault_credential_secret_by_name(
+            "my-cred", jwt="t", tenant_id="tenant-1", list_models=True
+        )
+
+    assert get.call_count == 2
+    assert VaultCredentialManager._cache == {}
+
+
+def test_default_lookup_is_still_cached():
+    response = MagicMock(ok=True)
+    response.json.return_value = {"data": {"apiKey": "x"}}
+    manager = VaultCredentialManager(api_url="http://x/vault-credential")
+    with patch("app.core.vault_credential_manager.requests_session") as session:
+        get = session.return_value.get
+        get.return_value = response
+        assert manager.get_vault_credential_secret_by_name("my-cred", jwt="t", tenant_id="tenant-1") == {
+            "apiKey": "x"
+        }
+        assert manager.get_vault_credential_secret_by_name("my-cred", jwt="t", tenant_id="tenant-1") == {
+            "apiKey": "x"
+        }
+
+    assert get.call_count == 1
+    assert len(VaultCredentialManager._cache) == 1
+
+
 def test_listing_lookup_is_not_served_to_a_model_call_from_the_cache():
-    VaultCredentialManager.clear_cache()
     _fetch_listing()
     response = MagicMock(ok=True)
     response.json.return_value = {"data": {"apiKey": "x"}}
@@ -78,7 +222,6 @@ def test_listing_lookup_is_not_served_to_a_model_call_from_the_cache():
             "my-cred", jwt="t", tenant_id="tenant-1", model_call=True
         )
     assert get.called
-    VaultCredentialManager.clear_cache()
 
 
 def _platform_fetch(status=200, body=None):

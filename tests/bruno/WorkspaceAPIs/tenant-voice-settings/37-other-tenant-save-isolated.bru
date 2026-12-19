@@ -1,0 +1,44 @@
+meta {
+  name: Another tenant's admin saves only their own workspace settings
+  type: http
+  seq: 37
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{OTHER_TENANT_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "dictation": {
+          "enabled": true,
+          "usesPlatformCredits": true
+      },
+      "readAloud": {
+          "enabled": true,
+          "providerType": null,
+          "modelId": null
+      }
+  }
+}
+
+script:post-response {
+  test("the other tenant saves its own platform and browser defaults", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+    expect(data.dictation.providerType).to.equal("ElevenLabs");
+    expect(data.dictation.provider).to.equal("elevenlabs");
+    expect(data.dictation.modelId).to.equal("scribe_v2");
+    expect(data.dictation.usesPlatformCredits).to.equal(true);
+    expect(data.dictation.savedChoiceInEffect).to.equal(true);
+    expect(data.readAloud.providerType).to.equal(null);
+    expect(data.readAloud.modelId).to.equal(null);
+    expect(data.readAloud.savedChoiceInEffect).to.equal(null);
+  });
+}

@@ -56,6 +56,7 @@ import { TenantSkillsLibraryPage } from "./pages/05-tenant-admin/TenantSkillsLib
 import { TenantTemplatesApprovalPage } from "./pages/05-tenant-admin/TenantTemplatesApprovalPage";
 import { TenantToolsLibraryPage } from "./pages/05-tenant-admin/TenantToolsLibraryPage";
 import { TenantVaultCredentialsPage } from "./pages/05-tenant-admin/TenantVaultCredentialsPage";
+import { TenantVoicePage } from "./pages/05-tenant-admin/TenantVoicePage";
 import { UsersPage } from "./pages/05-tenant-admin/UsersPage";
 import { CreditPlansPage } from "./pages/06-super-admin/CreditPlansPage";
 import { PlatformSkillsLibraryPage } from "./pages/06-super-admin/PlatformSkillsLibraryPage.ee";
@@ -324,6 +325,10 @@ const routerConfig: RouteObject[] = [
           {
             path: "model-providers/:provider",
             element: <ModelProviderDetailPage />,
+          },
+          {
+            path: "voice",
+            element: <TenantVoicePage />,
           },
           {
             path: "credentials",

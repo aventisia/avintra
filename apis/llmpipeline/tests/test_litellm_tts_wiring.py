@@ -421,7 +421,7 @@ def test_elevenlabs_stream_builds_the_stream_url_and_pcm_format(monkeypatch):
     monkeypatch.setattr(
         tts_provider,
         "resolve_credentials",
-        lambda provider, credential_name, user: _platform_credentials(
+        lambda provider, credential_name, user, **_kwargs: _platform_credentials(
             "https://api.elevenlabs.io"
         ),
     )
@@ -460,7 +460,7 @@ def _collect_openai_stream(
     api_base: str | None = None,
     usage: list | None = None,
 ):
-    monkeypatch.setattr(tts_provider, "resolve_credential_name", lambda name, user: "My OpenAI")
+    monkeypatch.setattr(tts_provider, "resolve_credential_name", lambda name, user, **_kwargs: "My OpenAI")
     monkeypatch.setattr(tts_provider, "get_credit_service_type", lambda *args: "service")
     monkeypatch.setattr(
         tts_provider,
@@ -470,7 +470,7 @@ def _collect_openai_stream(
     monkeypatch.setattr(
         tts_provider,
         "resolve_credentials",
-        lambda provider, credential_name, user: CredentialResolution(
+        lambda provider, credential_name, user, **_kwargs: CredentialResolution(
             kwargs={"api_key": "oa-key", "api_base": api_base}
         ),
     )
@@ -573,7 +573,7 @@ def test_stream_bills_once_on_the_first_chunk(monkeypatch):
     monkeypatch.setattr(
         tts_provider,
         "resolve_credentials",
-        lambda provider, credential_name, user: _platform_credentials(),
+        lambda provider, credential_name, user, **_kwargs: _platform_credentials(),
     )
 
     chunks = _collect_stream(monkeypatch, handler)
@@ -612,7 +612,7 @@ def _collect_gemini_stream(monkeypatch, handler, usage: list | None = None):
     monkeypatch.setattr(
         tts_provider,
         "resolve_credentials",
-        lambda provider, credential_name, user: CredentialResolution(
+        lambda provider, credential_name, user, **_kwargs: CredentialResolution(
             kwargs={"api_key": "gem-key"},
             uses_platform_credentials=True,
         ),

@@ -1,0 +1,38 @@
+meta {
+  name: Reject a TTS model as the Dictation model
+  type: http
+  seq: 19
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "dictation": {
+          "enabled": true,
+          "usesPlatformCredits": false,
+          "providerType": "OpenAI",
+          "modelId": "gpt-4o-mini-tts"
+      },
+      "readAloud": {
+          "enabled": true,
+          "providerType": null,
+          "modelId": null
+      }
+  }
+}
+
+script:post-response {
+  test("Dictation requires an STT-enabled model", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(String(res.getBody())).to.equal("The chosen Dictation model is not enabled for speech-to-text on Models.");
+  });
+}
