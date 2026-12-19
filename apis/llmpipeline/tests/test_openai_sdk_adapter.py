@@ -107,6 +107,7 @@ def _response_dict(text="hello", status="completed", reason=None, input_tokens=1
 
 
 class _User:
+    user_id = "user-1"
     access_token = "jwt"
     space_id = "space-1"
     env_type = "dev"

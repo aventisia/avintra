@@ -21,10 +21,12 @@ class V2JobManager:
     def __init__(self) -> None:
         # job_id -> callable that returns an async generator of JSON chunk strings
         self._active_jobs: dict[str, Callable[[], AsyncGenerator[str, None]]] = {}
+        self._owners: dict[str, str] = {}
 
-    def register(self, factory: Callable[[], AsyncGenerator[str, None]]) -> str:
+    def register(self, factory: Callable[[], AsyncGenerator[str, None]], owner_id: str) -> str:
         job_id = str(uuid.uuid4())
         self._active_jobs[job_id] = factory
+        self._owners[job_id] = owner_id
         return job_id
 
     def get_factory(self, job_id: str) -> Callable[[], AsyncGenerator[str, None]] | None:
@@ -33,14 +35,18 @@ class V2JobManager:
     def is_active(self, job_id: str) -> bool:
         return job_id in self._active_jobs
 
-    def cancel(self, job_id: str) -> bool:
+    def cancel(self, job_id: str, owner_id: str) -> bool:
+        if self._owners.get(job_id) != owner_id:
+            return False
+        self._owners.pop(job_id, None)
         return self._active_jobs.pop(job_id, None) is not None
 
-    def active_job_ids(self) -> list[str]:
-        return list(self._active_jobs.keys())
+    def active_job_ids(self, owner_id: str) -> list[str]:
+        return [job_id for job_id in self._active_jobs if self._owners.get(job_id) == owner_id]
 
     def cleanup(self, job_id: str) -> None:
         self._active_jobs.pop(job_id, None)
+        self._owners.pop(job_id, None)
 
 
 v2_job_manager = V2JobManager()

@@ -443,7 +443,7 @@ class GenerationService:
             # Post BYOK usage for caller's own key requests.
             _post_byok_usage(req, response, user)
 
-        job_id = v2_job_manager.register(event_stream)
+        job_id = v2_job_manager.register(event_stream, str(user.user_id))
         return job_id, event_stream()
 
     @staticmethod

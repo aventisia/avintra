@@ -66,14 +66,14 @@ async def generate_llm_response_route(llm_request: LLMRequest, _user: User = Dep
     
 # Cancel a running llm job
 @router.post('/llm/cancel/{job_id}')
-async def cancel_llm_job_route(job_id: str):
-    success = cancel_llm_job(job_id)
+async def cancel_llm_job_route(job_id: str, _user: User = Depends(authorize())):
+    success = cancel_llm_job(job_id, str(_user.user_id))
     return {"job_id": job_id, "status": "cancelled" if success else "not_found"}
 
 # Get all active llm jobs
 @router.get('/llm/active-jobs')
-async def list_active_jobs_route():
-    return {"active_jobs": get_active_llm_jobs()}
+async def list_active_jobs_route(_user: User = Depends(authorize())):
+    return {"active_jobs": get_active_llm_jobs(str(_user.user_id))}
 
 # Generate embeddings
 @router.post('/llm/embeddings')

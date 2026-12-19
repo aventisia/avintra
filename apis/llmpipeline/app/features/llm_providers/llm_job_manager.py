@@ -7,6 +7,7 @@ from fastapi import Request
 
 # In-memory job tracking
 active_llm_jobs: Dict[str, asyncio.Task] = {}
+job_owners: Dict[str, str] = {}
 
 # Start a streaming LLM job and return job_id and generator
 async def start_llm_streaming_job(llm_provider, llm_request: LLMRequest, user: User):
@@ -23,13 +24,18 @@ async def start_llm_streaming_job(llm_provider, llm_request: LLMRequest, user: U
         finally:
             # Cleanup job when finished or cancelled
             active_llm_jobs.pop(job_id, None)
+            job_owners.pop(job_id, None)
 
     # Register the generator for cancellation tracking
     active_llm_jobs[job_id] = event_stream
+    job_owners[job_id] = str(user.user_id)
     return job_id, event_stream
 
 # Cancel a running job by job_id
-def cancel_llm_job(job_id: str):
+def cancel_llm_job(job_id: str, owner_id: str):
+    if job_owners.get(job_id) != owner_id:
+        return False
+    job_owners.pop(job_id, None)
     task = active_llm_jobs.pop(job_id, None)
     if task:
         task.cancel()
@@ -37,5 +43,5 @@ def cancel_llm_job(job_id: str):
     return False
 
 # Utility to get active jobs
-def get_active_llm_jobs():
-    return list(active_llm_jobs.keys())
+def get_active_llm_jobs(owner_id: str):
+    return [job_id for job_id in active_llm_jobs if job_owners.get(job_id) == owner_id]
