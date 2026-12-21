@@ -246,6 +246,13 @@ public class SkillRegistryService : ISkillRegistryService
                     .AnyAsync();
             }
 
+            if ((isTenantDisabledForGet || LibrarySkillVisibility.IsSwitchedOff(skill)) &&
+                !LibrarySkillVisibility.IsLibraryAdmin(_userManagementGuardService))
+            {
+                serviceResponse.Message = "Skill not found";
+                return serviceResponse;
+            }
+
             // Platform default skills are read-only and viewable by visible tenants, so they
             // skip the per-user share check.
             var accessLevel = ResourceAccessTypeEnum.View;
@@ -1326,7 +1333,7 @@ public class SkillRegistryService : ISkillRegistryService
     /// <summary>
     /// Retrieves all platform default skills available to the current tenant.
     /// </summary>
-    public async Task<ServiceResponse<IEnumerable<SkillDto>>> GetPlatformSkillsAsync()
+    public async Task<ServiceResponse<IEnumerable<SkillDto>>> GetPlatformSkillsAsync(bool includeDisabled = false)
     {
         // Initialize a failed response in case the operation does not complete successfully.
         var serviceResponse = ServiceResponse<IEnumerable<SkillDto>>.Create("Failed to retrieve platform skills. Please try again", 400);
@@ -1356,6 +1363,20 @@ public class SkillRegistryService : ISkillRegistryService
                 .Select(w => w.SkillId)
                 .ToListAsync();
             var disabledSkillIdSet = disabledSkillIds.ToHashSet();
+
+            var curatesLibrary = includeDisabled && LibrarySkillVisibility.IsLibraryAdmin(_userManagementGuardService);
+            if (!curatesLibrary)
+            {
+                platformSkills = platformSkills
+                    .Where(s => !LibrarySkillVisibility.IsSwitchedOff(s) && !disabledSkillIdSet.Contains(s.Id))
+                    .ToList();
+            }
+            else if (!_userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString()))
+            {
+                platformSkills = platformSkills
+                    .Where(s => s.IsActive || !s.IsGlobal)
+                    .ToList();
+            }
 
             // IMPORTANT NOTE: the scoped library pages gate edit/delete on this
             // field, so rows the caller added read Personal and the rest View.
@@ -1485,12 +1506,9 @@ public class SkillRegistryService : ISkillRegistryService
             return false;
         }
 
-        var isSuperAdmin = _userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString());
         return skill.IsGlobal
-            ? !isSuperAdmin
-            : !(isSuperAdmin ||
-                _userManagementGuardService.HasRole(CustomRolesEnum.TA.ToString()) ||
-                _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()));
+            ? !_userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString())
+            : !LibrarySkillVisibility.IsLibraryAdmin(_userManagementGuardService);
     }
 
     /// <summary>

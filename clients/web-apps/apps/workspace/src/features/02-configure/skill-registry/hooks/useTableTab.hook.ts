@@ -17,7 +17,8 @@ import { useSkillScope } from "../contexts/skill-scope.context";
  * tenant scope keeps Tenant/Platform tabs partitioning the same library
  * catalog into tenant-added and platform-provided rows. The platform scope is
  * a single-view management page backed by the platform endpoint, so its key is
- * the platform list key.
+ * the platform list key. Library keys include the scope because the admin pages
+ * receive disabled skills that the space Library tab never does.
  */
 export const useTableTab = () => {
   const scope = useSkillScope();
@@ -42,8 +43,10 @@ export const useTableTab = () => {
   // in effect dependencies and as a react-query key.
   const queryKey = useMemo(
     () =>
-      isLibraryView ? [...DATA_QUERY_KEY, "PLATFORM", space, env] : [...DATA_QUERY_KEY, space, env],
-    [isLibraryView, space, env],
+      isLibraryView
+        ? [...DATA_QUERY_KEY, "PLATFORM", scope, space, env]
+        : [...DATA_QUERY_KEY, space, env],
+    [isLibraryView, scope, space, env],
   );
 
   return {
