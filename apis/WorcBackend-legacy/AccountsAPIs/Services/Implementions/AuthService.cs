@@ -143,7 +143,8 @@ public class AuthService : IAuthService
             // A user linked to a social provider is offered it first, whether or not a password exists
             var socialLoginProvider = await SocialAuthHelpers.GetLinkedProviderAsync(_userManager, user);
             if (socialLoginProvider != null
-                && (!SocialAuthHelpers.IsSocialOffered(_environmentConfig)
+                && (user.IsDefault
+                    || !SocialAuthHelpers.IsSocialOffered(_environmentConfig)
                     || !SocialAuthHelpers.IsSocialConfigured(_environmentConfig, SocialAuthHelpers.ParseProvider(socialLoginProvider))))
             {
                 socialLoginProvider = null;
@@ -154,7 +155,7 @@ public class AuthService : IAuthService
 
             // Offer the Azure login URL only when the deployment allows single sign-on, the tenant
             // switch is on and the connection is bound
-            var isSsoLoginOffered = SsoConfigHelpers.IsSsoOfferedForTenant(
+            var isSsoLoginOffered = !user.IsDefault && SsoConfigHelpers.IsSsoOfferedForTenant(
                     user.Tenant,
                     _environmentConfig.IsSsoAllowedForDeployment,
                     _environmentConfig.MicrosoftSsoEnabled);
@@ -212,6 +213,16 @@ public class AuthService : IAuthService
         return serviceResponse;
     }
 
+    private async Task<bool> IsDefaultUserEmailAsync(string email)
+    {
+        var normalizedEmail = email.Trim().ToUpperInvariant();
+
+        return await _unitOfWork.AccountUserRepo
+            .GetByConditionAsync(u => u.IsDefault && (u.NormalizedEmail == normalizedEmail || u.NormalizedUserName == normalizedEmail))
+            .AsNoTracking()
+            .AnyAsync();
+    }
+
     // Resolves the single sign-on tenant for an email address for home realm discovery.
     public async Task<ServiceResponse<SsoDiscoverDto>> DiscoverTenantAsync(EmailDto emailDto)
     {
@@ -253,10 +264,12 @@ public class AuthService : IAuthService
                 .AsNoTracking()
                 .FirstOrDefaultAsync();
 
-            if (tenant == null || !SsoConfigHelpers.IsSsoOfferedForTenant(
+            if (tenant == null
+                || !SsoConfigHelpers.IsSsoOfferedForTenant(
                     tenant,
                     _environmentConfig.IsSsoAllowedForDeployment,
-                    _environmentConfig.MicrosoftSsoEnabled))
+                    _environmentConfig.MicrosoftSsoEnabled)
+                || await IsDefaultUserEmailAsync(emailDto.Email))
             {
                 serviceResponse.Data = noMatch;
                 serviceResponse.StatusCode = 200;

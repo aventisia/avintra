@@ -1,0 +1,38 @@
+meta {
+  name: Discover never sends the default admin to single sign-on
+  type: http
+  seq: 24
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/discover
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{DEFAULT_ADMIN_EMAIL}}"
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("answers the default admin like an email with no single sign-on", function() {
+    expect(res.getBody().data.ssoLoginUrl).to.equal(null);
+    expect(res.getBody().data.provider).to.equal(null);
+    expect(res.getBody().data.tenantId).to.equal(null);
+  });
+}
+
+docs {
+  > A default user (the first-deployment admin, flagged `IsDefault`) has no Microsoft account, so discovery
+  > must give the same empty answer for it as for an email without single sign-on, even when its domain
+  > belongs to a tenant that is offered single sign-on. Only meaningful against a tenant with single sign-on
+  > on and bound whose domain is the default admin's email domain; otherwise it passes trivially.
+  >
+  > Requires: `DEFAULT_ADMIN_EMAIL`.
+}

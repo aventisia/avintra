@@ -286,16 +286,21 @@ public partial class LoginWithExternalAuthService
     {
         var providerName = SocialAuthHelpers.GetProviderName(provider)!;
 
+        var linkedUser = await _userManager.FindByLoginAsync(providerName, identity.ProviderKey);
+        var emailUser = await _userManager.FindByEmailAsync(identity.Email);
+
+        var defaultUser = linkedUser?.IsDefault == true ? linkedUser : emailUser?.IsDefault == true ? emailUser : null;
+        if (defaultUser != null)
+            return BuildDefaultUserRefusal(defaultUser.Id);
+
         var ssoByDomain = await ResolveSsoTenantByDomainAsync(identity.Email);
         if (ssoByDomain != null && SsoConfigHelpers.IsSsoOfferedForTenant(
                 ssoByDomain, _environmentConfig.IsSsoAllowedForDeployment, _environmentConfig.MicrosoftSsoEnabled))
             return BuildSsoRequiredResult(providerName, ssoByDomain, identity.Email, authState);
 
-        var linkedUser = await _userManager.FindByLoginAsync(providerName, identity.ProviderKey);
         if (linkedUser != null)
             return await ContinueExistingUserAsync(linkedUser, provider, identity.ProviderKey, identity.Email, authState, false);
 
-        var emailUser = await _userManager.FindByEmailAsync(identity.Email);
         if (emailUser != null)
             return await ContinueExistingUserAsync(emailUser, provider, identity.ProviderKey, identity.Email, authState, false, identity.IsProviderOwnedMailbox);
 
@@ -310,6 +315,9 @@ public partial class LoginWithExternalAuthService
         var fullUser = await LoadUserForSignInAsync(user.Id);
         if (fullUser == null)
             return ServiceResponse<SocialSignInResultDto>.Create("Failed to sign you in. Please try again.", 500);
+
+        if (fullUser.IsDefault)
+            return BuildDefaultUserRefusal(fullUser.Id);
 
         var signInBlockMessage = _authHelperService.GetSignInBlockMessage(fullUser);
         if (signInBlockMessage != null)
@@ -451,6 +459,12 @@ public partial class LoginWithExternalAuthService
             ReturnUrl = authState.ReturnUrl,
             HasPlanIntent = authState.HasPlanIntent
         });
+    }
+
+    private ServiceResponse<SocialSignInResultDto> BuildDefaultUserRefusal(Guid userId)
+    {
+        _logger.LogWarning("Social sign-in rejected for a default user. UserId={UserId}", userId);
+        return ServiceResponse<SocialSignInResultDto>.Create(SsoConfigHelpers.DefaultUserPasswordOnlyMessage, 401);
     }
 
     private ServiceResponse<SocialSignInResultDto> BuildSsoRequiredResult(

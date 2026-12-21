@@ -24,6 +24,11 @@ public static class SsoConfigHelpers
     /// </summary>
     public const string SsoDisabledMessage = "SSO disabled - set your password";
 
+    /// <summary>
+    /// Message shown when a default user tries to sign in through Microsoft, Google or GitHub.
+    /// </summary>
+    public const string DefaultUserPasswordOnlyMessage = "This account signs in with its password. Please use your password to sign in.";
+
     private static readonly string[] ConsumerEmailDomains =
     {
         "gmail.com",
