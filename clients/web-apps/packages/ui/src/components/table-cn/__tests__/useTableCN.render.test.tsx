@@ -67,6 +67,12 @@ describe("useTableCN render", () => {
     expect(rowIds(table)).toEqual(["a20", "a19", "a18", "a17", "a16"]);
   });
 
+  it("returns every row and ignores the page parameters when pagination is off", () => {
+    const table = captureTable("/agents?page=2&perPage=5", { paginate: false });
+
+    expect(rowIds(table)).toHaveLength(25);
+  });
+
   it("uses renamed query keys", () => {
     const table = captureTable("/agents?p=3&page=1", { queryKeys: { page: "p" } });
 
