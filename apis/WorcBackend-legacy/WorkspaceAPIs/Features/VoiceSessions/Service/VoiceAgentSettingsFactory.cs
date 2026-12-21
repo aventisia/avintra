@@ -170,7 +170,7 @@ public static class VoiceAgentSettingsFactory
     /// <summary>
     /// Overlays one manager's identity, engine, and answer surface on the primary
     /// agent's call-scoped settings. Model and voice fields merge per field so a
-    /// temperature-only override keeps the primary provider and model.
+    /// partial override keeps the primary provider and model.
     /// </summary>
     public static VoiceAgentSettingsDto CreateEffective(
         VoiceAgentSettingsDto primary,
@@ -218,14 +218,6 @@ public static class VoiceAgentSettingsFactory
             Provider = string.IsNullOrWhiteSpace(manager.Provider) ? primary.Provider : manager.Provider,
             Model = string.IsNullOrWhiteSpace(manager.Model) ? primary.Model : manager.Model,
             CredentialName = string.IsNullOrWhiteSpace(manager.CredentialName) ? primary.CredentialName : manager.CredentialName,
-            Temperature = manager.Temperature == 1 && primary.Temperature != 1 &&
-                string.IsNullOrWhiteSpace(manager.Provider) && string.IsNullOrWhiteSpace(manager.Model)
-                ? primary.Temperature
-                : manager.Temperature,
-            TopP = manager.TopP == 1 && primary.TopP != 1 &&
-                string.IsNullOrWhiteSpace(manager.Provider) && string.IsNullOrWhiteSpace(manager.Model)
-                ? primary.TopP
-                : manager.TopP,
             MaxOutputTokens = manager.MaxOutputTokens ?? primary.MaxOutputTokens,
             ReasoningEffort = string.IsNullOrWhiteSpace(manager.ReasoningEffort) ? primary.ReasoningEffort : manager.ReasoningEffort,
         };
@@ -261,18 +253,10 @@ public static class VoiceAgentSettingsFactory
         if (string.IsNullOrWhiteSpace(GetString(config, "provider")) &&
             string.IsNullOrWhiteSpace(GetString(config, "model")) &&
             string.IsNullOrWhiteSpace(CredentialReferenceUtil.Resolve(config)) &&
-            IsDefaultOrMissingDouble(config, "temperature") &&
-            IsDefaultOrMissingDouble(config, "top_p") &&
             GetInt(config, "max_output_tokens") is null)
             return null;
 
         return ReadModel(config);
-    }
-
-    private static bool IsDefaultOrMissingDouble(JsonObject config, string key)
-    {
-        var value = GetDouble(config, key);
-        return value is null || value == 1;
     }
 
     private static VoiceOutputSettingsDto? ReadManagerOutput(JsonObject nodeConfig, string key)

@@ -538,7 +538,9 @@ class _FakeTranscriptWriter:
     def start(self) -> None:
         self.started = True
 
-    def add(self, role, text, message_id=None, timing=None, turn_id=None) -> None:
+    def add(
+        self, role, text, message_id=None, timing=None, turn_id=None, interrupted=None
+    ) -> None:
         self.items.append((role, text, message_id, timing, turn_id))
 
     async def flush(self) -> None:
@@ -1056,7 +1058,9 @@ class _RealtimeWriterStub:
     def __init__(self) -> None:
         self.items: list[tuple[str, str, int | None]] = []
 
-    def add(self, role, text, message_id=None, timing=None, turn_id=None) -> None:
+    def add(
+        self, role, text, message_id=None, timing=None, turn_id=None, interrupted=None
+    ) -> None:
         self.items.append((role, text, turn_id))
 
     async def flush(self) -> None:

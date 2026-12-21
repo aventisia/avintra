@@ -680,9 +680,10 @@ def test_manager_tools_get_their_own_graph_cache_key(monkeypatch):
         }
     )
 
-    primary_graph = service._graph(primary, _user())
-    manager_graph = service._graph(manager, _user())
-    cached_manager_graph = service._graph(manager, _user())
+    user = _user()
+    primary_graph = service._graph(primary, user)
+    manager_graph = service._graph(manager, user)
+    cached_manager_graph = service._graph(manager, user)
 
     assert primary_graph is not manager_graph
     assert manager_graph is cached_manager_graph
