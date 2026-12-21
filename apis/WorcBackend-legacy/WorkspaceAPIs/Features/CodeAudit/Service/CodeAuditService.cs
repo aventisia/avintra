@@ -12,6 +12,7 @@ public class CodeAuditService : ICodeAuditService
     private readonly ICurrentTenantService _currentTenantService;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly EnvironmentConfig _environmentConfig;
+    private readonly CodeAuditIngestConfig _ingestConfig;
     private readonly Guid _userId;
     private readonly Guid _tenantId;
 
@@ -20,13 +21,15 @@ public class CodeAuditService : ICodeAuditService
         IUnitOfWork unitOfWork,
         IHttpContextAccessor httpContextAccessor,
         ICurrentTenantService currentTenantService,
-        EnvironmentConfig environmentConfig)
+        EnvironmentConfig environmentConfig,
+        CodeAuditIngestConfig ingestConfig)
     {
         _logger = logger;
         _unitOfWork = unitOfWork;
         _currentTenantService = currentTenantService;
         _httpContextAccessor = httpContextAccessor;
         _environmentConfig = environmentConfig;
+        _ingestConfig = ingestConfig;
 
         _userId = Guid.TryParse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid"), out var userId)
             ? userId
@@ -58,6 +61,19 @@ public class CodeAuditService : ICodeAuditService
             if (!CodeAuditHelpers.IsAllowedOutcome(outcome))
                 return serviceResponse.Update("Invalid outcome", 400);
 
+            var duplicate = await FindStoredEntryAsync(insertCodeAuditEntryDto.EntryId);
+            if (duplicate is not null)
+                return serviceResponse.Update("Code audit entry already stored", 200, duplicate);
+
+            var refusal = await FindIngestRefusalAsync();
+            if (refusal is not null)
+            {
+                _logger.LogWarning("Refused a code audit entry for tenant {TenantId} user {UserId}: {Reason}.", _tenantId, _userId, refusal.Value.Reason);
+                if (refusal.Value.RetryAfterSeconds is { } retryAfterSeconds)
+                    _httpContextAccessor.HttpContext!.Response.Headers["Retry-After"] = retryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return serviceResponse.Update(refusal.Value.Reason, 429);
+            }
+
             var codeTruncated = insertCodeAuditEntryDto.CodeTruncated;
             var code = CodeAuditHelpers.Truncate(insertCodeAuditEntryDto.Code ?? string.Empty, CodeAuditHelpers.MaxCodeChars, ref codeTruncated);
 
@@ -65,6 +81,7 @@ public class CodeAuditService : ICodeAuditService
             {
                 Id = Guid.NewGuid(),
                 TenantId = _tenantId,
+                ClientEntryId = insertCodeAuditEntryDto.EntryId,
                 UserId = _userId,
                 ConversationId = await ResolveOwnedConversationIdAsync(insertCodeAuditEntryDto.ConversationId),
                 SandboxId = CodeAuditHelpers.NormalizeText(insertCodeAuditEntryDto.SandboxId, CodeAuditHelpers.MaxSandboxIdChars),
@@ -101,6 +118,35 @@ public class CodeAuditService : ICodeAuditService
             _logger.LogError(ex, "Error occurred while storing a code audit entry for tenant {TenantId}.", _tenantId);
             return serviceResponse;
         }
+    }
+
+    private async Task<CodeAuditEntryCreatedDto?> FindStoredEntryAsync(Guid? clientEntryId)
+    {
+        if (clientEntryId is null)
+            return null;
+
+        return await _unitOfWork.CodeAuditEntryRepo
+            .GetByConditionAsync(e => e.TenantId == _tenantId && e.ClientEntryId == clientEntryId)
+            .Select(e => new CodeAuditEntryCreatedDto { Id = e.Id, Timestamp = e.Timestamp })
+            .FirstOrDefaultAsync();
+    }
+
+    private async Task<(string Reason, int? RetryAfterSeconds)?> FindIngestRefusalAsync()
+    {
+        var since = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var recent = _unitOfWork.CodeAuditEntryRepo.GetByConditionAsync(e => e.TenantId == _tenantId && e.Timestamp >= since);
+
+        if (_ingestConfig.MaxEntriesPerUserPerMinute > 0 && await recent.CountAsync(e => e.UserId == _userId) >= _ingestConfig.MaxEntriesPerUserPerMinute)
+            return ("Too many code audit entries from this user; retry in a minute", 60);
+
+        if (_ingestConfig.MaxEntriesPerWorkspacePerMinute > 0 && await recent.CountAsync() >= _ingestConfig.MaxEntriesPerWorkspacePerMinute)
+            return ("Too many code audit entries for this workspace; retry in a minute", 60);
+
+        if (_ingestConfig.MaxEntriesPerWorkspace > 0
+            && await _unitOfWork.CodeAuditEntryRepo.GetByConditionAsync(e => e.TenantId == _tenantId).CountAsync() >= _ingestConfig.MaxEntriesPerWorkspace)
+            return ("The workspace's code audit storage is full", null);
+
+        return null;
     }
 
     /// <summary>

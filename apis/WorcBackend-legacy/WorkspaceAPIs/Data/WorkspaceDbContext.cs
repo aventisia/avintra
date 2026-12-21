@@ -178,6 +178,7 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<CodeAuditEntry>().HasIndex(index => new { index.TenantId, index.Timestamp });
         modelBuilder.Entity<CodeAuditEntry>().HasIndex(index => new { index.TenantId, index.UserId, index.Timestamp });
         modelBuilder.Entity<CodeAuditEntry>().HasIndex(index => new { index.TenantId, index.ConversationId });
+        modelBuilder.Entity<CodeAuditEntry>().HasIndex(index => new { index.TenantId, index.ClientEntryId }).IsUnique();
         modelBuilder.Entity<CodeAuditEntry>().Property(e => e.Files)
             .HasColumnType("jsonb")
             .HasDefaultValueSql("'[]'::jsonb")

@@ -18,6 +18,11 @@ public class CodeAuditEntry
     public Guid TenantId { get; set; }
 
     /// <summary>
+    /// Gets or sets the id the LLM Pipeline generated for the run, unique per tenant, so a retried upload is stored once.
+    /// </summary>
+    public Guid? ClientEntryId { get; set; }
+
+    /// <summary>
     /// Gets or sets the user who ran the code.
     /// </summary>
     public Guid UserId { get; set; }
