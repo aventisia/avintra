@@ -1,23 +1,23 @@
 import { describe, expect, it } from "vitest";
 
-import { formatCredits, formatCreditsExact } from "../credits-formatter";
+import { formatCredits } from "../credits-formatter";
 
 describe("formatCredits", () => {
-  it("keeps values under 10,000 whole", () => {
-    expect(formatCredits(9999.456)).toBe("9,999.46");
+  it("shows large values in full", () => {
+    expect(formatCredits(32_114_708)).toBe("32,114,708");
   });
 
-  it("compacts larger values", () => {
-    expect(formatCredits(3_211_470.86)).toBe("3,211.47K");
-    expect(formatCredits(32_114_708)).toBe("32.11M");
-    expect(formatCredits(12_500)).toBe("12.5K");
+  it("rounds to at most 2 decimals", () => {
+    expect(formatCredits(3_211_470.864)).toBe("3,211,470.86");
+    expect(formatCredits(286_922.5)).toBe("286,922.5");
+    expect(formatCredits(0.1 + 0.2)).toBe("0.3");
   });
 
-  it("compacts negative values", () => {
-    expect(formatCredits(-45_000)).toBe("-45K");
+  it("shows a small spend against a large balance", () => {
+    expect(formatCredits(3_211_470.5)).not.toBe(formatCredits(3_211_465.5));
   });
 
-  it("formats the exact value", () => {
-    expect(formatCreditsExact(3_211_470.864)).toBe("3,211,470.86");
+  it("formats negative values", () => {
+    expect(formatCredits(-45_000)).toBe("-45,000");
   });
 });
