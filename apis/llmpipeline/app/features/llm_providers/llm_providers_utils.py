@@ -3,6 +3,8 @@ import os
 import base64
 from typing import Optional, Union
 
+from app.utils.errors import MAX_ERROR_MESSAGE_CHARS
+
 def extract_json_from_llm_response(text: str):
     """
     Extracts the first valid JSON object/array from the given text.
@@ -63,45 +65,52 @@ def _file_input_filename(file_input: Union[str, dict], default: str = "file") ->
     return default
 
 
+def _readable_error_message(response) -> str | None:
+    error_obj = getattr(response, "content", None)
+    if not error_obj:
+        return None
+    if isinstance(error_obj, (str, bytes)):
+        error_obj = json.loads(error_obj)
+    if not isinstance(error_obj, dict):
+        return None
+    error = error_obj.get("error")
+    candidates = (
+        error.get("message") if isinstance(error, dict) else None,
+        error if isinstance(error, str) else None,
+        error_obj.get("message"),
+        error_obj.get("detail"),
+    )
+    return next(
+        (
+            value
+            for value in candidates
+            if isinstance(value, str) and value.strip() and len(value) <= MAX_ERROR_MESSAGE_CHARS
+        ),
+        None,
+    )
+
+
 def extract_error_message(exception) -> str:
     """
     Extracts the most descriptive error message from an exception.
 
-    Attempts to parse a structured error payload from exception.response
-    when available, falling back to the exception text otherwise.
+    Returns a short readable provider message, or a generic message with the
+    HTTP status code so raw response bodies are not echoed.
     """
-    # Default to the exception message when no structured response is available.
-    error_message = str(exception)
-
-    # Check if the exception contains an HTTP response object.
     response = getattr(exception, "response", None)
-    if not response:
-        return error_message
-
+    if response is None:
+        return str(exception)
+    status_code = getattr(exception, "status_code", None)
+    if status_code is None:
+        status_code = getattr(response, "status_code", None)
+    if isinstance(status_code, int) and 300 <= status_code < 400:
+        return f"Error code: {status_code}"
     try:
-        # Extract the response content containing the error details.
-        error_obj = getattr(response, "content", None)
-        if not error_obj:
-            return error_message
-
-        # Parse the response content into a dictionary if it is JSON.
-        if isinstance(error_obj, (str, bytes)):
-            error_data = json.loads(error_obj)
-        elif isinstance(error_obj, dict):
-            error_data = error_obj
-        else:
-            # Unsupported response format; use the original exception message.
-            return error_message
-
-        # Extract the most specific error message available from the payload.
-        return (
-            error_data.get("error", {}).get("message")
-            or error_data.get("error")
-            or error_data.get("message")
-            or error_data.get("detail")
-            or str(error_obj)
-        )
-
+        message = _readable_error_message(response)
     except Exception:
-        # If parsing fails, fall back to the original exception message.
-        return error_message
+        message = None
+    if message:
+        return message
+    if isinstance(status_code, int):
+        return f"Error code: {status_code}"
+    return str(exception)

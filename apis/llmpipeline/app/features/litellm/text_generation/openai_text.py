@@ -7,6 +7,7 @@ from typing import AsyncIterator
 
 from fastapi import HTTPException
 from app.features.auth.authenticated_user import User
+from app.utils.errors import MAX_ERROR_MESSAGE_CHARS, redact_secrets
 from openai import OpenAIError
 
 from app.features.llm_providers.openai_sdk import (
@@ -120,10 +121,22 @@ def output_text(response_data: dict) -> str:
     return ""
 
 
-def _raise_if_failed(response_data: dict) -> None:
+def _failed_response_message(response_data: dict) -> str:
+    error = response_data.get("error")
+    message = error.get("message") if isinstance(error, dict) else None
+    if isinstance(message, str) and message.strip():
+        return message
+    return "The model could not complete the request."
+
+
+def _raise_if_failed(response_data: dict, api_key: str | None) -> None:
     if response_data.get("status") == "failed":
-        message = (response_data.get("error") or {}).get("message") or "The model could not complete the request."
-        raise HTTPException(status_code=502, detail=message)
+        message = _failed_response_message(response_data)
+        if api_key and len(message) > MAX_ERROR_MESSAGE_CHARS:
+            detail = redact_secrets(message, api_key)[:MAX_ERROR_MESSAGE_CHARS]
+        else:
+            detail = redact_secrets(message[:MAX_ERROR_MESSAGE_CHARS], api_key)
+        raise HTTPException(status_code=502, detail=detail)
 
 
 def _provider_failure(req: LLMGenerationRequest, error: OpenAIError, api_key: str | None) -> HTTPException:
@@ -141,7 +154,7 @@ async def generate(req: LLMGenerationRequest, messages: list[dict], response_for
     except OpenAIError as error:
         raise _provider_failure(req, error, api_key) from error
     response_data = response.model_dump(mode="json")
-    _raise_if_failed(response_data)
+    _raise_if_failed(response_data, api_key)
     return _final(response_data)
 
 
@@ -158,7 +171,7 @@ async def stream(req: LLMGenerationRequest, messages: list[dict], response_forma
                         yield OpenAITextPiece(text=event.delta)
                     elif event.type in ("response.completed", "response.incomplete", "response.failed"):
                         response_data = event.response.model_dump(mode="json")
-                        _raise_if_failed(response_data)
+                        _raise_if_failed(response_data, api_key)
                         yield OpenAITextPiece(final=_final(response_data))
             finally:
                 await events.close()

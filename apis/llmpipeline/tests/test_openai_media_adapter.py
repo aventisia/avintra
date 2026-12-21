@@ -79,6 +79,11 @@ def _bad_request(message: str) -> openai.BadRequestError:
     return openai.BadRequestError(message, response=httpx.Response(400, json=body, request=request), body=body)
 
 
+def _plain_error(status: int, text: str) -> openai.APIStatusError:
+    request = httpx.Request("POST", "https://api.openai.com/v1/audio")
+    return openai.APIStatusError("raw", response=httpx.Response(status, text=text, request=request), body=text)
+
+
 def _images_response(**extra):
     return SimpleNamespace(data=[SimpleNamespace(b64_json=base64.b64encode(PNG).decode())], **extra)
 
@@ -147,6 +152,17 @@ def test_a_speech_error_names_the_reason_without_the_key(fake):
 
     assert error.value.status_code == 502
     assert "bad audio" in error.value.detail and KEY not in error.value.detail
+
+
+def test_a_non_json_error_body_is_not_shown_in_a_speech_error(fake):
+    fake(_FakeClient(error=_plain_error(500, "<html>internal gateway details</html>")))
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(litellm_service.transcribe("openai", "whisper-1", file=b"wav", filename="a.wav", content_type="audio/wav", credential_name="mine", user=_User()))
+
+    assert error.value.status_code == 502
+    assert "Error code: 500" in error.value.detail
+    assert "internal gateway details" not in error.value.detail
 
 
 def test_synthesize_returns_the_audio_bytes_for_the_same_voice_and_speed(fake):
