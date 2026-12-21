@@ -194,10 +194,8 @@ public class M365OutlookConnectorsService : IM365OutlookConnectorsService
                     var messageId = CloudConnectionPayloadUtil.GetValue(payload, "messageId");
                     var folderName = CloudConnectionPayloadUtil.GetValue(payload, "folderName");
 
-                    // Get the folder ID by name using the helper method
-                    var folderId = await GetFolderIdByNameAsync(mailFoldersApiUrl, accessToken, folderName);
+                    var folderId = await ResolveFolderPathAsync(mailFoldersApiUrl, accessToken, folderName);
 
-                    // Prepare the request body with the destination folder ID
                     var requestBody = new { destinationId = folderId };
 
                     // Make a POST request to move the email to the specified folder
@@ -881,34 +879,85 @@ public class M365OutlookConnectorsService : IM365OutlookConnectorsService
             headers);
     }
 
-    // Retrieves the folder ID for a given folder name by calling the Microsoft Graph API to list mail folders and matching by display name.
-    private async Task<string> GetFolderIdByNameAsync(string mailFoldersApiUrl, string accessToken, string folderName)
+    private static readonly HashSet<string> WellKnownFolderIds = new(StringComparer.OrdinalIgnoreCase)
     {
-        var requestUrl = $"{mailFoldersApiUrl}?includeHiddenFolders=true&$top=100";
+        "inbox", "drafts", "sentitems", "deleteditems", "junkemail", "archive", "outbox"
+    };
 
-        // Call the API to retrieve all mail folders, passing the access token for authorization
-        var response = await HttpClientHelper.GetAsync(requestUrl, accessToken);
+    private static string RootFoldersUrl(string mailFoldersApiUrl) =>
+        $"{mailFoldersApiUrl}?includeHiddenFolders=true&$top=100";
 
-        // Check if the response contains the "value" property which holds the array of folders
-        if (!response.RootElement.TryGetProperty("value", out JsonElement folders))
-            return string.Empty;
+    private static async Task<string> GetFolderIdByNameAsync(string mailFoldersApiUrl, string accessToken, string folderName) =>
+        await FindFolderIdInListAsync(RootFoldersUrl(mailFoldersApiUrl), accessToken, folderName) ?? string.Empty;
 
-        // Iterate through the folders to find a match by display name (case-insensitive)
-        foreach (var folder in folders.EnumerateArray())
+    private static async Task<string> ResolveFolderPathAsync(string mailFoldersApiUrl, string accessToken, string folderPath)
+    {
+        var segments = (folderPath ?? string.Empty)
+            .Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        if (segments.Length == 0)
+            throw new OutlookConnectorException("Target folder name is required.");
+
+        string? parentId = null;
+
+        for (var i = 0; i < segments.Length; i++)
         {
-            // Get the display name of the folder and compare it to the provided folder name
-            var displayName = folder.GetProperty("displayName").GetString();
+            var listUrl = parentId is null
+                ? RootFoldersUrl(mailFoldersApiUrl)
+                : $"{mailFoldersApiUrl}/{parentId}/childFolders?includeHiddenFolders=true&$top=100";
 
-            // If a match is found, return the folder ID
-            if (string.Equals(displayName, folderName, StringComparison.OrdinalIgnoreCase))
-            {
-                // If the display name matches, return the corresponding folder ID
-                return folder.GetProperty("id").GetString() ?? string.Empty;
-            }
+            parentId = await FindFolderIdInListAsync(listUrl, accessToken, segments[i])
+                ?? (i == 0 ? WellKnownFolderId(segments[i]) : null);
+
+            if (parentId is not null)
+                continue;
+
+            var wholeNameId = segments.Length > 1
+                ? await FindFolderIdInListAsync(RootFoldersUrl(mailFoldersApiUrl), accessToken, folderPath!.Trim())
+                : null;
+
+            var location = i == 0 ? "the mailbox root" : $"'{string.Join("/", segments[..i])}'";
+            return wholeNameId ?? throw new OutlookConnectorException($"Folder '{segments[i]}' was not found under {location}.");
         }
 
-        return string.Empty;
+        return parentId!;
     }
+
+    private static string? WellKnownFolderId(string folderName)
+    {
+        var id = folderName.Replace(" ", string.Empty);
+        return WellKnownFolderIds.Contains(id) ? id.ToLowerInvariant() : null;
+    }
+
+    private static async Task<string?> FindFolderIdInListAsync(string listUrl, string accessToken, string displayName)
+    {
+        string? nextUrl = listUrl;
+
+        while (!string.IsNullOrEmpty(nextUrl))
+        {
+            var response = await HttpClientHelper.GetAsync(nextUrl, accessToken);
+
+            if (OutlookAttachmentHelpers.TryGetGraphFailure(response, out var error))
+                throw new OutlookConnectorException($"Could not list mail folders: {error?[..Math.Min(error.Length, 200)]}");
+
+            if (response is null || !response.RootElement.TryGetProperty("value", out var folders))
+                return null;
+
+            foreach (var folder in folders.EnumerateArray())
+            {
+                var name = folder.GetProperty("displayName").GetString();
+                if (string.Equals(name, displayName, StringComparison.OrdinalIgnoreCase))
+                    return folder.GetProperty("id").GetString();
+            }
+
+            nextUrl = response.RootElement.TryGetProperty("@odata.nextLink", out var next)
+                ? next.GetString()
+                : null;
+        }
+
+        return null;
+    }
+
     private string BuildPaginatedUrl(string baseUrl, Dictionary<string, object> payload)
     {
         // Start with the base URL and append pagination parameters if they are provided in the payload
