@@ -388,12 +388,10 @@ build_sandbox_api() { # src slot
 }
 
 write_sandbox_env() { # slot
-  local n="$1" dir audit
+  local n="$1" dir
   dir="$(src_of "$n")/apis/sandbox"
   [ -f "$dir/.env.local" ] || return 0
-  audit="$(sed -n 's/^SANDBOX_AUDIT_DIR=//p' "$dir/.env.local" | tail -1)"; audit="${audit:-$(src_of "$n")/local-logs/sandbox}"
-  [[ "$audit" == /* ]] || audit="$(realpath -m "$dir/$audit")"
-  { grep -vE '^(SANDBOX_IMAGE|SANDBOX_AUDIT_DIR)=' "$dir/.env.local"; printf 'SANDBOX_IMAGE=%s\nSANDBOX_AUDIT_DIR=%s\n' "$(sandbox_image "$n")" "$audit"; } \
+  { grep -vE '^SANDBOX_IMAGE=' "$dir/.env.local"; printf 'SANDBOX_IMAGE=%s\n' "$(sandbox_image "$n")"; } \
     | write_if_changed "$RUN_ROOT/slot$n/sandbox-api/.env.local" || true
 }
 

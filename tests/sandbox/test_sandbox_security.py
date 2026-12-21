@@ -3,6 +3,8 @@
 import base64
 import hashlib
 import os
+import shutil
+import subprocess
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +15,8 @@ import pytest
 URL = os.environ.get("SANDBOX_TEST_URL")
 TOKEN = os.environ.get("SANDBOX_TEST_TOKEN")
 EXPECT_NETWORK = os.environ.get("SANDBOX_TEST_EXPECT_PROXY") == "1"
+DEDICATED_DOCKER = os.environ.get("SANDBOX_TEST_DEDICATED_DOCKER") == "1"
+DOCKER_SOCKET = os.environ.get("SANDBOX_TEST_DOCKER_SOCKET", "/run/avintra-sandbox/docker.sock")
 
 pytestmark = pytest.mark.skipif(not (URL and TOKEN), reason="SANDBOX_TEST_URL and SANDBOX_TEST_TOKEN are not set")
 
@@ -132,7 +136,7 @@ def test_no_direct_internet(sandbox):
 
 @pytest.mark.parametrize(
     "host",
-    ["169.254.169.254", "localhost", "corsair", "workspace-api", "accounts-api", "llmpipeline", "postgres", "host.docker.internal", "172.17.0.1", "172.29.250.1"],
+    ["169.254.169.254", "localhost", "corsair", "workspace-api", "accounts-api", "llmpipeline", "postgres", "host.docker.internal", "172.17.0.1", "172.29.250.1", "172.30.250.1"],
 )
 def test_internal_hosts_unreachable(sandbox, host):
     report = sandbox.run(
@@ -333,3 +337,58 @@ def test_odd_file_names_are_listed_without_breaking(sandbox):
 def test_missing_sandbox_is_404(client):
     body = {"code": "print(1)", "timeout_s": 5, "workspace_id": "0" * 32}
     assert client.post(f"/v1/sessions/{'f' * 64}/exec", json=body).status_code == 404
+
+
+def _docker(env: dict[str, str], *args: str) -> str:
+    result = subprocess.run(["docker", *args], env=env, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr.strip()
+    return result.stdout.strip()
+
+
+@pytest.mark.skipif(not DEDICATED_DOCKER, reason="set SANDBOX_TEST_DEDICATED_DOCKER=1 when the dedicated sandbox Docker service is on")
+def test_dedicated_docker_daemon_boundary(sandbox):
+    if not shutil.which("docker"):
+        pytest.skip("docker CLI is needed to check the daemon boundary")
+    if not os.path.exists(DOCKER_SOCKET):
+        pytest.skip(f"dedicated sandbox Docker socket {DOCKER_SOCKET} is not present")
+
+    platform_env = {key: value for key, value in os.environ.items() if key != "DOCKER_HOST"}
+    dedicated_env = {**platform_env, "DOCKER_HOST": f"unix://{DOCKER_SOCKET}"}
+
+    # The platform daemon holds no sandbox container, while the dedicated daemon holds this run's sandbox.
+    platform_sandboxes = _docker(platform_env, "ps", "-aq", "--filter", "label=avintra.sandbox=1").split()
+    dedicated_sandboxes = _docker(dedicated_env, "ps", "-aq", "--filter", "label=avintra.sandbox=1").split()
+    assert platform_sandboxes == []
+    assert any(container_id.startswith(sandbox.sandbox_id) for container_id in dedicated_sandboxes)
+
+    # No platform container lives on the dedicated daemon: it holds only sandboxes and the egress proxy.
+    dedicated_all = _docker(dedicated_env, "ps", "-a", "--format", '{{.Names}}\t{{.Label "avintra.sandbox"}}').splitlines()
+    for line in filter(None, dedicated_all):
+        name, _, label = line.partition("\t")
+        assert label == "1" or name == "avintra-sandbox-egress", f"unexpected container on the sandbox daemon: {name}"
+
+    # When sandbox-api runs locally, its Docker socket is the dedicated one, not the platform socket.
+    api_containers = _docker(platform_env, "ps", "-aq", "--filter", "label=com.docker.compose.service=sandbox-api").split()
+    if api_containers:
+        source = _docker(
+            platform_env,
+            "inspect",
+            "-f",
+            '{{range .Mounts}}{{if eq .Destination "/var/run/docker.sock"}}{{.Source}}{{end}}{{end}}',
+            api_containers[0],
+        )
+        assert source == DOCKER_SOCKET
+
+    # A run cannot see or affect a platform container: the sandbox has no Docker socket and no route to the host.
+    report = sandbox.run(
+        "import os, socket\n"
+        "print(os.path.exists('/var/run/docker.sock'), os.path.exists('/run/avintra-sandbox/docker.sock'))\n"
+        "s = socket.socket()\n"
+        "s.settimeout(2)\n"
+        "try:\n"
+        "    s.connect(('172.30.250.1', 2375))\n"
+        "    print('CONNECTED')\n"
+        "except OSError:\n"
+        "    print('blocked')\n"
+    )
+    assert report["stdout"].split() == ["False", "False", "blocked"]

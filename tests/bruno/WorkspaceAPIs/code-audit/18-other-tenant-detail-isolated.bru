@@ -1,0 +1,21 @@
+meta {
+  name: Another tenant's admin cannot open this workspace's audit entry
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/{{AUDIT_ENTRY_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{OTHER_TENANT_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("another tenant gets not found", function() {
+    expect(res.getStatus()).to.equal(404);
+  });
+}

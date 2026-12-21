@@ -1,0 +1,23 @@
+meta {
+  name: Tenant admin lists conversations for the conversation filter
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/conversations
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TA_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the conversation filter returns an array of options", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+    expect(data).to.be.an("array");
+  });
+}

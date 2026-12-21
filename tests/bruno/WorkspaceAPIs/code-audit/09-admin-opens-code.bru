@@ -1,0 +1,35 @@
+meta {
+  name: Tenant admin opens the entry and reads the redacted code
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/{{AUDIT_ENTRY_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TA_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the redacted code is stored as sent, with no output or tenant fields", function() {
+    expect(res.getStatus()).to.equal(200);
+    const detail = res.getBody()?.data;
+    expect(detail.id).to.equal(bru.getVar("AUDIT_ENTRY_ID"));
+    expect(detail.userId).to.equal(bru.getVar("AUDIT_ENTRY_USER_ID"));
+    expect(detail.codeSha256).to.have.lengthOf(64);
+    expect(detail.codeSha256).to.not.equal("a".repeat(64));
+    expect(detail.code).to.equal("=1+1\nprint('hello')\npassword=[REDACTED]");
+    expect(detail.stdout).to.equal(undefined);
+    expect(detail.stderr).to.equal(undefined);
+    expect(detail.error).to.equal("run failed");
+    expect(detail.files).to.eql(["outputs/result.csv"]);
+    expect(detail.conversationId).to.equal(null);
+    expect(detail.outcome).to.equal("error");
+    expect(detail.tenantId).to.equal(undefined);
+    bru.setVar("AUDIT_CODE_SHA", detail.codeSha256);
+  });
+}

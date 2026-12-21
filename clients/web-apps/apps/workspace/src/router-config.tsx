@@ -42,6 +42,7 @@ import { MyQueuePage } from "./pages/04-assist/MyQueuePage";
 import { VoicePage } from "./pages/04-assist/VoicePage";
 import { WorkspaceChatArtifactsPage } from "./pages/04-assist/WorkspaceChatArtifactsPage";
 import { AchievesPage } from "./pages/05-tenant-admin/AchievesPage";
+import { CodeAuditPage } from "./pages/05-tenant-admin/CodeAuditPage";
 import { CreditsUsagePage } from "./pages/05-tenant-admin/CreditsUsagePage";
 import { AppIntegrationsPage } from "./pages/05-tenant-admin/IntegrationsPage";
 import { ModelProviderDetailPage } from "./pages/05-tenant-admin/ModelProviderDetailPage";
@@ -329,6 +330,10 @@ const routerConfig: RouteObject[] = [
           {
             path: "voice",
             element: <TenantVoicePage />,
+          },
+          {
+            path: "code-audit",
+            element: <CodeAuditPage />,
           },
           {
             path: "credentials",

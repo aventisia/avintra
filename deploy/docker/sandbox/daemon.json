@@ -1,0 +1,19 @@
+{
+  "hosts": ["unix:///run/avintra-sandbox/docker.sock"],
+  "group": "docker",
+  "pidfile": "/run/avintra-sandbox/docker.pid",
+  "exec-root": "/run/avintra-sandbox/docker",
+  "data-root": "/var/lib/avintra-sandbox-docker",
+  "live-restore": true,
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "50m", "max-file": "5" },
+  "bridge": "docker-avsandbox0",
+  "iptables": false,
+  "default-address-pools": [{ "base": "172.31.0.0/16", "size": 24 }],
+  "runtimes": {
+    "runsc": {
+      "path": "/usr/local/bin/runsc",
+      "runtimeArgs": ["--platform=systrap"]
+    }
+  }
+}

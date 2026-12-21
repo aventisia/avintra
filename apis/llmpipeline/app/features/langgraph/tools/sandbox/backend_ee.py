@@ -70,6 +70,7 @@ class ExecResult:
     workspace_reset: bool
     files: list[ProducedFile] = field(default_factory=list)
     output_limit_hit: bool = False
+    audit_entry: dict | None = None
 
 
 class SandboxBackend(Protocol):

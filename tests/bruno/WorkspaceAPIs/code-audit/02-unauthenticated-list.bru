@@ -1,0 +1,17 @@
+meta {
+  name: Unauthenticated request cannot read the audit trail
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/list
+  body: none
+  auth: none
+}
+
+script:post-response {
+  test("an unauthenticated request is refused", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

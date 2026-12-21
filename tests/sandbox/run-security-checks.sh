@@ -14,5 +14,13 @@ if [[ -z "${SANDBOX_TEST_URL:-}" || -z "${SANDBOX_TEST_TOKEN:-}" ]]; then
   export SANDBOX_TEST_TOKEN
 fi
 
+if [[ -z "${SANDBOX_TEST_DEDICATED_DOCKER:-}" && -z "${SANDBOX_TEST_DOCKER_SOCKET:-}" && -S /run/avintra-sandbox/docker.sock ]]; then
+  export SANDBOX_TEST_DEDICATED_DOCKER=1
+  export SANDBOX_TEST_DOCKER_SOCKET=/run/avintra-sandbox/docker.sock
+fi
+if [[ -n "${SANDBOX_TEST_DOCKER_SOCKET:-}" ]]; then
+  export SANDBOX_TEST_DEDICATED_DOCKER=1
+fi
+
 python3 -m pip install --quiet --user pytest httpx
 exec python3 -m pytest -v "$here/test_sandbox_security.py" "$@"

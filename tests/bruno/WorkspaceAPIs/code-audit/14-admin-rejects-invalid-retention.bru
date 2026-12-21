@@ -1,0 +1,27 @@
+meta {
+  name: Tenant admin cannot save an invalid retention
+  type: http
+  seq: 14
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/retention
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "retentionDays": 0
+  }
+}
+
+script:post-response {
+  test("retention outside 1 to 3650 days is refused", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+}

@@ -1,6 +1,6 @@
 [Unit]
 Description=Avintra sandbox firewall rules
-After=docker.service
+After=docker.service avintra-sandbox-dockerd.service
 Requires=docker.service
 
 [Service]

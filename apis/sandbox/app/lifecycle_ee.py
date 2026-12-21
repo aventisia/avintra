@@ -4,7 +4,7 @@ import re
 import secrets
 import time
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.audit_ee import AuditLog
 from app.config import Settings
@@ -66,6 +66,7 @@ class ExecReport:
     files: list[dict]
     workspace_reset: bool
     output_limit_hit: bool = False
+    audit_entry: dict | None = None
 
 
 def short(session_key: str) -> str:
@@ -136,23 +137,28 @@ class SandboxManager:
         session = self._get(session_key)
         if session.lock.locked():
             raise UserSandboxBusy("this user already has code running in the sandbox")
-        audited_context: dict | None = None
-        report: ExecReport | None = None
-        error: str | None = None
-        try:
-            async with session.lock:
-                self._ensure_current(session, workspace_id)
-                audited_context = session.context
-                session.last_used = self._clock()
+        async with session.lock:
+            self._ensure_current(session, workspace_id)
+            audited_context = session.context
+            session.last_used = self._clock()
+            try:
                 report = await self._run(session, code, timeout_s)
-                session.last_used = self._clock()
-        except SandboxError as exc:
-            error = exc.code
-            raise
-        finally:
-            if audited_context is not None:
-                await self._record_audit(audited_context, session.container_id, code, report, error)
-        return report
+            except SandboxError as exc:
+                exc.audit_entry = self._failed_run_entry(audited_context, session, code, exc)
+                raise
+            except Exception as exc:
+                logger.exception("exec failed", extra={"event": "exec_failed", "sandbox_id": session.container_id[:12]})
+                error = SandboxUnavailable("the sandbox failed while running the code")
+                error.audit_entry = self._failed_run_entry(audited_context, session, code, error)
+                raise error from exc
+            session.last_used = self._clock()
+        entry = self._audit.build_entry(
+            context=audited_context,
+            sandbox_id=session.container_id[:12],
+            code=code,
+            result=self._audit_result(report),
+        )
+        return replace(report, audit_entry=entry)
 
     async def write_file(self, session_key: str, workspace_id: str, path: str, data: bytes) -> None:
         session = self._get(session_key)
@@ -317,23 +323,23 @@ class SandboxManager:
         while len(self._departed) > DEPARTED_MEMORY:
             self._departed.popitem(last=False)
 
-    async def _record_audit(self, context: dict, container_id: str, code: str, report: ExecReport | None, error: str | None) -> None:
-        result: dict = {"error": error}
-        if report is not None:
-            result.update(
-                exit_code=report.exit_code,
-                timed_out=report.timed_out,
-                oom_killed=report.oom_killed,
-                duration_ms=report.duration_ms,
-                files=[file["path"] for file in report.files],
-                workspace_reset=report.workspace_reset,
-                output_limit_hit=report.output_limit_hit,
-                stdout=report.stdout,
-                stderr=report.stderr,
-            )
-        await self._audit.record(
-            self._audit.build_entry(context=context, sandbox_id=container_id[:12], code=code, result=result)
+    def _failed_run_entry(self, context: dict, session: Session, code: str, error: SandboxError) -> dict:
+        return self._audit.build_entry(
+            context=context, sandbox_id=session.container_id[:12], code=code, result={"error": error.code}
         )
+
+    @staticmethod
+    def _audit_result(report: ExecReport) -> dict:
+        return {
+            "error": None,
+            "exit_code": report.exit_code,
+            "timed_out": report.timed_out,
+            "oom_killed": report.oom_killed,
+            "duration_ms": report.duration_ms,
+            "files": [file["path"] for file in report.files],
+            "workspace_reset": report.workspace_reset,
+            "output_limit_hit": report.output_limit_hit,
+        }
 
     def _log(self, event: str, session: Session, **fields) -> None:
         context = session.context
