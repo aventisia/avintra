@@ -1,0 +1,51 @@
+meta {
+  name: Send email with unreachable attachment URL
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/cloud-connector/m365/outlook/invoke
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "agentId": "00000000-0000-0000-0000-000000000000",
+    "agentName": "Test",
+    "provider": "M365Outlook",
+    "action": "SendEmail",
+    "credentialName": "DUMMY",
+    "payload": {
+      "To": "email@domain.com",
+      "From": "{{MAILBOX_ADDRESS}}",
+      "Subject": "Test unreachable attachment URL",
+      "ContentType": "Text",
+      "Content": "This step must fail without sending anything",
+      "Importance": "Normal",
+      "Sensitivity": "Normal",
+      "SaveToSentItems": false,
+      "Attachments": [
+        {
+          "fileName": "missing.pdf",
+          "contentSource": "Url",
+          "content": "http://localhost:1/missing.pdf",
+          "contentType": "application/pdf"
+        }
+      ]
+    }
+  }
+}
+
+tests {
+  test("step fails and names the failed attachment", function() {
+    expect(res.status).to.equal(400);
+    expect(res.body).to.include("missing.pdf");
+  });
+}
+
