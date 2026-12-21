@@ -201,4 +201,149 @@ describe("normalizeVoiceHistory", () => {
     ]);
     expect(view.items.map((item) => item.id)).toEqual(["valid", "broken"]);
   });
+
+  it("puts the handover divider before the destination greeting row", () => {
+    const primary = {
+      id: "flow-primary",
+      name: "Support Agent",
+      versionId: "version-primary",
+      role: "primary",
+      depth: 0,
+    };
+    const manager = {
+      id: "flow-manager",
+      name: "Billing Manager",
+      versionId: "version-manager",
+      role: "manager",
+      depth: 1,
+    };
+    const view = normalizeVoiceHistory(conversation, session, [
+      {
+        id: "greeting",
+        content: "Hi, I'm Billing Manager. How can I help?",
+        role: "Assistant",
+        createdOn: "2026-12-09T10:00:15.000Z",
+        metadata: {
+          agent: manager,
+          voice_turn_id: 3,
+          voice_handover: {
+            requestId: "request-1",
+            from: primary,
+            to: manager,
+            reason: "billing dispute",
+          },
+        },
+      },
+    ]);
+
+    expect(view.items.map((item) => item.kind)).toEqual(["handover", "message"]);
+    expect(view.items[0]).toMatchObject({
+      kind: "handover",
+      requestId: "request-1",
+      phase: "completed",
+      fromName: "Support Agent",
+      toName: "Billing Manager",
+      reason: "billing dispute",
+    });
+    expect(view.items[1]).toMatchObject({
+      kind: "message",
+      speaker: "agent",
+      text: "Hi, I'm Billing Manager. How can I help?",
+      agent: manager,
+      turnId: 3,
+    });
+    expect(view.stats.handovers).toBe(1);
+  });
+
+  it("orders tool and status items around the handover divider and greeting", () => {
+    const primary = {
+      id: "flow-primary",
+      name: "Support Agent",
+      versionId: "version-primary",
+      role: "primary",
+      depth: 0,
+    };
+    const manager = {
+      id: "flow-manager",
+      name: "Billing Manager",
+      versionId: "version-manager",
+      role: "manager",
+      depth: 1,
+    };
+    const at = "2026-12-09T10:00:20.000Z";
+    const view = normalizeVoiceHistory(conversation, session, [
+      {
+        id: "greeting",
+        content: "Hi, I'm Billing Manager.",
+        role: "Assistant",
+        createdOn: at,
+        metadata: {
+          agent: manager,
+          tool_calls: [{ id: "call-1", name: "lookup_billing" }],
+          voice_handover: {
+            requestId: "request-1",
+            from: primary,
+            to: manager,
+            reason: "billing dispute",
+          },
+        },
+      },
+      {
+        id: "tool-result",
+        content: "balance is ten dollars",
+        role: "Tool",
+        createdOn: at,
+        metadata: {
+          tool_call_id: "call-1",
+          name: "lookup_billing",
+          status: "completed",
+          duration_ms: 25,
+        },
+      },
+      {
+        id: "note",
+        content: "Status: active",
+        role: "System",
+        createdOn: at,
+      },
+    ]);
+
+    expect(view.items.map((item) => item.kind)).toEqual([
+      "tool_call",
+      "tool_result",
+      "handover",
+      "message",
+      "system",
+    ]);
+    expect(view.items[1]).toMatchObject({
+      kind: "tool_result",
+      callId: "call-1",
+      name: "lookup_billing",
+      status: "completed",
+      output: "balance is ten dollars",
+      durationMs: 25,
+    });
+    expect(view.items[2]).toMatchObject({
+      kind: "handover",
+      requestId: "request-1",
+    });
+    expect(view.items[3]).toMatchObject({
+      kind: "message",
+      speaker: "agent",
+      text: "Hi, I'm Billing Manager.",
+    });
+    expect(view.stats).toMatchObject({
+      messages: 1,
+      toolCalls: 1,
+      handovers: 1,
+    });
+    const titles = view.events.map((event) => event.title);
+    expect(titles.indexOf("Tool call: lookup_billing")).toBeLessThan(
+      titles.indexOf("Handover Support Agent → Billing Manager"),
+    );
+    expect(titles.indexOf("Handover Support Agent → Billing Manager")).toBeLessThan(
+      titles.indexOf("Agent reply"),
+    );
+    expect(titles.indexOf("Agent reply")).toBeLessThan(titles.indexOf("System note"));
+  });
 });

@@ -801,6 +801,61 @@ def test_room_event_publisher_uses_the_voice_topic_and_survives_a_dead_room():
     asyncio.run(publish_to_dead_room())
 
 
+def test_room_event_publisher_keeps_fifo_order_and_flushes_on_close():
+    async def scenario() -> None:
+        class _SlowLocalParticipant:
+            def __init__(self) -> None:
+                self.payloads: list[dict] = []
+                self.started = asyncio.Event()
+                self.release = asyncio.Event()
+
+            async def publish_data(
+                self,
+                data: bytes,
+                *,
+                reliable: bool = True,
+                topic: str | None = None,
+                **_kwargs,
+            ) -> None:
+                payload = json.loads(data.decode("utf-8"))
+                if payload["sequence"] == 0:
+                    self.started.set()
+                    await self.release.wait()
+                self.payloads.append(payload)
+
+        participant = _SlowLocalParticipant()
+        room = _FakeRoom(participant)
+        publisher = RoomEventPublisher(room)
+        for sequence in range(3):
+            publisher({"sequence": sequence})
+
+        await asyncio.wait_for(participant.started.wait(), timeout=1.0)
+        assert participant.payloads == []
+
+        participant.release.set()
+        await publisher.aclose()
+
+        assert [payload["sequence"] for payload in participant.payloads] == [0, 1, 2]
+
+    asyncio.run(scenario())
+
+
+def test_room_event_publisher_drops_events_after_close():
+    async def scenario() -> None:
+        room = _FakeRoom()
+        publisher = RoomEventPublisher(room)
+        publisher({"type": "first"})
+        await publisher.aclose()
+        publisher({"type": "second"})
+        await asyncio.sleep(0)
+
+        assert [entry["payload"] for entry in room.local_participant.published] == [
+            {"type": "first"}
+        ]
+
+    asyncio.run(scenario())
+
+
 # ---------------------------------------------------------------------------
 # Runtime orchestration
 # ---------------------------------------------------------------------------
