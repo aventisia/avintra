@@ -25,6 +25,7 @@ import app.features.llm_providers.openai_sdk as openai_sdk
 from app.core.config import settings
 from app.features.litellm.core.schemas import EmbeddingRequest, LLMGenerationRequest, LLMGenerationResponse
 from app.features.llm_providers.llm_job_manager import active_llm_jobs
+from app.features.llm_providers.llm_providers_utils import extract_error_message
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 from app.features.llm_providers.openai_sdk import (
     EMBEDDING_TIMEOUT_SECONDS,
@@ -34,6 +35,7 @@ from app.features.llm_providers.openai_sdk import (
     prompt_cache_params,
     readable_error,
 )
+from app.utils.errors import redact_secrets, short_provider_reason
 
 KEY = "sk-test-secret-key-1234567890"  # gitleaks:allow
 
@@ -164,6 +166,38 @@ def test_client_has_no_retries_and_keeps_the_timeout_and_custom_url():
     assert build_client(KEY, None, EMBEDDING_TIMEOUT_SECONDS).timeout == EMBEDDING_TIMEOUT_SECONDS
 
 
+def test_redirect_is_reported_as_an_error_without_following(monkeypatch):
+    requests = []
+    client_kwargs = []
+
+    def handler(request):
+        requests.append(str(request.url))
+        if request.url.host == "customer.example.com":
+            return httpx.Response(307, headers={"Location": "https://target.example.com/v1/responses"}, request=request)
+        return httpx.Response(200, json={"id": "redirect target must not run"}, request=request)
+
+    def client_factory(**kwargs):
+        client_kwargs.append(kwargs)
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(openai_sdk, "DefaultAsyncHttpxClient", client_factory)
+
+    async def call():
+        client = build_client(KEY, "https://customer.example.com/v1", GENERATION_TIMEOUT_SECONDS)
+        try:
+            return await client.responses.create(model="gpt-4o", input="hi")
+        finally:
+            await client.close()
+
+    with pytest.raises(openai.APIStatusError) as error:
+        _run(call())
+
+    assert client_kwargs == [{"follow_redirects": False}]
+    assert requests == ["https://customer.example.com/v1/responses"]
+    assert error.value.status_code == 307
+    assert readable_error(error.value, KEY) == "Error code: 307"
+
+
 def test_client_ignores_platform_org_project_and_base_url_environment(monkeypatch):
     monkeypatch.setenv("OPENAI_ORG_ID", "org-platform")
     monkeypatch.setenv("OPENAI_PROJECT_ID", "proj-platform")
@@ -177,9 +211,179 @@ def test_client_ignores_platform_org_project_and_base_url_environment(monkeypatc
     assert str(build_client(KEY, None, 1.0).base_url).startswith(settings.OPENAI_API_URL.rstrip("/"))
 
 
+def _percent_encode_all(text: str) -> str:
+    return "".join(f"%{byte:02X}" for byte in text.encode())
+
+
 def test_error_message_is_the_provider_message_and_never_carries_the_key():
     assert readable_error(_status_error(401, "Incorrect API key provided."), KEY) == "Incorrect API key provided."
-    assert KEY not in readable_error(_status_error(401, f"bad key {KEY}"), KEY)
+    assert readable_error(_status_error(401, f"bad key {KEY}"), KEY) == "bad key [hidden]"
+    assert readable_error(_status_error(401, "Incorrect API key provided: sk-test-****7890"), KEY) == "[hidden]"
+    assert readable_error(_status_error(401, f"bad key {_percent_encode_all(KEY)}"), KEY) == "bad key [hidden]"
+
+    nested = KEY
+    for _ in range(3):
+        nested = _percent_encode_all(nested)
+    assert readable_error(_status_error(401, f"bad key {nested}"), KEY) == "bad key [hidden]"
+
+    percent_key = "abc%2Fdef123456"  # gitleaks:allow
+    assert readable_error(_status_error(401, f"bad key {percent_key}"), percent_key) == "bad key [hidden]"
+    assert readable_error(_status_error(401, f"bad key {_percent_encode_all(percent_key)}"), percent_key) == "bad key [hidden]"
+
+    split_key = f"{KEY[:17]} {KEY[17:]}"
+    assert readable_error(_status_error(401, f"bad key {split_key}"), KEY) == "bad key [hidden]"
+    assert readable_error(_status_error(401, "bad key a+b"), "a b") == "bad key [hidden]"
+    assert readable_error(_status_error(401, "invalid test key"), "test-key-test") == "invalid test key"
+
+
+def test_masked_and_split_key_echoes_fail_closed():
+    cases = (
+        ("testkey-secret-value", "bad key testkey-****value"),
+        ("testkey-secret-value", "bad key testkey-**** value.v1"),
+        ("testkey-secret-value", "bad key " + " ".join(
+            "****" if i == 2 else ch for i, ch in enumerate("testkey-secret-value")
+        )),
+        ("testkey-secret-value", "bad key testkey-****value" + "漢" * 40),
+        ("testkey-secret-value", "bad key ****estkey-secret-value" + "漢" * 40),
+        ("testkey-secret-value", "bad key ****est key-secret-value"),
+        ("testkey-secret-value", "bad key test key-**** value"),
+        ("testkey-secret-value", "bad key t e s t k e y - s e c r e t - v a l u …tail"),
+        ("testkey-secret-value", "bad key xxtestkey-****" + "漢" * 40 + "value" + "漢" * 40),
+        ("testkey-secret-value", "bad key ...alue"),
+        ("pk.live-secret-123", "bad key pk.live-****123" + "漢" * 40),
+        ("café-secret-é", "bad key café-****é" + "漢" * 40),
+        ("wqzp", "bad key w q **** z p"),
+        ("wqzp", "bad key w:extra q z p"),
+        ("wqzp", "bad key wxxqxxzxxp"),
+        ("wqzp", "bad key wxq zxp"),
+        ("wqzp", "bad key %77%3Aextra%20%71%20%7A%20%70"),
+        ("wqzp", "bad key w q ****" + "漢" * 60 + " z p"),
+        ("wqzp", "bad key w q **** " + " ".join(["aaaaa"] * 8) + " z p"),
+        ("abc", "bad key axxbxxc"),
+        ("abcdefg", "bad key a:b:c:d:e:f:g"),
+        ("abcdefg", "bad key axbxcxdxexfxg"),
+        ("w.q:p", "bad key wx.xq.xz.xp"),
+        ("a b c d e f g h", "bad key a:b:c:d:e:f:g:h"),
+        ("testkey-secret-value", "bad key test[hidden]key-secret-value"),
+        ("testkey-secret-value", "bad key testkey-[hidden]-secret-value"),
+        ("testkey-secret-value", "bad key " + _percent_encode_all("testkey-[hidden]-secret-value")),
+        ("abcdefghij", "bad key abcdef . ghij"),
+        ("abcdef", "bad key abcde . f"),
+        ("testkey-secret-value", "bad key testkey- 漢漢secret-value漢漢漢漢"),
+        ("a b c d e f g h", "bad key abcde . fgh"),
+        ("abcdefghijklmnopqrst", "bad key ****b 漢漢cdefghijklmnopqrst漢漢"),
+        ("abcdefghij", "abc!!!!!!!! defghij"),
+        ("abcdefghij", "bad key abc!!!!!!!! defghij"),
+        ("abcdefghij", "abXYZW cdefghij"),
+        ("abcdefghij", "bad key " + _percent_encode_all("abc!!!!!!!! defghij")),
+        ("abcdefghijkl", " ".join(chunk + "漢" * 10 for chunk in ("abc", "def", "ghi", "jkl"))),
+        ("abcdefghijklmnopqrst", " ".join(chunk + "!" * 18 for chunk in ("abc", "def", "ghi", "jkl", "mno", "pqr", "stu"))),
+        ("abcdefghij", "a" * 20 + "!b!c!d!e!f!g!h!i!j"),
+        ("wqzp", "q . p . q . w . q . z . p"),
+        ("abcdefghij", "b . c . d . a . b . c . d . e . f . g . h . i . j"),
+        ("custom-provider-key-ABCDEFGHIJ0123", " . ".join(["u"] * 40) + " . " + " . ".join("custom-provider-key-ABCDEFGHIJ0123")),
+    )
+    for key, message in cases:
+        assert redact_secrets(message, key) == "[hidden]", (key, message)
+        assert readable_error(_status_error(401, message), key) == "[hidden]"
+
+
+def test_nested_unquote_masked_redaction_is_bounded():
+    nested = "%" + "25" * 60
+    message = (" ".join(["*"] * 1000))[: 2000 - 1 - len(nested)] + " " + nested
+    assert len(message) == 2000
+    assert readable_error(_status_error(401, message), "aaaa") == "[hidden]"
+
+
+def test_masked_token_variant_matching_is_bounded():
+    for left_count, key_len in ((1, 4), (10, 500)):
+        key = "k" * (key_len - 3) + "---"
+        prefix = " ".join(["k"] * left_count + ["****"]) + " "
+        message = prefix + "-" * (8192 - len(prefix))
+        assert redact_secrets(message, key) == "[hidden]"
+    with pytest.raises(HTTPException) as error:
+        key = "k" * 497 + "---"
+        prefix = " ".join(["k"] * 10 + ["****"]) + " "
+        openai_text._raise_if_failed(
+            {"status": "failed", "error": {"message": prefix + "-" * (8192 - len(prefix))}},
+            key,
+        )
+    assert error.value.detail == "[hidden]"
+
+
+def test_percent_text_in_ordinary_errors_is_not_decoded():
+    assert redact_secrets("Invalid value: 50%EE") == "Invalid value: 50%EE"
+    assert redact_secrets("URL https://x/50%20off", KEY) == "URL https://x/50%20off"
+    assert readable_error(_status_error(400, "discount 100%20-off"), KEY) == "discount 100%20-off"
+    assert short_provider_reason(Exception("discount 100%20-off")) == "discount 100%20-off"
+
+
+def test_short_key_does_not_hide_ordinary_provider_errors():
+    for message in ("Rate limit reached for requests", "The model does not exist", "Incorrect API key provided."):
+        assert redact_secrets(message, "test") == message
+    masked = (
+        "Incorrect API key provided: sk-****7890. You can find your API key at "
+        "https://platform.openai.com/account/api-keys."
+    )
+    output = redact_secrets(masked, "test")
+    assert output != "[hidden]" and "Incorrect API key provided" in output
+    limited = "Rate limit reached for gpt-4o in organization org-**** on requests per min (RPM): Limit 3."
+    output = redact_secrets(limited, "test")
+    assert output != "[hidden]" and "Rate limit reached" in output
+
+
+def test_truncation_boundary_never_leaks_key_prefix():
+    punct_key = "pk-live-proj." + "ABCDEFGHIJ0123456789." * 6
+    assert readable_error(_status_error(401, "x" * 1900 + punct_key + "tail"), punct_key) == "Error code: 401"
+    assert extract_error_message(_status_error(400, "x" * 5000)) == "Error code: 400"
+
+    encoded = KEY
+    for _ in range(5):
+        encoded = _percent_encode_all(encoded)
+    assert readable_error(_status_error(401, "bad key " + encoded), KEY) == "Error code: 401"
+    assert redact_secrets("bad key " + encoded, KEY) == "bad key [hidden]"
+
+    with pytest.raises(HTTPException) as error:
+        openai_text._raise_if_failed({"status": "failed", "error": {"message": "x" * 1900 + punct_key + "tail"}}, punct_key)
+    assert error.value.status_code == 502
+    assert error.value.detail.endswith("[hidden]tail")
+    assert "pk-live-proj" not in error.value.detail and "ABCDEFGHIJ" not in error.value.detail
+
+
+def test_whitespace_key_redaction_is_bounded_and_handles_split_keys():
+    key = "a" + " " * 8 + "b"
+    message = "a" + " " * 32 + "c"
+    assert readable_error(_status_error(401, message), key) == message
+    assert readable_error(_status_error(401, f"bad key {key}"), key) == "bad key [hidden]"
+    assert readable_error(_status_error(401, "bad key a b"), "a b") == "bad key [hidden]"
+
+
+def test_oversized_key_or_error_text_is_bounded():
+    large_key = "x" * 200_000 + "aaa"
+    assert redact_secrets("***aaa " * 2000, large_key) == "[hidden]"
+    assert redact_secrets("a " * 50_000, KEY) == "[hidden]"
+    assert readable_error(_status_error(401, "***aaa " * 2000), large_key) == "[hidden]"
+    long_message = "x" * 5000
+    assert extract_error_message(_status_error(400, long_message)) == "Error code: 400"
+
+
+def test_internal_http_error_detail_is_preserved():
+    assert extract_error_message(HTTPException(500, "Credit usage failed")) == "500: Credit usage failed"
+
+
+def test_unreadable_error_bodies_become_the_status_not_the_body():
+    request = httpx.Request("POST", "https://customer.example.com/v1/responses")
+    bodies = [
+        b"plain internal host details",
+        b"<html>internal host details</html>",
+        b'{"upstream": "internal host details"}',
+        b'{"error": {"type": "invalid_request_error"}}',
+        b'{"detail": ["internal host details"]}',
+    ]
+    for body in bodies:
+        response = httpx.Response(500, content=body, request=request)
+        error = openai.APIStatusError("raw body internal host details", response=response, body=body)
+        assert readable_error(error, KEY) == "Error code: 500"
 
 
 def test_finish_reason_maps_incomplete_responses():
@@ -663,6 +867,51 @@ def test_v2_generate_failure_is_a_502_with_the_provider_message_and_no_key(monke
     assert error.value.status_code == 502
     assert "Rate limit reached" in error.value.detail and KEY not in error.value.detail
     assert len(client.calls) == 1
+
+
+def test_v2_failed_response_error_message_is_redacted(monkeypatch):
+    failed = _response_dict(status="failed")
+    failed["error"] = {"message": f"Invalid key {KEY[:10]}****{KEY[-4:]}"}
+    client = _FakeClient(response=failed)
+    _v2_setup(monkeypatch, client)
+    req = LLMGenerationRequest(provider="openai", model="gpt-4o", input="hi")
+
+    with pytest.raises(HTTPException) as error:
+        _run(generation_module.generation_service.generate(req, _User()))
+
+    assert error.value.status_code == 502
+    assert error.value.detail == "[hidden]"
+
+
+def test_v2_failed_response_with_non_string_error_message_returns_generic_502(monkeypatch):
+    failed = _response_dict(status="failed")
+    failed["error"] = {"message": ["internal body detail"]}
+    client = _FakeClient(response=failed)
+    _v2_setup(monkeypatch, client)
+    req = LLMGenerationRequest(provider="openai", model="gpt-4o", input="hi")
+
+    with pytest.raises(HTTPException) as error:
+        _run(generation_module.generation_service.generate(req, _User()))
+
+    assert error.value.status_code == 502
+    assert error.value.detail == "The model could not complete the request."
+
+
+def test_v2_stream_failed_response_error_message_is_redacted(monkeypatch):
+    failed = _response_dict(status="failed")
+    failed["error"] = {"message": f"Invalid key {KEY[:10]}****{KEY[-4:]}"}
+    events = [SimpleNamespace(type="response.failed", response=_Dumpable(failed))]
+    client = _FakeClient(events=events)
+    _v2_setup(monkeypatch, client)
+    req = LLMGenerationRequest(provider="openai", model="gpt-4o", input="hi", stream=True)
+
+    async def run():
+        _, frames = await generation_module.generation_service.start_streaming(req, _User())
+        return [json.loads(f) async for f in frames]
+
+    frames = _run(run())
+
+    assert frames[-1]["error"] == "[hidden]"
 
 
 def test_v2_stream_emits_deltas_then_final_with_counts(monkeypatch):
