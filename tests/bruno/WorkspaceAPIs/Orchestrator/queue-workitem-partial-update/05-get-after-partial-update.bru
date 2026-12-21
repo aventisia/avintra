@@ -1,0 +1,25 @@
+meta {
+  name: Get work item after partial update
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem/{{PU_WORKITEM_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("previously stored columns are retained", function(){
+    const d = JSON.parse(res.getBody().data.workItemData);
+    expect(d.Id).to.equal(1);
+    expect(d.Name).to.equal("Grace");
+    expect(d.Date).to.not.equal(null);
+    expect(d.Location).to.equal("Paris");
+  });
+}

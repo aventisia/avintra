@@ -1,0 +1,43 @@
+meta {
+  name: Insert plain queue
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "partial-update-plain",
+    "description": "",
+    "isUniqueReferencesEnforced": false,
+    "isStoredEncrypted": false,
+    "shouldRetryFailedItems": false,
+    "shouldRetryAbandonedItems": false,
+    "maximumRetryAttempts": 5,
+    "inputSchema": [
+  {"name":"Id","description":"","label":"","type":"int","isRequired":true,"isUsedForUniqueIdentifier":false},
+  {"name":"Name","description":"","label":"","type":"string","isRequired":true,"isUsedForUniqueIdentifier":false},
+  {"name":"Date","description":"","label":"","type":"Date","isRequired":true,"isUsedForUniqueIdentifier":false},
+  {"name":"Location","description":"","label":"","type":"string","isRequired":false,"isUsedForUniqueIdentifier":false}
+]
+  }
+}
+
+script:post-response {
+  if(res.getStatus() == 200){
+    bru.setVar("PU_QUEUE_ID", res.getBody().data.id);
+  }
+}
+
+tests {
+  test("queue created", function(){ expect(res.getStatus()).to.equal(200); });
+}
