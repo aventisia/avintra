@@ -136,7 +136,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                     .IgnoreQueryFilters()
                     .AnyAsync();
 
-                if (isTenantDisabledForFiles)
+                if (isTenantDisabledForFiles || LibrarySkillVisibility.IsHiddenFrom(skill, _userManagementGuardService))
                 {
                     serviceResponse.Message = "Skill not found";
                     serviceResponse.StatusCode = 404;
@@ -251,7 +251,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                     .IgnoreQueryFilters()
                     .AnyAsync();
 
-                if (isTenantDisabledForFile)
+                if (isTenantDisabledForFile || LibrarySkillVisibility.IsHiddenFrom(skill, _userManagementGuardService))
                 {
                     serviceResponse.Message = "Skill not found";
                     return serviceResponse;
@@ -1678,7 +1678,7 @@ public class SkillRegistryFileService : ISkillRegistryFileService
                     .IgnoreQueryFilters()
                     .AnyAsync();
 
-                if (isTenantDisabledForZip)
+                if (isTenantDisabledForZip || LibrarySkillVisibility.IsHiddenFrom(skill, _userManagementGuardService))
                 {
                     serviceResponse.Message = "Skill not found";
                     serviceResponse.StatusCode = 404;

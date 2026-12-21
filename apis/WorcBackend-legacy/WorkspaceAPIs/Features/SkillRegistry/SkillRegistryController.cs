@@ -96,11 +96,11 @@ public class SkillRegistryController : BaseApiController
         return ResultHelper(await _skillRegistryService.GetSkillsForSyncAsync());
     }
 
-    // Retrieves all platform default skills.
+    // Retrieves the platform default skills available to the tenant; disabled ones are returned only to admins who ask for them.
     [HttpGet("platform")]
-    public async Task<ActionResult<ServiceResponse<IEnumerable<SkillDto>>>> GetPlatformSkills()
+    public async Task<ActionResult<ServiceResponse<IEnumerable<SkillDto>>>> GetPlatformSkills([FromQuery] bool includeDisabled = false)
     {
-        return ResultHelper(await _skillRegistryService.GetPlatformSkillsAsync());
+        return ResultHelper(await _skillRegistryService.GetPlatformSkillsAsync(includeDisabled));
     }
 
     // Retrieves skills in select-option format for dropdowns, limited to those the given agent may use.

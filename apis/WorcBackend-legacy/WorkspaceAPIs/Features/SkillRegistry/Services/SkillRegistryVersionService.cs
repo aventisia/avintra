@@ -465,7 +465,7 @@ public class SkillRegistryVersionService : ISkillRegistryVersionService
                 .GetByConditionAsync(w => w.TenantId == currentTenantId && w.SkillId == skill.Id)
                 .IgnoreQueryFilters()
                 .AnyAsync();
-            if (isTenantDisabled)
+            if (isTenantDisabled || LibrarySkillVisibility.IsHiddenFrom(skill, _userManagementGuardService))
                 return null;
         }
 
