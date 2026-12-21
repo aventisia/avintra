@@ -2,7 +2,7 @@
 
 A vault credential such as ``AV_LOCAL_OPENAI`` stores the API key without an
 explicit base URL. The provider must keep its configured default URL instead
-of overwriting it with ``None`` and failing on ``NoneType.rstrip``.
+of passing ``None`` to the OpenAI client and failing.
 """
 
 from __future__ import annotations
@@ -21,72 +21,57 @@ from app.features.llm_providers.llm_providers_schemas import (
 )
 
 
-class _Response:
-    ok = True
-    is_success = True
-    status_code = 200
-    text = ""
-
+class _Dumpable:
     def __init__(self, payload):
         self._payload = payload
 
-    def json(self):
+    def model_dump(self, **_kwargs):
         return self._payload
 
-    def raise_for_status(self):
+
+class _Embeddings:
+    def __init__(self, payload):
+        self._payload = payload
+        self.calls = []
+
+    async def create(self, **kwargs):
+        self.calls.append(kwargs)
+        return _Dumpable(self._payload)
+
+
+class _EmptyStream:
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        raise StopAsyncIteration
+
+    async def close(self):
         return None
 
 
-class _AsyncClient:
-    def __init__(self, payload):
-        self._payload = payload
-        self.posts = []
+class _Responses:
+    def __init__(self, *, error=None):
+        self.calls = []
+        self._error = error
 
-    async def post(self, url, **kwargs):
-        self.posts.append((url, kwargs))
-        return _Response(self._payload)
+    async def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if self._error is not None:
+            raise self._error
+        return _EmptyStream()
 
 
-class _FakeHttpxAsyncClient:
-    posts = []
-
-    def __init__(self, *args, **kwargs):
-        pass
+class _FakeClient:
+    def __init__(self, *, embeddings_payload=None, responses_error=None):
+        self.embeddings = _Embeddings(embeddings_payload)
+        self.responses = _Responses(error=responses_error)
 
     async def __aenter__(self):
         return self
 
-    async def __aexit__(self, *args):
+    async def __aexit__(self, *_args):
         return None
-
-    async def post(self, url, **kwargs):
-        type(self).posts.append((url, kwargs))
-        raise RuntimeError("stop after URL capture")
-
-
-class _FakeStreamResponse:
-    def raise_for_status(self):
-        return None
-
-    async def aiter_lines(self):
-        if False:
-            yield ""
-
-
-class _FakeStreamContext:
-    async def __aenter__(self):
-        return _FakeStreamResponse()
-
-    async def __aexit__(self, *args):
-        return None
-
-
-class _FakeStreamingClient(_FakeHttpxAsyncClient):
-    streams = []
-
-    def stream(self, method, url, **kwargs):
-        type(self).streams.append((method, url, kwargs))
-        return _FakeStreamContext()
 
 
 class _Credits:
@@ -107,6 +92,17 @@ def _user() -> User:
     )
 
 
+def _patch_build_client(monkeypatch, client):
+    calls = []
+
+    def fake_build_client(api_key, base_url, timeout):
+        calls.append((api_key, base_url, timeout))
+        return client
+
+    monkeypatch.setattr(llm_providers_openai, "build_client", fake_build_client)
+    return calls
+
+
 def _patch_byok(monkeypatch, data: dict) -> None:
     monkeypatch.setattr(llm_providers_openai, "is_byok", lambda _name: True)
     monkeypatch.setattr(
@@ -117,17 +113,13 @@ def _patch_byok(monkeypatch, data: dict) -> None:
 
 
 def test_byok_embeddings_fall_back_to_the_default_api_url(monkeypatch):
-    client = _AsyncClient(
-        {
+    client = _FakeClient(
+        embeddings_payload={
             "data": [{"embedding": [0.25, 0.5]}],
             "usage": {"total_tokens": 3},
         }
     )
-    monkeypatch.setattr(
-        llm_providers_openai,
-        "async_httpx_client",
-        lambda: client,
-    )
+    calls = _patch_build_client(monkeypatch, client)
     _patch_byok(monkeypatch, {"ApiKey": "byok-key"})
     monkeypatch.setattr(
         llm_providers_openai.OpenAIProvider,
@@ -150,25 +142,27 @@ def test_byok_embeddings_fall_back_to_the_default_api_url(monkeypatch):
 
     assert response.status == "completed"
     assert response.embeddings == [[0.25, 0.5]]
-    [(url, kwargs)] = client.posts
-    assert url == "https://default.test/v1/embeddings"
-    assert kwargs["headers"]["Authorization"] == "Bearer byok-key"
+    assert calls == [
+        (
+            "byok-key",
+            "https://default.test/v1",
+            llm_providers_openai.EMBEDDING_TIMEOUT_SECONDS,
+        )
+    ]
+    assert client.embeddings.calls[0]["model"] == "text-embedding-3-small"
+    assert client.embeddings.calls[0]["input"] == "hello"
 
 
 def test_platform_embeddings_without_a_credential_use_the_provider_key(
     monkeypatch,
 ):
-    client = _AsyncClient(
-        {
+    client = _FakeClient(
+        embeddings_payload={
             "data": [{"embedding": [0.5]}],
             "usage": {"total_tokens": 2},
         }
     )
-    monkeypatch.setattr(
-        llm_providers_openai,
-        "async_httpx_client",
-        lambda: client,
-    )
+    calls = _patch_build_client(monkeypatch, client)
     monkeypatch.setattr(llm_providers_openai, "is_byok", lambda _name: False)
     monkeypatch.setattr(
         llm_providers_openai,
@@ -191,9 +185,13 @@ def test_platform_embeddings_without_a_credential_use_the_provider_key(
 
     assert response.status == "completed"
     assert response.embeddings == [[0.5]]
-    [(url, kwargs)] = client.posts
-    assert url == "https://platform.test/v1/embeddings"
-    assert kwargs["headers"]["Authorization"] == "Bearer platform-key"
+    assert calls == [
+        (
+            "platform-key",
+            "https://platform.test/v1",
+            llm_providers_openai.EMBEDDING_TIMEOUT_SECONDS,
+        )
+    ]
 
 
 @pytest.mark.parametrize(
@@ -221,12 +219,8 @@ def test_byok_credentials_without_an_api_key_fail_fast(monkeypatch, data):
 
 
 def test_byok_non_streaming_llm_falls_back_to_the_default_api_url(monkeypatch):
-    _FakeHttpxAsyncClient.posts = []
-    monkeypatch.setattr(
-        llm_providers_openai.httpx,
-        "AsyncClient",
-        _FakeHttpxAsyncClient,
-    )
+    client = _FakeClient(responses_error=RuntimeError("stop after client capture"))
+    calls = _patch_build_client(monkeypatch, client)
     _patch_byok(monkeypatch, {"ApiKey": "byok-key"})
     request = LLMRequest(
         provider="openai",
@@ -243,18 +237,20 @@ def test_byok_non_streaming_llm_falls_back_to_the_default_api_url(monkeypatch):
     response = asyncio.run(provider.generate_llm_response(request, _user()))
 
     assert response.status == "failed"
-    [(url, kwargs)] = _FakeHttpxAsyncClient.posts
-    assert url == "https://default.test/v1/responses"
-    assert kwargs["headers"]["Authorization"] == "Bearer byok-key"
+    assert calls == [
+        (
+            "byok-key",
+            "https://default.test/v1",
+            llm_providers_openai.GENERATION_TIMEOUT_SECONDS,
+        )
+    ]
+    assert len(client.responses.calls) == 1
+    assert "stream" not in client.responses.calls[0]
 
 
 def test_byok_streaming_llm_falls_back_to_the_default_api_url(monkeypatch):
-    _FakeStreamingClient.streams = []
-    monkeypatch.setattr(
-        llm_providers_openai.httpx,
-        "AsyncClient",
-        _FakeStreamingClient,
-    )
+    client = _FakeClient()
+    calls = _patch_build_client(monkeypatch, client)
     _patch_byok(monkeypatch, {"ApiKey": "byok-key"})
     request = LLMRequest(
         provider="openai",
@@ -281,7 +277,12 @@ def test_byok_streaming_llm_falls_back_to_the_default_api_url(monkeypatch):
     chunks = asyncio.run(collect())
 
     assert chunks == []
-    [(method, url, kwargs)] = _FakeStreamingClient.streams
-    assert method == "POST"
-    assert url == "https://default.test/v1/responses"
-    assert kwargs["headers"]["Authorization"] == "Bearer byok-key"
+    assert calls == [
+        (
+            "byok-key",
+            "https://default.test/v1",
+            llm_providers_openai.GENERATION_TIMEOUT_SECONDS,
+        )
+    ]
+    assert len(client.responses.calls) == 1
+    assert client.responses.calls[0]["stream"] is True

@@ -32,9 +32,8 @@ def test_create_gemini_model_strips_the_catalog_provider_prefix():
     llm_request = SimpleNamespace(
         credential_name="cred",
         model="gemini/gemini-3.8-flash",
-        temperature=0.2,
-        top_p=0.9,
         max_output_tokens=256,
+        is_voice_agent=False,
     )
     user = SimpleNamespace(access_token="jwt", env_type=None, tenant_id=None, space_id=None)
     credential = {"data": {"ApiKey": "gm-test", "Url": "https://generativelanguage.googleapis.com/v1beta"}}

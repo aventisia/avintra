@@ -148,8 +148,6 @@ public static class VoiceHistoryConfigMapper
         {
             Provider = model.Provider,
             Model = model.Model,
-            Temperature = model.Temperature,
-            TopP = model.TopP,
             MaxOutputTokens = model.MaxOutputTokens,
             ReasoningEffort = model.ReasoningEffort,
         };
