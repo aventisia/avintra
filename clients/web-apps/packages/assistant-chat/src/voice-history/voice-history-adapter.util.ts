@@ -280,20 +280,6 @@ export const normalizeVoiceHistory = (
       }
       const text = message.content.trim();
       if (!text) continue;
-      const history = readHistory(metadata);
-      items.push({
-        kind: "message",
-        id: message.id,
-        speaker: "agent",
-        text,
-        createdAt: message.createdOn,
-        elapsedMs: toElapsedMs(message.createdOn, startAt),
-        agent: toAgentIdentity(metadata?.[AGENT_KEY]) ?? null,
-        latency: toLatency(metadata) ?? null,
-        interrupted: history?.interrupted === true,
-        turnId:
-          typeof metadata?.[TURN_ID_KEY] === "number" ? (metadata[TURN_ID_KEY] as number) : null,
-      });
       const handoverValue = metadata?.[HANDOVER_KEY];
       if (isRecord(handoverValue) && typeof handoverValue.requestId === "string") {
         const key = `handover:${handoverValue.requestId}:completed`;
@@ -314,6 +300,20 @@ export const normalizeVoiceHistory = (
           });
         }
       }
+      const history = readHistory(metadata);
+      items.push({
+        kind: "message",
+        id: message.id,
+        speaker: "agent",
+        text,
+        createdAt: message.createdOn,
+        elapsedMs: toElapsedMs(message.createdOn, startAt),
+        agent: toAgentIdentity(metadata?.[AGENT_KEY]) ?? null,
+        latency: toLatency(metadata) ?? null,
+        interrupted: history?.interrupted === true,
+        turnId:
+          typeof metadata?.[TURN_ID_KEY] === "number" ? (metadata[TURN_ID_KEY] as number) : null,
+      });
       continue;
     }
 
@@ -370,9 +370,11 @@ export const normalizeVoiceHistory = (
         ? 0
         : item.kind === "tool_result"
           ? 1
-          : item.kind === "message"
+          : item.kind === "handover"
             ? 2
-            : 3;
+            : item.kind === "message"
+              ? 3
+              : 4;
     return order(a) - order(b);
   });
 

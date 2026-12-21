@@ -219,16 +219,15 @@ def test_pipeline_in_place_swaps_models_bridge_and_endpointing_before_commit():
             target_engine=ENGINE_PIPELINE,
             pipeline=runtime,
             in_place=True,
-            kickoff="kickoff",
             commit=commit,
         )
     )
 
     assert result.in_place is True
     assert session.installed == []
-    assert runtime.engine.skipped_persist == 1
-    assert runtime.engine.kickoffs == ["kickoff"]
-    assert session.replies == [None]
+    assert runtime.engine.skipped_persist == 0
+    assert runtime.engine.kickoffs == []
+    assert session.replies == []
     assert session.current_agent.options == [
         {"stt": runtime.stt, "tts": runtime.tts}
     ]
@@ -239,7 +238,7 @@ def test_pipeline_in_place_swaps_models_bridge_and_endpointing_before_commit():
     assert order == ["bridge", "commit"]
 
 
-def test_cross_engine_pipeline_installs_a_new_agent_then_kicks_off():
+def test_cross_engine_pipeline_installs_a_new_agent_then_commits():
     order: list[str] = []
     session = _FakeSession()
     runtime = _pipeline_runtime()
@@ -247,18 +246,12 @@ def test_cross_engine_pipeline_installs_a_new_agent_then_kicks_off():
     async def commit() -> None:
         order.append("commit")
 
-    def reply(*, instructions: str | None = None) -> None:
-        order.append("reply")
-
-    session.generate_reply = reply
-
     asyncio.run(
         switch_agent(
             session=session,
             current_engine=ENGINE_REALTIME,
             target_engine=ENGINE_PIPELINE,
             pipeline=runtime,
-            kickoff="kickoff",
             commit=commit,
         )
     )
@@ -269,12 +262,13 @@ def test_cross_engine_pipeline_installs_a_new_agent_then_kicks_off():
     assert agent.stt is runtime.stt
     assert agent.tts is runtime.tts
     assert agent.vad is runtime.vad
-    assert runtime.engine.skipped_persist == 1
-    assert runtime.engine.kickoffs == ["kickoff"]
-    assert order == ["commit", "reply"]
+    assert runtime.engine.skipped_persist == 0
+    assert runtime.engine.kickoffs == []
+    assert session.replies == []
+    assert order == ["commit"]
 
 
-def test_cross_engine_realtime_installs_a_new_agent_then_kicks_off():
+def test_cross_engine_realtime_installs_a_new_agent_then_commits():
     calls: list[str] = []
     session = _FakeSession()
     runtime = _realtime_runtime(calls)
@@ -288,14 +282,13 @@ def test_cross_engine_realtime_installs_a_new_agent_then_kicks_off():
             current_engine=ENGINE_PIPELINE,
             target_engine=ENGINE_REALTIME,
             realtime=runtime,
-            kickoff="kickoff",
             commit=commit,
         )
     )
 
     assert len(session.installed) == 1
     assert session.installed[0].llm is runtime.model
-    assert session.replies == ["kickoff"]
+    assert session.replies == []
     assert calls == ["commit"]
 
 

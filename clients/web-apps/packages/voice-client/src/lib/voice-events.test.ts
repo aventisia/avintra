@@ -1476,6 +1476,30 @@ describe("attachHeardMs", () => {
 
     expect(attachHeardMs(activeSnapshot({ turns }), 640)).toBeNull();
   });
+
+  it("ignores handover dividers when choosing the reply", () => {
+    const handover = {
+      id: "handover-1",
+      speaker: "agent" as const,
+      text: "",
+      handover: {
+        requestId: "request-1",
+        phase: "completed" as const,
+        from: PRIMARY_AGENT,
+        to: MANAGER_AGENT,
+      },
+    };
+
+    expect(attachHeardMs(activeSnapshot({ turns: [caller, handover] }), 640)).toBeNull();
+
+    const afterDivider = attachHeardMs(activeSnapshot({ turns: [caller, handover, reply] }), 640);
+    expect(afterDivider?.turns.at(-1)).toEqual({ ...reply, heardMs: 640 });
+    expect(afterDivider?.turns[1]?.heardMs).toBeUndefined();
+
+    const beforeDivider = attachHeardMs(activeSnapshot({ turns: [caller, reply, handover] }), 640);
+    expect(beforeDivider?.turns[1]).toEqual({ ...reply, heardMs: 640 });
+    expect(beforeDivider?.turns[2]?.heardMs).toBeUndefined();
+  });
 });
 
 const PRIMARY_AGENT = {
@@ -1662,6 +1686,125 @@ describe("agent identity and handover", () => {
     expect(replied.handover).toBeNull();
     expect(replied.turns.at(-1)?.text).toBe("I can refund that.");
     expect(replied.turns.at(-1)?.agent).toEqual(MANAGER_AGENT);
+  });
+
+  it("starts a reply placeholder after the handover divider", () => {
+    const completed = applyVoiceEvent(activeSnapshot(), {
+      type: "handover.completed",
+      conversationId: CONVERSATION_ID,
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+    });
+
+    const withTool = applyVoiceEvent(completed, {
+      type: "tool.call",
+      conversationId: CONVERSATION_ID,
+      tool: { name: "lookup_billing" },
+    });
+
+    expect(withTool.turns).toHaveLength(2);
+    expect(withTool.turns[0]?.handover?.phase).toBe("completed");
+    expect(withTool.turns[1]).toMatchObject({
+      speaker: "agent",
+      text: "",
+      toolCalls: [{ name: "lookup_billing", isRunning: true }],
+    });
+
+    const greeted = applyVoiceEvent(withTool, {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "assistant",
+      text: "Hi, I'm Billing Manager.",
+      agent: MANAGER_AGENT,
+    });
+
+    expect(greeted.turns).toHaveLength(2);
+    expect(greeted.turns[0]?.handover?.phase).toBe("completed");
+    expect(greeted.turns[1]).toMatchObject({
+      speaker: "agent",
+      text: "Hi, I'm Billing Manager.",
+      agent: MANAGER_AGENT,
+      toolCalls: [{ name: "lookup_billing", isRunning: false }],
+    });
+  });
+
+  it("appends a greeting after the handover divider when no placeholder exists", () => {
+    const completed = applyVoiceEvent(activeSnapshot(), {
+      type: "handover.completed",
+      conversationId: CONVERSATION_ID,
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+    });
+
+    const greeted = applyVoiceEvent(completed, {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "assistant",
+      text: "Hi, I'm Billing Manager.",
+      agent: MANAGER_AGENT,
+    });
+
+    expect(greeted.turns).toHaveLength(2);
+    expect(greeted.turns[0]?.handover?.phase).toBe("completed");
+    expect(greeted.turns[1]).toMatchObject({
+      speaker: "agent",
+      text: "Hi, I'm Billing Manager.",
+      agent: MANAGER_AGENT,
+    });
+  });
+
+  it("moves a caller utterance above a pending reply placeholder", () => {
+    const completed = applyVoiceEvent(activeSnapshot(), {
+      type: "handover.completed",
+      conversationId: CONVERSATION_ID,
+      requestId: "request-1",
+      from: PRIMARY_AGENT,
+      to: MANAGER_AGENT,
+    });
+    const withTool = applyVoiceEvent(completed, {
+      type: "tool.call",
+      conversationId: CONVERSATION_ID,
+      tool: { name: "lookup_billing" },
+    });
+
+    const withInterim = applyVoiceEvent(withTool, {
+      type: "transcript.interim",
+      conversationId: CONVERSATION_ID,
+      role: "user",
+      text: "what is my balance",
+    });
+
+    expect(
+      withInterim.turns.map((turn) => [turn.speaker, turn.text, turn.handover?.phase]),
+    ).toEqual([
+      ["agent", "", "completed"],
+      ["caller", "what is my balance", undefined],
+      ["agent", "", undefined],
+    ]);
+
+    const withFinal = applyVoiceEvent(withInterim, {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "user",
+      text: "what is my balance",
+    });
+    const answered = applyVoiceEvent(withFinal, {
+      type: "transcript.final",
+      conversationId: CONVERSATION_ID,
+      role: "assistant",
+      text: "Your balance is ten dollars.",
+      agent: MANAGER_AGENT,
+    });
+
+    expect(answered.turns.map((turn) => [turn.speaker, turn.text])).toEqual([
+      ["agent", ""],
+      ["caller", "what is my balance"],
+      ["agent", "Your balance is ten dollars."],
+    ]);
+    expect(answered.turns[0]?.handover?.phase).toBe("completed");
+    expect(answered.turns[2]?.toolCalls).toEqual([{ name: "lookup_billing", isRunning: false }]);
   });
 
   it("keeps the current agent when the handover fails", () => {
