@@ -9,6 +9,12 @@ namespace WorkspaceAPIs.DTOs;
 public class InsertCodeAuditEntryDto
 {
     /// <summary>
+    /// Gets or sets the id the LLM Pipeline generated for this run, so a retried upload is stored once.
+    /// </summary>
+    [JsonPropertyName("entry_id")]
+    public Guid? EntryId { get; set; }
+
+    /// <summary>
     /// Gets or sets the conversation the run belonged to.
     /// </summary>
     [JsonPropertyName("conversation_id")]

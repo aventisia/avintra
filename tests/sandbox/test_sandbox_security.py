@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -392,3 +393,29 @@ def test_dedicated_docker_daemon_boundary(sandbox):
         "    print('blocked')\n"
     )
     assert report["stdout"].split() == ["False", "False", "blocked"]
+
+
+@pytest.mark.skipif(not EXPECT_NETWORK, reason="set SANDBOX_TEST_EXPECT_PROXY=1 when the egress proxy is on")
+def test_egress_proxy_is_hardened_and_never_on_the_platform_network():
+    if not shutil.which("docker"):
+        pytest.skip("docker CLI is needed to inspect the egress proxy")
+    env = {key: value for key, value in os.environ.items() if key != "DOCKER_HOST"}
+    if DEDICATED_DOCKER and os.path.exists(DOCKER_SOCKET):
+        env["DOCKER_HOST"] = f"unix://{DOCKER_SOCKET}"
+        names = ["avintra-sandbox-egress"]
+    else:
+        names = _docker(env, "ps", "-q", "--filter", "label=com.docker.compose.service=sandbox-egress").split()
+    if not names:
+        pytest.skip("no egress proxy container is running")
+
+    container = _docker(env, "inspect", names[0])
+    inspected = json.loads(container)[0]
+    host = inspected["HostConfig"]
+    assert inspected["Config"]["User"] in ("13:13", "proxy")
+    assert host["ReadonlyRootfs"] is True
+    assert host["CapDrop"] == ["ALL"] or host["CapDrop"] == ["CAP_ALL"]
+    assert "no-new-privileges:true" in host["SecurityOpt"]
+    assert not any(mount["Type"] == "bind" and mount["RW"] for mount in inspected["Mounts"])
+    networks = set(inspected["NetworkSettings"]["Networks"])
+    assert "avintra-sandbox-net" in networks
+    assert not any(name.endswith("_default") for name in networks)

@@ -55,6 +55,7 @@ services:
     image: ${DOCKERHUB_NS:?}/avintra-llmpipeline-api:${AVINTRA_TAG:?}
     env_file: [.env]
     environment:
+      ENV: production
       LIVEKIT_HTTP_URL: http://livekit:7880
       LIVEKIT_WS_URL: ${LIVEKIT_WS_URL:?set the browser URL, wss://<host>/livekit, in .env}
     ports: ["127.0.0.1:4003:4003"]
@@ -122,12 +123,19 @@ services:
     <<: *service
     profiles: [sandbox-egress]
     image: ubuntu/squid:6.6-24.04_edge
+    user: "13:13"
+    read_only: true
+    cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /var/log/squid:uid=13,gid=13,size=32m
+      - /var/spool/squid:uid=13,gid=13,size=16m
+      - /run:uid=13,gid=13,size=1m
     volumes:
       - ./sandbox/squid.conf:/etc/squid/squid.conf:ro
       - ./sandbox/allowlist.txt:/etc/squid/allowlist.txt:ro
     networks:
-      default:
+      sandbox-egress-net:
       sandbox-net:
         ipv4_address: 172.29.250.2
 
@@ -171,6 +179,7 @@ volumes:
 networks:
   sandbox-control:
     internal: true
+  sandbox-egress-net:
   sandbox-net:
     name: avintra-sandbox-net
     internal: true

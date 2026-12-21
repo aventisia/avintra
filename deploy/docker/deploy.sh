@@ -45,6 +45,28 @@ require_filled_settings() {
   [ -z "$missing" ] || { printf 'replace CHANGE_ME in .env first (line:setting):\n%s\n' "$missing" >&2; exit 2; }
 }
 
+require_https_sandbox_url() {
+  local url host
+  url="$(env_value SANDBOX_API_URL | tail -n 1)"
+  case "$url" in
+    ""|https://*) return 0 ;;
+    http://*)
+      host="${url#http://}"
+      host="${host%%[/?#]*}"
+      host="${host##*@}"
+      case "$host" in
+        \[*\]*) host="${host%%\]*}]" ;;
+        *) host="${host%%:*}" ;;
+      esac
+      case "$host" in
+        localhost|127.0.0.1|sandbox-api|"[::1]") return 0 ;;
+      esac
+      ;;
+  esac
+  echo "SANDBOX_API_URL in .env must be https:// unless it is this host or sandbox-api; put the dedicated sandbox server behind a TLS reverse proxy (HOSTING.md, Dedicated sandbox server)" >&2
+  exit 2
+}
+
 new_secret() {
   case "$1" in
     JWT_SECRET_KEY) openssl rand -base64 64 | tr -d '\n' ;;
@@ -71,6 +93,7 @@ fill_generated_secrets() {
 
 command -v openssl >/dev/null || { echo "install openssl first" >&2; exit 2; }
 require_filled_settings
+require_https_sandbox_url
 fill_generated_secrets
 
 FILES_ROOT="$(env_value AVINTRA_FILES_ROOT)"
@@ -389,7 +412,8 @@ prepare_sandbox() {
       sandbox_docker pull --quiet ubuntu/squid:6.6-24.04_edge >/dev/null
       sandbox_docker rm -f avintra-sandbox-egress >/dev/null 2>&1 || true
       sandbox_docker run -d --name avintra-sandbox-egress --restart unless-stopped \
-        --security-opt no-new-privileges:true \
+        --user 13:13 --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+        --tmpfs /var/log/squid:uid=13,gid=13,size=32m --tmpfs /var/spool/squid:uid=13,gid=13,size=16m --tmpfs /run:uid=13,gid=13,size=1m \
         -v "$DIR/sandbox/squid.conf:/etc/squid/squid.conf:ro" \
         -v "$DIR/sandbox/allowlist.txt:/etc/squid/allowlist.txt:ro" \
         ubuntu/squid:6.6-24.04_edge >/dev/null

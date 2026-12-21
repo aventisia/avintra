@@ -475,6 +475,9 @@ namespace WorkspaceAPIs.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ClientEntryId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasColumnType("text");
@@ -537,6 +540,9 @@ namespace WorkspaceAPIs.Data.Migrations
                         .HasColumnType("boolean");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ClientEntryId")
+                        .IsUnique();
 
                     b.HasIndex("TenantId", "ConversationId");
 

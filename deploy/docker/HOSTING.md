@@ -600,7 +600,7 @@ The script also turns it on when `/run/avintra-sandbox/docker.sock` exists. It c
 
 ### Dedicated sandbox server (optional)
 
-One sandbox service can serve both `avweb01` and `avweb02`, so a sandbox run does not depend on which platform server answers chat and sandbox runs need no sticky routing. Chat tool approvals still live in one LLM Pipeline process, so "Check chat routing on two servers" still applies. The sandbox server must be reachable only by the LLM Pipeline servers, over TLS (preferred) or a private network restricted by the cloud firewall.
+One sandbox service can serve both `avweb01` and `avweb02`, so a sandbox run does not depend on which platform server answers chat and sandbox runs need no sticky routing. Chat tool approvals still live in one LLM Pipeline process, so "Check chat routing on two servers" still applies. The sandbox server must be reachable only by the LLM Pipeline servers, and only over TLS: in production the LLM Pipeline refuses to start, and `deploy.sh` stops the deploy, when `SANDBOX_API_URL` is `http://` to any host other than `localhost`, `127.0.0.1`, `[::1]` or the bundled `sandbox-api`, because every run's code and the sandbox token travel on that connection.
 
 Prepare the sandbox server:
 
@@ -615,7 +615,7 @@ sudo -H -u deploy docker pull $NS/avintra-sandbox-api:$TAG
 sudo -H -u deploy docker pull ubuntu/squid:6.6-24.04_edge   # only with package installs below
 ```
 
-3. Run `sandbox-api` on the platform daemon, publishing 4007 only on loopback (TLS in front, preferred) or on the private interface (private network restricted by the cloud firewall):
+3. Run `sandbox-api` on the platform daemon, publishing 4007 only on loopback, with the TLS reverse proxy below in front:
 
 ```sh
 TOKEN=<SANDBOX_API_TOKEN>
@@ -633,7 +633,42 @@ sudo docker run -d --name sandbox-api --restart unless-stopped \
   "$NS/avintra-sandbox-api:$TAG"
 ```
 
-For a private network, replace the `-p` mapping with `<private IP>:4007:4007` and allow only the platform servers' private addresses to 4007 in the cloud firewall/security group (Docker-published ports bypass UFW). HTTP sends the bearer token in cleartext, so use this only when the private network and firewall are fully trusted. For TLS, keep `127.0.0.1:4007:4007`, put nginx in front with a certificate the platform servers trust (`https://<sandbox host>` to `http://127.0.0.1:4007`), and allow only the platform servers to 443. The bearer token must stay secret either way.
+Put nginx in front as the only way in. Get a certificate for `<sandbox host>` that the platform servers trust, then add `/etc/nginx/conf.d/avintra-sandbox.conf` (replace the host name, certificate paths and the two platform servers' public addresses):
+
+```nginx
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name <sandbox host>;
+
+    ssl_certificate     /etc/letsencrypt/live/<sandbox host>/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/<sandbox host>/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    allow <avweb01 address>;
+    allow <avweb02 address>;
+    deny  all;
+
+    client_max_body_size 100m;
+    proxy_read_timeout   180s;
+
+    location / {
+        proxy_pass         http://127.0.0.1:4007;
+        proxy_http_version 1.1;
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Forwarded-For $remote_addr;
+        proxy_set_header   X-Forwarded-Proto https;
+    }
+}
+
+server {
+    listen 80;
+    server_name <sandbox host>;
+    return 301 https://$host$request_uri;
+}
+```
+
+Run `sudo nginx -t && sudo systemctl reload nginx`, and allow only the platform servers to 443 in the cloud firewall (Docker-published ports bypass UFW, and 4007 stays on loopback). Check it from a platform server: `curl -fsS https://<sandbox host>/healthz` must succeed, and `curl -sS --max-time 5 http://<sandbox host>:4007/healthz` must fail. The bearer token must stay secret; a certificate error means the platform servers do not trust the certificate, so fix that rather than turning verification off.
 
 4. Package installs (optional): copy `deploy/docker/sandbox/{squid.conf,allowlist.txt,iptables-sandbox.sh,avintra-sandbox-firewall.service}` to `/opt/avintra/sandbox/` on the sandbox server, install and start the firewall unit as in "Allow package installs", then prepare the proxy on the dedicated daemon:
 
@@ -642,7 +677,8 @@ sudo env DOCKER_HOST=unix:///run/avintra-sandbox/docker.sock docker network crea
   --opt com.docker.network.bridge.name=br-avsandbox \
   --opt com.docker.network.bridge.enable_icc=false --subnet 172.29.250.0/24 avintra-sandbox-net
 sudo env DOCKER_HOST=unix:///run/avintra-sandbox/docker.sock docker run -d --name avintra-sandbox-egress --restart unless-stopped \
-  --security-opt no-new-privileges:true \
+  --user 13:13 --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --tmpfs /var/log/squid:uid=13,gid=13,size=32m --tmpfs /var/spool/squid:uid=13,gid=13,size=16m --tmpfs /run:uid=13,gid=13,size=1m \
   -v /opt/avintra/sandbox/squid.conf:/etc/squid/squid.conf:ro \
   -v /opt/avintra/sandbox/allowlist.txt:/etc/squid/allowlist.txt:ro \
   ubuntu/squid:6.6-24.04_edge
@@ -653,7 +689,7 @@ Add `-e SANDBOX_NETWORK=avintra-sandbox-net -e SANDBOX_PROXY_URL=http://172.29.2
 
 On each platform server (`avweb01`, `avweb02`):
 
-1. In `/opt/avintra/.env`, remove `sandbox` and `sandbox-egress` from `COMPOSE_PROFILES`, remove `SANDBOX_DOCKER_SOCKET` if it is set, keep `SANDBOX_ENABLED=true`, set `SANDBOX_API_URL=https://<sandbox host>` (TLS, preferred) or `http://<sandbox server private IP>:4007` on a trusted private network with the cloud firewall, and keep the same `SANDBOX_API_TOKEN` as the sandbox server. `llmpipeline-api` reads the whole `.env` through `env_file`, so it uses that URL.
+1. In `/opt/avintra/.env`, remove `sandbox` and `sandbox-egress` from `COMPOSE_PROFILES`, remove `SANDBOX_DOCKER_SOCKET` if it is set, keep `SANDBOX_ENABLED=true`, set `SANDBOX_API_URL=https://<sandbox host>` (the deploy refuses any other `http://` address), and keep the same `SANDBOX_API_TOKEN` as the sandbox server. `llmpipeline-api` reads the whole `.env` through `env_file`, so it uses that URL.
 2. Deploy. It removes the local `sandbox-api` container. Remove any local sandboxes, egress container and sandbox network left from an earlier local setup (disposable):
 
 ```sh
@@ -715,7 +751,7 @@ systemctl is-active avintra-sandbox-firewall
 ### Operate it
 
 - Sandboxes are removed after 3 minutes idle or 4 hours of life, and leftovers are removed at `sandbox-api` start.
-- Every run that executes, failed runs included, is posted by the LLM Pipeline through the Workspace API under the user's sign-in token, with a short-lived token the pipeline signs with `JWT_SECRET_KEY` so a person cannot post entries themselves, as a code audit entry in the Workspace database: person, workspace, conversation, receive time, redacted code (no stdout or stderr), outcome, exit code, duration, sandbox id, error, and produced file names only (never file contents). Calls refused before a run starts (oversized code, a busy sandbox, a stale workspace, or no sandbox) execute nothing and are not audited. The server records its receive time and computes the code SHA-256 over the stored redacted code. The sandbox service redacts code with patterns before it is sent, which is not a guarantee, so avoid printing secrets; an upload that fails is logged as a warning and not retried. Skill-script runs are included. The sandbox service writes no audit files and holds no database or Workspace credential. Tenant admins open **Tenant admin → Code audit** (`/tenant/code-audit`) to search by person, conversation, date and outcome, open the code that ran, export the filtered trail as CSV (capped at the newest 10,000 matching entries), and set the workspace's retention (90 days by default). A daily job at 02:00 UTC removes entries older than the retention period. Audit entries from other workspaces never appear.
+- Every run that executes, failed runs included, is posted by the LLM Pipeline through the Workspace API under the user's sign-in token, with a short-lived token the pipeline signs with `JWT_SECRET_KEY` so a person cannot post entries themselves, as a code audit entry in the Workspace database: person, workspace, conversation, receive time, redacted code (no stdout or stderr), outcome, exit code, duration, sandbox id, error, and produced file names only (never file contents). Calls refused before a run starts (oversized code, a busy sandbox, a stale workspace, or no sandbox) execute nothing and are not audited. The server records its receive time and computes the code SHA-256 over the stored redacted code. The sandbox service redacts code with patterns before it is sent, which is not a guarantee, so avoid printing secrets. The LLM Pipeline posts each entry in the background, so a slow Workspace API never delays the run: it keeps up to 1,000 entries in memory and retries a failed upload for about a minute (4 attempts, each with a fresh token), and every entry carries a unique id so a retry is never stored twice. An entry is lost, with a `sandbox_audit_entry_lost reason=<reason>` warning in the LLM Pipeline log that holds the whole entry (count them with `docker logs llmpipeline-api 2>&1 | grep -c sandbox_audit_entry_lost`), when the Workspace API stays down or refuses it for a minute (`rejected_5xx` or `failed_*`, including a token that expired meanwhile), when the LLM Pipeline restarts while entries wait, or when 1,000 entries are already waiting (`queue_full`). The Workspace API accepts at most about 20 entries a minute per person, 120 a minute per workspace and 200,000 stored per workspace (`CodeAuditIngest` in its `appsettings.json`; the daily retention job frees space; counted just before each insert, so a simultaneous burst can pass slightly over), refuses the rest with 429, and logs each refusal. Skill-script runs are included. The sandbox service writes no audit files and holds no database or Workspace credential. Tenant admins open **Tenant admin → Code audit** (`/tenant/code-audit`) to search by person, conversation, date and outcome, open the code that ran, export the filtered trail as CSV (capped at the newest 10,000 matching entries), and set the workspace's retention (90 days by default). A daily job at 02:00 UTC removes entries older than the retention period. Audit entries from other workspaces never appear.
 - The old `avintra_sandbox-audit` JSONL volume is no longer written after this release; remove it once its old logs are no longer needed (`docker volume rm avintra_sandbox-audit`).
 - The sandbox image is pulled at each deploy and follows the keep-3 image rule (on both daemons when the dedicated Docker service is on); rolling back to an older release downloads it again.
 - Turn it off: set `SANDBOX_ENABLED=false`, remove `sandbox` and `sandbox-egress` from the `COMPOSE_PROFILES` list (keep the others, such as `db`), then `docker compose up -d --remove-orphans` and `docker ps -a --filter label=avintra.sandbox=1` should list nothing. With the dedicated Docker service, also stop it (`sudo systemctl disable --now avintra-sandbox-dockerd`) and remove `/var/lib/avintra-sandbox-docker` when no longer needed.

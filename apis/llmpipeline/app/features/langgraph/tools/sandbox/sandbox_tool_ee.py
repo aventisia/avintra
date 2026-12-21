@@ -13,7 +13,7 @@ from app.features.auth.authenticated_user import User
 from app.features.langgraph.providers.anthropic_provider import HOME_CHAT_ACTION
 from app.features.langgraph.tools.sandbox.artifact_restore_ee import MAX_REPORTED_SKIPPED, RestoreReport, restore_chat_files
 from app.features.langgraph.tools.sandbox.artifact_upload_ee import save_produced_files
-from app.features.langgraph.tools.sandbox.audit_upload_ee import record_run_audit
+from app.features.langgraph.tools.sandbox.audit_upload_ee import queue_run_audit
 from app.features.langgraph.tools.sandbox.attachment_staging_ee import INPUTS_DIR, Attachment, stage_attachments
 from app.features.langgraph.tools.sandbox.backend_ee import (
     CodeTooLarge,
@@ -139,38 +139,38 @@ async def run_python_call(
                 return "The skill's script could not be copied into the sandbox.", True
         await stage_attachments(backend, ref, attachments)
         result = await backend.exec(ref, code, timeout_s)
-        await record_run_audit(result.audit_entry, user=user)
+        queue_run_audit(result.audit_entry, user=user)
         outcomes = []
         if result.files:
             outcomes = await save_produced_files(
                 backend, ref, result.files, user=user, conversation_id=request.conversation_id
             )
     except SandboxUserBusy as exc:
-        await record_run_audit(getattr(exc, "audit_entry", None), user=user)
+        queue_run_audit(getattr(exc, "audit_entry", None), user=user)
         return (
             "The code sandbox is busy running other code for this user, and each user can "
             "run one at a time. Tell the user to try again once that run finishes, and carry on without running code.",
             True,
         )
     except SandboxLimitReached as exc:
-        await record_run_audit(getattr(exc, "audit_entry", None), user=user)
+        queue_run_audit(getattr(exc, "audit_entry", None), user=user)
         return (
             "The code sandbox is busy: the limit of running sandboxes on this server is reached. "
             "Tell the user it is busy and carry on without running code.",
             True,
         )
     except CodeTooLarge as exc:
-        await record_run_audit(getattr(exc, "audit_entry", None), user=user)
+        queue_run_audit(getattr(exc, "audit_entry", None), user=user)
         return "The program is too large to run. Send a shorter one.", True
     except SandboxGone as exc:
-        await record_run_audit(getattr(exc, "audit_entry", None), user=user)
+        queue_run_audit(getattr(exc, "audit_entry", None), user=user)
         return (
             "The sandbox was reset, or taken over by another of the user's chats, while the code was starting. "
             "Run the code again once; if it fails again, tell the user and carry on without it.",
             True,
         )
     except SandboxUnavailable as exc:
-        await record_run_audit(getattr(exc, "audit_entry", None), user=user)
+        queue_run_audit(getattr(exc, "audit_entry", None), user=user)
         logger.warning("code sandbox unavailable")
         return (
             "The code sandbox is not available right now. "
