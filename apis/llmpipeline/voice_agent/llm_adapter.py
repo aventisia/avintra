@@ -65,6 +65,7 @@ class VoiceEngineLLM(llm.LLM):
         handover: ManagerHandover | None = None,
         handover_runner: Any | None = None,
         on_bridge: Callable[[VoiceChatBridge], Awaitable[None] | None] | None = None,
+        wait_for_activation: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         super().__init__()
         self._bridge = bridge
@@ -75,6 +76,7 @@ class VoiceEngineLLM(llm.LLM):
         self._handover = handover
         self._handover_runner = handover_runner
         self._on_bridge = on_bridge
+        self._wait_for_activation = wait_for_activation
         self._skip_user_persist = False
         self._kickoff_instruction: str | None = None
 
@@ -108,6 +110,12 @@ class VoiceEngineLLM(llm.LLM):
         """Give the next synthetic turn its instruction instead of a caller message."""
 
         self._kickoff_instruction = instruction
+
+    def clear_kickoff(self) -> None:
+        """Drop a synthetic turn that no stream consumed."""
+
+        self._skip_user_persist = False
+        self._kickoff_instruction = None
 
     async def set_bridge(
         self,
@@ -159,6 +167,7 @@ class VoiceEngineLLM(llm.LLM):
             gate=self._gate,
             persist_user_message=self._take_persist_override(),
             kickoff_instruction=self._take_kickoff_instruction(),
+            wait_for_activation=self._wait_for_activation,
         )
 
 
@@ -177,6 +186,7 @@ class VoiceEngineLLMStream(llm.LLMStream):
         gate: ConsentGate | None = None,
         persist_user_message: bool | None = None,
         kickoff_instruction: str | None = None,
+        wait_for_activation: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._engine = llm_
         self._bridge = bridge
@@ -184,6 +194,7 @@ class VoiceEngineLLMStream(llm.LLMStream):
         self._gate = gate
         self._persist_user_message = persist_user_message
         self._kickoff_instruction = kickoff_instruction
+        self._wait_for_activation = wait_for_activation
         self._chunk_id = f"voice-{uuid4().hex}"
         self._sent_role = False
         super().__init__(
@@ -204,6 +215,15 @@ class VoiceEngineLLMStream(llm.LLMStream):
             if reply:
                 self._send(reply)
             return
+
+        # IMPORTANT NOTE: the destination's greeting owns the first post-switch
+        # turn; a caller utterance that arrives before it ends waits here rather
+        # than racing the greeting or holding the shared turn guard.
+        if (
+            self._kickoff_instruction is None
+            and self._wait_for_activation is not None
+        ):
+            await self._wait_for_activation()
 
         sent_text = False
         persisted = False

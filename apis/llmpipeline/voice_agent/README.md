@@ -68,18 +68,38 @@ The manager's engine, provider, model, credential, voice, persona, tools,
 knowledge base, skills, memory, variables, and pronunciations all switch with it.
 Managers without engine keys keep the primary's engine.
 
+Every confirmed switch creates one greeting activation for the destination
+agent. `handover.completed` is emitted at commit, then the destination greets
+once from its own name and persona. The greeting is not repeated for later
+turns; a later confirmed switch to the same agent creates a new activation and
+greets again. Events are published through one FIFO queue so the handover event
+always precedes the greeting in the live transcript, and stored history places
+the handover divider before the destination's greeting row.
+
+On the pipeline and on realtime models whose provider does not answer caller
+turns itself, a caller utterance during the greeting is held: its final
+transcript is deferred, the pipeline stream waits on the activation gate before
+starting a caller turn, and the held turn is replayed once after playout
+finishes. The pipeline greeting runs as a synthetic turn (instruction and
+skipped caller-row persist), and those kickoff flags are cleared when playout
+fails or is cancelled. Realtime providers with turn detection and automatic
+response (`turn_detection` capability, including the OpenAI and Azure VAD
+profiles and Gemini automatic activity detection) already answer caller speech
+themselves, so their final caller transcripts during activation are recorded as
+normal turns and no deferred reply is generated.
+
 | From → to | Action |
 | --- | --- |
-| pipeline → pipeline | Swap the bridge and STT/TTS on the running agent, update VAD/endpointing, answer in the same turn. |
-| realtime → realtime, same model and voice | Update instructions and tools in place. |
-| realtime → realtime, different model or voice | Build a new realtime agent and wait for the activity handoff before its kickoff reply. |
-| pipeline → realtime | End the pipeline turn, install a realtime agent, wait for the handoff, then kick off the manager turn. |
-| realtime → pipeline | Build the bridge/STT/TTS, install a pipeline agent, then kick off the manager turn. |
+| pipeline → pipeline | Swap the bridge and STT/TTS on the running agent, update VAD/endpointing, then run the awaited destination greeting. |
+| realtime → realtime, same model and voice | Update instructions and tools in place, then run the awaited destination greeting. |
+| realtime → realtime, different model or voice | Build a new realtime agent, wait for the activity handoff and commit, then run the awaited destination greeting. |
+| pipeline → realtime | End the pipeline turn, install a realtime agent, wait for the handoff and commit, then run the awaited destination greeting. |
+| realtime → pipeline | Build the bridge/STT/TTS, install a pipeline agent, commit, then run the awaited destination greeting. |
 
 A cross-engine switch never runs inside the live tool or stream:
 `AgentSession.update_agent` drains the current activity. The realtime delegate
 tool returns `StopResponse` and schedules the switch; the pipeline schedules it
-after its stream ends. The caller's row is stored once (the kickoff turn skips
+after its stream ends. The caller's row is stored once (the greeting turn skips
 its own user persist), and recording, consent, the room, and the conversation
 never restart. The switch retires only the old engine resources: bridge and
 knowledge prefetcher, STT usage, realtime writer and usage recorder.

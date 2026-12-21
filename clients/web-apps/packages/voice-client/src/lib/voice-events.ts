@@ -492,11 +492,12 @@ const nextTurnId = (turns: VoiceCaptionTurn[], prefix: string): string => {
   return `${prefix}-${suffix}`;
 };
 
-const lastAgentTurnIndex = (turns: VoiceCaptionTurn[]): number => {
-  for (let index = turns.length - 1; index >= 0; index -= 1) {
-    if (turns[index].speaker === "agent") return index;
-  }
-  return -1;
+const isReplyPlaceholder = (turn: VoiceCaptionTurn): boolean =>
+  turn.speaker === "agent" && !turn.text && !turn.handover;
+
+const lastPlaceholderIndex = (turns: VoiceCaptionTurn[]): number => {
+  const last = turns.length - 1;
+  return last >= 0 && isReplyPlaceholder(turns[last]) ? last : -1;
 };
 
 const lastReplyIndex = (turns: VoiceCaptionTurn[]): number => {
@@ -606,8 +607,7 @@ const toLatency = (timing?: VoiceTurnTiming, firstDeltaMs?: number): VoiceTurnLa
 
 const findAnnotationTurnIndex = (turns: VoiceCaptionTurn[], turnId: number | undefined): number => {
   if (turnId !== undefined) return turns.findIndex((turn) => turn.id === agentTurnId(turnId));
-  const last = lastAgentTurnIndex(turns);
-  return last !== -1 && !turns[last].text ? last : -1;
+  return lastPlaceholderIndex(turns);
 };
 
 const appendToolCall = (
@@ -705,7 +705,7 @@ const appendCallerTurn = (
   const last = turns[turns.length - 1];
   // IMPORTANT NOTE: an annotation placeholder created before the caller spoke
   // belongs to the reply that follows, not above the utterance.
-  const pendingReply = last?.speaker === "agent" && !last.text;
+  const pendingReply = last ? isReplyPlaceholder(last) : false;
   return pendingReply ? [...turns.slice(0, -1), turn, last] : [...turns, turn];
 };
 
@@ -783,10 +783,8 @@ const appendTranscript = (snapshot: VoiceCallSnapshot, event: VoiceServerEvent) 
   }
 
   const id = event.turnId !== undefined ? agentTurnId(event.turnId) : null;
-  const lastIndex = lastAgentTurnIndex(snapshot.turns);
   const matchingIndex = id !== null ? snapshot.turns.findIndex((turn) => turn.id === id) : -1;
-  const placeholderIndex =
-    matchingIndex === -1 && lastIndex !== -1 && !snapshot.turns[lastIndex].text ? lastIndex : -1;
+  const placeholderIndex = matchingIndex === -1 ? lastPlaceholderIndex(snapshot.turns) : -1;
   const index = matchingIndex !== -1 ? matchingIndex : placeholderIndex;
   const handover = event.agent ? null : snapshot.handover;
 
@@ -826,7 +824,7 @@ const appendLatency = (snapshot: VoiceCallSnapshot, event: VoiceServerEvent): Vo
   const id = event.turnId !== undefined ? agentTurnId(event.turnId) : null;
   const index =
     id === null
-      ? lastAgentTurnIndex(snapshot.turns)
+      ? lastPlaceholderIndex(snapshot.turns)
       : snapshot.turns.findIndex((turn) => turn.id === id);
 
   if (index === -1) {
@@ -909,9 +907,18 @@ export const attachHeardMs = (
   snapshot: VoiceCallSnapshot,
   heardMs: number,
 ): VoiceCallSnapshot | null => {
-  const speakers = snapshot.turns.map((turn) => turn.speaker);
-  const callerIndex = speakers.lastIndexOf("caller");
-  const replyIndex = speakers.lastIndexOf("agent");
+  const callerIndex = snapshot.turns.reduce(
+    (last, turn, index) => (turn.speaker === "caller" ? index : last),
+    -1,
+  );
+  let replyIndex = -1;
+  for (let index = snapshot.turns.length - 1; index >= 0; index -= 1) {
+    const turn = snapshot.turns[index];
+    if (turn.speaker === "agent" && !turn.handover) {
+      replyIndex = index;
+      break;
+    }
+  }
   if (callerIndex < 0 || replyIndex < callerIndex) return null;
   if (snapshot.turns[replyIndex].heardMs !== undefined) return null;
 

@@ -47,6 +47,13 @@ from .chat_bridge import (
     pronunciation_instruction,
     voice_system_prompt,
 )
+from .activation import (
+    ACTIVATION_DONE,
+    ACTIVATION_FAILED,
+    AgentActivation,
+    activation_direction,
+    greeting_instruction,
+)
 from .agent_switch import (
     ENGINE_PIPELINE,
     ENGINE_REALTIME,
@@ -54,10 +61,12 @@ from .agent_switch import (
     RealtimeRuntime,
     build_pipeline_runtime,
     build_realtime_runtime,
+    clear_pipeline_kickoff,
     close_pipeline_runtime,
     close_realtime_runtime,
     engine_mode,
     realtime_in_place,
+    start_pipeline_kickoff,
     switch_agent,
     turn_end_waits,
     wait_for_turn_end,
@@ -81,11 +90,8 @@ from .events import (
     milliseconds,
 )
 from .handover import (
-    AGENT_ROLE_PRIMARY,
-    DELEGATE_ACCEPTED,
     DELEGATE_UNAVAILABLE,
     HANDOVER_FALLBACK_APOLOGY,
-    HANDOVER_RETURN_ACCEPTED,
     ManagerHandover,
     agent_identity,
     build_handover_context,
@@ -131,7 +137,11 @@ from .persistence import (
     persist_human_handoff_marker,
     persist_voice_introduction,
 )
-from .realtime_adapters import RealtimeConfigurationError, build_realtime_model
+from .realtime_adapters import (
+    RealtimeConfigurationError,
+    build_realtime_model,
+    provider_auto_answers,
+)
 from .recording_redaction_batcher import (
     MIN_SPEAKING_WINDOW_SECONDS,
     SPEAKING_RATE_CHARS_PER_SECOND,
@@ -201,6 +211,15 @@ def _perf_counter_at(wall_clock_at: float | None) -> float | None:
     if not isinstance(wall_clock_at, (int, float)):
         return None
     return time.perf_counter() - max(0.0, time.time() - wall_clock_at)
+
+
+async def _wait_for_playout(handle: Any) -> None:
+    wait = getattr(handle, "wait_for_playout", None)
+    if wait is None:
+        return
+    result = wait()
+    if isinstance(result, Awaitable):
+        await result
 
 
 def introduction_for(agent_settings: dict) -> str | None:
@@ -325,6 +344,7 @@ class VoiceSession:
     handover: ManagerHandover | None = None
     vad: Any = None
     handover_task: asyncio.Task[None] | None = None
+    activation: AgentActivation | None = None
     realtime_items_wired: bool = False
     pipeline_bridge: VoiceChatBridge | None = None
     knowledge_prefetcher: KnowledgePrefetcher | None = None
@@ -533,6 +553,7 @@ class VoiceSession:
                     gate=self.consent_gate,
                     handover=self.handover,
                     on_bridge=self._on_pipeline_bridge,
+                    wait_for_activation=self.wait_for_activation,
                 )
             )
             if self.engine != ENGINE_PIPELINE:
@@ -741,6 +762,8 @@ class VoiceSession:
             or getattr(self.escalation, "is_connected", False)
         ):
             return "A human handoff is already in progress. Keep helping the caller."
+        if self.handover_in_progress():
+            return "A handover is already in progress. Keep helping the caller."
 
         if handover.pending is not None:
             pending = handover.pending
@@ -901,6 +924,8 @@ class VoiceSession:
         pending = handover.pending if handover is not None else None
         if pending is None:
             return
+        if self.handover_in_progress():
+            return
         if self.escalation is not None and (
             getattr(self.escalation, "is_transferring", False)
             or getattr(self.escalation, "is_connected", False)
@@ -1023,18 +1048,74 @@ class VoiceSession:
         self.speak_verbatim(HANDOVER_FALLBACK_APOLOGY)
 
     def schedule_switch(self, plan: HandoverPlan) -> None:
+        existing = getattr(self, "handover_task", None)
+        if existing is not None and not existing.done():
+            logger.warning(
+                "[voice-agent] ignoring a second concurrent handover conversation=%s",
+                self.claims.conversation_id,
+            )
+            close = asyncio.create_task(self._close_plan(plan))
+            close.add_done_callback(self._log_background_failure)
+            return
         task = asyncio.create_task(self._complete_switch(plan))
         self.handover_task = task
         task.add_done_callback(self._log_background_failure)
 
+    def handover_in_progress(self) -> bool:
+        task = getattr(self, "handover_task", None)
+        return bool(
+            getattr(self, "handover_switching", False)
+            or self._active_activation() is not None
+            or (task is not None and not task.done())
+        )
+
+    def _active_activation(self) -> AgentActivation | None:
+        activation = getattr(self, "activation", None)
+        return activation if activation is not None and activation.active else None
+
+    def _activation_is_current(self, activation: AgentActivation) -> bool:
+        current = getattr(self, "activation", None)
+        return current is activation and activation.active
+
+    def _new_activation(self, plan: HandoverPlan) -> AgentActivation:
+        direction = activation_direction(plan.to_identity)
+        activation = AgentActivation(
+            request_id=plan.request_id,
+            id=plan.request_id or uuid4().hex,
+            direction=direction,
+            identity=dict(plan.to_identity),
+            settings=plan.settings,
+            instruction=greeting_instruction(plan.settings, direction=direction),
+        )
+        self.activation = activation
+        return activation
+
+    async def wait_for_activation(self) -> None:
+        """Gate a caller turn until the destination's greeting finishes."""
+
+        while True:
+            activation = self._active_activation()
+            if activation is None:
+                return
+            await activation.ready.wait()
+
+    def _realtime_provider_auto_answers(self) -> bool:
+        if self.engine != ENGINE_REALTIME or self.agent_session is None:
+            return False
+        agent = getattr(self.agent_session, "current_agent", None)
+        model = getattr(agent, "llm", None) if agent is not None else None
+        if getattr(model, "capabilities", None) is None:
+            model = getattr(self.agent_session, "llm", None)
+        return provider_auto_answers(model)
+
+    def _activation_defers_caller(self) -> bool:
+        if self.engine == ENGINE_REALTIME and self._realtime_provider_auto_answers():
+            return False
+        return True
+
     async def _complete_switch(self, plan: HandoverPlan) -> None:
         if self.agent_session is None:
             return
-        kickoff = (
-            HANDOVER_RETURN_ACCEPTED
-            if str(plan.to_identity.get("role") or "") == AGENT_ROLE_PRIMARY
-            else DELEGATE_ACCEPTED
-        )
         try:
             await wait_for_turn_end(self.agent_session)
         except Exception:
@@ -1051,6 +1132,7 @@ class VoiceSession:
             )
             return
 
+        activation = self._new_activation(plan)
         try:
             await switch_agent(
                 session=self.agent_session,
@@ -1059,11 +1141,14 @@ class VoiceSession:
                 pipeline=plan.pipeline,
                 realtime=plan.realtime,
                 in_place=plan.in_place,
-                kickoff=kickoff,
                 commit=lambda: self.apply_handover(plan),
                 cleanup=lambda: self._close_plan(plan),
             )
+        except asyncio.CancelledError:
+            activation.mark_finished(ACTIVATION_FAILED)
+            raise
         except Exception:
+            activation.mark_finished(ACTIVATION_FAILED)
             logger.exception(
                 "[voice-agent] manager switch failed conversation=%s",
                 self.claims.conversation_id,
@@ -1074,6 +1159,108 @@ class VoiceSession:
                 code="manager_unavailable",
                 message="The manager agent could not be reached.",
             )
+            return
+
+        await self._run_activation(plan, activation)
+
+    async def _run_activation(
+        self, plan: HandoverPlan, activation: AgentActivation
+    ) -> None:
+        """Greet once as the destination, then release deferred caller turns."""
+
+        if not self._activation_is_current(activation):
+            if activation.active:
+                activation.mark_finished(ACTIVATION_FAILED)
+            return
+        status = ACTIVATION_DONE
+        try:
+            if plan.engine == ENGINE_REALTIME:
+                await self._greet_realtime(activation)
+            else:
+                await self._greet_pipeline(plan, activation)
+        except asyncio.CancelledError:
+            status = ACTIVATION_FAILED
+            raise
+        except Exception:
+            status = ACTIVATION_FAILED
+            logger.exception(
+                "[voice-agent] destination greeting failed conversation=%s",
+                self.claims.conversation_id,
+            )
+        finally:
+            current = self._activation_is_current(activation)
+            if current:
+                activation.mark_finished(status)
+            else:
+                if activation.active:
+                    activation.mark_finished(ACTIVATION_FAILED)
+                status = ACTIVATION_FAILED
+        deferred = (
+            activation.deferred_transcript
+            if current
+            and status == ACTIVATION_DONE
+            and plan.engine == ENGINE_REALTIME
+            and not self._realtime_provider_auto_answers()
+            and getattr(self, "agent_session", None) is not None
+            else None
+        )
+        if deferred:
+            activation.deferred_transcript = None
+            try:
+                self.agent_session.generate_reply()
+            except Exception:
+                logger.exception(
+                    "[voice-agent] deferred caller turn failed conversation=%s",
+                    self.claims.conversation_id,
+                )
+
+    async def _greet_pipeline(
+        self, plan: HandoverPlan, activation: AgentActivation
+    ) -> None:
+        if self.agent_session is None or not self._activation_is_current(activation):
+            return
+        engine = (
+            plan.pipeline.engine
+            if plan.pipeline is not None
+            else getattr(self.agent_session, "llm", None)
+        )
+        if engine is None:
+            raise RuntimeError("The destination pipeline engine is unavailable.")
+        if not activation.mark_started():
+            return
+        try:
+            start_pipeline_kickoff(engine, activation.instruction)
+            handle = self.agent_session.generate_reply()
+            activation.handle = handle
+            await _wait_for_playout(handle)
+        finally:
+            clear_pipeline_kickoff(engine)
+
+    async def _greet_realtime(self, activation: AgentActivation) -> None:
+        if self.agent_session is None or not self._activation_is_current(activation):
+            return
+        if not activation.mark_started():
+            return
+        activation.speaking = True
+        try:
+            handle = self.agent_session.generate_reply(
+                instructions=activation.instruction
+            )
+            activation.handle = handle
+            await _wait_for_playout(handle)
+            if not self._activation_is_current(activation):
+                interrupt = getattr(handle, "interrupt", None)
+                if callable(interrupt):
+                    try:
+                        interrupt()
+                    except Exception:
+                        logger.debug(
+                            "[voice-agent] stale greeting interrupt failed conversation=%s",
+                            self.claims.conversation_id,
+                        )
+                return
+        finally:
+            activation.speaking = False
 
     async def _close_plan(self, plan: HandoverPlan) -> None:
         if plan.pipeline is not None:
@@ -1241,6 +1428,14 @@ class VoiceSession:
                 )
             ):
                 self._interrupt_unscripted_speech()
+            activation = self._active_activation()
+            if (
+                self.engine == ENGINE_REALTIME
+                and activation is not None
+                and not activation.speaking
+                and not self.handover_speaking
+            ):
+                self._interrupt_unscripted_speech()
             self.agent_speaking_started_at = time.perf_counter()
             self.agent_spoken_at = None
             if getattr(self, "realtime_caller_final_at", None) is not None:
@@ -1303,6 +1498,20 @@ class VoiceSession:
             self._cancel_consent_interim()
             if self.knowledge_prefetcher is not None:
                 self.knowledge_prefetcher.start_turn()
+            activation = self._active_activation()
+            if activation is not None and self._activation_defers_caller():
+                if transcript.strip():
+                    activation.defer_transcript(transcript)
+                    if self.engine == ENGINE_REALTIME:
+                        self.discard_realtime_marks()
+                    start_at = self.caller_speaking_started_at
+                    end_at = self.caller_spoken_at
+                    self.caller_speaking_started_at = None
+                    self.caller_spoken_at = None
+                    self._capture_recording_window(start_at, end_at, transcript)
+                self.events.caller_transcript(event.transcript)
+                self._observe_consent(transcript)
+                return
             if transcript.strip():
                 if self.consent_exchange and not self.consent_pending():
                     self.consent_exchange = False
@@ -1409,6 +1618,15 @@ class VoiceSession:
         if self.consent_turn_blocked():
             if item.role == "assistant":
                 self.discard_realtime_marks()
+            return
+
+        activation = self._active_activation()
+        if (
+            activation is not None
+            and not activation.speaking
+            and item.role == "assistant"
+        ):
+            self.discard_realtime_marks()
             return
 
         current_turn_id = getattr(self, "realtime_turn_id", None)
@@ -1905,7 +2123,8 @@ class PipelineHandoverRunner:
     ):
         session = self._session
         handover = session.handover
-        if handover is None:
+        in_progress = getattr(session, "handover_in_progress", None)
+        if (callable(in_progress) and in_progress()) or handover is None:
             yield VoiceTurnFrame(kind="delta", text=HANDOVER_FALLBACK_APOLOGY)
             return
 
@@ -2355,6 +2574,7 @@ async def run_pipeline_session(session: VoiceSession) -> None:
         gate=session.consent_gate,
         handover=handover,
         on_bridge=_on_bridge,
+        wait_for_activation=session.wait_for_activation,
     )
     if handover is not None:
         engine_llm.set_handover_runner(PipelineHandoverRunner(session))
