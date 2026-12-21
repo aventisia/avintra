@@ -1,0 +1,27 @@
+meta {
+  name: Set optional Location again
+  type: http
+  seq: 8
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{PU_WORKITEM_ID}}",
+    "queueId": "{{PU_QUEUE_ID}}",
+    "workItemData": "{\"Location\": \"Rome\"}"
+  }
+}
+
+tests {
+  test("update accepted", function(){ expect(res.getStatus()).to.equal(200); });
+}

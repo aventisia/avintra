@@ -1,0 +1,24 @@
+meta {
+  name: Get work item after null update
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem/{{PU_WORKITEM_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("explicit null clears only that column", function(){
+    const d = JSON.parse(res.getBody().data.workItemData);
+    expect(d.Location).to.equal(null);
+    expect(d.Id).to.equal(1);
+    expect(d.Name).to.equal("Grace");
+  });
+}

@@ -1044,7 +1044,12 @@ public class QueueWorkItemService : IQueueWorkItemService
                 dynamic dynamicObject = CreateDynamicObjectFromSchema(inputSchema);
 
                 // Parse the incoming payload; fall back to an empty object if null or malformed
-                var data = Newtonsoft.Json.Linq.JObject.Parse(queueWorkItemDto.WorkItemData ?? "{}");
+                var incomingData = Newtonsoft.Json.Linq.JObject.Parse(queueWorkItemDto.WorkItemData ?? "{}");
+
+                var storedPayload = queue.IsStoredEncrypted && !string.IsNullOrWhiteSpace(queueWorkItem.PayloadData)
+                    ? _stringEncryptionService.DecryptString(queueWorkItem.PayloadData)
+                    : queueWorkItem.PayloadData;
+                var data = QueueWorkItemTableHelpers.MergeWorkItemData(storedPayload, incomingData);
 
                 // Extract existing unique keys from the queue's workitems to ensure uniqueness
                 var existingUniqueKeys = new HashSet<string>();
