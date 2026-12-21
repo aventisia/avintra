@@ -1,0 +1,33 @@
+meta {
+  name: Insert work item with all columns
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "queueId": "{{PU_ENC_QUEUE_ID}}",
+    "queueName": "",
+    "workItemData": "{\"Id\": 1, \"Name\": \"Grace\", \"Date\": \"2025-08-07\", \"Location\": \"Boston\"}"
+  }
+}
+
+script:post-response {
+  if(res.getStatus() == 200){
+    bru.setVar("PU_ENC_WORKITEM_ID", res.getBody().data.id);
+  }
+}
+
+tests {
+  test("work item created", function(){ expect(res.getStatus()).to.equal(200); });
+}

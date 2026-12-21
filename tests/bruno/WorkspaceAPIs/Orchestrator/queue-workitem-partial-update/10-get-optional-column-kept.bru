@@ -1,0 +1,23 @@
+meta {
+  name: Get work item after required-columns update
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem/{{PU_WORKITEM_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("omitted optional column is not nulled", function(){
+    const d = JSON.parse(res.getBody().data.workItemData);
+    expect(d.Name).to.equal("Ada");
+    expect(d.Location).to.equal("Rome");
+  });
+}
