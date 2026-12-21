@@ -15,7 +15,7 @@ THIRD = {"context": {"tenant_id": "t", "user_id": "w", "conversation_id": "c"}}
 @pytest.fixture
 async def client(tmp_path):
     runtime = FakeRuntime()
-    app = create_app(make_settings(audit_dir=str(tmp_path)), runtime)
+    app = create_app(make_settings(), runtime)
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://sandbox") as client:
             client.runtime = runtime

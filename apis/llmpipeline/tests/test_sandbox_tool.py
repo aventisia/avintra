@@ -12,6 +12,7 @@ import time
 from uuid import uuid4
 
 import httpx
+import jwt as pyjwt
 import pytest
 
 from app.core.config import settings
@@ -22,7 +23,7 @@ from app.features.langgraph.nodes.tool_node import create_tool_node
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.features.langgraph.tools.sandbox import artifact_restore_ee, artifact_upload_ee, attachment_staging_ee, sandbox_tool_ee
+from app.features.langgraph.tools.sandbox import artifact_restore_ee, artifact_upload_ee, attachment_staging_ee, audit_upload_ee, sandbox_tool_ee
 from app.features.langgraph.tools.sandbox.backend_ee import (
     CodeTooLarge,
     ExecResult,
@@ -268,10 +269,12 @@ def test_backend_maps_exec_output_and_files():
         "stdout": "hi", "stderr": "", "exit_code": 0, "timed_out": False, "oom_killed": False,
         "stdout_truncated": False, "stderr_truncated": False, "duration_ms": 5, "workspace_reset": False,
         "files": [{"path": "chart.png", "size_bytes": 10}],
+        "audit_entry": {"outcome": "success", "code": "print(1)"},
     }
     backend = RemoteDockerBackend("http://s", "t", _transport(lambda request: httpx.Response(200, json=payload)))
     result = asyncio.run(backend.exec(SandboxRef("k", "i", True), "print(1)", 30))
     assert result.stdout == "hi" and result.files == [ProducedFile("chart.png", 10)]
+    assert result.audit_entry == {"outcome": "success", "code": "print(1)"}
 
 
 @pytest.mark.parametrize(
@@ -348,6 +351,102 @@ def test_run_python_explains_a_process_limit_failure(commercial):
     backend = FakeBackend(_result(stderr="BlockingIOError: [Errno 11] Resource temporarily unavailable", exit_code=1))
     content, _ = asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend))
     assert "processes or threads" in json.dumps(json.loads(content)["notes"])
+
+
+def test_run_python_posts_the_audit_entry_with_the_users_token(commercial, monkeypatch):
+    posted = []
+
+    def handler(request):
+        if request.url.path.endswith("/code-audit/entries"):
+            posted.append(request)
+            return httpx.Response(201, json={"data": None})
+        return httpx.Response(404, json={})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        audit_upload_ee.httpx, "AsyncClient",
+        lambda **kwargs: real(transport=httpx.MockTransport(handler)),
+    )
+    monkeypatch.setattr(settings, "JWT_SECRET_KEY", "k" * 64)
+    monkeypatch.setattr(settings, "APP_BASE_URL", "example.test")
+    entry = {"conversation_id": CONVERSATION_ID, "code": "print(1)", "outcome": "success", "files": ["a.csv"]}
+    backend = FakeBackend(_result(audit_entry=entry))
+    user = _user()
+    asyncio.run(sandbox_tool_ee.run_python_call(_request(), user, {"code": "print(1)"}, backend))
+    assert len(posted) == 1
+    assert posted[0].headers["authorization"] == "Bearer jwt"
+    claims = pyjwt.decode(
+        posted[0].headers["x-code-audit-token"],
+        "k" * 64,
+        algorithms=["HS512"],
+        audience="https://example.test/code-audit",
+        issuer="https://example.test",
+    )
+    assert claims["uid"] == str(user.user_id) and claims["tid"] == str(user.tenant_id)
+    assert claims["exp"] - claims["iat"] == audit_upload_ee.AUDIT_TOKEN_LIFETIME_S
+    assert posted[0].url.path.endswith("/code-audit/entries")
+    assert json.loads(posted[0].content) == entry
+
+
+def test_a_failed_audit_post_does_not_fail_the_run(commercial, monkeypatch):
+    def handler(request):
+        return httpx.Response(500, json={})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        audit_upload_ee.httpx, "AsyncClient",
+        lambda **kwargs: real(transport=httpx.MockTransport(handler)),
+    )
+    warnings = []
+    monkeypatch.setattr(audit_upload_ee.logger, "warning", lambda message, *args: warnings.append(message % args))
+    backend = FakeBackend(_result(audit_entry={"outcome": "success", "code": "print(1)"}))
+    content, is_error = asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "print(1)"}, backend))
+    assert not is_error and json.loads(content)["exit_code"] == 0
+    lost = [line for line in warnings if line.startswith("sandbox audit upload")]
+    assert len(lost) == 1 and "rejected (500)" in lost[0] and '"code": "print(1)"' in lost[0]
+
+
+def test_an_audit_post_exception_does_not_fail_the_run(commercial, monkeypatch):
+    def handler(request):
+        if request.url.path.endswith("/code-audit/entries"):
+            raise RuntimeError("boom")
+        return httpx.Response(404, json={})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        audit_upload_ee.httpx, "AsyncClient",
+        lambda **kwargs: real(transport=httpx.MockTransport(handler)),
+    )
+    backend = FakeBackend(_result(audit_entry={"outcome": "success"}))
+    content, is_error = asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "print(1)"}, backend))
+    assert not is_error and json.loads(content)["exit_code"] == 0
+
+
+def test_a_failed_sandbox_run_posts_the_entry_carried_by_the_error(commercial, monkeypatch):
+    posted = []
+
+    def handler(request):
+        if request.url.path.endswith("/code-audit/entries"):
+            posted.append(request)
+            return httpx.Response(201, json={"data": None})
+        return httpx.Response(404, json={})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        audit_upload_ee.httpx, "AsyncClient",
+        lambda **kwargs: real(transport=httpx.MockTransport(handler)),
+    )
+    entry = {"outcome": "error", "error": "unavailable"}
+
+    class FailingBackend(FakeBackend):
+        async def exec(self, ref, code, timeout_s):
+            error = SandboxUnavailable("down")
+            error.audit_entry = entry
+            raise error
+
+    content, is_error = asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, FailingBackend()))
+    assert is_error and "not available" in content
+    assert len(posted) == 1 and json.loads(posted[0].content) == entry
 
 
 def test_artifact_names_lose_control_and_direction_characters():

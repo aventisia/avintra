@@ -5,6 +5,7 @@ import {
   BookOpenTextIcon,
   BooksIcon,
   ChecksIcon,
+  CodeIcon,
   CpuIcon,
   CurrencyCircleDollarIcon,
   DesktopIcon,
@@ -263,6 +264,14 @@ const sidebarMenuSections: SidebarMenuSectionType<HubId>[] = [
         route: "/tenant/voice",
         hub: "admin",
         type: ["Commercial", "Enterprise", "Community"],
+      },
+      {
+        permissions: ["TA"],
+        Icon: CodeIcon,
+        name: "Code audit",
+        route: "/tenant/code-audit",
+        hub: "admin",
+        type: ["Commercial", "Enterprise"],
       },
       {
         permissions: ["TA"],

@@ -29,6 +29,8 @@ public interface IUnitOfWork
     IOnPremModelRepo OnPremModelRepo { get; }
     ITenantModelProviderRepo TenantModelProviderRepo { get; }
     ITenantVoiceSettingsRepo TenantVoiceSettingsRepo { get; }
+    ICodeAuditEntryRepo CodeAuditEntryRepo { get; }
+    ICodeAuditSettingsRepo CodeAuditSettingsRepo { get; }
     IConversationRepo ConversationRepo { get; }
     IConversationMessageRepo ConversationMessageRepo { get; }
     IChatArtifactRepo ChatArtifactRepo { get; }

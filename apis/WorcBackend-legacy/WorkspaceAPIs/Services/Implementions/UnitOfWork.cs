@@ -36,6 +36,8 @@ public class UnitOfWork : IUnitOfWork
     public IOnPremModelRepo OnPremModelRepo => new OnPremModelRepo(_workspaceDbContext);
     public ITenantModelProviderRepo TenantModelProviderRepo => new TenantModelProviderRepo(_workspaceDbContext);
     public ITenantVoiceSettingsRepo TenantVoiceSettingsRepo => new TenantVoiceSettingsRepo(_workspaceDbContext);
+    public ICodeAuditEntryRepo CodeAuditEntryRepo => new CodeAuditEntryRepo(_workspaceDbContext);
+    public ICodeAuditSettingsRepo CodeAuditSettingsRepo => new CodeAuditSettingsRepo(_workspaceDbContext);
     public IConversationRepo ConversationRepo => new ConversationRepo(_workspaceDbContext);
     public IConversationMessageRepo ConversationMessageRepo => new ConversationMessageRepo(_workspaceDbContext);
     public IChatArtifactRepo ChatArtifactRepo => new ChatArtifactRepo(_workspaceDbContext);

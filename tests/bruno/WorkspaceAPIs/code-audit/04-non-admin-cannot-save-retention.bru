@@ -1,0 +1,27 @@
+meta {
+  name: Non-admin member cannot change audit retention
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/retention
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TU_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "retentionDays": 30
+  }
+}
+
+script:post-response {
+  test("retention changes are tenant-admin only", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}

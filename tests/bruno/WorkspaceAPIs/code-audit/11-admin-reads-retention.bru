@@ -1,0 +1,25 @@
+meta {
+  name: Tenant admin reads the workspace audit retention
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/retention
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TA_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("retention is a positive number of days", function() {
+    expect(res.getStatus()).to.equal(200);
+    const days = res.getBody()?.data?.retentionDays;
+    expect(days).to.be.a("number");
+    expect(days).to.be.within(1, 3650);
+    bru.setVar("AUDIT_ORIGINAL_RETENTION", days);
+  });
+}

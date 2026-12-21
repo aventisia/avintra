@@ -131,7 +131,7 @@ def create_app(settings: Settings | None = None, runtime: DockerRuntime | None =
         configure_logging()
         app.state.settings = settings or load_settings()
         app.state.runtime = runtime or DockerRuntime(app.state.settings)
-        audit = AuditLog(app.state.settings.audit_dir, app.state.settings.audit_code_bytes)
+        audit = AuditLog(app.state.settings.audit_code_bytes)
         app.state.manager = SandboxManager(app.state.settings, app.state.runtime, audit)
         if app.state.settings.runtime != "runsc":
             logger.warning("sandboxes run on %s, not gVisor; development only", app.state.settings.runtime, extra={"event": "weak_runtime"})
@@ -149,7 +149,11 @@ def create_app(settings: Settings | None = None, runtime: DockerRuntime | None =
 
     @app.exception_handler(SandboxError)
     async def sandbox_error(_: Request, error: SandboxError):
-        return JSONResponse(status_code=STATUS_BY_CODE.get(error.code, 500), content={"code": error.code, "message": str(error)})
+        content = {"code": error.code, "message": str(error)}
+        entry = getattr(error, "audit_entry", None)
+        if entry is not None:
+            content["audit_entry"] = entry
+        return JSONResponse(status_code=STATUS_BY_CODE.get(error.code, 500), content=content)
 
     @app.get("/healthz")
     async def healthz(request: Request):

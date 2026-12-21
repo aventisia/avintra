@@ -40,6 +40,8 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<OnPremModel>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<TenantModelProvider>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<TenantVoiceSettings>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
+        modelBuilder.Entity<CodeAuditEntry>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
+        modelBuilder.Entity<CodeAuditSettings>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<ConversationMessage>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<VectorStore>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<JobNodeExecutionLog>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
@@ -170,6 +172,23 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<TenantVoiceSettings>().HasIndex(index => index.TenantId).IsUnique();
         modelBuilder.Entity<TenantVoiceSettings>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantVoiceSettings>().HasOne(one => one.LastModifiedByUser).WithMany().HasForeignKey(f => f.LastModifiedByUserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<CodeAuditSettings>().HasIndex(index => index.TenantId).IsUnique();
+        modelBuilder.Entity<CodeAuditSettings>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<CodeAuditSettings>().HasOne(one => one.LastModifiedByUser).WithMany().HasForeignKey(f => f.LastModifiedByUserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<CodeAuditEntry>().HasIndex(index => new { index.TenantId, index.Timestamp });
+        modelBuilder.Entity<CodeAuditEntry>().HasIndex(index => new { index.TenantId, index.UserId, index.Timestamp });
+        modelBuilder.Entity<CodeAuditEntry>().HasIndex(index => new { index.TenantId, index.ConversationId });
+        modelBuilder.Entity<CodeAuditEntry>().Property(e => e.Files)
+            .HasColumnType("jsonb")
+            .HasDefaultValueSql("'[]'::jsonb")
+            .HasConversion(
+                v => System.Text.Json.JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
+                v => System.Text.Json.JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new List<string>())
+            .Metadata.SetValueComparer(
+                new Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<List<string>>(
+                    (a, b) => (a ?? Enumerable.Empty<string>()).SequenceEqual(b ?? Enumerable.Empty<string>()),
+                    c => (c ?? Enumerable.Empty<string>()).Aggregate(0, (acc, s) => HashCode.Combine(acc, s.GetHashCode())),
+                    c => (c ?? new List<string>()).ToList()));
         modelBuilder.Entity<TenantModelProvider>().Property(e => e.EnabledModelIds)
             .HasColumnType("jsonb")
             .HasConversion(
@@ -454,6 +473,8 @@ public class WorkspaceDbContext : DbContext
     public DbSet<OnPremModel> OnPremModels { get; set; }
     public DbSet<TenantModelProvider> TenantModelProviders { get; set; }
     public DbSet<TenantVoiceSettings> TenantVoiceSettings { get; set; }
+    public DbSet<CodeAuditEntry> CodeAuditEntries { get; set; }
+    public DbSet<CodeAuditSettings> CodeAuditSettings { get; set; }
     public DbSet<VectorStore> VectorStores { get; set; }
     public DbSet<KnowledgeBase> KnowledgeBases { get; set; }
     public DbSet<KnowledgeBaseFile> KnowledgeBaseFiles { get; set; }

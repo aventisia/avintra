@@ -1,0 +1,28 @@
+meta {
+  name: TA login and obtain access token
+  type: http
+  seq: 0
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+      "email": "{{MY_EMAIL}}",
+      "pwd": "{{MY_PWD}}"
+  }
+}
+
+script:post-response {
+  test("the tenant admin signs in", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data?.accessToken).to.be.a("string");
+  });
+  if (res.getStatus() == 200 && res.getBody()?.data?.accessToken) {
+      bru.setVar("AUDIT_TA_ACCESS_TOKEN", res.getBody().data.accessToken);
+  }
+}

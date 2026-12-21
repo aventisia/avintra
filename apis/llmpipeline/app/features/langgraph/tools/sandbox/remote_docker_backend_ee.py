@@ -68,6 +68,7 @@ class RemoteDockerBackend:
             workspace_reset=data["workspace_reset"],
             files=[ProducedFile(name=item["path"], size_bytes=item["size_bytes"]) for item in data["files"]],
             output_limit_hit=bool(data.get("output_limit_hit")),
+            audit_entry=data.get("audit_entry"),
         )
 
     async def write_file(self, ref: SandboxRef, path: str, data: bytes) -> None:
@@ -100,19 +101,25 @@ class RemoteDockerBackend:
 
 def _error_for(response: httpx.Response) -> Exception:
     try:
-        code = response.json().get("code", "")
+        payload = response.json()
     except ValueError:
-        code = ""
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    code = payload.get("code", "")
     if code == "user_busy":
-        return SandboxUserBusy("the user already has a sandbox running code")
-    if response.status_code == 429 or code == "limit_reached":
-        return SandboxLimitReached("the sandbox limit is reached")
-    if code == "path_not_allowed":
-        return PathNotAllowed("the path is not allowed")
-    if code == "file_too_large":
-        return FileTooLarge("the file is too large")
-    if code == "code_too_large":
-        return CodeTooLarge("the code is too large")
-    if code == "no_such_sandbox":
-        return SandboxGone("the sandbox was removed")
-    return SandboxUnavailable(f"the sandbox service answered {response.status_code}")
+        error = SandboxUserBusy("the user already has a sandbox running code")
+    elif response.status_code == 429 or code == "limit_reached":
+        error = SandboxLimitReached("the sandbox limit is reached")
+    elif code == "path_not_allowed":
+        error = PathNotAllowed("the path is not allowed")
+    elif code == "file_too_large":
+        error = FileTooLarge("the file is too large")
+    elif code == "code_too_large":
+        error = CodeTooLarge("the code is too large")
+    elif code == "no_such_sandbox":
+        error = SandboxGone("the sandbox was removed")
+    else:
+        error = SandboxUnavailable(f"the sandbox service answered {response.status_code}")
+    error.audit_entry = payload.get("audit_entry")
+    return error

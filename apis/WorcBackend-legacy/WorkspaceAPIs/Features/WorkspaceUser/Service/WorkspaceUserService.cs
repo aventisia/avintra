@@ -261,6 +261,8 @@ public class WorkspaceUserService : IWorkspaceUserService
                 return serviceResponse;
             }
 
+            await HandOverCodeAuditSettingsAsync(id);
+
             // TODO: Check relationship with other entities
 
             // Delete user
@@ -284,5 +286,38 @@ public class WorkspaceUserService : IWorkspaceUserService
         }
 
         return serviceResponse;
+    }
+
+    private async Task HandOverCodeAuditSettingsAsync(Guid departingUserId)
+    {
+        var codeAuditSettings = await _unitOfWork.CodeAuditSettingsRepo
+            .GetByConditionAsync(s => s.TenantId == _tenantId && (s.CreatedByUserId == departingUserId || s.LastModifiedByUserId == departingUserId))
+            .ToListAsync();
+        if (codeAuditSettings.Count == 0)
+            return;
+
+        var successorId = _userId != departingUserId
+            ? _userId
+            : await _unitOfWork.WorkspaceUserRepo
+                .GetByConditionAsync(w => w.TenantId == _tenantId && w.Id != departingUserId)
+                .OrderBy(w => w.Id)
+                .Select(w => (Guid?)w.Id)
+                .FirstOrDefaultAsync();
+
+        if (successorId is not Guid successor)
+        {
+            _unitOfWork.CodeAuditSettingsRepo.Delete(codeAuditSettings);
+            return;
+        }
+
+        foreach (var settings in codeAuditSettings)
+        {
+            if (settings.CreatedByUserId == departingUserId)
+                settings.CreatedByUserId = successor;
+            if (settings.LastModifiedByUserId == departingUserId)
+                settings.LastModifiedByUserId = successor;
+        }
+
+        _unitOfWork.CodeAuditSettingsRepo.Update(codeAuditSettings);
     }
 }

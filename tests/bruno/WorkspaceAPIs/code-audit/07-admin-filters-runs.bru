@@ -1,0 +1,27 @@
+meta {
+  name: Tenant admin filters runs by person, date and outcome
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/list?userId={{AUDIT_ENTRY_USER_ID}}&outcome=error&from=2000-01-01T00:00:00Z&to=2999-01-01T00:00:00Z&page=1&pageSize=25
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TA_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the filters return only matching runs of this workspace", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+    expect(data.items.some((item) => item.id === bru.getVar("AUDIT_ENTRY_ID"))).to.equal(true);
+    for (const item of data.items) {
+      expect(item.userId).to.equal(bru.getVar("AUDIT_ENTRY_USER_ID"));
+      expect(item.outcome).to.equal("error");
+    }
+  });
+}

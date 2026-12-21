@@ -1,0 +1,29 @@
+[Unit]
+Description=Avintra sandbox Docker daemon
+Documentation=https://docs.docker.com/engine/reference/commandline/dockerd/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+ExecStartPre=-/usr/sbin/ip link add docker-avsandbox0 type bridge
+ExecStartPre=-/usr/sbin/ip addr add 172.30.250.1/24 dev docker-avsandbox0
+ExecStartPre=/usr/sbin/ip link set docker-avsandbox0 up
+ExecStart=/usr/bin/dockerd --config-file /etc/avintra/sandbox/daemon.json
+ExecReload=/bin/kill -s HUP $MAINPID
+LimitNOFILE=infinity
+LimitNPROC=infinity
+LimitCORE=infinity
+TasksMax=infinity
+TimeoutStartSec=0
+Delegate=yes
+KillMode=process
+Restart=on-failure
+StartLimitBurst=3
+StartLimitInterval=60s
+RuntimeDirectory=avintra-sandbox
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+
+[Install]
+WantedBy=multi-user.target

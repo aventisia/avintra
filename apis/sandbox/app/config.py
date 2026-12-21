@@ -22,7 +22,6 @@ class Settings:
     cgroup_parent: str
     network: str
     proxy_url: str
-    audit_dir: str
     docker_host: str
     max_output_bytes: int = 64 * 1024
     max_file_bytes: int = 10 * 1024 * 1024
@@ -72,7 +71,6 @@ def load_settings(environ: dict[str, str] | None = None) -> Settings:
         cgroup_parent=(source["SANDBOX_CGROUP_PARENT"] if "SANDBOX_CGROUP_PARENT" in source else "avintra-sandbox.slice").strip(),
         network=read("SANDBOX_NETWORK", "none"),
         proxy_url=read("SANDBOX_PROXY_URL"),
-        audit_dir=read("SANDBOX_AUDIT_DIR", "/logs"),
         docker_host=read("SANDBOX_DOCKER_HOST", "unix:///var/run/docker.sock"),
     )
     validate_settings(settings)
