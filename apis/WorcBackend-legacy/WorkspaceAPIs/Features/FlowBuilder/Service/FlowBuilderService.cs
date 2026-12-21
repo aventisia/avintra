@@ -2722,7 +2722,7 @@ public class FlowBuilderService : IFlowBuilderService
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, SkillFile>(StringComparer.OrdinalIgnoreCase);
 
-        var hasRunnableChanges = false;
+        var hasChanges = false;
 
         foreach (var sourceFile in sourceFiles)
         {
@@ -2742,7 +2742,7 @@ public class FlowBuilderService : IFlowBuilderService
                 prodFile.LastModifiedByUserId = _userId;
                 prodFile.LastModifiedOn = DateTimeOffset.UtcNow;
                 _unitOfWork.SkillFileRepo.Update(prodFile);
-                hasRunnableChanges = true;
+                hasChanges = true;
                 continue;
             }
 
@@ -2766,9 +2766,10 @@ public class FlowBuilderService : IFlowBuilderService
                 CreatedByUserId = _userId,
                 LastModifiedByUserId = _userId,
             });
+            hasChanges = true;
         }
 
-        return hasRunnableChanges;
+        return hasChanges;
     }
 
     private async Task<List<string>> EnsureProdConfigStoresAsync(List<string> names)

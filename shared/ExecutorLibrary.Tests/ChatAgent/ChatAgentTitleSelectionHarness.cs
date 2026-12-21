@@ -108,6 +108,8 @@ public static class ChatAgentTitleSelectionHarness
             tenantService,
             httpClientFactory,
             null!,
+            null!,
+            null!,
             null!);
 
         var nodeConfig = JsonNode.Parse($$"""

@@ -120,7 +120,7 @@ branch_has_migrations() { # src
   local base files
   base="$(git -C "$1" merge-base origin/main HEAD)" || die "no merge base with origin/main in $1"
   files="$({ git -C "$1" diff --name-only "$base"; git -C "$1" ls-files --others --exclude-standard; } | sort -u)"
-  [ -n "$(grep -E '^apis/WorcBackend-legacy/[^/]+/Migrations/|^apis/corsair/(migration\.sql|src/migrate\.ts)$' <<<"$files" || true)" ]
+  [ -n "$(grep -E '^apis/WorcBackend-legacy/[^/]+/(.+/)?Migrations/|^apis/corsair/(migration\.sql|src/migrate\.ts)$' <<<"$files" || true)" ]
 }
 live_port() { cat "$(src_of "$1")/local-logs/live/$2.port" 2>/dev/null || true; } # slot app -> dev server port set by wt-live.sh
 note_live() { # slot
@@ -388,12 +388,10 @@ build_sandbox_api() { # src slot
 }
 
 write_sandbox_env() { # slot
-  local n="$1" dir audit
+  local n="$1" dir
   dir="$(src_of "$n")/apis/sandbox"
   [ -f "$dir/.env.local" ] || return 0
-  audit="$(sed -n 's/^SANDBOX_AUDIT_DIR=//p' "$dir/.env.local" | tail -1)"; audit="${audit:-$(src_of "$n")/local-logs/sandbox}"
-  [[ "$audit" == /* ]] || audit="$(realpath -m "$dir/$audit")"
-  { grep -vE '^(SANDBOX_IMAGE|SANDBOX_AUDIT_DIR)=' "$dir/.env.local"; printf 'SANDBOX_IMAGE=%s\nSANDBOX_AUDIT_DIR=%s\n' "$(sandbox_image "$n")" "$audit"; } \
+  { grep -vE '^SANDBOX_IMAGE=' "$dir/.env.local"; printf 'SANDBOX_IMAGE=%s\n' "$(sandbox_image "$n")"; } \
     | write_if_changed "$RUN_ROOT/slot$n/sandbox-api/.env.local" || true
 }
 
@@ -636,7 +634,6 @@ cmd_vhost() {
     location /atlas/ { proxy_pass http://localhost:3007; }
     location /crm/api { proxy_pass http://localhost:4101/api/; }
     location /crm/ { proxy_pass http://localhost:3102; }
-    location /apachecamel/api/ { proxy_pass http://localhost:4005/api/; }
 "; else cookie_domain="
     # IMPORTANT NOTE: every slot's APIs run with the baseline's APP_BASE_URL, which they use as the cookie Domain; without this rewrite the browser rejects the session cookies.
     proxy_cookie_domain $(issuer_host) $(host_of "$n");"; fi

@@ -33,14 +33,14 @@
 - **Pay for runtime, not seats.** On [Avintra Cloud](https://www.aventisia.com/pricing/), usage is billed by execution time, with unlimited users and agents. The Community edition is free to self-host.
 
 ## How Avintra compares
- 
+
 **Four kinds of AI work, one platform.** Most alternatives cover one or two kinds of AI work, and even the broadest leave gaps or split the work across separate products. Avintra covers all four:
- 
+
 - **Personal AI assistant**: works alongside people on documents, research and everyday tasks
 - **Chat agents**: chat with customers and employees, and act
 - **Voice agents**: hold spoken conversations, on calls and in apps
 - **Workflow AI**: agentic and deterministic processes across systems, including interacting with legacy apps that have no API
- 
+
 | | Personal AI assistant | Chat agents | Voice agents | Workflow AI |
 | --- | :---: | :---: | :---: | :---: |
 | **Avintra** | ✅ Yes | ✅ Yes | ✅ Yes | ✅ Yes |
@@ -53,31 +53,31 @@
 | Claude Cowork | ✅ Yes | ❌ No | ❌ No | 🟡 Partly |
 | Dify | ❌ No | ✅ Yes | 🟡 Partly | 🟡 Partly |
 | Lyzr | ❌ No | ✅ Yes | ✅ Yes | ❌ No |
- 
+
 *Partly* means with limits or in preview. *No* means not offered, or only available through a separate product. Based on each vendor's documentation as of December 2026; check their current documentation. Notes for every rating and a page per platform: [aventisia.com/compare](https://www.aventisia.com/compare).
- 
+
 ## What is Avintra?
- 
+
 Avintra is one platform for every kind of AI work in a business: a personal AI assistant for everyone, chat and voice agents, and workflow AI that runs real processes in finance, tax, HR, IT and operations. Agentic and deterministic work sit side by side, legacy apps with no API are automated through desktop and browser automation, and every run is recorded, so teams can trust what goes into production.
- 
+
 **Ways to work**
- 
+
 - **Personal AI assistant**: prompt anything you like, from research and drafting to analysing files, and let the assistant use your skills, tools and connected apps to get it done
 - **Agentic workflows**: describe the goal and let the agent plan and act, writing and running code in a secure Python sandbox on the web
 - **Deterministic workflows**: build fixed, predictable flows on the Agent Builder canvas, with triggers, nodes and paths, templates, sub-agents, loops and routers, and call AI only where judgment is needed
 - **Chat and voice agents**: agents that talk with customers and employees, in chat or on calls, and take action
- 
+
 **Building blocks**
- 
+
 - **Skills**: package instructions and know-how as reusable skills, write your own, or add and import them from GitHub
 - **Tools**: 1,150+ pre-built connectors, including Microsoft 365, Google Workspace, AWS, Azure, Twilio, SendGrid, HTTP and FTP, plus MCP tools, or add your own custom tool
 - **AI models**: Text AI, speech-to-text and text-to-speech, with your own model providers (OpenAI, Anthropic, Google Gemini, OpenRouter, DeepInfra) or local models with Ollama
 - **Knowledge bases** for retrieval over your own documents
 - **Triggers**: schedules, webhooks, email and messages
 - **Desktop and browser automation** (RPA) through the Runner on your own machines, for legacy apps that have no API
- 
+
 **Running in production**
- 
+
 - **Human approvals** at any step, before an agent acts
 - **Orchestrator**: machines, queues, triggers, executions, a credential vault and a config store
 - **Run history** for every execution and job, with usage tracking
