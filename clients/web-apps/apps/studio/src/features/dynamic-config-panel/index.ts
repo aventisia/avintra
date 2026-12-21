@@ -56,5 +56,6 @@ export * from "./types/voice-provider.type";
 // utils
 export * from "./utils/generate-zod-schema";
 export * from "./utils/get-default-values-for-form";
+export * from "./utils/selected-agent-identity.util";
 export * from "./utils/should-render-field";
 export { getVoiceClearedNote } from "./utils/voice-reset-note.util";

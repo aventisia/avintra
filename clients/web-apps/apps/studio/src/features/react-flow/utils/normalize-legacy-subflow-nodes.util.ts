@@ -25,12 +25,12 @@ export const normalizeLegacySubFlowNodes = (nodes: Node[]): Node[] =>
         data: selectedAgent === undefined ? next : { ...next, selectedAgent },
       };
     }
-    if (node?.type === "callAgentNode" && !data.selectedAgent && data.selectedBlock) {
+    if (node?.type === "callAgentNode" && data.selectedBlock) {
       const next = { ...(node.data ?? {}) } as LegacySelectableData;
       delete next.selectedBlock;
       return {
         ...node,
-        data: { ...next, selectedAgent: data.selectedBlock },
+        data: data.selectedAgent ? next : { ...next, selectedAgent: data.selectedBlock },
       };
     }
     return node;
