@@ -8,6 +8,7 @@ import { useEnvironmentStore } from "@/stores/environment-store";
 
 import { getPlatformSkills, getSkills } from "../apis/skill-registry.apis";
 import { DATA_QUERY_KEY } from "../constants";
+import { SkillTableDto } from "../dtos/skill-table.dto";
 import { useTableTab } from "./useTableTab.hook";
 
 /**
@@ -19,6 +20,9 @@ import { useTableTab } from "./useTableTab.hook";
  *
  * @returns An object containing the fetched data, isFetching flag, and isLoading flag.
  */
+const isSwitchedOffPlatformWide = (skill: SkillTableDto) =>
+  skill.isActive === false && skill.isTenantDisabled !== true;
+
 export const useFetchSkills = () => {
   // Get the currently selected space so the query refetches when the space changes
   const { currentSpace } = useCurrentSpaceStore(
@@ -30,16 +34,15 @@ export const useFetchSkills = () => {
   const env = useEnvironmentStore((state) => state.env);
   const space = currentSpace?.id ?? "";
 
-  const { scope, isLibraryView, activeTab } = useTableTab();
+  const { scope, isLibraryView, activeTab, queryKey } = useTableTab();
 
   const isSpaceScope = scope === "space";
 
   // Stable, distinct keys. The list key holds the merged personal + shared payload
-  // (single endpoint); the platform key holds the effective library catalog. Both include
-  // the current space and env and share the DATA_QUERY_KEY prefix so a single
-  // invalidation refetches them together.
+  // (single endpoint); the library key (from useTableTab) holds the effective library
+  // catalog. Both include the current space and env and share the DATA_QUERY_KEY prefix
+  // so a single invalidation refetches them together.
   const listQueryKey = [...DATA_QUERY_KEY, space, env];
-  const platformQueryKey = [...DATA_QUERY_KEY, "PLATFORM", space, env];
 
   const listQuery = useQuery({
     queryKey: listQueryKey,
@@ -48,8 +51,8 @@ export const useFetchSkills = () => {
   });
 
   const platformQuery = useQuery({
-    queryKey: platformQueryKey,
-    queryFn: () => getPlatformSkills(),
+    queryKey,
+    queryFn: () => getPlatformSkills(!isSpaceScope),
     enabled: !isSpaceScope || isLibraryView,
   });
 
@@ -63,37 +66,28 @@ export const useFetchSkills = () => {
 
   const activeQuery = isLibraryView ? platformQuery : listQuery;
 
-  // Scope the merged library catalog to the curation page: the platform
-  // (Multi-tenant console) page lists global rows only, so tenant-added and
-  // custom rows never appear there. The tenant page partitions the catalog
-  // with its Tenant/Platform tabs, and the space Library tab keeps the full
-  // effective catalog. Tenant and space views hide skills disabled
-  // platform-wide at the source, while tenant opt-outs stay visible so they
-  // can be re-enabled.
+  // Scope the merged library catalog to each page. The API already withholds
+  // disabled skills from end users and returns them only to admins curating the
+  // library. The platform (Multi-tenant console) page lists global rows only; the
+  // tenant page partitions the catalog with its Tenant/Platform tabs and drops
+  // rows switched off platform-wide, which only the platform page can turn on.
   const scopedData = useMemo(() => {
     const source = activeQuery.data;
     if (!source?.data) return source;
-    const visible =
-      scope === "platform"
-        ? source.data
-        : source.data.filter(
-            (skill) =>
-              !(
-                skill.isGlobal === true &&
-                skill.isActive === false &&
-                skill.isTenantDisabled !== true
-              ),
-          );
     if (scope === "platform") {
-      return { ...source, data: visible.filter((skill) => skill.isGlobal === true) };
-    }
-    if (scope === "tenant" && activeTab === "platform") {
-      return { ...source, data: visible.filter((skill) => skill.isGlobal === true) };
+      return { ...source, data: source.data.filter((skill) => skill.isGlobal === true) };
     }
     if (scope === "tenant") {
-      return { ...source, data: visible.filter((skill) => skill.isGlobal !== true) };
+      return {
+        ...source,
+        data: source.data.filter((skill) =>
+          activeTab === "platform"
+            ? skill.isGlobal === true && !isSwitchedOffPlatformWide(skill)
+            : skill.isGlobal !== true,
+        ),
+      };
     }
-    return { ...source, data: visible };
+    return source;
   }, [activeQuery.data, scope, activeTab]);
 
   // Return isFetching and isLoading flag

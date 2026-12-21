@@ -1,0 +1,81 @@
+meta {
+  name: Disabled library skill hidden from the platform list
+  type: http
+  seq: 53
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/platform
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const headers = { Authorization: `Bearer ${bru.getEnvVar("ACCESS_TOKEN")}` };
+
+  const listResponse = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/platform`,
+    method: "GET",
+    headers,
+  });
+
+  const targetSkill = (listResponse?.data?.data ?? []).filter((skill) => skill.isActive)[0];
+
+  if (!targetSkill) {
+    throw new Error("No active platform skill found in /skill-registry/platform; seed or add a library skill first");
+  }
+
+  await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${targetSkill.id}/enabled-state`,
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    data: { isEnabled: false },
+  });
+
+  bru.setVar("PLATFORM_SKILL_ID", targetSkill.id);
+}
+
+script:post-response {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const headers = { Authorization: `Bearer ${bru.getEnvVar("ACCESS_TOKEN")}` };
+
+  try {
+    const adminList = await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/platform?includeDisabled=true`,
+      method: "GET",
+      headers,
+    });
+    bru.setVar(
+      "ADMIN_LIST_HAS_DISABLED_SKILL",
+      (adminList?.data?.data ?? []).some((skill) => skill.id === bru.getVar("PLATFORM_SKILL_ID") && skill.isTenantDisabled)
+    );
+  } finally {
+    await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${bru.getVar("PLATFORM_SKILL_ID")}/enabled-state`,
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      data: { isEnabled: true },
+    });
+  }
+}
+
+tests {
+  test("the default list omits a tenant-disabled library skill", function () {
+    const ids = res.getBody().data.map(function (skill) { return skill.id; });
+    expect(ids).to.not.include(bru.getVar("PLATFORM_SKILL_ID"));
+  });
+
+  test("a tenant admin asking for disabled skills still receives it to re-enable", function () {
+    expect(bru.getVar("ADMIN_LIST_HAS_DISABLED_SKILL")).to.equal(true);
+  });
+}
+
+docs {
+  > Requires a tenant-admin or orchestrator-manager token: log in as TA/OM first so `ACCESS_TOKEN` carries that role.
+  > The skill is re-enabled afterwards, so the run leaves no residue.
+}

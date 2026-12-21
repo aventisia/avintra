@@ -87,7 +87,7 @@ public interface ISkillRegistryService
     /// Retrieves all platform default skills available to the current tenant.
     /// </summary>
     /// <returns>The task result contains the service response with the list of platform default skill details.</returns>
-    Task<ServiceResponse<IEnumerable<SkillDto>>> GetPlatformSkillsAsync();
+    Task<ServiceResponse<IEnumerable<SkillDto>>> GetPlatformSkillsAsync(bool includeDisabled = false);
 
     /// <summary>
     /// Retrieves skills accessible to the current user in selectable option format.
