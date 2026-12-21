@@ -58,7 +58,7 @@ type NodeDataType = {
   isCut?: boolean;
   clipboardGroupId?: string;
   clipboardGroupHead?: boolean;
-  selectedAgent?: { [key: string]: string };
+  selectedAgent?: { [key: string]: string } | null;
   selectedModel?: { [key: string]: string };
   loopId?: string;
 };

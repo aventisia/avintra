@@ -44,6 +44,18 @@ describe("normalizeLegacySubFlowNodes", () => {
     expect("selectedBlock" in (converted.data as Record<string, unknown>)).toBe(false);
   });
 
+  it("drops a legacy selectedBlock when a callAgentNode already has selectedAgent", () => {
+    const [normalized] = normalizeLegacySubFlowNodes([
+      createNode("n1", "callAgentNode", {
+        selectedAgent: { id: "v2", flowId: "f2" },
+        selectedBlock: { id: "v1", flowId: "f1" },
+      }),
+    ]);
+
+    expect(normalized.data.selectedAgent).toEqual({ id: "v2", flowId: "f2" });
+    expect("selectedBlock" in (normalized.data as Record<string, unknown>)).toBe(false);
+  });
+
   it("leaves callAgentNode and other nodes untouched", () => {
     const nodes = [
       createNode("n1", "callAgentNode", { selectedAgent: { id: "v1" } }),

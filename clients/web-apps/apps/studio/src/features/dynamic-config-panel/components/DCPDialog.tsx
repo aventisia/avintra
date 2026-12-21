@@ -171,7 +171,7 @@ export const DCPDialog = memo(({ children, closeWhenNodeRemoved = false }: DCPDi
   const renderFormComponent = () => {
     switch (nodeData?.type) {
       case "callAgentNode":
-        return <CallAgentConfigForm />;
+        return <CallAgentConfigForm key={nodeId} />;
       default:
         return <DCPForm />;
     }

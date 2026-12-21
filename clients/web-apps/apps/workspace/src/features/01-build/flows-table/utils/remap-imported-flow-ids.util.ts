@@ -14,6 +14,12 @@ const readGroupId = (data: unknown): string | undefined => {
 const isTemporaryEdge = (edge: Edge): boolean =>
   (edge.data as Record<string, unknown> | undefined)?.isTemporary === true;
 
+const readCallAgentLabel = (data: Record<string, unknown> | undefined): string => {
+  if (typeof data?.label === "string" && data.label.trim()) return data.label;
+  if (typeof data?.name === "string" && data.name.trim()) return data.name;
+  return "Call agent";
+};
+
 // IMPORTANT NOTE: group markers (`group-<timestamp>`, minted by Studio when nodes are grouped)
 // are canvas-scoped ids like node and edge ids, not references to outside the canvas, so they get
 // fresh values on import exactly like node and edge ids do. Temporary bypass edges keep the
@@ -66,8 +72,29 @@ export const remapImportedFlowIds = (
     nodeId: nodeIdMap.get(flowVariable.nodeId) || flowVariable.nodeId,
   }));
 
+  const unlinkedCallAgentLabels: string[] = [];
+  const remappedNodes = remappedCanvas.nodes as ImportedNode[];
+  for (const node of remappedNodes) {
+    if (node.type !== "callAgentNode" && node.type !== "blockNode") continue;
+    const data = node.data as Record<string, unknown> | undefined;
+    if (!data) continue;
+    const hasAgentKey = Object.hasOwn(data, "selectedAgent");
+    const hasBlockKey = Object.hasOwn(data, "selectedBlock");
+    if (!hasAgentKey && !hasBlockKey) continue;
+    const agentRef = hasAgentKey ? data.selectedAgent : undefined;
+    const blockRef = hasBlockKey ? data.selectedBlock : undefined;
+    if (
+      (agentRef !== null && agentRef !== undefined) ||
+      (blockRef !== null && blockRef !== undefined)
+    ) {
+      unlinkedCallAgentLabels.push(readCallAgentLabel(data));
+    }
+    delete data.selectedAgent;
+    delete data.selectedBlock;
+  }
+
   const graphError = validateImportedFlowGraph(
-    (remappedCanvas.nodes as ImportedNode[]).map((node) => ({
+    remappedNodes.map((node) => ({
       id: node.id,
       type: node.type,
       data: node.data as Record<string, unknown> | undefined,
@@ -83,5 +110,6 @@ export const remapImportedFlowIds = (
   return {
     reactFlowObject: remappedCanvas,
     flowVariablesObject: remappedFlowVariablesObject,
+    unlinkedCallAgentLabels,
   };
 };
