@@ -556,7 +556,9 @@ class TestRealtimeToolBridge:
 
     def test_delegate_tool_is_registered_only_with_a_manager(self):
         bridge = RealtimeToolBridge(_claims(), _agent_settings(), _Events())
-        assert asyncio.run(bridge.build()) == []
+        assert [tool.info.name for tool in asyncio.run(bridge.build())] == [
+            END_CALL_TOOL_NAME
+        ]
 
         delegated: list[tuple[str, str]] = []
 
@@ -571,7 +573,14 @@ class TestRealtimeToolBridge:
             on_delegate=on_delegate,
             delegate_candidates=[{"id": "flow-manager", "name": "Billing Manager"}],
         )
-        [function_tool] = asyncio.run(bridge.build())
+        tools = asyncio.run(bridge.build())
+        assert [tool.info.name for tool in tools] == [
+            END_CALL_TOOL_NAME,
+            "delegate_to_manager",
+        ]
+        function_tool = next(
+            tool for tool in tools if tool.info.name == "delegate_to_manager"
+        )
 
         content = asyncio.run(
             function_tool(

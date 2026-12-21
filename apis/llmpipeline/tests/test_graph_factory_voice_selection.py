@@ -660,7 +660,10 @@ def test_a_last_manager_still_binds_the_handover_tool_to_return(monkeypatch):
     )
 
     assert calls == []
-    assert result["metadata"]["selected_tool_names"] == [VOICE_DELEGATE_TOOL_NAME]
+    assert result["metadata"]["selected_tool_names"] == [
+        "end_call",
+        VOICE_DELEGATE_TOOL_NAME,
+    ]
 
 
 def test_chat_turn_strips_an_explicitly_configured_handover_tool(monkeypatch):
