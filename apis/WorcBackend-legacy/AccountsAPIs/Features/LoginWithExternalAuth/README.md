@@ -9,13 +9,15 @@ unimplemented on purpose.
 1. A user types their email on the login screen.
 2. The app asks `POST /auth/discover`. When the email domain belongs to an `Organization` tenant that is
    offered single sign-on (see Invariants), the answer is an Entra authorize URL containing `login_hint`,
-   `state` and `nonce`. Otherwise the answer is empty and the user continues with a password.
+   `state` and `nonce`. Otherwise the answer is empty and the user continues with a password; a default
+   user (see Invariants) always gets the empty answer.
 3. Entra sends the user back to `https://{AppBaseUrl}/accounts/sso-redirect` with `code` and `state`.
 4. The app calls `GET /auth/entra/token?code=...&state=...`. AccountsAPIs verifies the `id_token`, signs the
    user in (creating them when they are new) and sets the normal session cookies.
 
 `POST /auth/tenant-info` is kept for existing clients. It returns an Entra URL only when the deployment
-allows single sign-on, the tenant switch is on and the connection is bound, and `null` otherwise.
+allows single sign-on, the tenant switch is on and the connection is bound, and `null` otherwise
+or for a default user.
 
 ## Social flow (Google, GitHub)
 
@@ -60,10 +62,11 @@ succeeded, and the session is issued in the controller after that.
   whenever the account has a Google/GitHub login and the deployment offers and configures it, even when
   the account also has a password; `hasPassword` tells the client to keep the password form as the
   fallback. Setting a first password is limited to linked accounts, so a single sign-on account cannot
-  gain one.
+  gain one. A default user is never offered a provider.
 - **Single sign-on wins.** When the person's domain belongs to a tenant that is offered single sign-on,
   the callback returns that tenant's Entra URL and nothing is created or linked. Community deployments
-  never take that branch.
+  never take that branch. The exception is a default user, whom the callback refuses first (see
+  Invariants).
 - **Existing account, provider identity unknown: link only by code.** Silent linking happens only when
   the provider owns the mailbox: a `gmail.com`/`googlemail.com` address or a Google Workspace domain
   (`hd`). Every GitHub address, and a Google account registered on an outside address, answers
@@ -108,7 +111,14 @@ succeeded, and the session is issued in the controller after that.
   AccountsAPIs replica or sticky sessions, because a callback that lands on another replica is rejected as
   unknown state. A missing, replayed or tampered state is rejected with `400`.
 - **Home realm discovery needs no user.** Discovery works on the email domain alone, so it also works before a
-  user is provisioned. Consumer mail domains never match a tenant.
+  user is provisioned. Consumer mail domains never match a tenant. The one exception is a default user (see
+  the next point): once a tenant matches, discovery checks the email against default users.
+- **A default user never uses single sign-on.** An account flagged `IsDefault` (the first-deployment admin
+  and any support account flagged the same way) usually has no Microsoft account, so `POST /auth/discover`
+  answers it with the same empty answer as an email without single sign-on, `POST /auth/tenant-info` returns
+  no Microsoft URL and no linked social provider for it, and the Microsoft callback and the social callback
+  refuse it with `401` and one neutral message that points to the password, creating no session or link.
+  The password stays the only way in, whether the tenant's single sign-on is on or off.
 - **Where the data lives.** `Tenants.SSOConfigJson` holds a versioned JSON document (version 1,
   provider `microsoft_entra`) with four members: `v`, `provider`, `externalTenantId` and `emailDomain`.
   `Tenants.Domain` is the matching key. No new table or column is involved, so no migration is needed.

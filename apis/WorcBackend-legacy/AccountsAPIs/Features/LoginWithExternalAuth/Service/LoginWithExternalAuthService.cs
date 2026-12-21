@@ -637,6 +637,17 @@ public partial class LoginWithExternalAuthService : ILoginWithExternalAuthServic
 
             if (existingUser != null)
             {
+                if (existingUser.IsDefault)
+                {
+                    _logger.LogWarning(
+                        "Single sign-on sign-in rejected for a default user. UserId={UserId}",
+                        existingUser.Id);
+
+                    serviceResponse.Message = SsoConfigHelpers.DefaultUserPasswordOnlyMessage;
+                    serviceResponse.StatusCode = 401;
+                    return serviceResponse;
+                }
+
                 var existingUserBlockMessage = _authHelperService.GetSignInBlockMessage(existingUser);
                 if (existingUserBlockMessage != null)
                 {
