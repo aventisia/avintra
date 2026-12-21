@@ -1,0 +1,47 @@
+meta {
+  name: Posting an unknown outcome is refused
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/entries
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TU_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "code": "print(1)",
+      "outcome": "exploded"
+  }
+}
+
+script:pre-request {
+  const CryptoJS = require("crypto-js");
+  const b64url = (words) => CryptoJS.enc.Base64.stringify(words).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  const encode = (obj) => b64url(CryptoJS.enc.Utf8.parse(JSON.stringify(obj)));
+  const payload = bru.getVar("AUDIT_TU_ACCESS_TOKEN").split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+  const caller = JSON.parse(CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(payload + "===".slice((payload.length + 3) % 4))));
+  const now = Math.floor(Date.now() / 1000);
+  const base = bru.getEnvVar("MODEL_CALL_APP_BASE_URL");
+  const unsigned = encode({ alg: "HS512", typ: "JWT" }) + "." + encode({
+    iss: "https://" + base,
+    aud: "https://" + base + "/code-audit",
+    iat: now,
+    exp: now + 30,
+    uid: caller.uid,
+    tid: caller.tntid
+  });
+  req.setHeader("X-Code-Audit-Token", unsigned + "." + b64url(CryptoJS.HmacSHA512(unsigned, bru.getEnvVar("MODEL_CALL_JWT_SECRET"))));
+}
+
+script:post-response {
+  test("the audit entry outcome must be known", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+}

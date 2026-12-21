@@ -31,6 +31,8 @@ public interface IUnitOfWork
     ITenantTelephonySettingRepo TenantTelephonySettingRepo { get; }
     ITelephonyPhoneNumberRepo TelephonyPhoneNumberRepo { get; }
     ITelephonyMenuOptionRepo TelephonyMenuOptionRepo { get; }
+    ICodeAuditEntryRepo CodeAuditEntryRepo { get; }
+    ICodeAuditSettingsRepo CodeAuditSettingsRepo { get; }
     IConversationRepo ConversationRepo { get; }
     IConversationMessageRepo ConversationMessageRepo { get; }
     IChatArtifactRepo ChatArtifactRepo { get; }

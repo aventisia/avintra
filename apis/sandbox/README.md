@@ -51,10 +51,12 @@ timeout cannot stop the container.
 
 ## Audit and logs
 
-Stdout is JSON lines. Each run also appends one line to `$SANDBOX_AUDIT_DIR/audit-YYYY-MM-DD.jsonl`: time, tenant, user,
-conversation, sandbox, code hash, the code and the stdout and stderr (capped, secret-looking values replaced by `[REDACTED]`
-by pattern, so not a guarantee), exit code, error, timing, files. Failed runs are logged too. Nothing rotates the files.
-A summary line of counters is logged every minute.
+Stdout is JSON lines. Each exec reply or error, an unexpected failure included, also carries `audit_entry`: conversation,
+sandbox, the code (capped, secret-looking values replaced by `[REDACTED]` by pattern, so not a guarantee), outcome, exit
+code, error, timing and produced file names. It holds no stdout or stderr. The Workspace API adds the tenant, user, receive
+time and code hash. LLMPipeline posts it under the signed-in user's token plus a short-lived token it signs, so the sandbox
+service writes no audit files and holds no database credential. A summary line of counters is logged
+every minute.
 
 ## Develop
 

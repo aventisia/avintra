@@ -82,7 +82,7 @@ async def test_creating_again_for_the_same_chat_keeps_its_files(manager, runtime
     assert not created and again.workspace_id == workspace and runtime.cleared == []
 
 
-async def test_a_chat_that_lost_the_sandbox_to_another_chat_cannot_run_in_it(manager, runtime, tmp_path):
+async def test_a_chat_that_lost_the_sandbox_to_another_chat_cannot_run_in_it(manager, runtime):
     session, _ = await manager.create(KEY_A, CONTEXT)
     old_workspace = session.workspace_id
     await manager.create(KEY_A, SECOND_CHAT)
@@ -93,16 +93,18 @@ async def test_a_chat_that_lost_the_sandbox_to_another_chat_cannot_run_in_it(man
         await manager.write_file(KEY_A, old_workspace, "inputs/a.txt", b"x")
     with pytest.raises(NoSuchSandbox):
         await manager.read_file(KEY_A, old_workspace, "inputs/b.txt", 100)
-    assert not list((tmp_path / "audit").glob("audit-*.jsonl")), "a refused run never ran, so it is not audited under the other chat"
 
 
-async def test_a_run_is_audited_under_the_chat_it_ran_in(manager, tmp_path):
+async def test_a_run_is_audited_under_the_chat_it_ran_in(manager):
     await manager.create(KEY_A, CONTEXT)
-    await manager.exec(KEY_A, lease(manager), "print(1)", 5)
+    first = await manager.exec(KEY_A, lease(manager), "print(1)", 5)
     await manager.create(KEY_A, SECOND_CHAT)
-    await manager.exec(KEY_A, lease(manager), "print(2)", 5)
-    lines = [json.loads(line) for path in (tmp_path / "audit").glob("audit-*.jsonl") for line in path.read_text().splitlines()]
-    assert [(entry["conversation_id"], entry["code"]) for entry in lines] == [("c1", "print(1)"), ("c2", "print(2)")]
+    second = await manager.exec(KEY_A, lease(manager), "print(2)", 5)
+    entries = [first.audit_entry, second.audit_entry]
+    assert [(entry["conversation_id"], entry["code"], entry["outcome"]) for entry in entries] == [
+        ("c1", "print(1)", "success"),
+        ("c2", "print(2)", "success"),
+    ]
 
 
 async def test_switching_chats_while_code_runs_is_refused_and_leaves_the_files_alone(manager, runtime):
@@ -308,30 +310,54 @@ async def test_a_second_run_while_code_runs_is_refused_and_runs_never_overlap(ma
     assert peak == 1
 
 
-async def test_audit_line_holds_person_conversation_code_and_result(manager, runtime, tmp_path):
+async def test_audit_line_holds_conversation_code_and_result_without_output(manager, runtime):
     await manager.create(KEY_A, CONTEXT)
     runtime.new_outputs = [("out.csv", 10)]
-    await manager.exec(KEY_A, lease(manager), "print('x')  # token=abcdef123456", 10)  # gitleaks:allow
-    lines = [json.loads(line) for path in (tmp_path / "audit").glob("audit-*.jsonl") for line in path.read_text().splitlines()]
-    assert len(lines) == 1
-    entry = lines[0]
-    assert (entry["tenant_id"], entry["user_id"], entry["conversation_id"]) == ("t1", "u1", "c1")
+    report = await manager.exec(KEY_A, lease(manager), "print('x')  # token=abcdef123456", 10)  # gitleaks:allow
+    entry = report.audit_entry
+    assert entry["conversation_id"] == "c1"
     assert entry["files"] == ["out.csv"] and entry["exit_code"] == 0 and entry["error"] is None
-    assert entry["stdout"] == "hi\n"
-    assert "abcdef123456" not in entry["code"] and len(entry["code_sha256"]) == 64
+    assert entry["outcome"] == "success"
+    assert "abcdef123456" not in entry["code"]
+    assert not {"stdout", "stderr", "ts", "tenant_id", "user_id", "code_sha256"} & entry.keys()
 
 
-async def test_a_run_that_failed_in_docker_is_still_audited(manager, runtime, tmp_path):
+def test_audit_redacts_code_before_truncating(audit):
+    code = "a" * 19_992 + " token=abcdef123456"  # gitleaks:allow
+    entry = audit.build_entry(
+        context={"tenant_id": "t1", "user_id": "u1", "conversation_id": "c1"},
+        sandbox_id="abc123",
+        code=code,
+        result={"error": None, "exit_code": 0},
+    )
+    assert "abcdef123456" not in entry["code"] and entry["code_truncated"]
+    assert len(entry["code"]) == 20_000
+
+
+async def test_a_run_that_failed_in_docker_carries_its_audit_entry(manager, runtime):
     await manager.create(KEY_A, CONTEXT)
 
     async def broken(*args):
         raise SandboxUnavailable("docker down")
 
     runtime.run_python = broken
-    with pytest.raises(SandboxUnavailable):
+    with pytest.raises(SandboxUnavailable) as refused:
         await manager.exec(KEY_A, lease(manager), "print(1)", 10)
-    lines = [json.loads(line) for path in (tmp_path / "audit").glob("audit-*.jsonl") for line in path.read_text().splitlines()]
-    assert len(lines) == 1 and lines[0]["error"] == "unavailable" and lines[0]["user_id"] == "u1"
+    entry = refused.value.audit_entry
+    assert entry["error"] == "unavailable" and entry["outcome"] == "error" and entry["conversation_id"] == "c1"
+
+
+async def test_a_run_that_crashed_unexpectedly_still_carries_its_audit_entry(manager, runtime):
+    await manager.create(KEY_A, CONTEXT)
+
+    async def crashed(*args):
+        raise RuntimeError("socket closed")
+
+    runtime.run_python = crashed
+    with pytest.raises(SandboxUnavailable) as refused:
+        await manager.exec(KEY_A, lease(manager), "print(1)", 10)
+    entry = refused.value.audit_entry
+    assert entry["error"] == "unavailable" and entry["outcome"] == "error" and entry["code"] == "print(1)"
 
 
 async def test_a_file_operation_that_hangs_resets_the_sandbox(manager, runtime, monkeypatch):

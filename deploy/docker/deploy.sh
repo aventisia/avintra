@@ -45,6 +45,28 @@ require_filled_settings() {
   [ -z "$missing" ] || { printf 'replace CHANGE_ME in .env first (line:setting):\n%s\n' "$missing" >&2; exit 2; }
 }
 
+require_https_sandbox_url() {
+  local url host
+  url="$(env_value SANDBOX_API_URL | tail -n 1)"
+  case "$url" in
+    ""|https://*) return 0 ;;
+    http://*)
+      host="${url#http://}"
+      host="${host%%[/?#]*}"
+      host="${host##*@}"
+      case "$host" in
+        \[*\]*) host="${host%%\]*}]" ;;
+        *) host="${host%%:*}" ;;
+      esac
+      case "$host" in
+        localhost|127.0.0.1|sandbox-api|"[::1]") return 0 ;;
+      esac
+      ;;
+  esac
+  echo "SANDBOX_API_URL in .env must be https:// unless it is this host or sandbox-api; put the dedicated sandbox server behind a TLS reverse proxy (HOSTING.md, Dedicated sandbox server)" >&2
+  exit 2
+}
+
 new_secret() {
   case "$1" in
     JWT_SECRET_KEY) openssl rand -base64 64 | tr -d '\n' ;;
@@ -71,6 +93,7 @@ fill_generated_secrets() {
 
 command -v openssl >/dev/null || { echo "install openssl first" >&2; exit 2; }
 require_filled_settings
+require_https_sandbox_url
 fill_generated_secrets
 
 FILES_ROOT="$(env_value AVINTRA_FILES_ROOT)"
@@ -191,7 +214,15 @@ wait_for_services() {
 
 # IMPORTANT NOTE: only this server's Avintra images (by source label or DOCKERHUB_NS/avintra-* repository) are removed, and never with -f while a container uses them.
 cleanup_old_images() {
-  local i line target tag ref image_id images tagged_images ns removed=0 kept label
+  cleanup_old_images_on docker
+  local socket
+  if socket="$(sandbox_docker_socket)" && [ -n "$socket" ]; then
+    cleanup_old_images_on sandbox_docker
+  fi
+}
+
+cleanup_old_images_on() {
+  local docker_cmd=$1 i line target tag ref image_id images tagged_images ns removed=0 kept label
   local -a entries=() seen=() targets=() keep_tags=()
   mapfile -t entries < deploy.log || {
     echo "WARNING: could not read deploy.log; skipping image cleanup" >&2
@@ -220,7 +251,7 @@ cleanup_old_images() {
     keep_tags+=("$tag" "app-$tag" "api-$tag")
   done
   echo "==> keeping images for the last 3 deploy targets: ${targets[*]}"
-  images="$(docker image ls --no-trunc \
+  images="$("$docker_cmd" image ls --no-trunc \
     --filter "label=org.opencontainers.image.source=https://github.com/aventisia/avintra" \
     --format '{{.ID}} {{.Repository}}:{{.Tag}}')" || {
     echo "WARNING: could not list Avintra images; skipping image cleanup" >&2
@@ -228,7 +259,7 @@ cleanup_old_images() {
   }
   ns="${HUB_NS:-}"
   if [ -n "$ns" ]; then
-    tagged_images="$(docker image ls --no-trunc \
+    tagged_images="$("$docker_cmd" image ls --no-trunc \
       --filter "reference=${ns}/avintra-*" \
       --format '{{.ID}} {{.Repository}}:{{.Tag}}')" || {
       echo "WARNING: could not list Avintra images; skipping image cleanup" >&2
@@ -251,7 +282,7 @@ cleanup_old_images() {
       [ "$kept" -eq 1 ] && continue
       target="$ref"
     fi
-    if docker image rm "$target" >/dev/null 2>&1; then
+    if "$docker_cmd" image rm "$target" >/dev/null 2>&1; then
       echo "==> removed image reference $label"
       removed=$((removed + 1))
     else
@@ -305,8 +336,26 @@ for i in $(seq 1 40); do
   sleep 30
 done
 
+sandbox_docker_socket() {
+  local socket
+  socket="$(env_value SANDBOX_DOCKER_SOCKET)"
+  if [ -n "$socket" ] && [ "$socket" != /var/run/docker.sock ]; then
+    printf '%s\n' "$socket"
+  fi
+}
+
+sandbox_docker() {
+  local socket
+  socket="$(sandbox_docker_socket)"
+  if [ -n "$socket" ]; then
+    DOCKER_HOST="unix://$socket" docker "$@"
+  else
+    docker "$@"
+  fi
+}
+
 prepare_sandbox() {
-  local ns docker_gid
+  local ns docker_gid socket proxy_url old_containers
   ns="$(env_value DOCKERHUB_NS)"
   grep -q '^SANDBOX_API_TOKEN=.' .env || {
     sed -i '/^SANDBOX_API_TOKEN=$/d' .env
@@ -318,14 +367,59 @@ prepare_sandbox() {
     [ -n "$docker_gid" ] || { echo "the code sandbox needs the docker group on this host" >&2; exit 2; }
     printf '\nDOCKER_GID=%s\n' "$docker_gid" >> .env
   }
+  if socket="$(sandbox_docker_socket)" && [ -n "$socket" ]; then
+    [ -S "$socket" ] || { echo "the dedicated sandbox Docker socket $socket is missing (HOSTING.md, Dedicated Docker service)" >&2; exit 2; }
+    systemctl is-active --quiet avintra-sandbox-dockerd \
+      || { echo "the dedicated sandbox Docker service avintra-sandbox-dockerd is not running (HOSTING.md, Dedicated Docker service)" >&2; exit 2; }
+    sandbox_docker version --format '{{.Server.Version}}' >/dev/null \
+      || { echo "the dedicated sandbox Docker service is not answering on $socket" >&2; exit 2; }
+    if [ "$(env_value SANDBOX_RUNTIME)" != runc ] \
+      && ! sandbox_docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
+      echo "the dedicated sandbox Docker service has no runsc runtime (HOSTING.md, Dedicated Docker service)" >&2; exit 2
+    fi
+    if has_service sandbox-egress; then
+      echo "with SANDBOX_DOCKER_SOCKET set, remove sandbox-egress from COMPOSE_PROFILES; deploy.sh runs the proxy on the sandbox daemon when SANDBOX_PROXY_URL is set" >&2; exit 2
+    fi
+    # IMPORTANT NOTE: switching from the shared service leaves sandbox containers and the bridge on the platform daemon;
+    # they are disposable (#885) and the dedicated daemon cannot create the same bridge while they exist.
+    old_containers="$(docker ps -aq --filter label=avintra.sandbox=1 || true)"
+    [ -z "$old_containers" ] || docker rm -f $old_containers >/dev/null
+    old_containers="$(docker ps -aq --filter label=com.docker.compose.service=sandbox-egress || true)"
+    [ -z "$old_containers" ] || docker rm -f $old_containers >/dev/null
+    if docker network inspect avintra-sandbox-net >/dev/null 2>&1; then
+      docker network rm avintra-sandbox-net >/dev/null 2>&1 || true
+    fi
+  fi
   echo "==> pulling the sandbox image"
-  docker pull --quiet "${ns:-aventisia}/avintra-sandbox:$AVINTRA_TAG" >/dev/null
-  if has_service sandbox-egress; then
+  sandbox_docker pull --quiet "${ns:-aventisia}/avintra-sandbox:$AVINTRA_TAG" >/dev/null
+  if [ -n "${socket:-}" ] || has_service sandbox-egress; then
     mkdir -p sandbox
-    for file in squid.conf allowlist.txt iptables-sandbox.sh avintra-sandbox-firewall.service; do
+    for file in squid.conf allowlist.txt iptables-sandbox.sh avintra-sandbox-firewall.service avintra-sandbox-dockerd.service daemon.json; do
       curl -fsSL -o "sandbox/$file" "$SOURCE_URL/sandbox/$file"
     done
     chmod +x sandbox/iptables-sandbox.sh
+  fi
+  if [ -n "${socket:-}" ]; then
+    proxy_url="$(env_value SANDBOX_PROXY_URL)"
+    if [ -n "$proxy_url" ]; then
+      systemctl is-active --quiet avintra-sandbox-firewall \
+        || { echo "the sandbox proxy needs the avintra-sandbox-firewall unit running first (HOSTING.md, Allow package installs)" >&2; exit 2; }
+      sandbox_docker network inspect avintra-sandbox-net >/dev/null 2>&1 || \
+        sandbox_docker network create --driver bridge --internal \
+          --opt com.docker.network.bridge.name=br-avsandbox \
+          --opt com.docker.network.bridge.enable_icc=false \
+          --subnet 172.29.250.0/24 avintra-sandbox-net >/dev/null
+      sandbox_docker pull --quiet ubuntu/squid:6.6-24.04_edge >/dev/null
+      sandbox_docker rm -f avintra-sandbox-egress >/dev/null 2>&1 || true
+      sandbox_docker run -d --name avintra-sandbox-egress --restart unless-stopped \
+        --user 13:13 --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+        --tmpfs /var/log/squid:uid=13,gid=13,size=32m --tmpfs /var/spool/squid:uid=13,gid=13,size=16m --tmpfs /run:uid=13,gid=13,size=1m \
+        -v "$DIR/sandbox/squid.conf:/etc/squid/squid.conf:ro" \
+        -v "$DIR/sandbox/allowlist.txt:/etc/squid/allowlist.txt:ro" \
+        ubuntu/squid:6.6-24.04_edge >/dev/null
+      sandbox_docker network connect --ip 172.29.250.2 avintra-sandbox-net avintra-sandbox-egress
+    fi
+  elif has_service sandbox-egress; then
     systemctl is-active --quiet avintra-sandbox-firewall \
       || { echo "sandbox-egress needs the avintra-sandbox-firewall unit running first (HOSTING.md, Allow package installs)" >&2; exit 2; }
   fi

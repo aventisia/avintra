@@ -137,6 +137,14 @@ public class ManageTenantService : IManageTenantService
             if (!await DeleteEntitiesAsync(_unitOfWork.TenantSkillRepo, t => t.TenantId == tenantIdToBeDeleted, nameof(TenantSkill), tenantIdToBeDeleted))
                 return serviceResponse;
 
+            // Delete CodeAuditEntry
+            if (!await DeleteEntitiesAsync(_unitOfWork.CodeAuditEntryRepo, e => e.TenantId == tenantIdToBeDeleted, nameof(CodeAuditEntry), tenantIdToBeDeleted, ignoreQueryFilters: true))
+                return serviceResponse;
+
+            // Delete CodeAuditSettings before WorkspaceUser because its user foreign keys restrict deletion.
+            if (!await DeleteEntitiesAsync(_unitOfWork.CodeAuditSettingsRepo, s => s.TenantId == tenantIdToBeDeleted, nameof(CodeAuditSettings), tenantIdToBeDeleted, ignoreQueryFilters: true))
+                return serviceResponse;
+
             // Delete WorkspaceUser
             if (!await DeleteEntitiesAsync(_unitOfWork.WorkspaceUserRepo, w => w.TenantId == tenantIdToBeDeleted, nameof(WorkspaceUser), tenantIdToBeDeleted))
                 return serviceResponse;

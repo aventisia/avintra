@@ -1,0 +1,28 @@
+meta {
+  name: A member cannot post an audit entry without the pipeline's token
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/entries
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TU_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "code": "print('forged')",
+      "outcome": "success"
+  }
+}
+
+script:post-response {
+  test("only the LLM Pipeline may store audit entries", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}

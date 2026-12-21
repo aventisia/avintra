@@ -73,6 +73,7 @@ public static class AppServicesExtension
         config.Apply(new MessageTriggerMappingProfile());
         config.Apply(new WebhookTriggerMappingProfile());
         config.Apply(new OnPremModelMappingProfile());
+        config.Apply(new CodeAuditMappingProfile());
         config.Apply(new QueueWorkItemMappingProfile());
         config.Apply(new AssistChatMappingProfile());
         config.Apply(new ConversationMappingProfile());
@@ -99,6 +100,7 @@ public static class AppServicesExtension
         services.AddSingleton(Guard.Against.Null(config.GetSection("EnvironmentConfig").Get<EnvironmentConfig>(), "EnvironmentConfig cannot be null"));
         services.AddSingleton(Guard.Against.Null(config.GetSection("AppDefaultConfig").Get<AppDefaultConfig>(), "AppDefaultConfig cannot be null"));
         services.AddSingleton(Guard.Against.Null(config.GetSection("SkillScript").Get<SkillScriptConfig>(), "SkillScript cannot be null"));
+        services.AddSingleton(Guard.Against.Null(config.GetSection("CodeAuditIngest").Get<CodeAuditIngestConfig>(), "CodeAuditIngest cannot be null"));
 
         // ExecuteFlow feature services
         services.AddScoped<IExecuteFlowStep1Service, ExecuteFlowStep1Service>();
@@ -163,6 +165,7 @@ public static class AppServicesExtension
         services.AddScoped<IProjectUsageService, ProjectUsageService>();
         services.AddScoped<IOnPremModelService, OnPremModelService>();
         services.AddScoped<ITenantModelProviderService, TenantModelProviderService>();
+        services.AddScoped<ICodeAuditService, CodeAuditService>();
         services.AddScoped<ILLMProviderService, LLMProviderService>();
         services.AddScoped<IManageTenantService, ManageTenantService>();
         services.AddScoped<ISpaceSummaryService, SpaceSummaryService>();
@@ -325,6 +328,17 @@ public static class AppServicesExtension
                 .WithSimpleSchedule(x => x
                     .WithIntervalInMinutes(1)
                     .RepeatForever()));
+
+            // CodeAuditCleanupJob configuration - runs daily at 2:00 AM UTC
+            var codeAuditCleanupJobKey = new JobKey("CodeAuditCleanupJob");
+            quartz.AddJob<CodeAuditCleanupJob>(opts => opts.WithIdentity(codeAuditCleanupJobKey));
+
+            quartz.AddTrigger(opts => opts
+                .ForJob(codeAuditCleanupJobKey)
+                .WithIdentity("CodeAuditCleanupJob-trigger")
+                .StartNow()
+                .WithCronSchedule("0 0 2 * * ? *", x => x.InTimeZone(TimeZoneInfo.Utc))
+                .WithDescription("Trigger for Code Audit Cleanup Job - Runs at 2:00 AM UTC daily"));
         });
 
         // Register Quartz hosted service to ensure jobs run in the background
@@ -337,5 +351,6 @@ public static class AppServicesExtension
         services.AddTransient<LowCreditBalanceJob>();
         services.AddTransient<SubscriptionRenewalReminderJob>();
         services.AddTransient<NotificationDispatchJob>();
+        services.AddTransient<CodeAuditCleanupJob>();
     }
 }

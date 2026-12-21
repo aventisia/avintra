@@ -9,9 +9,10 @@ import asyncio
 import base64
 import json
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
+import jwt as pyjwt
 import pytest
 
 from app.core.config import settings
@@ -22,7 +23,7 @@ from app.features.langgraph.nodes.tool_node import create_tool_node
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.features.langgraph.tools.sandbox import artifact_restore_ee, artifact_upload_ee, attachment_staging_ee, sandbox_tool_ee
+from app.features.langgraph.tools.sandbox import artifact_restore_ee, artifact_upload_ee, attachment_staging_ee, audit_upload_ee, sandbox_tool_ee
 from app.features.langgraph.tools.sandbox.backend_ee import (
     CodeTooLarge,
     ExecResult,
@@ -53,6 +54,18 @@ def no_staged_files(monkeypatch):
     attachment_staging_ee._staged.clear()
     artifact_restore_ee._restored.clear()
     _chat_files(monkeypatch, {})
+
+
+@pytest.fixture(autouse=True)
+def fast_audit_retries(monkeypatch):
+    audit_upload_ee._pending.clear()
+    monkeypatch.setattr(audit_upload_ee, "AUDIT_RETRY_DELAYS_S", (0, 0, 0, 0))
+
+
+async def _run_and_drain(backend, user=None, code="print(1)"):
+    result = await sandbox_tool_ee.run_python_call(_request(), user or _user(), {"code": code}, backend)
+    await audit_upload_ee.wait_for_pending_audits()
+    return result
 
 
 @pytest.fixture
@@ -260,10 +273,12 @@ def test_backend_maps_exec_output_and_files():
         "stdout": "hi", "stderr": "", "exit_code": 0, "timed_out": False, "oom_killed": False,
         "stdout_truncated": False, "stderr_truncated": False, "duration_ms": 5, "workspace_reset": False,
         "files": [{"path": "chart.png", "size_bytes": 10}],
+        "audit_entry": {"outcome": "success", "code": "print(1)"},
     }
     backend = RemoteDockerBackend("http://s", "t", _transport(lambda request: httpx.Response(200, json=payload)))
     result = asyncio.run(backend.exec(SandboxRef("k", "i", True), "print(1)", 30))
     assert result.stdout == "hi" and result.files == [ProducedFile("chart.png", 10)]
+    assert result.audit_entry == {"outcome": "success", "code": "print(1)"}
 
 
 @pytest.mark.parametrize(
@@ -340,6 +355,227 @@ def test_run_python_explains_a_process_limit_failure(commercial):
     backend = FakeBackend(_result(stderr="BlockingIOError: [Errno 11] Resource temporarily unavailable", exit_code=1))
     content, _ = asyncio.run(sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend))
     assert "processes or threads" in json.dumps(json.loads(content)["notes"])
+
+
+def test_run_python_posts_the_audit_entry_with_the_users_token(commercial, monkeypatch):
+    posted = []
+
+    def handler(request):
+        if request.url.path.endswith("/code-audit/entries"):
+            posted.append(request)
+            return httpx.Response(201, json={"data": None})
+        return httpx.Response(404, json={})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        audit_upload_ee.httpx, "AsyncClient",
+        lambda **kwargs: real(transport=httpx.MockTransport(handler)),
+    )
+    monkeypatch.setattr(settings, "JWT_SECRET_KEY", "k" * 64)
+    monkeypatch.setattr(settings, "APP_BASE_URL", "example.test")
+    entry = {"conversation_id": CONVERSATION_ID, "code": "print(1)", "outcome": "success", "files": ["a.csv"]}
+    backend = FakeBackend(_result(audit_entry=entry))
+    user = _user()
+    asyncio.run(_run_and_drain(backend, user))
+    assert len(posted) == 1
+    assert posted[0].headers["authorization"] == "Bearer jwt"
+    claims = pyjwt.decode(
+        posted[0].headers["x-code-audit-token"],
+        "k" * 64,
+        algorithms=["HS512"],
+        audience="https://example.test/code-audit",
+        issuer="https://example.test",
+    )
+    assert claims["uid"] == str(user.user_id) and claims["tid"] == str(user.tenant_id)
+    assert claims["exp"] - claims["iat"] == audit_upload_ee.AUDIT_TOKEN_LIFETIME_S
+    assert posted[0].url.path.endswith("/code-audit/entries")
+    body = json.loads(posted[0].content)
+    assert UUID(body.pop("entry_id")).version == 4
+    assert body == entry
+
+
+def test_a_failed_audit_post_does_not_fail_the_run(commercial, monkeypatch):
+    def handler(request):
+        return httpx.Response(500, json={})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        audit_upload_ee.httpx, "AsyncClient",
+        lambda **kwargs: real(transport=httpx.MockTransport(handler)),
+    )
+    warnings = []
+    monkeypatch.setattr(audit_upload_ee.logger, "warning", lambda message, *args: warnings.append(message % args))
+    backend = FakeBackend(_result(audit_entry={"outcome": "success", "code": "print(1)"}))
+    content, is_error = asyncio.run(_run_and_drain(backend))
+    assert not is_error and json.loads(content)["exit_code"] == 0
+    lost = [line for line in warnings if line.startswith("sandbox audit upload")]
+    assert len(lost) == 1 and "sandbox_audit_entry_lost reason=rejected_500_after_4_attempts" in lost[0]
+    assert '"code": "print(1)"' in lost[0]
+
+
+def test_an_audit_post_exception_does_not_fail_the_run(commercial, monkeypatch):
+    def handler(request):
+        if request.url.path.endswith("/code-audit/entries"):
+            raise RuntimeError("boom")
+        return httpx.Response(404, json={})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        audit_upload_ee.httpx, "AsyncClient",
+        lambda **kwargs: real(transport=httpx.MockTransport(handler)),
+    )
+    backend = FakeBackend(_result(audit_entry={"outcome": "success"}))
+    content, is_error = asyncio.run(_run_and_drain(backend))
+    assert not is_error and json.loads(content)["exit_code"] == 0
+
+
+def test_a_failed_sandbox_run_posts_the_entry_carried_by_the_error(commercial, monkeypatch):
+    posted = []
+
+    def handler(request):
+        if request.url.path.endswith("/code-audit/entries"):
+            posted.append(request)
+            return httpx.Response(201, json={"data": None})
+        return httpx.Response(404, json={})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        audit_upload_ee.httpx, "AsyncClient",
+        lambda **kwargs: real(transport=httpx.MockTransport(handler)),
+    )
+    entry = {"outcome": "error", "error": "unavailable"}
+
+    class FailingBackend(FakeBackend):
+        async def exec(self, ref, code, timeout_s):
+            error = SandboxUnavailable("down")
+            error.audit_entry = entry
+            raise error
+
+    content, is_error = asyncio.run(_run_and_drain(FailingBackend(), code="1"))
+    assert is_error and "not available" in content
+    assert len(posted) == 1
+    body = json.loads(posted[0].content)
+    body.pop("entry_id")
+    assert body == entry
+
+
+def _audit_client(monkeypatch, responses):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        index = min(len(calls), len(responses)) - 1
+        outcome = responses[index]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        audit_upload_ee.httpx, "AsyncClient",
+        lambda **kwargs: real(transport=httpx.MockTransport(handler)),
+    )
+    return calls
+
+
+def _lost_warnings(monkeypatch):
+    warnings = []
+    monkeypatch.setattr(audit_upload_ee.logger, "warning", lambda message, *args: warnings.append(message % args))
+    return warnings
+
+
+def _queue_one(user=None):
+    async def go():
+        audit_upload_ee.queue_run_audit({"outcome": "success", "code": "1"}, user=user or _user())
+        await audit_upload_ee.wait_for_pending_audits()
+
+    asyncio.run(go())
+
+
+def test_the_run_does_not_wait_for_the_audit_upload(commercial, monkeypatch):
+    started = []
+
+    async def scenario():
+        gate = asyncio.Event()
+        real = httpx.AsyncClient
+
+        async def slow(request):
+            if not request.url.path.endswith("/code-audit/entries"):
+                return httpx.Response(200, json={"data": []})
+            started.append(request)
+            await gate.wait()
+            return httpx.Response(201, json={})
+
+        monkeypatch.setattr(
+            audit_upload_ee.httpx, "AsyncClient",
+            lambda **kwargs: real(transport=httpx.MockTransport(slow)),
+        )
+        backend = FakeBackend(_result(audit_entry={"outcome": "success"}))
+        content, is_error = await sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend)
+        assert not is_error and len(audit_upload_ee._pending) == 1
+        gate.set()
+        await audit_upload_ee.wait_for_pending_audits()
+
+    asyncio.run(scenario())
+    assert len(started) == 1 and not audit_upload_ee._pending
+
+
+def test_a_failed_audit_upload_is_retried_with_the_same_entry_id_and_a_fresh_token(monkeypatch):
+    calls = _audit_client(monkeypatch, [httpx.Response(503), httpx.ConnectError("down"), httpx.Response(201, json={})])
+    tokens = iter(["t1", "t2", "t3"])
+    monkeypatch.setattr(audit_upload_ee, "issue_audit_token", lambda user: next(tokens))
+    warnings = _lost_warnings(monkeypatch)
+    _queue_one()
+    assert len(calls) == 3 and not warnings
+    assert len({json.loads(c.content)["entry_id"] for c in calls}) == 1
+    assert [c.headers["x-code-audit-token"] for c in calls] == ["t1", "t2", "t3"]
+
+
+def test_an_entry_that_keeps_failing_is_dropped_once_with_a_countable_marker(monkeypatch):
+    calls = _audit_client(monkeypatch, [httpx.Response(502)])
+    warnings = _lost_warnings(monkeypatch)
+    _queue_one()
+    assert len(calls) == len(audit_upload_ee.AUDIT_RETRY_DELAYS_S)
+    assert len(warnings) == 1 and "sandbox_audit_entry_lost reason=rejected_502_after_4_attempts" in warnings[0]
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 429])
+def test_a_refusal_that_will_not_change_is_dropped_without_retry(monkeypatch, status):
+    calls = _audit_client(monkeypatch, [httpx.Response(status)])
+    warnings = _lost_warnings(monkeypatch)
+    _queue_one()
+    assert len(calls) == 1
+    assert len(warnings) == 1 and f"reason=rejected_{status}_after_1_attempts" in warnings[0]
+
+
+def test_a_rate_limited_upload_is_retried_when_the_api_says_when(monkeypatch):
+    calls = _audit_client(monkeypatch, [httpx.Response(429, headers={"Retry-After": "60"}), httpx.Response(201, json={})])
+    warnings = _lost_warnings(monkeypatch)
+    _queue_one()
+    assert len(calls) == 2 and not warnings
+
+
+def test_a_full_queue_drops_the_entry_with_the_marker(monkeypatch):
+    calls = _audit_client(monkeypatch, [httpx.Response(201, json={})])
+    warnings = _lost_warnings(monkeypatch)
+    monkeypatch.setattr(audit_upload_ee, "MAX_QUEUED_AUDITS", 2)
+
+    async def go():
+        for _ in range(3):
+            audit_upload_ee.queue_run_audit({"outcome": "success"}, user=_user())
+        await audit_upload_ee.wait_for_pending_audits()
+
+    asyncio.run(go())
+    assert len(calls) == 2
+    assert len(warnings) == 1 and "reason=queue_full" in warnings[0]
+
+
+def test_an_empty_audit_entry_is_not_queued():
+    async def go():
+        audit_upload_ee.queue_run_audit(None, user=_user())
+        assert not audit_upload_ee._pending
+
+    asyncio.run(go())
 
 
 def test_artifact_names_lose_control_and_direction_characters():

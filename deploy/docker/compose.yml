@@ -55,6 +55,7 @@ services:
     image: ${DOCKERHUB_NS:?}/avintra-llmpipeline-api:${AVINTRA_TAG:?}
     env_file: [.env]
     environment:
+      ENV: production
       LIVEKIT_HTTP_URL: http://livekit:7880
       LIVEKIT_WS_URL: ${LIVEKIT_WS_URL:?set the browser URL, wss://<host>/livekit, in .env}
     ports: ["127.0.0.1:4003:4003"]
@@ -88,9 +89,10 @@ services:
       default:
         aliases: [corsair]
 
-  # IMPORTANT NOTE: the only service with the Docker socket, which is root on this host; it publishes no port, answers only LLM Pipeline
-  # (bearer SANDBOX_API_TOKEN) over the internal sandbox-control network, and receives only the settings it reads. Commercial chat only:
-  # adding sandbox to the COMPOSE_PROFILES list in .env turns it on (deploy/docker/HOSTING.md, "Code sandbox").
+  # IMPORTANT NOTE: the only service with a Docker socket mounted, which is root on the daemon it reaches; it publishes no port,
+  # answers only LLM Pipeline (bearer SANDBOX_API_TOKEN) over the internal sandbox-control network, and receives only the settings
+  # it reads. Commercial chat only: adding sandbox to the COMPOSE_PROFILES list in .env turns it on (deploy/docker/HOSTING.md,
+  # "Code sandbox"). SANDBOX_DOCKER_SOCKET selects the dedicated sandbox daemon; the shared daemon is the default.
   sandbox-api:
     <<: *service
     profiles: [sandbox]
@@ -104,14 +106,14 @@ services:
       SANDBOX_NETWORK: ${SANDBOX_NETWORK:-none}
       SANDBOX_PROXY_URL: ${SANDBOX_PROXY_URL:-}
       SANDBOX_CGROUP_PARENT: ${SANDBOX_CGROUP_PARENT:-avintra-sandbox.slice}
+      SANDBOX_DOCKER_HOST: ${SANDBOX_DOCKER_HOST:-unix:///var/run/docker.sock}
     group_add: ["${DOCKER_GID:-999}"]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - sandbox-audit:/logs
+      - ${SANDBOX_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
     networks:
       sandbox-control:
         aliases: [sandbox-api]
@@ -121,11 +123,19 @@ services:
     <<: *service
     profiles: [sandbox-egress]
     image: ubuntu/squid:6.6-24.04_edge
+    user: "13:13"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /var/log/squid:uid=13,gid=13,size=32m
+      - /var/spool/squid:uid=13,gid=13,size=16m
+      - /run:uid=13,gid=13,size=1m
     volumes:
       - ./sandbox/squid.conf:/etc/squid/squid.conf:ro
       - ./sandbox/allowlist.txt:/etc/squid/allowlist.txt:ro
     networks:
-      default:
+      sandbox-egress-net:
       sandbox-net:
         ipv4_address: 172.29.250.2
 
@@ -165,11 +175,11 @@ services:
 
 volumes:
   pgdata:
-  sandbox-audit:
 
 networks:
   sandbox-control:
     internal: true
+  sandbox-egress-net:
   sandbox-net:
     name: avintra-sandbox-net
     internal: true

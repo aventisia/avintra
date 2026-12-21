@@ -1,0 +1,62 @@
+meta {
+  name: Member repeats the same entry id and it is stored once
+  type: http
+  seq: 23
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/entries
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TU_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "tenant_id": "00000000-0000-0000-0000-000000000001",
+      "user_id": "00000000-0000-0000-0000-000000000002",
+      "conversation_id": "00000000-0000-0000-0000-000000000003",
+      "entry_id": "{{AUDIT_CLIENT_ENTRY_ID}}",
+      "sandbox_id": "abc123def456",
+      "code": "=1+1\nprint('hello')\npassword=[REDACTED]",
+      "code_truncated": false,
+      "outcome": "error",
+      "exit_code": 1,
+      "timed_out": false,
+      "oom_killed": false,
+      "output_limit_hit": false,
+      "duration_ms": 123,
+      "workspace_reset": false,
+      "error": "run failed",
+      "files": ["outputs/result.csv"]
+  }
+}
+
+script:pre-request {
+  const CryptoJS = require("crypto-js");
+  const b64url = (words) => CryptoJS.enc.Base64.stringify(words).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  const encode = (obj) => b64url(CryptoJS.enc.Utf8.parse(JSON.stringify(obj)));
+  const payload = bru.getVar("AUDIT_TU_ACCESS_TOKEN").split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+  const caller = JSON.parse(CryptoJS.enc.Utf8.stringify(CryptoJS.enc.Base64.parse(payload + "===".slice((payload.length + 3) % 4))));
+  const now = Math.floor(Date.now() / 1000);
+  const base = bru.getEnvVar("MODEL_CALL_APP_BASE_URL");
+  const unsigned = encode({ alg: "HS512", typ: "JWT" }) + "." + encode({
+    iss: "https://" + base,
+    aud: "https://" + base + "/code-audit",
+    iat: now,
+    exp: now + 30,
+    uid: caller.uid,
+    tid: caller.tntid
+  });
+  req.setHeader("X-Code-Audit-Token", unsigned + "." + b64url(CryptoJS.HmacSHA512(unsigned, bru.getEnvVar("MODEL_CALL_JWT_SECRET"))));
+}
+
+script:post-response {
+  test("a repeated entry id is answered as already stored with the same entry", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data?.id).to.equal(bru.getVar("AUDIT_CLIENT_ENTRY_ID_STORED"));
+  });
+}

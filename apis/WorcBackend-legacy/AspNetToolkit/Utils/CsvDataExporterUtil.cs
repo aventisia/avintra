@@ -15,27 +15,9 @@ public static class CsvDataExporterUtil
     public static byte[] ExportToCsvBytes<T>(IEnumerable<T> data, List<string>? headers = null)
     {
         var sb = new StringBuilder();
-        // Get all public instance properties of type T
-        var allProperties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-
-        // If headers not provided, generate it from the property's DisplayAttribute or fallback to property names
-        if (headers == null || !headers.Any())
-        {
-            headers = allProperties.Select(p => p.GetCustomAttribute<DisplayAttribute>()?.Name ?? p.Name).ToList();
-        }
-
-        // Create an ordered array of getters
-        var getters = allProperties
-            .Select(p =>
-            {
-                var param = Expression.Parameter(typeof(T), "x");
-                var body = Expression.Convert(Expression.Property(param, p), typeof(object));
-                return Expression.Lambda<Func<T, object>>(body, param).Compile();
-            })
-            .ToArray();
-        
+        var (getters, textColumns, resolvedHeaders) = BuildColumns<T>(headers);
         // Write the CSV header row
-        sb.AppendLine(string.Join(",", headers.Select(EscapeCsvField)));
+        sb.AppendLine(string.Join(",", resolvedHeaders.Select(header => EscapeCsvField(header))));
 
         // Write the CSV data rows
         foreach (var item in data)
@@ -45,7 +27,7 @@ public static class CsvDataExporterUtil
             for (int i = 0; i < getters.Length; i++)
             {
                 var val = getters[i](item);
-                values[i] = EscapeCsvField(val?.ToString() ?? "");
+                values[i] = EscapeCsvField(val?.ToString() ?? "", textColumns[i]);
             }
             sb.AppendLine(string.Join(",", values));
         }
@@ -59,17 +41,64 @@ public static class CsvDataExporterUtil
     }
 
     /// <summary>
+    /// Writes a CSV stream row by row without holding the whole export in memory.
+    /// </summary>
+    public static async Task WriteCsvAsync<T>(Stream destination, IAsyncEnumerable<T> data, List<string>? headers = null)
+    {
+        var (getters, textColumns, resolvedHeaders) = BuildColumns<T>(headers);
+        await using var writer = new StreamWriter(destination, new UTF8Encoding(false), 64 * 1024, leaveOpen: true);
+        await writer.WriteLineAsync(string.Join(",", resolvedHeaders.Select(header => EscapeCsvField(header))));
+        await foreach (var item in data)
+        {
+            var values = new string[getters.Length];
+            for (int i = 0; i < getters.Length; i++)
+            {
+                var val = getters[i](item);
+                values[i] = EscapeCsvField(val?.ToString() ?? "", textColumns[i]);
+            }
+            await writer.WriteLineAsync(string.Join(",", values));
+        }
+        await writer.FlushAsync();
+    }
+
+    private static (Func<T, object>[] Getters, bool[] TextColumns, List<string> Headers) BuildColumns<T>(List<string>? headers)
+    {
+        var allProperties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        var resolvedHeaders = headers == null || !headers.Any()
+            ? allProperties.Select(p => p.GetCustomAttribute<DisplayAttribute>()?.Name ?? p.Name).ToList()
+            : headers;
+        var getters = allProperties
+            .Select(p =>
+            {
+                var param = Expression.Parameter(typeof(T), "x");
+                var body = Expression.Convert(Expression.Property(param, p), typeof(object));
+                return Expression.Lambda<Func<T, object>>(body, param).Compile();
+            })
+            .ToArray();
+        var textColumns = allProperties
+            .Select(p => p.PropertyType == typeof(string) || p.PropertyType == typeof(object))
+            .ToArray();
+        return (getters, textColumns, resolvedHeaders);
+    }
+
+    /// <summary>
     /// Escapes a string field according to CSV rules.
     /// </summary>
-    private static string EscapeCsvField(string field)
+    private static string EscapeCsvField(string field, bool neutralizeFormula = false)
     {
         if (string.IsNullOrEmpty(field))
         {
             return "";
         }
 
-        // If the field contains a comma, double-quote, or newline, it must be escaped.
-        if (field.Contains(',') || field.Contains('"') || field.Contains('\n'))
+        // IMPORTANT NOTE: spreadsheet apps treat leading formula characters in text cells as formulas, so prefix them as plain text.
+        if (neutralizeFormula && field.IndexOfAny(['=', '+', '-', '@', '\t', '\r']) == 0)
+        {
+            field = $"'{field}";
+        }
+
+        // If the field contains a comma, double-quote, or line break, it must be escaped.
+        if (field.Contains(',') || field.Contains('"') || field.Contains('\n') || field.Contains('\r'))
         {
             // Enclose the entire field in double quotes and escape any internal double quotes
             // by doubling them (e.g., " becomes "").
