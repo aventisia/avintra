@@ -198,10 +198,10 @@ public static class VoiceAgentSettingsFactoryHarness
                 "Template Manager",
                 Parse("""
                 {
-                  "__ModelConfig__Voice": { "provider": "", "credential_name": "", "model": "", "temperature": 1, "top_p": 1, "max_output_tokens": null, "reasoning_effort": "low" },
-                  "__ModelConfig__SpeechToText": { "provider": "", "credential_name": "", "model": "", "temperature": 1, "top_p": 1, "max_output_tokens": null },
-                  "__ModelConfig__TextToSpeech": { "provider": "", "credential_name": "", "model": "", "temperature": 1, "top_p": 1, "max_output_tokens": null },
-                  "__ModelConfig__RealtimeVoice": { "provider": "", "credential_name": "", "model": "", "temperature": 1, "top_p": 1, "max_output_tokens": null, "reasoning_effort": "medium" },
+                  "__ModelConfig__Voice": { "provider": "", "credential_name": "", "model": "", "max_output_tokens": null, "reasoning_effort": "low" },
+                  "__ModelConfig__SpeechToText": { "provider": "", "credential_name": "", "model": "", "max_output_tokens": null },
+                  "__ModelConfig__TextToSpeech": { "provider": "", "credential_name": "", "model": "", "max_output_tokens": null },
+                  "__ModelConfig__RealtimeVoice": { "provider": "", "credential_name": "", "model": "", "max_output_tokens": null, "reasoning_effort": "medium" },
                   "__VoiceConfig__TextToSpeech": { "language": "en", "voice": "", "speed": 1 },
                   "__Goal__Voice": "Billing."
                 }
@@ -788,7 +788,7 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual(null, VoiceAgentGraphHelpers.GetVoiceAgentNodeConfig(parsed));
         });
 
-        failures += Run("Temperature-only manager override keeps the primary provider and model", () =>
+        failures += Run("Partial manager model override keeps the primary provider and model", () =>
         {
             var primary = Create(
                 Guid.NewGuid(),
@@ -797,7 +797,7 @@ public static class VoiceAgentSettingsFactoryHarness
                 Parse("""
                 {
                   "__EngineMode__Voice": "pipeline",
-                  "__ModelConfig__Voice": { "provider": "openai", "model": "gpt-4o-mini", "credential_name": "byok", "temperature": 0.7, "top_p": 1 },
+                  "__ModelConfig__Voice": { "provider": "openai", "model": "gpt-4o-mini", "credential_name": "byok", "max_output_tokens": 512, "reasoning_effort": "low" },
                   "__ModelConfig__SpeechToText": { "provider": "elevenlabs", "model": "scribe_v2" },
                   "__ModelConfig__TextToSpeech": { "provider": "elevenlabs", "model": "eleven_flash_v2" }
                 }
@@ -808,18 +808,20 @@ public static class VoiceAgentSettingsFactoryHarness
                 "Tuning Manager",
                 Parse("""
                 {
-                  "__ModelConfig__Voice": { "temperature": 0.2 }
+                  "__ModelConfig__Voice": { "max_output_tokens": 256, "reasoning_effort": "high" }
                 }
                 """));
 
-            AssertEqual(0.2, manager.Llm?.Temperature);
+            AssertEqual(256, manager.Llm?.MaxOutputTokens);
+            AssertEqual("high", manager.Llm?.ReasoningEffort);
 
             var effective = VoiceAgentSettingsFactory.CreateEffective(primary, manager);
 
             AssertEqual("openai", effective.Llm.Provider);
             AssertEqual("gpt-4o-mini", effective.Llm.Model);
             AssertEqual("byok", effective.Llm.CredentialName);
-            AssertEqual(0.2, effective.Llm.Temperature);
+            AssertEqual(256, effective.Llm.MaxOutputTokens);
+            AssertEqual("high", effective.Llm.ReasoningEffort);
             AssertEqual("scribe_v2", effective.Stt.Model);
         });
 
@@ -829,7 +831,7 @@ public static class VoiceAgentSettingsFactoryHarness
                 """{ "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" }""");
             var plainSecret = VoiceNodeFlow("""
                 { "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" },
-                { "key": "__TranscriptWebhookSecret__Voice", "value": "plain-secret-value-123" }
+                { "key": "__TranscriptWebhookSecret__Voice", "value": "plain-secret" }
                 """);
 
             AssertContains("signing credential", VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(urlOnly));

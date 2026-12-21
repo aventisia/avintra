@@ -119,8 +119,6 @@ def _model_config(model: dict) -> dict:
     return {
         **model,
         "credential_name": "",
-        "temperature": 1,
-        "top_p": 1,
         "max_output_tokens": None,
         "reasoning_effort": "medium",
     }

@@ -29,8 +29,6 @@ export interface VoiceHistoryConfigDto {
 export interface VoiceHistoryModelDto {
   provider?: string | null;
   model?: string | null;
-  temperature: number;
-  topP: number;
   maxOutputTokens?: number | null;
   reasoningEffort?: string | null;
 }

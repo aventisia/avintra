@@ -181,7 +181,7 @@ class TestIdentity:
             flow_id=MANAGER_FLOW_ID,
             flow_version_id=MANAGER_FLOW_VERSION_ID,
             engine_mode="pipeline",
-            llm={"provider": "", "credentialName": "", "model": "", "temperature": 1, "topP": 1, "maxOutputTokens": None},
+            llm={"provider": "", "credentialName": "", "model": "", "maxOutputTokens": None},
             stt={"provider": "", "credentialName": "", "model": ""},
             tts={"provider": "", "credentialName": "", "model": ""},
             realtime={"provider": "", "credentialName": "", "model": ""},
