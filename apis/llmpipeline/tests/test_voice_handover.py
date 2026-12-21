@@ -25,6 +25,7 @@ from voice_agent.handover import (
     DELEGATE_UNAVAILABLE,
     HANDOVER_CONTEXT_MAX_TURNS,
     HANDOVER_FALLBACK_APOLOGY,
+    HANDOVER_RETURN_ACCEPTED,
     ManagerHandover,
     build_delegate_tool,
     build_handover_context,
@@ -457,6 +458,8 @@ class TestHandoverAdapter:
 
 def test_delegate_tool_results_are_stable():
     assert DELEGATE_ACCEPTED.startswith("Handover complete")
+    assert "Greet the caller" in DELEGATE_ACCEPTED
+    assert "Greet the caller" in HANDOVER_RETURN_ACCEPTED
     assert DELEGATE_UNAVAILABLE.startswith("No further manager")
 
 

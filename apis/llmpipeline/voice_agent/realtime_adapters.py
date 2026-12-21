@@ -10,6 +10,7 @@ An unknown provider is rejected before any provider client is constructed.
 from __future__ import annotations
 
 import os
+from typing import Any
 
 from google.genai import types as google_types
 from livekit.agents import llm
@@ -91,6 +92,13 @@ def normalize_realtime_model(provider: str, value: str | None) -> str:
         if model.lower().startswith(prefix):
             return model[len(prefix) :]
     return model
+
+
+def provider_auto_answers(model: Any) -> bool:
+    """Whether the realtime provider detects caller turns and replies itself."""
+
+    capabilities = getattr(model, "capabilities", None)
+    return bool(getattr(capabilities, "turn_detection", False))
 
 
 def build_realtime_model(agent_settings: dict, user: User) -> llm.RealtimeModel:

@@ -245,7 +245,7 @@ add_header X-Frame-Options "DENY" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 add_header Permissions-Policy "camera=(), microphone=(self), geolocation=(), fullscreen=(self), payment=(), usb=()" always;
 add_header X-Served-By $hostname always;
-add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob: https://avplatformstorage.blob.core.windows.net; font-src 'self' https://fonts.gstatic.com data:; object-src 'none'; frame-ancestors 'self' https://aventisia.com; base-uri 'self'; frame-src 'self' https://api.razorpay.com; connect-src 'self' blob: https://*.aventisia.com https://lumberjack.razorpay.com $avintra_csp_desktop;" always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob: https://*.blob.core.windows.net; font-src 'self' https://fonts.gstatic.com data:; object-src 'none'; frame-ancestors 'self' https://aventisia.com; base-uri 'self'; frame-src 'self' https://api.razorpay.com; connect-src 'self' blob: https://*.aventisia.com https://lumberjack.razorpay.com $avintra_csp_desktop;" always;
 ```
 
 `/etc/nginx/conf.d/avintra.conf`:
@@ -823,7 +823,7 @@ Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsa
 | All visitors show the LB address / "too many requests"                  | `set_real_ip_from` doesn't match the load balancer's address                             |
 | Live updates stop or reconnect                                          | A `location` with its own `proxy_set_header` lost the WebSocket headers (step 5 rules)   |
 | CSP error in browser, Razorpay won't open                               | Add the source to `avintra-headers.conf` (docs: its own server block), reload            |
-| Call recording "could not be played", CSP `media-src` error             | `media-src` in `avintra-headers.conf` must list the storage account's `https://<account>.blob.core.windows.net`; UAT and production use different accounts |
+| Call recording "could not be played", CSP `media-src` error             | `media-src` in `avintra-headers.conf` must allow the storage host (`https://*.blob.core.windows.net` or `https://<account>.blob.core.windows.net`); UAT and production use different accounts |
 | Voice calls fail                                                        | `LIVEKIT_WS_URL`, nginx `/livekit/`, 7881/tcp and 7882/udp open in both firewalls        |
 | `ECONNREFUSED 127.0.0.1:5432` or `127.0.1.1:5432`                       | `POSTGRESQL_HOST` is `localhost` or the server's name: use its private IP (step 4)       |
 | Database connection times out                                           | PostgreSQL on this server: the `ufw allow … 5432` rule and `listen_addresses` (step 4)   |

@@ -8,7 +8,7 @@ and recording session:
 * realtime to realtime with the same model and voice updates instructions and
   tools in place;
 * every other row builds a new LiveKit agent and waits for the activity handoff
-  before the manager's kickoff reply.
+  before the caller starts the destination's activation greeting.
 
 The caller schedules a cross-engine switch after the current turn ends:
 ``AgentSession.update_agent`` drains the running activity, so calling it from
@@ -43,7 +43,7 @@ from .chat_bridge import (
 )
 from .escalation.tool import realtime_transfer_tool
 from .events import VoiceSessionEvents
-from .handover import DELEGATE_ACCEPTED, MAX_MANAGER_DEPTH, manager_instructions
+from .handover import MAX_MANAGER_DEPTH, manager_instructions
 from .handover import DelegateHandler
 from .metadata import VoiceJobClaims
 from .realtime_adapters import build_realtime_model
@@ -305,7 +305,6 @@ async def switch_agent(
     pipeline: PipelineRuntime | None = None,
     realtime: RealtimeRuntime | None = None,
     in_place: bool = False,
-    kickoff: str | None = None,
     commit: Callable[[], Awaitable[None] | None] | None = None,
     cleanup: Callable[[], Awaitable[None] | None] | None = None,
     timeout: float = HANDOFF_TIMEOUT_SECONDS,
@@ -333,8 +332,6 @@ async def switch_agent(
                 # IMPORTANT NOTE: the in-place switch reuses the running model, so
                 # the manager's model object never opened a connection.
                 await _close_quietly("manager realtime model", realtime.model.aclose())
-                if kickoff:
-                    session.generate_reply(instructions=kickoff)
                 return SwitchResult(
                     engine=ENGINE_REALTIME,
                     in_place=True,
@@ -346,8 +343,6 @@ async def switch_agent(
             live = True
             await wait_for_handoff(session, new_agent, timeout)
             await _commit(commit)
-            if kickoff:
-                session.generate_reply(instructions=kickoff)
             return SwitchResult(
                 engine=ENGINE_REALTIME,
                 in_place=False,
@@ -374,9 +369,6 @@ async def switch_agent(
             await _commit(commit)
             await _close_replaced("previous stt", previous_stt, pipeline.stt)
             await _close_replaced("previous tts", previous_tts, pipeline.tts)
-            if kickoff:
-                _kickoff_pipeline(pipeline.engine, kickoff)
-                session.generate_reply()
             return SwitchResult(
                 engine=ENGINE_PIPELINE,
                 in_place=True,
@@ -389,9 +381,6 @@ async def switch_agent(
         await wait_for_handoff(session, new_agent, timeout)
         _update_endpointing(session, pipeline)
         await _commit(commit)
-        if kickoff:
-            _kickoff_pipeline(pipeline.engine, kickoff)
-            session.generate_reply()
         return SwitchResult(
             engine=ENGINE_PIPELINE,
             in_place=False,
@@ -511,15 +500,23 @@ def _new_pipeline_agent(session: AgentSession, runtime: PipelineRuntime) -> Agen
     return Agent(**options)
 
 
-def _kickoff_pipeline(engine: Any, kickoff: str) -> None:
-    """Mark the next pipeline turn as a synthetic kickoff with no caller row."""
+def start_pipeline_kickoff(engine: Any, instruction: str) -> None:
+    """Mark the next pipeline turn as a synthetic turn with no caller row."""
 
     skip = getattr(engine, "skip_next_user_persist", None)
     if skip is not None:
         skip()
     setter = getattr(engine, "set_kickoff_instruction", None)
     if setter is not None:
-        setter(kickoff)
+        setter(instruction)
+
+
+def clear_pipeline_kickoff(engine: Any) -> None:
+    """Drop a synthetic pipeline turn that was never consumed."""
+
+    clear = getattr(engine, "clear_kickoff", None)
+    if clear is not None:
+        clear()
 
 
 def _update_endpointing(session: AgentSession, pipeline: PipelineRuntime) -> None:
@@ -589,7 +586,6 @@ async def _close_quietly(name: str, close: Awaitable[Any]) -> None:
 
 
 __all__ = [
-    "DELEGATE_ACCEPTED",
     "ENGINE_PIPELINE",
     "ENGINE_REALTIME",
     "HANDOFF_TIMEOUT_SECONDS",
@@ -601,12 +597,14 @@ __all__ = [
     "TURN_END_TIMEOUT_SECONDS",
     "build_pipeline_runtime",
     "build_realtime_runtime",
+    "clear_pipeline_kickoff",
     "close_pipeline_runtime",
     "close_realtime_runtime",
     "engine_mode",
     "realtime_in_place",
     "realtime_model_key",
     "resolved_tts",
+    "start_pipeline_kickoff",
     "switch_agent",
     "turn_end_waits",
     "wait_for_handoff",

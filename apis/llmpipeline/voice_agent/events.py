@@ -82,21 +82,35 @@ def close_code_for(reason: str, *, error: bool = False, code: str | None = None)
 
 
 class RoomEventPublisher:
-    """Publish session events to the room without blocking the audio path."""
+    """Publish session events in emission order without blocking the audio path."""
 
     def __init__(self, room: rtc.Room) -> None:
         self._room = room
-        self._tasks: set[asyncio.Task[None]] = set()
+        self._queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        self._worker: asyncio.Task[None] | None = None
+        self._closed = False
 
     def __call__(self, payload: dict[str, Any]) -> None:
+        if self._closed:
+            return
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
 
-        task = loop.create_task(self._publish(payload))
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        if self._worker is None or self._worker.done():
+            self._worker = loop.create_task(self._run())
+        self._queue.put_nowait(payload)
+
+    async def _run(self) -> None:
+        while True:
+            payload = await self._queue.get()
+            try:
+                if payload is None:
+                    return
+                await self._publish(payload)
+            finally:
+                self._queue.task_done()
 
     async def _publish(self, payload: dict[str, Any]) -> None:
         try:
@@ -112,8 +126,12 @@ class RoomEventPublisher:
             )
 
     async def aclose(self) -> None:
-        if self._tasks:
-            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+        self._closed = True
+        if self._worker is None:
+            return
+        self._queue.put_nowait(None)
+        await self._worker
+        self._worker = None
 
 
 @dataclass
