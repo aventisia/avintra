@@ -22,5 +22,5 @@ docs {
   > retention read/save/validation/restore (restoring the original value), CSV
   > export, and that another tenant cannot list or open the entry. Entries are
   > not deleted by the API; the test entry remains until workspace retention
-  > removes it. `21-` checks that a member cannot post without the pipeline's token.
+  > removes it. `21-` checks that a member cannot post without the pipeline's token; `22-` and `23-` check that a repeated pipeline entry id is stored once, and `24-` posts past the per-person limit (20 a minute by default, so it adds about 25 entries and run it at most once a minute) and expects 429 with `Retry-After`.
 }

@@ -1,5 +1,7 @@
 import os
 import sys
+from urllib.parse import urlparse
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from dotenv import load_dotenv
 
@@ -26,6 +28,21 @@ if env == "local":
 for env_file in env_files:
     if os.path.isfile(env_file):
         load_dotenv(env_file, override=(env_file != '.env'))
+
+PLAINTEXT_SANDBOX_HOSTS = {"localhost", "127.0.0.1", "::1", "sandbox-api"}
+
+
+def checked_sandbox_api_url(url: str, environment: str) -> str:
+    if environment == "local" or not url.strip():
+        return url
+    parsed = urlparse(url.strip())
+    if parsed.scheme == "https" or (parsed.scheme == "http" and parsed.hostname in PLAINTEXT_SANDBOX_HOSTS):
+        return url
+    raise ValueError(
+        "SANDBOX_API_URL must be https:// unless it is this host or the bundled sandbox-api service; "
+        "a dedicated sandbox server carries the code sandbox token and every run's code"
+    )
+
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "LLM Pipeline APIs"
@@ -141,6 +158,11 @@ class Settings(BaseSettings):
     SANDBOX_ENABLED: bool = False
     SANDBOX_API_URL: str = "http://sandbox-api:4007"
     SANDBOX_API_TOKEN: str = ""
+
+    @field_validator("SANDBOX_API_URL")
+    @classmethod
+    def _sandbox_api_url_is_https(cls, value: str) -> str:
+        return checked_sandbox_api_url(value, env)
 
     model_config = SettingsConfigDict(
         env_file=env_files, # System env vars take precedence over these files
