@@ -80,7 +80,7 @@ public class JobsTableController : BaseApiController
 
     // Exports jobs data into a CSV file
     [HttpPost("export")]
-    public async Task<ActionResult<FileStreamResult>> ExportJobs(ExportJobsReqDto exportJobsReqDto)
+    public async Task<IActionResult> ExportJobs(ExportJobsReqDto exportJobsReqDto)
     {
         var exportedData = await _jobsTableService.ExportJobsAsync(exportJobsReqDto);
         if (exportedData.StatusCode == 200 && exportedData.Data != null)

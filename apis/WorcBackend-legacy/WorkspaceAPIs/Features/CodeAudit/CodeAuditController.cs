@@ -77,7 +77,7 @@ public class CodeAuditController : BaseApiController
     /// </summary>
     [HttpPost("export")]
     [Authorize(Roles = "TA")]
-    public async Task<ActionResult<FileStreamResult>> ExportCodeAuditEntries([FromBody] CodeAuditFilterDto codeAuditFilterDto)
+    public async Task<IActionResult> ExportCodeAuditEntries([FromBody] CodeAuditFilterDto codeAuditFilterDto)
     {
         var exportedData = await _codeAuditService.ExportCodeAuditEntriesAsync(codeAuditFilterDto);
         if (exportedData.StatusCode == 200 && exportedData.Data != null)
