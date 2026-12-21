@@ -40,6 +40,9 @@ class AnthropicProvider(BaseLLMProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=llm_request.provider,
+                model=llm_request.model,
+                capability="text",
             )
 
             if credential:
@@ -130,6 +133,9 @@ class AnthropicProvider(BaseLLMProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=llm_request.provider,
+                model=llm_request.model,
+                capability="text",
             )
 
             if credential:
@@ -370,9 +376,6 @@ class AnthropicProvider(BaseLLMProvider):
             "model": model_name,
             "messages": messages, 
             "stream": llm_request.stream,
-            # IMPORTANT NOTE: The top_p and temperature parameters have been deprecated in Anthropic APIs and may be removed in future versions
-            # "top_p": llm_request.top_p 
-            # "temperature": llm_request.temperature,
             # "store": False # Disabling openai parameter to store the generated model response for later retrieval via API.
         }
 
@@ -473,8 +476,6 @@ class AnthropicProvider(BaseLLMProvider):
             output="",
             status=None,
             finish_reason=None,
-            temperature=llm_request.temperature,
-            top_p=llm_request.top_p,
             stream=llm_request.stream,
             max_output_tokens=llm_request.max_output_tokens,
             is_json_output=llm_request.is_json_output,
@@ -593,7 +594,13 @@ class AnthropicProvider(BaseLLMProvider):
         cache_write_tokens = max(llm_response.cache_write_tokens or 0, 0)
 
         # Resolve the vault credential name for attribution
-        credential_name = resolve_credential_name(llm_request.credential_name, jwt=jwt)
+        credential_name = resolve_credential_name(
+            llm_request.credential_name,
+            jwt=jwt,
+            provider=llm_request.provider,
+            model=llm_request.model,
+            capability="text",
+        )
 
         def build_entry(service_type, tokens):
             return {

@@ -16,7 +16,9 @@ from app.core.config import settings
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.litellm.core.litellm_service import litellm_service
+from app.features.litellm.core.provider_registry import normalize_provider
 from app.features.litellm.core.schemas import LLMGenerationRequest
+from app.features.litellm.text_generation import openai_text
 
 from .policy import RedactionAiConfig, category_key, redact_values
 
@@ -149,7 +151,6 @@ class AiPiiDetector:
             provider=self._config.provider,
             model=self._config.model,
             input=serialized,
-            temperature=0,
             stream=False,
             is_json_output=True,
             json_schema=schema,
@@ -161,23 +162,32 @@ class AiPiiDetector:
             is_temp_chat=True,
         )
 
-        result = await asyncio.wait_for(
-            litellm_service.chat_completion(
-                request,
-                messages=[
-                    {"role": "system", "content": _system_prompt(self._categories)},
-                    {"role": "user", "content": serialized},
-                ],
-                response_format={
-                    "type": "json_schema",
-                    "json_schema": {"name": "voice_pii", "schema": schema},
-                },
-                user=self._user,
-            ),
-            timeout=settings.VOICE_PII_REQUEST_TIMEOUT_SECONDS,
-        )
-
-        parsed = _payload(result)
+        messages = [
+            {"role": "system", "content": _system_prompt(self._categories)},
+            {"role": "user", "content": serialized},
+        ]
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {"name": "voice_pii", "schema": schema},
+        }
+        if normalize_provider(request.provider) == "openai":
+            request.provider = "openai"
+            served = await asyncio.wait_for(
+                openai_text.generate(request, messages, response_format, self._user),
+                timeout=settings.VOICE_PII_REQUEST_TIMEOUT_SECONDS,
+            )
+            parsed = _parse_json_object(served.output)
+        else:
+            result = await asyncio.wait_for(
+                litellm_service.chat_completion(
+                    request,
+                    messages=messages,
+                    response_format=response_format,
+                    user=self._user,
+                ),
+                timeout=settings.VOICE_PII_REQUEST_TIMEOUT_SECONDS,
+            )
+            parsed = _payload(result)
         if parsed is None:
             raise ValueError("invalid_response")
         items = parsed.get("items")
@@ -223,6 +233,10 @@ def _payload(result: Any) -> dict | None:
     content = getattr(message, "content", None)
     if isinstance(content, dict):
         return content
+    return _parse_json_object(content)
+
+
+def _parse_json_object(content: Any) -> dict | None:
     if not isinstance(content, str) or not content.strip():
         return None
     text = content.strip()

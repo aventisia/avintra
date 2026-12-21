@@ -33,7 +33,7 @@ public partial class ChatArtifactsService : IChatArtifactsService
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
     }
 
-    public async Task<ServiceResponse<IEnumerable<ChatArtifactDto>>> GetChatArtifactsAsync(Guid conversationId)
+    public async Task<ServiceResponse<IEnumerable<ChatArtifactDto>>> GetChatArtifactsAsync(Guid conversationId, bool withContent = true)
     {
         var serviceResponse = ServiceResponse<IEnumerable<ChatArtifactDto>>.Create("Failed to fetch chat artifacts", 500);
 
@@ -46,12 +46,29 @@ public partial class ChatArtifactsService : IChatArtifactsService
             if (conversation == null)
                 return serviceResponse.Update("Conversation not found", 404);
 
-            var artifacts = await _unitOfWork.ChatArtifactRepo
+            var query = _unitOfWork.ChatArtifactRepo
                 .GetByConditionAsync(w => w.ConversationId == conversationId)
                 .OrderByDescending(o => o.CreatedOn)
-                .AsNoTracking()
-                .ProjectToType<ChatArtifactDto>()
-                .ToListAsync();
+                .AsNoTracking();
+
+            // IMPORTANT NOTE: without storage the content is the row's data URL, so leaving it out keeps the list light.
+            var artifacts = withContent
+                ? await query.ProjectToType<ChatArtifactDto>().ToListAsync()
+                : await query
+                    .Select(w => new ChatArtifactDto
+                    {
+                        Id = w.Id,
+                        ConversationId = w.ConversationId,
+                        Name = w.Name,
+                        ContentType = w.ContentType,
+                        SizeBytes = w.SizeBytes,
+                        BlobPath = string.Empty,
+                        Origin = w.Origin,
+                        VersionNumber = w.VersionNumber,
+                        PreviousVersionId = w.PreviousVersionId,
+                        CreatedOn = w.CreatedOn,
+                    })
+                    .ToListAsync();
 
             return serviceResponse.Update(null, 200, artifacts);
         }
@@ -163,18 +180,45 @@ public partial class ChatArtifactsService : IChatArtifactsService
             artifact.CreatedByUserId = _userId;
             artifact.LastModifiedByUserId = _userId;
 
+            if (!artifact.BlobPath.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+                return serviceResponse.Update("File content must be sent as a data URL.", 400);
+
+            byte[]? uploadedBytes = null;
+            if (string.Equals(artifact.Origin, "Uploaded", StringComparison.Ordinal))
+            {
+                uploadedBytes = ChatArtifactsHelpers.TryDecodeBase64DataUrl(artifact.BlobPath);
+                if (uploadedBytes is null || uploadedBytes.Length == 0 || uploadedBytes.Length > ChatArtifactsHelpers.MaxFileBytes)
+                    return serviceResponse.Update("Each uploaded file must be sent as a base64 data URL, larger than 0 bytes and 10 MB or smaller.", 400);
+
+                artifact.SizeBytes = uploadedBytes.Length;
+            }
+
             var latest = await _unitOfWork.ChatArtifactRepo
-                .GetByConditionAsync(w => w.ConversationId == artifact.ConversationId && w.Name.ToLower() == artifact.Name.ToLower())
+                .GetByConditionAsync(w => w.ConversationId == artifact.ConversationId && w.Origin == artifact.Origin && w.Name.ToLower() == artifact.Name.ToLower())
                 .OrderByDescending(o => o.VersionNumber)
                 .AsNoTracking()
                 .FirstOrDefaultAsync();
+
+            if (uploadedBytes is not null)
+            {
+                if (latest is not null && await IsSameContentAsync(latest, artifact.ContentType, uploadedBytes))
+                    return serviceResponse.Update(null, 200, latest.Adapt<ChatArtifactDto>());
+
+                artifact.BlobPath = await StoreFileBytesAsync(artifact.ConversationId, artifact.Name, artifact.ContentType, uploadedBytes);
+            }
+
             artifact.VersionNumber = (latest?.VersionNumber ?? 0) + 1;
             artifact.PreviousVersionId = latest?.Id;
 
             await _unitOfWork.ChatArtifactRepo.InsertAsync(artifact);
 
             if (!await _unitOfWork.SaveAsync())
+            {
+                if (uploadedBytes is not null)
+                    await DeleteBlobsAsync([artifact]);
+
                 return serviceResponse.Update("An error occurred while saving changes.", 500);
+            }
 
             return serviceResponse.Update("Chat artifact added", 201, artifact.Adapt<ChatArtifactDto>());
         }
@@ -256,7 +300,7 @@ public partial class ChatArtifactsService : IChatArtifactsService
                 return serviceResponse.Update("Another file in this chat already has that name.", 409);
 
             var versions = await _unitOfWork.ChatArtifactRepo
-                .GetByConditionAsync(w => w.ConversationId == artifact.ConversationId && w.Name.ToLower() == currentName)
+                .GetByConditionAsync(w => w.ConversationId == artifact.ConversationId && w.Origin == artifact.Origin && w.Name.ToLower() == currentName)
                 .ToListAsync();
 
             foreach (var version in versions)
@@ -498,7 +542,7 @@ public partial class ChatArtifactsService : IChatArtifactsService
                 return;
 
             var latest = await _unitOfWork.ChatArtifactRepo
-                .GetByConditionAsync(w => w.ConversationId == conversationId && w.Name.ToLower() == file.Name.ToLower())
+                .GetByConditionAsync(w => w.ConversationId == conversationId && w.Origin == "Generated" && w.Name.ToLower() == file.Name.ToLower())
                 .OrderByDescending(o => o.VersionNumber)
                 .AsNoTracking()
                 .FirstOrDefaultAsync();
@@ -546,7 +590,7 @@ public partial class ChatArtifactsService : IChatArtifactsService
                 return null;
 
             var latest = await _unitOfWork.ChatArtifactRepo
-                .GetByConditionAsync(w => w.ConversationId == conversationId && w.Name.ToLower() == file.Name.ToLower())
+                .GetByConditionAsync(w => w.ConversationId == conversationId && w.Origin == "Generated" && w.Name.ToLower() == file.Name.ToLower())
                 .OrderByDescending(o => o.VersionNumber)
                 .AsNoTracking()
                 .FirstOrDefaultAsync();

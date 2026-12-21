@@ -29,6 +29,32 @@ public interface ISkillRegistryFileService
     Task<ServiceResponse<SkillFileDto>> RegisterSkillFileAsync(Guid skillId, RegisterSkillFileDto registerSkillFileDto);
 
     /// <summary>
+    /// Updates the text content of a skill file.
+    /// </summary>
+    /// <param name="skillId">The ID of the skill.</param>
+    /// <param name="fileId">The ID of the file.</param>
+    /// <param name="updateSkillFileDto">The new file content.</param>
+    /// <returns>The task result contains the service response with the updated skill file.</returns>
+    Task<ServiceResponse<SkillFileDto>> UpdateSkillFileAsync(Guid skillId, Guid fileId, UpdateSkillFileDto updateSkillFileDto);
+
+    /// <summary>
+    /// Renames a skill file's path while preserving its content and script settings.
+    /// </summary>
+    /// <param name="skillId">The ID of the skill.</param>
+    /// <param name="fileId">The ID of the file.</param>
+    /// <param name="renameSkillFileDto">The new relative file path.</param>
+    /// <returns>The task result contains the service response with the renamed skill file.</returns>
+    Task<ServiceResponse<SkillFileDto>> RenameSkillFileAsync(Guid skillId, Guid fileId, RenameSkillFileDto renameSkillFileDto);
+
+    /// <summary>
+    /// Renames a skill folder path, moving every file under it while preserving content and settings.
+    /// </summary>
+    /// <param name="skillId">The ID of the skill.</param>
+    /// <param name="renameSkillFolderDto">The current and new relative folder paths.</param>
+    /// <returns>The task result contains the service response with the renamed skill files metadata.</returns>
+    Task<ServiceResponse<IEnumerable<SkillFileDto>>> RenameSkillFolderAsync(Guid skillId, RenameSkillFolderDto renameSkillFolderDto);
+
+    /// <summary>
     /// Marks a skill file runnable or not, with the packages and timeout it needs.
     /// </summary>
     /// <param name="skillId">The ID of the skill.</param>

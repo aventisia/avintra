@@ -147,7 +147,7 @@ export const CommentThread = ({
                   <TextareaField name="message" label="" placeholder="Edit your comment..." />
                   <div className="flex gap-2">
                     <Button type="submit" size="sm" disabled={updateMutation.isPending}>
-                      Save
+                      Save changes
                     </Button>
                     <Button
                       type="button"

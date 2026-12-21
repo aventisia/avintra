@@ -1,0 +1,39 @@
+meta {
+  name: Archive only the older version individually
+  type: http
+  seq: 31
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/agent
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{AGENT_VERSIONS_OLDER_ARCHIVED_V1_ID}}",
+    "refId": "{{AGENT_VERSIONS_OLDER_ARCHIVED_FLOW_ID}}",
+    "type": "Agent",
+    "isArchived": true,
+    "isDisabled": false,
+    "isPublished": false,
+    "isDraft": true
+  }
+}
+
+script:post-response {
+  test("version 1 is archived while version 2 stays active", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.isArchived).to.equal(true);
+  });
+}
+
+docs {
+  > Archiving an older version leaves the latest version active, so the Build agent is not
+  > archived and must count only its non-archived versions.
+}

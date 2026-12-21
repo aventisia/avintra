@@ -16,15 +16,16 @@
 
 `refName` and `payload` are required; `refType` defaults to empty and `promptTarget` may be left out. `refType` must be `Agent` or `Platform` whenever `promptTarget` is `Template` (the default), otherwise the request is rejected with 400.
 
-## Templates, model and temperature
+## Templates and model
 
-| `promptTarget` | Empty `payload` | `payload` present | Temperature |
-| --- | --- | --- | --- |
-| `ChatAgentSystemPrompt` | `GenerateChatAgentPromptInstructions.txt` | `ImproveChatAgentPromptInstructions.txt` | 0.4 |
-| `ChatAgentPersona` | `GenerateChatAgentPersonaInstructions.txt` | `ImproveChatAgentPersonaInstructions.txt` | 0.4 |
-| `VoiceAgentSystemPrompt` | `GenerateVoiceAgentPromptInstructions.txt` | `ImproveVoiceAgentPromptInstructions.txt` | 0.4 |
-| `ImageAgentPrompt` | `GenerateImageAgentPromptInstructions.txt` | `ImproveImageAgentPromptInstructions.txt` | 1 |
-| `Template`, or absent | `refType` picks the template | same | 1 |
+| `promptTarget` | Empty `payload` | `payload` present |
+| --- | --- | --- |
+| `ChatAgentSystemPrompt` | `GenerateChatAgentPromptInstructions.txt` | `ImproveChatAgentPromptInstructions.txt` |
+| `ChatAgentPersona` | `GenerateChatAgentPersonaInstructions.txt` | `ImproveChatAgentPersonaInstructions.txt` |
+| `VoiceAgentSystemPrompt` | `GenerateVoiceAgentPromptInstructions.txt` | `ImproveVoiceAgentPromptInstructions.txt` |
+| `ImageAgentPrompt` | `GenerateImageAgentPromptInstructions.txt` | `ImproveImageAgentPromptInstructions.txt` |
+| `TextAgentPrompt` | `GenerateTextAgentPromptInstructions.txt` | `ImproveTextAgentPromptInstructions.txt` |
+| `Template`, or absent | `refType` picks the template | same |
 
 `promptTarget` matching is case-insensitive. With `Template` (or no target), `refType` decides: `Agent` uses `GenerateAgentTemplateDescriptionPrompt.txt`, `Platform` uses `ImprovedPromptInstructions.txt`. An unknown `promptTarget` or `refType` is rejected with 400. Every call uses `openai` / `gpt-4o-mini`, and `{{PAYLOAD_CONTENT}}` in the template is replaced with `payload`.
 
@@ -34,7 +35,7 @@ The reply is `{ "data": "<prompt text>", "statusCode": 200, "message": "..." }`;
 
 ## Credits
 
-Each call is billed as action `TemplateDescriptionGeneration`, with the caller's `refType`, `refId` and `refName` recorded for the ledger, under the caller's tenant and `X-Space-Id`. The balance is checked before the model call and the call at or below 10 credits is refused.
+Each call is billed as action `TemplateDescriptionGeneration`, with the caller's `refType`, `refId` and `refName` recorded for the ledger, under the caller's tenant and `X-Space-Id`. OpenAI calls send a stable tenant- and space-scoped prompt cache key (agent-scoped when the call has an agent reference) with 24h cache retention, and cached input tokens are recorded on the model's cache service line. The balance is checked before the model call and the call at or below 10 credits is refused.
 
 ## Community gate
 

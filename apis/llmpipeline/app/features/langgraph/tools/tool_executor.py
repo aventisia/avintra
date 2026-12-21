@@ -27,9 +27,11 @@ from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
 from app.features.langgraph.tools.sandbox.skill_script_tool_ee import (
     RUN_SKILL_SCRIPT_TOOL_NAME,
     run_skill_script_call,
+    skill_files_for_run_python,
 )
 from app.features.llm_providers.llm_providers_schemas import LLMRequest, ToolConfig
 from app.features.llm_providers.services.corsair_sidecar_service import (
+    CorsairSidecarServiceError,
     invoke_corsair_tool,
     is_corsair_tool,
 )
@@ -44,6 +46,7 @@ def tool_message(
     tool_call_id: str,
     name: str,
     status: str = TOOL_STATUS_SUCCESS,
+    additional_kwargs: dict | None = None,
 ) -> ToolMessage:
     """Build the result message every engine returns to its model."""
 
@@ -52,6 +55,7 @@ def tool_message(
         tool_call_id=tool_call_id,
         name=name,
         status=status,
+        additional_kwargs=additional_kwargs or {},
     )
 
 
@@ -171,7 +175,13 @@ class ToolExecutor:
 
     async def _run_python(self, args: dict, tool_call_id: str) -> ToolMessage:
         content, is_error = await run_python_call(
-            self._request, self._user, args, attachments=attachments_in(self._messages)
+            self._request,
+            self._user,
+            args,
+            attachments=attachments_in(self._messages),
+            skill_files=skill_files_for_run_python(
+                self._selected_skills, self._user, self._script_skill_names
+            ),
         )
         return tool_message(
             content,
@@ -216,6 +226,29 @@ class ToolExecutor:
                 arguments=args,
                 llm_request=self._request,
                 user=self._user,
+            )
+        except CorsairSidecarServiceError as exc:
+            body = exc.response_body if isinstance(exc.response_body, dict) else {}
+            if body.get("needsConnect") or body.get("errorType") == "auth_failed":
+                logger.warning("Corsair connection needs reconnect for %s", tool_name)
+                return tool_message(
+                    f"The {tool_name} connection expired or was revoked. Reconnect it to continue.",
+                    tool_call_id=tool_call_id,
+                    name=tool_name,
+                    status=TOOL_STATUS_ERROR,
+                    additional_kwargs={
+                        "worc_reconnect": {
+                            "credential_id": exc.credential_id,
+                            "scope": exc.credential_scope,
+                        }
+                    },
+                )
+            logger.exception("Corsair sidecar tool failed for %s", tool_name)
+            return tool_message(
+                f"Error invoking Corsair tool {tool_name}: {exc}",
+                tool_call_id=tool_call_id,
+                name=tool_name,
+                status=TOOL_STATUS_ERROR,
             )
         except Exception as exc:
             logger.exception("Corsair sidecar tool failed for %s", tool_name)

@@ -1,0 +1,32 @@
+meta {
+  name: Create flow with an older active version for archived-row summary
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+body:json {
+  {
+    "type": "Agent",
+    "name": "Agent versions archived-latest {{$randomProductName}} {{$randomInt}}",
+    "description": "Created to verify an archived agent reports zero versions even when an older version is active."
+  }
+}
+
+script:post-response {
+  test("flow with its initial version is created", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("AGENT_VERSIONS_ARCHIVED_LATEST_FLOW_ID", res.getBody().data.id);
+  }
+}

@@ -1,3 +1,5 @@
+using JsonIgnoreAttribute = System.Text.Json.Serialization.JsonIgnoreAttribute;
+
 namespace WorkspaceAPIs.DTOs;
 
 /// <summary>
@@ -105,6 +107,22 @@ public class FlowsTableDto
     /// This property is intended for use in responses only and should not be included in requests.
     /// </summary>
     public DateTimeOffset? LastModifiedOn { get; set; }
+
+    /// <summary>
+    /// Gets or sets the number of non-archived versions in the current space visible to the
+    /// caller. This property is intended for use in responses only and should not be included
+    /// in requests.
+    /// </summary>
+    [JsonIgnoreAttribute(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? VersionCount { get; set; }
+
+    /// <summary>
+    /// Gets or sets the visible non-archived versions in the current space, newest first.
+    /// This property is intended for use in responses only and should not be included in
+    /// requests.
+    /// </summary>
+    [JsonIgnoreAttribute(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<FlowVersionStatusDto>? VersionStatuses { get; set; }
 
     /// <summary>
     /// Gets or sets the distinct AI model names referenced by the agent's latest workflow.

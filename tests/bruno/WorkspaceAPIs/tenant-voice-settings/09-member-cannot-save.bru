@@ -1,0 +1,40 @@
+meta {
+  name: Non-admin member cannot save voice settings
+  type: http
+  seq: 9
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TU_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "dictation": {
+          "enabled": true,
+          "usesPlatformCredits": true
+      },
+      "readAloud": {
+          "enabled": true,
+          "providerType": null,
+          "modelId": null
+      }
+  }
+}
+
+script:post-response {
+  test("a non-admin member is refused the save", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > Saving is tenant-admin only; a member can read the effective settings but not
+  > change them.
+}

@@ -421,7 +421,7 @@ def test_elevenlabs_stream_builds_the_stream_url_and_pcm_format(monkeypatch):
     monkeypatch.setattr(
         tts_provider,
         "resolve_credentials",
-        lambda provider, credential_name, user: _platform_credentials(
+        lambda provider, credential_name, user, **_kwargs: _platform_credentials(
             "https://api.elevenlabs.io"
         ),
     )
@@ -460,7 +460,7 @@ def _collect_openai_stream(
     api_base: str | None = None,
     usage: list | None = None,
 ):
-    monkeypatch.setattr(tts_provider, "resolve_credential_name", lambda name, user: "My OpenAI")
+    monkeypatch.setattr(tts_provider, "resolve_credential_name", lambda name, user, **_kwargs: "My OpenAI")
     monkeypatch.setattr(tts_provider, "get_credit_service_type", lambda *args: "service")
     monkeypatch.setattr(
         tts_provider,
@@ -470,7 +470,7 @@ def _collect_openai_stream(
     monkeypatch.setattr(
         tts_provider,
         "resolve_credentials",
-        lambda provider, credential_name, user: CredentialResolution(
+        lambda provider, credential_name, user, **_kwargs: CredentialResolution(
             kwargs={"api_key": "oa-key", "api_base": api_base}
         ),
     )
@@ -540,6 +540,23 @@ def test_openai_stream_defaults_to_the_platform_openai_url(monkeypatch):
     assert captured["url"] == "https://api.openai.com/v1/audio/speech"
 
 
+def test_openai_stream_redirect_is_a_readable_error_and_never_followed(monkeypatch):
+    requests: list[str] = []
+    usage: list[tuple] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        return httpx.Response(307, headers={"Location": "https://target.example.com/audio/speech"})
+
+    with pytest.raises(HTTPException) as error:
+        _collect_openai_stream(monkeypatch, handler, "https://customer.example.com/v1", usage)
+
+    assert error.value.status_code == 502
+    assert "307" in error.value.detail
+    assert requests == ["https://customer.example.com/v1/audio/speech"]
+    assert usage == []
+
+
 @pytest.mark.parametrize("signature", [b"ID3\x04\x00", b"RIFF$\x00", b"OggS\x00", b"fLaC\x00"])
 def test_openai_stream_refuses_encoded_audio_before_billing(monkeypatch, signature):
     usage: list[tuple] = []
@@ -573,7 +590,7 @@ def test_stream_bills_once_on_the_first_chunk(monkeypatch):
     monkeypatch.setattr(
         tts_provider,
         "resolve_credentials",
-        lambda provider, credential_name, user: _platform_credentials(),
+        lambda provider, credential_name, user, **_kwargs: _platform_credentials(),
     )
 
     chunks = _collect_stream(monkeypatch, handler)
@@ -612,7 +629,7 @@ def _collect_gemini_stream(monkeypatch, handler, usage: list | None = None):
     monkeypatch.setattr(
         tts_provider,
         "resolve_credentials",
-        lambda provider, credential_name, user: CredentialResolution(
+        lambda provider, credential_name, user, **_kwargs: CredentialResolution(
             kwargs={"api_key": "gem-key"},
             uses_platform_credentials=True,
         ),

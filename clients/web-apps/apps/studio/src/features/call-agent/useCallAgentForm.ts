@@ -8,6 +8,7 @@ import {
   DCPFieldSchemaType,
   generateZodSchema,
   getDefaultValuesForForm,
+  isSameSelectedAgent,
   useDynamicConfigPanelStore,
 } from "@/features/dynamic-config-panel";
 import { getFlowToLoad } from "@/features/react-flow/apis/react-flow-apis";
@@ -135,14 +136,17 @@ export const useCallAgentForm = () => {
   // The node name is stored in the DCP store, not in react-hook-form, so a
   // rename alone never makes formState dirty. Track it explicitly.
   const isLabelDirty = !!nodeLabel && nodeLabel !== nodeData?.label;
+  const isSelectionDirty = !isSameSelectedAgent(selectedAgent, nodeData?.selectedAgent);
 
   // Publish dirty state for the navigation guard (X / Escape / node switch)
   useEffect(() => {
-    useDynamicConfigPanelStore.getState().setIsFormDirty(isDirty || isLabelDirty);
+    useDynamicConfigPanelStore
+      .getState()
+      .setIsFormDirty(isDirty || isLabelDirty || isSelectionDirty);
     return () => {
       useDynamicConfigPanelStore.getState().setIsFormDirty(false);
     };
-  }, [isDirty, isLabelDirty]);
+  }, [isDirty, isLabelDirty, isSelectionDirty]);
 
   return {
     form,

@@ -40,6 +40,7 @@ public class UnitOfWork : IUnitOfWork
     public ITelephonyMenuOptionRepo TelephonyMenuOptionRepo => new TelephonyMenuOptionRepo(_workspaceDbContext);
     public ICodeAuditEntryRepo CodeAuditEntryRepo => new CodeAuditEntryRepo(_workspaceDbContext);
     public ICodeAuditSettingsRepo CodeAuditSettingsRepo => new CodeAuditSettingsRepo(_workspaceDbContext);
+    public ITenantVoiceSettingsRepo TenantVoiceSettingsRepo => new TenantVoiceSettingsRepo(_workspaceDbContext);
     public IConversationRepo ConversationRepo => new ConversationRepo(_workspaceDbContext);
     public IConversationMessageRepo ConversationMessageRepo => new ConversationMessageRepo(_workspaceDbContext);
     public IChatArtifactRepo ChatArtifactRepo => new ChatArtifactRepo(_workspaceDbContext);
@@ -54,10 +55,12 @@ public class UnitOfWork : IUnitOfWork
     public IResourceFlowAccessRepo ResourceFlowAccessRepo => new ResourceFlowAccessRepo(_workspaceDbContext);
     public ISkillRepo SkillRepo => new SkillRepo(_workspaceDbContext);
     public ISkillFileRepo SkillFileRepo => new SkillFileRepo(_workspaceDbContext);
+    public ISkillVersionRepo SkillVersionRepo => new SkillVersionRepo(_workspaceDbContext);
     public ITenantSkillRepo TenantSkillRepo => new TenantSkillRepo(_workspaceDbContext);
     public IToolRepo ToolRepo => new ToolRepo(_workspaceDbContext);
     public IPlatformToolRepo PlatformToolRepo => new PlatformToolRepo(_workspaceDbContext);
     public ITenantPlatformToolRepo TenantPlatformToolRepo => new TenantPlatformToolRepo(_workspaceDbContext);
+    public IUser_ToolRepo User_ToolRepo => new User_ToolRepo(_workspaceDbContext);
     public ITicketRepo TicketRepo => new TicketRepo(_workspaceDbContext);
     public ITicketCommentRepo TicketCommentRepo => new TicketCommentRepo(_workspaceDbContext);
     public ITicketAttachmentRepo TicketAttachmentRepo => new TicketAttachmentRepo(_workspaceDbContext);

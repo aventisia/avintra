@@ -12,9 +12,11 @@ import {
   createAssistantUIModelAdapter,
 } from "@avplatform/assistant-chat";
 import { toast } from "@avplatform/ui/sonner";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { type ChatMention } from "../components/ChatMentionMenu";
+import { CHAT_FILES_QUERY_KEY } from "../constants/chat-query-keys.constant";
 import { type ChatSessionHost } from "../types/chat-session-host.type";
 import { withAttachmentText } from "../utils/attachment-text.util";
 import { createChatAttachmentAdapter } from "../utils/chat-attachment-adapter.util";
@@ -49,6 +51,10 @@ export type ChatRuntimeInput = {
   getDestinations?: () => readonly ChatDestination[];
   /** Files the user can `@`-mention, read on every send. */
   getMentions?: () => readonly ChatMention[];
+  /** Connector catalog entries for this turn, read on every send. */
+  getConnectorTurn?: (
+    text: string,
+  ) => { connectorIds: string[]; mentionedConnectorIds: string[] } | undefined;
   /** Receives the suggested next messages for the latest reply; an empty list clears them. */
   onSuggestions?: (suggestions: readonly string[]) => void;
   /** Blocks sends while set: the run ends with this notice instead of reaching the server. */
@@ -75,10 +81,12 @@ export const useChatRuntime = ({
   getModelSelection,
   getDestinations,
   getMentions,
+  getConnectorTurn,
   onSuggestions,
   sendBlockedNotice,
   events,
 }: ChatRuntimeInput) => {
+  const queryClient = useQueryClient();
   const isMountedRef = useRef(false);
   useEffect(() => {
     isMountedRef.current = true;
@@ -96,6 +104,7 @@ export const useChatRuntime = ({
     getModelSelection,
     getDestinations,
     getMentions,
+    getConnectorTurn,
     onSuggestions,
     onConversationCreated,
     onConversationMissing,
@@ -109,6 +118,7 @@ export const useChatRuntime = ({
     getModelSelection,
     getDestinations,
     getMentions,
+    getConnectorTurn,
     onSuggestions,
     onConversationCreated,
     onConversationMissing,
@@ -151,6 +161,7 @@ export const useChatRuntime = ({
           getExtraHeaders: () => latest.current.host.getHeaders(),
           getModelSelection: () => latest.current.getModelSelection?.() ?? null,
           getDestinations: () => latest.current.getDestinations?.() ?? NO_DESTINATIONS,
+          getConnectorTurn: (text) => latest.current.getConnectorTurn?.(text),
           getKeepUserTurns: isTemporary ? undefined : getKeepUserTurns,
           onReplyStart: () => latest.current.events?.onReplyStart?.(),
           onTextDelta: (delta) => latest.current.events?.onTextDelta?.(delta),
@@ -187,7 +198,26 @@ export const useChatRuntime = ({
     };
   });
 
-  const [attachments] = useState(() => createChatAttachmentAdapter());
+  const [attachments] = useState(() =>
+    createChatAttachmentAdapter({
+      saveOriginal: async (file) => {
+        if (latest.current.isTemporary) return;
+        const savedConversationId = await getConversationId(true);
+        if (!savedConversationId) throw new Error("No conversation to keep the file in");
+        await latest.current.host.artifacts.create({
+          conversationId: savedConversationId,
+          name: file.name,
+          contentType: file.contentType,
+          sizeBytes: file.sizeBytes,
+          blobPath: file.dataUrl,
+          sourceArtifact: null,
+          origin: "Uploaded",
+        });
+        void queryClient.invalidateQueries({ queryKey: CHAT_FILES_QUERY_KEY });
+      },
+      onSaveFailed: (name) => toast.warning(`Couldn't keep ${name} in this chat`),
+    }),
+  );
 
   const [history] = useState(() =>
     conversationId

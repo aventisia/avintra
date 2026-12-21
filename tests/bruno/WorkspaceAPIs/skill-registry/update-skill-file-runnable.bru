@@ -66,6 +66,7 @@ script:pre-request {
 
   bru.setVar("RUNNABLE_SKILL_ID", skillId);
   bru.setVar("RUNNABLE_FILE_ID", fileId);
+  bru.setVar("RUNNABLE_TA_DEFAULT", file.data.data.isRunnable);
   bru.setVar("RUNNABLE_TA_TOKEN", token);
 }
 
@@ -77,6 +78,10 @@ assert {
 }
 
 tests {
+  test("a script added by a tenant admin starts runnable", function () {
+    expect(bru.getVar("RUNNABLE_TA_DEFAULT")).to.equal(true);
+  });
+
   test("a tenant admin marks the saved script runnable with its needs", function () {
     const data = res.getBody().data;
     expect(data.fileName).to.equal("report.py");

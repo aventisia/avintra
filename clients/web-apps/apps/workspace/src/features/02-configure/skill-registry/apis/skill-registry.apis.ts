@@ -108,11 +108,15 @@ export const deleteSkills = (ids: string[]) => {
 };
 
 /**
- * Retrieves all platform default skills available to the current tenant.
+ * Retrieves the platform default skills available to the current tenant. Disabled
+ * skills are returned only when an admin curating the library asks for them.
  */
-export const getPlatformSkills = () => {
+export const getPlatformSkills = (includeDisabled = false) => {
   return axiosInstance
-    .get<IHttpResponse<SkillTableDto[]>>(`${baseAPIURL}/platform`, { headers: getSpaceHeaders() })
+    .get<IHttpResponse<SkillTableDto[]>>(`${baseAPIURL}/platform`, {
+      headers: getSpaceHeaders(),
+      params: { includeDisabled },
+    })
     .then((res) => res.data);
 };
 

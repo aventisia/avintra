@@ -65,6 +65,7 @@ script:pre-request {
 
   bru.setVar("RUNNABLE_TU_SKILL_ID", skillId);
   bru.setVar("RUNNABLE_TU_FILE_ID", fileId);
+  bru.setVar("RUNNABLE_TU_DEFAULT", file.data.data.isRunnable);
   bru.setVar("RUNNABLE_TU_TOKEN", token);
 }
 
@@ -73,6 +74,10 @@ assert {
 }
 
 tests {
+  test("a script added without the role starts not runnable", function () {
+    expect(bru.getVar("RUNNABLE_TU_DEFAULT")).to.equal(false);
+  });
+
   test("the owner still cannot mark a script runnable without the role", function () {
     expect(res.getBody().message).to.include("Only super admins");
   });

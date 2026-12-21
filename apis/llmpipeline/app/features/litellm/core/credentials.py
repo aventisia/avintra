@@ -35,7 +35,13 @@ class CredentialResolution:
 
 
 def resolve_credentials(
-    provider: str, credential_name: str | None, user: User, *, for_listing: bool = False
+    provider: str,
+    credential_name: str | None,
+    user: User,
+    *,
+    for_listing: bool = False,
+    model: str | None = None,
+    capability: str | None = None,
 ) -> CredentialResolution:
     """
     Decide which credentials to use for a provider call.
@@ -45,7 +51,9 @@ def resolve_credentials(
       so no platform credits apply. An attached credential that cannot be
       resolved fails loudly instead of falling back to the platform key.
       `for_listing` marks an admin listing a provider's models, which may use a
-      tenant credential that no enabled provider uses yet.
+      tenant credential that no enabled provider uses yet. `model` and
+      `capability` bind a model-call token to the requested provider/model/
+      capability so a tenant credential is only reachable for an enabled model.
     - No credential name (null / empty / whitespace): return the platform
       credentials, so platform credit tracking applies. A platform-level vault
       credential for the provider wins; otherwise the credentials from settings.
@@ -68,6 +76,9 @@ def resolve_credentials(
         space_id=user.space_id,
         model_call=True,
         list_models=for_listing,
+        provider=None if for_listing else provider,
+        model=None if for_listing else model,
+        capability=None if for_listing else capability,
     )
     if not credential:
         logger.error(f"[LLM-V2] Invalid BYOK credentials for provider {provider}")
@@ -128,13 +139,17 @@ def resolve_credential_name(
     user: User | None = None,
     *,
     jwt: str | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    capability: str | None = None,
 ) -> str | None:
     """Resolve the display name for a vault credential name.
 
     Used for BYOK usage attribution. Returns the credential's `Name` if the
     secret is found, otherwise falls back to the credential name itself.
     Accepts either a `User` instance (from which the access token and tenant
-    scoping are read) or a raw `jwt` keyword argument.
+    scoping are read) or a raw `jwt` keyword argument. `provider`, `model` and
+    `capability` bind the lookup to the same model call that resolved it.
     """
     if not is_byok(credential_name):
         return None
@@ -165,6 +180,9 @@ def resolve_credential_name(
             tenant_id=tenant_id,
             space_id=space_id,
             model_call=True,
+            provider=provider,
+            model=model,
+            capability=capability,
         )
         if not credential:
             return credential_name

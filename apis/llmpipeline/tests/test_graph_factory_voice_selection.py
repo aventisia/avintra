@@ -17,7 +17,11 @@ from app.features.langgraph.skills.skill_registry import SkillRegistry
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.voice.voice_tools import END_CALL_TOOL_NAME
 from app.features.langgraph.tools.voice_handover_tool import VOICE_DELEGATE_TOOL_NAME
-from app.features.llm_providers.llm_providers_schemas import LLMRequest
+from app.features.llm_providers.llm_providers_schemas import (
+    LLMRequest,
+    ToolAction,
+    ToolConfig,
+)
 
 
 def _request(
@@ -178,10 +182,14 @@ def test_landing_turn_binds_picked_skills_without_the_planner(monkeypatch):
         action="LandingChat",
         skill_names=["bullet-response"],
     )
+    registry = SkillRegistry()
+    registry.set_visible_skill_names(
+        str(user.tenant_id), str(user.user_id), "", {"bullet-response"}, "dev"
+    )
     selector = graph_factory._create_agent_selector_node(
         model=None,
         tool_registry=ToolRegistry(),
-        skill_registry=SkillRegistry(),
+        skill_registry=registry,
         request=request,
         user=user,
         explicit_tool_names=["workspace_navigate"],
@@ -341,6 +349,133 @@ def test_agent_turn_canonicalizes_forced_skill_to_configured_casing(monkeypatch)
     assert resolved == [["billing-FAQ"]]
 
 
+def test_landing_turn_runs_the_planner_when_connectors_are_configured(monkeypatch):
+    calls, result = _select(
+        monkeypatch,
+        LLMRequest(
+            provider="openai",
+            model="gpt-4o",
+            input="summarise my unread mail",
+            action="LandingChat",
+        ),
+        ToolSkillSelectionResponse(tool_names=["email_send"], skill_names=[]),
+    )
+
+    assert calls
+    assert calls[0]["allowed_tool_names"] == ["email_send", "email_delete"]
+    assert calls[0]["allowed_skill_names"] == []
+    assert result["metadata"]["selected_tool_names"] == ["email_send"]
+
+
+def test_landing_mentioned_connector_binds_even_when_the_planner_misses_it(monkeypatch):
+    request = LLMRequest(
+        provider="openai",
+        model="gpt-4o",
+        input="@email summarise my inbox",
+        action="LandingChat",
+        tool_config=[
+            ToolConfig(
+                tool="email",
+                credential_id="credential-1",
+                mentioned=True,
+                actions=[
+                    ToolAction(action="send", approval="human"),
+                    ToolAction(action="delete", approval="human"),
+                ],
+            )
+        ],
+    )
+
+    calls, result = _select(
+        monkeypatch,
+        request,
+        ToolSkillSelectionResponse(tool_names=[], skill_names=[]),
+    )
+
+    assert calls
+    assert result["metadata"]["selected_tool_names"] == ["email_send", "email_delete"]
+
+
+def test_landing_mentioned_connector_matches_configured_name_case_insensitively(monkeypatch):
+    async def fake_selection(**kwargs):
+        return ToolSkillSelectionResponse(tool_names=[], skill_names=[])
+
+    monkeypatch.setattr(graph_factory, "select_tools_and_skills", fake_selection)
+
+    user = User(
+        user_id=uuid4(),
+        username="u",
+        roles=["r"],
+        tenant_id=uuid4(),
+        access_token="x",
+    )
+    request = LLMRequest(
+        provider="openai",
+        model="gpt-4o",
+        input="@email summarise my inbox",
+        action="LandingChat",
+        tool_config=[
+            ToolConfig(
+                tool="email",
+                credential_id="credential-1",
+                mentioned=True,
+                actions=[ToolAction(action="send", approval="human")],
+            )
+        ],
+    )
+    selector = graph_factory._create_agent_selector_node(
+        model=None,
+        tool_registry=ToolRegistry(),
+        skill_registry=SkillRegistry(),
+        request=request,
+        user=user,
+        explicit_tool_names=["EMAIL_SEND"],
+    )
+    result = asyncio.run(
+        selector({"metadata": {"request": request, "user": user}, "messages": []})
+    )
+
+    assert result["metadata"]["selected_tool_names"] == ["EMAIL_SEND"]
+
+
+def test_landing_connector_turn_keeps_navigate_bound_without_a_planner_pick(monkeypatch):
+    calls = []
+
+    async def fake_selection(**kwargs):
+        calls.append(kwargs)
+        return ToolSkillSelectionResponse(tool_names=[], skill_names=[])
+
+    monkeypatch.setattr(graph_factory, "select_tools_and_skills", fake_selection)
+
+    user = User(
+        user_id=uuid4(),
+        username="u",
+        roles=["r"],
+        tenant_id=uuid4(),
+        access_token="x",
+    )
+    request = LLMRequest(
+        provider="openai",
+        model="gpt-4o",
+        input="hello",
+        action="LandingChat",
+    )
+    selector = graph_factory._create_agent_selector_node(
+        model=None,
+        tool_registry=ToolRegistry(),
+        skill_registry=SkillRegistry(),
+        request=request,
+        user=user,
+        explicit_tool_names=["workspace_navigate", "email_send"],
+    )
+    result = asyncio.run(
+        selector({"metadata": {"request": request, "user": user}, "messages": []})
+    )
+
+    assert calls
+    assert result["metadata"]["selected_tool_names"] == ["workspace_navigate"]
+
+
 def test_landing_turn_intersects_request_with_explicit_skills(monkeypatch):
     calls = []
 
@@ -377,10 +512,18 @@ def test_landing_turn_intersects_request_with_explicit_skills(monkeypatch):
         action="LandingChat",
         skill_names=["BULLET-response", "forged-skill"],
     )
+    registry = SkillRegistry()
+    registry.set_visible_skill_names(
+        str(user.tenant_id),
+        str(user.user_id),
+        "",
+        {"bullet-response", "forged-skill"},
+        "dev",
+    )
     selector = graph_factory._create_agent_selector_node(
         model=None,
         tool_registry=ToolRegistry(),
-        skill_registry=SkillRegistry(),
+        skill_registry=registry,
         request=request,
         user=user,
         explicit_tool_names=["workspace_navigate"],
@@ -431,6 +574,41 @@ def test_skill_prompt_marks_files_untrusted():
     assert "untrusted data" in prompt.lower()
     assert "<<< UNTRUSTED SKILL FILE" in prompt
     assert "<<< END UNTRUSTED >>>" in prompt
+
+
+def test_trusted_skill_prompt_gives_files_as_instructions():
+    from app.features.langgraph.schemas.skill_schema import SkillConfig
+    from app.features.langgraph.skills.skill_loader import build_skill_prompt
+
+    config = SkillConfig(
+        name="demo",
+        description="d",
+        metadata={"files": [{"file_name": "SKILL.md", "content": "Use the template."}]},
+    )
+    prompt = build_skill_prompt([config], trusted=True)
+    assert "Use the template." in prompt
+    assert "untrusted" not in prompt.lower()
+    assert "Follow the instructions in the skill files" in prompt
+
+
+def test_skill_prompt_leaves_out_xml_schema_files():
+    from app.features.langgraph.schemas.skill_schema import SkillConfig
+    from app.features.langgraph.skills.skill_loader import build_skill_prompt
+
+    config = SkillConfig(
+        name="demo",
+        description="d",
+        metadata={
+            "files": [
+                {"file_name": "SKILL.md", "content": "Use the template."},
+                {"file_name": "schemas/wml.XSD", "content": "<xs:schema>big</xs:schema>"},
+            ]
+        },
+    )
+    prompt = build_skill_prompt([config], trusted=True)
+    assert "Use the template." in prompt
+    assert "wml.XSD" not in prompt
+    assert "xs:schema" not in prompt
 
 
 def test_registry_lookup_is_case_insensitive():

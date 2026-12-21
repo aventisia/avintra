@@ -30,11 +30,16 @@ export const useChatArtifacts = (
   const queryClient = useQueryClient();
   const { showCustomAlertDialog } = useShowAlertHandler();
   const [isSavingVersion, setIsSavingVersion] = useState(false);
-  const { data: stored = [], isFetching } = useQuery({
+  const { data: storedFiles = [], isFetching } = useQuery({
     queryKey: [...CHAT_FILES_QUERY_KEY, conversationId],
     queryFn: () => host.artifacts.list(conversationId!),
     enabled: isEnabled && !!conversationId,
   });
+
+  const stored = useMemo(
+    () => storedFiles.filter((item) => item.origin !== "Uploaded"),
+    [storedFiles],
+  );
 
   const resolveFile: ChatFileHandlers["resolveFile"] = (file) => {
     const sizeBytes = chatFileSize(file.body);

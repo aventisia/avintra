@@ -1,0 +1,37 @@
+meta {
+  name: Assert one PROD queue clone
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PROD_SHARE_OWNER_TOKEN}}
+}
+
+headers {
+  X-Env-Type: prod
+  X-Space-Id: {{PROD_SYNC_SPACE_ID}}
+}
+
+script:post-response {
+  const name = (bru.getEnvVar("PROD_SYNC_QUEUE_NAME") || "").trim().toLowerCase();
+
+  test("the republish left exactly one PROD queue clone", function() {
+    expect(res.getStatus()).to.equal(200);
+    const rows = (res.getBody().data || []).filter(
+      (row) => String(row.name || "").toLowerCase() === name,
+    );
+    expect(rows.length).to.equal(1);
+  });
+}
+
+docs {
+  > Same duplicate check as `05-` for the queue clone pass, which batches inserts
+  > separately from credentials.
+}

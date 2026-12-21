@@ -1,0 +1,113 @@
+meta {
+  name: Prune skill versions beyond retention
+  type: http
+  seq: 44
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{PRUNE_SKILL_ID}}/versions
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PRUNE_TOKEN}}
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const stamp = Date.now();
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `version-prune-${stamp}`,
+      description: "Version prune skill",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the prune skill: " + JSON.stringify(skill?.data));
+  }
+
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "notes.md", content: "# Revision 0", fileType: "markdown" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register notes.md: " + JSON.stringify(file?.data));
+  }
+
+  let lastContent = "# Revision 0";
+  for (let revision = 1; revision <= 49; revision++) {
+    lastContent = `# Revision ${revision}`;
+    const update = await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${skillId}/files/${fileId}`,
+      method: "PUT",
+      headers,
+      data: { content: lastContent },
+    });
+    if (update?.status !== 200) {
+      throw new Error(
+        `Could not save revision ${revision}: ` + JSON.stringify(update?.data),
+      );
+    }
+  }
+
+  const unchanged = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files/${fileId}`,
+    method: "PUT",
+    headers,
+    data: { content: lastContent },
+  });
+  if (unchanged?.status !== 200 || !String(unchanged?.data?.message ?? "").includes("unchanged")) {
+    throw new Error("An unchanged save did not report unchanged: " + JSON.stringify(unchanged?.data));
+  }
+
+  bru.setVar("PRUNE_SKILL_ID", skillId);
+  bru.setVar("PRUNE_TOKEN", token);
+}
+
+assert {
+  res.status: eq 200
+}
+
+tests {
+  test("keeps the latest 50 versions and prunes older non-current ones", function () {
+    const versions = res.getBody().data;
+    expect(versions.length).to.equal(50);
+    expect(versions[0].versionNumber).to.equal(51);
+    expect(versions[0].isCurrent).to.equal(true);
+    expect(versions[50 - 1].versionNumber).to.equal(2);
+    expect(versions.filter((version) => version.isCurrent).length).to.equal(1);
+    expect(versions.map((version) => version.versionNumber)).to.not.include(1);
+    expect(versions.map((version) => version.versionNumber)).to.equal(
+      Array.from({ length: 50 }, (_, index) => 51 - index),
+    );
+  });
+}
+
+docs {
+  > Creates a skill (version 1), registers a file (version 2), saves 49 more
+  > revisions (versions 3-51), repeats the last save unchanged (no version), and
+  > checks the retained window is versions 2-51 with version 51 Current.
+}

@@ -79,7 +79,7 @@ const IntegrationCard = () => {
       isOutsideClickLocked={isFormDirty}
       widthClassName="w-[min(36rem,calc(100vw-2rem))]"
       mark={
-        <span className="inline-grid size-12 shrink-0 place-items-center rounded-lg bg-sunken ring-1 ring-inset ring-line">
+        <span className="inline-grid size-12 shrink-0 place-items-center rounded-lg bg-sunken ring-1 ring-inset ring-line dark:bg-white">
           <img src={basePath + integrationInfo.icon} alt="" className="size-6" />
         </span>
       }

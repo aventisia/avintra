@@ -1,0 +1,43 @@
+meta {
+  name: Member sees a warning only for the no-longer-enabled STT model
+  type: http
+  seq: 34
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TU_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("a disabled saved model falls back while the other section stays effective", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+
+    expect(data.dictation.savedChoiceInEffect).to.equal(false);
+    expect(data.dictation.savedProviderType).to.equal("OpenAI");
+    expect(data.dictation.savedModelId).to.equal("gpt-4o-mini-transcribe");
+    expect(data.dictation.savedUsesPlatformCredits).to.equal(false);
+    expect(data.dictation.warning).to.equal(
+      'Saved Dictation model "gpt-4o-mini-transcribe" is not in effect because it is no longer enabled for speech-to-text on Models. Home is using the default.',
+    );
+    expect(data.dictation.credentialName).to.not.equal(bru.getVar("VOICE_TEST_CREDENTIAL_NAME"));
+    if (data.dictation.usesPlatformCredits) {
+      expect(data.dictation.provider).to.equal("elevenlabs");
+      expect(data.dictation.modelId).to.equal("scribe_v2");
+      expect(data.dictation.credentialName).to.equal(null);
+    }
+
+    expect(data.readAloud.providerType).to.equal("OpenAI");
+    expect(data.readAloud.modelId).to.equal("gpt-4o-mini-tts");
+    expect(data.readAloud.credentialName).to.equal(bru.getVar("VOICE_TEST_CREDENTIAL_NAME"));
+    expect(data.readAloud.voiceId).to.equal("alloy");
+    expect(data.readAloud.savedChoiceInEffect).to.equal(true);
+    expect(data.readAloud.warning).to.equal(null);
+  });
+}

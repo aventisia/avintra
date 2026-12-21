@@ -332,10 +332,6 @@ class GeminiProvider(BaseLLMProvider):
         generation_config = {
             "responseMimeType": "text/plain"  # Default MIME type; may be overridden below
         }
-        if llm_request.temperature is not None:
-            generation_config["temperature"] = llm_request.temperature
-        if llm_request.top_p is not None:
-            generation_config["topP"] = llm_request.top_p
         # If max_output_tokens is provided and greater than 0 (in python 0 is falsy), include it in the payload
         if llm_request.max_output_tokens:
              generation_config["maxOutputTokens"] = llm_request.max_output_tokens
@@ -383,6 +379,9 @@ class GeminiProvider(BaseLLMProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=llm_request.provider,
+                model=llm_request.model,
+                capability="text",
             )
 
             # Reject request if credentials are invalid
@@ -414,8 +413,6 @@ class GeminiProvider(BaseLLMProvider):
             output="",
             status=None,
             finish_reason=None,
-            temperature=llm_request.temperature,
-            top_p=llm_request.top_p,
             stream=llm_request.stream,
             max_output_tokens=llm_request.max_output_tokens,
             is_json_output=llm_request.is_json_output,
@@ -704,7 +701,13 @@ class GeminiProvider(BaseLLMProvider):
             }
 
         # Resolve the vault credential name for attribution
-        credential_name = resolve_credential_name(llm_request.credential_name, jwt=jwt)
+        credential_name = resolve_credential_name(
+            llm_request.credential_name,
+            jwt=jwt,
+            provider=llm_request.provider,
+            model=llm_request.model,
+            capability="text",
+        )
 
         # Helper to build entry
         def build_entry(service_type, tokens):
@@ -751,6 +754,9 @@ class GeminiProvider(BaseLLMProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=embedding_request.provider,
+                model=embedding_request.model,
+                capability="embedding",
             )
 
             if not credential:
@@ -973,7 +979,13 @@ class GeminiProvider(BaseLLMProvider):
             return []
 
         # Resolve the vault credential name for attribution
-        credential_name = resolve_credential_name(embedding_request.credential_name, jwt=jwt)
+        credential_name = resolve_credential_name(
+            embedding_request.credential_name,
+            jwt=jwt,
+            provider=embedding_request.provider,
+            model=embedding_request.model,
+            capability="embedding",
+        )
 
         # Build and return usage payload
         return [{

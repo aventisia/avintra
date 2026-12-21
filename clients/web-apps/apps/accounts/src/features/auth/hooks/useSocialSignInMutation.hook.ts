@@ -1,10 +1,10 @@
+import { getSameOriginRedirectPath } from "@avplatform/layout/default-pages";
 import { getSocialLoginUrl } from "@avplatform/ui/apis/accounts-auth-apis";
 import { toast } from "@avplatform/ui/sonner";
 import { useMutation } from "@tanstack/react-query";
 
 import { getDesktopConfirmationAppPath } from "@/constants/desktop-intent.util";
 import { hasPlanIntent } from "@/constants/post-login-destination";
-import { getSameOriginRedirectPath } from "@/features/sso-redirect/utils/same-origin-redirect.util";
 
 /** Starts a Google or GitHub sign-in by sending the browser to the provider. */
 const useSocialSignInMutation = () => {

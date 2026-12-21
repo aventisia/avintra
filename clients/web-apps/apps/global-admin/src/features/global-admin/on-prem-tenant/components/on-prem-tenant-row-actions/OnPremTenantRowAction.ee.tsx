@@ -14,7 +14,7 @@ export const OnPremTenantRowAction = ({ rowId, name }: OnPremTenantRowActionProp
   return (
     // Dropdown menu for tenant table row action */}
     <TableCNRowActionsMenu ariaLabel="Open on prem tenant actions">
-      {/* To open tenant in studio */}
+      {/* To open tenant's instances */}
       <TenantInstanceOpenAction rowId={rowId} cellValue={name} />
 
       {/* View the tenant details */}

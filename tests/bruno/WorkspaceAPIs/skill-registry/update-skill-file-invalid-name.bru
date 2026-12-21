@@ -1,0 +1,107 @@
+meta {
+  name: Update root SKILL.md rejects an invalid front-matter name
+  type: http
+  seq: 39
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{INVALID_NAME_SKILL_ID}}/files/{{INVALID_NAME_FILE_ID}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{INVALID_NAME_TOKEN}}
+}
+
+body:json {
+  {
+    "content": "---\nname: Invalid_Name\ndescription: Should not apply\n---\n# Updated"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const stamp = Date.now();
+  const initialName = `invalid-name-${stamp}`;
+  const initialSkillMd = `---\nname: ${initialName}\ndescription: Initial description\n---\n# Initial`;
+
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: initialName,
+      description: "Initial description",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the invalid-name skill: " + JSON.stringify(skill?.data));
+  }
+
+  const file = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "POST",
+    headers,
+    data: { fileName: "SKILL.md", content: initialSkillMd, fileType: "markdown" },
+  });
+  const fileId = file?.data?.data?.id;
+  if (!fileId) {
+    throw new Error("Could not register SKILL.md: " + JSON.stringify(file?.data));
+  }
+
+  bru.setVar("INVALID_NAME_SKILL_ID", skillId);
+  bru.setVar("INVALID_NAME_FILE_ID", fileId);
+  bru.setVar("INVALID_NAME_TOKEN", token);
+  bru.setVar("INVALID_NAME_INITIAL_NAME", initialName);
+  bru.setVar("INVALID_NAME_INITIAL_CONTENT", initialSkillMd);
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("an invalid front-matter name refuses the save", function () {
+    expect(res.status).to.equal(400);
+    expect(res.getBody().message).to.contain("lowercase letters");
+  });
+}
+
+script:post-response {
+  const skill = await bru.sendRequest({
+    url: `${bru.getEnvVar("WORKSPACE_API_BASE_URL")}/skill-registry/${bru.getVar("INVALID_NAME_SKILL_ID")}`,
+    method: "GET",
+    headers: { Authorization: `Bearer ${bru.getVar("INVALID_NAME_TOKEN")}` },
+  });
+  const file = await bru.sendRequest({
+    url: `${bru.getEnvVar("WORKSPACE_API_BASE_URL")}/skill-registry/${bru.getVar("INVALID_NAME_SKILL_ID")}/files/${bru.getVar("INVALID_NAME_FILE_ID")}`,
+    method: "GET",
+    headers: { Authorization: `Bearer ${bru.getVar("INVALID_NAME_TOKEN")}` },
+  });
+  if (
+    skill?.data?.data?.name !== bru.getVar("INVALID_NAME_INITIAL_NAME") ||
+    skill?.data?.data?.description !== "Initial description" ||
+    file?.data?.data?.content !== bru.getVar("INVALID_NAME_INITIAL_CONTENT")
+  ) {
+    bru.fail("A rejected name still changed the skill or file");
+  } else {
+    bru.pass("Rejected save left both the skill and the file unchanged");
+  }
+}

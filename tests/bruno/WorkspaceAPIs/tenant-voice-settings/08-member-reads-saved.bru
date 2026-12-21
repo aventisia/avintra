@@ -1,0 +1,49 @@
+meta {
+  name: Member reads the saved effective settings
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TU_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the saved workspace choice is effective for a non-admin member", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+    const dictation = data?.dictation;
+    const readAloud = data?.readAloud;
+
+    expect(dictation.enabled).to.equal(true);
+    expect(dictation.providerType).to.equal("OpenAI");
+    expect(dictation.provider).to.equal("openai");
+    expect(dictation.modelId).to.equal("gpt-4o-mini-transcribe");
+    expect(dictation.credentialName).to.equal(bru.getVar("VOICE_TEST_CREDENTIAL_NAME"));
+    expect(dictation.usesPlatformCredits).to.equal(false);
+    expect(dictation.savedChoiceInEffect).to.equal(true);
+    expect(dictation.warning).to.equal(null);
+
+    expect(readAloud.enabled).to.equal(true);
+    expect(readAloud.providerType).to.equal(null);
+    expect(readAloud.modelId).to.equal(null);
+    expect(readAloud.savedChoiceInEffect).to.equal(null);
+    expect(readAloud.warning).to.equal(null);
+
+    const raw = JSON.stringify(res.getBody());
+    expect(raw).to.not.include("credentialId");
+    expect(raw).to.not.include("providerUrl");
+    expect(raw).to.not.include("apiKey");
+  });
+}
+
+docs {
+  > Proves the effective settings are member-readable: the response includes the
+  > credential name but no key, credential ID or provider URL.
+}

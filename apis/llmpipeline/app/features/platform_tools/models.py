@@ -63,6 +63,12 @@ class PlatformTool(PlatformToolsBase):
         nullable=False,
         default=False,
     )
+    is_active: Mapped[bool] = mapped_column(
+        "IsActive",
+        Boolean,
+        nullable=False,
+        default=True,
+    )
 
 
 class TenantPlatformTool(PlatformToolsBase):

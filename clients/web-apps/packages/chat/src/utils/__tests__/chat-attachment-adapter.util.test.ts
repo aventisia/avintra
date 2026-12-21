@@ -109,4 +109,49 @@ describe("createChatAttachmentAdapter", () => {
       "huge.png is larger than 10 MB",
     );
   });
+
+  it("keeps the untouched original before the extracted text is sent", async () => {
+    const saved: { name: string; contentType: string; sizeBytes: number; dataUrl: string }[] = [];
+    const adapter = createChatAttachmentAdapter({
+      saveOriginal: async (file) => {
+        saved.push(file);
+      },
+    });
+    const file = new File(["a,b"], "sheet.csv", { type: "text/csv" });
+    const pending = await adapter.add({ file });
+    if (Symbol.asyncIterator in pending) throw new Error("expected a single attachment");
+
+    const sent = await adapter.send(pending);
+
+    expect(saved).toEqual([
+      {
+        name: "sheet.csv",
+        contentType: "text/csv",
+        sizeBytes: 3,
+        dataUrl: `data:text/csv;base64,${btoa("a,b")}`,
+      },
+    ]);
+    expect(sent.content).toEqual([
+      { type: "text", text: '<attachment name="sheet.csv">\na,b\n</attachment>' },
+    ]);
+  });
+
+  it("still sends the message and reports it when the original cannot be saved", async () => {
+    const failed: string[] = [];
+    const adapter = createChatAttachmentAdapter({
+      saveOriginal: async () => {
+        throw new Error("storage down");
+      },
+      onSaveFailed: (name) => failed.push(name),
+    });
+    const pending = await adapter.add({
+      file: new File(["x"], "notes.txt", { type: "text/plain" }),
+    });
+    if (Symbol.asyncIterator in pending) throw new Error("expected a single attachment");
+
+    const sent = await adapter.send(pending);
+
+    expect(failed).toEqual(["notes.txt"]);
+    expect(sent.content).toHaveLength(1);
+  });
 });

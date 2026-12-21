@@ -2,6 +2,7 @@ import { type ChatModelSelection } from "@avplatform/assistant-chat";
 import {
   type ChatEffort,
   ChatEffortPicker,
+  ChatPdfPagesContext,
   ChatSession,
   ChatWebSearchToggle,
   toSuggestedActionStarters,
@@ -9,6 +10,7 @@ import {
 import { Skeleton } from "@avplatform/ui";
 import { ModelProviderEnum } from "@avplatform/ui/enums";
 import { useBranding } from "@avplatform/ui/hooks";
+import { cn } from "@avplatform/ui/lib";
 import { ModelPicker } from "@avplatform/ui/model-picker";
 import { useBaseLayoutStore, useUserSessionStore } from "@avplatform/ui/stores";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,7 +24,7 @@ import { workspaceChatSessionHost } from "@/features/04-assist/workspace-chat/ut
 import {
   findModelProviderDefinition,
   getProviderIconByType,
-} from "@/features/05-tenant-admin/model-providers/constants/model-provider-definitions";
+} from "@/features/05-tenant-admin/model-providers";
 
 import { getConversation, updateLandingConversationSettings } from "../apis/conversation.apis";
 import { transcribeSpeech } from "../apis/speech.apis";
@@ -35,6 +37,7 @@ import {
 import { type AssistChatAgentDto } from "../dtos/assist-chat-agent.dto";
 import { useHomeChatAgent } from "../hooks/useHomeChatAgent.hook";
 import { useHomeChatCommands } from "../hooks/useHomeChatCommands.hook";
+import { useHomeChatConnectors } from "../hooks/useHomeChatConnectors.hook";
 import { useHomeChatDestinations } from "../hooks/useHomeChatDestinations.hook";
 import { useHomeChatMentions } from "../hooks/useHomeChatMentions.hook";
 import { createHomeChatAgentModel, useHomeChatModels } from "../hooks/useHomeChatModels.hook";
@@ -50,6 +53,7 @@ import {
 import { HomeChatComposerToolsSkeleton } from "./HomeChatComposerToolsSkeleton";
 import { HomeChatConfigureModelsLink } from "./HomeChatConfigureModelsLink";
 import { HomeChatNoModelNotice } from "./HomeChatNoModelNotice";
+import { HomeChatPdfPages } from "./HomeChatPdfPages";
 import { HomeChatWelcome } from "./HomeChatWelcome";
 
 const PREVIEW_PARAM = "file";
@@ -75,6 +79,7 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
     models,
     groups,
     speechModel,
+    dictationEnabled,
     hasUsableModel,
     isSuccess: areModelsLoaded,
     isError: haveModelsFailed,
@@ -245,7 +250,14 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
   );
   const starters = isAgentRoute ? agentStarters : genericStarters;
   const fileMentions = useHomeChatMentions();
-  const mentions = fileMentions;
+  const {
+    connectors,
+    mentions: connectorMentions,
+    getConnectorTurn,
+    reconnect,
+    isLoading: areConnectorsLoading,
+  } = useHomeChatConnectors(props.sessionKey);
+  const mentions = isAgentChat ? fileMentions : [...connectorMentions, ...fileMentions];
   const mentionsRef = useRef(mentions);
   mentionsRef.current = mentions;
   const navigate = useNavigate();
@@ -328,6 +340,7 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
         }))
       }
       getMentions={() => mentionsRef.current}
+      getConnectorTurn={getConnectorTurn}
       events={{
         onReplyStart: () => refreshHistory(true),
         onRunFinished: () => refreshHistory(false),
@@ -353,12 +366,17 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
         onNavigate: navigate,
         commands,
         mentions,
+        onReconnect: reconnect,
         draftKey: props.isTemporary
           ? undefined
           : props.conversationId
             ? `home:${props.conversationId}`
             : HOME_CHAT_NEW_DRAFT_KEY,
-        transcribe: (audio) => transcribeSpeech(audio, speechModel, props.conversationId),
+        transcribe: dictationEnabled
+          ? (audio) => transcribeSpeech(audio, speechModel, props.conversationId)
+          : undefined,
+        connectors: isAgentChat ? undefined : connectors,
+        isConnectorsLoading: areConnectorsLoading,
         composerTools: isRestoringSettings ? (
           <HomeChatComposerToolsSkeleton />
         ) : isAgentChat ? (
@@ -371,7 +389,7 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
                 allowAuto={false}
                 disabled
                 renderIcon={(icon, className) => (
-                  <BrandIcon iconPath={icon} className={className} />
+                  <BrandIcon iconPath={icon} className={cn(className, "dark:p-px")} />
                 )}
               />
             </div>
@@ -391,7 +409,9 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
               onChange={selectModel}
               allowAuto={false}
               footer={isAdminRoleSelected ? <HomeChatConfigureModelsLink /> : undefined}
-              renderIcon={(icon, className) => <BrandIcon iconPath={icon} className={className} />}
+              renderIcon={(icon, className) => (
+                <BrandIcon iconPath={icon} className={cn(className, "dark:p-px")} />
+              )}
             />
             {selectedModel?.supportsEffort && (
               <ChatEffortPicker value={effort} onChange={selectEffort} />
@@ -408,4 +428,8 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
   );
 };
 
-export const HomeChatThread = (props: HomeChatThreadProps) => <HomeChatThreadBody {...props} />;
+export const HomeChatThread = (props: HomeChatThreadProps) => (
+  <ChatPdfPagesContext.Provider value={HomeChatPdfPages}>
+    <HomeChatThreadBody {...props} />
+  </ChatPdfPagesContext.Provider>
+);

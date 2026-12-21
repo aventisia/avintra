@@ -8,6 +8,8 @@ namespace WorkspaceAPIs.Helpers;
 public static class SkillRegistryHelpers
 {
     public const int MaxSkillFiles = 100;
+    public const long MaxSkillFileBytes = 1024 * 1024;
+    public const long MaxSkillTotalBytes = 5 * 1024 * 1024;
     private const int MaxFilePathLength = 255;
 
     private static readonly char[] WindowsInvalidPathChars = { '\\', ':', '?', '*', '"', '<', '>', '|' };
@@ -238,6 +240,162 @@ public static class SkillRegistryHelpers
             return false;
 
         return !ReservedWindowsNames.Contains(segment.Split('.')[0].TrimEnd(' '));
+    }
+
+    /// <summary>
+    /// Whether the path is the root SKILL.md file, matched case-insensitively.
+    /// </summary>
+    /// <param name="path">The relative skill file path.</param>
+    public static bool IsRootSkillMarkdown(string? path)
+    {
+        return string.Equals(path, "SKILL.md", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Returns the UTF-8 byte size of skill file text.
+    /// </summary>
+    /// <param name="content">The file text.</param>
+    public static long GetUtf8ByteCount(string? content)
+    {
+        return System.Text.Encoding.UTF8.GetByteCount(content ?? string.Empty);
+    }
+
+    /// <summary>
+    /// Rewrites matching skill names inside a React Flow graph's <c>__SkillsConfig__</c> inputs.
+    /// </summary>
+    /// <param name="reactFlowObject">The serialized flow graph.</param>
+    /// <param name="oldName">The former skill name.</param>
+    /// <param name="newName">The new skill name.</param>
+    /// <param name="updated">The rewritten graph when changed.</param>
+    public static bool TryRewriteSkillReferencesInReactFlow(
+        string? reactFlowObject,
+        string oldName,
+        string newName,
+        out string updated)
+    {
+        updated = reactFlowObject ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(reactFlowObject))
+            return false;
+
+        JsonNode? root;
+        try
+        {
+            root = JsonNode.Parse(reactFlowObject);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+
+        if (root is not JsonObject rootObject || rootObject["nodes"] is not JsonArray nodes)
+            return false;
+
+        var changed = false;
+        foreach (var node in nodes)
+        {
+            if (node is not JsonObject nodeObject ||
+                nodeObject["data"] is not JsonObject data ||
+                data["inputs"] is not JsonArray inputs)
+            {
+                continue;
+            }
+
+            foreach (var input in inputs)
+            {
+                if (input is not JsonObject inputObject ||
+                    inputObject["key"] is not JsonValue keyValue ||
+                    !keyValue.TryGetValue<string>(out var key) ||
+                    string.IsNullOrWhiteSpace(key) ||
+                    !key.Contains("__SkillsConfig__", StringComparison.OrdinalIgnoreCase) ||
+                    inputObject["value"] is null)
+                {
+                    continue;
+                }
+
+                var valueNode = inputObject["value"];
+                if (valueNode is JsonObject valueObject)
+                {
+                    changed |= RewriteSkillsArray(valueObject, oldName, newName);
+                }
+                else if (valueNode is JsonValue value &&
+                         value.TryGetValue<string>(out var innerJson) &&
+                         !string.IsNullOrWhiteSpace(innerJson))
+                {
+                    try
+                    {
+                        if (JsonNode.Parse(innerJson) is JsonObject innerObject &&
+                            RewriteSkillsArray(innerObject, oldName, newName))
+                        {
+                            inputObject["value"] = innerObject.ToJsonString();
+                            changed = true;
+                        }
+                    }
+                    catch (System.Text.Json.JsonException)
+                    {
+                        // Leave unreadable embedded configs untouched.
+                    }
+                }
+            }
+        }
+
+        if (!changed)
+            return false;
+
+        updated = rootObject.ToJsonString();
+        return true;
+    }
+
+    /// <summary>
+    /// Rewrites matching skill names inside a published flow version's resource references snapshot.
+    /// </summary>
+    /// <param name="resourceReferences">The serialized reference dictionary.</param>
+    /// <param name="oldName">The former skill name.</param>
+    /// <param name="newName">The new skill name.</param>
+    /// <param name="updated">The rewritten references when changed.</param>
+    public static bool TryRewriteSkillReferencesInResourceReferences(
+        string? resourceReferences,
+        string oldName,
+        string newName,
+        out string updated)
+    {
+        updated = resourceReferences ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(resourceReferences))
+            return false;
+
+        JsonNode? root;
+        try
+        {
+            root = JsonNode.Parse(resourceReferences);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+
+        if (root is not JsonObject rootObject || !RewriteSkillsArray(rootObject, oldName, newName))
+            return false;
+
+        updated = rootObject.ToJsonString();
+        return true;
+    }
+
+    private static bool RewriteSkillsArray(JsonObject configObject, string oldName, string newName)
+    {
+        if (configObject["skills"] is not JsonArray skillsArray)
+            return false;
+
+        var changed = false;
+        for (var index = 0; index < skillsArray.Count; index++)
+        {
+            if (skillsArray[index] is JsonValue value &&
+                value.TryGetValue<string>(out var skillName) &&
+                string.Equals(skillName, oldName, StringComparison.OrdinalIgnoreCase))
+            {
+                skillsArray[index] = JsonValue.Create(newName);
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     /// <summary>

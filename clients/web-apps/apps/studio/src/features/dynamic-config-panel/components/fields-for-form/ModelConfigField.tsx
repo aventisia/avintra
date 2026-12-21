@@ -14,9 +14,8 @@ import {
 import { cn } from "@avplatform/ui/lib";
 import { type ModelGroup, ModelPicker } from "@avplatform/ui/model-picker";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Controller, useController, useFormContext } from "react-hook-form";
+import { useController, useFormContext } from "react-hook-form";
 
-import { SliderField } from "@/components/Slider/SliderField";
 import {
   Model,
   getSpecialtyFromNode,
@@ -25,7 +24,7 @@ import {
 } from "@/features/dynamic-config-panel/constants/model-providers";
 import { SearchableSelectField } from "@/react-toolkit/ui/searchable-select/SearchableSelectField";
 import { getProviderBrandIcon } from "@/utils/provider-brand-icons.util";
-import { BUNDLED_ICON_DARK_CLASS } from "@/utils/resolve-asset-src.util";
+import { BUNDLED_ICON_DARK_BG_CLASS } from "@/utils/resolve-asset-src.util";
 
 import { embeddingModelProviders } from "../../constants/embedding-model-providers";
 import { sttModelProviders } from "../../constants/stt-model-provider";
@@ -112,8 +111,6 @@ const ModelConfigField = ({
         provider: `${name}.provider`,
         model: `${name}.model`,
         voice: `${name}.voice`,
-        temperature: `${name}.temperature`,
-        top_p: `${name}.top_p`,
         is_json_output: `${name}.is_json_output`,
         max_output_tokens: `${name}.max_output_tokens`,
         reasoning_effort: `${name}.reasoning_effort`,
@@ -129,15 +126,6 @@ const ModelConfigField = ({
     name: fieldNames.model,
     control,
   });
-  const { field: temperatureField } = useController({
-    name: fieldNames.temperature,
-    control,
-  });
-  const { field: topPField } = useController({
-    name: fieldNames.top_p,
-    control,
-  });
-
   const providerValue = providerField.value;
 
   // IMPORTANT NOTE: The BYOK switch only shows or hides the credential picker. A non-blank credential
@@ -453,40 +441,8 @@ const ModelConfigField = ({
     setValue(fieldNames.model, picked.model, { shouldDirty: true });
   };
 
-  const sliderLayout = inline
-    ? { size: "sm" as const, formatValue: (value: number) => value.toFixed(1) }
-    : {};
-
   const modelAdvancedSettings = (
     <>
-      <Controller
-        {...temperatureField}
-        render={({ field }) => (
-          <SliderField
-            label="Temperature"
-            name={field.name}
-            min={0}
-            max={1.2}
-            step={0.1}
-            {...sliderLayout}
-          />
-        )}
-      />
-
-      <Controller
-        {...topPField}
-        render={({ field }) => (
-          <SliderField
-            label={inline ? "Top P" : "TopP"}
-            name={field.name}
-            min={0}
-            max={1.2}
-            step={0.1}
-            {...sliderLayout}
-          />
-        )}
-      />
-
       {showJsonOutput && (
         <SwitchField
           size="sm"
@@ -587,7 +543,11 @@ const ModelConfigField = ({
                     onChange={pickModel}
                     allowAuto={false}
                     renderIcon={(icon, className) => (
-                      <img src={icon} alt="" className={cn(className, BUNDLED_ICON_DARK_CLASS)} />
+                      <img
+                        src={icon}
+                        alt=""
+                        className={cn(className, BUNDLED_ICON_DARK_BG_CLASS, "dark:p-px")}
+                      />
                     )}
                     disabled={!isInitialized || isProviderPickerDisabled}
                     placeholder={isLoading ? "Loading models..." : "Select a model"}
@@ -606,7 +566,7 @@ const ModelConfigField = ({
                 <img
                   src={basePath + providerIcon}
                   alt=""
-                  className={cn("mb-1 h-5 w-5 shrink-0", BUNDLED_ICON_DARK_CLASS)}
+                  className={cn("mb-1 h-5 w-5 shrink-0", BUNDLED_ICON_DARK_BG_CLASS)}
                 />
               )}
               <div className="flex-grow">

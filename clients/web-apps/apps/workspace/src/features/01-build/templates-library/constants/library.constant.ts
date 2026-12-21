@@ -9,12 +9,11 @@ export const LIBRARY_HEADING = "Library";
 
 export const LIBRARY_TABLE_KEY = "library";
 
-export const LIBRARY_PAGE_SIZE_OPTIONS = [12, 24, 48, 96];
+export const LIBRARY_BATCH_SIZE = 12;
 
 export const LIBRARY_ROW_LABELS = { singular: "template", plural: "templates" };
 
 export const LIBRARY_INITIAL_STATE: InitialTableState = {
-  pagination: { pageIndex: 0, pageSize: 24 },
   columnVisibility: { tags: false },
 };
 

@@ -1,0 +1,35 @@
+meta {
+  name: Insert uploaded chat artifact
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chat-artifacts
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "conversationId": "{{CONVERSATION_ID}}",
+    "name": "attached-notes.txt",
+    "contentType": "text/plain",
+    "sizeBytes": 5,
+    "blobPath": "data:text/plain;base64,aGVsbG8=",
+    "sourceArtifact": null,
+    "origin": "Uploaded"
+  }
+}
+
+script:post-response {
+  test("the original is saved as an uploaded file", function() {
+    expect(res.getStatus()).to.be.oneOf([200, 201]);
+    expect(res.getBody().data.origin).to.equal("Uploaded");
+    expect(res.getBody().data.sizeBytes).to.equal(5);
+  });
+}

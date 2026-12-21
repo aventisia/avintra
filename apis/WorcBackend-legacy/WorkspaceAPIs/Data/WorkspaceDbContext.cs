@@ -44,6 +44,7 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<TelephonyMenuOption>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<CodeAuditEntry>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<CodeAuditSettings>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
+        modelBuilder.Entity<TenantVoiceSettings>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<ConversationMessage>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<VectorStore>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<JobNodeExecutionLog>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
@@ -60,14 +61,16 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<FlowVersion>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<Queue>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<ConfigStore>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
-        modelBuilder.Entity<VaultCredential>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && qf.Scope != VaultCredentialScopeEnum.Tenant && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
+        modelBuilder.Entity<VaultCredential>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && qf.Scope == VaultCredentialScopeEnum.Space && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<KnowledgeBase>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<KnowledgeBaseFile>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<Skill>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<SkillFile>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
+        modelBuilder.Entity<SkillVersion>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<TenantSkill>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<Tool>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<TenantPlatformTool>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
+        modelBuilder.Entity<User_Tool>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         // Machines are a tenant-global pool (not scoped by space) — any machine in the tenant
         // can execute jobs/flow versions from any space.
         modelBuilder.Entity<Machine>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
@@ -133,14 +136,23 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<ApiKey>().HasOne(one => one.LastModifiedByUser).WithMany().HasForeignKey(f => f.LastModifiedByUserId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Skill>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();
         modelBuilder.Entity<SkillFile>().HasIndex(index => new { index.SkillId, index.FileName }).IsUnique();
+        modelBuilder.Entity<SkillVersion>().HasIndex(index => new { index.SkillId, index.VersionNumber }).IsUnique();
+        modelBuilder.Entity<SkillVersion>().HasIndex(index => index.SkillId).IsUnique().HasDatabaseName("IX_ai_SkillVersions_SkillId_Current").HasFilter("\"IsCurrent\" = true");
         modelBuilder.Entity<TenantSkill>().HasIndex(index => new { index.TenantId, index.SkillId }).IsUnique();
         modelBuilder.Entity<Tool>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();
         modelBuilder.Entity<PlatformTool>().HasIndex(index => index.Name).IsUnique();
         modelBuilder.Entity<TenantPlatformTool>().HasIndex(index => new { index.TenantId, index.PlatformToolId }).IsUnique();
         modelBuilder.Entity<Queue>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();
         modelBuilder.Entity<ConfigStore>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();
-        modelBuilder.Entity<VaultCredential>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();
+        modelBuilder.Entity<VaultCredential>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique().HasFilter("\"Scope\" = 'Space'");
         modelBuilder.Entity<VaultCredential>().HasIndex(index => new { index.TenantId, index.Name }).IsUnique().HasDatabaseName("IX_vault_Credentials_TenantId_Name_TenantScope").HasFilter("\"Scope\" = 'Tenant'");
+        modelBuilder.Entity<VaultCredential>().HasIndex(index => new { index.TenantId, index.CreatedByUserId, index.Name }).IsUnique().HasDatabaseName("IX_vault_Credentials_TenantId_CreatedByUserId_Name_UserScope").HasFilter("\"Scope\" = 'User'");
+        modelBuilder.Entity<User_Tool>().ToTable("ai_UserTools", table =>
+            table.HasCheckConstraint(
+                "CK_ai_UserTools_PlatformToolId_ToolId",
+                "(\"PlatformToolId\" IS NOT NULL) <> (\"ToolId\" IS NOT NULL)"));
+        modelBuilder.Entity<User_Tool>().HasIndex(index => new { index.UserId, index.PlatformToolId }).IsUnique().HasFilter("\"PlatformToolId\" IS NOT NULL");
+        modelBuilder.Entity<User_Tool>().HasIndex(index => new { index.UserId, index.ToolId }).IsUnique().HasFilter("\"ToolId\" IS NOT NULL");
         modelBuilder.Entity<Trigger>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();
         modelBuilder.Entity<QueueTransaction>().HasIndex(e => new { e.SourceWorkItemId, e.RetryCount }).IsUnique();
         modelBuilder.Entity<Job>().HasIndex(e => new { e.SourceJobId, e.RetryCount }).IsUnique();
@@ -196,6 +208,11 @@ public class WorkspaceDbContext : DbContext
                     (a, b) => (a ?? Enumerable.Empty<string>()).SequenceEqual(b ?? Enumerable.Empty<string>()),
                     c => (c ?? Enumerable.Empty<string>()).Aggregate(0, (acc, s) => HashCode.Combine(acc, s.GetHashCode())),
                     c => (c ?? new List<string>()).ToList()));
+        modelBuilder.Entity<TenantVoiceSettings>().Property(e => e.DictationProviderType).HasConversion(new EnumToStringConverter<LLMProviderTypesEnum>());
+        modelBuilder.Entity<TenantVoiceSettings>().Property(e => e.ReadAloudProviderType).HasConversion(new EnumToStringConverter<LLMProviderTypesEnum>());
+        modelBuilder.Entity<TenantVoiceSettings>().HasIndex(index => index.TenantId).IsUnique();
+        modelBuilder.Entity<TenantVoiceSettings>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<TenantVoiceSettings>().HasOne(one => one.LastModifiedByUser).WithMany().HasForeignKey(f => f.LastModifiedByUserId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TenantModelProvider>().Property(e => e.EnabledModelIds)
             .HasColumnType("jsonb")
             .HasConversion(
@@ -293,6 +310,19 @@ public class WorkspaceDbContext : DbContext
 
         modelBuilder.Entity<TenantPlatformTool>().HasOne(one => one.PlatformTool).WithMany().HasForeignKey(f => f.PlatformToolId).OnDelete(DeleteBehavior.Cascade);
 
+        modelBuilder.Entity<User_Tool>().HasOne(one => one.User).WithMany().HasForeignKey(f => f.UserId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<User_Tool>().HasOne(one => one.PlatformTool).WithMany().HasForeignKey(f => f.PlatformToolId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<User_Tool>().HasOne(one => one.Tool).WithMany().HasForeignKey(f => f.ToolId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<User_Tool>().HasOne(one => one.Credential).WithMany().HasForeignKey(f => f.CredentialId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<User_Tool>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<SkillVersion>()
+            .HasOne(one => one.Skill)
+            .WithMany()
+            .HasForeignKey(fKey => fKey.SkillId)
+            .IsRequired()
+            .OnDelete(DeleteBehavior.Cascade);
+
         modelBuilder.Entity<TenantSkill>().HasOne(one => one.Skill).WithMany().HasForeignKey(f => f.SkillId).OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<ResourceFlowAccess>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
@@ -366,8 +396,8 @@ public class WorkspaceDbContext : DbContext
             {
                 if (entry.State == EntityState.Added)
                 {
-                    // IMPORTANT NOTE: tenant-level vault credentials must stay outside every space, so they are never stamped.
-                    if (entry.Entity is VaultCredential { Scope: VaultCredentialScopeEnum.Tenant })
+                    // IMPORTANT NOTE: tenant-level and personal vault credentials must stay outside every space, so they are never stamped.
+                    if (entry.Entity is VaultCredential { Scope: not VaultCredentialScopeEnum.Space })
                         continue;
 
                     // IMPORTANT NOTE: library skills are tenant-wide by convention, so they stay outside every space.
@@ -421,8 +451,8 @@ public class WorkspaceDbContext : DbContext
             {
                 if (entry.State == EntityState.Added)
                 {
-                    // IMPORTANT NOTE: tenant-level vault credentials must stay outside every space, so they are never stamped.
-                    if (entry.Entity is VaultCredential { Scope: VaultCredentialScopeEnum.Tenant })
+                    // IMPORTANT NOTE: tenant-level and personal vault credentials must stay outside every space, so they are never stamped.
+                    if (entry.Entity is VaultCredential { Scope: not VaultCredentialScopeEnum.Space })
                         continue;
 
                     // IMPORTANT NOTE: library skills are tenant-wide by convention, so they stay outside every space.
@@ -484,6 +514,7 @@ public class WorkspaceDbContext : DbContext
     public DbSet<TelephonyMenuOption> TelephonyMenuOptions { get; set; }
     public DbSet<CodeAuditEntry> CodeAuditEntries { get; set; }
     public DbSet<CodeAuditSettings> CodeAuditSettings { get; set; }
+    public DbSet<TenantVoiceSettings> TenantVoiceSettings { get; set; }
     public DbSet<VectorStore> VectorStores { get; set; }
     public DbSet<KnowledgeBase> KnowledgeBases { get; set; }
     public DbSet<KnowledgeBaseFile> KnowledgeBaseFiles { get; set; }
@@ -492,10 +523,12 @@ public class WorkspaceDbContext : DbContext
     public DbSet<ResourceFlowAccess> ResourceFlowAccesses { get; set; }
     public DbSet<Skill> Skills { get; set; }
     public DbSet<SkillFile> SkillFiles { get; set; }
+    public DbSet<SkillVersion> SkillVersions { get; set; }
     public DbSet<TenantSkill> TenantSkills { get; set; }
     public DbSet<Tool> Tools { get; set; }
     public DbSet<PlatformTool> PlatformTools { get; set; }
     public DbSet<TenantPlatformTool> TenantPlatformTools { get; set; }
+    public DbSet<User_Tool> User_Tools { get; set; }
     public DbSet<Ticket> Tickets { get; set; }
     public DbSet<TicketComment> TicketComments { get; set; }
     public DbSet<TicketAttachment> TicketAttachments { get; set; }

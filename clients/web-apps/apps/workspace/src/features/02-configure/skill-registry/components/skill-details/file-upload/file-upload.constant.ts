@@ -1,7 +1,1 @@
-/** Accepted MIME types for skill file uploads. */
-export const ACCEPTED_FILE_TYPES: Record<string, string[]> = {
-  "text/markdown": [".md"],
-  "text/x-python": [".py"],
-  "application/javascript": [".js", ".ts"],
-  "text/plain": [".txt"],
-};
+export { ACCEPTED_SKILL_FILE_TYPES as ACCEPTED_FILE_TYPES } from "../../../utils/skill-file-path.util";

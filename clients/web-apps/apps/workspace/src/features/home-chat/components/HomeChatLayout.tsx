@@ -126,6 +126,7 @@ export const HomeChatLayout = () => {
       >
         <HomeChatThread
           key={sessionKey}
+          sessionKey={sessionKey}
           {...session}
           flowVersionId={chatAgentId}
           agent={agent}

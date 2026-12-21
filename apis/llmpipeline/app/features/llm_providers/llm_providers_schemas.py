@@ -23,6 +23,10 @@ class ToolConfig(BaseModel):
     tool: str    # Name of the tool or external service (e.g. "gmail")
     credential_name: Optional[str] = Field(default=None, validation_alias='credential_name', serialization_alias='credential_name')    # Credential reference (unique name) used to access the tool
     credential_id: Optional[str] = Field(default=None, validation_alias='credential_id', serialization_alias='credential_id')    # Credential reference (unique id) used to access the tool
+    credential_type: Optional[str] = None    # Vault credential type the tool accepts (Home chat connector)
+    credential_personal: bool = False    # Credential belongs to the calling user alone (Home chat personal credential)
+    user_tool_id: Optional[str] = None    # Home chat user catalog entry (ai_UserTools.Id)
+    mentioned: bool = False    # Home chat: the user forced this tool with @ in the message
     actions: List[ToolAction]    # List of permitted actions for this tool
     source: Optional[Literal["custom", "platform"]] = None    # Entity the tool is resolved from; absent tries the custom store first, then enabled platform tools
 
@@ -40,8 +44,6 @@ class LLMRequest(LegacyByokWarningModel):
     json_schema: Optional[Union[str, dict]] = None  # Can be JSON string or dict object
     max_output_tokens: Optional[int] = Field(default=None, ge=0) # None or 0 means no limit
     credential_name: Optional[str] = Field(default=None, validation_alias='credential_name', serialization_alias='credential_name') # Credential reference (unique name)
-    temperature: Optional[float] = 1.0
-    top_p: Optional[float] = 1.0
     reasoning_effort: Optional[str] = None  # OpenAI reasoning models (o1/o3/gpt-5); Claude Opus/Sonnet 4.6+, Haiku 5+, Fable, Mythos in Home chat and voice only; Gemini 3+ and OpenRouter in voice only: low | medium | high
     web_search: Optional[bool] = False  # Home chat only, on the caller's own key: lets a supporting Anthropic or OpenAI model search the web for this message
     stream: Optional[bool] = False
@@ -72,6 +74,7 @@ class LLMRequest(LegacyByokWarningModel):
     top_k: Optional[int] = Field(default=5, ge=1, le=100)  # Number of top chunks to retrieve from the knowledge base
     source_threshold: Optional[float] = Field(default=None, ge=0.0, le=1.0)  # Minimum similarity score for KB chunks; None uses the default (0.1)
     skill_names: Optional[list[str]] = None # List of skills available to the agent for handling this request.
+    available_skill_names: Optional[list[str]] = None # Landing chat only: skills the member may pick, exactly Home `/` offers; caps intent matching.
     conversation_id: Optional[str] = None   # Unique identifier for the conversation thread used to preserve context across requests.
     flow_version_id: Optional[str] = None   # Workspace flow version identity for persisted conversations.
     channel: Literal['chat', 'voice'] = 'chat'  # Conversation channel for persisted rows.
@@ -105,8 +108,6 @@ class LLMResponse(BaseModel):
     finish_reason: Optional[str] = None
     created_on: datetime = datetime.now(timezone.utc)
     max_output_tokens: Optional[int] = None
-    temperature: float = 1.0
-    top_p: float = 1.0
     stream: bool = False
     time_taken: Optional[float] = 0.0
     input_tokens: Optional[int] = 0

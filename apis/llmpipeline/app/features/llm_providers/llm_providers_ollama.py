@@ -41,6 +41,9 @@ class OllamaProvider(BaseLLMProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=llm_request.provider,
+                model=llm_request.model,
+                capability="text",
             )
 
             if credential:
@@ -127,6 +130,9 @@ class OllamaProvider(BaseLLMProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=llm_request.provider,
+                model=llm_request.model,
+                capability="text",
             )
 
             if credential:
@@ -274,10 +280,7 @@ class OllamaProvider(BaseLLMProvider):
         request_payload = {
             "model": llm_request.model,
             "messages": messages,
-            "options": {
-                "temperature": llm_request.temperature,
-                "top_p": llm_request.top_p
-            },
+            "options": {},
             "stream": llm_request.stream
         }
         request_headers = {
@@ -311,8 +314,6 @@ class OllamaProvider(BaseLLMProvider):
             output="",
             status=None,
             finish_reason=None,
-            temperature=llm_request.temperature,
-            top_p=llm_request.top_p,
             stream=llm_request.stream,
             max_output_tokens=llm_request.max_output_tokens,
             is_json_output=llm_request.is_json_output,
@@ -414,7 +415,13 @@ class OllamaProvider(BaseLLMProvider):
         output_tokens = max(llm_response.output_tokens or 0, 0)
 
         # Resolve the vault credential name for attribution
-        credential_name = resolve_credential_name(llm_request.credential_name, jwt=jwt)
+        credential_name = resolve_credential_name(
+            llm_request.credential_name,
+            jwt=jwt,
+            provider=llm_request.provider,
+            model=llm_request.model,
+            capability="text",
+        )
 
         def build_entry(service_type, tokens):
             return {
@@ -471,6 +478,9 @@ class OllamaProvider(BaseLLMProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=embedding_request.provider,
+                model=embedding_request.model,
+                capability="embedding",
             )
 
             if not credential:
@@ -635,7 +645,13 @@ class OllamaProvider(BaseLLMProvider):
             service_type = f"{normalized}Embedding"
 
         # Resolve the vault credential name for attribution
-        credential_name = resolve_credential_name(embedding_request.credential_name, jwt=jwt)
+        credential_name = resolve_credential_name(
+            embedding_request.credential_name,
+            jwt=jwt,
+            provider=embedding_request.provider,
+            model=embedding_request.model,
+            capability="embedding",
+        )
 
         return [{
             "ServiceType": service_type,

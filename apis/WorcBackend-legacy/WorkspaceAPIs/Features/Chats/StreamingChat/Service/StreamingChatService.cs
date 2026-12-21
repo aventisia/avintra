@@ -45,14 +45,24 @@ public class StreamingChatService : IStreamingChatService
     private readonly ICurrentTenantService _currentTenantService;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IChatArtifactsService _chatArtifactsService;
+    private readonly ISkillRegistryService _skillRegistryService;
     private readonly TenantDbContext _tenantDbContext;
+    private readonly IUserToolService _userToolService;
     private readonly Guid _userId;
     private readonly string _accessToken;
 
     // Landing turns run without a Chat Agent flow: a fixed prompt plus the
-    // caller-picked skills (validated per turn; none means no skills).
+    // turn's explicit or intent-matched visible skills.
     private const int MaxPromptFileNames = 20;
     private const int MaxLandingSkillNames = 20;
+    // Mirrors INLINE_SKILL_RESERVED in clients/web-apps/packages/assistant-chat/src/lib/skill-tokens.ts.
+    private static readonly HashSet<string> ReservedLandingSkillCommands = new(StringComparer.Ordinal)
+    {
+        "new", "files", "table", "chart", "page", "diagram", "doc"
+    };
+
+    private const string ChartSystemPrompt =
+        "To show a chart inline, write a fenced block tagged chart holding only JSON: {\"type\": \"bar\" | \"line\" | \"area\" | \"pie\", \"title\": string, \"x\": the key of each row's category, \"series\": the numeric keys to plot (at most 8; a pie plots the first), \"data\": an array of flat rows}. Always include the ```chart fence itself, never bare JSON. For example, write exactly this:\n```chart\n{\"type\": \"bar\", \"title\": \"Revenue by month\", \"x\": \"Month\", \"series\": [\"Revenue\"], \"data\": [{\"Month\": \"Jan\", \"Revenue\": 120}]}\n```\nUse one y-scale per chart; split measures with different units into separate charts. Draw charts only from real data present in the conversation or returned by tools; never invent chart data.";
 
     private const string LandingSystemPrompt =
         "You are the Avintra assistant. Answer questions and help the user create files from natural language: custom interfaces, images, spreadsheets, and documents. " +
@@ -66,7 +76,7 @@ public class StreamingChatService : IStreamingChatService
         "For a real Word, Excel or PowerPoint file instead of a text file, deliver exactly one spec block: ```doc-spec with the document's markdown for a .docx file, ```sheet-spec with JSON {\"title\", \"columns\": [...], \"rows\": [[...], ...]} for a .xlsx file, or ```slide-spec with JSON {\"title\", \"slides\": [{\"title\", \"bullets\": [...], \"layout\": \"title-bullets\"}]} for a .pptx file; the chat builds the binary from the spec. " +
         "Use slide-spec only for a quick outline of titles and bullets. When the user wants a presentation with real design (layout, colours, images, shapes, charts), deliver exactly one ```slide-html block instead: one complete HTML page with 1 to 50 slides, each a <section class=\"slide\"> exactly 1280px wide and 720px tall, all CSS inline in the page head, no scripts, images only as data: URIs or inline SVG, charts as inline SVG, and only solid colours, plain text and simple shapes (no filters, blend modes, clip-path or complex gradients) so the deck downloads as an editable PowerPoint file; the chat shows it slide by slide. " +
         "Show code (scripts, queries, config) in ordinary fenced code blocks tagged with their language; those stay inline and are not stored. " +
-        "To show a chart inline, write a fenced block tagged chart holding only JSON: {\"type\": \"bar\" | \"line\" | \"area\" | \"pie\", \"title\": string, \"x\": the key of each row's category, \"series\": the numeric keys to plot (at most 8; a pie plots the first), \"data\": an array of flat rows}. Use one y-scale per chart; split measures with different units into separate charts. " +
+        ChartSystemPrompt + " " +
         "When the user asks you to build, set up or automate something, first propose the plan as a fenced block tagged blueprint holding only JSON: {\"title\": string, \"summary\": string, \"steps\": [{\"title\": string, \"detail\": string}]} with 3 to 8 steps, then ask what to change before doing anything.";
 
     // workspace_navigate only acknowledges the call; the client renders the page button.
@@ -91,7 +101,9 @@ public class StreamingChatService : IStreamingChatService
         ICurrentTenantService currentTenantService,
         IHttpClientFactory httpClientFactory,
         IChatArtifactsService chatArtifactsService,
-        TenantDbContext tenantDbContext)
+        ISkillRegistryService skillRegistryService,
+        TenantDbContext tenantDbContext,
+        IUserToolService userToolService)
     {
         _logger = logger;
         _unitOfWork = unitOfWork;
@@ -102,7 +114,9 @@ public class StreamingChatService : IStreamingChatService
         _currentTenantService = currentTenantService;
         _httpClientFactory = httpClientFactory;
         _chatArtifactsService = chatArtifactsService;
+        _skillRegistryService = skillRegistryService;
         _tenantDbContext = tenantDbContext;
+        _userToolService = userToolService;
 
         _userId = Guid.TryParse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid"), out var userId)
             ? userId
@@ -116,7 +130,7 @@ public class StreamingChatService : IStreamingChatService
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         // The landing chat has no Chat Agent flow: it runs on the selected model
-        // with the default prompt and the caller-picked skills.
+        // with the default prompt and the turn's explicit or intent-matched skills.
         if (!request.FlowVersionId.HasValue)
         {
             await foreach (var landingChunk in StreamLandingFromPipelineAsync(request, cancellationToken))
@@ -153,15 +167,116 @@ public class StreamingChatService : IStreamingChatService
         StreamingChatApprovalRequestDto request,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        // IMPORTANT NOTE: the paused conversation, not the request, decides
+        // whether this is a landing or Chat Agent resume. Load it without the
+        // current-space query filter so switching space before Approve still
+        // resumes against the conversation's stored space.
+        var conversation = await _unitOfWork.ConversationRepo
+            .GetByConditionAsync(w =>
+                w.Id == request.ConversationId &&
+                w.TenantId == _currentTenantService.CurrentTenantId &&
+                w.UserId == _userId)
+            .IgnoreQueryFilters()
+            .Select(w => new { w.FlowVersionId, w.SpaceId, w.Status })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (conversation is null)
+        {
+            if (!request.IsTempChat)
+            {
+                yield return SerializeError("Conversation not found.");
+                yield break;
+            }
+
+            // Temporary landing chat: no persisted row and no flow, so the
+            // pipeline's pause-owner check remains the identity gate. Use the
+            // caller's current space/env, matching StreamLandingFromPipelineAsync.
+            if (!request.FlowVersionId.HasValue)
+            {
+                var landingSpaceId = _currentTenantService.CurrentSpaceId == Guid.Empty
+                    ? (Guid?)null
+                    : _currentTenantService.CurrentSpaceId;
+                await foreach (var chunk in StreamApprovalsFromPipelineAsync(
+                    request,
+                    landingSpaceId,
+                    _currentTenantService.CurrentEnvType == ConfigureEnvironmentType.Prod ? "prod" : "dev",
+                    cancellationToken))
+                {
+                    yield return chunk;
+                }
+
+                yield break;
+            }
+
+            // Temporary Chat Agent chat (Studio test panel): run the same flow
+            // access validation as the send path, where a draft version is allowed.
+            var (tempFlowVersion, _) = await ResolveChatAgentConfigAsync(
+                new StreamingChatRequestDto
+                {
+                    FlowVersionId = request.FlowVersionId,
+                    ConversationId = request.ConversationId,
+                    IsTempChat = true,
+                },
+                cancellationToken);
+            if (tempFlowVersion is null)
+            {
+                yield return SerializeError("Chat Agent flow configuration could not be resolved.");
+                yield break;
+            }
+
+            var tempAccessError = await ValidateFlowAccessAsync(tempFlowVersion);
+            if (tempAccessError is not null)
+            {
+                yield return SerializeError(tempAccessError);
+                yield break;
+            }
+
+            await foreach (var chunk in StreamApprovalsFromPipelineAsync(
+                request,
+                tempFlowVersion.Flow?.SpaceId,
+                tempFlowVersion.IsPublished ? "prod" : "dev",
+                cancellationToken))
+            {
+                yield return chunk;
+            }
+
+            yield break;
+        }
+
+        if (conversation.Status == ConversationStatusEnum.Archived)
+        {
+            yield return SerializeError("Conversation not found.");
+            yield break;
+        }
+
+        if (conversation.FlowVersionId is null)
+        {
+            await foreach (var chunk in StreamApprovalsFromPipelineAsync(
+                request,
+                conversation.SpaceId,
+                _currentTenantService.CurrentEnvType == ConfigureEnvironmentType.Prod ? "prod" : "dev",
+                cancellationToken))
+            {
+                yield return chunk;
+            }
+
+            yield break;
+        }
+
+        // IMPORTANT NOTE: every resumable pause now belongs to a persisted
+        // conversation; never let the browser mark it temporary to skip the
+        // published/archived and conversation-owner gates.
+        var flowVersionId = conversation.FlowVersionId.Value;
+
         // 1. Reuse the chat completion resolution for access control and the
         // published/draft-version gate; the Chat AI node config is not needed
         // for a resume, only the flow version (space + environment headers).
         var (flowVersion, _) = await ResolveChatAgentConfigAsync(
             new StreamingChatRequestDto
             {
-                FlowVersionId = request.FlowVersionId,
+                FlowVersionId = flowVersionId,
                 ConversationId = request.ConversationId,
-                IsTempChat = request.IsTempChat,
+                IsTempChat = false,
             },
             cancellationToken);
         if (flowVersion is null)
@@ -179,7 +294,11 @@ public class StreamingChatService : IStreamingChatService
 
         // 2. Relay the resumed turn. The try/catch lives inside the inner
         // iterator method because C# forbids `yield` within a try/catch.
-        await foreach (var chunk in StreamApprovalsFromPipelineAsync(request, flowVersion, cancellationToken))
+        await foreach (var chunk in StreamApprovalsFromPipelineAsync(
+            request,
+            flowVersion.Flow?.SpaceId,
+            flowVersion.IsPublished ? "prod" : "dev",
+            cancellationToken))
         {
             yield return chunk;
         }
@@ -252,8 +371,8 @@ public class StreamingChatService : IStreamingChatService
 
     /// <summary>
     /// Streams an agent-less landing turn: the selected model answers with the
-    /// default landing prompt and the caller-picked skills, attributed to the "LandingChat"
-    /// reference so it is never billed or scoped as an agent run.
+    /// default landing prompt and the turn's explicit or intent-matched skills,
+    /// attributed to the "LandingChat" reference so it is never billed or scoped as an agent run.
     /// </summary>
     private async IAsyncEnumerable<string> StreamLandingFromPipelineAsync(
         StreamingChatRequestDto request,
@@ -329,11 +448,14 @@ public class StreamingChatService : IStreamingChatService
         var profilePrompt = await BuildUserChatProfilePromptAsync(cancellationToken);
         var filesPrompt = await BuildConversationFilesPromptAsync(request.ConversationId, cancellationToken);
         var projectPrompt = await BuildProjectPromptAsync(request.ConversationId, cancellationToken);
-        var skillNames = await ResolveLandingSkillNamesAsync(request.SkillNames, cancellationToken);
+        var (skillNames, availableSkillNames) = await ResolveLandingSkillsAsync(request.SkillNames);
+        var connectors = await _userToolService.ResolveHomeChatConnectorsAsync(
+            request.ConnectorIds,
+            request.MentionedConnectorIds);
         var replyText = new StringBuilder();
         await foreach (var chunk in RelayPipelineStreamAsync(
             "/api/chat/completions/normalized",
-            BuildLandingLlmPayload(request, modelSelection, filesPrompt, projectPrompt, profilePrompt, skillNames),
+            BuildLandingLlmPayload(request, modelSelection, filesPrompt, projectPrompt, profilePrompt, skillNames, availableSkillNames, connectors),
             currentSpaceId == Guid.Empty ? null : currentSpaceId,
             _currentTenantService.CurrentEnvType == ConfigureEnvironmentType.Prod ? "prod" : "dev",
             cancellationToken))
@@ -590,7 +712,8 @@ public class StreamingChatService : IStreamingChatService
     /// </summary>
     private async IAsyncEnumerable<string> StreamApprovalsFromPipelineAsync(
         StreamingChatApprovalRequestDto request,
-        WorkspaceAPIs.Entities.FlowVersion flowVersion,
+        Guid? spaceId,
+        string envType,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var llmPayload = new
@@ -614,8 +737,8 @@ public class StreamingChatService : IStreamingChatService
         await foreach (var chunk in RelayPipelineStreamAsync(
             "/api/chat/completions/approvals",
             llmPayload,
-            flowVersion.Flow?.SpaceId,
-            flowVersion.IsPublished ? "prod" : "dev",
+            spaceId,
+            envType,
             cancellationToken))
         {
             yield return chunk;
@@ -1058,8 +1181,6 @@ public class StreamingChatService : IStreamingChatService
 
         var provider = isVoiceAgent ? activeSettings!.Llm.Provider : GetStringProperty(modelConfig, "provider");
         var model = isVoiceAgent ? activeSettings!.Llm.Model : GetStringProperty(modelConfig, "model");
-        var temperature = isVoiceAgent ? activeSettings!.Llm.Temperature : GetDoubleProperty(modelConfig, "temperature") ?? 1;
-        var topP = isVoiceAgent ? activeSettings!.Llm.TopP : GetDoubleProperty(modelConfig, "top_p") ?? 1;
         var reasoningEffort = isVoiceAgent ? activeSettings!.Llm.ReasoningEffort : GetStringProperty(modelConfig, "reasoning_effort");
         var credentialName = isVoiceAgent ? activeSettings!.Llm.CredentialName : CredentialReferenceUtil.Resolve(modelConfig);
 
@@ -1081,8 +1202,6 @@ public class StreamingChatService : IStreamingChatService
             stream = true,
             is_temp_chat = request.IsTempChat,
             conversation_id = conversationId,
-            temperature,
-            top_p = topP,
             reasoning_effort = reasoningEffort,
             credential_name = modelSelection?.CredentialName ?? credentialName,
             max_output_tokens = maxOutputTokens,
@@ -1307,10 +1426,6 @@ public class StreamingChatService : IStreamingChatService
         return ChatProjectsHelpers.BuildProjectPrompt(instructions, files.Select(f => (f.Name, f.Content)).ToList());
     }
 
-    /// <summary>
-    /// Builds the agent-less landing LLMGenerationRequest: default prompt plus the
-    /// caller-picked skills on the selected model, attributed to the "LandingChat" reference.
-    /// </summary>
     private async Task<string?> BuildUserChatProfilePromptAsync(CancellationToken cancellationToken)
     {
         var profile = await _unitOfWork.UserChatProfileRepo
@@ -1327,7 +1442,7 @@ public class StreamingChatService : IStreamingChatService
         return sections.Count == 0 ? null : string.Join("\n\n", sections);
     }
 
-    private object BuildLandingLlmPayload(StreamingChatRequestDto request, LlmModelSelection selection, string? filesPrompt, string? projectPrompt, string? profilePrompt, List<string>? skillNames)
+    private object BuildLandingLlmPayload(StreamingChatRequestDto request, LlmModelSelection selection, string? filesPrompt, string? projectPrompt, string? profilePrompt, List<string>? skillNames, List<string>? availableSkillNames, IReadOnlyList<ResolvedConnectorTool> connectors)
     {
         var destinationsPrompt = StreamingChatHelpers.BuildLandingDestinationsPrompt(request.Destinations);
         var systemPrompt = LandingSystemPrompt;
@@ -1354,6 +1469,29 @@ public class StreamingChatService : IStreamingChatService
         if (!string.IsNullOrWhiteSpace(request.UserInput))
             messages.Add(new { role = "user", content = request.UserInput });
 
+        var toolConfig = new List<object>();
+        if (destinationsPrompt is not null)
+            toolConfig.AddRange(LandingNavigateToolConfig);
+        foreach (var connector in connectors)
+        {
+            toolConfig.Add(new
+            {
+                user_tool_id = connector.UserToolId,
+                tool = connector.Name,
+                source = connector.Source,
+                credential_name = connector.Source == "platform" ? null : connector.CredentialName,
+                credential_id = connector.CredentialId,
+                credential_type = connector.CredentialType,
+                credential_personal = connector.IsPersonalCredential,
+                mentioned = connector.IsMentioned,
+                actions = connector.Actions.Select(action => new
+                {
+                    action = action.Action,
+                    approval = action.Approval,
+                }).ToList(),
+            });
+        }
+
         return new
         {
             provider = selection.Provider,
@@ -1365,13 +1503,12 @@ public class StreamingChatService : IStreamingChatService
             is_temp_chat = request.IsTempChat && request.ConversationId is null,
             conversation_id = request.ConversationId?.ToString(),
             keep_user_turns = request.KeepUserTurns,
-            temperature = 1.0,
-            top_p = 1.0,
             reasoning_effort = NormalizeReasoningEffort(request.ReasoningEffort),
             web_search = request.WebSearch,
             credential_name = selection.CredentialName,
             skill_names = skillNames is { Count: > 0 } ? skillNames : null,
-            tool_config = destinationsPrompt is null ? null : LandingNavigateToolConfig,
+            available_skill_names = availableSkillNames is { Count: > 0 } ? availableSkillNames : null,
+            tool_config = toolConfig.Count > 0 ? toolConfig : null,
             ref_type = "LandingChat",
             ref_id = request.ConversationId?.ToString() ?? "",
             ref_name = "Landing Chat",
@@ -1382,62 +1519,51 @@ public class StreamingChatService : IStreamingChatService
     private static string? NormalizeReasoningEffort(string? effort) =>
         effort?.Trim().ToLowerInvariant() is "low" or "medium" or "high" ? effort.Trim().ToLowerInvariant() : null;
 
-    private async Task<List<string>?> ResolveLandingSkillNamesAsync(List<string>? requested, CancellationToken cancellationToken)
+    private async Task<(List<string>? SkillNames, List<string>? AvailableSkillNames)> ResolveLandingSkillsAsync(
+        List<string>? requested)
     {
-        var names = requested?
-            .Take(MaxLandingSkillNames)
-            .Where(n => !string.IsNullOrWhiteSpace(n))
-            .Select(n => n.Trim())
+        // IMPORTANT NOTE: one selectable-options read is the visibility contract
+        // for both old-client explicit picks and auto-use; a failed read fails closed.
+        var response = await _skillRegistryService.GetSelectableSkillOptionsAsync();
+        if (response.Data is null)
+        {
+            _logger.LogWarning(
+                "[StreamingChat] Landing skill catalog unavailable. Status: {StatusCode}",
+                response.StatusCode);
+            return (null, null);
+        }
+
+        return SelectLandingSkills(response.Data.Select(option => option.Value), requested);
+    }
+
+    internal static (List<string>? SkillNames, List<string>? AvailableSkillNames) SelectLandingSkills(
+        IEnumerable<string>? catalogNames,
+        List<string>? requested)
+    {
+        var names = (catalogNames ?? Enumerable.Empty<string>())
+            .Where(name => !string.IsNullOrWhiteSpace(name))
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        if (names is not { Count: > 0 })
-            return null;
 
-        var sharedShares = _unitOfWork.ResourceUserAccessRepo.GetByConditionAsync(rs =>
-            rs.TenantId == _currentTenantService.CurrentTenantId &&
-            rs.UserId == _userId &&
-            rs.ResourceType == ResourceTypeEnum.Skill &&
-            (
-                rs.AccessLevel == ResourceAccessTypeEnum.Owner ||
-                rs.AccessLevel == ResourceAccessTypeEnum.View ||
-                rs.AccessLevel == ResourceAccessTypeEnum.Edit
-            ));
+        var requestedKeys = new HashSet<string>(
+            (requested ?? Enumerable.Empty<string>())
+                .Take(MaxLandingSkillNames)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+        var skillNames = names
+            .Where(name => requestedKeys.Contains(name))
+            .ToList();
 
-        // IMPORTANT NOTE: platform rows live under the platform tenant, so the
-        // tenant/space query filter is bypassed and custom rows are scoped explicitly.
-        // Tenant opt-outs of library skills are folded in as an EXISTS subquery.
-        var currentTenantId = _currentTenantService.CurrentTenantId;
-        var currentSpaceId = _currentTenantService.CurrentSpaceId;
-        var disabledSkills = _unitOfWork.TenantSkillRepo.GetByConditionAsync(ts =>
-            ts.TenantId == currentTenantId);
-        return await _unitOfWork.SkillRepo
-            .GetByConditionAsync(w =>
-                names.Contains(w.Name) &&
-                w.IsDisabled == false &&
-                w.IsActive &&
-                (
-                    (
-                        w.Type == ComponentTypeEnum.Platform &&
-                        (w.IsGlobal || w.TenantId == currentTenantId) &&
-                        !disabledSkills.Any(ts => ts.SkillId == w.Id)
-                    ) ||
-                    (
-                        w.Type != ComponentTypeEnum.Platform &&
-                        w.TenantId == currentTenantId &&
-                        (currentSpaceId == Guid.Empty ? w.SpaceId == null : w.SpaceId == currentSpaceId) &&
-                        w.EnvType == _currentTenantService.CurrentEnvType &&
-                        (
-                            w.CreatedByUserId == _userId ||
-                            w.IsTenantWideAccess ||
-                            sharedShares.Any(rs => rs.ResourceId == w.Id)
-                        )
-                    )
-                ))
-            .OrderBy(s => s.Name)
-            .Select(s => s.Name)
-            .Distinct()
-            .IgnoreQueryFilters()
-            .ToListAsync(cancellationToken);
+        // IMPORTANT NOTE: Home `/` treats these as built-in commands, so auto-use
+        // must not offer them even when a skill row shares the name.
+        var availableSkillNames = names
+            .Where(name => !ReservedLandingSkillCommands.Contains(name))
+            .ToList();
+
+        return (
+            skillNames.Count > 0 ? skillNames : null,
+            availableSkillNames.Count > 0 ? availableSkillNames : null);
     }
 
     /// <summary>
@@ -1585,10 +1711,10 @@ public class StreamingChatService : IStreamingChatService
 
     /// <summary>
     /// Builds the ChatAgent system prompt: Goal, Role, and Instructions sections when a goal or
-    /// role is set, otherwise the instructions as written, so agents saved before the persona
-    /// fields keep their exact prompt. {{name}} placeholders take their dynamic variable defaults.
+    /// role is set, otherwise the instructions as written, followed by the shared chart guidance.
+    /// {{name}} placeholders take their dynamic variable defaults.
     /// </summary>
-    private static string? BuildChatSystemPrompt(JsonNode nodeConfig)
+    private static string BuildChatSystemPrompt(JsonNode nodeConfig)
     {
         var instructions = GetStringProperty(nodeConfig, ChatAgentGraphHelpers.InstructionsKey)
             ?? GetStringProperty(nodeConfig, "__Prompt__");
@@ -1598,8 +1724,11 @@ public class StreamingChatService : IStreamingChatService
         var prompt = string.IsNullOrWhiteSpace(goal) && string.IsNullOrWhiteSpace(role)
             ? instructions
             : ComposePersonaSystemPrompt(goal, role, instructions);
+        var resolved = ResolveChatVariables(nodeConfig, prompt);
 
-        return ResolveChatVariables(nodeConfig, prompt);
+        return string.IsNullOrWhiteSpace(resolved)
+            ? ChartSystemPrompt
+            : $"{resolved}\n\n{ChartSystemPrompt}";
     }
 
     /// <summary>

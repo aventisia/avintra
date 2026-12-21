@@ -14,6 +14,7 @@ public class SkillRegistryService : ISkillRegistryService
     private readonly IResourceFlowAccessService _resourceFlowAccessService;
     private readonly IUserManagementGuardService _userManagementGuardService;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ISkillRegistryVersionRecorder _versionRecorder;
 
     /// <summary>
     /// Validates skill names using the kebab-case convention: lowercase letters and digits,
@@ -29,7 +30,8 @@ public class SkillRegistryService : ISkillRegistryService
         IResourceUserAccessService resourceUserAccessService,
         IResourceFlowAccessService resourceFlowAccessService,
         IUserManagementGuardService userManagementGuardService,
-        IHttpClientFactory httpClientFactory)
+        IHttpClientFactory httpClientFactory,
+        ISkillRegistryVersionRecorder versionRecorder)
     {
         // Extract current user ID from JWT claim; fallback to empty Guid when missing.
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
@@ -40,6 +42,7 @@ public class SkillRegistryService : ISkillRegistryService
         _resourceFlowAccessService = resourceFlowAccessService;
         _userManagementGuardService = userManagementGuardService;
         _httpClientFactory = httpClientFactory;
+        _versionRecorder = versionRecorder;
     }
 
     /// <summary>
@@ -241,6 +244,13 @@ public class SkillRegistryService : ISkillRegistryService
                     .GetByConditionAsync(w => w.TenantId == currentTenantIdForGet && w.SkillId == skill.Id)
                     .IgnoreQueryFilters()
                     .AnyAsync();
+            }
+
+            if ((isTenantDisabledForGet || LibrarySkillVisibility.IsSwitchedOff(skill)) &&
+                !LibrarySkillVisibility.IsLibraryAdmin(_userManagementGuardService))
+            {
+                serviceResponse.Message = "Skill not found";
+                return serviceResponse;
             }
 
             // Platform default skills are read-only and viewable by visible tenants, so they
@@ -520,9 +530,13 @@ public class SkillRegistryService : ISkillRegistryService
             }
 
 
-            // Persist new skill.
-            await _unitOfWork.SkillRepo.InsertAsync(newSkill);
-            await _unitOfWork.SaveAsync();
+            // Persist the new skill and its initial version in one transaction.
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _unitOfWork.SkillRepo.InsertAsync(newSkill);
+                await _unitOfWork.SaveAsync();
+                await _versionRecorder.RecordSkillVersionAsync(newSkill, Array.Empty<SkillFile>(), "Created skill");
+            });
 
             // Assign creator as resource owner.
             if (!await _resourceUserAccessService.AssignOwnerAsync(_userId, newSkill.Id, ResourceTypeEnum.Skill))
@@ -693,12 +707,11 @@ public class SkillRegistryService : ISkillRegistryService
                 newSkill.SpaceId = null;
             }
 
-            await _unitOfWork.SkillRepo.InsertAsync(newSkill);
-
+            var importedFiles = new List<SkillFile>();
             var now = DateTimeOffset.UtcNow;
             foreach (var (filePath, content) in fetch.Files)
             {
-                await _unitOfWork.SkillFileRepo.InsertAsync(new SkillFile
+                importedFiles.Add(new SkillFile
                 {
                     Id = Guid.NewGuid(),
                     TenantId = _currentTenantService.CurrentTenantId,
@@ -706,6 +719,7 @@ public class SkillRegistryService : ISkillRegistryService
                     FileName = filePath,
                     Content = content,
                     FileType = InferImportedFileType(filePath),
+                    IsRunnable = filePath.EndsWith(".py", StringComparison.OrdinalIgnoreCase),
                     CreatedByUserId = _userId,
                     LastModifiedByUserId = _userId,
                     CreatedOn = now,
@@ -714,7 +728,13 @@ public class SkillRegistryService : ISkillRegistryService
                 });
             }
 
-            await _unitOfWork.SaveAsync();
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _unitOfWork.SkillRepo.InsertAsync(newSkill);
+                await _unitOfWork.SkillFileRepo.InsertAsync(importedFiles);
+                await _unitOfWork.SaveAsync();
+                await _versionRecorder.RecordSkillVersionAsync(newSkill, importedFiles, "Imported from GitHub");
+            });
 
             if (!await _resourceUserAccessService.AssignOwnerAsync(_userId, newSkill.Id, ResourceTypeEnum.Skill))
             {
@@ -907,12 +927,14 @@ public class SkillRegistryService : ISkillRegistryService
             }
 
             // Verify user has edit or owner permission.
+            // IMPORTANT NOTE: tenant-wide access grants View only, and GetResourceAccessAsync returns
+            // success for it whatever levels are asked, so it is not passed here.
             var (canEdit, _) = await _resourceUserAccessService.GetResourceAccessAsync(
                 _userId,
                 existingSkill.Id,
                 ResourceTypeEnum.Skill,
                 existingSkill.CreatedByUserId,
-                existingSkill.IsTenantWideAccess && existingSkill.Type != ComponentTypeEnum.Platform,
+                false,
                 new[]
                 {
                     ResourceAccessTypeEnum.Owner,
@@ -960,9 +982,18 @@ public class SkillRegistryService : ISkillRegistryService
             existingSkill.LastModifiedByUserId = _userId;
             existingSkill.LastModifiedOn = DateTimeOffset.UtcNow;
 
-            // Persist changes.
-            _unitOfWork.SkillRepo.Update(existingSkill);
-            await _unitOfWork.SaveAsync();
+            // Persist changes and record the matching version in one transaction.
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _unitOfWork.AcquireAdvisoryLockAsync($"skill-version:{existingSkill.Id}");
+                var existingFiles = await _unitOfWork.SkillFileRepo
+                    .GetByConditionAsync(file => file.SkillId == existingSkill.Id)
+                    .IgnoreQueryFilters()
+                    .ToListAsync();
+                _unitOfWork.SkillRepo.Update(existingSkill);
+                await _unitOfWork.SaveAsync();
+                await _versionRecorder.RecordSkillVersionAsync(existingSkill, existingFiles, "Edited skill details");
+            });
 
             // Map updated entity to DTO.
             var resultDto = existingSkill.Adapt<SkillDto>();
@@ -1302,7 +1333,7 @@ public class SkillRegistryService : ISkillRegistryService
     /// <summary>
     /// Retrieves all platform default skills available to the current tenant.
     /// </summary>
-    public async Task<ServiceResponse<IEnumerable<SkillDto>>> GetPlatformSkillsAsync()
+    public async Task<ServiceResponse<IEnumerable<SkillDto>>> GetPlatformSkillsAsync(bool includeDisabled = false)
     {
         // Initialize a failed response in case the operation does not complete successfully.
         var serviceResponse = ServiceResponse<IEnumerable<SkillDto>>.Create("Failed to retrieve platform skills. Please try again", 400);
@@ -1332,6 +1363,20 @@ public class SkillRegistryService : ISkillRegistryService
                 .Select(w => w.SkillId)
                 .ToListAsync();
             var disabledSkillIdSet = disabledSkillIds.ToHashSet();
+
+            var curatesLibrary = includeDisabled && LibrarySkillVisibility.IsLibraryAdmin(_userManagementGuardService);
+            if (!curatesLibrary)
+            {
+                platformSkills = platformSkills
+                    .Where(s => !LibrarySkillVisibility.IsSwitchedOff(s) && !disabledSkillIdSet.Contains(s.Id))
+                    .ToList();
+            }
+            else if (!_userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString()))
+            {
+                platformSkills = platformSkills
+                    .Where(s => s.IsActive || !s.IsGlobal)
+                    .ToList();
+            }
 
             // IMPORTANT NOTE: the scoped library pages gate edit/delete on this
             // field, so rows the caller added read Personal and the rest View.
@@ -1461,12 +1506,9 @@ public class SkillRegistryService : ISkillRegistryService
             return false;
         }
 
-        var isSuperAdmin = _userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString());
         return skill.IsGlobal
-            ? !isSuperAdmin
-            : !(isSuperAdmin ||
-                _userManagementGuardService.HasRole(CustomRolesEnum.TA.ToString()) ||
-                _userManagementGuardService.HasRole(CustomRolesEnum.OM.ToString()));
+            ? !_userManagementGuardService.HasRole(CustomRolesEnum.SA.ToString())
+            : !LibrarySkillVisibility.IsLibraryAdmin(_userManagementGuardService);
     }
 
     /// <summary>

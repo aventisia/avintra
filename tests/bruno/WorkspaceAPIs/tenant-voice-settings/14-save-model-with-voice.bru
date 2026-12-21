@@ -1,0 +1,57 @@
+meta {
+  name: TA saves workspace STT and TTS models with voice
+  type: http
+  seq: 14
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "dictation": {
+          "enabled": true,
+          "usesPlatformCredits": false,
+          "providerType": "OpenAI",
+          "modelId": "gpt-4o-mini-transcribe"
+      },
+      "readAloud": {
+          "enabled": true,
+          "providerType": "OpenAI",
+          "modelId": "gpt-4o-mini-tts",
+          "voiceId": "alloy"
+      }
+  }
+}
+
+script:post-response {
+  test("both saved workspace speech models are in effect", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+
+    expect(data.dictation.providerType).to.equal("OpenAI");
+    expect(data.dictation.modelId).to.equal("gpt-4o-mini-transcribe");
+    expect(data.dictation.credentialName).to.equal(bru.getVar("VOICE_TEST_CREDENTIAL_NAME"));
+    expect(data.dictation.usesPlatformCredits).to.equal(false);
+    expect(data.dictation.savedProviderType).to.equal("OpenAI");
+    expect(data.dictation.savedModelId).to.equal("gpt-4o-mini-transcribe");
+    expect(data.dictation.savedUsesPlatformCredits).to.equal(false);
+    expect(data.dictation.savedChoiceInEffect).to.equal(true);
+
+    expect(data.readAloud.providerType).to.equal("OpenAI");
+    expect(data.readAloud.modelId).to.equal("gpt-4o-mini-tts");
+    expect(data.readAloud.credentialName).to.equal(bru.getVar("VOICE_TEST_CREDENTIAL_NAME"));
+    expect(data.readAloud.voiceId).to.equal("alloy");
+    expect(data.readAloud.savedProviderType).to.equal("OpenAI");
+    expect(data.readAloud.savedModelId).to.equal("gpt-4o-mini-tts");
+    expect(data.readAloud.savedVoiceId).to.equal("alloy");
+    expect(data.readAloud.savedChoiceInEffect).to.equal(true);
+  });
+}

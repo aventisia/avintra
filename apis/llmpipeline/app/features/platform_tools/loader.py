@@ -1,7 +1,8 @@
 """Resolve platform (library catalog) tool entries for a chat turn.
 
 Only tools the calling tenant has switched on are loaded: a catalog row must be
-mapped in ``ai_TenantPlatformTools`` and not disabled. Names are matched
+mapped in ``ai_TenantPlatformTools``, not disabled, and still switched on by the
+super admin in ``ai_PlatformTools.IsActive``. Names are matched
 trimmed and case-insensitively against the catalog display name, then against
 the derived Corsair plugin id. A tenant custom tool that owns the same name
 always wins, so its entry is left untouched for the custom store. An explicit
@@ -146,7 +147,7 @@ async def resolve_platform_tools(
     display_index: dict[str, tuple[PlatformTool, bool]] = {}
     plugin_index: dict[str, tuple[PlatformTool, bool]] = {}
     for row, mapping_id in result.all():
-        enabled = mapping_id is not None and not row.is_disabled
+        enabled = mapping_id is not None and not row.is_disabled and row.is_active
         _index_row(display_index, row.name.strip().casefold(), row, enabled, "display name")
         plugin = derive_plugin_id(row.parsed_schema)
         if plugin:

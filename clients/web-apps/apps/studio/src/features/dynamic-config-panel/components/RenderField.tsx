@@ -11,6 +11,7 @@ import {
   ConfigPanelOuputField,
   DCPFieldSchemaType,
 } from "..";
+import { hasAiNodeTabs } from "../constants/ai-node-tabs.constant";
 import { CHAT_AGENT_FIELDS } from "../constants/chat-agent-fields.constant";
 import { useDynamicConfigPanelStore } from "../stores/dcp-store";
 import { CardSelectField } from "./fields-for-form/CardSelectField";
@@ -106,6 +107,7 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
           showJsonOutput={field.showJsonOutput}
           specialty={field.specialty}
           hideByok={field.hideByok}
+          hideGroup={hasAiNodeTabs(useDynamicConfigPanelStore.getState().nodeData?.name)}
         />
       );
     case "tools-config-select":

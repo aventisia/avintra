@@ -1,0 +1,31 @@
+meta {
+  name: Archived agent reports zero versions
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/list?includeArchived=true
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+script:post-response {
+  test("an archived agent reports no counted versions", function() {
+    expect(res.getStatus()).to.equal(200);
+    const flow = res.getBody().data.find(item => item.id === bru.getGlobalEnvVar("AGENT_VERSIONS_ARCHIVED_LATEST_FLOW_ID"));
+    expect(flow).to.not.equal(undefined);
+    expect(flow.isArchived).to.equal(true);
+    expect(flow.versionCount).to.equal(0);
+    expect(flow.versionStatuses).to.deep.equal([]);
+  });
+}
+
+docs {
+  > When the latest version is archived the Build agent is archived and must report
+  > `0 versions`, even if an older version has not been archived.
+}

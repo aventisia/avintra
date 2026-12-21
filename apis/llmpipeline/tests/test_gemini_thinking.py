@@ -31,8 +31,6 @@ def _model(model: str, *, is_voice_agent: bool):
     llm_request = SimpleNamespace(
         credential_name="cred",
         model=model,
-        temperature=1.0,
-        top_p=1.0,
         max_output_tokens=None,
         reasoning_effort="low",
         is_voice_agent=is_voice_agent,
@@ -47,7 +45,9 @@ def _model(model: str, *, is_voice_agent: bool):
 
 
 def test_voice_turn_sends_its_thinking_level():
-    assert _model("gemini-3.8-flash", is_voice_agent=True).thinking_level == "low"
+    chat_model = _model("gemini-3.8-flash", is_voice_agent=True)
+    assert chat_model.thinking_level == "low"
+    assert chat_model.temperature is None
 
 
 def test_non_voice_turn_keeps_the_model_default():
@@ -61,8 +61,6 @@ def test_openrouter_voice_turn_sends_its_effort():
         llm_request = SimpleNamespace(
             credential_name="cred",
             model="google/gemini-3.8-flash",
-            temperature=1.0,
-            top_p=1.0,
             max_output_tokens=None,
             reasoning_effort="low",
             is_voice_agent=is_voice_agent,

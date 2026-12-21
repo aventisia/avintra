@@ -1,0 +1,44 @@
+meta {
+  name: Create the temporary OpenAI provider with STT and TTS models
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-model-provider
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "providerType": "OpenAI",
+      "credentialName": "{{VOICE_TEST_CREDENTIAL_NAME}}",
+      "enabledModelIds": ["gpt-4o-mini-transcribe", "gpt-4o-mini-tts", "gpt-4o-mini"],
+      "enabledModels": [
+          { "modelId": "gpt-4o-mini-transcribe", "capability": "Stt" },
+          { "modelId": "gpt-4o-mini-tts", "capability": "Tts" },
+          { "modelId": "gpt-4o-mini", "capability": "Text" }
+      ],
+      "isDisabled": false
+  }
+}
+
+script:post-response {
+  test("the temporary voice test provider is created", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.message).to.equal("Model provider created successfully.");
+  });
+  if (res.getStatus() == 200 && res.getBody()?.data?.id) {
+      bru.setVar("VOICE_TEST_PROVIDER_ID", res.getBody().data.id);
+  }
+}
+
+docs {
+  > OpenAI carries both speech-to-text and text-to-speech capabilities, so one
+  > provider exercises both sections of the Voice page.
+}

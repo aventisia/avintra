@@ -62,6 +62,8 @@ const saveImportedCanvas = async (flowId: string, payload: FlowImportPayload) =>
     }),
     ...(payload.supportedPlatform && { supportedPlatform: payload.supportedPlatform }),
   });
+
+  return remapped.unlinkedCallAgentLabels;
 };
 
 /**
@@ -102,8 +104,9 @@ export const useImportFlow = () => {
         return;
       }
 
+      let unlinkedCallAgentLabels: string[];
       try {
-        await saveImportedCanvas(createdId, payload);
+        unlinkedCallAgentLabels = await saveImportedCanvas(createdId, payload);
       } catch {
         await queryClient.invalidateQueries({ queryKey: FLOWS_QUERY_KEY });
         toast.error(
@@ -114,6 +117,11 @@ export const useImportFlow = () => {
 
       await queryClient.invalidateQueries({ queryKey: FLOWS_QUERY_KEY });
       toast.success(`Imported agent ${name}`);
+      if (unlinkedCallAgentLabels.length > 0) {
+        toast.success(
+          `Select an agent for Call Agent node${unlinkedCallAgentLabels.length === 1 ? "" : "s"}: ${unlinkedCallAgentLabels.join(", ")}.`,
+        );
+      }
     } catch (error) {
       if (isErrorUnannounced(error)) toast.error(getMutationErrorMessage(error));
     } finally {

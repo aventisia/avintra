@@ -6,13 +6,12 @@ from app.features.llm_providers.services.tool_execution_service import ToolExecu
 from app.features.llm_providers.services.tool_schema_generator_service import ToolSchemaGeneratorService
 from app.features.llm_providers.services.tool_call_extractor import ToolCallExtractor
 from app.features.auth.authenticated_user import User
-import httpx
 from datetime import datetime, timezone
 from app.core.config import settings
-from app.core.http_clients import async_httpx_client
 from app.core.logger import log_exception, logger
 from app.features.llm_providers.llm_providers_schemas import ChatAgentResponse, EmbeddingRequest, EmbeddingResponse, LLMChunkResponse, LLMRequest, LLMResponse
-from app.features.llm_providers.llm_providers_utils import extract_json_from_llm_response, extract_error_message,  _file_input_filename
+from app.features.llm_providers.llm_providers_utils import extract_json_from_llm_response, _file_input_filename
+from app.features.llm_providers.openai_sdk import EMBEDDING_TIMEOUT_SECONDS, GENERATION_TIMEOUT_SECONDS, build_client, create_response, prompt_cache_params, readable_error
 from .llm_providers_base import BaseLLMProvider
 from app.features.llm_providers.llm_job_manager import active_llm_jobs
 from fastapi import HTTPException
@@ -60,6 +59,9 @@ class OpenAIProvider(BaseLLMProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=llm_request.provider,
+                model=llm_request.model,
+                capability="text",
             )
 
             if credential:
@@ -83,26 +85,16 @@ class OpenAIProvider(BaseLLMProvider):
         default_llm_response_obj = self._create_initial_llm_response_with_defaults(llm_request)
         start_time = time.perf_counter()
         
-        # Get request payload and headers
-        request_payload, request_headers = self._create_request_payload_and_headers(llm_request, user)
-        
-        # Set a long timeout for potentially lengthy responses
-        timeout = httpx.Timeout(600.0) # 10 minutes
-        
+        request_payload = self._create_request_payload(llm_request, user)
+        request_payload.pop("stream", None)
+
         # Send request to OpenAI API
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.post(
-                    f"{self.api_url.rstrip('/')}/responses",
-                    json=request_payload,
-                    headers=request_headers,
-                )
-                
-                # Validate the HTTP response and raise an exception for non-2xx status codes
-                response.raise_for_status()
+            async with build_client(self.api_key, self.api_url, GENERATION_TIMEOUT_SECONDS) as client:
+                response = await create_response(client, request_payload)
 
                 # Convert the OpenAI Responses API result into a Python dictionary
-                response_data = response.json()
+                response_data = response.model_dump(mode="json")
 
                 # Initialize the final output container
                 raw_output = None
@@ -176,7 +168,7 @@ class OpenAIProvider(BaseLLMProvider):
 
             default_llm_response_obj.status = "failed"
             default_llm_response_obj.finish_reason = "error"
-            default_llm_response_obj.error = extract_error_message(e)
+            default_llm_response_obj.error = readable_error(e, self.api_key)
             default_llm_response_obj.created_on = datetime.now(timezone.utc)
             default_llm_response_obj.time_taken = round(time.perf_counter() - start_time, 2)
 
@@ -198,6 +190,9 @@ class OpenAIProvider(BaseLLMProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=llm_request.provider,
+                model=llm_request.model,
+                capability="text",
             )
 
             if credential:
@@ -226,101 +221,87 @@ class OpenAIProvider(BaseLLMProvider):
         default_llm_response_obj = self._create_initial_llm_response_with_defaults(llm_request)
         start_time = time.perf_counter()
         
-        # Get request payload and headers
-        request_payload, request_headers = self._create_request_payload_and_headers(llm_request)
-        
-        # Set a long timeout for potentially lengthy responses
-        timeout = httpx.Timeout(600.0) # 10 minutes
-        
+        request_payload = self._create_request_payload(llm_request, user)
+        request_payload["stream"] = True
+
         # Send streaming request to OpenAI API
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
-                async with client.stream(
-                    "POST",
-                    f"{self.api_url.rstrip('/')}/responses",
-                    json=request_payload,
-                    headers=request_headers,
-                ) as response:
-                    # Handle response
-                    response.raise_for_status()
-                    
-                    # Stream response lines from OpenAI API
-                    async for line in response.aiter_lines():
-                        # Check for job cancellation
-                        if job_id not in active_llm_jobs:
-                            logger.debug(f"Job {job_id} cancelled. Stopping OpenAI stream.")
-                            break
-                        
-                        # Process each line
-                        line = line.strip()
-                        if not line.startswith("data:"):
-                            continue  # Skip event lines and others
+            async with build_client(self.api_key, self.api_url, GENERATION_TIMEOUT_SECONDS) as client:
+                stream = await create_response(client, request_payload)
+                async for event in stream:
+                    # Check for job cancellation
+                    if job_id not in active_llm_jobs:
+                        logger.debug(f"Job {job_id} cancelled. Stopping OpenAI stream.")
+                        await stream.close()
+                        break
 
-                        # Get content from chunk and yield as LLMChunkResponse
-                        try:
-                            json_str = line[len("data:"):].strip() # Remove the 'data:' prefix
-                            chunk = json.loads(json_str)
-                            chunk_delta = chunk.get("delta", "")
-                            event_type = chunk.get("type")
-                            
-                            # Adjust event_type to remove "response." prefix if present
-                            if event_type and event_type.startswith("response."):
-                                event_type = event_type.replace("response.", "")
-                            
-                            # Break if completed and yield the final llm response
-                            if event_type in ("completed", "incomplete", "failed"):
-                                full_response = chunk.get("response", {})
-                                
-                                # Extract output text using robust helper method
-                                raw_output = self._extract_output_text_from_response(full_response)
-                                
-                                # Handle is_json_output if requested
-                                output = extract_json_from_llm_response(raw_output) if llm_request.is_json_output else raw_output
-                                
-                                final_llm_response = self._create_final_llm_response(llm_request, default_llm_response_obj, start_time, output, user.access_token, full_response, user.space_id)
-                                yield final_llm_response.model_dump_json() + "\n"
+                    # Get content from chunk
+                    try:
+                        chunk = event.model_dump(mode="json")
+                    except Exception as chunk_exc:
+                        log_exception(logger, chunk_exc, f"[STREAMING] Failed to parse OpenAI stream chunk: {chunk_exc}")
+                        continue
+
+                    chunk_delta = chunk.get("delta", "")
+                    event_type = chunk.get("type")
+
+                    # Adjust event_type to remove "response." prefix if present
+                    if event_type and event_type.startswith("response."):
+                        event_type = event_type.replace("response.", "")
+
+                    # Break if completed and yield the final llm response
+                    if event_type in ("completed", "incomplete", "failed"):
+                        full_response = chunk.get("response", {})
+
+                        # Extract output text using robust helper method
+                        raw_output = self._extract_output_text_from_response(full_response)
+
+                        tool_calls = ToolCallExtractor.extract_openai_tool_calls(
+                            full_response
+                        )
+                        if tool_calls:
+                            tool_outputs = await ToolExecutionService.execute_tool_calls(
+                                tool_calls,
+                                llm_request,
+                                user,
+                                should_stop=lambda: job_id not in active_llm_jobs,
+                            )
+                            if job_id not in active_llm_jobs:
+                                await stream.close()
                                 break
-                            
-                            # Stream chunk delta if available
-                            if event_type == "output_text.delta" and chunk_delta:
-                                buffer_output += chunk_delta # Accumulate output in buffer for json/structured output
-                                if not llm_request.is_json_output:
-                                    chunk_response.output = chunk_delta
-                                    yield chunk_response.model_dump_json() + "\n"
-                        except Exception as chunk_exc:
-                            log_exception(logger, chunk_exc, f"[STREAMING] Failed to parse OpenAI stream chunk: {chunk_exc}")
+                            raw_output = self._build_chat_agent_output(
+                                conversation=raw_output,
+                                tool_outputs=tool_outputs
+                            )
+
+                        # Handle is_json_output if requested
+                        output = extract_json_from_llm_response(raw_output) if llm_request.is_json_output else raw_output
+
+                        final_llm_response = self._create_final_llm_response(llm_request, default_llm_response_obj, start_time, output, user.access_token, full_response, user.space_id)
+                        yield final_llm_response.model_dump_json() + "\n"
+                        break
+
+                    # Stream chunk delta if available
+                    if event_type == "output_text.delta" and chunk_delta:
+                        buffer_output += chunk_delta # Accumulate output in buffer for json/structured output
+                        if not llm_request.is_json_output:
+                            chunk_response.output = chunk_delta
+                            yield chunk_response.model_dump_json() + "\n"
         except HTTPException:
             raise
         except Exception as e:
             log_exception(logger, e, "OpenAI provider stream error")
             default_llm_response_obj.status = "failed"
             default_llm_response_obj.finish_reason = "error"
-            default_llm_response_obj.error = extract_error_message(e)
+            default_llm_response_obj.error = readable_error(e, self.api_key)
             default_llm_response_obj.created_on = datetime.now(timezone.utc)
             default_llm_response_obj.time_taken = round(time.perf_counter() - start_time, 2)
             
             yield default_llm_response_obj.model_dump_json() + "\n"
             
             
-    # async def _post_response(
-    #         self,
-    #         client: httpx.AsyncClient,
-    #         payload: dict,
-    #         headers: dict,
-    #     ) -> dict:
-
-    #         response = await client.post(
-    #             f"{self.api_url}/responses",
-    #             json=payload,
-    #             headers=headers,
-    #         )
-
-    #         response.raise_for_status()
-
-    #         return response.json()
-    
-    # Helper: Create request payload and headers
-    def _create_request_payload_and_headers(self, llm_request: LLMRequest, user: User=None) -> tuple:
+    # Helper: Create request payload
+    def _create_request_payload(self, llm_request: LLMRequest, user: User=None) -> dict:
         
         # Convert LLMMessage objects to dicts if input is a list
         if isinstance(llm_request.input, str):
@@ -348,11 +329,11 @@ class OpenAIProvider(BaseLLMProvider):
         request_payload = {
             "model": llm_request.model,
             "input": input_serialized, # Can be string or list of messages (as dicts)
-            "temperature": llm_request.temperature,
-            "top_p": llm_request.top_p,
             "stream": llm_request.stream,
             "store": False # Disabling openai parameter to store the generated model response for later retrieval via API.
         }
+        if user is not None:
+            request_payload.update(prompt_cache_params(user.tenant_id, user.space_id, llm_request.ref_type, llm_request.ref_id))
 
         if llm_request.is_chat_agent and llm_request.generate_followup_messages:
             request_payload["text"] = {
@@ -372,11 +353,6 @@ class OpenAIProvider(BaseLLMProvider):
             )
             request_payload["tool_choice"] = "auto"
             
-        request_headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.api_key}"
-        }
-        
         # If json_schema is provided, set up text as per OpenAI API
         if llm_request.json_schema:
             schema = json.loads(llm_request.json_schema) if isinstance(llm_request.json_schema, str) else llm_request.json_schema
@@ -438,8 +414,7 @@ class OpenAIProvider(BaseLLMProvider):
                         "file_data": base64_uri
                     })
 
-        # Return both payload and headers
-        return request_payload, request_headers
+        return request_payload
     
     # Helper: Extract output text from OpenAI response structure
     def _extract_output_text_from_response(self, response_data: dict) -> str:
@@ -471,8 +446,6 @@ class OpenAIProvider(BaseLLMProvider):
             output="",
             status=None,
             finish_reason=None,
-            temperature=llm_request.temperature,
-            top_p=llm_request.top_p,
             stream=llm_request.stream,
             max_output_tokens=llm_request.max_output_tokens,
             is_json_output=llm_request.is_json_output,
@@ -758,7 +731,13 @@ class OpenAIProvider(BaseLLMProvider):
             }
 
         # Resolve the vault credential name for attribution
-        credential_name = resolve_credential_name(llm_request.credential_name, jwt=jwt)
+        credential_name = resolve_credential_name(
+            llm_request.credential_name,
+            jwt=jwt,
+            provider=llm_request.provider,
+            model=llm_request.model,
+            capability="text",
+        )
 
         # Helper to build entry (DRY)
         def build_entry(service_type, tokens):
@@ -807,6 +786,9 @@ class OpenAIProvider(BaseLLMProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=embedding_request.provider,
+                model=embedding_request.model,
+                capability="embedding",
             )
 
             if credential:
@@ -840,23 +822,10 @@ class OpenAIProvider(BaseLLMProvider):
         if embedding_request.dimensions:
             request_payload["dimensions"] = embedding_request.dimensions
 
-        request_headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.api_key}"
-        }
-
-        timeout = httpx.Timeout(300.0)
-
         try:
-            response = await async_httpx_client().post(
-                f"{self.api_url.rstrip('/')}/embeddings",
-                json=request_payload,
-                headers=request_headers,
-                timeout=timeout,
-            )
-
-            response.raise_for_status()
-            response_data = response.json()
+            async with build_client(self.api_key, self.api_url, EMBEDDING_TIMEOUT_SECONDS) as client:
+                response = await client.embeddings.create(**request_payload)
+            response_data = response.model_dump(mode="json")
 
             # Extract embeddings
             embeddings = [item["embedding"] for item in response_data.get("data", [])]
@@ -925,7 +894,7 @@ class OpenAIProvider(BaseLLMProvider):
                 model=embedding_request.model,
                 embeddings=[],
                 status="failed",
-                error=str(e)
+                error=readable_error(e, self.api_key)
             )
         
     def _build_embedding_credit_usage(
@@ -1007,7 +976,13 @@ class OpenAIProvider(BaseLLMProvider):
             return []
 
         # Resolve the vault credential name for attribution
-        credential_name = resolve_credential_name(embedding_request.credential_name, jwt=jwt)
+        credential_name = resolve_credential_name(
+            embedding_request.credential_name,
+            jwt=jwt,
+            provider=embedding_request.provider,
+            model=embedding_request.model,
+            capability="embedding",
+        )
 
         # Build and return usage payload
         return [{

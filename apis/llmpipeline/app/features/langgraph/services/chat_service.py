@@ -55,6 +55,10 @@ from app.features.langgraph.services.tool_approval import (
     pending_approval_tool_calls,
     verify_pause_owner,
 )
+from app.features.langgraph.services.connector_resume_gate import (
+    paused_tool_calls,
+    validate_resumed_connector_tools,
+)
 from app.features.langgraph.services.conversation_service import (
     ConversationService,
     conversation_service,
@@ -64,11 +68,13 @@ from app.features.langgraph.services.credit_usage_service import (
     credit_usage_service,
 )
 from app.features.langgraph.skills.skill_loader import (
+    SKILL_SOURCE_AUTOMATIC,
+    SKILL_SOURCE_TYPED,
     load_custom_skills,
     load_platform_skills,
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
-from app.features.langgraph.tools.tool_config_utils import expand_tool_config
+from app.features.langgraph.tools.tool_config_utils import expand_tool_config, field
 from app.features.langgraph.tools.tool_loader import load_platform_tools
 from app.features.langgraph.tools.tool_registry import ToolRegistry
 from app.features.langgraph.tools.tool_resolver import (
@@ -110,6 +116,32 @@ _held_voice_turn_guards: ContextVar[frozenset[str]] = ContextVar(
     "held_voice_turn_guards",
     default=frozenset(),
 )
+
+
+def _reconnect_credential_id(message: Any) -> str | None:
+    """Return the credential a reconnect_required tool result points at."""
+
+    reconnect = (getattr(message, "additional_kwargs", None) or {}).get(
+        "worc_reconnect"
+    )
+    return reconnect.get("credential_id") if isinstance(reconnect, dict) else None
+
+
+def _reconnect_credential_scope(message: Any) -> str | None:
+    """Return the scope of the credential a reconnect marker points at."""
+
+    reconnect = (getattr(message, "additional_kwargs", None) or {}).get(
+        "worc_reconnect"
+    )
+    return reconnect.get("scope") if isinstance(reconnect, dict) else None
+
+
+def _tool_status(message: Any) -> str:
+    """Surface a reconnect marker instead of the transport-level error status."""
+
+    if _reconnect_credential_id(message):
+        return "reconnect_required"
+    return getattr(message, "status", "success")
 
 
 class ChatService:
@@ -567,6 +599,46 @@ class ChatService:
                     "No paused conversation found for this approval request."
                 )
             config = self._thread_config(conversation_id)
+            # IMPORTANT NOTE: resume replays checkpointed credentials and tool
+            # config; re-check the Home chat connector catalog against fresh
+            # DB state before any tool executes, and fail the whole resume if
+            # a switch, row, action or credential was revoked while paused.
+            has_landing_connectors = any(
+                str(field(c, "user_tool_id", "") or "").strip()
+                for c in (request.tool_config or [])
+            )
+            if db_session is not None and has_landing_connectors:
+                paused_calls = None
+                try:
+                    state = await graph.aget_state(config)
+                    paused_calls = paused_tool_calls(state)
+                except Exception:
+                    logger.exception(
+                        "Failed to read paused approval state. conversation_id=%s",
+                        conversation_id,
+                    )
+                reasons: list[str] = []
+                available = paused_calls is not None and await validate_resumed_connector_tools(
+                    paused_calls,
+                    request,
+                    user,
+                    db_session,
+                    reasons,
+                )
+                if not available:
+                    logger.warning(
+                        "Refusing approval resume for conversation %s: %s",
+                        conversation_id,
+                        "; ".join(reasons) or "paused state could not be read",
+                    )
+                    yield LLMChunkResponse(
+                        provider=request.provider,
+                        model=request.model,
+                        output="Tool no longer available.",
+                        type="error",
+                        conversation_id=conversation_id,
+                    )
+                    return
             request_messages: list[BaseMessage] = []
             persisted_ids: set[str | None] = set()
             # ``Command(resume={})`` is treated by LangGraph as "no resume" and
@@ -862,7 +934,9 @@ class ChatService:
                             "name": tool_name,
                             "args": meta.get("args", {}),
                             "content": getattr(output, "content", ""),
-                            "status": getattr(output, "status", "success"),
+                            "status": _tool_status(output),
+                            "credential_id": _reconnect_credential_id(output),
+                            "credential_scope": _reconnect_credential_scope(output),
                         },
                         type="tool_call",
                         conversation_id=conversation_id,
@@ -922,8 +996,12 @@ class ChatService:
                                     or "",
                                     "args": meta.get("args", {}),
                                     "content": getattr(message, "content", ""),
-                                    "status": getattr(
-                                        message, "status", "success"
+                                    "status": _tool_status(message),
+                                    "credential_id": _reconnect_credential_id(
+                                        message
+                                    ),
+                                    "credential_scope": _reconnect_credential_scope(
+                                        message
                                     ),
                                 },
                                 type="tool_call",
@@ -933,23 +1011,40 @@ class ChatService:
                     # request. Unlike mere configuration, a selection means the
                     # skill instructions were injected into the model prompt.
                     if node_name == "agent_selector":
-                        selected_skills = (output.get("metadata") or {}).get(
+                        selector_metadata = output.get("metadata") or {}
+                        selected_skills = selector_metadata.get(
                             "selected_skills"
                         ) or []
+                        skill_sources = selector_metadata.get(
+                            "skill_sources"
+                        )
                         for skill in selected_skills:
                             skill_name = (
                                 skill.get("name")
                                 if isinstance(skill, dict)
                                 else getattr(skill, "name", None)
                             )
-                            if skill_name:
-                                yield LLMChunkResponse(
-                                    provider=request.provider,
-                                    model=request.model,
-                                    output={"name": skill_name},
-                                    type="skill",
-                                    conversation_id=conversation_id,
+                            if not skill_name:
+                                continue
+                            frame_output: dict[str, str] = {
+                                "name": skill_name
+                            }
+                            if isinstance(skill_sources, dict):
+                                source = skill_sources.get(
+                                    str(skill_name).casefold()
                                 )
+                                if source in (
+                                    SKILL_SOURCE_TYPED,
+                                    SKILL_SOURCE_AUTOMATIC,
+                                ):
+                                    frame_output["source"] = source
+                            yield LLMChunkResponse(
+                                provider=request.provider,
+                                model=request.model,
+                                output=frame_output,
+                                type="skill",
+                                conversation_id=conversation_id,
+                            )
                     if (
                         not request.is_temp_chat
                         and db_session is not None
@@ -2441,8 +2536,6 @@ class ChatService:
             output="",
             status=None,
             finish_reason=None,
-            temperature=request.temperature,
-            top_p=request.top_p,
             stream=request.stream,
             max_output_tokens=request.max_output_tokens,
             is_json_output=request.is_json_output,
@@ -2568,15 +2661,14 @@ class ChatService:
 
         if isinstance(output, dict):
             text_value = output.get("text")
-            text = (
-                text_value
-                if isinstance(text_value, str)
-                else json.dumps(
-                    text_value if text_value is not None else output,
-                    ensure_ascii=False,
-                    default=str,
+            if isinstance(text_value, str):
+                text = text_value
+            elif text_value is not None:
+                text = json.dumps(text_value, ensure_ascii=False, default=str)
+            else:
+                text = self._chart_fence(output) or json.dumps(
+                    output, ensure_ascii=False, default=str
                 )
-            )
             tools = output.get("tools", [])
 
             if include_followups:
@@ -2587,7 +2679,7 @@ class ChatService:
             # Chat agents sometimes return JSON strings even when the request
             # does not explicitly set ``is_json_output`` (custom prompt).
             parsed = self._extract_chat_agent_json_response(output)
-            if isinstance(parsed, dict):
+            if isinstance(parsed, dict) and "text" in parsed:
                 text_value = parsed.get("text")
                 text = (
                     text_value
@@ -2601,6 +2693,13 @@ class ChatService:
                 if include_followups:
                     followup_messages = parsed.get("followup_messages", [])
                     recommended_actions = parsed.get("recommended_actions", [])
+            elif (
+                isinstance(parsed, dict)
+                and "```chart" not in output.lower()
+                and (fence := self._chart_fence(parsed))
+            ):
+                # A bare chart object has no fence for the chat to render; wrap it.
+                text = fence
             else:
                 text = output
 
@@ -2638,6 +2737,21 @@ class ChatService:
             return extract_json_from_llm_response(output)
 
         return output
+
+    @staticmethod
+    def _chart_fence(spec: Any) -> str | None:
+        """Wrap a bare chart object in its fence, or None when it is not a chart spec."""
+        if not isinstance(spec, dict):
+            return None
+        if spec.get("type") not in ("bar", "line", "area", "pie"):
+            return None
+        if not isinstance(spec.get("x"), str):
+            return None
+        if not isinstance(spec.get("series"), list) or not isinstance(
+            spec.get("data"), list
+        ):
+            return None
+        return "```chart\n" + json.dumps(spec, ensure_ascii=False) + "\n```"
 
     @staticmethod
     def _extract_chat_agent_json_response(text: str) -> Any:

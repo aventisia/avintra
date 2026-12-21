@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import posixpath
-import re
 from collections.abc import Collection, Sequence
 
 from langchain_core.tools import tool
@@ -13,6 +13,7 @@ from app.features.langgraph.skills.skill_loader import (
     runnable_skill_files,
     skill_files,
     skill_matches_env,
+    skill_sandbox_folder,
 )
 from app.features.langgraph.tools.sandbox.attachment_staging_ee import Attachment
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
@@ -21,15 +22,21 @@ from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
     run_python_call,
     sandbox_offered,
 )
+from app.features.langgraph.tools.sandbox.skill_staging_ee import unpack_code, zip_files
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 RUN_SKILL_SCRIPT_TOOL_NAME = "run_skill_script"
-SKILLS_DIR = "skills"
 AUDIT_MARKER = "# AVINTRA-SKILL-RUN"
+MAX_SKILL_FILES = 100
 
 
 @tool
-async def run_skill_script(skill_name: str, file_name: str, inputs: dict | None = None) -> dict:
+async def run_skill_script(
+    skill_name: str,
+    file_name: str,
+    inputs: dict | None = None,
+    arguments: list[str] | None = None,
+) -> dict:
     """
     Run a Python script that a skill ships, in a private, isolated sandbox.
 
@@ -37,13 +44,18 @@ async def run_skill_script(skill_name: str, file_name: str, inputs: dict | None 
     the saved script from the skill into the sandbox before running it, so never pass its code.
     Files written to /workspace/outputs/ are attached to the chat (png, jpg, svg, csv, json, txt,
     html, pdf, xlsx, docx, pptx; up to 10 MB each). The script receives the inputs as a JSON
-    string in its first argument. It has the same packages, limits and closed network as
-    run_python.
+    string in its first argument, followed by any arguments, which it reads like ordinary
+    command-line arguments (sys.argv). Passing arguments without inputs leaves the JSON string out,
+    so for a script that reads only command-line options pass arguments, [] for none. The skill's
+    other text files are copied beside it at the same relative paths. Files the user attached to the
+    chat are in /workspace/inputs/ under their own names as the original files. It has the same packages,
+    limits and closed network as run_python.
 
     Args:
         skill_name: Exact name of the skill that ships the script.
-        file_name: Exact file name of the runnable script.
+        file_name: Exact file name, with its folder, of the runnable script.
         inputs: Optional JSON object the script reads from its first argument.
+        arguments: Optional command-line arguments passed to the script in order.
 
     Returns:
         Exit code, stdout, stderr, and the files saved to the chat.
@@ -99,30 +111,36 @@ async def run_skill_script_call(
     if script is None:
         return "That file is not a runnable script of the selected skill.", True
 
-    name = _safe_name(script.get("file_name"))
+    name = _safe_path(script.get("file_name"))
     if name is None or not _is_python(script):
         return "That skill script cannot be run.", True
 
-    folder = _skill_folder(skill)
-    files: dict[str, bytes] = {}
-    for file_info in skill_files(skill):
-        file_name = _safe_name(file_info.get("file_name"))
-        content = file_info.get("content")
-        if file_name is not None and content is not None and _is_python(file_info):
-            files[f"{folder}/{file_name}"] = str(content).encode("utf-8")
+    folder = skill_sandbox_folder(skill)
+    files = _sandbox_files(skill)
+    if len(files) > MAX_SKILL_FILES:
+        return f"That skill has more than {MAX_SKILL_FILES} files, too many to run its script.", True
 
     inputs = args.get("inputs")
     if not isinstance(inputs, dict):
         inputs = {}
+    arguments = args.get("arguments")
     script_path = f"{folder}/{name}"
+    script_dir = posixpath.dirname(script_path)
+    argv = [script_path]
+    if inputs or not isinstance(arguments, list):
+        argv.append(json.dumps(inputs))
+    if isinstance(arguments, list):
+        argv.extend(str(item) for item in arguments)
     audit = json.dumps(
         {"skill": skill.name, "script": name}, ensure_ascii=False
     )
+    archive_path = f"{folder}.zip"
     code = (
         f"{AUDIT_MARKER} {audit}\n"
+        f"{unpack_code(archive_path)}"
         "import runpy, sys\n"
-        f"sys.path.insert(0, {folder!r})\n"
-        f"sys.argv = [{script_path!r}, {json.dumps(inputs)!r}]\n"
+        f"sys.path[:0] = [{script_dir!r}, {folder!r}]\n"
+        f"sys.argv = {argv!r}\n"
         f"runpy.run_path({script_path!r}, run_name='__main__')\n"
     )
     timeout_s = _saved_timeout(script)
@@ -132,20 +150,43 @@ async def run_skill_script_call(
         {"code": code, "timeout_seconds": timeout_s},
         backend,
         attachments=attachments,
-        files=files,
+        files={archive_path: await asyncio.to_thread(zip_files, files)},
     )
 
 
-def _safe_name(value) -> str | None:
-    name = str(value or "")
-    if (
-        not name
-        or "\\" in name
-        or ".." in name.split("/")
-        or name != posixpath.basename(name)
-    ):
+def skill_files_for_run_python(
+    skills: list | None, user: User | None, script_skill_names: Collection[str]
+) -> dict[str, bytes]:
+    allowed = {name.casefold() for name in script_skill_names}
+    files: dict[str, bytes] = {}
+    for skill in normalize_skill_configs(skills):
+        if (
+            skill.name.casefold() in allowed
+            and skill_matches_env(skill, getattr(user, "env_type", None))
+            and runnable_skill_files(skill)
+        ):
+            files.update(_sandbox_files(skill))
+    return files
+
+
+def _sandbox_files(skill) -> dict[str, bytes]:
+    folder = skill_sandbox_folder(skill)
+    files: dict[str, bytes] = {}
+    for file_info in skill_files(skill):
+        file_name = _safe_path(file_info.get("file_name"))
+        content = file_info.get("content")
+        if file_name is not None and content is not None:
+            files[f"{folder}/{file_name}"] = str(content).encode("utf-8")
+    return files
+
+
+def _safe_path(value) -> str | None:
+    path = str(value or "")
+    if not path or "\\" in path or "\0" in path or path.startswith("/"):
         return None
-    return name
+    if any(part in ("", ".", "..") for part in path.split("/")):
+        return None
+    return path
 
 
 def _is_python(file_info: dict) -> bool:
@@ -153,12 +194,6 @@ def _is_python(file_info: dict) -> bool:
     return name.lower().endswith(".py") or str(
         file_info.get("file_type") or ""
     ).casefold() == "python"
-
-
-def _skill_folder(skill) -> str:
-    skill_id = str(skill.metadata.get("skill_id") or "")
-    folder = re.sub(r"[^A-Za-z0-9_-]", "_", skill_id or skill.name)[:64]
-    return f"{SKILLS_DIR}/{folder or 'skill'}"
 
 
 def _saved_timeout(file_info: dict) -> int:

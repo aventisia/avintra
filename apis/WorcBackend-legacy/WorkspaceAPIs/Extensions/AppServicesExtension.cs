@@ -166,6 +166,7 @@ public static class AppServicesExtension
         services.AddScoped<IOnPremModelService, OnPremModelService>();
         services.AddScoped<ITenantModelProviderService, TenantModelProviderService>();
         services.AddScoped<ICodeAuditService, CodeAuditService>();
+        services.AddScoped<ITenantVoiceSettingsService, TenantVoiceSettingsService>();
         services.AddScoped<ILLMProviderService, LLMProviderService>();
         services.AddScoped<IManageTenantService, ManageTenantService>();
         services.AddScoped<ISpaceSummaryService, SpaceSummaryService>();
@@ -194,6 +195,8 @@ public static class AppServicesExtension
         services.AddScoped<IKnowledgeBaseFileService, KnowledgeBaseFileService>();
         services.AddScoped<ISkillRegistryService, SkillRegistryService>();
         services.AddScoped<ISkillRegistryFileService, SkillRegistryFileService>();
+        services.AddScoped<ISkillRegistryVersionService, SkillRegistryVersionService>();
+        services.AddScoped<ISkillRegistryVersionRecorder, SkillRegistryVersionRecorder>();
         services.AddScoped<IJobExecutionLogService, JobExecutionLogService>();
         services.AddScoped<INodeExecutionLogService, NodeExecutionLogService>();
         services.AddScoped<IResourceUserAccessService, ResourceUserAccessService>();
@@ -202,6 +205,7 @@ public static class AppServicesExtension
         services.AddScoped<IMachineAuthService, MachineAuthService>();
         services.AddScoped<IToolService, ToolService>();
         services.AddScoped<IToolCatalogService, ToolCatalogService>();
+        services.AddScoped<IUserToolService, UserToolService>();
         services.AddScoped<IToolVerificationService, ToolVerificationService>();
         services.AddScoped<IPlatformToolTenantService, PlatformToolTenantService>();
         services.AddScoped<ITenantTicketService, TenantTicketService>();

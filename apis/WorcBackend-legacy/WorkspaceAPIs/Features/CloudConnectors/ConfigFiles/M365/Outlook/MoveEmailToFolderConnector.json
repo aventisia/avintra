@@ -1,7 +1,7 @@
 {
   "name": "MoveEmailToFolder",
   "description": "Moves an email message to a specified folder within a mailbox using Microsoft Graph.",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "@rahmat",
   "supportedPlatforms": ["cloud", "windows"],
   "errorHandling": "standard",
@@ -36,7 +36,7 @@
       "type": "text",
       "name": "FolderName",
       "label": "Target Folder Name",
-      "description": "The display name of the destination folder where the email should be moved. The folder must already exist in the mailbox.",
+      "description": "The display name of the destination folder, or a slash-separated path to a subfolder (for example Inbox/Invoices/2026). Built-in folders (Inbox, Drafts, Sent Items, Deleted Items, Junk Email, Archive, Outbox) can be named in English in any mailbox language. The folder must already exist in the mailbox.",
       "defaultValue": ""
     },
     {

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from contextlib import aclosing
 
 from fastapi import HTTPException
 from fastapi.responses import StreamingResponse
@@ -16,6 +17,7 @@ from app.utils.file_converter_utils import (
 )
 
 from app.features.llm_providers.provider_dispatcher import decide
+from . import openai_text
 from .kb_integration import augment_with_kb_context
 from .skill_integration import augment_with_skill_context
 from ..core.credit_utils import (
@@ -216,6 +218,13 @@ def _post_credit_usage(req: LLMGenerationRequest, resp: LLMGenerationResponse, u
                     service, resp.input_tokens, req.ref_type, req.ref_id, req.ref_name,
                     req.action, triggered_by_agent=req.ref_name, space_id=user.space_id,
                 ))
+        if (resp.input_cached_tokens or 0) > 0:
+            service = get_credit_service_type(req.provider, req.model, "cache")
+            if service:
+                entries.append(build_credit_entry(
+                    service, resp.input_cached_tokens, req.ref_type, req.ref_id, req.ref_name,
+                    req.action, triggered_by_agent=req.ref_name, space_id=user.space_id,
+                ))
         if (resp.output_tokens or 0) > 0:
             service = get_credit_service_type(req.provider, req.model, "output")
             if service:
@@ -233,13 +242,28 @@ def _post_byok_usage(req: LLMGenerationRequest, resp: LLMGenerationResponse, use
     if not should_record_byok(req.credential_name):
         return
     try:
-        display_name = resolve_credential_name(req.credential_name, user)
+        display_name = resolve_credential_name(
+            req.credential_name,
+            user,
+            provider=req.provider,
+            model=req.model,
+            capability="text",
+        )
         entries = []
         if (resp.input_tokens or 0) > 0:
             service = get_credit_service_type(req.provider, req.model, "input")
             if service:
                 entries.append(build_byok_entry(
                     service, req.provider, req.model, resp.input_tokens, "Tokens",
+                    req.credential_name,
+                    req.ref_type, req.ref_id, req.ref_name, req.action, triggered_by_agent=req.ref_name, space_id=user.space_id,
+                    display_name=display_name,
+                ))
+        if (resp.input_cached_tokens or 0) > 0:
+            service = get_credit_service_type(req.provider, req.model, "cache")
+            if service:
+                entries.append(build_byok_entry(
+                    service, req.provider, req.model, resp.input_cached_tokens, "Tokens",
                     req.credential_name,
                     req.ref_type, req.ref_id, req.ref_name, req.action, triggered_by_agent=req.ref_name, space_id=user.space_id,
                     display_name=display_name,
@@ -274,13 +298,23 @@ class GenerationService:
         messages = _messages_from_request(req)
         response_format = _build_response_format(req)
         start = time.perf_counter()
+        cached_tokens = 0
         try:
-            result = await self._litellm.chat_completion(
-                req,
-                messages=messages,
-                response_format=response_format,
-                user=user,
-            )
+            if req.provider == "openai":
+                served = await openai_text.generate(req, messages, response_format, user)
+                output, finish_reason = served.output, served.finish_reason
+                usage = {"prompt_tokens": served.input_tokens, "completion_tokens": served.output_tokens}
+                cached_tokens = served.input_cached_tokens
+            else:
+                result = await self._litellm.chat_completion(
+                    req,
+                    messages=messages,
+                    response_format=response_format,
+                    user=user,
+                )
+                output = self._extract_output(result)
+                usage = getattr(result, "usage", None) or {}
+                finish_reason = self._extract_finish_reason(result)
         except HTTPException:
             raise
         except Exception as e:
@@ -293,9 +327,6 @@ class GenerationService:
                 ),
             )
 
-        output = self._extract_output(result)
-        usage = getattr(result, "usage", None) or {}
-        finish_reason = self._extract_finish_reason(result)
         response = LLMGenerationResponse(
             provider=req.provider,
             model=req.model,
@@ -303,11 +334,10 @@ class GenerationService:
             status=_map_finish_reason_to_status(finish_reason),
             finish_reason=finish_reason,
             max_output_tokens=req.max_output_tokens,
-            temperature=req.temperature or 1.0,
-            top_p=req.top_p or 1.0,
             stream=False,
             time_taken=round(time.perf_counter() - start, 2),
             input_tokens=usage.get("prompt_tokens", 0),
+            input_cached_tokens=cached_tokens,
             output_tokens=usage.get("completion_tokens", 0),
             is_json_output=req.is_json_output,
             credential_name=req.credential_name,
@@ -346,41 +376,63 @@ class GenerationService:
             # Token usage is only present on the final stream chunk; capture it
             # so the response carries accurate input/output token counts.
             input_tokens = 0
+            input_cached_tokens = 0
             output_tokens = 0
             start = time.perf_counter()
             try:
-                # chat_completion is an async method: await it to obtain the
-                # stream's async generator before iterating.
-                stream = await self._litellm.chat_completion(
-                    req,
-                    messages=messages,
-                    response_format=response_format,
-                    user=user,
-                )
-                async for chunk in stream:
-                    if not v2_job_manager.is_active(job_id):
-                        cancelled = True
-                        break
-                    delta = getattr(chunk, "choices", None)
-                    text = ""
-                    if delta and delta[0].delta:
-                        text = delta[0].delta.content or ""
-                        finish_reason = getattr(delta[0], "finish_reason", None) or finish_reason
-                    # Providers emit a final chunk carrying a `usage` object
-                    # (prompt_tokens / completion_tokens). Capture it when present.
-                    usage = getattr(chunk, "usage", None)
-                    if usage:
-                        input_tokens = usage.get("prompt_tokens", 0) or 0
-                        output_tokens = usage.get("completion_tokens", 0) or 0
-                    if text:
-                        streamed_text.append(text)
-                        chunk_dto = LLMGenerationChunk(
-                            provider=req.provider,
-                            model=req.model,
-                            output=text,
-                            conversation_id=req.conversation_id,
-                        )
-                        yield chunk_dto.model_dump_json() + "\n"
+                if req.provider == "openai":
+                    # IMPORTANT NOTE: aclosing closes the OpenAI stream at the cancel break, so generation stops being billed at once.
+                    async with aclosing(openai_text.stream(req, messages, response_format, user)) as pieces:
+                        async for piece in pieces:
+                            if not v2_job_manager.is_active(job_id):
+                                cancelled = True
+                                break
+                            if piece.final:
+                                finish_reason = piece.final.finish_reason
+                                input_tokens = piece.final.input_tokens
+                                input_cached_tokens = piece.final.input_cached_tokens
+                                output_tokens = piece.final.output_tokens
+                            if piece.text:
+                                streamed_text.append(piece.text)
+                                yield LLMGenerationChunk(
+                                    provider=req.provider,
+                                    model=req.model,
+                                    output=piece.text,
+                                    conversation_id=req.conversation_id,
+                                ).model_dump_json() + "\n"
+                else:
+                    # chat_completion is an async method: await it to obtain the
+                    # stream's async generator before iterating.
+                    stream = await self._litellm.chat_completion(
+                        req,
+                        messages=messages,
+                        response_format=response_format,
+                        user=user,
+                    )
+                    async for chunk in stream:
+                        if not v2_job_manager.is_active(job_id):
+                            cancelled = True
+                            break
+                        delta = getattr(chunk, "choices", None)
+                        text = ""
+                        if delta and delta[0].delta:
+                            text = delta[0].delta.content or ""
+                            finish_reason = getattr(delta[0], "finish_reason", None) or finish_reason
+                        # Providers emit a final chunk carrying a `usage` object
+                        # (prompt_tokens / completion_tokens). Capture it when present.
+                        usage = getattr(chunk, "usage", None)
+                        if usage:
+                            input_tokens = usage.get("prompt_tokens", 0) or 0
+                            output_tokens = usage.get("completion_tokens", 0) or 0
+                        if text:
+                            streamed_text.append(text)
+                            chunk_dto = LLMGenerationChunk(
+                                provider=req.provider,
+                                model=req.model,
+                                output=text,
+                                conversation_id=req.conversation_id,
+                            )
+                            yield chunk_dto.model_dump_json() + "\n"
             except HTTPException as exc:
                 # Emit a clear, final error frame so the client is not silently
                 # truncated mid-stream.
@@ -405,6 +457,7 @@ class GenerationService:
                 stream=True,
                 time_taken=round(time.perf_counter() - start, 2),
                 input_tokens=input_tokens,
+                input_cached_tokens=input_cached_tokens,
                 output_tokens=output_tokens,
                 is_json_output=req.is_json_output,
                 credential_name=req.credential_name,
@@ -418,7 +471,7 @@ class GenerationService:
             # Post BYOK usage for caller's own key requests.
             _post_byok_usage(req, response, user)
 
-        job_id = v2_job_manager.register(event_stream)
+        job_id = v2_job_manager.register(event_stream, str(user.user_id))
         return job_id, event_stream()
 
     @staticmethod

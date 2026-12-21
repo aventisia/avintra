@@ -5,7 +5,7 @@ from app.core.logger import logger
 from app.core.space_utils import normalize_space_id
 from app.features.langgraph.schemas.skill_schema import SkillConfig
 
-MAX_SCRIPT_SKILL_KEYS = 4096
+MAX_VISIBLE_SKILL_KEYS = 4096
 
 
 class SkillRegistry:
@@ -23,7 +23,7 @@ class SkillRegistry:
     def __init__(self):
         self._skills: dict[str, SkillConfig] = {}
         self._custom_skills: dict[str, dict[str, SkillConfig]] = {}
-        self._script_skill_names: OrderedDict[
+        self._visible_skill_names: OrderedDict[
             tuple[str, str, str, str], frozenset[str]
         ] = OrderedDict()
 
@@ -228,7 +228,7 @@ class SkillRegistry:
         self._custom_skills[tenant_id] = {skill.name: skill for skill in skills}
 
     @staticmethod
-    def _script_skill_key(
+    def _visible_skill_key(
         tenant_id: str,
         user_id: str,
         space_id: str,
@@ -241,7 +241,7 @@ class SkillRegistry:
             normalize_env_type(env_type),
         )
 
-    def set_script_skill_names(
+    def set_visible_skill_names(
         self,
         tenant_id: str,
         user_id: str,
@@ -249,45 +249,46 @@ class SkillRegistry:
         names: set[str],
         env_type: str = "",
     ) -> None:
-        """Record the tenant skills whose scripts this person may run here.
+        """Record the tenant skills this person may see here.
 
-        The space and environment join the key because the registry is
-        process-wide and turns of the same person in different spaces or
-        environments run concurrently. Names are casefolded so lookup does not
-        depend on the casing a model or a skill's front matter uses.
+        The same allowlist gates skill scripts and landing-chat skills. The
+        space and environment join the key because the registry is process-wide
+        and turns of the same person in different spaces or environments run
+        concurrently. Names are casefolded so lookup does not depend on the
+        casing a model or a skill's front matter uses.
         """
 
-        key = self._script_skill_key(tenant_id, user_id, space_id, env_type)
-        self._script_skill_names[key] = frozenset(name.casefold() for name in names)
-        self._script_skill_names.move_to_end(key)
-        while len(self._script_skill_names) > MAX_SCRIPT_SKILL_KEYS:
-            self._script_skill_names.popitem(last=False)
+        key = self._visible_skill_key(tenant_id, user_id, space_id, env_type)
+        self._visible_skill_names[key] = frozenset(name.casefold() for name in names)
+        self._visible_skill_names.move_to_end(key)
+        while len(self._visible_skill_names) > MAX_VISIBLE_SKILL_KEYS:
+            self._visible_skill_names.popitem(last=False)
 
-    def clear_script_skill_names(
+    def clear_visible_skill_names(
         self,
         tenant_id: str,
         user_id: str,
         space_id: str = "",
         env_type: str = "",
     ) -> None:
-        """Drop the person's script allowlist so a failed load fails closed."""
+        """Drop the person's visible-skill allowlist so a failed load fails closed."""
 
-        key = self._script_skill_key(tenant_id, user_id, space_id, env_type)
-        self._script_skill_names.pop(key, None)
+        key = self._visible_skill_key(tenant_id, user_id, space_id, env_type)
+        self._visible_skill_names.pop(key, None)
 
-    def get_script_skill_names(
+    def get_visible_skill_names(
         self,
         tenant_id: str | None,
         user_id: str | None,
         space_id: str = "",
         env_type: str = "",
     ) -> frozenset[str]:
-        """The casefolded skill names whose scripts this person may run here."""
+        """The casefolded skill names this person may see here."""
 
         if not tenant_id or not user_id:
             return frozenset()
-        key = self._script_skill_key(tenant_id, user_id, space_id, env_type)
-        return self._script_skill_names.get(key, frozenset())
+        key = self._visible_skill_key(tenant_id, user_id, space_id, env_type)
+        return self._visible_skill_names.get(key, frozenset())
 
     def get_for_tenant(
         self,

@@ -191,6 +191,7 @@ if ($null -eq $py) {
 $EnvFiles = @(
     'apis/WorcBackend-legacy/AccountsAPIs/.env.local',
     'apis/WorcBackend-legacy/WorkspaceAPIs/.env.local',
+    'apis/WorcBackend-legacy/GlobalAdminAPIs/.env.local',
     'apis/corsair/.env.local',
     'apis/llmpipeline/.env.local',
     'apis/sandbox/.env.local',

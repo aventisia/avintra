@@ -1,0 +1,37 @@
+meta {
+  name: Reject a Read aloud voice with control characters
+  type: http
+  seq: 21
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "dictation": {
+          "enabled": true,
+          "usesPlatformCredits": true
+      },
+      "readAloud": {
+          "enabled": true,
+          "providerType": "OpenAI",
+          "modelId": "gpt-4o-mini-tts",
+          "voiceId": "alloy\nvoice"
+      }
+  }
+}
+
+script:post-response {
+  test("a voice identifier with control characters is rejected", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(String(res.getBody())).to.equal("The chosen Read aloud voice identifier is invalid.");
+  });
+}

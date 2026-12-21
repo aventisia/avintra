@@ -17,7 +17,7 @@ export const ArchivedFlowRowActions = ({ rowId, refId }: ArchivedFlowRowActionsP
     // Dropdown menu for Archived flow table row actions
     <TableCNRowActionsMenu ariaLabel="Open archived flow actions">
       <SimpleDDMenuItem
-        content="View"
+        content="Open"
         Icon={ArrowSquareOutIcon}
         onClick={handleOpenArchivedFlowAction}
       />

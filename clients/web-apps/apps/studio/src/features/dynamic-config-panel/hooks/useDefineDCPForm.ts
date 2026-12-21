@@ -14,6 +14,7 @@ import {
 } from "..";
 import { onErrorFieldsJson } from "../constants/OnErrorFields";
 import { NodeConfigSchemaType } from "../types/node-config-schema-type";
+import { resetNodeConfigForm } from "../utils/node-config-validation.util";
 import { useFlushNodeConfig } from "./useFlushNodeConfig";
 import { useNodeConfigValidation } from "./useNodeConfigValidation.hook";
 import { useRegisterFormFlush } from "./useRegisterFormFlush";
@@ -119,8 +120,10 @@ export const useDefineDCPForm = (args?: {
   // Reset form values when nodeConfig or inputs/outputs change
   useEffect(() => {
     if (nodeConfig.fields.length > 0 && Object.keys(nodeConfigZodSchema.shape).length > 0) {
-      form.reset(
+      resetNodeConfigForm(
+        form as unknown as UseFormReturn<FieldValues>,
         getDefaultValuesForForm(nodeConfig.fields, nodeData?.inputs ?? [], nodeData?.outputs ?? []),
+        nodeUniqueName,
       );
       setIsFormReady(true); // Set form ready to true after resetting the form
     }

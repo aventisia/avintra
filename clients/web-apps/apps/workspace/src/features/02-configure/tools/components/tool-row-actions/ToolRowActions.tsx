@@ -14,7 +14,6 @@ import { ResourceTypeEnum } from "@/features/resource-user-access/enums/resource
 import { useTableTab } from "../../hooks/useTableTab.hook";
 import { getToolDetailsPath } from "../../utils/tool-details-path.util";
 import { ToolRowDeleteAction } from "./ToolRowDeleteAction";
-import { ToolRowToggleEnabledAction } from "./ToolRowToggleEnabledAction";
 
 type ToolRowActionsProps = {
   rowId: string;
@@ -23,7 +22,6 @@ type ToolRowActionsProps = {
   isTenantWideAccess: boolean;
   isResourceAccessRestricted: boolean;
   isPlatformTool?: boolean;
-  isEnabled?: boolean;
 };
 
 export const ToolRowActions = ({
@@ -33,7 +31,6 @@ export const ToolRowActions = ({
   isTenantWideAccess,
   isResourceAccessRestricted,
   isPlatformTool = false,
-  isEnabled = false,
 }: ToolRowActionsProps) => {
   const { actions, isProd, resourceActions } = useConfigureResourceAccessActions(accessLevel);
   const { queryKey } = useTableTab();
@@ -46,8 +43,6 @@ export const ToolRowActions = ({
         Icon={ArrowUpRightIcon}
         onClick={() => navigate(getToolDetailsPath(rowId, name, isPlatformTool))}
       />
-
-      {isPlatformTool && <ToolRowToggleEnabledAction toolId={rowId} isEnabled={isEnabled} />}
 
       {!isPlatformTool && actions?.update && (
         <CrudRowAction rowId={rowId} crudAction="update" entity="tool" />

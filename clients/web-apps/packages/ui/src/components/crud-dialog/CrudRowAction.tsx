@@ -27,7 +27,7 @@ export const CrudRowAction: React.FC<CrudRowActionProps> = ({
   return (
     <SimpleDDMenuItem
       size={size}
-      content={crudAction === "read" ? "View" : "Edit"}
+      content={crudAction === "read" ? "View details" : "Edit"}
       Icon={crudAction === "read" ? ArrowUpRightIcon : NotePencilIcon}
       disabled={disabled}
       onClick={() => {

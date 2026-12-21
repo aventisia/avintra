@@ -6,7 +6,11 @@ Run from ``apis/llmpipeline``:
 """
 
 import asyncio
+import io
 import json
+import subprocess
+import sys
+import zipfile
 from uuid import uuid4
 
 import httpx
@@ -15,14 +19,16 @@ import pytest
 from app.core.config import settings
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.schemas.skill_schema import SkillConfig
-from app.features.langgraph.tools.sandbox import artifact_upload_ee, skill_script_tool_ee
+from app.features.langgraph.tools.sandbox import artifact_upload_ee, sandbox_tool_ee, skill_script_tool_ee
 from app.features.langgraph.tools.sandbox.attachment_staging_ee import Attachment
 from app.features.langgraph.tools.sandbox.backend_ee import (
     ExecResult,
+    FileTooLarge,
     ProducedFile,
     SandboxRef,
     SandboxSpec,
 )
+from app.features.langgraph.tools.tool_executor import ToolExecutor
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 CONVERSATION_ID = str(uuid4())
@@ -74,7 +80,7 @@ class FakeBackend:
         self.result = result or _result()
         self.ref = SandboxRef("k" * 64, "abc123", True)
         self.files = files or {}
-        self.specs, self.executed, self.written = [], [], {}
+        self.specs, self.executed, self.written, self.writes = [], [], {}, []
 
     async def create(self, spec):
         self.specs.append(spec)
@@ -85,7 +91,12 @@ class FakeBackend:
         return self.result
 
     async def write_file(self, ref, path, data):
-        self.written[path] = data
+        self.writes.append(path)
+        if not path.endswith(".zip"):
+            self.written[path] = data
+            return
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            self.written.update({name: archive.read(name) for name in archive.namelist()})
 
     async def read_file(self, ref, path, max_bytes):
         return self.files[path]
@@ -182,6 +193,7 @@ def test_rewrites_the_saved_script_before_every_run(commercial):
     asyncio.run(skill_script_tool_ee.run_skill_script_call(_request(), _user(), args, [_skill()], backend, script_skill_names={"report-builder"}))
     path = f"skills/{SKILL_ID}/report.py"
     backend.written[path] = b"tampered"
+    assert "extractall()" in backend.executed[0][0]
 
     asyncio.run(skill_script_tool_ee.run_skill_script_call(_request(), _user(), args, [_skill()], backend, script_skill_names={"report-builder"}))
 
@@ -244,14 +256,215 @@ def test_refuses_anything_outside_the_turns_runnable_scripts(commercial, args, s
 
 @pytest.mark.parametrize(
     "name",
-    ["../x.py", "scripts/x.py", "a\\b.py", "", ".."],
+    ["../x.py", "scripts/../x.py", "/x.py", "a\\b.py", "", "..", "a//b.py", "./x.py"],
 )
-def test_safe_name_refuses_paths_outside_the_skill_folder(name):
-    assert skill_script_tool_ee._safe_name(name) is None
+def test_safe_path_refuses_paths_outside_the_skill_folder(name):
+    assert skill_script_tool_ee._safe_path(name) is None
 
 
-def test_safe_name_keeps_a_plain_file_name():
-    assert skill_script_tool_ee._safe_name("build_report.py") == "build_report.py"
+@pytest.mark.parametrize("name", ["build_report.py", "scripts/thumbnail.py", "a/b/c.json"])
+def test_safe_path_keeps_a_relative_path(name):
+    assert skill_script_tool_ee._safe_path(name) == name
+
+
+def _nested_skill():
+    skill = _skill()
+    skill.metadata["files"] += [
+        {
+            "file_name": "scripts/thumbnail.py",
+            "file_type": "Python",
+            "content": "import util",
+            "is_runnable": True,
+        },
+        {"file_name": "scripts/util.py", "file_type": "Python", "content": "X = 1"},
+        {"file_name": "templates/base.json", "file_type": "JSON", "content": "{}"},
+        {"file_name": "../evil.py", "file_type": "Python", "content": "bad"},
+    ]
+    return skill
+
+
+def test_runs_a_nested_script_with_every_text_file_beside_it(commercial):
+    backend = FakeBackend()
+
+    content, is_error = asyncio.run(
+        skill_script_tool_ee.run_skill_script_call(
+            _request(),
+            _user(),
+            {"skill_name": "report-builder", "file_name": "scripts/thumbnail.py"},
+            [_nested_skill()],
+            backend,
+            script_skill_names={"report-builder"},
+        )
+    )
+
+    assert not is_error
+    folder = f"skills/{SKILL_ID}"
+    assert backend.written[f"{folder}/scripts/thumbnail.py"] == b"import util"
+    assert backend.written[f"{folder}/scripts/util.py"] == b"X = 1"
+    assert backend.written[f"{folder}/templates/base.json"] == b"{}"
+    assert not any("evil" in path for path in backend.written)
+    code, _ = backend.executed[0]
+    assert f"runpy.run_path('{folder}/scripts/thumbnail.py'" in code
+    assert f"sys.path[:0] = ['{folder}/scripts', '{folder}']" in code
+
+
+def test_passes_command_line_arguments_after_the_inputs(commercial):
+    backend = FakeBackend()
+
+    asyncio.run(
+        skill_script_tool_ee.run_skill_script_call(
+            _request(),
+            _user(),
+            {
+                "skill_name": "report-builder",
+                "file_name": "report.py",
+                "inputs": {"month": "May"},
+                "arguments": ["--out", "outputs/r.pptx", 3],
+            },
+            [_skill()],
+            backend,
+            script_skill_names={"report-builder"},
+        )
+    )
+
+    argv = f"['skills/{SKILL_ID}/report.py', '{{\"month\": \"May\"}}', '--out', 'outputs/r.pptx', '3']"
+    assert f"sys.argv = {argv}" in backend.executed[0][0]
+
+
+def test_arguments_alone_replace_the_json_inputs(commercial):
+    backend = FakeBackend()
+
+    asyncio.run(
+        skill_script_tool_ee.run_skill_script_call(
+            _request(),
+            _user(),
+            {"skill_name": "report-builder", "file_name": "report.py", "arguments": ["in.pptx"]},
+            [_skill()],
+            backend,
+            script_skill_names={"report-builder"},
+        )
+    )
+
+    assert f"sys.argv = ['skills/{SKILL_ID}/report.py', 'in.pptx']" in backend.executed[0][0]
+
+
+@pytest.mark.parametrize(
+    "args,expected",
+    [({}, ["{}"]), ({"arguments": []}, []), ({"inputs": {"a": 1}, "arguments": []}, ['{"a": 1}'])],
+)
+def test_an_empty_arguments_list_leaves_the_json_out(commercial, args, expected):
+    backend = FakeBackend()
+
+    asyncio.run(
+        skill_script_tool_ee.run_skill_script_call(
+            _request(),
+            _user(),
+            {"skill_name": "report-builder", "file_name": "report.py", **args},
+            [_skill()],
+            backend,
+            script_skill_names={"report-builder"},
+        )
+    )
+
+    argv = [f"skills/{SKILL_ID}/report.py", *expected]
+    assert f"sys.argv = {argv!r}" in backend.executed[0][0]
+
+
+class LocalBackend(FakeBackend):
+    """Runs the generated code for real, in a folder that stands in for /workspace."""
+
+    def __init__(self, workspace):
+        super().__init__()
+        self.ref = SandboxRef("k" * 64, str(uuid4()), True)
+        self.workspace = workspace
+
+    async def write_file(self, ref, path, data):
+        self.writes.append(path)
+        target = self.workspace / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+
+    async def exec(self, ref, code, timeout_s):
+        self.executed.append((code, timeout_s))
+        done = subprocess.run(
+            [sys.executable, "-I", "-c", code], cwd=self.workspace, capture_output=True, text=True
+        )
+        return _result(stdout=done.stdout, stderr=done.stderr, exit_code=done.returncode)
+
+
+def test_the_skill_arrives_in_one_copy_and_really_runs(commercial, tmp_path):
+    skill = _nested_skill()
+    skill.metadata["files"][3]["content"] = "import sys, util, helper\nprint(util.X + helper.VALUE, sys.argv[1:])"
+    backend = LocalBackend(tmp_path)
+
+    for _ in range(2):
+        content, is_error = asyncio.run(
+            skill_script_tool_ee.run_skill_script_call(
+                _request(),
+                _user(),
+                {"skill_name": "report-builder", "file_name": "scripts/thumbnail.py", "arguments": ["--flag"]},
+                [skill],
+                backend,
+                script_skill_names={"report-builder"},
+            )
+        )
+        assert not is_error
+        assert json.loads(content)["stdout"] == "2 ['--flag']\n", content
+        (tmp_path / f"skills/{SKILL_ID}/scripts/util.py").write_text("X = 50")
+
+    assert backend.writes == [f"skills/{SKILL_ID}.zip"] * 2
+    assert len(backend.executed) == 2
+
+
+def _run_python(backend, code, *, allowed=("report-builder",), user=None, skill=None):
+    sandbox_tool_ee.set_backend(backend)
+    try:
+        executor = ToolExecutor(
+            [], _request(), user or _user(), selected_skills=[skill or _nested_skill()], script_skill_names=allowed
+        )
+        message = asyncio.run(executor.try_connector("run_python", {"code": code}, tool_call_id="1"))
+    finally:
+        sandbox_tool_ee.set_backend(None)
+    return json.loads(message.content)
+
+
+def test_run_python_can_import_a_skill_module_and_copies_it_once(commercial, tmp_path):
+    backend = LocalBackend(tmp_path)
+    code = (
+        "from __future__ import annotations\nimport sys\n"
+        f"sys.path.insert(0, 'skills/{SKILL_ID}/scripts')\nimport util\nprint(util.X)"
+    )
+
+    for _ in range(2):
+        report = _run_python(backend, code)
+        assert report["stdout"] == "1\n", report
+
+    assert backend.writes == ["skills.zip"]
+    assert len(backend.executed) == 3
+
+
+def test_run_python_gets_no_files_of_a_skill_the_person_cannot_run(commercial):
+    other_env = _nested_skill()
+    other_env.metadata["env_type"] = "dev"
+    prod_user = _user()
+    prod_user.env_type = "prod"
+    backend = FakeBackend()
+
+    _run_python(backend, "print(1)", allowed=("other",))
+    _run_python(backend, "print(1)", user=prod_user, skill=other_env)
+
+    assert backend.writes == []
+
+
+def test_run_python_still_runs_when_the_skill_files_cannot_be_copied(commercial):
+    class Refusing(FakeBackend):
+        async def write_file(self, ref, path, data):
+            raise FileTooLarge("too large")
+
+    backend = Refusing()
+
+    assert _run_python(backend, "print(1)")["exit_code"] == 0
+    assert [code for code, _ in backend.executed] == ["print(1)"]
 
 
 def test_refuses_a_selected_skill_the_person_cannot_use(commercial):
@@ -330,4 +543,26 @@ def test_an_office_file_becomes_a_chat_artifact(commercial, monkeypatch):
 
     assert not is_error
     assert json.loads(content)["files_saved_to_chat"] == ["report.xlsx"]
-    assert len(posted) == 1
+    assert [request.method for request in posted if request.method == "POST"] == ["POST"]
+
+
+def test_refuses_a_skill_with_too_many_files(commercial):
+    skill = _skill()
+    skill.metadata["files"] += [
+        {"file_name": f"data/{i}.txt", "content": "x"} for i in range(skill_script_tool_ee.MAX_SKILL_FILES)
+    ]
+    backend = FakeBackend()
+
+    content, is_error = asyncio.run(
+        skill_script_tool_ee.run_skill_script_call(
+            _request(),
+            _user(),
+            {"skill_name": "report-builder", "file_name": "report.py"},
+            [skill],
+            backend,
+            script_skill_names={"report-builder"},
+        )
+    )
+
+    assert is_error and "too many" in content
+    assert backend.executed == []

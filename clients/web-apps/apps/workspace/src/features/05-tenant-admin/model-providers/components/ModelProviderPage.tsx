@@ -12,12 +12,15 @@ import { useDocumentTitle } from "@avplatform/ui/hooks";
 import { IconTile } from "@avplatform/ui/icon-tile";
 import { RecordEmpty, RecordSection } from "@avplatform/ui/record-sheet";
 import { CpuIcon, KeyIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { type ReactNode, useId } from "react";
+import { useId } from "react";
 import { NavLink, Navigate, useNavigate, useParams } from "react-router-dom";
 
 import { BrandIcon } from "@/components/brand-icon/BrandIcon";
+import { SaveChangesBar } from "@/components/save-changes-bar/SaveChangesBar";
+import { SettingsRow } from "@/components/settings-row/SettingsRow";
 import { useCreateVaultCredential } from "@/features/02-configure/vault-credentials";
 import { getVaultCredentialAppIcon } from "@/features/02-configure/vault-credentials/vault-credential-config/constants/vault-credential-app-icon-mapper.constant";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard.hook";
 
 import {
   type ModelProviderDefinition,
@@ -25,10 +28,8 @@ import {
 } from "../constants/model-provider-definitions";
 import { MODEL_PROVIDERS_ROUTE } from "../constants/model-providers-route.constant";
 import { useModelProviderEditor } from "../hooks/useModelProviderEditor.hook";
-import { useModelProviderLeaveGuard } from "../hooks/useModelProviderLeaveGuard.hook";
 import { ProviderHero } from "./ProviderHero";
 import { ProviderModelsSection } from "./ProviderModelsSection";
-import { ProviderSaveBar } from "./ProviderSaveBar";
 
 const CREDENTIALS_ROUTE = "/tenant/credentials";
 const TENANT_CREDENTIAL_TARGET = {
@@ -39,31 +40,6 @@ const TENANT_CREDENTIAL_TARGET = {
 const INLINE_LINK_CLASS =
   "font-medium text-primary-text underline-offset-2 outline-none hover:underline focus-visible:underline";
 
-const SETTING_LABEL_CLASS = "block text-[13px] font-semibold text-ink";
-
-type SettingRowProps = {
-  label: string;
-  htmlFor?: string;
-  hint: ReactNode;
-  children: ReactNode;
-};
-
-const SettingRow = ({ label, htmlFor, hint, children }: SettingRowProps) => (
-  <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-    <div className="min-w-0">
-      {htmlFor ? (
-        <label htmlFor={htmlFor} className={SETTING_LABEL_CLASS}>
-          {label}
-        </label>
-      ) : (
-        <p className={SETTING_LABEL_CLASS}>{label}</p>
-      )}
-      <p className="mt-0.5 text-hint text-muted-foreground">{hint}</p>
-    </div>
-    <div className="shrink-0">{children}</div>
-  </div>
-);
-
 const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }) => {
   useDocumentTitle(`${provider.label} - Models`);
   const navigate = useNavigate();
@@ -72,7 +48,7 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
   const credentialId = `${fieldId}-credential`;
 
   const editor = useModelProviderEditor(provider, () => leaveToCards());
-  const { allowLeave } = useModelProviderLeaveGuard(editor.isDirty);
+  const { allowLeave } = useUnsavedChangesGuard(editor.isDirty);
   const { createVaultCredential } = useCreateVaultCredential(TENANT_CREDENTIAL_TARGET);
 
   const leaveToCards = () => {
@@ -83,7 +59,7 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
   const { draft } = editor;
   const credentialIconPath = getVaultCredentialAppIcon(editor.credentialType);
   const credentialIcon = credentialIconPath ? (
-    <BrandIcon iconPath={credentialIconPath} className="size-4 shrink-0" />
+    <BrandIcon iconPath={credentialIconPath} className="size-4 shrink-0 dark:p-0.5" />
   ) : (
     <KeyIcon className="size-4 shrink-0 text-muted-foreground" />
   );
@@ -117,7 +93,7 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
       <>
         <RecordSection title="Connection">
           <div className="divide-y divide-line rounded-md border border-line bg-surface">
-            <SettingRow
+            <SettingsRow
               label="Enabled"
               htmlFor={enabledId}
               hint={
@@ -131,9 +107,9 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
                 checked={!draft.isDisabled}
                 onCheckedChange={(isOn) => editor.setDisabled(!isOn)}
               />
-            </SettingRow>
+            </SettingsRow>
 
-            <SettingRow
+            <SettingsRow
               label="Credential"
               htmlFor={credentialId}
               hint={
@@ -165,7 +141,7 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
                 size="base"
                 className="sm:w-72"
               />
-            </SettingRow>
+            </SettingsRow>
           </div>
         </RecordSection>
 
@@ -189,7 +165,7 @@ const ModelProviderEditor = ({ provider }: { provider: ModelProviderDefinition }
           )}
         </RecordSection>
 
-        <ProviderSaveBar
+        <SaveChangesBar
           isDirty={editor.isDirty}
           isSaving={editor.isSaving}
           canSave={editor.canSave}

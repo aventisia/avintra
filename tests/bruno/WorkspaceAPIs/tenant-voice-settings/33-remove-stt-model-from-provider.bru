@@ -1,0 +1,35 @@
+meta {
+  name: Remove the saved STT model from the provider
+  type: http
+  seq: 33
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-model-provider
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "providerType": "OpenAI",
+      "credentialName": "{{VOICE_TEST_CREDENTIAL_NAME}}",
+      "enabledModelIds": ["gpt-4o-mini-tts", "gpt-4o-mini"],
+      "enabledModels": [
+          { "modelId": "gpt-4o-mini-tts", "capability": "Tts" },
+          { "modelId": "gpt-4o-mini", "capability": "Text" }
+      ],
+      "isDisabled": false
+  }
+}
+
+script:post-response {
+  test("the saved STT model is no longer enabled on the provider", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data?.enabledModelIds).to.eql(["gpt-4o-mini-tts", "gpt-4o-mini"]);
+  });
+}

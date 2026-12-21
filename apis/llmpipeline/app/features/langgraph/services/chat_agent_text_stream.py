@@ -34,7 +34,9 @@ class ChatAgentTextStream:
             head = self._buffer.lstrip()
             if not head:
                 return ""
-            self._is_json = head[0] in "{[`"
+            self._is_json = self._detect_json_mode(head)
+            if self._is_json is None:
+                return ""
 
         if self._is_json:
             visible = self._read_text_fields()
@@ -43,6 +45,28 @@ class ChatAgentTextStream:
             self._pos = len(self._buffer)
         self.text += visible
         return visible
+
+    @staticmethod
+    def _detect_json_mode(head: str) -> bool | None:
+        """Whether the reply is a JSON chat payload, or None until it can be told.
+
+        Only a bare JSON object/array or a ```json fence carries the ``text``
+        field worth extracting; any other fence (chart, python, ...) and plain
+        prose stream as-is.
+        """
+        if head[0] in "{[":
+            return True
+        if head[0] != "`":
+            return False
+        if not head.startswith("```"):
+            return None if head.strip("`") == "" else False
+        tag = ""
+        for char in head[3:]:
+            if char.isalnum() or char in "_-":
+                tag += char
+            else:
+                return tag == "json"
+        return None if "json".startswith(tag) or tag == "json" else False
 
     def _read_text_fields(self) -> str:
         buffer = self._buffer

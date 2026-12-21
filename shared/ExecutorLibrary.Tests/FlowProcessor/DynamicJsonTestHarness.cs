@@ -34,10 +34,15 @@ public static class DynamicJsonTestHarness
 
         failures += NodeLogRedactionTestHarness.Run();
 
+        failures += Base64HelperTestHarness.Run();
+
         failures += CloudConnectorAuthErrorsTestHarness.Run();
 
         failures += ChatAgent.ChatAgentHomeHarness.Run();
         failures += ChatAgent.ChatAgentTitleSelectionHarness.Run();
+        failures += ChatAgent.LandingSkillSelectionHarness.Run();
+
+        failures += VoiceSettings.TenantVoiceSettingsHarness.Run();
 
         failures += RunCase("DotNotationOnJsonObject", () =>
         {

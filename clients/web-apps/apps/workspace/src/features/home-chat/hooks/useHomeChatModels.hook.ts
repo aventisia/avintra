@@ -1,22 +1,16 @@
-import { ModelCapabilityEnum } from "@avplatform/ui/enums";
 import { useUserSessionStore } from "@avplatform/ui/stores";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import { ROLE_TA } from "@/constants/roles";
+import { getProviderIconByType } from "@/features/05-tenant-admin/model-providers";
 import {
-  getModelProviders,
-  getProviderIconByType,
-} from "@/features/05-tenant-admin/model-providers";
+  VOICE_SETTINGS_QUERY_KEY,
+  getVoiceSettings,
+} from "@/features/05-tenant-admin/tenant-voice-settings";
 import { useCurrentSpaceStore } from "@/stores/current-space-store";
 
 import { getHomeChatModels } from "../apis/home-chat-models.apis";
-import {
-  PIPELINE_PROVIDERS,
-  buildHomeChatModels,
-  groupHomeChatModels,
-  toModelId,
-} from "../utils/home-chat-models.util";
+import { buildHomeChatModels, groupHomeChatModels } from "../utils/home-chat-models.util";
 
 const HOME_CHAT_MODELS_QUERY_KEY = ["home-chat-models"] as const;
 
@@ -39,25 +33,21 @@ export type { HomeChatModelGroup } from "../utils/home-chat-models.util";
 
 /**
  * Derives the Home composer's model options from the member-readable model list,
- * keeping the admin provider list only for the dictation speech model.
+ * and reads the effective dictation settings every member can access.
  */
 export const useHomeChatModels = () => {
   const tenantId = useUserSessionStore((state) => state.userSession?.tenantId ?? "");
   const spaceId = useCurrentSpaceStore((state) => state.currentSpace?.id ?? "");
-  const isTenantAdmin = useUserSessionStore((state) =>
-    Boolean(state.userSession?.userRoles?.includes(ROLE_TA)),
-  );
   const modelsQuery = useQuery({
     queryKey: [...HOME_CHAT_MODELS_QUERY_KEY, "available", tenantId, spaceId],
     queryFn: getHomeChatModels,
     enabled: Boolean(tenantId),
     staleTime: 60_000,
   });
-  const tenantQuery = useQuery({
-    queryKey: [...HOME_CHAT_MODELS_QUERY_KEY, "tenant", tenantId],
-    queryFn: getModelProviders,
-    // IMPORTANT NOTE: the provider list is tenant-admin only; every other member falls back to the platform speech model.
-    enabled: Boolean(tenantId) && isTenantAdmin,
+  const voiceQuery = useQuery({
+    queryKey: [...VOICE_SETTINGS_QUERY_KEY, tenantId],
+    queryFn: getVoiceSettings,
+    enabled: Boolean(tenantId),
     retry: false,
     staleTime: 60_000,
   });
@@ -69,28 +59,23 @@ export const useHomeChatModels = () => {
 
   const groups = useMemo(() => groupHomeChatModels(models), [models]);
 
+  const dictation = voiceQuery.data?.data.dictation;
   const speechModel = useMemo<HomeChatSpeechModel>(() => {
-    for (const provider of tenantQuery.data?.data ?? []) {
-      const credentialName = provider.credentialName?.trim() || null;
-      const model = provider.enabledModels?.find(
-        ({ capability }) => capability === ModelCapabilityEnum.Stt,
-      );
-      if (provider.isDisabled || !model || !credentialName) continue;
-      const providerName = provider.providerType.trim().toLowerCase();
-      const pipelineProvider = PIPELINE_PROVIDERS[providerName] ?? providerName;
-      return {
-        provider: pipelineProvider,
-        modelId: toModelId(pipelineProvider, model.modelId),
-        credentialName,
-      };
-    }
-    return PLATFORM_SPEECH_MODEL;
-  }, [tenantQuery.data]);
+    if (!dictation) return PLATFORM_SPEECH_MODEL;
+    return {
+      provider: dictation.provider || PLATFORM_SPEECH_MODEL.provider,
+      modelId: dictation.modelId || PLATFORM_SPEECH_MODEL.modelId,
+      credentialName: dictation.credentialName?.trim() || null,
+    };
+  }, [dictation]);
+  // IMPORTANT NOTE: keep Dictate available while the setting loads or its request fails, as before the setting existed.
+  const dictationEnabled = dictation?.enabled ?? true;
 
   return {
     models,
     groups,
     speechModel,
+    dictationEnabled,
     hasUsableModel: models.length > 0,
     isLoading: modelsQuery.isLoading,
     isError: modelsQuery.isError,

@@ -23,7 +23,6 @@ from app.features.litellm.text_generation.prompts.service import (
     PromptGenerationService,
     _clean_response,
     _template_file_name,
-    _temperature_for,
 )
 
 THINK_OPEN = "<think" + ">"
@@ -108,6 +107,21 @@ def test_template_choice_covers_agent_targets():
         _template_file_name("imageagentprompt", "Agent", "x")
         == "ImproveImageAgentPromptInstructions.txt"
     )
+    assert (
+        _template_file_name("TextAgentPrompt", "Agent", "")
+        == "GenerateTextAgentPromptInstructions.txt"
+    )
+    assert (
+        _template_file_name("textagentprompt", "Agent", "x")
+        == "ImproveTextAgentPromptInstructions.txt"
+    )
+
+
+def test_text_agent_templates_exist_and_only_improve_embeds_the_payload():
+    generate = (prompt_service.TEMPLATE_DIR / "GenerateTextAgentPromptInstructions.txt").read_text()
+    improve = (prompt_service.TEMPLATE_DIR / "ImproveTextAgentPromptInstructions.txt").read_text()
+    assert prompt_service.PAYLOAD_PLACEHOLDER not in generate
+    assert improve.count(prompt_service.PAYLOAD_PLACEHOLDER) == 1
 
 
 def test_template_choice_falls_back_to_ref_type():
@@ -133,13 +147,6 @@ def test_unknown_ref_type_is_rejected_with_its_own_message():
         _template_file_name("Template", "UiBuilder", "x")
     assert exc.value.status_code == 400
     assert exc.value.detail == prompt_service.UNSUPPORTED_REF_TYPE_MESSAGE
-
-
-def test_temperature_matching_ignores_case():
-    assert _temperature_for("Template") == 1
-    assert _temperature_for("VoiceAgentSystemPrompt") == 0.4
-    assert _temperature_for("chatagentsystemprompt") == 0.4
-    assert _temperature_for("ChatAgentPersona") == 0.4
 
 
 def test_clean_response_strips_think_block():

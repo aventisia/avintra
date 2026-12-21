@@ -1,5 +1,6 @@
 import { LoadingSpinner } from "@avplatform/ui";
 import { Badge } from "@avplatform/ui/badge";
+import { formatCredits } from "@avplatform/ui/utils";
 
 import { cn } from "@/ui/lib";
 
@@ -29,11 +30,7 @@ const AvailableCredits = () => {
               data?.data?.availableCredits && data?.data?.availableCredits < 0 ? "text-bad" : "",
             )}
           >
-            {data
-              ? data?.data?.availableCredits.toLocaleString("en-US", {
-                  maximumFractionDigits: 2,
-                })
-              : "0"}
+            {data ? formatCredits(data.data.availableCredits) : "0"}
           </span>
         )}
       </span>

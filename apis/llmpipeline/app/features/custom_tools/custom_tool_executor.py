@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.features.custom_tools.vault_credential_client import (
     apply_credential_auth,
     fetch_decrypted_vault_credential,
+    fetch_decrypted_vault_credential_by_id,
 )
 from app.features.custom_tools.schemas import ToolOperation
 from app.features.custom_tools.url_guard import (
@@ -238,15 +239,31 @@ async def execute_operation(
     access_token: str | None = None,
     env_type: str = "dev",
     follow_redirects: bool = False,
+    credential_id: str | None = None,
+    space_id: str | None = None,
 ) -> dict[str, Any]:
     start = time.perf_counter()
     try:
         parts = build_request_parts(operation, parameters)
 
         if authentication_type and authentication_type.lower() != "none":
-            if credential_name and workspace_api:
-                credential = await fetch_decrypted_vault_credential(
-                    workspace_api, credential_name, access_token, env_type=env_type
+            if workspace_api and (credential_id or credential_name):
+                credential = (
+                    await fetch_decrypted_vault_credential_by_id(
+                        workspace_api,
+                        credential_id,
+                        access_token,
+                        env_type=env_type,
+                        space_id=space_id,
+                    )
+                    if credential_id
+                    else await fetch_decrypted_vault_credential(
+                        workspace_api,
+                        credential_name,
+                        access_token,
+                        env_type=env_type,
+                        space_id=space_id,
+                    )
                 )
                 apply_credential_auth(
                     parts.headers, parts.query_params, credential, fallback_type=authentication_type

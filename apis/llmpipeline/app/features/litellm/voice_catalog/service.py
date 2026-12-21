@@ -42,7 +42,7 @@ class VoiceCatalogService:
     ) -> VoicesResponse:
         """Return the voices for a provider/model and voice capability."""
         provider, model, capability = self._resolve(provider, model, capability)
-        voices = await self._voices(provider, capability, credential_name, user)
+        voices = await self._voices(provider, model, capability, credential_name, user)
         return VoicesResponse(
             provider=provider,
             model=model,
@@ -131,12 +131,13 @@ class VoiceCatalogService:
     async def _voices(
         self,
         provider: str,
+        model: str,
         capability: VoiceCapability,
         credential_name: str | None,
         user: User,
     ) -> list[VoiceInfo]:
         if provider == "elevenlabs":
-            live = await self._elevenlabs_voices(credential_name, user)
+            live = await self._elevenlabs_voices(model, capability, credential_name, user)
             if live:
                 return live
         return static_voices(provider, capability)
@@ -150,17 +151,19 @@ class VoiceCatalogService:
         user: User,
     ) -> list[LanguageInfo]:
         if provider == "elevenlabs":
-            live = await self._elevenlabs_languages(model, credential_name, user)
+            live = await self._elevenlabs_languages(model, capability, credential_name, user)
             if live:
                 return live
         return static_languages(provider, model, capability)
 
     async def _elevenlabs_voices(
         self,
+        model: str,
+        capability: VoiceCapability,
         credential_name: str | None,
         user: User,
     ) -> list[VoiceInfo]:
-        credentials = self._elevenlabs_credentials(credential_name, user)
+        credentials = self._elevenlabs_credentials(model, capability, credential_name, user)
         if credentials is None:
             return []
 
@@ -186,10 +189,11 @@ class VoiceCatalogService:
     async def _elevenlabs_languages(
         self,
         model: str,
+        capability: VoiceCapability,
         credential_name: str | None,
         user: User,
     ) -> list[LanguageInfo]:
-        credentials = self._elevenlabs_credentials(credential_name, user)
+        credentials = self._elevenlabs_credentials(model, capability, credential_name, user)
         if credentials is None:
             return []
 
@@ -204,6 +208,8 @@ class VoiceCatalogService:
 
     def _elevenlabs_credentials(
         self,
+        model: str,
+        capability: VoiceCapability,
         credential_name: str | None,
         user: User,
     ) -> tuple[str, str] | None:
@@ -213,6 +219,8 @@ class VoiceCatalogService:
                 "elevenlabs",
                 cleaned or None,
                 user,
+                model=model,
+                capability=capability,
             )
         except HTTPException:
             raise

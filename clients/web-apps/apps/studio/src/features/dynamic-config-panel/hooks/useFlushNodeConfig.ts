@@ -5,6 +5,7 @@ import { NodeInputType, NodeOutputType } from "@/types/node-data-type";
 
 import { useDynamicConfigPanelStore } from "../stores/dcp-store";
 import { refineSubmittedIO } from "../utils/refine-submitted-io";
+import { isSameSelectedAgent } from "../utils/selected-agent-identity.util";
 import { useUpdateNodeDataIO } from "./useUpdateNodeDataIO";
 
 /**
@@ -47,8 +48,9 @@ export const stableStringify = (value: unknown): string => {
  * Reads priors from the DCP store at flush time so boundary handlers never
  * use a stale closure. Values are persisted as-is regardless of validation:
  * incomplete/invalid configs are intentional mid-edit state the user expects
- * to keep after closing the panel and complete later. No validation runs and
- * no error/revert toasts are shown at any boundary.
+ * to keep after closing the panel and complete later. No validation blocks the
+ * commit and no error/revert toasts are shown at any boundary; existing field
+ * errors stay visible until the value is fixed.
  *
  * IMPORTANT NOTE: selector extras (selectAgent/selectModel) are
  * part of the change check — comparing inputs/outputs alone silently drops
@@ -74,12 +76,25 @@ export const useFlushNodeConfig = ({
     const pendingFieldCommitted =
       useDynamicConfigPanelStore.getState().flushPendingFieldEdits?.() ?? false;
 
+    // Read priors fresh so a flush in the same tick as a store update is correct
+    const prior = useDynamicConfigPanelStore.getState().nodeData;
+
+    const selectAgent = extras?.selectAgent;
+    const selectModel = extras?.selectModel ?? undefined;
+    const selectAgentChanged =
+      selectAgent !== undefined && !isSameSelectedAgent(selectAgent, prior?.selectedAgent);
+    const selectModelChanged =
+      selectModel !== undefined &&
+      stableStringify(selectModel ?? null) !== stableStringify(prior?.selectedModel ?? null);
+    const selectorChanged = selectAgentChanged || selectModelChanged;
+
     if (
       !preDirtied &&
       !options?.force &&
       !form.formState.isDirty &&
       !pendingFieldCommitted &&
-      !isLabelDirty
+      !isLabelDirty &&
+      !selectorChanged
     ) {
       return;
     }
@@ -102,22 +117,14 @@ export const useFlushNodeConfig = ({
       return;
     }
 
-    // Read priors fresh so a flush in the same tick as a store update is correct
-    const prior = useDynamicConfigPanelStore.getState().nodeData;
     const priorInputs: NodeInputType[] = prior?.inputs ?? [];
     const priorOutputs: NodeOutputType[] = prior?.outputs ?? [];
 
-    const selectAgent = extras?.selectAgent ?? undefined;
-    const selectModel = extras?.selectModel ?? undefined;
-
     const isChanged =
       isLabelDirty ||
+      selectorChanged ||
       stableStringify(inputs) !== stableStringify(priorInputs) ||
-      stableStringify(outputs) !== stableStringify(priorOutputs) ||
-      (selectAgent !== undefined &&
-        stableStringify(selectAgent ?? null) !== stableStringify(prior?.selectedAgent ?? null)) ||
-      (selectModel !== undefined &&
-        stableStringify(selectModel ?? null) !== stableStringify(prior?.selectedModel ?? null));
+      stableStringify(outputs) !== stableStringify(priorOutputs);
 
     if (isChanged) {
       updateNodeDataIO(nodeId, inputs, outputs, nodeLabel, selectAgent, selectModel);
@@ -136,10 +143,9 @@ export const useFlushNodeConfig = ({
       }
     }
 
-    form.clearErrors();
     // Re-baseline the form so a subsequent boundary does not re-commit changes
     // that were just committed
-    form.reset(form.getValues());
+    form.reset(form.getValues(), { keepErrors: true });
   };
 
   return { flushNow };

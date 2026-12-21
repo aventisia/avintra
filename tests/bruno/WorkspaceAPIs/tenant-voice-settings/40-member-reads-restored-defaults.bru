@@ -1,0 +1,40 @@
+meta {
+  name: Member reads the restored defaults without fixture credentials
+  type: http
+  seq: 40
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TU_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the restored settings stay member-readable with no fixture credential", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+
+    expect(data.dictation.enabled).to.equal(true);
+    expect(data.dictation.providerType).to.equal("ElevenLabs");
+    expect(data.dictation.provider).to.equal("elevenlabs");
+    expect(data.dictation.modelId).to.equal("scribe_v2");
+    expect(data.dictation.credentialName).to.equal(null);
+    expect(data.dictation.usesPlatformCredits).to.equal(true);
+    expect(data.dictation.savedChoiceInEffect).to.equal(true);
+    expect(data.dictation.warning).to.equal(null);
+    expect(data.readAloud.enabled).to.equal(true);
+    expect(data.readAloud.providerType).to.equal(null);
+    expect(data.readAloud.provider).to.equal(null);
+    expect(data.readAloud.modelId).to.equal(null);
+    expect(data.readAloud.credentialName).to.equal(null);
+    expect(data.readAloud.voiceId).to.equal(null);
+    expect(data.readAloud.savedChoiceInEffect).to.equal(null);
+    expect(data.readAloud.warning).to.equal(null);
+    expect(JSON.stringify(res.getBody())).to.not.include(bru.getVar("VOICE_TEST_CREDENTIAL_NAME"));
+  });
+}

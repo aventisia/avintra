@@ -190,6 +190,9 @@ class ElevenLabsTTSProvider(BaseTextToSpeechProvider):
                 tenant_id=str(user.tenant_id) if user.tenant_id else None,
                 space_id=user.space_id,
                 model_call=True,
+                provider=req.provider,
+                model=req.model,
+                capability="tts",
             )
 
             if not credential:
@@ -313,7 +316,13 @@ class ElevenLabsTTSProvider(BaseTextToSpeechProvider):
                     raise ValueError(f"Unsupported TTS model: {req.model}")
 
                 # Resolve the vault credential name for attribution
-                credential_name = resolve_credential_name(req.credential_name, jwt=jwt)
+                credential_name = resolve_credential_name(
+                    req.credential_name,
+                    jwt=jwt,
+                    provider=req.provider,
+                    model=req.model,
+                    capability="tts",
+                )
 
                 byok_usage = {
                     "ServiceType": service_type,

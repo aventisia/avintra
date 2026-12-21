@@ -1,0 +1,42 @@
+meta {
+  name: Guard the destructive provider fixture
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-model-provider/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  const providers = res.getBody()?.data ?? [];
+  const fixtureProvider = providers.find((provider) => provider.providerType === "OpenAI");
+
+  if (fixtureProvider) {
+    test("skips the folder because the tenant already configures an OpenAI provider", function() {
+      expect(res.getStatus()).to.equal(200);
+      expect(fixtureProvider).to.be.an("object");
+    });
+    bru.runner.setNextRequest(null);
+    return;
+  }
+
+  test("no existing OpenAI provider would be overwritten", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(providers.some((provider) => provider.providerType === "OpenAI")).to.equal(false);
+  });
+
+  bru.setVar("VOICE_TEST_CREDENTIAL_NAME", "Voice settings test credential " + Date.now());
+}
+
+docs {
+  > `UpsertModelProvider` matches by provider type, so creating and later deleting
+  > the OpenAI fixture would overwrite and remove a real OpenAI configuration. The
+  > folder stops before any write when the tenant already has OpenAI.
+}

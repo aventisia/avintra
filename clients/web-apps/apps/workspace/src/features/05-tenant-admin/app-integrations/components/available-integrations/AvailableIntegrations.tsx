@@ -23,7 +23,7 @@ const AvailableIntegrations = () => {
           return (
             <Card className="p-4 hover:border-line-strong">
               <CardHeader className="flex-row items-center gap-3 p-0">
-                <div className="rounded-lg bg-sunken p-2">
+                <div className="rounded-lg bg-sunken p-2 dark:bg-white">
                   <img src={basePath + item.icon} alt={item.name} className="h-6 w-6" />
                 </div>
                 <CardTitle className="!mt-0 text-base capitalize">{item.name}</CardTitle>

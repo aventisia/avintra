@@ -11,8 +11,9 @@ docs {
   > non-OM edit and delete stay blocked (`prod-env-guard` covers those).
   >
   > Order matters in a folder run: `00-`/`01-` seed the Prod clones and their
-  > shares, `02-`/`03-` read them back, and `10-`…`18-` walk all seven share
-  > mutations against the Prod credential clone.
+  > shares, `02-`/`03-` read them back, `04-` republishes the same version,
+  > `05-`…`07-` assert the republish added no duplicate clone or share row, and
+  > `10-`…`18-` walk all seven share mutations against the Prod credential clone.
   >
   > Prerequisites (Environment or Global Environment):
   > - `PROD_SHARE_OWNER_TOKEN` — the publisher's token (Owner of the Prod clone).
@@ -27,6 +28,8 @@ docs {
   > - `PROD_SYNC_STORE_PLACEHOLDER` — the same name wrapped as `{{__config__NAME}}`,
   >   inserted literally into the saved graph.
   > - `PROD_SHARE_CREDENTIAL_ID` — the Dev credential id (read back in `02-`).
+  > - `PROD_SYNC_SPACE_ID` — optional; the space the Prod clones live in, sent as
+  >   `X-Space-Id` on the `05-`/`06-` reads. Leave it empty for Central.
   > - `PROD_SHARE_PUBLISHER_ID`, `PROD_SHARE_DEV_OWNER_ID`, `PROD_SHARE_USER_ID` —
   >   user ids expected on each Prod clone (publisher Owner, Dev Owner FullAccess,
   >   shared user at the Dev level).

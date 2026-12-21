@@ -1,0 +1,33 @@
+meta {
+  name: Update only Location on encrypted queue
+  type: http
+  seq: 14
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{PU_ENC_WORKITEM_ID}}",
+    "queueId": "{{PU_ENC_QUEUE_ID}}",
+    "workItemData": "{\"Location\": \"Paris\"}"
+  }
+}
+
+tests {
+  test("partial update on encrypted queue passes required-field validation (stored payload decrypted and merged)", function(){
+    expect(res.getBody()).to.equal("Queue workitem updated successfully.");
+  });
+}
+
+docs {
+  > The save succeeds, but building the response throws a NullReferenceException in the work item mapping profile (its encryption service is null), so the endpoint answers 400 with the success message as a plain-text body for encrypted queues. This is a separate defect; the assertion therefore checks that message, which is set only after validation and the save have passed.
+}

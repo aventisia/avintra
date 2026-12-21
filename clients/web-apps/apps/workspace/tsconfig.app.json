@@ -20,6 +20,7 @@
     "../../packages/voice-client/src/**/*",
     "../../packages/ui/src/**/*",
     "../../packages/layout/src/**/*",
-    "../../packages/tauri-utils/src/**/*"
+    "../../packages/tauri-utils/src/**/*",
+    "../../packages/ui-editors/src/**/*"
   ]
 }

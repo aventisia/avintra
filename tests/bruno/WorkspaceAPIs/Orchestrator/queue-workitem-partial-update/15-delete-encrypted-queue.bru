@@ -1,0 +1,19 @@
+meta {
+  name: Delete queue
+  type: http
+  seq: 15
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/{{PU_ENC_QUEUE_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("queue deleted", function(){ expect(res.getStatus()).to.equal(200); });
+}

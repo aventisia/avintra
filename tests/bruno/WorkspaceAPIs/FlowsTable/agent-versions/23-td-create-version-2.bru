@@ -1,0 +1,37 @@
+meta {
+  name: TD adds version 2 (optional)
+  type: http
+  seq: 23
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow-version/create
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TD_TOKEN}}
+}
+
+body:json {
+  {
+    "flowId": "{{AGENT_VERSIONS_TD_FLOW_ID}}"
+  }
+}
+
+script:pre-request {
+  if (!bru.getGlobalEnvVar("AGENT_VERSIONS_TD_TOKEN")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  test("TD adds version 2", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.versionNumber).to.equal(2);
+  });
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("AGENT_VERSIONS_TD_V2_ID", res.getBody().data.id);
+  }
+}

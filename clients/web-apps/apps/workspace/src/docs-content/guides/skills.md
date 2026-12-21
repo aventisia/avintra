@@ -6,9 +6,9 @@ Skills encapsulate a specific capability or instruction set. Instead of repeatin
 
 ## Dev and Prod
 
-Every Configure page has a **Dev** / **Prod** switch next to the **Configure** heading in the sidebar. It chooses which environment's skills you see and change. In **Prod**, a "You're in PROD mode" banner appears and create and delete actions are locked.
+Every Configure page has a **Dev** / **Prod** switch next to the **Configure** heading in the sidebar. It chooses which environment's skills you see and change. In **Prod**, a "You're in PROD mode" banner appears and create and delete actions are locked; skill file edits, adds, file and folder renames, deletes, script settings and version reverts are locked too.
 
-## The tabs
+## The list tabs
 
 - **All** — your own skills and the skills shared with you.
 - **Library** — ready-made skills provided by Avintra. These are read-only.
@@ -29,15 +29,55 @@ Each card has a **⋮** menu with actions such as:
 - **Assign agents** — choose which agents can use the skill.
 - **Share** — share the skill with other users.
 - **Delete** — remove the skill.
-- **Remove** — removes a skill shared with you from your list.
+- **Remove access** — removes a skill shared with you from your list.
 
 Library skills only offer **Open**.
 
 ## Creating a skill
 
-Click the **Add** button. Fill in:
+Click the **Create skill** button. Fill in:
 
 - **Unique name** — _Required._ A unique, descriptive name.
 - **Description** — _Optional_, but recommended.
 
 After creating the skill, open it and use **Add file** to upload the files that define what the skill does.
+
+## Skill details
+
+Opening a skill shows a header with its live name and description, status and access badges, **Edit skill**, **Download**, **Add file** (for managers) and the actions menu. Under the header are two views:
+
+- **Contents** — the default split workspace. The left pane groups stored paths into expandable folders and files, with root `SKILL.md` pinned first and folder file counts shown. Folders exist only while they hold files, so deleting a folder's last file removes the folder. Selecting a file shows its path, type and actions above its content on the right.
+- **Version history** — the list of saved versions for the skill.
+
+### Viewing and editing files
+
+Select a file in the Contents tree to open it. Users who can manage the skill get a syntax-highlighted editor for Markdown, Python, JavaScript/TypeScript, JSON, YAML, Shell, PowerShell, CSV and plain text. The file header shows an unsaved-changes marker and a **Save changes** action. Switching files or views, or leaving the page with unsaved edits, asks before discarding them.
+
+Markdown files, including `SKILL.md`, have an **Edit / Preview** switch so you can edit the text or render it. Rename a file or folder inline from the Contents tree: right-click its row, choose **Rename**, edit the name in the row, then click away or press Enter to save (Escape discards). An invalid name shows an inline error and keeps the editor focused so you can correct it or press Escape. File renames keep the folder path and the file's content and script settings, validate the path, duplicate names ignoring case and root `SKILL.md` protection, and record a version such as “Renamed scripts/old.py to scripts/new.py”. Folder renames keep the parent folder path, move all files under the folder to the new folder name with their content, type and script settings, reject unsafe paths, collisions with existing files or folders ignoring case, moving a folder inside itself and paths that would make a file exceed 255 characters, and record a version such as “Renamed folder scripts to tools”. References to old file or folder paths inside other files are not rewritten automatically. Save or discard unsaved edits before renaming; the **Rename** context-menu option is unavailable for root `SKILL.md`, read-only viewers and while a file has unsaved edits, and is locked in Prod. Read-only viewers can open, scroll and preview every file but never see **Save changes**, **Add file**, file or folder rename, **Delete**, script settings or version revert actions.
+
+### Adding files and folders
+
+**Add file** offers two ways to add text files:
+
+- **New file** — enter a relative forward-slash path such as `references/guide.md`; folders are created automatically.
+- **Upload files** — drag and drop files or whole folders, or choose files or a folder. Folder paths are preserved relative to the skill. The upload queue, per-file status and progress summary stay visible while files are added.
+
+Supported file types are Markdown (`.md`, `.markdown`), Python (`.py`), JavaScript/TypeScript (`.js`, `.ts`), JSON, YAML, Shell (`.sh`), PowerShell (`.ps1`), CSV and plain text (`.txt`). Unsafe paths (absolute paths, `.` or `..` segments, backslashes, Windows-forbidden characters or reserved names, or paths over 255 characters), unsupported or empty files, duplicates ignoring case, files over 1 MB, skills over 100 files or 5 MB total show an inline error and create nothing.
+
+### Updating `SKILL.md` and skill metadata
+
+Saving the root `SKILL.md` (matched ignoring case) reads its YAML front matter. A valid `name` and `description` update the skill name and description immediately in the details header, browser title and skills list card. Missing fields keep their current values. An invalid or already-used name rejects the save with a clear error and changes neither the file nor the skill.
+
+Renaming a custom or tenant-library skill through `SKILL.md` also updates stored agent references to the old name so they keep using the same skill. Global library skill names are fixed because every tenant shares them; a different front-matter name in a global library `SKILL.md` is rejected with a clear message. Nested `SKILL.md` files and other Markdown files never update skill metadata.
+
+The **Edit skill** dialog keeps its description, disabled and access fields. Its name field stays read-only; rename through the root `SKILL.md` instead.
+
+### Version history and reverting
+
+Every successful skill creation, GitHub import, file add, edit, rename or delete, folder rename, Python script-setting change, or name/description change records a version marked **Current** with its author, date and one-line summary such as “Created skill”, “Imported from GitHub”, “Edited SKILL.md”, “Added scripts/run.py”, “Renamed scripts/old.py to scripts/new.py”, “Renamed folder scripts to tools”, “Deleted references/old.md” or “Renamed skill”. Saving without changes does not create a duplicate version. The latest 50 versions per skill are kept; older non-current versions are pruned.
+
+Versions are listed newest first. Selecting a version loads its snapshot and shows the skill name, description and files read-only in the Contents layout; a banner marks it as not the current version. Managers can choose **Revert to this version**, or **Make this the current version** for a version newer than the current one, after confirming. Reverting moves the **Current** marker and makes the live skill and files match the snapshot without creating or deleting versions, so you can move back to another version later. Read-only viewers and Prod mode cannot revert. A snapshot whose name is invalid or already used, or that would rename a global library skill, is rejected and nothing changes.
+
+### Deleting files and scripts
+
+Deleting the selected file confirms first, removes it from the tree and selects a neighboring file or shows the empty state; deleting a folder's last file removes the folder. **Script settings** stay available from a Python file's actions for users allowed to mark scripts runnable (super admins, tenant admins and orchestration managers, respecting library role gates) and are blocked in Prod. **Download** still downloads the skill's files as a zip.

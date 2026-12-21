@@ -94,6 +94,53 @@ def test_credential_name_is_trimmed_before_vault_lookup():
     assert result.credential_name == "00000000-0000-0000-0000-000000000001"
 
 
+def test_byok_vault_lookup_carries_model_binding():
+    with patch(
+        "app.features.litellm.core.credentials.VaultCredentialManager"
+    ) as mock_vault_cls:
+        vault = mock_vault_cls.return_value
+        vault.get_vault_credential_secret_by_name.return_value = _credential_data(
+            {"ApiKey": "sk-test", "Url": "https://api.openai.com/v1"}
+        )
+        resolve_credentials(
+            "openai",
+            "00000000-0000-0000-0000-000000000001",
+            _FakeUser(tenant_id="tenant-1"),
+            model="gpt-4o-mini",
+            capability="text",
+        )
+
+    lookup = vault.get_vault_credential_secret_by_name.call_args.kwargs
+    assert lookup["provider"] == "openai"
+    assert lookup["model"] == "gpt-4o-mini"
+    assert lookup["capability"] == "text"
+    assert lookup["list_models"] is False
+
+
+def test_listing_lookup_does_not_claim_a_model_binding():
+    with patch(
+        "app.features.litellm.core.credentials.VaultCredentialManager"
+    ) as mock_vault_cls:
+        vault = mock_vault_cls.return_value
+        vault.get_vault_credential_secret_by_name.return_value = _credential_data(
+            {"ApiKey": "sk-test", "Url": "https://openrouter.ai/api/v1"}
+        )
+        resolve_credentials(
+            "openrouter",
+            "my-cred",
+            _FakeUser(tenant_id="tenant-1"),
+            for_listing=True,
+            model="gpt-4o-mini",
+            capability="text",
+        )
+
+    lookup = vault.get_vault_credential_secret_by_name.call_args.kwargs
+    assert lookup["list_models"] is True
+    assert lookup["provider"] is None
+    assert lookup["model"] is None
+    assert lookup["capability"] is None
+
+
 def test_resolve_credential_name_returns_display_name():
     """The vault display Name is used for attribution instead of the raw id."""
     with patch(
@@ -104,6 +151,29 @@ def test_resolve_credential_name_returns_display_name():
             "data": {"ApiKey": "sk-test"},
         }
         assert resolve_credential_name("abc", jwt="fake-jwt") == "My OpenAI Key"
+
+
+def test_resolve_credential_name_binds_and_falls_back_when_lookup_fails():
+    with patch(
+        "app.features.litellm.core.credentials.VaultCredentialManager"
+    ) as mock_vault_cls:
+        vault = mock_vault_cls.return_value
+        vault.get_vault_credential_secret_by_name.side_effect = RuntimeError("denied")
+        assert (
+            resolve_credential_name(
+                "abc",
+                jwt="fake-jwt",
+                provider="openai",
+                model="gpt-4o-mini",
+                capability="text",
+            )
+            == "abc"
+        )
+
+        lookup = vault.get_vault_credential_secret_by_name.call_args.kwargs
+        assert lookup["provider"] == "openai"
+        assert lookup["model"] == "gpt-4o-mini"
+        assert lookup["capability"] == "text"
 
 
 def test_generation_request_ignores_removed_byok_flag():

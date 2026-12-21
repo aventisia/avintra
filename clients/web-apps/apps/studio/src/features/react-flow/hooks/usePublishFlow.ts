@@ -1,5 +1,5 @@
 import { toast } from "@avplatform/ui/sonner";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useLocation } from "react-router-dom";
 
@@ -8,6 +8,18 @@ import { useCollaborationStore } from "@/features/collaboration/stores/collabora
 import { DATA_QUERY_KEY } from "@/features/flow-versions/constants";
 
 import { publishFlow } from "../apis/react-flow-apis";
+
+/**
+ * Refreshes the flow and its version list after a publish, whether the response arrived or was lost.
+ */
+export const refreshPublishedFlow = (
+  queryClient: QueryClient,
+  flowId: string | null | undefined,
+  versionId: string | undefined,
+) => {
+  void queryClient.refetchQueries({ queryKey: DATA_QUERY_KEY });
+  void queryClient.refetchQueries({ queryKey: ["flow", flowId, versionId] });
+};
 
 export const usePublishFlowMutation = () => {
   const queryClient = useQueryClient();
@@ -22,8 +34,7 @@ export const usePublishFlowMutation = () => {
     mutationFn: publishFlow,
     onSuccess: (httpResponse) => {
       // Success message
-      queryClient.refetchQueries({ queryKey: DATA_QUERY_KEY });
-      queryClient.refetchQueries({ queryKey: ["flow", flowId, versionId] });
+      refreshPublishedFlow(queryClient, flowId, versionId);
       toast.success(httpResponse?.message, {
         className: "sonner-toaster-sm",
       });

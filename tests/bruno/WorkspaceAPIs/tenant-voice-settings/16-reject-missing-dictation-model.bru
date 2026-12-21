@@ -1,0 +1,36 @@
+meta {
+  name: Reject a Dictation model choice with no model
+  type: http
+  seq: 16
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "dictation": {
+          "enabled": true,
+          "usesPlatformCredits": false
+      },
+      "readAloud": {
+          "enabled": true,
+          "providerType": null,
+          "modelId": null
+      }
+  }
+}
+
+script:post-response {
+  test("a non-platform Dictation choice requires provider and model", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(String(res.getBody())).to.equal("Choose a Dictation model or the platform model.");
+  });
+}

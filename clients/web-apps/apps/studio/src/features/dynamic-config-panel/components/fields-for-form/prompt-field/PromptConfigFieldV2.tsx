@@ -6,6 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useDynamicConfigPanelStore } from "@/features/dynamic-config-panel/stores/dcp-store";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
+import { resolvePromptAction } from "../../../constants/node-prompt-action.constant";
 import { ChatAgentPromptAction } from "./ChatAgentPromptAction";
 
 const VARIABLE_PATTERN = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
@@ -48,12 +49,9 @@ const PromptConfigFieldV2 = ({
       isChatAgent: state.isChatAgent,
     })),
   );
-  const isImageAgent = useDynamicConfigPanelStore(
-    (state) => state.nodeData?.name === "CreateImageAIAgent",
-  );
-  const showPromptAction = isChatAgent || isImageAgent;
-  // The Image AI Inputs tab stacks other fields below the prompt, so it cannot fill the whole tab.
-  const editorHeight = isImageAgent ? "16rem" : height;
+  const nodeName = useDynamicConfigPanelStore((state) => state.nodeData?.name);
+  const { promptTarget, height: nodeHeight } = resolvePromptAction(nodeName, isChatAgent);
+  const editorHeight = nodeHeight ?? height;
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
@@ -147,13 +145,9 @@ const PromptConfigFieldV2 = ({
         )}
       </div>
 
-      {showPromptAction && (
+      {promptTarget && (
         <div className="mt-2 flex items-center justify-start">
-          <ChatAgentPromptAction
-            name={name}
-            disabled={disabled}
-            promptTarget={isImageAgent ? "ImageAgentPrompt" : "ChatAgentSystemPrompt"}
-          />
+          <ChatAgentPromptAction name={name} disabled={disabled} promptTarget={promptTarget} />
         </div>
       )}
     </div>

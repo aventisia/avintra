@@ -117,8 +117,9 @@ export const ModelNode = memo(({ id, data }: NodeProps) => {
           }}
         >
           <NodeImage
-            className="!opacity-100  h-7 w-7 "
+            className="!opacity-100 h-7 w-7"
             src={getProviderBrandIcon(data?.label as string)}
+            shape="circle"
           />
         </div>
         <NodeHeading className=" w-16">{providerLabelMapper[data?.label as string]}</NodeHeading>

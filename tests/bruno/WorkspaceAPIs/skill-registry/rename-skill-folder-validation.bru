@@ -1,0 +1,179 @@
+meta {
+  name: Rename skill folder validates paths, collisions and self-moves
+  type: http
+  seq: 52
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{RENAME_FOLDER_VALIDATION_SKILL_ID}}/folders/rename
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{RENAME_FOLDER_VALIDATION_TOKEN}}
+}
+
+body:json {
+  {
+    "folderPath": "a",
+    "newFolderPath": "../escape"
+  }
+}
+
+script:pre-request {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("TA_EMAIL"), pwd: bru.getEnvVar("TA_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) {
+    throw new Error("TA login failed; set TA_EMAIL and TA_PWD");
+  }
+
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const skill = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry`,
+    method: "POST",
+    headers,
+    data: {
+      name: `rename-folder-validation-${Date.now()}`,
+      description: "Skill folder rename validation",
+      isGlobal: false,
+      isTenantWideAccess: false,
+      isActive: true,
+      isDisabled: false,
+    },
+  });
+  const skillId = skill?.data?.data?.id;
+  if (!skillId) {
+    throw new Error("Could not create the rename-folder validation skill: " + JSON.stringify(skill?.data));
+  }
+
+  for (const fileName of ["SKILL.md", "a/one.md", "a/nested/three.py", "b/two.md"]) {
+    const registered = await bru.sendRequest({
+      url: `${baseUrl}/skill-registry/${skillId}/files`,
+      method: "POST",
+      headers,
+      data: { fileName, content: `# ${fileName}`, fileType: "Markdown" },
+    });
+    if (registered?.status !== 201) {
+      throw new Error(`Could not register ${fileName}: ` + JSON.stringify(registered?.data));
+    }
+  }
+
+  bru.setVar("RENAME_FOLDER_VALIDATION_SKILL_ID", skillId);
+  bru.setVar("RENAME_FOLDER_VALIDATION_TOKEN", token);
+}
+
+assert {
+  res.status: eq 400
+}
+
+tests {
+  test("an unsafe new folder path is rejected", function () {
+    expect(res.getBody().message).to.include("Invalid new folder path");
+  });
+}
+
+script:post-response {
+  const baseUrl = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const skillId = bru.getVar("RENAME_FOLDER_VALIDATION_SKILL_ID");
+  const headers = {
+    Authorization: `Bearer ${bru.getVar("RENAME_FOLDER_VALIDATION_TOKEN")}`,
+    "Content-Type": "application/json",
+  };
+
+  const invalidOld = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/folders/rename`,
+    method: "PUT",
+    headers,
+    data: { folderPath: "../old", newFolderPath: "ok" },
+  });
+  if (
+    invalidOld?.status !== 400 ||
+    !String(invalidOld?.data?.message).includes("Invalid folder path")
+  ) {
+    bru.fail("Expected 400 for an unsafe source folder path: " + JSON.stringify(invalidOld?.data));
+    return;
+  }
+
+  const existingFolder = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/folders/rename`,
+    method: "PUT",
+    headers,
+    data: { folderPath: "a", newFolderPath: "b" },
+  });
+  if (
+    existingFolder?.status !== 409 ||
+    !String(existingFolder?.data?.message).includes("already exists")
+  ) {
+    bru.fail(
+      "Expected 409 when renaming onto an existing folder: " + JSON.stringify(existingFolder?.data),
+    );
+    return;
+  }
+
+  const existingFile = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/folders/rename`,
+    method: "PUT",
+    headers,
+    data: { folderPath: "a", newFolderPath: "SKILL.md" },
+  });
+  if (
+    existingFile?.status !== 409 ||
+    !String(existingFile?.data?.message).includes("already exists")
+  ) {
+    bru.fail(
+      "Expected 409 when a file already has the target folder path: " +
+        JSON.stringify(existingFile?.data),
+    );
+    return;
+  }
+
+  const insideItself = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/folders/rename`,
+    method: "PUT",
+    headers,
+    data: { folderPath: "a", newFolderPath: "a/nested" },
+  });
+  if (
+    insideItself?.status !== 400 ||
+    !String(insideItself?.data?.message).includes("inside itself")
+  ) {
+    bru.fail("Expected 400 for moving a folder inside itself: " + JSON.stringify(insideItself?.data));
+    return;
+  }
+
+  const missing = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/folders/rename`,
+    method: "PUT",
+    headers,
+    data: { folderPath: "missing", newFolderPath: "other" },
+  });
+  if (missing?.status !== 404 || !String(missing?.data?.message).includes("was not found")) {
+    bru.fail("Expected 404 for a missing folder: " + JSON.stringify(missing?.data));
+    return;
+  }
+
+  const files = await bru.sendRequest({
+    url: `${baseUrl}/skill-registry/${skillId}/files`,
+    method: "GET",
+    headers,
+  });
+  const names = (files?.data?.data ?? []).map((file) => file.fileName).sort();
+  const expected = ["SKILL.md", "a/nested/three.py", "a/one.md", "b/two.md"];
+  if (JSON.stringify(names) !== JSON.stringify(expected)) {
+    bru.fail("Rejected folder renames changed the file list: " + JSON.stringify(names));
+  } else {
+    bru.pass("Unsafe, colliding, self-nested and missing folder renames changed nothing");
+  }
+}
+
+docs {
+  > Verifies unsafe new/source folder paths (400), renaming onto an existing folder
+  > or file path (409), moving a folder inside itself (400), and a missing folder
+  > (404) all leave the skill files untouched.
+}

@@ -33,6 +33,7 @@ public interface IUnitOfWork
     ITelephonyMenuOptionRepo TelephonyMenuOptionRepo { get; }
     ICodeAuditEntryRepo CodeAuditEntryRepo { get; }
     ICodeAuditSettingsRepo CodeAuditSettingsRepo { get; }
+    ITenantVoiceSettingsRepo TenantVoiceSettingsRepo { get; }
     IConversationRepo ConversationRepo { get; }
     IConversationMessageRepo ConversationMessageRepo { get; }
     IChatArtifactRepo ChatArtifactRepo { get; }
@@ -47,10 +48,12 @@ public interface IUnitOfWork
     IResourceFlowAccessRepo ResourceFlowAccessRepo { get; }
     ISkillRepo SkillRepo { get; }
     ISkillFileRepo SkillFileRepo { get; }
+    ISkillVersionRepo SkillVersionRepo { get; }
     ITenantSkillRepo TenantSkillRepo { get; }
     IToolRepo ToolRepo { get; }
     IPlatformToolRepo PlatformToolRepo { get; }
     ITenantPlatformToolRepo TenantPlatformToolRepo { get; }
+    IUser_ToolRepo User_ToolRepo { get; }
     ITicketRepo TicketRepo { get; }
     ITicketCommentRepo TicketCommentRepo { get; }
     ITicketAttachmentRepo TicketAttachmentRepo { get; }

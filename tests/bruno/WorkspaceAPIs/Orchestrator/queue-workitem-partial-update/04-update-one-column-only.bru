@@ -1,0 +1,27 @@
+meta {
+  name: Update only Location (other columns omitted)
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/queue/workitem
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{PU_WORKITEM_ID}}",
+    "queueId": "{{PU_QUEUE_ID}}",
+    "workItemData": "{\"Location\": \"Paris\"}"
+  }
+}
+
+tests {
+  test("partial update accepted without resending required columns", function(){ expect(res.getStatus()).to.equal(200); expect(res.getBody().data).to.not.equal(null); });
+}

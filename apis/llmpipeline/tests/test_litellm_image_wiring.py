@@ -85,8 +85,9 @@ def test_image_capabilities_are_mapped():
 
 
 def test_route_is_mounted_on_the_litellm_router():
-    paths = {route.path for route in litellm_router.routes}
-    assert PATH in paths
+    app = FastAPI()
+    app.include_router(litellm_router)
+    assert PATH in app.openapi()["paths"]
 
 
 def test_generate_without_reference_images_uses_generation(monkeypatch):
@@ -277,7 +278,7 @@ def test_service_normalizes_inline_b64_output_to_a_data_url(monkeypatch):
 
     output, mime_type, text, _, _ = asyncio.run(
         litellm_service.generate_image(
-            "openai",
+            "azure",
             "gpt-image-1",
             prompt="A lighthouse at dusk",
             user=_user(),
@@ -306,7 +307,7 @@ def test_service_reuses_the_edit_call_when_references_exist(monkeypatch):
 
     asyncio.run(
         litellm_service.generate_image(
-            "openai",
+            "azure",
             "gpt-image-1",
             prompt="Make it night",
             reference_images=[FIXED_IMAGE],
@@ -337,7 +338,7 @@ def test_edit_retries_without_size_and_quality_when_unsupported(monkeypatch):
 
     asyncio.run(
         litellm_service.generate_image(
-            "openai",
+            "azure",
             "gpt-image-1",
             prompt="Make it night",
             reference_images=[FIXED_IMAGE],
@@ -541,7 +542,7 @@ def test_image_only_model_forwards_generate_prompt_to_generation(monkeypatch):
 
     result = asyncio.run(
         litellm_service.generate_image(
-            "openai",
+            "azure",
             "gpt-image-1",
             prompt="A lighthouse at dusk",
             user=_user(),
@@ -570,7 +571,7 @@ def test_generate_with_a_question_prompt_still_draws(monkeypatch):
 
     result = asyncio.run(
         litellm_service.generate_image(
-            "openai",
+            "azure",
             "gpt-image-1",
             prompt="Describe a futuristic city skyline",
             operation="generate",
@@ -680,7 +681,7 @@ def test_text_vision_model_answers_without_image_modality(monkeypatch):
 
     result = asyncio.run(
         litellm_service.generate_image(
-            "openai",
+            "azure",
             "gpt-4o",
             prompt="What is in this image?",
             operation="analyse",
@@ -1119,7 +1120,7 @@ def test_service_returns_image_token_usage(monkeypatch):
 
     result = asyncio.run(
         litellm_service.generate_image(
-            "openai",
+            "azure",
             "gpt-image-1",
             prompt="A lighthouse",
             user=_user(),
@@ -1143,7 +1144,7 @@ def test_service_passes_size_and_quality_with_drop_params(monkeypatch):
 
     asyncio.run(
         litellm_service.generate_image(
-            "openai",
+            "azure",
             "gpt-image-1",
             prompt="A lighthouse",
             size="1024x1024",

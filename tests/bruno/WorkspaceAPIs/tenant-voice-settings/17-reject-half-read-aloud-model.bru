@@ -1,0 +1,36 @@
+meta {
+  name: Reject a half-specified Read aloud model choice
+  type: http
+  seq: 17
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/tenant-voice-settings
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "dictation": {
+          "enabled": true,
+          "usesPlatformCredits": true
+      },
+      "readAloud": {
+          "enabled": true,
+          "providerType": "OpenAI",
+          "modelId": null
+      }
+  }
+}
+
+script:post-response {
+  test("a Read aloud model choice requires both provider and model", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(String(res.getBody())).to.equal("Choose a Read aloud model or the browser voice.");
+  });
+}

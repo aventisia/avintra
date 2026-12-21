@@ -1,8 +1,15 @@
 import { IHttpResponse, IOptimisticMutation, TrueFalseResultDto } from "@avplatform/ui/dtos";
+import { ISelectOption } from "@avplatform/ui/types";
 
 import { axiosInstance } from "@/react-toolkit/lib/axios-instance";
 import { getConfigHeaders as getSpaceHeaders } from "@/utils/space-headers";
 
+import {
+  AddConnectorDto,
+  ConnectorActionDto,
+  ConnectorToolDto,
+  PersonalCredentialDto,
+} from "../dtos/connector-tool.dto";
 import { TestToolDto, TestToolResponseDto, ToolAvailabilityDto, ToolDto } from "../dtos/index";
 import { stripClientOnlyOperationFields } from "../utils/manual-openapi.util";
 
@@ -168,6 +175,88 @@ export const getPlatformTools = () => {
 };
 
 /**
+ * Retrieves every library tool with its platform-wide on/off state, for the super admin.
+ */
+export const getGlobalPlatformTools = () => {
+  return axiosInstance
+    .get<IHttpResponse<ToolDto[]>>(`${baseAPIURL}/platform/global`, { headers: getSpaceHeaders() })
+    .then((res) => res.data);
+};
+
+/**
+ * Enables or disables a library tool for every tenant.
+ */
+export const setToolGlobalState = (id: string, isEnabled: boolean) => {
+  return axiosInstance
+    .post<IHttpResponse<ToolDto>>(
+      `${baseAPIURL}/${id}/global-state`,
+      { isEnabled },
+      { headers: getSpaceHeaders() },
+    )
+    .then((res) => res.data);
+};
+
+/**
+ * Retrieves the tools the current user can add to their connector catalog.
+ */
+export const getConnectors = (addedOnly = false) => {
+  return axiosInstance
+    .get<IHttpResponse<ConnectorToolDto[]>>(`${baseAPIURL}/my-connectors`, {
+      params: { addedOnly },
+      headers: getSpaceHeaders(),
+    })
+    .then((res) => res.data);
+};
+
+/**
+ * Adds a tool to the current user's connector catalog.
+ */
+export const addConnector = (payload: AddConnectorDto) => {
+  return axiosInstance
+    .post<IHttpResponse<ConnectorToolDto>>(`${baseAPIURL}/my-connectors`, payload, {
+      headers: getSpaceHeaders(),
+    })
+    .then((res) => res.data);
+};
+
+/**
+ * Removes a tool from the current user's connector catalog.
+ */
+export const removeConnector = (userToolId: string) => {
+  return axiosInstance
+    .delete<IHttpResponse<boolean>>(`${baseAPIURL}/my-connectors/${userToolId}`, {
+      headers: getSpaceHeaders(),
+    })
+    .then((res) => res.data);
+};
+
+/**
+ * Updates the actions and approval modes of a connector.
+ */
+export const updateConnectorActions = (userToolId: string, actions: ConnectorActionDto[]) => {
+  return axiosInstance
+    .put<IHttpResponse<ConnectorToolDto>>(
+      `${baseAPIURL}/my-connectors/${userToolId}/actions`,
+      { actions },
+      { headers: getSpaceHeaders() },
+    )
+    .then((res) => res.data);
+};
+
+/**
+ * Attaches an existing vault credential to a connector.
+ */
+export const attachConnectorCredential = (userToolId: string, credentialId: string) => {
+  return axiosInstance
+    .put<IHttpResponse<ConnectorToolDto>>(
+      `${baseAPIURL}/my-connectors/${userToolId}/credential`,
+      { credentialId },
+      { headers: getSpaceHeaders() },
+    )
+    .then((res) => res.data);
+};
+
+/**
  * Performs an optimistic mutation on a tool based on the provided CRUD action.
  */
 export const toolOptimisticMutationFn = ({
@@ -186,4 +275,56 @@ export const toolOptimisticMutationFn = ({
     default:
       throw new Error("Invalid action type");
   }
+};
+
+const personalCredentialAPIURL: string = `${import.meta.env.VITE_WORKSPACE_API_PATH}/vault-credential/personal`;
+
+/**
+ * Retrieves the credentials the caller may attach to a connector, optionally of one type.
+ */
+export const getPersonalCredentialOptions = (type?: string) => {
+  return axiosInstance
+    .get<IHttpResponse<ISelectOption[]>>(`${personalCredentialAPIURL}/selectable`, {
+      params: { type },
+      headers: getSpaceHeaders(),
+    })
+    .then((res) => res.data);
+};
+
+/**
+ * Creates a personal credential from the tenant OAuth app (OAuth) or the given key material.
+ */
+export const createPersonalCredential = (payload: PersonalCredentialDto) => {
+  return axiosInstance
+    .post<IHttpResponse<PersonalCredentialDto>>(personalCredentialAPIURL, payload)
+    .then((res) => res.data);
+};
+
+/**
+ * Creates a Corsair OAuth connect link for a personal credential.
+ */
+export const createPersonalConnectLink = (id: string) => {
+  return axiosInstance
+    .post<IHttpResponse<{ connectUrl: string }>>(`${personalCredentialAPIURL}/${id}/connect-link`)
+    .then((res) => res.data);
+};
+
+/**
+ * Retrieves the Corsair OAuth connection status for a personal credential.
+ */
+export const getPersonalOAuthStatus = (id: string) => {
+  return axiosInstance
+    .get<IHttpResponse<{ connected: boolean; state: string }>>(
+      `${personalCredentialAPIURL}/${id}/oauth-status`,
+    )
+    .then((res) => res.data);
+};
+
+/**
+ * Deletes a personal credential.
+ */
+export const deletePersonalCredential = (id: string) => {
+  return axiosInstance
+    .delete<IHttpResponse<boolean>>(`${personalCredentialAPIURL}/${id}`)
+    .then((res) => res.data);
 };

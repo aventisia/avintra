@@ -41,6 +41,9 @@ def create_openrouter_model(
             tenant_id=str(user.tenant_id) if user.tenant_id else None,
             space_id=user.space_id,
             model_call=True,
+            provider="openrouter",
+            model=llm_request.model,
+            capability="text",
         )
 
         # Validate credential exists
@@ -121,8 +124,6 @@ def create_openrouter_model(
     # Tool binding and structured output are applied later inside LangGraph nodes.
     return ChatOpenRouter(
         model=llm_request.model,
-        temperature=llm_request.temperature,
-        top_p=llm_request.top_p,
         max_tokens=llm_request.max_output_tokens,
         stream_usage=True,
         api_key=resolved_api_key,

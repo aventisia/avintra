@@ -1,0 +1,38 @@
+meta {
+  name: Flow summary is space scoped
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/flow/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AGENT_VERSIONS_TOKEN}}
+}
+
+headers {
+  X-Space-Id: {{SECOND_SPACE_ID}}
+}
+
+script:pre-request {
+  if (!bru.getEnvVar("SECOND_SPACE_ID") && !bru.getGlobalEnvVar("SECOND_SPACE_ID")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  test("Central-space fixture is absent in another space", function() {
+    expect(res.getStatus()).to.equal(200);
+    const flow = res.getBody().data.find(item => item.id === bru.getGlobalEnvVar("AGENT_VERSIONS_FLOW_ID"));
+    expect(flow).to.equal(undefined);
+  });
+}
+
+docs {
+  > Skipped unless `SECOND_SPACE_ID` is set to the id of a non-Central space. The flow and
+  > its version summary must not leak across spaces.
+}

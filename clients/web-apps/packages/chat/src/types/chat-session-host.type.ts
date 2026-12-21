@@ -9,6 +9,7 @@ export type ChatStoredArtifact = {
   sizeBytes: number;
   blobPath: string;
   versionNumber: number;
+  origin: "Generated" | "Uploaded";
 };
 
 export type ChatArtifactInsert = {
@@ -18,7 +19,7 @@ export type ChatArtifactInsert = {
   sizeBytes: number;
   blobPath: string;
   sourceArtifact: null;
-  origin: "Generated";
+  origin: "Generated" | "Uploaded";
 };
 
 /** What a chat session needs from the app that hosts it. */

@@ -13,12 +13,12 @@ public class ChatArtifactsController : BaseApiController
     }
 
     /// <summary>
-    /// Retrieves list of chat artifacts.
+    /// Retrieves list of chat artifacts; <c>withContent=false</c> leaves each file's content out.
     /// </summary>
     [HttpGet("list/{conversationId}")]
-    public async Task<ActionResult<ServiceResponse<IEnumerable<ChatArtifactDto>>>> GetChatArtifacts(Guid conversationId)
+    public async Task<ActionResult<ServiceResponse<IEnumerable<ChatArtifactDto>>>> GetChatArtifacts(Guid conversationId, [FromQuery] bool withContent = true)
     {
-        return ResultHelper(await _chatArtifactsService.GetChatArtifactsAsync(conversationId));
+        return ResultHelper(await _chatArtifactsService.GetChatArtifactsAsync(conversationId, withContent));
     }
 
     /// <summary>

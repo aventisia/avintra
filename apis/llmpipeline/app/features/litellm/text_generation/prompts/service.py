@@ -26,10 +26,8 @@ CHAT_AGENT_TARGET = "ChatAgentSystemPrompt"
 CHAT_AGENT_PERSONA_TARGET = "ChatAgentPersona"
 VOICE_AGENT_TARGET = "VoiceAgentSystemPrompt"
 IMAGE_AGENT_TARGET = "ImageAgentPrompt"
+TEXT_AGENT_TARGET = "TextAgentPrompt"
 TEMPLATE_TARGET = "Template"
-
-AGENT_TARGET_TEMPERATURE = 0.4
-DEFAULT_TEMPERATURE = 1
 
 TEMPLATE_BY_REF_TYPE = {
     "agent": "GenerateAgentTemplateDescriptionPrompt.txt",
@@ -77,23 +75,18 @@ def _template_file_name(prompt_target: str, ref_type: str, payload: str) -> str:
             if is_improve
             else "GenerateImageAgentPromptInstructions.txt"
         )
+    if target == TEXT_AGENT_TARGET.lower():
+        return (
+            "ImproveTextAgentPromptInstructions.txt"
+            if is_improve
+            else "GenerateTextAgentPromptInstructions.txt"
+        )
     if target != TEMPLATE_TARGET.lower():
         raise HTTPException(status_code=400, detail=UNKNOWN_TARGET_MESSAGE)
     template_name = TEMPLATE_BY_REF_TYPE.get(ref_type.strip().lower())
     if not template_name:
         raise HTTPException(status_code=400, detail=UNSUPPORTED_REF_TYPE_MESSAGE)
     return template_name
-
-
-def _temperature_for(prompt_target: str) -> float:
-    target = prompt_target.strip().lower()
-    if target in (
-        CHAT_AGENT_TARGET.lower(),
-        CHAT_AGENT_PERSONA_TARGET.lower(),
-        VOICE_AGENT_TARGET.lower(),
-    ):
-        return AGENT_TARGET_TEMPERATURE
-    return DEFAULT_TEMPERATURE
 
 
 def _strip_think_block(text: str) -> str:
@@ -184,7 +177,6 @@ class PromptGenerationService:
             provider=PROVIDER,
             model=MODEL,
             input=prompt,
-            temperature=_temperature_for(req.prompt_target),
             ref_type=req.ref_type,
             ref_id=req.ref_id,
             ref_name=req.ref_name,

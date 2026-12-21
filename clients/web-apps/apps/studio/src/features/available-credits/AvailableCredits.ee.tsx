@@ -1,6 +1,6 @@
 import { LoadingSpinner } from "@avplatform/ui";
 import { Tooltip } from "@avplatform/ui/tooltip";
-import { formatCredits, formatCreditsExact } from "@avplatform/ui/utils";
+import { formatCredits } from "@avplatform/ui/utils";
 import { CoinsIcon } from "@phosphor-icons/react";
 
 import { cn } from "@/ui/lib";
@@ -13,7 +13,7 @@ const AvailableCredits = () => {
   const availableCredits = data?.data?.availableCredits ?? 0;
 
   return (
-    <Tooltip content={`Available credits: ${formatCreditsExact(availableCredits)}`}>
+    <Tooltip content={`Available credits: ${formatCredits(availableCredits)}`}>
       <span className="hidden items-center gap-1.5 whitespace-nowrap text-[12.5px] md:inline-flex">
         <CoinsIcon className="size-3.5 shrink-0 text-muted-foreground" />
         {isLoading ? (

@@ -138,7 +138,7 @@ export const ToolsCall: ToolCallMessagePartComponent = (props) => {
                 Cancel edit
               </Button>
               <Button variant="default" size="xs" onClick={handleSaveEdit}>
-                Save
+                Save changes
               </Button>
             </div>
           </div>

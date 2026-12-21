@@ -252,7 +252,7 @@ public partial class LoginWithExternalAuthService : ILoginWithExternalAuthServic
         // Build redirect URI used in both authorize and token calls (must match exactly)
         string redirectUrl = $"https://{_environmentConfig.AppBaseUrl}/accounts/sso-redirect";
 
-        if (string.IsNullOrWhiteSpace(ssoConfig?.ExternalTenantId))
+        if (ssoTenant == null || string.IsNullOrWhiteSpace(ssoConfig?.ExternalTenantId))
         {
             serviceResponse.Message = "Single sign-on is not configured for this tenant.";
             serviceResponse.StatusCode = 400;
@@ -311,11 +311,10 @@ public partial class LoginWithExternalAuthService : ILoginWithExternalAuthServic
 
             var validateRequest = new ValidateTokenRequestDto
             {
-                Type = ExternalAuthProviderEnum.Azure,
                 Token = idToken,
                 ClientId = clientId,
                 AuthState = authState,
-                SsoTenantId = ssoTenant?.Id
+                SsoTenantId = ssoTenant.Id
             };
 
             return await ValidateTokenAndCreateUserAsync(validateRequest);
@@ -536,7 +535,7 @@ public partial class LoginWithExternalAuthService : ILoginWithExternalAuthServic
     }
 
     // Validates the external authentication token and creates or retrieves the user
-    public async Task<ServiceResponse<AccountUser>> ValidateTokenAndCreateUserAsync(ValidateTokenRequestDto validateTokenRequestDto)
+    private async Task<ServiceResponse<AccountUser>> ValidateTokenAndCreateUserAsync(ValidateTokenRequestDto validateTokenRequestDto)
     {
         // Initialize default failure response
         var serviceResponse = new ServiceResponse<AccountUser>()
@@ -564,62 +563,26 @@ public partial class LoginWithExternalAuthService : ILoginWithExternalAuthServic
             string lastName = string.Empty;
             string email = string.Empty;
 
-            // Extract identity claims based on external provider
-            switch (validateTokenRequestDto.Type)
+            var entraValidation = await ValidateEntraIdTokenAsync(validateTokenRequestDto);
+            if (!entraValidation.IsValid || entraValidation.Token == null)
             {
-                case ExternalAuthProviderEnum.Azure:
-                    var entraValidation = await ValidateEntraIdTokenAsync(validateTokenRequestDto);
-                    if (!entraValidation.IsValid || entraValidation.Token == null)
-                    {
-                        _logger.LogWarning(
-                            "Entra identity token rejected. StatusCode={StatusCode}, Reason={Reason}",
-                            entraValidation.StatusCode, entraValidation.Message);
+                _logger.LogWarning(
+                    "Entra identity token rejected. StatusCode={StatusCode}, Reason={Reason}",
+                    entraValidation.StatusCode, entraValidation.Message);
 
-                        serviceResponse.Message = entraValidation.Message;
-                        serviceResponse.StatusCode = entraValidation.StatusCode;
-                        return serviceResponse;
-                    }
-
-                    // Extract email-related claims
-                    email = GetClaimValue(entraValidation.Token, "preferred_username", "upn", "unique_name", "email");
-
-                    // Extract name-related claims
-                    firstName = GetClaimValue(entraValidation.Token, "given_name");
-                    lastName = GetClaimValue(entraValidation.Token, "family_name");
-
-                    _logger.LogInformation("User claims extracted from a verified Entra identity token. Email={Email}", email);
-                    break;
-
-                case ExternalAuthProviderEnum.Google:
-                    // Validation: Google token parsing is not implemented yet
-                    _logger.LogWarning(
-                        "Google token validation requested but not implemented. Provider={Provider}",
-                        validateTokenRequestDto.Type);
-                    return serviceResponse;
-
-                case ExternalAuthProviderEnum.Facebook:
-                    // Validation: Facebook token parsing is not implemented yet
-                    _logger.LogWarning(
-                        "Facebook token validation requested but not implemented. Provider={Provider}",
-                        validateTokenRequestDto.Type);
-                    return serviceResponse;
-
-                case ExternalAuthProviderEnum.Twitter:
-                    // Validation: Twitter token parsing is not implemented yet
-                    _logger.LogWarning(
-                        "Twitter token validation requested but not implemented. Provider={Provider}",
-                        validateTokenRequestDto.Type);
-                    return serviceResponse;
-
-                default:
-                    // Validation: unsupported provider for token validation
-                    _logger.LogWarning(
-                        "Unsupported external auth provider during token validation. Provider={Provider}",
-                        validateTokenRequestDto.Type);
-
-                    serviceResponse.Message = "Unsupported authentication provider.";
-                    return serviceResponse;
+                serviceResponse.Message = entraValidation.Message;
+                serviceResponse.StatusCode = entraValidation.StatusCode;
+                return serviceResponse;
             }
+
+            // Extract email-related claims
+            email = GetClaimValue(entraValidation.Token, "preferred_username", "upn", "unique_name", "email");
+
+            // Extract name-related claims
+            firstName = GetClaimValue(entraValidation.Token, "given_name");
+            lastName = GetClaimValue(entraValidation.Token, "family_name");
+
+            _logger.LogInformation("User claims extracted from a verified Entra identity token. Email={Email}", email);
 
             // Validation: email is mandatory for user identification
             if (string.IsNullOrEmpty(email))
@@ -665,23 +628,20 @@ public partial class LoginWithExternalAuthService : ILoginWithExternalAuthServic
             if (existingUser == null)
             {
                 var jitTargetTenantId = validateTokenRequestDto.SsoTenantId;
-                if (jitTargetTenantId.HasValue)
+                var jitTargetTenant = await _unitOfWork.TenantRepo
+                    .GetByConditionAsync(t => t.Id == jitTargetTenantId)
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync();
+
+                if (jitTargetTenant == null || !_authHelperService.IsUserTenantValid(jitTargetTenant, email))
                 {
-                    var jitTargetTenant = await _unitOfWork.TenantRepo
-                        .GetByConditionAsync(t => t.Id == jitTargetTenantId.Value)
-                        .AsNoTracking()
-                        .FirstOrDefaultAsync();
+                    _logger.LogWarning(
+                        "Single sign-on sign-up rejected because the target tenant is missing, disabled or expired. TenantId={TenantId}",
+                        jitTargetTenantId);
 
-                    if (jitTargetTenant == null || !_authHelperService.IsUserTenantValid(jitTargetTenant, email))
-                    {
-                        _logger.LogWarning(
-                            "Single sign-on sign-up rejected because the target tenant is missing, disabled or expired. TenantId={TenantId}",
-                            jitTargetTenantId.Value);
-
-                        serviceResponse.Message = "Unable to retrieve your tenant's details. Please contact your support administrator.";
-                        serviceResponse.StatusCode = 401;
-                        return serviceResponse;
-                    }
+                    serviceResponse.Message = "Unable to retrieve your tenant's details. Please contact your support administrator.";
+                    serviceResponse.StatusCode = 401;
+                    return serviceResponse;
                 }
 
                 _logger.LogInformation(
@@ -728,57 +688,10 @@ public partial class LoginWithExternalAuthService : ILoginWithExternalAuthServic
                     newUserId, email);
 
                 // Variables to hold tenant assignment and role mapping
-                Guid tenantId;
-                List<string> userRoles;
+                var tenantId = validateTokenRequestDto.SsoTenantId;
+                var userRoles = new List<string> { CustomRolesEnum.TD.ToString(), CustomRolesEnum.TU.ToString() };
 
-                // Condition: the domain-matched single sign-on tenant, otherwise a new tenant
-                if (validateTokenRequestDto.SsoTenantId.HasValue)
-                {
-                    // Join the domain-matched single sign-on tenant with the default member roles only
-                    tenantId = validateTokenRequestDto.SsoTenantId.Value;
-                    userRoles = new List<string> { CustomRolesEnum.TD.ToString(), CustomRolesEnum.TU.ToString() };
-                    _logger.LogInformation("Single sign-on tenant assigned. TenantId={TenantId}, UserId={UserId}", tenantId, newUser.Id);
-                }
-                else
-                {
-                    // Create a new tenant when no single sign-on tenant matched
-                    var userTenant = new Tenant
-                    {
-                        Id = Guid.NewGuid(),
-                        Name = newUser.Email,
-                        ContainerName = TenantContainerUtil.GenerateName(newUser.Email),
-                        Domain = string.Empty,
-                        Type = TenantTypesEnum.Organization,
-                        ResourceType = TenantResourceTypesEnum.Shared,
-                        Currency = CurrencyTypesEnum.USD,
-                        ExpiresOn = DateTimeOffset.MaxValue, // TODO: We need to remove or update it
-                        Role = string.Empty,
-                        CreatedByUserId = newUser.Id,
-                        LastModifiedByUserId = newUser.Id
-                    };
-
-                    await _unitOfWork.TenantRepo.InsertAsync(userTenant);
-
-                    // Validation: ensure tenant creation succeeded
-                    if (!await _unitOfWork.SaveAsync())
-                    {
-                        _logger.LogError(
-                            "Tenant creation failed for user. UserId={UserId}",
-                            newUser.Id);
-                        return serviceResponse;
-                    }
-
-                    tenantId = userTenant.Id;
-
-                    await DefaultSpaceHelpers.EnsureDefaultSpaceAsync(
-                        _accountsDbContext, userTenant.Id, userTenant.CreatedByUserId, userTenant.LastModifiedByUserId, _logger);
-
-                    userRoles = new List<string> { CustomRolesEnum.TA.ToString(), CustomRolesEnum.OM.ToString(), CustomRolesEnum.TD.ToString(), CustomRolesEnum.TU.ToString() };
-
-                    _logger.LogInformation(
-                        "Tenant created successfully. TenantId={TenantId}, UserId={UserId}",
-                        tenantId, newUser.Id);
-                }
+                _logger.LogInformation("Single sign-on tenant assigned. TenantId={TenantId}, UserId={UserId}", tenantId, newUser.Id);
 
                 // Link tenant to user
                 newUser.TenantId = tenantId;
@@ -854,10 +767,7 @@ public partial class LoginWithExternalAuthService : ILoginWithExternalAuthServic
         catch (Exception ex)
         {
             // Catch-all error handling for token validation flow
-            _logger.LogError(
-                ex,
-                "Token validation failed for provider {Provider}",
-                validateTokenRequestDto.Type);
+            _logger.LogError(ex, "Token validation failed.");
 
             serviceResponse.Message = "Token validation failed.";
             return serviceResponse;

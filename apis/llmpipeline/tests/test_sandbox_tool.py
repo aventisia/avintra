@@ -53,6 +53,7 @@ _REAL_ASYNC_CLIENT = httpx.AsyncClient
 def no_staged_files(monkeypatch):
     attachment_staging_ee._staged.clear()
     artifact_restore_ee._restored.clear()
+    artifact_restore_ee._originals.clear()
     _chat_files(monkeypatch, {})
 
 
@@ -199,12 +200,19 @@ def _plan(monkeypatch, request, configured):
 
 
 def test_home_chat_binds_the_sandbox_without_the_planner_and_temp_chat_does_not(commercial, monkeypatch):
-    seen, selected = _plan(monkeypatch, _request(), ["email_send"])
+    seen, selected = _plan(monkeypatch, _request(), ["workspace_navigate"])
     assert seen == {}
-    assert selected == ["email_send", "run_python"]
+    assert selected == ["workspace_navigate", "run_python"]
 
-    seen, selected = _plan(monkeypatch, _request(is_temp_chat=True), ["email_send"])
-    assert selected == ["email_send"]
+    seen, selected = _plan(monkeypatch, _request(is_temp_chat=True), ["workspace_navigate"])
+    assert selected == ["workspace_navigate"]
+
+
+def test_home_chat_with_a_connector_runs_the_planner(commercial, monkeypatch):
+    seen, selected = _plan(monkeypatch, _request(), ["workspace_navigate", "email_send"])
+
+    assert seen["allowed_tool_names"] == ["email_send"]
+    assert selected == ["workspace_navigate", "email_send", "run_python"]
 
 
 def _transport(handler):
@@ -962,10 +970,18 @@ def test_chat_files_are_restored_latest_version_only_under_their_own_names(comme
     ])
     backend = FakeBackend()
     report = _run(backend)
-    assert backend.written == {"outputs/chart.png": b"new", "outputs/sheet.csv": b"a,b"}
+    assert backend.written == {"outputs/chart.png": b"new", "outputs/sheet.csv": b"a,b", "inputs/photo.png": b"abc"}
     assert any("restored" in note and "chart.png" in note and "sheet.csv" in note for note in report["notes"])
+    assert any("placed in /workspace/inputs/" in note and "photo.png" in note for note in report["notes"])
     assert all(request.headers["authorization"] == "Bearer jwt" for request in requests)
     assert all(CONVERSATION_ID in str(request.url) or "/list/" not in str(request.url) for request in requests)
+
+
+def test_the_chat_file_list_is_read_without_the_file_contents(commercial, monkeypatch):
+    requests = _chat_files(monkeypatch, [_stored("a.csv", origin="Uploaded")])
+    _run(FakeBackend())
+    listing = next(request for request in requests if "/list/" in str(request.url))
+    assert listing.url.params["withContent"] == "false"
 
 
 def test_a_workspace_is_restored_once_and_a_new_one_again(commercial, monkeypatch):
@@ -973,12 +989,75 @@ def test_a_workspace_is_restored_once_and_a_new_one_again(commercial, monkeypatc
     backend = FakeBackend()
     _run(backend)
     calls = len(requests)
+    backend.written.clear()
     _run(backend)
-    assert len(requests) == calls
+    assert len(requests) == calls + 1, "only the chat's file list is read again"
+    assert backend.written == {}
     backend.ref = SandboxRef("k" * 64, "other-workspace", True)
     backend.written.clear()
     _run(backend)
     assert backend.written == {"outputs/a.csv": b"abc"}
+
+
+def _run_with(backend, *attachments):
+    content, _ = asyncio.run(
+        sandbox_tool_ee.run_python_call(_request(), _user(), {"code": "1"}, backend, attachments=list(attachments))
+    )
+    return json.loads(content)
+
+
+def test_an_attached_original_replaces_its_text_copy(commercial, monkeypatch):
+    _chat_files(monkeypatch, [_stored("report.xlsx", origin="Uploaded", data=b"PK-real")])
+    backend = FakeBackend()
+    report = _run_with(backend, attachment_staging_ee.Attachment("report.xlsx", "a,b"))
+    assert backend.written == {"inputs/report.xlsx": b"PK-real"}
+    assert not any("text copy" in note for note in report.get("notes", []))
+
+
+def test_an_attachment_without_a_saved_original_keeps_its_text_copy_and_the_run_says_so(commercial, monkeypatch):
+    _chat_files(monkeypatch, [])
+    backend = FakeBackend()
+    report = _run_with(backend, attachment_staging_ee.Attachment("report.xlsx", "a,b"))
+    assert backend.written == {"inputs/report.xlsx.txt": b"a,b"}
+    assert any("only a text copy" in note and "report.xlsx.txt" in note for note in report["notes"])
+
+
+def test_an_original_that_cannot_be_read_falls_back_to_the_text_copy(commercial, monkeypatch):
+    broken = {**_stored("report.xlsx", origin="Uploaded"), "blobPath": "blob"}
+    requests = _chat_files(monkeypatch, [broken])
+    original = artifact_restore_ee._download
+
+    async def unreadable(*_):
+        return None
+
+    monkeypatch.setattr(artifact_restore_ee, "_download", unreadable)
+    backend = FakeBackend()
+    report = _run_with(backend, attachment_staging_ee.Attachment("report.xlsx", "a,b"))
+    assert backend.written == {"inputs/report.xlsx.txt": b"a,b"}
+    assert any("report.xlsx (the file could not be read from the chat)" in note for note in report["notes"])
+    assert original and requests
+
+
+def test_a_file_attached_after_the_sandbox_started_is_placed_on_the_next_run(commercial, monkeypatch):
+    stored = [_stored("a.csv", origin="Uploaded", data=b"1")]
+    _chat_files(monkeypatch, stored)
+    backend = FakeBackend()
+    _run(backend)
+    backend.written.clear()
+    stored.append(_stored("scan.pdf", origin="Uploaded", data=b"%PDF"))
+    report = _run(backend)
+    assert backend.written == {"inputs/scan.pdf": b"%PDF"}, "the file already placed is not copied again"
+    assert any("scan.pdf" in note for note in report["notes"])
+
+
+def test_a_new_version_of_an_uploaded_file_is_placed_again(commercial, monkeypatch):
+    stored = [_stored("a.csv", origin="Uploaded", data=b"1")]
+    _chat_files(monkeypatch, stored)
+    backend = FakeBackend()
+    _run(backend)
+    stored.append(_stored("a.csv", origin="Uploaded", version=2, data=b"2"))
+    _run(backend)
+    assert backend.written["inputs/a.csv"] == b"2"
 
 
 def test_a_chat_with_no_files_stays_quiet(commercial, monkeypatch):
@@ -1052,7 +1131,7 @@ def test_a_restore_that_timed_out_is_not_tried_again_in_the_same_workspace(comme
     _run(backend)
     calls = len(requests)
     report = _run(backend)
-    assert len(requests) == calls and "notes" not in report
+    assert len(requests) == calls + 1 and "notes" not in report
 
 
 def test_a_file_already_in_the_list_is_not_downloaded_again(commercial, monkeypatch):

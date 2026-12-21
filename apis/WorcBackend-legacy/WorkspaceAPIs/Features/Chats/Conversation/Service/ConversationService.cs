@@ -1161,6 +1161,9 @@ public class ConversationService : IConversationService
             if (!await DeleteVoiceRecordingsAsync(new[] { conversation }))
                 return serviceResponse;
 
+            var artifactBlobPaths = await GetChatArtifactBlobPathsAsync(new[] { conversation.Id });
+
+            // Delete entity
             _unitOfWork.ConversationRepo.Delete(conversation);
 
             if (!await _unitOfWork.SaveAsync())
@@ -1173,6 +1176,9 @@ public class ConversationService : IConversationService
                 return serviceResponse;
             }
 
+            await DeleteChatArtifactBlobsAsync(artifactBlobPaths);
+
+            // Assign success response
             serviceResponse.Data = true;
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Conversation deleted successfully.";
@@ -1209,10 +1215,14 @@ public class ConversationService : IConversationService
             if (!await DeleteVoiceRecordingsAsync(conversations))
                 return serviceResponse.Update("Failed to delete voice recordings", 500);
 
+            var artifactBlobPaths = await GetChatArtifactBlobPathsAsync(conversations.Select(w => w.Id).ToList());
+
             _unitOfWork.ConversationRepo.Delete(conversations);
 
             if (!await _unitOfWork.SaveAsync())
                 return serviceResponse.Update("An error occurred while saving changes.", 500);
+
+            await DeleteChatArtifactBlobsAsync(artifactBlobPaths);
 
             return serviceResponse.Update($"{conversations.Count} conversations deleted", 200, conversations.Count);
         }
@@ -1271,6 +1281,49 @@ public class ConversationService : IConversationService
                     .FirstOrDefault(),
             })
             .SingleOrDefaultAsync();
+
+    private async Task<List<string>> GetChatArtifactBlobPathsAsync(IReadOnlyCollection<Guid> conversationIds)
+    {
+        if (string.IsNullOrWhiteSpace(_environmentConfig.AzureBlobStorageConnectionString))
+            return [];
+
+        return await _unitOfWork.ChatArtifactRepo
+            .GetByConditionAsync(w => conversationIds.Contains(w.ConversationId) && w.BlobPath.StartsWith(ChatArtifactsHelpers.BlobPrefix))
+            .Select(w => new { w.ConversationId, w.BlobPath })
+            .ToListAsync()
+            .ContinueWith(task => task.Result
+                .Where(w => w.BlobPath.StartsWith($"{ChatArtifactsHelpers.BlobPrefix}{w.ConversationId}/", StringComparison.Ordinal))
+                .Select(w => w.BlobPath)
+                .ToList());
+    }
+
+    private async Task DeleteChatArtifactBlobsAsync(IReadOnlyCollection<string> blobPaths)
+    {
+        if (blobPaths.Count == 0)
+            return;
+
+        try
+        {
+            // IMPORTANT NOTE: the storage client is resolved lazily because its
+            // constructor throws when no Azure connection string is configured.
+            var blobStorage = _serviceProvider.GetRequiredService<IAzureBlobStorageService>();
+            foreach (var blobPath in blobPaths)
+            {
+                try
+                {
+                    await blobStorage.DeleteFileAsync(_currentTenantService.CurrentTenantContainerName, blobPath);
+                }
+                catch (Exception exception)
+                {
+                    _logger.LogError(exception, "[DeleteConversation] Blob {BlobPath} of a deleted chat file could not be removed.", blobPath);
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "[DeleteConversation] Chat file storage is unavailable.");
+        }
+    }
 
     private async Task<bool> DeleteVoiceRecordingsAsync(IEnumerable<Conversation> conversations)
     {

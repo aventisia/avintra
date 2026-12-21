@@ -30,14 +30,14 @@ export const RemoveUserAction = ({ id }: RemoveUserActionProps) => {
           confirmActionFn: () => {
             mutate(id);
           },
-          title: "Remove user",
-          confirmBtnText: "Remove",
+          title: "Remove access",
+          confirmBtnText: "Remove access",
           description: "Are you sure you want to remove this user's access to the Agent?",
         });
       }}
     >
       <TrashIcon className={cn("mb-[2px] text-bad", "h-3.5 w-3.5")} />
-      Remove
+      Remove access
     </DropdownMenuItem>
   );
 };

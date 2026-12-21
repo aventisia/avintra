@@ -48,6 +48,7 @@ import { ChatDestination } from "./ChatDestination";
 import { ChatFileCard } from "./ChatFileCard";
 import { ChatIconButton } from "./ChatIconButton";
 import { ChatMarkdown } from "./ChatMarkdown";
+import { ChatReconnect } from "./ChatReconnect";
 import { ChatSandboxFiles } from "./ChatSandboxFiles";
 import { ChatSkillToken } from "./ChatSkillToken";
 import { ChatSources } from "./ChatSources";
@@ -62,14 +63,32 @@ const useMessageEntranceClass = () => {
 
 const ACTIVITY = ["group-activity"] as const;
 
+const reconnectOf = (part: PartState) => {
+  const reconnect = part as { reconnectCredentialId?: string; reconnectCredentialScope?: string };
+  if (!reconnect.reconnectCredentialId) return null;
+  return {
+    credentialId: reconnect.reconnectCredentialId,
+    canReconnect: reconnect.reconnectCredentialScope === "User",
+  };
+};
+
 const groupActivity = (part: PartState) =>
   part.type === "reasoning" ||
   (part.type === "data" && part.name === "skill") ||
-  (part.type === "tool-call" && !part.approval && part.toolName !== NAVIGATE_TOOL_NAME)
+  (part.type === "tool-call" &&
+    !part.approval &&
+    part.toolName !== NAVIGATE_TOOL_NAME &&
+    !reconnectOf(part))
     ? ACTIVITY
     : null;
 
-const skillName = (data: unknown) => String((data as { name?: unknown } | null)?.name ?? "");
+const skillPart = (data: unknown): { name: string; source?: "typed" | "automatic" } => {
+  const value = data as { name?: unknown; source?: unknown } | null;
+  return {
+    name: String(value?.name ?? ""),
+    source: value?.source === "typed" || value?.source === "automatic" ? value.source : undefined,
+  };
+};
 
 type ChatAgentIdentity = { name?: unknown };
 
@@ -407,7 +426,10 @@ const AssistantMessage = ({ readOnly }: { readOnly?: boolean }) => {
               case "reasoning":
                 return part.text.trim() ? <ChatReasoningStep text={part.text} /> : null;
               case "data":
-                if (part.name === "skill") return <ChatSkillStep name={skillName(part.data)} />;
+                if (part.name === "skill") {
+                  const skill = skillPart(part.data);
+                  return <ChatSkillStep name={skill.name} source={skill.source} />;
+                }
                 if (part.name === "sources")
                   return <ChatSources sources={part.data as ChatSource[]} />;
                 if (part.name === "agent") return <ChatAgentLabel agent={part.data} />;
@@ -417,6 +439,15 @@ const AssistantMessage = ({ readOnly }: { readOnly?: boolean }) => {
               case "tool-call":
                 if (part.toolName === NAVIGATE_TOOL_NAME)
                   return <ChatDestination args={part.args} />;
+                if (reconnectOf(part)) {
+                  const reconnect = reconnectOf(part)!;
+                  return (
+                    <ChatReconnect
+                      credentialId={reconnect.credentialId}
+                      canReconnect={reconnect.canReconnect}
+                    />
+                  );
+                }
                 return part.approval ? <ChatApproval {...part} /> : <ChatToolStep {...part} />;
               case "indicator":
                 return <AssistantThinking />;

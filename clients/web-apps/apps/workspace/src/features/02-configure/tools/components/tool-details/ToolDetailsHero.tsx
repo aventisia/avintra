@@ -1,4 +1,3 @@
-import { Switch } from "@avplatform/ui";
 import { Badge } from "@avplatform/ui/badge";
 import { MetaLine } from "@avplatform/ui/meta-line";
 import { formatDate, formatRelativeTime } from "@avplatform/ui/utils";
@@ -10,13 +9,13 @@ import { pluralize } from "@/utils/pluralize.util";
 import { AUTHENTICATION_TYPE_DISPLAY_NAMES } from "../../constants/tools-display-names.constant";
 import type { ToolDto } from "../../dtos/index";
 import { ComponentTypeEnum } from "../../enums/component-type-enum";
-import { useToggleLibraryTool } from "../../hooks/useToggleLibraryTool.hook";
 import { getToolDisplayName } from "../../utils/tool-name-formatter";
 import { ToolIcon } from "../ToolIcon";
 
-const getStateBadge = (tool: ToolDto) => {
+const getStateBadge = (tool: ToolDto, stateMode: "tenant" | "platform") => {
   if (tool.isDisabled) return <Badge variant="destructive">Disabled</Badge>;
-  if (tool.isActive) {
+  const isActive = stateMode === "platform" ? Boolean(tool.isGlobalActive) : tool.isActive;
+  if (isActive) {
     return (
       <Badge variant="outline" className="border-ok/35 text-ok">
         Active
@@ -57,21 +56,26 @@ const LastChange = ({ tool }: { tool: ToolDto }) => {
 type ToolDetailsHeroProps = {
   tool: ToolDto;
   operationCount: number;
+  isConnected: boolean;
+  stateMode?: "tenant" | "platform";
 };
 
 /**
  * Tool page banner: icon, kind, name, description, verification and state.
  */
-export const ToolDetailsHero = ({ tool, operationCount }: ToolDetailsHeroProps) => {
-  const { canToggle, isPending, toggle } = useToggleLibraryTool();
-  const toolId = tool.id;
-
+export const ToolDetailsHero = ({
+  tool,
+  operationCount,
+  isConnected,
+  stateMode = "tenant",
+}: ToolDetailsHeroProps) => {
   return (
     <section className="relative isolate overflow-hidden rounded-lg bg-surface px-5 py-4 ring-1 ring-line">
       <ToolIcon
         name={tool.name}
         iconUrl={tool.iconUrl}
         className="pointer-events-none absolute -bottom-10 right-28 -z-10 size-40 rotate-[-12deg] object-contain opacity-[0.06] grayscale"
+        isDecorative
       />
       <div className="flex items-start gap-4">
         <span className="grid size-14 shrink-0 place-items-center rounded-xl bg-popover shadow-sm ring-1 ring-line">
@@ -81,6 +85,7 @@ export const ToolDetailsHero = ({ tool, operationCount }: ToolDetailsHeroProps) 
             className={
               tool.isDisabled ? "size-8 object-contain opacity-50" : "size-8 object-contain"
             }
+            backdropPaddingClassName="dark:p-1"
           />
         </span>
         <div className="min-w-0 flex-1 pt-0.5">
@@ -104,15 +109,12 @@ export const ToolDetailsHero = ({ tool, operationCount }: ToolDetailsHeroProps) 
           />
         </div>
         <div className="flex shrink-0 items-center gap-3">
-          {canToggle && tool.type === ComponentTypeEnum.Platform && toolId && (
-            <Switch
-              aria-label="Enable library tool"
-              checked={Boolean(tool.isActive)}
-              disabled={isPending}
-              onCheckedChange={(checked) => toggle({ id: toolId, isEnabled: checked })}
-            />
+          {isConnected && (
+            <Badge variant="outline" className="border-ok/35 text-ok">
+              Connected
+            </Badge>
           )}
-          {getStateBadge(tool)}
+          {getStateBadge(tool, stateMode)}
         </div>
       </div>
     </section>

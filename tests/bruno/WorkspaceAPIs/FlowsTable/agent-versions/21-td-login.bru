@@ -1,0 +1,37 @@
+meta {
+  name: TD login (optional)
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{TD_EMAIL}}",
+    "pwd": "{{TD_PWD}}"
+  }
+}
+
+script:pre-request {
+  if (!bru.getEnvVar("TD_EMAIL") || !bru.getEnvVar("TD_PWD")) {
+    bru.runner.skipRequest();
+  }
+}
+
+script:post-response {
+  test("TD login succeeds", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  if (res.getStatus() == 200 && res.getBody()?.data?.accessToken) {
+    bru.setGlobalEnvVar("AGENT_VERSIONS_TD_TOKEN", res.getBody().data.accessToken);
+  }
+}
+
+docs {
+  > Skipped unless `TD_EMAIL`/`TD_PWD` identify a tenant developer (no OM/TU role).
+}

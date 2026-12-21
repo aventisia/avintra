@@ -26,6 +26,7 @@ from app.features.custom_tools.custom_tool_executor import PublicHostTransport
 from app.features.custom_tools.url_guard import UnsafeUrlError, resolve_public_addresses_async
 from app.utils.errors import friendly_error, short_provider_reason
 
+from . import openai_media
 from .credentials import is_byok, resolve_credentials
 from .ollama_discovery import discover_ollama_models
 from .openrouter_discovery import OPENROUTER_PROVIDER, discover_openrouter_models
@@ -48,19 +49,11 @@ from .schemas import (
     ProviderInfo,
 )
 
-def _should_send_top_p(request: LLMGenerationRequest) -> bool:
-    if request.top_p is None or request.top_p >= 1.0:
-        return False
-    # IMPORTANT NOTE: Claude 4.5+ models reject requests that set both temperature and top_p.
-    is_claude = "claude" in request.model.lower() or normalize_provider(request.provider) == "anthropic"
-    return not (is_claude and request.temperature is not None)
-
-
 _PLATFORM_KEY_REJECTED_STATUSES = (401, 402, 403, 429)
 _IMAGE_FETCH_TIMEOUT_SECONDS = 60.0
 _IMAGE_FETCH_MAX_REDIRECTS = 3
 _MAX_IMAGE_BYTES = 10 * 1024 * 1024
-_IMAGE_REQUEST_TIMEOUT_SECONDS = 300.0
+_IMAGE_REQUEST_TIMEOUT_SECONDS = openai_media.IMAGE_REQUEST_TIMEOUT_SECONDS
 _IMAGE_CONCRETE_SIZES = ("1024x1024", "1536x1024", "1024x1536")
 _IMAGE_CONCRETE_QUALITIES = ("low", "medium", "high")
 
@@ -306,6 +299,8 @@ class LiteLLMService:
             request.provider,
             request.credential_name,
             user,
+            model=request.model,
+            capability="text",
         )
         # Carry the resolved vault credential name for BYOK usage attribution.
         request.credential_name = credential_resolution.credential_name
@@ -315,15 +310,10 @@ class LiteLLMService:
             {
                 "model": litellm_model,
                 "messages": messages,
-                "temperature": 1.0 if request.temperature is None else request.temperature,
                 "stream": request.stream,
-                # OpenAI gpt-5-* models reject top_p; let LiteLLM drop params
-                # that the provider/model does not support instead of failing.
                 "drop_params": True,
             }
         )
-        if _should_send_top_p(request):
-            kwargs["top_p"] = request.top_p
         if request.stream:
             kwargs["stream_options"] = {"include_usage": True}
         if request.max_output_tokens:
@@ -374,6 +364,8 @@ class LiteLLMService:
             request.provider,
             request.credential_name,
             user,
+            model=request.model,
+            capability="embedding",
         )
         # Carry the resolved vault credential name for BYOK usage attribution.
         request.credential_name = credential_resolution.credential_name
@@ -422,7 +414,7 @@ class LiteLLMService:
         credential_name: str | None = None,
         user: User,
     ):
-        """Audio-to-text via `litellm.atranscription` (non-streaming).
+        """Audio-to-text (non-streaming): the OpenAI library for OpenAI, `litellm.atranscription` otherwise.
 
         The audio is passed as a (filename, bytes, content type) tuple because
         LiteLLM labels raw bytes as WAV; `language` is forwarded when provided.
@@ -435,6 +427,8 @@ class LiteLLMService:
             provider,
             credential_name,
             user,
+            model=model,
+            capability="stt",
         )
         kwargs: dict = dict(credential_resolution.kwargs)
         kwargs.update(
@@ -450,6 +444,10 @@ class LiteLLMService:
             f"[LLM-V2] transcribe provider={provider} model={model}"
         )
         try:
+            if provider == "openai":
+                return await openai_media.transcribe(
+                    credential_resolution.kwargs, model, (filename, file, content_type), language
+                )
             return await litellm.atranscription(**kwargs)
         except HTTPException:
             raise
@@ -476,7 +474,7 @@ class LiteLLMService:
         credential_name: str | None = None,
         user: User,
     ):
-        """Text-to-speech via `litellm.aspeech` (non-streaming).
+        """Text-to-speech (non-streaming): the OpenAI library for OpenAI, `litellm.aspeech` otherwise.
 
         Returns the raw audio bytes; the caller is responsible for encoding
         them (e.g. base64) into the capability response DTO.
@@ -489,6 +487,8 @@ class LiteLLMService:
             provider,
             credential_name,
             user,
+            model=model,
+            capability="tts",
         )
         kwargs: dict = dict(credential_resolution.kwargs)
         
@@ -505,6 +505,8 @@ class LiteLLMService:
             f"[LLM-V2] synthesize provider={provider} model={model}"
         )
         try:
+            if provider == "openai":
+                return await openai_media.synthesize(credential_resolution.kwargs, model, input, voice, speed)
             resp = await litellm.aspeech(**kwargs)
             return resp.content if hasattr(resp, "content") else bytes(resp)
         except HTTPException:
@@ -557,13 +559,22 @@ class LiteLLMService:
                 status_code=400,
                 detail=f"Unsupported image operation '{operation}'. Use generate or analyse.",
             )
-        conversational = _is_conversational_image_model(provider, model)
+        # IMPORTANT NOTE: OpenAI draws images through its image endpoints, never a chat turn.
+        conversational = provider != "openai" and _is_conversational_image_model(provider, model)
         text_vision = _is_text_vision_model(provider, model)
+        if text_vision:
+            image_capability = "text"
+        elif operation == "generate" and reference_images and not conversational:
+            image_capability = "image_edit"
+        else:
+            image_capability = "image_generation"
         litellm_model = build_litellm_model(provider, model)
         credential_resolution = resolve_credentials(
             provider,
             credential_name,
             user,
+            model=model,
+            capability=image_capability,
         )
         kwargs: dict = dict(credential_resolution.kwargs)
         kwargs.update(
@@ -596,6 +607,8 @@ class LiteLLMService:
             if operation == "analyse":
                 if text_vision:
                     return await self._text_answer(
+                        provider=provider,
+                        model=model,
                         litellm_model=litellm_model,
                         prompt=prompt,
                         reference_images=reference_images,
@@ -641,7 +654,16 @@ class LiteLLMService:
                         status_code=400, detail=IMAGE_GENERATE_EMPTY_MESSAGE
                     )
                 return result
-            if reference_images:
+            if provider == "openai":
+                response = await openai_media.image(
+                    credential_resolution.kwargs,
+                    model,
+                    prompt,
+                    effective_size,
+                    effective_quality,
+                    [(_image_mime_type(raw), raw) for raw in reference_images or []],
+                )
+            elif reference_images:
                 # IMPORTANT NOTE: LiteLLM's image edit call forwards `drop_params`
                 # to the provider as a form field, which OpenAI rejects. Retry
                 # without size/quality when the edit model does not support them.
@@ -765,6 +787,8 @@ class LiteLLMService:
     async def _text_answer(
         self,
         *,
+        provider: str,
+        model: str,
         litellm_model: str,
         prompt: str,
         reference_images: list[bytes] | None,
@@ -781,18 +805,22 @@ class LiteLLMService:
                 }
             )
 
-        kwargs: dict = dict(credential_kwargs)
-        kwargs.update(
-            {
-                "model": litellm_model,
-                "messages": [{"role": "user", "content": content}],
-                "drop_params": True,
-                "timeout": _IMAGE_REQUEST_TIMEOUT_SECONDS,
-            }
-        )
-        response = await litellm.acompletion(**kwargs)
-        input_tokens, output_tokens = _usage_tokens(getattr(response, "usage", None))
-        text = _message_text(response.choices[0].message.content)
+        if provider == "openai":
+            text, input_tokens, output_tokens = await openai_media.text_answer(credential_kwargs, model, content)
+            text = _message_text(text)
+        else:
+            kwargs: dict = dict(credential_kwargs)
+            kwargs.update(
+                {
+                    "model": litellm_model,
+                    "messages": [{"role": "user", "content": content}],
+                    "drop_params": True,
+                    "timeout": _IMAGE_REQUEST_TIMEOUT_SECONDS,
+                }
+            )
+            response = await litellm.acompletion(**kwargs)
+            input_tokens, output_tokens = _usage_tokens(getattr(response, "usage", None))
+            text = _message_text(response.choices[0].message.content)
         if not text:
             raise ValueError("The provider returned no text.")
         return ImageResult(None, None, text, input_tokens, output_tokens)

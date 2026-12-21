@@ -47,12 +47,18 @@ const TableCNHeader = <TData,>({ table }: { table: Table<TData> }) => (
 
 type TableCNBodyProps<TData> = {
   table: Table<TData>;
+  visibleRowCount?: number;
   emptyMessage: React.ReactNode;
   getRowProps?: (row: Row<TData>) => React.HTMLAttributes<HTMLTableRowElement>;
 };
 
-const TableCNBody = <TData,>({ table, emptyMessage, getRowProps }: TableCNBodyProps<TData>) => {
-  const rows = table.getRowModel().rows;
+const TableCNBody = <TData,>({
+  table,
+  visibleRowCount,
+  emptyMessage,
+  getRowProps,
+}: TableCNBodyProps<TData>) => {
+  const rows = table.getRowModel().rows.slice(0, visibleRowCount);
 
   if (rows.length === 0) {
     return (
@@ -107,6 +113,8 @@ type TableCNProps<TData> = React.ComponentProps<"div"> & {
   label?: string;
   /** Render the pagination footer; defaults to true. */
   showPagination?: boolean;
+  /** Renders only the first rows of the row model, for lists that reveal rows on scroll. */
+  visibleRowCount?: number;
 };
 
 /**
@@ -121,6 +129,7 @@ export const TableCN = <TData,>({
   paginationProps,
   label,
   showPagination = true,
+  visibleRowCount,
   children,
   className,
   ...props
@@ -131,7 +140,12 @@ export const TableCN = <TData,>({
       <ScrollArea className="w-full" showHorizontalScrollbar showVerticalScrollbar={false}>
         <TableCNTableElement aria-label={label}>
           <TableCNHeader table={table} />
-          <TableCNBody table={table} emptyMessage={emptyMessage} getRowProps={getRowProps} />
+          <TableCNBody
+            table={table}
+            visibleRowCount={visibleRowCount}
+            emptyMessage={emptyMessage}
+            getRowProps={getRowProps}
+          />
         </TableCNTableElement>
       </ScrollArea>
       {showPagination && (

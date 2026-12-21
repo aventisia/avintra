@@ -1,0 +1,35 @@
+meta {
+  name: Delete skill file blocked in PROD (expect 400)
+  type: http
+  seq: 23
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/skill-registry/{{PROD_SKILL_ID}}/files/{{PROD_SKILL_FILE_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{PROD_TD_ACCESS_TOKEN}}
+}
+
+headers {
+  X-Env-Type: Prod
+}
+
+script:post-response {
+  const body = res.getBody();
+  const message = typeof body?.message === "string" ? body.message : "";
+  if (res.getStatus() === 400 && message.includes("PROD environment")) {
+    bru.pass("Skill file deletions are correctly blocked in PROD");
+  } else {
+    bru.fail("Expected 400 PROD guard, got " + res.getStatus() + " - " + message);
+  }
+}
+
+docs {
+  > Deleting a skill file is blocked when `X-Env-Type` is `Prod`, matching the
+  > register/update/runnable guards. Uses the existing `PROD_SKILL_ID`,
+  > `PROD_SKILL_FILE_ID` and `PROD_TD_ACCESS_TOKEN` fixtures.
+}
