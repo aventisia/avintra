@@ -3,7 +3,6 @@ import { useDocumentTitle } from "@avplatform/ui/hooks";
 import {
   TableCN,
   TableCNHeading,
-  TableCNPagination,
   TableCNSkeleton,
   TableCNSortMenu,
   TableCNToolbar,
@@ -17,22 +16,18 @@ import { FlowsGridSkeleton } from "@/features/01-build/flows-table/components/Fl
 import { useFlowsView } from "@/features/01-build/flows-table/hooks/useFlowsView";
 
 import {
+  LIBRARY_BATCH_SIZE,
   LIBRARY_HEADING,
   LIBRARY_INITIAL_STATE,
-  LIBRARY_PAGE_SIZE_OPTIONS,
-  LIBRARY_ROW_LABELS,
   LIBRARY_TABLE_KEY,
 } from "../constants/library.constant";
 import { useFetchProjectTemplates } from "../hooks/useFetchProjectTemplates";
+import { useRevealedCount } from "../hooks/useRevealedCount.hook";
 import { useTemplateLinks } from "../hooks/useTemplateLinks.hook";
+import { LibraryListFooter } from "./LibraryListFooter";
 import { libraryTableColumns } from "./LibraryTableColumns";
 import { TemplateCard } from "./TemplateCard";
 import { TemplateDetail } from "./template-details/TemplateDetails";
-
-const PAGINATION_PROPS = {
-  pageSizeOptions: LIBRARY_PAGE_SIZE_OPTIONS,
-  rowLabels: LIBRARY_ROW_LABELS,
-};
 
 const LibraryList = () => {
   useDocumentTitle(LIBRARY_HEADING);
@@ -42,7 +37,6 @@ const LibraryList = () => {
   const { view, setView } = useFlowsView(LIBRARY_TABLE_KEY);
   const { data, isLoading } = useFetchProjectTemplates();
 
-  // Page, size, sorting and filters live in the URL
   const { table } = useTableCN({
     data: data?.data ?? [],
     columns: libraryTableColumns,
@@ -50,9 +44,16 @@ const LibraryList = () => {
     initialState: LIBRARY_INITIAL_STATE,
     persistKey: LIBRARY_TABLE_KEY,
     searchColumns: ["name", "tags"],
+    paginate: false,
   });
   const rows = table.getRowModel().rows;
-  const searchText = String(table.getState().globalFilter ?? "");
+  const { globalFilter, columnFilters, sorting } = table.getState();
+  const searchText = String(globalFilter ?? "");
+  const { count: visibleCount, revealMore } = useRevealedCount(
+    LIBRARY_BATCH_SIZE,
+    JSON.stringify([searchText, columnFilters, sorting]),
+  );
+  const shownCount = Math.min(visibleCount, rows.length);
 
   if (isLoading) {
     return view === "grid" ? (
@@ -91,30 +92,37 @@ const LibraryList = () => {
           secondaryMessage="Try adjusting your search or filters."
           className="h-52"
         />
-      ) : view === "grid" ? (
-        <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-5 2xl:grid-cols-4 2xl:gap-6">
-            {rows.map((row) => (
-              <TemplateCard
-                key={row.id}
-                template={row.original}
-                to={getTemplateLink(row.original.id)}
-                searchText={searchText}
-              />
-            ))}
-          </div>
-          <TableCNPagination table={table} {...PAGINATION_PROPS} />
-        </div>
       ) : (
-        <TableCN
-          table={table}
-          label={LIBRARY_HEADING}
-          paginationProps={PAGINATION_PROPS}
-          getRowProps={(row) => ({
-            className: "cursor-pointer",
-            onClick: () => navigate(getTemplateLink(row.original.id)),
-          })}
-        />
+        <div className="flex flex-col gap-4">
+          {view === "grid" ? (
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-5 2xl:grid-cols-4 2xl:gap-6">
+              {rows.slice(0, visibleCount).map((row) => (
+                <TemplateCard
+                  key={row.id}
+                  template={row.original}
+                  to={getTemplateLink(row.original.id)}
+                  searchText={searchText}
+                />
+              ))}
+            </div>
+          ) : (
+            <TableCN
+              table={table}
+              label={LIBRARY_HEADING}
+              showPagination={false}
+              visibleRowCount={visibleCount}
+              getRowProps={(row) => ({
+                className: "cursor-pointer",
+                onClick: () => navigate(getTemplateLink(row.original.id)),
+              })}
+            />
+          )}
+          <LibraryListFooter
+            shownCount={shownCount}
+            totalCount={rows.length}
+            onLoadMore={revealMore}
+          />
+        </div>
       )}
     </div>
   );
