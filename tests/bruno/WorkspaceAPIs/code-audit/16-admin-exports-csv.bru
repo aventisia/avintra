@@ -1,0 +1,39 @@
+meta {
+  name: Tenant admin exports the filtered audit trail as CSV
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/export
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+      "userId": "{{AUDIT_ENTRY_USER_ID}}",
+      "outcome": "error",
+      "from": "2000-01-01T00:00:00Z",
+      "to": "2999-01-01T00:00:00Z"
+  }
+}
+
+script:post-response {
+  test("the CSV contains the filtered entry with formulas neutralised and no output columns", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(String(res.getHeader("content-type"))).to.include("text/csv");
+    const csv = String(res.getBody());
+    expect(csv).to.include("Timestamp (UTC),Person");
+    expect(csv).to.include("Code SHA-256");
+    expect(csv).to.include(bru.getVar("AUDIT_CODE_SHA"));
+    expect(csv).to.include("[REDACTED]");
+    expect(csv).to.include("'=1+1");
+    expect(csv).to.not.include("Stdout");
+    expect(csv).to.not.include("Stderr");
+  });
+}

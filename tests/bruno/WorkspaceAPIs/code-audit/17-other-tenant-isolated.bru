@@ -1,0 +1,23 @@
+meta {
+  name: Another tenant's admin does not see this workspace's audit entry
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/list?page=1&pageSize=100
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{OTHER_TENANT_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("another tenant's audit list never includes this entry", function() {
+    expect(res.getStatus()).to.equal(200);
+    const items = res.getBody()?.data?.items ?? [];
+    expect(items.some((item) => item.id === bru.getVar("AUDIT_ENTRY_ID"))).to.equal(false);
+  });
+}

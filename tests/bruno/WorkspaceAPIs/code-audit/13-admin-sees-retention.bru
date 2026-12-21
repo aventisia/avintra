@@ -1,0 +1,22 @@
+meta {
+  name: Tenant admin reads back the saved retention
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/retention
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TA_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the saved retention is read back", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data?.retentionDays).to.equal(120);
+  });
+}

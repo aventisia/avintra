@@ -1,0 +1,21 @@
+meta {
+  name: Non-admin member cannot list audit entries
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TU_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("only tenant admins can read the audit trail", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}

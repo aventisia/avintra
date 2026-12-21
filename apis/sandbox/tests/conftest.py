@@ -24,7 +24,6 @@ def make_settings(**overrides) -> Settings:
         cgroup_parent="avintra-sandbox.slice",
         network="none",
         proxy_url="",
-        audit_dir="/nonexistent",
         docker_host="unix:///nonexistent",
     )
     values.update(overrides)
@@ -111,8 +110,8 @@ def runtime():
 
 
 @pytest.fixture
-def audit(tmp_path):
-    return AuditLog(str(tmp_path / "audit"), 20_000)
+def audit():
+    return AuditLog(20_000)
 
 
 def exec_output(**changes) -> ExecOutput:

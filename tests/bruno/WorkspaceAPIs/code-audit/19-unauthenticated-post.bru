@@ -1,0 +1,24 @@
+meta {
+  name: Unauthenticated request cannot post an audit entry
+  type: http
+  seq: 19
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/entries
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+      "code": "print(1)",
+      "outcome": "success"
+  }
+}
+
+script:post-response {
+  test("posting requires a signed-in user", function() {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

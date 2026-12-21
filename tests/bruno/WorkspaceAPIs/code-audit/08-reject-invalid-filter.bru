@@ -1,0 +1,21 @@
+meta {
+  name: Invalid audit search filters are refused
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/list?outcome=exploded
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TA_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("an unknown outcome is refused", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+}

@@ -1,0 +1,36 @@
+meta {
+  name: Tenant admin lists the newest audit entry
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/code-audit/list?page=1&pageSize=10
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{AUDIT_TA_ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the tenant admin sees the entry under the poster's real identity", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody()?.data;
+    expect(data.page).to.equal(1);
+    expect(data.pageSize).to.equal(10);
+    expect(data.totalCount).to.be.at.least(1);
+    const row = data.items.find((item) => item.id === bru.getVar("AUDIT_ENTRY_ID"));
+    expect(row).to.be.an("object");
+    expect(row.userId).to.be.a("string");
+    expect(row.userId).to.not.equal("00000000-0000-0000-0000-000000000002");
+    expect(row.conversationId).to.equal(null);
+    expect(row.outcome).to.equal("error");
+    expect(row.exitCode).to.equal(1);
+    expect(row.filesCount).to.equal(1);
+    expect(row.codeTruncated).to.equal(false);
+    expect(new Date(row.timestamp).getFullYear()).to.be.at.least(2026);
+    bru.setVar("AUDIT_ENTRY_USER_ID", row.userId);
+  });
+}
