@@ -1,0 +1,41 @@
+meta {
+  name: Tenant info keeps the default admin on password sign-in
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/tenant-info
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{DEFAULT_ADMIN_EMAIL}}"
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("offers no Microsoft URL and no social provider", function() {
+    expect(res.getBody().data.ssoConfigJson).to.equal(null);
+    expect(res.getBody().data.socialLoginProvider).to.equal(null);
+  });
+
+  test("leaves the password step available", function() {
+    expect(res.getBody().data.hasPassword).to.equal(true);
+  });
+}
+
+docs {
+  > A default user always signs in with its password, so tenant-info returns no Microsoft URL
+  > (`ssoConfigJson`) and no linked social provider for it, even when its tenant is offered single sign-on.
+  > Only meaningful against a tenant with single sign-on on and bound that holds the default admin; otherwise
+  > it passes trivially.
+  >
+  > Requires: `DEFAULT_ADMIN_EMAIL`.
+}
