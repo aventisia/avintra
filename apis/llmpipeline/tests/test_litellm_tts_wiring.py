@@ -540,6 +540,23 @@ def test_openai_stream_defaults_to_the_platform_openai_url(monkeypatch):
     assert captured["url"] == "https://api.openai.com/v1/audio/speech"
 
 
+def test_openai_stream_redirect_is_a_readable_error_and_never_followed(monkeypatch):
+    requests: list[str] = []
+    usage: list[tuple] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        return httpx.Response(307, headers={"Location": "https://target.example.com/audio/speech"})
+
+    with pytest.raises(HTTPException) as error:
+        _collect_openai_stream(monkeypatch, handler, "https://customer.example.com/v1", usage)
+
+    assert error.value.status_code == 502
+    assert "307" in error.value.detail
+    assert requests == ["https://customer.example.com/v1/audio/speech"]
+    assert usage == []
+
+
 @pytest.mark.parametrize("signature", [b"ID3\x04\x00", b"RIFF$\x00", b"OggS\x00", b"fLaC\x00"])
 def test_openai_stream_refuses_encoded_audio_before_billing(monkeypatch, signature):
     usage: list[tuple] = []
