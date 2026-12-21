@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { FlowImportCanvas, FlowImportVariable } from "../../types/flow-import.type";
+import { parseFlowImportContent } from "../flow-import.util";
 import { remapImportedFlowIds } from "../remap-imported-flow-ids.util";
 
 // IMPORTANT NOTE: the app modules under test read `window` at import time; this suite runs in the
@@ -306,5 +307,186 @@ describe("remapImportedFlowIds", () => {
     expect(edges.find((edge) => edge.data?.isTemporary)?.data?.groupId).toBe(head?.data.groupId);
     expect(head?.data.isExpanded).toBe(false);
     expect(second.flowVariablesObject[0]?.nodeId).toBe(head?.id);
+  });
+
+  it("drops selectedAgent from Call Agent nodes and reports only the stripped labels", () => {
+    const flow = canvas(
+      [
+        {
+          id: "node-call-a",
+          type: "callAgentNode",
+          data: {
+            label: "Billing agent",
+            name: "CallAgentActivity",
+            selectedAgent: {
+              id: "old-version-a",
+              flowId: "old-flow-a",
+              name: "Billing agent",
+              versionNumber: 3,
+            },
+            inputs: [{ key: "InvoiceId", value: "INV-1" }],
+            outputs: [{ key: "Result", value: { value: "paid", enabled: true } }],
+          },
+        },
+        {
+          id: "node-call-b",
+          type: "callAgentNode",
+          data: {
+            label: "Support agent",
+            selectedAgent: { id: "old-version-b", flowId: "old-flow-b" },
+          },
+        },
+        {
+          id: "node-call-cleared",
+          type: "callAgentNode",
+          data: { label: "Cleared agent", selectedAgent: null },
+        },
+        {
+          id: "node-call-empty",
+          type: "callAgentNode",
+          data: { label: "Fresh agent" },
+        },
+        {
+          id: "node-action",
+          type: "actionNode",
+          data: { label: "Send email", fieldValues: { To: "a@b.c" } },
+        },
+      ],
+      [{ id: "edge-e1", source: "node-call-a", target: "node-action" }],
+    );
+
+    const { reactFlowObject, flowVariablesObject, unlinkedCallAgentLabels } = remapImportedFlowIds(
+      flow,
+      [{ nodeId: "node-call-a", outputs: ["Result"] }],
+    );
+    const nodes = reactFlowObject.nodes as unknown as TestNode[];
+    const billing = nodes.find((node) => node.data.label === "Billing agent");
+    const support = nodes.find((node) => node.data.label === "Support agent");
+    const cleared = nodes.find((node) => node.data.label === "Cleared agent");
+    const fresh = nodes.find((node) => node.data.label === "Fresh agent");
+    const action = nodes.find((node) => node.data.label === "Send email");
+
+    expect(unlinkedCallAgentLabels).toEqual(["Billing agent", "Support agent"]);
+    for (const node of [billing, support, cleared, fresh]) {
+      expect(node && "selectedAgent" in node.data).toBe(false);
+    }
+    expect(billing?.data).toMatchObject({
+      name: "CallAgentActivity",
+      inputs: [{ key: "InvoiceId", value: "INV-1" }],
+      outputs: [{ key: "Result", value: { value: "paid", enabled: true } }],
+    });
+    expect(action?.data).toEqual({
+      label: "Send email",
+      fieldValues: { To: "a@b.c" },
+    });
+    expect(flowVariablesObject).toEqual([
+      {
+        nodeId: nodes.find((node) => node.data.label === "Billing agent")?.id,
+        outputs: ["Result"],
+      },
+    ]);
+    expect(JSON.stringify(reactFlowObject)).not.toContain("old-version-a");
+    expect(JSON.stringify(reactFlowObject)).not.toContain("old-flow-b");
+  });
+
+  it("strips Call Agent references from a parsed import file", () => {
+    const file = JSON.stringify({
+      agent: { name: "Parent agent", type: "Agent", description: "Calls another agent" },
+      reactFlowObject: canvas(
+        [
+          {
+            id: "node-call",
+            type: "callAgentNode",
+            data: {
+              label: "Imported sub-flow",
+              selectedAgent: { id: "src-version", flowId: "src-flow" },
+              inputs: [{ key: "Question", value: "Hi" }],
+              outputs: [],
+            },
+          },
+        ],
+        [{ id: "edge-e1", source: "node-call", target: "node-call" }],
+      ),
+    });
+
+    const payload = parseFlowImportContent(file, "parent.json");
+    const { reactFlowObject, unlinkedCallAgentLabels } = remapImportedFlowIds(
+      payload.canvas,
+      payload.flowVariablesObject,
+    );
+    const [node] = reactFlowObject.nodes as unknown as TestNode[];
+
+    expect(node?.type).toBe("callAgentNode");
+    expect(node && "selectedAgent" in node.data).toBe(false);
+    expect(node?.data).toMatchObject({
+      label: "Imported sub-flow",
+      inputs: [{ key: "Question", value: "Hi" }],
+      outputs: [],
+    });
+    expect(unlinkedCallAgentLabels).toEqual(["Imported sub-flow"]);
+  });
+
+  it("strips legacy selectedBlock references from Call Agent and block nodes", () => {
+    const flow = canvas(
+      [
+        {
+          id: "node-legacy-agent",
+          type: "callAgentNode",
+          data: {
+            label: "Legacy call",
+            selectedBlock: { id: "old-block-version", flowId: "old-block-flow" },
+            inputs: [{ key: "Question", value: "Hi" }],
+          },
+        },
+        {
+          id: "node-legacy-block",
+          type: "blockNode",
+          data: {
+            label: "Legacy block",
+            selectedBlock: { id: "old-block-version-2", flowId: "old-block-flow-2" },
+            outputs: [{ key: "Answer", value: { value: "done", enabled: true } }],
+          },
+        },
+        {
+          id: "node-legacy-both",
+          type: "callAgentNode",
+          data: {
+            label: "Legacy both",
+            selectedAgent: { id: "old-agent-version", flowId: "old-agent-flow" },
+            selectedBlock: { id: "old-block-version-3", flowId: "old-block-flow-3" },
+          },
+        },
+        {
+          id: "node-action",
+          type: "actionNode",
+          data: {
+            label: "Keep unrelated data",
+            selectedBlock: { id: "not-a-sub-flow", flowId: "keep" },
+          },
+        },
+      ],
+      [],
+    );
+
+    const { reactFlowObject, unlinkedCallAgentLabels } = remapImportedFlowIds(flow, []);
+    const nodes = reactFlowObject.nodes as unknown as TestNode[];
+    const legacyAgent = nodes.find((node) => node.data.label === "Legacy call");
+    const legacyBlock = nodes.find((node) => node.data.label === "Legacy block");
+    const legacyBoth = nodes.find((node) => node.data.label === "Legacy both");
+    const action = nodes.find((node) => node.data.label === "Keep unrelated data");
+
+    expect(unlinkedCallAgentLabels).toEqual(["Legacy call", "Legacy block", "Legacy both"]);
+    for (const node of [legacyAgent, legacyBlock, legacyBoth]) {
+      expect(node && "selectedAgent" in node.data).toBe(false);
+      expect(node && "selectedBlock" in node.data).toBe(false);
+    }
+    expect(legacyBlock?.type).toBe("blockNode");
+    expect(legacyAgent?.data).toMatchObject({ inputs: [{ key: "Question", value: "Hi" }] });
+    expect(legacyBlock?.data).toMatchObject({
+      outputs: [{ key: "Answer", value: { value: "done", enabled: true } }],
+    });
+    expect(action?.data.selectedBlock).toEqual({ id: "not-a-sub-flow", flowId: "keep" });
+    expect(JSON.stringify(reactFlowObject)).not.toContain("old-block-flow");
+    expect(JSON.stringify(reactFlowObject)).not.toContain("old-agent-flow");
   });
 });

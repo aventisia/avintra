@@ -40,7 +40,7 @@ export const useUpdateNodeDataIO = () => {
     newInputs: NodeInputType[],
     newOutputs: NodeOutputType[],
     nodeLabel?: string,
-    selectedAgent?: { [key: string]: string }, // agent param
+    selectedAgent?: { [key: string]: string } | null, // agent param
     selectedModel?: { [key: string]: string }, // model param
   ) => {
     //  node by id and update its inputs and outputs
@@ -56,6 +56,8 @@ export const useUpdateNodeDataIO = () => {
         inputs: newInputs,
         outputs: newOutputs,
         ...(validNodeLabel && { label: validNodeLabel }),
+        ...(selectedAgent !== undefined && { selectedAgent }),
+        ...(selectedModel !== undefined && { selectedModel }),
       });
     }
 
