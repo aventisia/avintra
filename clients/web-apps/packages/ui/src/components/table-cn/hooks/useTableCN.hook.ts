@@ -48,6 +48,8 @@ export type UseTableCNOptions<TData> = Omit<TableOptions<TData>, TableCNOwnedOpt
   queryKeys?: Partial<TableCNQueryKeys>;
   /** Whether state changes add browser history entries. Defaults to `"replace"`. */
   history?: TableCNHistoryMode;
+  /** Set to `false` to return every row and ignore the `page` and `perPage` parameters, for lists that reveal rows on scroll. Defaults to `true`. */
+  paginate?: boolean;
   /** Delay before filter edits are written to the URL. */
   debounceMs?: number;
   /** Saves column visibility and sorting in this browser under this key. */
@@ -93,6 +95,7 @@ export const useTableCN = <TData>({
   initialState,
   queryKeys,
   history = "replace",
+  paginate = true,
   debounceMs = TABLE_CN_FILTER_DEBOUNCE_MS,
   persistKey,
   searchColumns,
@@ -142,7 +145,7 @@ export const useTableCN = <TData>({
   const table = useReactTable<TData>({
     getFilteredRowModel: getFilteredRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
+    ...(paginate && { getPaginationRowModel: getPaginationRowModel() }),
     getFacetedRowModel: getFacetedRowModel(),
     getFacetedUniqueValues: getFacetedUniqueValues(),
     ...(searchColumns && {
@@ -185,6 +188,8 @@ export const useTableCN = <TData>({
   const { hasPendingFilterWrite, resetPageIndex, clampPageIndex } = urlState;
 
   useEffect(() => {
+    if (!paginate) return;
+
     if (pageResetSearchTermRef.current !== searchTerm) {
       pageResetSearchTermRef.current = searchTerm;
       resetPageIndex();
@@ -192,7 +197,14 @@ export const useTableCN = <TData>({
     }
 
     if (!hasPendingFilterWrite) clampPageIndex(resolvedPageCount);
-  }, [clampPageIndex, hasPendingFilterWrite, resetPageIndex, resolvedPageCount, searchTerm]);
+  }, [
+    clampPageIndex,
+    hasPendingFilterWrite,
+    paginate,
+    resetPageIndex,
+    resolvedPageCount,
+    searchTerm,
+  ]);
 
   return { table };
 };

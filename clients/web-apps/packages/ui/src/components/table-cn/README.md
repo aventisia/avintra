@@ -11,7 +11,7 @@ tablecn targets TanStack Table v9, React 19, Tailwind 4, nuqs, and Next.js. This
 - **URL state**: built on react-router's `useSearchParams`, not nuqs. The hook needs a router context.
 - **Client only**: rows are filtered, sorted, and paged in the browser. Server paging is not ported yet.
 - **Not ported**: the advanced toolbar (filter list and menu with operators and AND/OR), drag reordering in the sort menu, and the `boolean` and `range` (slider) filter variants.
-- **Additions**: a global search (`searchColumns`, and `searchPlaceholder` on `TableCNToolbar`; "/" focuses it), `persistKey`, `getRowProps`, `label` and `showPagination` on `TableCN`, Shift+click range selection in the select column, and `exportTableCNToCsv`.
+- **Additions**: a global search (`searchColumns`, and `searchPlaceholder` on `TableCNToolbar`; "/" focuses it), `persistKey`, `getRowProps`, `label`, `showPagination` and `visibleRowCount` on `TableCN`, `paginate` on `useTableCN`, Shift+click range selection in the select column, and `exportTableCNToCsv`.
 - **Look**: TableCN has its own table elements (`primitives/TableCNElements`) and does not use the legacy `TableExt`. The table sits in a card with the pagination as its footer; `showPagination` drops that footer. Selected rows get a tint and an indigo edge. Popovers and menus share `TABLE_CN_PANEL_CLASS_NAME`.
 
 ## State
@@ -27,6 +27,8 @@ tablecn targets TanStack Table v9, React 19, Tailwind 4, nuqs, and Next.js. This
 - Filter edits show at once and reach the URL after `debounceMs` (300 ms).
 - The page is kept when data changes and is clamped to the last page. It returns to page 1 when the search text, a column filter, or the page size changes.
 - URL formats: sorting `name.desc,createdOn.asc`; dates `2026-10-23` (local); `dateRange` filters `2026-10-01,2026-10-23`; selects `a,b`, quoting values that contain commas.
+
+A list that reveals rows on scroll instead of paging passes `paginate: false` to `useTableCN` (every row is returned and `page` and `perPage` are ignored) and `showPagination={false}` plus a growing `visibleRowCount` to `TableCN`.
 
 ## Usage
 
