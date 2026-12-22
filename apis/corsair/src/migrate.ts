@@ -1,5 +1,6 @@
 import dotenv from "dotenv";
 import pg from "pg";
+import { postgresSsl } from "./postgres-ssl.js";
 
 // --- Variable selection precedence ---
 // Config is resolved in this order (highest wins):
@@ -22,6 +23,7 @@ const baseConfig = {
   port: Number(process.env.POSTGRESQL_PORT || "5432"),
   user: process.env.POSTGRESQL_USERNAME,
   password: process.env.POSTGRESQL_PASSWORD,
+  ssl: postgresSsl(),
 };
 
 async function ensureDatabase() {

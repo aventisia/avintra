@@ -1,5 +1,6 @@
 import os
 import sys
+from typing import Literal
 from urllib.parse import urlparse
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -75,6 +76,7 @@ class Settings(BaseSettings):
     POSTGRESQL_PASSWORD: str
     POSTGRESQL_WORKSPACE_DB_NAME: str = "WorkspaceDb"
     POSTGRESQL_ACCOUNTS_DB_NAME: str = "AccountsDb"
+    POSTGRESQL_SSL_MODE: Literal["", "require", "verify-full"] = ""
     
     # JWT Settings
     JWT_SECRET_KEY: str
@@ -158,6 +160,11 @@ class Settings(BaseSettings):
     SANDBOX_ENABLED: bool = False
     SANDBOX_API_URL: str = "http://sandbox-api:4007"
     SANDBOX_API_TOKEN: str = ""
+
+    @field_validator("POSTGRESQL_SSL_MODE", mode="before")
+    @classmethod
+    def _normalized_ssl_mode(cls, value: str) -> str:
+        return value.strip().lower()
 
     @field_validator("SANDBOX_API_URL")
     @classmethod

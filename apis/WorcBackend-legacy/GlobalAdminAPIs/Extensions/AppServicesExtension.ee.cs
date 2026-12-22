@@ -16,7 +16,7 @@ public static class AppServicesExtension
         var pgPassword = environmentConfig.PostgresqlPassword ?? "";
 
         // Build connection strings for different databases
-        var appDbConnectionString = $"Host={pgHost};Port={pgPort};Username={pgUsername};Password={pgPassword};Database=GlobalAdminDb;Include Error Detail=true";
+        var appDbConnectionString = $"Host={pgHost};Port={pgPort};Username={pgUsername};Password={pgPassword};Database=GlobalAdminDb;Include Error Detail=true{PostgresSslMode.ConnectionStringSuffix()}";
         services.AddDbContext<GlobalAdminDbContext>(options => options.UseNpgsql(appDbConnectionString));
     }
 
