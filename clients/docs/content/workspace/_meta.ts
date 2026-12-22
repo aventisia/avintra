@@ -7,6 +7,9 @@ const meta: MetaRecord = {
   "main-menu": {
     title: "Main Menu",
   },
+  "voice-widget": {
+    title: "Voice Widget",
+  },
   orchestrator: {
     title: "Orchestrator",
   },

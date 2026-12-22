@@ -162,10 +162,12 @@ const WidgetCall = ({
     flowVersionId: "widget",
     mode: "live",
     createSession: (_request, signal) =>
-      import("./widget-session.apis").then((apis) => apis.createWidgetVoiceSession(config, signal)),
+      import("./widget-host-bridge.util").then((bridge) =>
+        bridge.createWidgetVoiceSession(config.hostOrigin, signal),
+      ),
     endSession: (conversationId) =>
-      import("./widget-session.apis").then((apis) =>
-        apis.endWidgetVoiceSession(config, conversationId),
+      import("./widget-host-bridge.util").then((bridge) =>
+        bridge.endWidgetVoiceSession(config.hostOrigin, conversationId),
       ),
   });
   const { start, end } = call;
@@ -383,7 +385,7 @@ export const VoiceWidgetApp = () => {
   useEffect(() => {
     const warm = () => {
       void import("@avplatform/voice-client/client");
-      void import("./widget-session.apis");
+      void import("./widget-host-bridge.util");
     };
     if (typeof window.requestIdleCallback === "function") {
       const handle = window.requestIdleCallback(warm, { timeout: 2000 });
