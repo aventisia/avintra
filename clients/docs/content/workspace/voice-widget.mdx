@@ -1,0 +1,155 @@
+# Voice Widget
+
+The Voice Widget embeds one published VoiceAgent on a customer website. The
+browser never receives the Avintra API key: the host website's server runs a
+small same-origin Backend-for-Frontend (BFF) that holds the key and calls
+Avintra on the widget's behalf.
+
+The Avintra-hosted iframe talks only to the embed script on the host page over
+`postMessage`. The embed script calls the host BFF on its own origin, and the
+BFF calls the existing widget session endpoints with the server-side key.
+
+## Prerequisites
+
+1. In Workspace, open **Telephony** and create an API key with the **Voice
+   widget** permission.
+2. Choose the agent, allowed origins, and limits. The allowed origin must match
+   the website origin where the widget is embedded.
+3. Keep the plain API key for the host server's secret store. It is shown only
+   once and must never appear in page HTML, the iframe URL, or frontend code.
+
+## Add the BFF
+
+Implement two same-origin endpoints on the website server, under a base path
+such as `/api/avintra/voice`:
+
+```http
+POST /api/avintra/voice/sessions
+Content-Type: application/json
+
+{ "variables": { "plan": "pro" } }
+
+200 { "data": { ...VoiceSessionDto } }
+4xx/5xx { "message": "..." }
+```
+
+```http
+POST /api/avintra/voice/sessions/{conversationId}/end
+
+200 { "data": true }
+```
+
+Set these values server-side:
+
+| Variable                              | Value                                                                          |
+| ------------------------------------- | ------------------------------------------------------------------------------ |
+| `AVINTRA_WORKSPACE_API_URL`           | Workspace API base, e.g. `https://avintra.example.com/workspace/api`           |
+| `AVINTRA_TENANT_ID`                   | Tenant shown on the Telephony page                                             |
+| `AVINTRA_WIDGET_API_KEY`              | Widget API key for a single-agent BFF                                          |
+| `AVINTRA_WIDGET_ORIGINS`              | Comma-separated allowed origins for that key                                   |
+| `AVINTRA_WIDGET_ORIGIN`               | Single-origin fallback when `AVINTRA_WIDGET_ORIGINS` is not set                |
+| `AVINTRA_WIDGET_AGENTS`               | JSON array of agents with separate `basePath`, `apiKey`, and origins           |
+| `AVINTRA_WIDGET_RATE_LIMIT_MAX`       | Per-client requests per window (reference BFF default `30`)                    |
+| `AVINTRA_WIDGET_RATE_LIMIT_WINDOW_MS` | Rate-limit window in milliseconds (reference BFF default `60000`)              |
+| `AVINTRA_WIDGET_TRUST_PROXY`          | Read client IP from `X-Real-IP`/`X-Forwarded-For` and protocol from `X-Forwarded-Proto`; only behind a trusted proxy |
+
+The BFF sends these headers to Avintra:
+
+```http
+X-API-KEY: <AVINTRA_WIDGET_API_KEY>
+X-TENANT-ID: <AVINTRA_TENANT_ID>
+X-Widget-Origin: <the request's validated origin>
+Content-Type: application/json
+```
+
+When `AVINTRA_WIDGET_ORIGINS` or `AVINTRA_WIDGET_AGENTS` allows several
+origins, forward the origin that matched the selected agent's allowlist. Do not
+send a single fixed environment value.
+
+The BFF must accept only same-origin requests, return no wildcard CORS headers,
+set `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`, and never
+return or log the API key. Map upstream credential failures and server errors to
+a generic message for the browser.
+
+Origin checks stop cross-site browser abuse, but non-browser clients can spoof
+`Origin`/`Referer` headers. Keep a per-client rate limit, add the website's own
+login or bot protection if the widget should not be anonymous, and leave the
+Avintra per-key and per-tenant session limits enabled. Do not put secrets or
+sensitive customer data in `data-variables`; it is visible in page HTML.
+
+The reference BFF includes an in-memory per-client rate limit, security headers,
+and an optional `authorize` callback for the host site's own session or bot
+check. See its README for the callback example.
+
+A minimal Node reference implementation is available in
+`examples/voice-widget-bff` in the Avintra repository, with step-by-step
+customer setup in `examples/voice-widget-bff/INTEGRATION.md`. Copy its two
+routes into the website's existing server framework.
+
+## Multiple origins and agents
+
+One widget key is scoped to one published agent, but it can list several
+allowed origins. List every origin on the key in Workspace, and make sure the
+BFF sends the origin that matches the page making the request.
+
+To serve several agents, create one widget key per agent and expose a separate
+same-origin BFF base path for each:
+
+- `/api/avintra/voice/sales` uses the sales agent key.
+- `/api/avintra/voice/support` uses the support agent key.
+
+Point each page's `data-bff-url` at the matching path:
+
+```html
+<script
+  defer
+  src="https://avintra.example.com/workspace/voice-widget-embed.js"
+  data-bff-url="/api/avintra/voice/sales"
+  data-title="Sales assistant"
+></script>
+```
+
+The reference BFF supports multiple origins through `AVINTRA_WIDGET_ORIGINS`
+(comma-separated) and multiple agents on separate paths through
+`AVINTRA_WIDGET_AGENTS`, a JSON array where each item has `basePath`, `apiKey`,
+and `allowedOrigins`. It validates the request origin against the selected
+agent's allowlist and forwards that origin in `X-Widget-Origin`. The browser
+never chooses the agent; the BFF URL and its server-side key do.
+
+## Embed the widget
+
+Paste this snippet into the website and adjust `data-bff-url` if the BFF uses
+another path:
+
+```html
+<script
+  defer
+  src="https://avintra.example.com/workspace/voice-widget-embed.js"
+  data-bff-url="/api/avintra/voice"
+  data-title="Voice assistant"
+></script>
+```
+
+- `data-bff-url` is required and must be same-origin with the page.
+- `data-variables` is an optional JSON object of the agent's declared variables.
+  It is visible in the page HTML, so never put secrets or sensitive data in it.
+- `data-title`, `data-label`, and `data-position` control the launcher UI.
+- Load the embed script with `defer`. It loads the iframe only on click or user
+  intent, and the voice client loads LiveKit when a call starts.
+- The host page CSP must allow the Avintra embed script in `script-src`, the
+  widget origin in `frame-src`, and `connect-src 'self'` for the BFF request.
+- The widget iframe requests microphone access only after the user starts a
+  call. If the host page sets `Permissions-Policy`, keep microphone allowed for
+  the widget origin, for example
+  `microphone=(self "https://avintra.example.com")`.
+
+## Migrating from `data-api-key`
+
+The old snippet exposed the API key in page HTML, the iframe URL, and browser
+requests. That attribute is no longer supported.
+
+1. Add the BFF and deploy the new snippet.
+2. Remove `data-api-key` from the page. The embed script refuses to mount and
+   logs an error in the browser console while `data-api-key` is present.
+3. Rotate the widget API key in Workspace after the new setup is live, since the
+   old key was visible to anyone who viewed the page.

@@ -3,6 +3,8 @@ import { useCopyToClipboard } from "@avplatform/ui/hooks";
 import { useUserSessionStore } from "@avplatform/ui/stores";
 import { Link } from "react-router-dom";
 
+const VOICE_WIDGET_DOCS_URL = "https://docs.aventisia.com/workspace/voice-widget";
+
 /**
  * Explains the embedded voice widget and shows its install snippet.
  */
@@ -14,9 +16,8 @@ export const VoiceWidgetSection = () => {
     `${window.location.origin}${import.meta.env.BASE_URL}`,
   ).toString();
   const snippet = [
-    `<script src="${embedUrl}"`,
-    `  data-api-key="YOUR_WIDGET_KEY"`,
-    `  data-tenant-id="${tenantId}"`,
+    `<script defer src="${embedUrl}"`,
+    `  data-bff-url="/api/avintra/voice"`,
     `  data-title="Voice assistant"></script>`,
   ].join("\n");
 
@@ -25,8 +26,8 @@ export const VoiceWidgetSection = () => {
       <div className="mb-3">
         <h2 className="text-heading text-ink">Voice widget</h2>
         <p className="text-body-sm text-muted-foreground">
-          Embed one published VoiceAgent on a customer website. Widget sessions are anonymous and
-          start only from the origins allowed on the API key.
+          Embed one published VoiceAgent on a customer website. The widget calls a same-origin
+          Backend-for-Frontend on your server, so the API key never reaches the browser.
         </p>
       </div>
 
@@ -39,7 +40,29 @@ export const VoiceWidgetSection = () => {
           </Link>
           .
         </li>
-        <li>Paste the snippet below into the site, replacing the placeholder key.</li>
+        <li>
+          Add the widget BFF to your website server with{" "}
+          <code className="rounded bg-sunken px-1">AVINTRA_WIDGET_API_KEY</code>,{" "}
+          <code className="rounded bg-sunken px-1">AVINTRA_TENANT_ID</code> (
+          <code className="rounded bg-sunken px-1">{tenantId || "YOUR_TENANT_ID"}</code>), and{" "}
+          <code className="rounded bg-sunken px-1">AVINTRA_WIDGET_ORIGINS</code> (or{" "}
+          <code className="rounded bg-sunken px-1">AVINTRA_WIDGET_AGENTS</code> for multiple agents)
+          set server-side. See the{" "}
+          <a
+            href={VOICE_WIDGET_DOCS_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary-text hover:underline"
+          >
+            setup guide
+          </a>
+          .
+        </li>
+        <li>
+          Paste the snippet below into the site and adjust{" "}
+          <code className="rounded bg-sunken px-1">data-bff-url</code> if your BFF uses another
+          path.
+        </li>
         <li>
           Pass host values with <code className="rounded bg-sunken px-1">data-variables</code>, a
           JSON object of the agent&apos;s declared variables.
@@ -59,6 +82,12 @@ export const VoiceWidgetSection = () => {
           {isCopied ? "Copied" : "Copy"}
         </Button>
       </div>
+
+      <p className="mt-3 text-body-sm text-muted-foreground">
+        Never put the API key in page HTML. If you used the old{" "}
+        <code className="rounded bg-sunken px-1">data-api-key</code> snippet, rotate that key after
+        migrating.
+      </p>
     </section>
   );
 };

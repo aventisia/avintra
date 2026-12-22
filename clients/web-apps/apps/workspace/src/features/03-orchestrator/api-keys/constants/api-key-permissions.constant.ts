@@ -27,6 +27,6 @@ export const API_KEY_PERMISSION_ITEMS: PermissionItem[] = [
   {
     id: "widgetSession",
     label: "Voice widget",
-    description: "Allow the embedded voice widget to start anonymous sessions for one agent.",
+    description: "Allow your server-side widget BFF to start anonymous sessions for one agent.",
   },
 ];
