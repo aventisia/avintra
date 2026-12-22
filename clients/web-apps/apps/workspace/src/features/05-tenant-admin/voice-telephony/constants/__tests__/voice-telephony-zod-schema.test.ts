@@ -80,6 +80,7 @@ describe("phoneNumberZodSchema", () => {
     phoneNumber: "+14155550123",
     routingMode: "agent" as const,
     flowId: "11111111-1111-1111-1111-111111111111",
+    welcomeMessage: "",
     menuOptions: [],
   };
 
@@ -96,6 +97,7 @@ describe("phoneNumberZodSchema", () => {
       phoneNumber: "+14155550123",
       routingMode: "menu",
       flowId: "",
+      welcomeMessage: "Welcome to support.",
       menuOptions: [menuOption(agentMode.flowId), menuOption(agentMode.flowId)],
     });
 
@@ -118,6 +120,7 @@ describe("phoneNumberZodSchema", () => {
         phoneNumber: "+14155550123",
         routingMode: "menu",
         flowId: "",
+        welcomeMessage: "",
         menuOptions: [menuOption(agentMode.flowId)],
       }).success,
     ).toBe(false);
@@ -129,6 +132,7 @@ describe("phoneNumberZodSchema", () => {
         phoneNumber: "+14155550123",
         routingMode: "menu",
         flowId: "",
+        welcomeMessage: "",
         menuOptions: [menuOption(agentMode.flowId), menuOption("")],
       }).success,
     ).toBe(false);
@@ -140,8 +144,42 @@ describe("phoneNumberZodSchema", () => {
         phoneNumber: "+14155550123",
         routingMode: "menu",
         flowId: "",
+        welcomeMessage: "",
         menuOptions: Array.from({ length: 10 }, () => menuOption(agentMode.flowId)),
       }).success,
     ).toBe(false);
+  });
+
+  it("rejects a welcome message longer than 500 characters", () => {
+    expect(
+      phoneNumberZodSchema.safeParse({
+        phoneNumber: "+14155550123",
+        routingMode: "menu",
+        flowId: "",
+        welcomeMessage: "a".repeat(501),
+        menuOptions: [menuOption(agentMode.flowId), menuOption(agentMode.flowId)],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("accepts a 500-character welcome message in menu mode", () => {
+    expect(
+      phoneNumberZodSchema.safeParse({
+        phoneNumber: "+14155550123",
+        routingMode: "menu",
+        flowId: "",
+        welcomeMessage: "a".repeat(500),
+        menuOptions: [menuOption(agentMode.flowId), menuOption(agentMode.flowId)],
+      }).success,
+    ).toBe(true);
+  });
+
+  it("accepts an overlong hidden welcome message in agent mode", () => {
+    expect(
+      phoneNumberZodSchema.safeParse({
+        ...agentMode,
+        welcomeMessage: "a".repeat(501),
+      }).success,
+    ).toBe(true);
   });
 });

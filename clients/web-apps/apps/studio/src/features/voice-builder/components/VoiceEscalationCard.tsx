@@ -135,7 +135,12 @@ export const VoiceEscalationCard = () => {
       description="Rules are tried in order when the caller asks for a person or matches a condition. Each rule can name one fallback destination."
       aside={
         <span className="flex shrink-0 items-center gap-2.5">
-          <ConfigFieldCount count={rules.length} noun={rules.length === 1 ? "rule" : "rules"} />
+          <ConfigFieldCount
+            count={rules.length}
+            noun={rules.length === 1 ? "rule" : "rules"}
+            max={VOICE_ESCALATION_LIMITS.maxRules}
+            ariaLabel={`${rules.length} of ${VOICE_ESCALATION_LIMITS.maxRules} escalation rules configured`}
+          />
           <Switch
             size="sm"
             checked={enabled}

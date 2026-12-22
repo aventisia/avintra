@@ -127,18 +127,19 @@ defaults.
 
 ## Handover
 
-The Handover tab edits `__ManagerAgents__Voice`, a list of up to five published
-Voice agent flows. The add field and each selected row read the published agents
-from the agent `published` API once per space, keep the published, unarchived
-Voice agents other than the current flow, and filter that list by the typed name,
-ignoring case; a selected row can be changed in place or removed. On save the first id is
-mirrored into `__ManagerAgent__Voice` for older readers, and an older flow that
-only has that legacy key appears as a one-item list. The manager list is optional,
-so it adds no readiness check.
+The Handover tab edits `__ManagerAgents__Voice`, a list of up to 10 Voice agent
+flows. The add field and each selected row read the current space's published
+agents and accessible unpublished Voice agents from the agent `published` API
+once per space, keep the unarchived Voice agents other than the current flow,
+and filter that list by the typed name, ignoring case; a selected row can be
+changed in place or removed. Unpublished managers are labelled and warned about
+when publishing. On save the first id is mirrored into `__ManagerAgent__Voice`
+for older readers, and an older flow that only has that legacy key appears as a
+one-item list. The manager list is optional, so it adds no readiness check.
 
 Every selected manager is a peer: any agent in the list can hand over to any
 other agent or back to the primary. Depth is assigned by the backend when the
-registry loads, with the primary at 0 and managers at 1–5. A manager answers with
+registry loads, with the primary at 0 and managers at 1–10. A manager answers with
 its own published engine, provider, model, credential, voice, persona, tools,
 knowledge base, skills, memory, variables, and pronunciations; a manager saved
 before engine switching exists keeps the primary's engine. Both the live call and

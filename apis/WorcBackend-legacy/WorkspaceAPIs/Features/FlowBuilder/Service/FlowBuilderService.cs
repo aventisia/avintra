@@ -583,8 +583,8 @@ public class FlowBuilderService : IFlowBuilderService
     }
 
     // IMPORTANT NOTE: the publish check loads the same flat registry the runtime
-    // resolves, so a duplicate, self-reference, stale, or draft manager is caught
-    // before callers see it.
+    // resolves, so duplicate, self-reference, stale, or inaccessible managers are
+    // caught before callers see them; unpublished managers remain allowed warnings.
     private async Task<string?> ValidateVoiceAgentManagerRegistryAsync(
         Guid flowId,
         Guid tenantId,
@@ -597,25 +597,26 @@ public class FlowBuilderService : IFlowBuilderService
             flowId,
             nodeConfig,
             _userId,
-            tenantId);
+            tenantId,
+            allowUnpublishedManagers: true);
 
         return registry.Status switch
         {
             VoiceManagerRegistryStatus.Ok =>
                 VoiceAgentManagerChainHelpers.ValidateManagerLevels(registry.Levels, enabledModels),
             VoiceManagerRegistryStatus.TooMany =>
-                "Voice agents support at most five manager agents.",
+                "Voice agents support at most 10 manager agents.",
             VoiceManagerRegistryStatus.Duplicate =>
                 "The same manager voice agent is selected more than once.",
             VoiceManagerRegistryStatus.Self =>
                 "A voice agent cannot select itself as a manager.",
             VoiceManagerRegistryStatus.InvalidTarget =>
-                "Every manager must reference a published voice agent.",
+                "Every manager must reference an available voice agent.",
             VoiceManagerRegistryStatus.NoAccess =>
                 "You do not have access to one of the selected manager voice agents.",
             VoiceManagerRegistryStatus.NoVoiceNode =>
                 "One of the selected manager voice agents has no Voice AI node.",
-            _ => $"Voice agent manager '{registry.FailedTarget}' must be a published voice agent.",
+            _ => $"Voice agent manager '{registry.FailedTarget}' must be an available voice agent.",
         };
     }
 

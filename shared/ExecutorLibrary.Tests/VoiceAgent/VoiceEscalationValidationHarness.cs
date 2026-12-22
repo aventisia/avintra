@@ -55,6 +55,11 @@ public static class VoiceAgentEscalationValidationHarness
             AssertContains("more than 10", VoiceEscalationRules.Validate(Config(RulesJson(11))));
         });
 
+        failures += Run("E3b ten escalation rules are accepted", () =>
+        {
+            AssertNull(VoiceEscalationRules.Validate(Config(RulesJson(10))));
+        });
+
         failures += Run("E4 duplicate rule ids are rejected", () =>
         {
             var rules = new JsonArray();
@@ -230,6 +235,12 @@ public static class VoiceAgentEscalationValidationHarness
                 ["flow-legacy"],
                 VoiceAgentManagerChainHelpers.GetManagerTargets(config));
             AssertSequence([], VoiceAgentManagerChainHelpers.GetManagerTargets(new JsonObject()));
+        });
+
+        failures += Run("E18 manager target and depth limits are ten", () =>
+        {
+            AssertEqual(10, VoiceAgentManagerChainHelpers.MaxManagerTargets);
+            AssertEqual(10, VoiceAgentManagerChainHelpers.MaxManagerDepth);
         });
 
         Console.WriteLine($"\nResults: {(failures == 0 ? "ALL PASSED" : $"{failures} FAILED")}");

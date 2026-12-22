@@ -4,7 +4,7 @@ The primary agent keeps the conversation until its model calls
 ``delegate_to_manager``. The handover then swaps the persona, tools, knowledge
 base, and context to one published manager, or back to the primary, so the same
 call and transcript continue under the active agent. The chain is flat: up to
-five managers are selected on the root agent, and a failure speaks a fallback
+10 managers are selected on the root agent, and a failure speaks a fallback
 and keeps the current agent.
 """
 

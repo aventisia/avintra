@@ -7,41 +7,50 @@ import { getPublishFlowVersions } from "../apis/agent-table.apis";
 import {
   type ManagerAgentOption,
   filterManagerAgentOptions,
-  getPublishedVoiceAgentOptions,
   getStaleManagerIds,
+  getVoiceAgentOptions,
 } from "../utils/voice-handover.util";
 
-const PUBLISHED_AGENTS_QUERY_KEY = "published-agents";
-const PUBLISHED_AGENTS_STALE_TIME = 60_000;
+const MANAGER_AGENTS_QUERY_KEY = "manager-agents";
+const MANAGER_AGENTS_STALE_TIME = 60_000;
+const getManagerAgents = () => getPublishFlowVersions(true);
 
-/** Resolves the selected manager labels and searches published Voice agents for the current flow. */
-export const useManagerAgentOptions = (targets: string[]) => {
+/** Loads the current space's Voice agent options, including accessible unpublished agents. */
+export const useManagerAgentCatalog = (enabled = true) => {
   const currentFlowId = useCurrentFlowStore((state) => state.currentFlow.id);
   const currentSpaceId = useCurrentFlowStore((state) => state.currentFlow.spaceId);
-  const queryClient = useQueryClient();
   const queryKey = useMemo(
-    () => [PUBLISHED_AGENTS_QUERY_KEY, currentSpaceId ?? "central"],
+    () => [MANAGER_AGENTS_QUERY_KEY, currentSpaceId ?? "central"],
     [currentSpaceId],
   );
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey,
-    queryFn: getPublishFlowVersions,
-    staleTime: PUBLISHED_AGENTS_STALE_TIME,
+    queryFn: getManagerAgents,
+    staleTime: MANAGER_AGENTS_STALE_TIME,
+    enabled,
   });
 
-  const options = getPublishedVoiceAgentOptions(data, currentFlowId);
+  return { agents: data, currentFlowId, queryKey, isLoading, isError, refetch };
+};
+
+/** Resolves the selected manager labels and searches Voice agents for the current flow. */
+export const useManagerAgentOptions = (targets: string[]) => {
+  const queryClient = useQueryClient();
+  const { agents, currentFlowId, queryKey, isLoading, isError } = useManagerAgentCatalog();
+
+  const options = getVoiceAgentOptions(agents, currentFlowId);
   const staleManagerIds = isLoading || isError ? [] : getStaleManagerIds(options, targets);
 
   const searchOptions = useCallback(
     async (query: string, exclude: string): Promise<ManagerAgentOption[]> => {
-      const agents = await queryClient.ensureQueryData({
+      const loadedAgents = await queryClient.ensureQueryData({
         queryKey,
-        queryFn: getPublishFlowVersions,
-        staleTime: PUBLISHED_AGENTS_STALE_TIME,
+        queryFn: getManagerAgents,
+        staleTime: MANAGER_AGENTS_STALE_TIME,
       });
       const excluded = new Set(exclude.split("|").filter(Boolean));
       return filterManagerAgentOptions(
-        getPublishedVoiceAgentOptions(agents, currentFlowId),
+        getVoiceAgentOptions(loadedAgents, currentFlowId),
         query,
       ).filter((option) => !excluded.has(option.id));
     },

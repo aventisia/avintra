@@ -22,6 +22,9 @@ export interface TelephonyPhoneNumberDto {
   /** The VoiceAgent flow this number answers for, or null when it presents a menu. */
   flowId: string | null;
 
+  /** The greeting spoken before the menu options; empty for a single-agent number. Max 500. */
+  welcomeMessage: string;
+
   /** Whether the inbound voice webhook is applied to the number. */
   voiceUrlApplied: boolean;
 
@@ -39,6 +42,9 @@ export interface InsertTelephonyPhoneNumberDto {
   /** The VoiceAgent flow this number answers for, or null to present a menu. */
   flowId: string | null;
 
+  /** The greeting spoken before the menu options; empty for a single-agent number. Max 500. */
+  welcomeMessage: string;
+
   /** The menu options; empty for a single-agent number. */
   menuOptions: TelephonyMenuOptionDto[];
 }
@@ -55,6 +61,9 @@ export interface UpdateTelephonyPhoneNumberDto {
 
   /** The VoiceAgent flow this number answers for, or null to present a menu. */
   flowId: string | null;
+
+  /** The greeting spoken before the menu options; empty for a single-agent number. Max 500. */
+  welcomeMessage: string;
 
   /** The menu options; empty for a single-agent number. */
   menuOptions: TelephonyMenuOptionDto[];
