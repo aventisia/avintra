@@ -654,7 +654,8 @@ public class AuthService : IAuthService
             // Not yet implemented RequestTypes: UnlockAccount, AccountDeactivation
 
             // Gather required data to create verification code
-            var userAgent = _httpContext.Request.Headers["User-Agent"].ToString();
+            var rawUserAgent = _httpContext.Request.Headers["User-Agent"].ToString();
+            var userAgent = (rawUserAgent ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
             var userName = createVerificationCodeDto.Email;
             var requestType = createVerificationCodeDto.RequestType;
 
