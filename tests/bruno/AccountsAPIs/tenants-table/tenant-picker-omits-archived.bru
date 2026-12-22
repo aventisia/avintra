@@ -1,0 +1,31 @@
+meta {
+  name: Tenant picker omits archived tenant
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant/tenants-to-select
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("excludes the archived tenant from the options", function() {
+    const archivedTenantId = bru.getVar("ARCHIVE_TEST_TENANT_ID");
+    const options = res.getBody().data;
+
+    expect(options).to.be.an("array");
+    expect(options.some(function(option) {
+      return String(option.value).toLowerCase() === String(archivedTenantId).toLowerCase();
+    })).to.equal(false);
+  });
+}

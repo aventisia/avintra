@@ -13,15 +13,21 @@ import { Table } from "@tanstack/react-table";
 import { useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 
-interface PlanFilterProps<TData> {
+import { PLAN_QUERY_PARAM } from "../constants";
+
+type PlanFilterProps<TData> = {
   table: Table<TData>;
   data: TData[];
   columnId: string; // "activePlan"
-}
+  defaultAllPlans?: boolean;
+};
 
-const QUERY_KEY = "plan";
-
-export function PlanFilter<TData>({ table, data, columnId }: PlanFilterProps<TData>) {
+export function PlanFilter<TData>({
+  table,
+  data,
+  columnId,
+  defaultAllPlans = false,
+}: PlanFilterProps<TData>) {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const column = table.getColumn(columnId);
@@ -43,7 +49,7 @@ export function PlanFilter<TData>({ table, data, columnId }: PlanFilterProps<TDa
 
   //  hydrate + default
   useEffect(() => {
-    const param = searchParams.get(QUERY_KEY);
+    const param = searchParams.get(PLAN_QUERY_PARAM);
 
     if (param) {
       const plans = param.split(",");
@@ -52,15 +58,18 @@ export function PlanFilter<TData>({ table, data, columnId }: PlanFilterProps<TDa
     }
 
     if (planOptions?.length > 0) {
-      // Default to both Pro and Starter so all tenants are visible by default.
       const availablePlans = planOptions.filter((p) => ["Pro", "Starter"].includes(p));
-      const defaultPlan = availablePlans.length > 0 ? availablePlans : [planOptions[0]];
+      const defaultPlan = defaultAllPlans
+        ? planOptions
+        : availablePlans.length > 0
+          ? availablePlans
+          : [planOptions[0]];
       column?.setFilterValue(defaultPlan);
 
       //  Read live URL for query params
       const params = Object.fromEntries(new URLSearchParams(window.location.search).entries());
 
-      params[QUERY_KEY] = defaultPlan.join(",");
+      params[PLAN_QUERY_PARAM] = defaultPlan.join(",");
 
       setSearchParams(params, { replace: true });
     }
@@ -74,9 +83,9 @@ export function PlanFilter<TData>({ table, data, columnId }: PlanFilterProps<TDa
     const params = Object.fromEntries(searchParams.entries());
 
     if (plans.length) {
-      params[QUERY_KEY] = plans.join(",");
+      params[PLAN_QUERY_PARAM] = plans.join(",");
     } else {
-      delete params[QUERY_KEY];
+      delete params[PLAN_QUERY_PARAM];
     }
 
     setSearchParams(params);

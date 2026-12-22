@@ -1,3 +1,4 @@
+import { CountToggle } from "@avplatform/ui/count-toggle";
 import { CrudCreateButton } from "@avplatform/ui/crud-dialog";
 import { useDocumentTitle } from "@avplatform/ui/hooks";
 import {
@@ -7,6 +8,8 @@ import {
   TableCNToolbar,
   useTableCN,
 } from "@avplatform/ui/table-cn";
+import { ArchiveIcon } from "@phosphor-icons/react";
+import { useMemo } from "react";
 
 import {
   TABLE_HEADING,
@@ -15,6 +18,7 @@ import {
   TENANTS_PAGE_SIZE_OPTIONS,
 } from "../constants";
 import { useFetchTenants } from "../hooks/useFetchTenants.ee";
+import { useShowArchived } from "../hooks/useShowArchived.hook.ee";
 import { DateRangeFilter } from "./DateRangeFilter.ee";
 import { PlanFilter } from "./PlanFilter.ee";
 import { SATenantStats } from "./SATenantStats.ee";
@@ -37,9 +41,23 @@ export const TenantsTable = () => {
   // Fetch tenants data
   const { data } = useFetchTenants();
 
+  const { showArchived, setShowArchived } = useShowArchived();
+
+  const tenants = useMemo(() => data?.data ?? [], [data]);
+
+  const archivedCount = useMemo(
+    () => tenants.filter((tenant) => tenant.isArchived).length,
+    [tenants],
+  );
+
+  const visibleTenants = useMemo(
+    () => tenants.filter((tenant) => Boolean(tenant.isArchived) === showArchived),
+    [tenants, showArchived],
+  );
+
   // Create a TableCN table; page, size, and sorting live in the URL
   const { table } = useTableCN({
-    data: data?.data ?? [],
+    data: visibleTenants,
     columns: tenantsTableColumns,
     getRowId: (row) => row.id ?? "",
     initialState: TENANTS_INITIAL_STATE,
@@ -70,10 +88,24 @@ export const TenantsTable = () => {
             paginationProps={PAGINATION_PROPS}
             actionBar={<TenantsBulkActions table={table} />}
           >
-            <TableCNToolbar table={table} searchPlaceholder="Search tenants..." />
+            <TableCNToolbar table={table} searchPlaceholder="Search tenants...">
+              <CountToggle
+                Icon={ArchiveIcon}
+                label="Archived"
+                title={showArchived ? "Show active tenants" : "Show archived tenants"}
+                count={archivedCount}
+                pressed={showArchived}
+                onPressedChange={setShowArchived}
+              />
+            </TableCNToolbar>
             <div className="flex items-center gap-2">
               <DateRangeFilter />
-              <PlanFilter table={table} data={data.data} columnId="activePlan" />
+              <PlanFilter
+                table={table}
+                data={visibleTenants}
+                columnId="activePlan"
+                defaultAllPlans={showArchived}
+              />
             </div>
             <SATenantStats data={data?.data} />
           </TableCN>

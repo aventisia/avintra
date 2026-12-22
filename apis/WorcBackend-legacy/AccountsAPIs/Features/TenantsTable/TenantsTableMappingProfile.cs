@@ -20,6 +20,7 @@ public class TenantsTableMappingProfile : IRegister
             .Ignore(dest => dest.Id)
             .Ignore(dest => dest.CreatedOn)
             .Ignore(dest => dest.LastModifiedOn)
+            .Ignore(dest => dest.IsArchived)
             .IgnoreNullValues(true);
 
         // Get tenants in SelectOption format

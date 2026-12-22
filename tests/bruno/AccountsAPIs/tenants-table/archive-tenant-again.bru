@@ -1,0 +1,32 @@
+meta {
+  name: Archive tenant is idempotent
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant/{{ARCHIVE_TEST_TENANT_ID}}/archive
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("repeats the archived result", function() {
+    const body = res.getBody();
+
+    expect(body.data).to.equal(true);
+    expect(body.message).to.equal("Tenant archived");
+  });
+}
+
+docs {
+  > Archiving an already archived tenant is a successful no-op.
+}
