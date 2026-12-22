@@ -90,6 +90,10 @@ public sealed class TelephonyPhoneNumberDto
     [JsonPropertyName("flowId")]
     public Guid? FlowId { get; init; }
 
+    /// <summary>The greeting spoken before the menu options; empty for a single-agent number. Max-500.</summary>
+    [JsonPropertyName("welcomeMessage")]
+    public string WelcomeMessage { get; init; } = string.Empty;
+
     /// <summary>Whether the inbound voice webhook is applied to the number.</summary>
     [JsonPropertyName("voiceUrlApplied")]
     public bool VoiceUrlApplied { get; init; }
@@ -113,6 +117,11 @@ public sealed class InsertTelephonyPhoneNumberDto
     /// <summary>The VoiceAgent flow this number answers for, or null to present a menu.</summary>
     [JsonPropertyName("flowId")]
     public Guid? FlowId { get; init; }
+
+    /// <summary>The greeting spoken before the menu options; empty for a single-agent number. Max-500.</summary>
+    [StringLength(500)]
+    [JsonPropertyName("welcomeMessage")]
+    public string WelcomeMessage { get; init; } = string.Empty;
 
     /// <summary>The menu options; empty for a single-agent number.</summary>
     [JsonPropertyName("menuOptions")]
@@ -139,6 +148,11 @@ public sealed class UpdateTelephonyPhoneNumberDto
     [JsonPropertyName("flowId")]
     public Guid? FlowId { get; init; }
 
+    /// <summary>The greeting spoken before the menu options; empty for a single-agent number. Max-500.</summary>
+    [StringLength(500)]
+    [JsonPropertyName("welcomeMessage")]
+    public string WelcomeMessage { get; init; } = string.Empty;
+
     /// <summary>The menu options; empty for a single-agent number.</summary>
     [JsonPropertyName("menuOptions")]
     public List<TelephonyMenuOptionDto> MenuOptions { get; init; } = new();
@@ -156,6 +170,10 @@ public sealed class InboundPhoneNumberDto
     /// <summary>The single VoiceAgent flow, or null when the number presents a menu.</summary>
     [JsonPropertyName("flowId")]
     public Guid? FlowId { get; init; }
+
+    /// <summary>The greeting spoken before the menu options, or empty when unset.</summary>
+    [JsonPropertyName("welcomeMessage")]
+    public string WelcomeMessage { get; init; } = string.Empty;
 
     /// <summary>The currently available menu options, ordered by digit.</summary>
     [JsonPropertyName("menuOptions")]

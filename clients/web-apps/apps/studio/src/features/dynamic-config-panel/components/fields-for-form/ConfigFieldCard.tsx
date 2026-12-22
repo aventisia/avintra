@@ -53,9 +53,20 @@ export const ConfigFieldCard = ({
   );
 };
 
-/** Mono count chip for a card header, such as "2 attached". */
-export const ConfigFieldCount = ({ count, noun }: { count: number; noun: string }) => (
+/** Mono count chip for a card header, such as "2 attached" or "5/10". */
+export const ConfigFieldCount = ({
+  count,
+  noun,
+  max,
+  ariaLabel,
+}: {
+  count: number;
+  noun: string;
+  max?: number;
+  ariaLabel?: string;
+}) => (
   <span
+    aria-label={ariaLabel}
     className={cn(
       "flex h-6 shrink-0 items-center rounded-sm border px-2 font-mono text-label uppercase",
       count > 0
@@ -63,6 +74,6 @@ export const ConfigFieldCount = ({ count, noun }: { count: number; noun: string 
         : "border-line text-muted-foreground",
     )}
   >
-    {count} {noun}
+    {max === undefined ? `${count} ${noun}` : `${count}/${max}`}
   </span>
 );

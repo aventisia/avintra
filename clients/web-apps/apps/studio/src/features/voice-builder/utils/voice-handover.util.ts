@@ -3,16 +3,32 @@ import { FlowTypesEnum } from "@avplatform/ui/enums";
 import { VOICE_FIELDS } from "../constants/voice-builder.constant";
 import type { AgentTableDto } from "../dtos/agent-table.dto";
 
+type VoiceFlowInput = {
+  key?: string;
+  value?: unknown;
+};
+
+type VoiceFlowNode = {
+  type?: string;
+  data?: {
+    name?: string;
+    inputs?: VoiceFlowInput[];
+  };
+};
+
+const VOICE_AGENT_NODE_NAME = "CreateVoiceAIAgent";
+
 export type ManagerAgentOption = {
   id: string;
   name: string;
+  isPublished: boolean;
 };
 
 /** Backend publish-validation limit for selected manager agents. */
-export const MAX_MANAGER_TARGETS = 5;
+export const MAX_MANAGER_TARGETS = 10;
 
-/** Published Voice agents, other than the current one, from the published-agent list. */
-export const getPublishedVoiceAgentOptions = (
+/** Voice agents, other than the current one, from the agent list; a published version wins over a draft. */
+export const getVoiceAgentOptions = (
   agents: AgentTableDto[] | undefined,
   currentFlowId: string,
 ): ManagerAgentOption[] => {
@@ -22,18 +38,22 @@ export const getPublishedVoiceAgentOptions = (
       agent.type !== FlowTypesEnum.VoiceAgent ||
       !agent.refId ||
       agent.refId === currentFlowId ||
-      agent.isPublished !== true ||
-      agent.isArchived ||
-      options.has(agent.refId)
+      agent.isArchived
     ) {
       continue;
     }
-    options.set(agent.refId, { id: agent.refId, name: agent.name ?? agent.refId });
+
+    const existing = options.get(agent.refId);
+    const isPublished = agent.isPublished === true;
+    if (existing && (existing.isPublished || !isPublished)) {
+      continue;
+    }
+    options.set(agent.refId, { id: agent.refId, name: agent.name ?? agent.refId, isPublished });
   }
   return [...options.values()].sort((first, second) => first.name.localeCompare(second.name));
 };
 
-/** Published Voice agent options whose names contain the typed search text, ignoring case. */
+/** Voice agent options whose names contain the typed search text, ignoring case. */
 export const filterManagerAgentOptions = (
   options: ManagerAgentOption[],
   query: string,
@@ -93,3 +113,52 @@ export const getStaleManagerIds = (options: ManagerAgentOption[], targets: strin
 /** One stored manager id's display name, falling back to the id. */
 export const getManagerAgentName = (options: ManagerAgentOption[], id: string): string =>
   options.find((option) => option.id === id)?.name ?? id;
+
+/** One manager option's display label, marking unpublished agents. */
+export const getManagerAgentOptionLabel = (option: ManagerAgentOption): string =>
+  option.isPublished ? option.name : `${option.name} (unpublished)`;
+
+/** One stored manager id's display label, marking unpublished agents and falling back to the id. */
+export const getManagerAgentLabel = (options: ManagerAgentOption[], id: string): string => {
+  const option = options.find((candidate) => candidate.id === id);
+  return option ? getManagerAgentOptionLabel(option) : id;
+};
+
+/** Selected manager ids that currently resolve to an unpublished Voice agent. */
+export const getUnpublishedManagerNames = (
+  options: ManagerAgentOption[],
+  targets: string[],
+): string[] => {
+  const byId = new Map(options.map((option) => [option.id, option]));
+  return targets.flatMap((id) => {
+    const option = byId.get(id);
+    return option && !option.isPublished ? [option.name] : [];
+  });
+};
+
+/** Manager targets stored on the saved Voice AI node of a flow graph. */
+export const getManagerTargetsFromFlowObject = (reactFlowObject: string | undefined): string[] => {
+  if (!reactFlowObject) return [];
+
+  let parsed: unknown = reactFlowObject;
+  while (typeof parsed === "string") {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return [];
+    }
+  }
+
+  const nodes = (parsed as { nodes?: VoiceFlowNode[] } | null)?.nodes;
+  const voiceNode = (Array.isArray(nodes) ? nodes : []).find(
+    (node) => node.type === "aiNode" && node.data?.name === VOICE_AGENT_NODE_NAME,
+  );
+  const inputs = Array.isArray(voiceNode?.data?.inputs) ? voiceNode.data.inputs : [];
+  const values = Object.fromEntries(
+    inputs.flatMap((input) => (input.key ? [[input.key, input.value]] : [])),
+  );
+  return normalizeManagerTargets(
+    values[VOICE_FIELDS.managerAgents],
+    values[VOICE_FIELDS.managerAgent],
+  );
+};

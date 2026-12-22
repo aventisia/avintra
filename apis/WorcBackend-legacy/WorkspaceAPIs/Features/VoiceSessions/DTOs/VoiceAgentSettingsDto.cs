@@ -137,7 +137,7 @@ public sealed class VoiceAgentIdentityDto
     [JsonPropertyName("role")]
     public string Role { get; init; } = "primary";
 
-    /// <summary>The delegation depth: 0 for the primary, 1 to 5 for a manager.</summary>
+    /// <summary>The delegation depth: 0 for the primary, 1 to 10 for a manager.</summary>
     [JsonPropertyName("depth")]
     public int Depth { get; init; }
 }

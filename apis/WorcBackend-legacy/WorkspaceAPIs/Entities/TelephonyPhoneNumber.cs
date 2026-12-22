@@ -27,6 +27,12 @@ public class TelephonyPhoneNumber : BaseEntity, IMustHaveTenant
     public Guid? FlowId { get; set; }
 
     /// <summary>
+    /// Gets or sets the greeting spoken before the menu options when a caller dials the number. Max-500.
+    /// </summary>
+    [MaxLength(500)]
+    public string WelcomeMessage { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets whether the inbound voice webhook was applied to the number.
     /// </summary>
     public bool VoiceUrlApplied { get; set; }

@@ -3,7 +3,7 @@ import { Button } from "@avplatform/ui/buttons";
 import { ArrowsLeftRightIcon, XIcon } from "@phosphor-icons/react";
 import { useController } from "react-hook-form";
 
-import { ConfigFieldCard } from "@/features/dynamic-config-panel";
+import { ConfigFieldCard, ConfigFieldCount } from "@/features/dynamic-config-panel";
 
 import { VOICE_FIELDS } from "../constants/voice-builder.constant";
 import { useManagerAgentOptions } from "../hooks/useManagerAgentOptions.hook";
@@ -11,7 +11,9 @@ import {
   MAX_MANAGER_TARGETS,
   type ManagerAgentOption,
   addManagerTarget,
+  getManagerAgentLabel,
   getManagerAgentName,
+  getManagerAgentOptionLabel,
   normalizeManagerTargets,
   removeManagerTarget,
   replaceManagerTarget,
@@ -33,15 +35,7 @@ export const VoiceHandoverSection = () => (
       </div>
     }
   >
-    <ConfigFieldCard
-      Icon={ArrowsLeftRightIcon}
-      tone="sky"
-      label="Hands over"
-      title="Manager agents"
-      description="Only published Voice agents can be picked. Any selected agent can hand over to any other selected agent or back to this one."
-    >
-      <ManagerAgentPicker />
-    </ConfigFieldCard>
+    <ManagerAgentsCard />
     <div className="space-y-1">
       <p className="text-hint text-muted-foreground">
         Each manager answers with its own persona, tools, knowledge, skills, memory, variables, and
@@ -56,13 +50,10 @@ export const VoiceHandoverSection = () => (
   </VoiceBuilderSection>
 );
 
-const ManagerAgentPicker = () => {
+const ManagerAgentsCard = () => {
   const { field } = useController({ name: VOICE_FIELDS.managerAgents });
   const { field: legacyField } = useController({ name: VOICE_FIELDS.managerAgent });
   const targets = normalizeManagerTargets(field.value, legacyField.value);
-  const { options, staleManagerIds, isError, isLoading, searchOptions } =
-    useManagerAgentOptions(targets);
-  const atLimit = targets.length >= MAX_MANAGER_TARGETS;
 
   // IMPORTANT NOTE: the legacy key is updated with the array so clearing the last
   // manager cannot re-read the old value on the next save.
@@ -72,13 +63,50 @@ const ManagerAgentPicker = () => {
   };
 
   return (
+    <ConfigFieldCard
+      Icon={ArrowsLeftRightIcon}
+      tone="sky"
+      label="Hands over"
+      title="Manager agents"
+      description="Published and unpublished Voice agents can be picked. Unpublished managers are marked and warned about when publishing."
+      aside={
+        <ConfigFieldCount
+          count={targets.length}
+          noun="managers"
+          max={MAX_MANAGER_TARGETS}
+          ariaLabel={`${targets.length} of ${MAX_MANAGER_TARGETS} manager agents selected`}
+        />
+      }
+    >
+      <ManagerAgentPicker targets={targets} onChange={updateTargets} />
+    </ConfigFieldCard>
+  );
+};
+
+type ManagerAgentPickerProps = {
+  targets: string[];
+  onChange: (targets: string[]) => void;
+};
+
+const ManagerAgentPicker = ({ targets, onChange }: ManagerAgentPickerProps) => {
+  const { options, staleManagerIds, isError, isLoading, searchOptions } =
+    useManagerAgentOptions(targets);
+  const atLimit = targets.length >= MAX_MANAGER_TARGETS;
+
+  return (
     <div className="space-y-2">
       {targets.length > 0 ? (
         <ul className="space-y-1">
           {targets.map((id, index) => {
             const name = getManagerAgentName(options, id);
+            const label = getManagerAgentLabel(options, id);
             const isStale = staleManagerIds.includes(id);
-            const selectedItem = { id, name: isStale ? `${name} (unavailable)` : name };
+            const isPublished = options.find((option) => option.id === id)?.isPublished ?? true;
+            const selectedItem = {
+              id,
+              name: isStale ? `${name} (unavailable)` : name,
+              isPublished,
+            };
             return (
               <li
                 key={id}
@@ -91,16 +119,16 @@ const ManagerAgentPicker = () => {
                   selectedItem={selectedItem}
                   onSelect={(option) => {
                     if (!option) {
-                      updateTargets(removeManagerTarget(targets, id));
+                      onChange(removeManagerTarget(targets, id));
                       return;
                     }
                     if (option.id !== id) {
-                      updateTargets(replaceManagerTarget(targets, index, option.id));
+                      onChange(replaceManagerTarget(targets, index, option.id));
                     }
                   }}
                   getItemId={(option) => option.id}
-                  getItemLabel={(option) => option.name}
-                  placeholder={`Change ${name}`}
+                  getItemLabel={(option) => getManagerAgentOptionLabel(option)}
+                  placeholder={`Change ${label}`}
                   size="sm"
                   className="min-w-0 flex-1"
                 />
@@ -108,8 +136,8 @@ const ManagerAgentPicker = () => {
                   type="button"
                   variant="ghost"
                   size="icon6"
-                  aria-label={`Remove ${name}`}
-                  onClick={() => updateTargets(removeManagerTarget(targets, id))}
+                  aria-label={`Remove ${label}`}
+                  onClick={() => onChange(removeManagerTarget(targets, id))}
                 >
                   <XIcon />
                 </Button>
@@ -127,24 +155,22 @@ const ManagerAgentPicker = () => {
         filters={targets.join("|")}
         selectedItem={null}
         onSelect={(option) => {
-          if (option) updateTargets(addManagerTarget(targets, option.id));
+          if (option) onChange(addManagerTarget(targets, option.id));
         }}
         getItemId={(option) => option.id}
-        getItemLabel={(option) => option.name}
-        placeholder={
-          atLimit ? `At most ${MAX_MANAGER_TARGETS} managers` : "Search published Voice agents"
-        }
+        getItemLabel={(option) => getManagerAgentOptionLabel(option)}
+        placeholder={atLimit ? `At most ${MAX_MANAGER_TARGETS} managers` : "Search Voice agents"}
         disabled={atLimit}
         size="sm"
       />
 
       {staleManagerIds.length > 0 && (
         <p role="alert" className="text-hint text-bad">
-          Some selected managers are no longer published Voice agents.{" "}
+          Some selected managers are no longer available Voice agents.{" "}
           <button
             type="button"
             className="underline"
-            onClick={() => updateTargets(targets.filter((id) => !staleManagerIds.includes(id)))}
+            onClick={() => onChange(targets.filter((id) => !staleManagerIds.includes(id)))}
           >
             Clear them
           </button>

@@ -227,6 +227,9 @@ public static class TelephonyMenuHelper
     /// <summary>The smallest number of menu options one number accepts.</summary>
     public const int MinOptions = 2;
 
+    /// <summary>The largest welcome message one number accepts.</summary>
+    public const int MaxWelcomeMessageLength = 500;
+
     /// <summary>
     /// Reports whether a value is one DTMF digit from 1 to 9.
     /// </summary>

@@ -37,12 +37,12 @@ the call starts.
 
 ## Manager handover
 
-A voice flow may select up to five manager agents. The registry is flat: every
+A voice flow may select up to 10 manager agents. The registry is flat: every
 selected agent is a peer, so any agent may hand over to any other agent, and a
 manager may hand back to the primary. Every agent response carries
 `{ id, name, versionId, role, depth }`: `id` is the agent's `flowId`,
 `versionId` its published `flowVersionId`, `role` is `primary` or `manager`, and
-`depth` is `0` for the primary and `1`–`5` for a manager in configuration
+`depth` is `0` for the primary and `1`–`10` for a manager in configuration
 order. Pipeline rows and the realtime transcript writer persist it as
 `metadata.agent`; `transcript.final` assistant events carry it live, and the
 caller's events do not.

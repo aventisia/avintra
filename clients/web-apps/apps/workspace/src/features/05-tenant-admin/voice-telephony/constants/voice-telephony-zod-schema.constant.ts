@@ -58,6 +58,7 @@ export const phoneNumberZodSchema = z
       }),
     routingMode: z.enum(["agent", "menu"]),
     flowId: z.string(),
+    welcomeMessage: z.string().trim(),
     menuOptions: z
       .array(z.object({ flowId: z.string() }))
       .max(MAX_MENU_OPTIONS, { message: `A menu can have at most ${MAX_MENU_OPTIONS} options.` }),
@@ -72,6 +73,13 @@ export const phoneNumberZodSchema = z
         });
       return;
     }
+
+    if (values.welcomeMessage.length > 500)
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["welcomeMessage"],
+        message: maxLenError("Welcome message", 500),
+      });
 
     if (values.menuOptions.length < MIN_MENU_OPTIONS)
       context.addIssue({

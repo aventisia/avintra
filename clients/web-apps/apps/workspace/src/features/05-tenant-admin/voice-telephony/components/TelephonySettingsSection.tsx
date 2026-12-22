@@ -106,9 +106,9 @@ export const TelephonySettingsSection = () => {
           />
           <InputField
             name="callerIdNumber"
-            label="Caller ID"
+            label="Caller ID (outbound & phone escalation number)"
             placeholder="+14155550123"
-            description="Optional. The shared E.164 number callers see on outbound calls when an agent has no mapped number."
+            description="The Twilio number recipients see on outbound calls and when an agent escalates a call to a person. Used as the From number when an agent has no mapped phone number, and required for phone escalation. Enter in E.164 format, e.g. +14155550123."
           />
           <InputField
             name="sipDomain"

@@ -3,11 +3,12 @@ namespace WorkspaceAPIs.Services;
 public interface IAgentTableService
 {
     /// <summary>
-    /// Fetch the list of published versions for a specific flow.
+    /// Fetch the list of published versions for a specific flow, optionally including accessible unpublished VoiceAgent versions.
     /// </summary>
     /// <param name="flowId">Flow Id</param>
-    /// <returns>A list of published flow versions</returns>
-    Task<ServiceResponse<IEnumerable<AgentTableDto>>> GetPublishFlowVersionsAsync(Guid? flowId);
+    /// <param name="includeUnpublished">Whether to include accessible unpublished VoiceAgent versions.</param>
+    /// <returns>A list of published, and optionally unpublished, flow versions</returns>
+    Task<ServiceResponse<IEnumerable<AgentTableDto>>> GetPublishFlowVersionsAsync(Guid? flowId, bool includeUnpublished = false);
 
     /// <summary>
     /// Retrieves all archived flow versions created by the user.
