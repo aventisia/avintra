@@ -1,4 +1,11 @@
-import type { CheckVerificationCodeDto, IHttpResponse, UserSessionDto } from "@avplatform/ui/dtos";
+import type {
+  CheckVerificationCodeDto,
+  IHttpResponse,
+  TwoFactorChallengeDto,
+  TwoFactorEmailFallbackDto,
+  UserSessionDto,
+  VerifyAuthenticatorCodeDto,
+} from "@avplatform/ui/dtos";
 import { axiosInstance } from "@avplatform/ui/lib";
 
 import type { CreateAccountDto } from "../dtos/create-account.dto";
@@ -9,14 +16,29 @@ const baseAPIURL: string = `${import.meta.env.VITE_ACCOUNTS_API_PATH}/auth`;
 
 /** Authenticates an individual or tenant user with email and password */
 const authenticateUser = (postObj: PwdLoginDto) => {
-  // IMPORTANT NOTE: Not casting it to IHttpResponse<UserSessionDto> because we could get <IHttpResponse<CreatedVerificationCodeDto>> in case of TwoFA
-  return axiosInstance.post(`${baseAPIURL}/login`, postObj).then((res) => res.data);
+  return axiosInstance
+    .post<IHttpResponse<UserSessionDto | TwoFactorChallengeDto>>(`${baseAPIURL}/login`, postObj)
+    .then((res) => res.data);
 };
 
 /** Checks the TwoFA verification code for the provided username */
 const checkTwoFAVerificationCode = (postObj: CheckVerificationCodeDto) => {
   return axiosInstance
     .post<IHttpResponse<UserSessionDto>>(`${baseAPIURL}/verify-2fa-code`, postObj)
+    .then((res) => res.data);
+};
+
+/** Checks the six-digit code from the enrolled authenticator app for an open sign-in challenge */
+const verifyAuthenticatorCode = (postObj: VerifyAuthenticatorCodeDto) => {
+  return axiosInstance
+    .post<IHttpResponse<UserSessionDto>>(`${baseAPIURL}/verify-authenticator-code`, postObj)
+    .then((res) => res.data);
+};
+
+/** Switches an open two-factor challenge to email and sends a fresh six-digit email code */
+const sendTwoFactorEmailFallback = (postObj: TwoFactorEmailFallbackDto) => {
+  return axiosInstance
+    .post<IHttpResponse<TwoFactorChallengeDto>>(`${baseAPIURL}/two-factor/email-fallback`, postObj)
     .then((res) => res.data);
 };
 
@@ -34,4 +56,11 @@ const resetPwd = (postObj: PwdResetDto) => {
     .then((res) => res.data);
 };
 
-export { authenticateUser, checkTwoFAVerificationCode, createAccount, resetPwd };
+export {
+  authenticateUser,
+  checkTwoFAVerificationCode,
+  createAccount,
+  resetPwd,
+  sendTwoFactorEmailFallback,
+  verifyAuthenticatorCode,
+};

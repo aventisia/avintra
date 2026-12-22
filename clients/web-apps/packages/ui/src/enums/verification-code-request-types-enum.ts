@@ -43,4 +43,9 @@ export enum VerificationCodeRequestTypesEnum {
    * Request type to create the one-time confirmation code that links a social provider account to an existing account.
    */
   LinkSocialLogin = "LinkSocialLogin",
+
+  /**
+   * Request type to create the one-time confirmation code for starting authenticator app setup.
+   */
+  TwoFactorSetup = "TwoFactorSetup",
 }

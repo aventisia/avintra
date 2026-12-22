@@ -32,10 +32,13 @@ public static class RateLimiterServicesExtension
     public static (string Scope, int PermitLimit, int WindowMinutes) ResolveRateLimitRule(
         this RateLimiterConfig config, string basePath, string path, string method)
     {
+        var normalizedPath = NormalizePath(path);
+        var normalizedBasePath = NormalizePath(basePath);
+
         // Priority 1: endpoint-specific override wins over method and default limits.
         var endpoint = config.Endpoints.FirstOrDefault(f =>
-            path.Equals(f.Path, StringComparison.OrdinalIgnoreCase) ||
-            basePath.Equals(f.Path, StringComparison.OrdinalIgnoreCase));
+            normalizedPath.Equals(NormalizePath(f.Path), StringComparison.OrdinalIgnoreCase) ||
+            normalizedBasePath.Equals(NormalizePath(f.Path), StringComparison.OrdinalIgnoreCase));
 
         if (endpoint != null && endpoint.PermitLimit > 0)
             return ($"endpoint:{endpoint.Path}", endpoint.PermitLimit, Math.Max(endpoint.WindowInMinutes, 1));
@@ -46,5 +49,17 @@ public static class RateLimiterServicesExtension
 
         // Priority 3: default fallback for anything not matched above.
         return ("default", config.Default.PermitLimit, Math.Max(config.Default.WindowInMinutes, 1));
+    }
+
+    private static string NormalizePath(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return string.Empty;
+
+        var normalized = value;
+        while (normalized.Contains("//", StringComparison.Ordinal))
+            normalized = normalized.Replace("//", "/", StringComparison.Ordinal);
+
+        return normalized.Length > 1 ? normalized.TrimEnd('/') : normalized;
     }
 }

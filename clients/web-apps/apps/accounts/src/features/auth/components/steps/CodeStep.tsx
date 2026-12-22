@@ -21,6 +21,9 @@ type CodeStepCopy = {
   pendingText: string;
 };
 
+const isAuthenticatorChallenge = (codeChallenge: CodeChallenge): boolean =>
+  "method" in codeChallenge && codeChallenge.method === "authenticator";
+
 const getCopy = (codeChallenge: CodeChallenge): CodeStepCopy => {
   switch (codeChallenge.purpose) {
     case "verify-email":
@@ -39,6 +42,14 @@ const getCopy = (codeChallenge: CodeChallenge): CodeStepCopy => {
       };
     case "two-fa":
     case "social-two-fa":
+      if (codeChallenge.method === "authenticator") {
+        return {
+          title: "Two-step verification",
+          description: "Enter the 6-digit code from your authenticator app.",
+          submitText: "Sign in",
+          pendingText: "Signing in…",
+        };
+      }
       return {
         title: "Two-step verification",
         description: "Enter the 6-digit code we sent to your email.",
@@ -67,7 +78,12 @@ const ChallengeIdentity = ({ codeChallenge }: { codeChallenge: CodeChallenge }) 
   );
 };
 
-/** One code step for every emailed code: sign-up, password reset, two-step and account linking. */
+const resendKeyOf = (codeChallenge: CodeChallenge): string =>
+  "method" in codeChallenge
+    ? (codeChallenge.codeId ?? codeChallenge.challengeId)
+    : codeChallenge.codeId;
+
+/** One code step for every emailed or authenticator code: sign-up, password reset, two-step and account linking. */
 const CodeStep = ({ intent }: { intent: AuthIntent }) => {
   const codeChallenge = useAuthStore((state) => state.codeChallenge);
   const continueAs = useAuthStore((state) => state.continueAs);
@@ -78,13 +94,21 @@ const CodeStep = ({ intent }: { intent: AuthIntent }) => {
     defaultValues: { code: "" },
   });
 
-  const { submitCode, resendCode, isSubmitPending, isResendPending } = useCodeChallenge(form);
+  const {
+    submitCode,
+    resendCode,
+    switchToEmailCode,
+    isSubmitPending,
+    isResendPending,
+    isEmailFallbackPending,
+  } = useCodeChallenge(form);
 
   if (!codeChallenge) return null;
 
   const { title, description, submitText, pendingText } = getCopy(codeChallenge);
   const canGoBackToPassword =
     codeChallenge.purpose === "reset-pwd" && intent !== "reset" && !isPasswordless;
+  const usesAuthenticator = isAuthenticatorChallenge(codeChallenge);
 
   return (
     <AuthStepLayout
@@ -127,11 +151,17 @@ const CodeStep = ({ intent }: { intent: AuthIntent }) => {
             secondaryText={pendingText}
           />
         </Form>
-        <ResendCodeButton
-          key={codeChallenge.codeId}
-          isPending={isResendPending}
-          onResend={resendCode}
-        />
+        {usesAuthenticator ? (
+          <AuthTextButton onClick={switchToEmailCode} isPending={isEmailFallbackPending}>
+            {isEmailFallbackPending ? "Sending…" : "Use email code instead"}
+          </AuthTextButton>
+        ) : (
+          <ResendCodeButton
+            key={resendKeyOf(codeChallenge)}
+            isPending={isResendPending}
+            onResend={resendCode}
+          />
+        )}
       </div>
     </AuthStepLayout>
   );

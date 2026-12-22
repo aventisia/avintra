@@ -8,15 +8,15 @@ render `AuthMain` with a different `intent`; the steps and the store are shared.
 `useAuthStore` holds the current step, the email, and any open code challenge. It lives outside the
 routes on purpose, so the social callback screen can hand a code challenge to `/login`.
 
-| Step           | Shows                                                                                                                                                    |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `start`        | Google and GitHub first, then "Continue with email". The email form opens on its own after "change email", or when email was this browser's last method. |
-| `password`     | An existing account's password. "Forgot password?" emails a reset code in place.                                                                         |
-| `create`       | A new email's password, with the rules ticked off as they are met.                                                                                       |
-| `code`         | Every emailed code: sign-up, password reset, two-step, and linking a provider to an existing account.                                                    |
-| `new-password` | The new password after a verified reset code.                                                                                                            |
-| `social-only`  | An account without a password whose provider redirect could not start.                                                                                   |
-| `set-password` | An account with no password and no provider: "Send code" starts the password reset instead of asking for a password.                                     |
+| Step           | Shows                                                                                                                                                                                                           |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start`        | Google and GitHub first, then "Continue with email". The email form opens on its own after "change email", or when email was this browser's last method.                                                        |
+| `password`     | An existing account's password. "Forgot password?" emails a reset code in place.                                                                                                                                |
+| `create`       | A new email's password, with the rules ticked off as they are met.                                                                                                                                              |
+| `code`         | Every six-digit code: sign-up, password reset, two-step and linking a provider to an existing account. For a two-step challenge it shows an email code or asks for the code from an enrolled authenticator app. |
+| `new-password` | The new password after a verified reset code.                                                                                                                                                                   |
+| `social-only`  | An account without a password whose provider redirect could not start.                                                                                                                                          |
+| `set-password` | An account with no password and no provider: "Send code" starts the password reset instead of asking for a password.                                                                                            |
 
 Continuing with an email asks the backend what it belongs to (`useDiscoverAccountMutation`): single
 sign-on and provider-only accounts redirect straight away, an existing account goes to `password` (or `set-password` when it has none), and
@@ -24,6 +24,23 @@ an unknown email goes to `create`. Sign-in and sign-up therefore reach the same 
 changes the start copy and the story panel.
 
 A rejected password or code stays on its step with the reason under the field.
+
+## Two-factor sign-in
+
+The backend answers the sign-in step with an explicit challenge: `method` is `Authenticator` when
+the account has an enrolled authenticator app, otherwise `Email`. Both carry a `challengeId`; the
+email method also carries the emailed `verificationCodeId`.
+
+- **Email:** the `code` step asks for the emailed code and shows "Resend code". Resending calls
+  `POST /auth/two-factor/email-fallback` with the same `challengeId`, so it sends a fresh code for the
+  same sign-in attempt.
+- **Authenticator:** the `code` step asks for the code from the authenticator app, shows no resend
+  action, and submits to `POST /auth/verify-authenticator-code` with the `challengeId`. A wrong or
+  expired code stays on the step with the backend message.
+- **Use email code instead:** shown only on the authenticator challenge. It calls the same
+  `POST /auth/two-factor/email-fallback` endpoint for the open challenge, which sends a fresh email
+  code and switches the challenge to the `Email` method; the app keeps the provider, redirect and
+  paid-plan intent in its sign-in state.
 
 ## Social sign-in
 
@@ -37,7 +54,8 @@ calls `GET auth/social/callback` and `useCompleteSocialSignIn` routes the answer
   pending tenant setup or no active subscription, or when a paid plan was chosen; otherwise to the
   same-origin page it started from, or the default app.
 - `TwoFARequired` and `LinkCodeRequired`: the `code` step on `/login`; a verified code lands like
-  `SignedIn`.
+  `SignedIn`. A `TwoFARequired` outcome follows the same authenticator-or-email method rule as password
+  sign-in and keeps the provider, redirect and paid-plan intent through "Use email code instead".
 - `SsoRequired`: the browser goes to the tenant's single sign-on URL.
 
 A failure shows the backend's own message. A provider `error` is always reported as the neutral

@@ -31,7 +31,7 @@ Click the **Invite** button. Fill in:
 - **Email** — the user's email address. The invitation is sent here.
 - **Roles** — one or more roles to assign (they decide what the user can see and change).
 - **Spaces** — the spaces the user can work in. The default space is always included.
-- **Two-factor authentication** — ask for a one-time code at sign-in.
+- **Two-factor authentication** — ask for a one-time code at sign-in from email or an enrolled authenticator app. Turning this switch off clears the user's account setting and removes any enrolled authenticator; turning it on for a user without an authenticator keeps email-code sign-in.
 - **Unlock account** — let a locked-out user sign in again.
 
 Click **Create user** to send the invitation. When you edit a user, a **Disable user** switch stops them from signing in until you enable them again.
@@ -40,3 +40,4 @@ Click **Create user** to send the invitation. When you edit a user, a **Disable 
 
 - Assign the least-privilege role that still lets the user do their job.
 - Disable rather than delete users who are temporarily away.
+- Users set up or change an authenticator app in **My account** → **Two-factor**. Setting up an authenticator first confirms an emailed code. When your workspace requires two-factor authentication, everyone gets a code at sign-in (by email until they enroll an authenticator) and users cannot turn it off themselves.
