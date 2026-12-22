@@ -98,12 +98,6 @@ public class ToolVerificationService : IToolVerificationService
             var requestContent = new StringContent(requestJson, Encoding.UTF8, "application/json");
 
             var llmPipelineClient = _httpClientFactory.CreateClient(LlmPipelineClientName);
-            if (llmPipelineClient.BaseAddress is null)
-            {
-                _logger.LogError("The LLMPipeline HTTP client has no base address; EnvironmentConfig:AppBaseUrl is not configured.");
-                return serviceResponse.Update("The tool test service is not configured.", 500);
-            }
-
             if (!string.IsNullOrWhiteSpace(accessToken))
             {
                 llmPipelineClient.DefaultRequestHeaders.Authorization =
