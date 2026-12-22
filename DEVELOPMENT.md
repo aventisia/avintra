@@ -197,7 +197,7 @@ sudo docker login -u aventisia
 
 ### 1. Build Docker images from the repository root
 
-The images build the web apps themselves. The full list of images and build commands is in `.claude/skills/build-docker-images/SKILL.md`; the common ones:
+The images build the web apps themselves. The full list of images and build commands is in `.agents/skills/build-docker-images/SKILL.md`; the common ones:
 
 ```sh
 # Web apps as a static server on port 8080, the image the Docker stack runs (amd64 only)
