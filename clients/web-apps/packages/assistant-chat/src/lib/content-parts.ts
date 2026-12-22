@@ -51,7 +51,7 @@ export function createContentPartsBuilder(
   options?: CreateContentPartsBuilderOptions,
 ): ContentPartsBuilder {
   const parts: ContentPart[] = [];
-  const toolAccumulator: Record<string, ContentPart> = {};
+  const toolAccumulator = new Map<string, ContentPart>();
   const skipIds = new Set<string>(options?.skipToolCallIds ?? []);
   let reasoningText = "";
   let hasText = false;
@@ -96,7 +96,7 @@ export function createContentPartsBuilder(
         // `content`) and a completion frame with the result. Upsert by id so
         // the card transitions running → done while keeping the name/args from
         // the start frame when a completion frame omits them.
-        const toolCallId = output?.tool_call_id || `tool-${Object.keys(toolAccumulator).length}`;
+        const toolCallId = output?.tool_call_id || `tool-${toolAccumulator.size}`;
         if (skipIds.has(toolCallId)) return false;
 
         const frameName = typeof output?.name === "string" ? output.name : "";
@@ -112,7 +112,7 @@ export function createContentPartsBuilder(
             ? output.credential_scope
             : undefined;
 
-        const existing = toolAccumulator[toolCallId];
+        const existing = toolAccumulator.get(toolCallId);
         if (existing) {
           if (!hasResult) return false;
           if (frameName) existing.toolName = frameName;
@@ -147,7 +147,7 @@ export function createContentPartsBuilder(
               }
             : { isPreliminary: true }),
         };
-        toolAccumulator[toolCallId] = part;
+        toolAccumulator.set(toolCallId, part);
         parts.push(part);
         return true;
       }
@@ -160,7 +160,7 @@ export function createContentPartsBuilder(
         const toolName = output?.name || "tool";
         const args = output?.args || {};
 
-        const existing = toolAccumulator[toolCallId];
+        const existing = toolAccumulator.get(toolCallId);
         if (existing) {
           existing.toolName = toolName || existing.toolName;
           existing.args = args;
@@ -178,7 +178,7 @@ export function createContentPartsBuilder(
             args,
             approval: { id: toolCallId },
           };
-          toolAccumulator[toolCallId] = part;
+          toolAccumulator.set(toolCallId, part);
           parts.push(part);
         }
         return true;
@@ -245,7 +245,7 @@ export function createContentPartsBuilder(
         (frame.output as any[]).forEach((tool, idx) => {
           const id = tool?.call_id || `tool-${idx}`;
           if (skipIds.has(id)) return;
-          const existing = toolAccumulator[id];
+          const existing = toolAccumulator.get(id);
           const name = tool?.output?.action || tool?.type || "tool";
           if (existing) {
             existing.toolName = name;
