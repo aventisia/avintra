@@ -1,3 +1,4 @@
+import ssl
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator, Optional
@@ -58,11 +59,20 @@ def _build_db_url(database_name: str) -> URL:
     )
 
 
+def _ssl_connect_args() -> dict:
+    if settings.POSTGRESQL_SSL_MODE == "verify-full":
+        return {"ssl": ssl.create_default_context()}
+    if settings.POSTGRESQL_SSL_MODE == "require":
+        return {"ssl": "require"}
+    return {}
+
+
 def _get_engine(database_name: str) -> AsyncEngine:
     engine = _engines.get(database_name)
     if engine is None:
         engine = create_async_engine(
             _build_db_url(database_name),
+            connect_args=_ssl_connect_args(),
             pool_pre_ping=True,
             echo=False,
         )

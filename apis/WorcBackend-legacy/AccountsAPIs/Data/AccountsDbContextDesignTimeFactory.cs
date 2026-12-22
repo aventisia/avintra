@@ -57,7 +57,7 @@ public class AccountsDbContextDesignTimeFactory : IDesignTimeDbContextFactory<Ac
         var pgDatabase = Environment.GetEnvironmentVariable("POSTGRESQL_ACCOUNTS_DB_NAME")
             ?? environmentConfig.PostgresqlAccountsDbName;
 
-        var appDbConnectionString = $"Host={pgHost};Port={pgPort};Username={pgUsername};Password={pgPassword};Database={pgDatabase};Include Error Detail=true";
+        var appDbConnectionString = $"Host={pgHost};Port={pgPort};Username={pgUsername};Password={pgPassword};Database={pgDatabase};Include Error Detail=true{PostgresSslModeUtil.ConnectionStringSuffix()}";
 
         var optionsBuilder = new DbContextOptionsBuilder<AccountsDbContext>();
         optionsBuilder.UseNpgsql(appDbConnectionString);

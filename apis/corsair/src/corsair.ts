@@ -9,6 +9,7 @@ import {
 } from "./plugins.js";
 import { deriveDefaultAuthType } from "./dcp-generator/auth-type.js";
 import { isAliasId, parseAliasId, toAliasId } from "./alias.js";
+import { postgresSsl } from "./postgres-ssl.js";
 
 // --- Variable selection precedence ---
 // Config is resolved in this order (highest wins):
@@ -32,6 +33,7 @@ export const pool = new Pool({
   database: POSTGRESQL_DATABASE,
   user: process.env.POSTGRESQL_USERNAME,
   password: process.env.POSTGRESQL_PASSWORD,
+  ssl: postgresSsl(),
 });
 
 // TODO: When an external caller needs user-scoped auth, configure Corsair's

@@ -39,7 +39,7 @@ public class GlobalAdminDbContextDesignTimeFactory : IDesignTimeDbContextFactory
 
         var optionsBuilder = new DbContextOptionsBuilder<GlobalAdminDbContext>();
         optionsBuilder.UseNpgsql(
-            $"Host={pgHost};Port={pgPort};Username={pgUsername};Password={pgPassword};Database=GlobalAdminDb;Include Error Detail=true");
+            $"Host={pgHost};Port={pgPort};Username={pgUsername};Password={pgPassword};Database=GlobalAdminDb;Include Error Detail=true{PostgresSslMode.ConnectionStringSuffix()}");
 
         return new GlobalAdminDbContext(optionsBuilder.Options);
     }
