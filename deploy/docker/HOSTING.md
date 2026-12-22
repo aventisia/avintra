@@ -129,15 +129,16 @@ Keep 5432 closed in the cloud firewall. The database needs pgvector and a user t
 **PostgreSQL on another server.** Docker sends the containers' traffic out from this server's own address, so the database server sees this server's IP, never a `172.…` one. That is its private IP when both servers share a private network, otherwise its public IP.
 
 1. `.env`: empty `COMPOSE_PROFILES`, `POSTGRESQL_HOST=<database server's IP>` (its private IP when the servers share a private network) or a host name that DNS resolves (containers do not read this server's `/etc/hosts`), and its port, username and password.
-2. Its `pg_hba.conf`: add `host all <POSTGRESQL_USERNAME> <this server's IP>/32 scram-sha-256` for every server that runs the stack (`md5` if the existing lines use it), then reload PostgreSQL.
-3. Its firewall, and the cloud firewall: open 5432 only to the servers that run the stack.
-4. Check from each of those servers:
+2. Its `postgresql.conf`: `listen_addresses = 'localhost,<its IP>'`, with an IP that `ip -4 addr` shows on the database server (a cloud server often shows only its private IP, even when you connect to its public one).
+3. Its `pg_hba.conf`: add `host all <POSTGRESQL_USERNAME> <this server's IP>/32 scram-sha-256` for every server that runs the stack (`md5` if the existing lines use it), then restart PostgreSQL (a reload does not apply `listen_addresses`).
+4. Its firewall, and the cloud firewall: open 5432 only to the servers that run the stack.
+5. Check from each of those servers:
 
 ```sh
 docker run --rm postgres:16-alpine pg_isready -h <POSTGRESQL_HOST> -p 5432   # "accepting connections"
 ```
 
-Use the private IP whenever the servers share a private network. Over a public IP, also encrypt the connection: turn on SSL in PostgreSQL (`ssl = on` with a certificate), write `hostssl` instead of `host` in step 2 so unencrypted logins are refused, and set `POSTGRESQL_SSL_MODE=require` in `.env`. Use `verify-full` instead when the certificate comes from a public CA and names `POSTGRESQL_HOST`; it also checks the certificate. The database needs pgvector and a user that can create databases.
+Use the private IP whenever the servers share a private network. Over a public IP, also encrypt the connection: turn on SSL in PostgreSQL (`ssl = on` with a certificate), write `hostssl` instead of `host` in step 3 so unencrypted logins are refused, and set `POSTGRESQL_SSL_MODE=require` in `.env`. Use `verify-full` instead when the certificate comes from a public CA and names `POSTGRESQL_HOST`; it also checks the certificate. The database needs pgvector and a user that can create databases.
 
 ### Step 5: nginx and HTTPS
 
@@ -839,7 +840,7 @@ Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsa
 | Call recording "could not be played", CSP `media-src` error             | `media-src` in `avintra-headers.conf` must allow the storage host (`https://*.blob.core.windows.net` or `https://<account>.blob.core.windows.net`); UAT and production use different accounts |
 | Voice calls fail                                                        | `LIVEKIT_WS_URL`, nginx `/livekit/`, 7881/tcp and 7882/udp open in both firewalls        |
 | `ECONNREFUSED 127.0.0.1:5432` or `127.0.1.1:5432`                       | `POSTGRESQL_HOST` is `localhost` or the server's name: use its private IP (step 4)       |
-| Database connection times out                                           | PostgreSQL on this server: the `ufw allow … 5432` rule and `listen_addresses`; on another server: its firewall and the cloud firewall (step 4) |
+| Database connection refused or times out                                | `listen_addresses`, then the firewall: PostgreSQL on this server, the `ufw allow … 5432` rule; on another server, its firewall and the cloud firewall (step 4) |
 | `no pg_hba.conf entry for host "…"`                                     | Add the address the error names: the `172.16.0.0/12` line for PostgreSQL on this server, this server's IP for one on another server (step 4) |
 | `no pg_hba.conf entry … no encryption`                                  | The line is `hostssl`: set `POSTGRESQL_SSL_MODE` in `.env` and run `docker compose up -d` (step 4) |
 | Container database unreachable                                          | `COMPOSE_PROFILES=db`, `POSTGRESQL_HOST=postgres`                                        |

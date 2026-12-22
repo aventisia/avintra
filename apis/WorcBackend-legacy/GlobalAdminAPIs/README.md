@@ -47,6 +47,7 @@ local values, and start PostgreSQL with a `GlobalAdminDb` database before `dotne
 | Optional                  | Default        |
 | ------------------------- | -------------- |
 | `POSTGRESQL_PORT`         | `5432`         |
+| `POSTGRESQL_SSL_MODE`     | unset: SSL only if the server offers it; `require` or `verify-full` enforce it |
 | `SMTP_HOST`               | empty          |
 | `SMTP_PORT`               | `0`            |
 | `SMTP_USER`               | empty          |
