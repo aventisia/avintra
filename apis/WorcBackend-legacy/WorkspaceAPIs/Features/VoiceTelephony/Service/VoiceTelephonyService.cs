@@ -950,6 +950,7 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
                 destinationMissing);
 
         var configErrorCode = destinationType == Phone ? "telephony_not_configured" : "sip_not_configured";
+        var destinationTypeLabel = destinationType == Phone ? Phone : Sip;
         var fromNumber = destinationType == Phone
             ? telephony?.CallerIdNumber ?? string.Empty
             : telephony?.SipFromNumber ?? string.Empty;
@@ -1006,7 +1007,7 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
         {
             _logger.LogWarning(
                 "Twilio rejected the {DestinationType} transfer for conversation {ConversationId}. status={Status}",
-                destinationType,
+                destinationTypeLabel,
                 insertVoiceTransferDto.ConversationId,
                 exception.Status);
             return serviceResponse.Update(

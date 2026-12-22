@@ -13,6 +13,7 @@ Run from ``apis/llmpipeline``:
 from __future__ import annotations
 
 import asyncio
+from urllib.parse import urlparse
 
 import pytest
 from livekit import rtc
@@ -462,7 +463,7 @@ def test_gemini_streaming_pins_the_live_api_version(monkeypatch):
     adapter = build_stt(request=request, user=build_user(_claims()), vad=object())
 
     assert adapter._http_options["api_version"] == "v1beta"
-    assert adapter._http_options["base_url"].endswith("generativelanguage.googleapis.com")
+    assert urlparse(adapter._http_options["base_url"]).hostname == "generativelanguage.googleapis.com"
 
 
 def test_gemini_streaming_transcribes_in_the_requested_language(monkeypatch):
