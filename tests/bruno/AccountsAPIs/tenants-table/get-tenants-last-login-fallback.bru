@@ -1,0 +1,36 @@
+meta {
+  name: Get tenants falls back to tenant dates for last login
+  type: http
+  seq: 26
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns a last login date for every tenant", function() {
+    const tenants = res.getBody().data;
+
+    expect(tenants).to.be.an("array");
+    expect(tenants.length).to.be.greaterThan(0);
+    tenants.forEach((tenant) => {
+      expect(tenant.lastLoginDate, tenant.name).to.be.a("string");
+    });
+  });
+}
+
+docs {
+  > Tenants without any session activity fall back to the later of CreatedOn and LastModifiedOn
+  > for LastLoginDate, so the column is never empty.
+}

@@ -140,6 +140,12 @@ public class AuthService : IAuthService
                 return serviceResponse;
             }
 
+            if (user.TenantId != null && user.Tenant?.IsArchived == true)
+            {
+                serviceResponse.Message = TenantsTableHelpers.ArchivedTenantMessage;
+                return serviceResponse;
+            }
+
             // A user linked to a social provider is offered it first, whether or not a password exists
             var socialLoginProvider = await SocialAuthHelpers.GetLinkedProviderAsync(_userManager, user);
             if (socialLoginProvider != null
@@ -259,6 +265,7 @@ public class AuthService : IAuthService
                 .GetByConditionAsync(t =>
                     t.Domain != string.Empty &&
                     t.IsSSOEnabled &&
+                    !t.IsArchived &&
                     t.Type == TenantTypesEnum.Organization &&
                     t.Domain.ToLower() == emailDomain)
                 .AsNoTracking()
@@ -319,6 +326,11 @@ public class AuthService : IAuthService
 
         try
         {
+            if (user.TenantId != null && user.Tenant?.IsArchived == true)
+            {
+                return serviceResponse.Update(TenantsTableHelpers.ArchivedTenantMessage, 400);
+            }
+
             // Get User-Agent
             var userAgent = _httpContext.Request.Headers["User-Agent"].ToString();
 
@@ -674,6 +686,14 @@ public class AuthService : IAuthService
                         "User account is disabled. While creating verification code for requestType - {RequestType}, username - {UserName} and device Id - {UserAgent}",
                         requestType, userName, userAgent);
                     return serviceResponse;
+                }
+
+                if (user.TenantId != null && user.Tenant?.IsArchived == true)
+                {
+                    _logger.LogInformation(
+                        "Tenant is archived. While creating verification code for requestType - {RequestType}, username - {UserName} and device Id - {UserAgent}",
+                        requestType, userName, userAgent);
+                    return serviceResponse.Update(TenantsTableHelpers.ArchivedTenantMessage, 400);
                 }
             }
 

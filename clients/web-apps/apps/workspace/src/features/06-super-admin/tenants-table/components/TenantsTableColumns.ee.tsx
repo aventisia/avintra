@@ -55,7 +55,11 @@ export const tenantsTableColumns: ColumnDef<TenantsTableDto>[] = [
     meta: { label: getColumnName("name") },
     header: renderHeader("name"),
     cell: ({ row }) => (
-      <TenantNameCell tenantId={row.original.id ?? ""} tenantName={row.getValue("name")} />
+      <TenantNameCell
+        tenantId={row.original.id ?? ""}
+        tenantName={row.getValue("name")}
+        isArchived={row.original.isArchived}
+      />
     ),
   },
   {
@@ -277,6 +281,12 @@ export const tenantsTableColumns: ColumnDef<TenantsTableDto>[] = [
   },
 
   getRowActionsColumn<TenantsTableDto>({
-    actions: ({ row }) => <TenantRowActions rowId={row.original.id ?? "rowId"} />,
+    actions: ({ row }) => (
+      <TenantRowActions
+        rowId={row.original.id ?? "rowId"}
+        tenantName={row.original.name}
+        isArchived={Boolean(row.original.isArchived)}
+      />
+    ),
   }),
 ];

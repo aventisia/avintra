@@ -289,12 +289,31 @@ public partial class LoginWithExternalAuthService
         var linkedUser = await _userManager.FindByLoginAsync(providerName, identity.ProviderKey);
         var emailUser = await _userManager.FindByEmailAsync(identity.Email);
 
+        var matchedTenantIds = new List<Guid>();
+        if (linkedUser?.TenantId != null) matchedTenantIds.Add(linkedUser.TenantId.Value);
+        if (emailUser?.TenantId != null) matchedTenantIds.Add(emailUser.TenantId.Value);
+
+        if (matchedTenantIds.Count > 0)
+        {
+            var archivedTenant = await _unitOfWork.TenantRepo
+                .GetByConditionAsync(t => matchedTenantIds.Contains(t.Id) && t.IsArchived)
+                .FirstOrDefaultAsync();
+
+            if (archivedTenant != null)
+            {
+                _logger.LogWarning("Social sign-in rejected for an archived tenant. TenantId={TenantId}", archivedTenant.Id);
+                return ServiceResponse<SocialSignInResultDto>.Create(TenantsTableHelpers.ArchivedTenantMessage, 401);
+            }
+        }
+
         var defaultUser = linkedUser?.IsDefault == true ? linkedUser : emailUser?.IsDefault == true ? emailUser : null;
         if (defaultUser != null)
             return BuildDefaultUserRefusal(defaultUser.Id);
 
         var ssoByDomain = await ResolveSsoTenantByDomainAsync(identity.Email);
-        if (ssoByDomain != null && SsoConfigHelpers.IsSsoOfferedForTenant(
+        if (ssoByDomain != null
+            && !ssoByDomain.IsArchived
+            && SsoConfigHelpers.IsSsoOfferedForTenant(
                 ssoByDomain, _environmentConfig.IsSsoAllowedForDeployment, _environmentConfig.MicrosoftSsoEnabled))
             return BuildSsoRequiredResult(providerName, ssoByDomain, identity.Email, authState);
 
@@ -315,6 +334,12 @@ public partial class LoginWithExternalAuthService
         var fullUser = await LoadUserForSignInAsync(user.Id);
         if (fullUser == null)
             return ServiceResponse<SocialSignInResultDto>.Create("Failed to sign you in. Please try again.", 500);
+
+        if (fullUser.TenantId != null && fullUser.Tenant?.IsArchived == true)
+        {
+            _logger.LogWarning("Social sign-in rejected for an archived tenant. UserId={UserId}", fullUser.Id);
+            return ServiceResponse<SocialSignInResultDto>.Create(TenantsTableHelpers.ArchivedTenantMessage, 401);
+        }
 
         if (fullUser.IsDefault)
             return BuildDefaultUserRefusal(fullUser.Id);

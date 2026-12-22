@@ -246,6 +246,12 @@ public class MyAccountService : IMyAccountService
                 return serviceResponse;
             }
 
+            if (user.TenantId != null && user.Tenant?.IsArchived == true)
+            {
+                serviceResponse.Message = TenantsTableHelpers.ArchivedTenantMessage;
+                return serviceResponse;
+            }
+
             // Tenant is null/disabled/expired
             if (!_authHelperService.IsUserTenantValid(user.Tenant, user.UserName))
             {

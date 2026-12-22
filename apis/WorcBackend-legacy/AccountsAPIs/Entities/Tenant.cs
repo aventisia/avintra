@@ -81,6 +81,11 @@ public class Tenant : BaseEntity
     public bool IsEditable { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets a value indicating whether the tenant is archived and its users are blocked from signing in.
+    /// </summary>
+    public bool IsArchived { get; set; } = false;
+
+    /// <summary>
     /// Gets or sets the single sign-on configuration of the tenant.
     /// </summary>
     public string? SSOConfigJson { get; set; }

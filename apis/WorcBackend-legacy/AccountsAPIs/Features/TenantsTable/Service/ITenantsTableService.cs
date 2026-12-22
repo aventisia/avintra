@@ -51,6 +51,20 @@ public interface ITenantsTableService
     Task<ServiceResponse<TenantsTableDto>> UpdateTenantAsync(TenantsTableDto tenantsTableDto);
 
     /// <summary>
+    /// Archives a tenant by its ID.
+    /// </summary>
+    /// <param name="id">The ID of the tenant to archive.</param>
+    /// <returns>A task representing the asynchronous operation. The task result contains a <see cref="ServiceResponse{T}"/> indicating whether the archive was successful.</returns>
+    Task<ServiceResponse<bool>> ArchiveTenantAsync(Guid id);
+
+    /// <summary>
+    /// Restores an archived tenant by its ID.
+    /// </summary>
+    /// <param name="id">The ID of the tenant to restore.</param>
+    /// <returns>A task representing the asynchronous operation. The task result contains a <see cref="ServiceResponse{T}"/> indicating whether the restore was successful.</returns>
+    Task<ServiceResponse<bool>> RestoreTenantAsync(Guid id);
+
+    /// <summary>
     /// Deletes a tenant by its ID.
     /// </summary>
     /// <param name="id">The ID of the tenant to delete.</param>
