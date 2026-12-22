@@ -145,7 +145,7 @@ def _run(adapter: VoiceEngineLLM) -> list[llm.ChatChunk]:
 
 
 class TestManagerChain:
-    def test_chain_is_capped_at_five_managers(self):
+    def test_chain_is_capped_at_ten_managers(self):
         chain = manager_chain(
             _settings(
                 [
@@ -159,6 +159,11 @@ class TestManagerChain:
                     _manager(name="Fourth"),
                     _manager(name="Fifth"),
                     _manager(name="Sixth"),
+                    _manager(name="Seventh"),
+                    _manager(name="Eighth"),
+                    _manager(name="Ninth"),
+                    _manager(name="Tenth"),
+                    _manager(name="Eleventh"),
                 ]
             )
         )
@@ -169,6 +174,11 @@ class TestManagerChain:
             "Third",
             "Fourth",
             "Fifth",
+            "Sixth",
+            "Seventh",
+            "Eighth",
+            "Ninth",
+            "Tenth",
         ]
 
     def test_a_manager_keeps_the_other_managers_and_the_primary(self):

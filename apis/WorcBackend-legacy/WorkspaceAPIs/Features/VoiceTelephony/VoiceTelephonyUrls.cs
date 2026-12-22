@@ -49,10 +49,13 @@ public static class VoiceTelephonyUrls
     public static string BuildMenuTwiML(
         IReadOnlyList<InboundMenuOptionDto> options,
         string actionUrl,
-        bool isRetry)
+        bool isRetry,
+        string? welcomeMessage = null)
     {
         var prompt = new StringBuilder(
-            isRetry ? "Sorry, that option is not available." : "Welcome.");
+            isRetry
+                ? "Sorry, that option is not available."
+                : SpokenWelcomeMessage(welcomeMessage));
         foreach (var option in options)
         {
             prompt.Append($" Press {option.Digits} for {SpokenName(option.FlowName)}.");
@@ -78,6 +81,18 @@ public static class VoiceTelephonyUrls
           <Hangup/>
         </Response>
         """;
+
+    private static string SpokenWelcomeMessage(string? welcomeMessage)
+    {
+        var value = string.Join(
+            " ",
+            (welcomeMessage ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (value.Length == 0)
+            return "Welcome.";
+        return value.Length <= TelephonyMenuHelper.MaxWelcomeMessageLength
+            ? value
+            : value[..TelephonyMenuHelper.MaxWelcomeMessageLength].TrimEnd();
+    }
 
     private static string SpokenName(string? name)
     {

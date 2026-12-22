@@ -22,6 +22,7 @@ public static class DynamicJsonTestHarness
 
         failures += VoiceAgent.VoiceAgentEngineValidationHarness.Run();
         failures += VoiceAgent.VoiceAgentEscalationValidationHarness.Run();
+        failures += VoiceAgent.VoiceManagerChainHarness.Run();
         failures += VoiceAgent.VoiceAgentModelReadinessHarness.Run();
         failures += VoiceAgent.VoiceAgentSettingsFactoryHarness.Run();
         failures += VoiceAgent.VoiceTelephonyHarness.Run();

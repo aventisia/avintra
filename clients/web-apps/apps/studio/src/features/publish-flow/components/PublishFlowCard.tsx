@@ -1,6 +1,6 @@
 import type { IHttpResponse } from "@avplatform/ui/dtos";
 import { IconTile } from "@avplatform/ui/icon-tile";
-import { RocketIcon } from "@phosphor-icons/react";
+import { RocketIcon, WarningIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
@@ -33,6 +33,7 @@ type PublishFlowCardProps = {
   flowVersionId: string;
   flowType?: string;
   flowTypeLabel?: string;
+  unpublishedManagerNames?: string[];
   publish: (variables: PublishFlowDto, callbacks: PublishCallbacks) => void;
 };
 
@@ -47,6 +48,7 @@ export const PublishFlowCard = ({
   flowVersionId,
   flowType,
   flowTypeLabel,
+  unpublishedManagerNames = [],
   publish,
 }: PublishFlowCardProps) => {
   const [status, setStatus] = useState<PublishCardStatus>("confirm");
@@ -176,6 +178,20 @@ export const PublishFlowCard = ({
         Publishing promotes this version to Production. Only the resource groups this agent uses are
         checked; nothing is published until the last step passes.
       </p>
+
+      {status === "confirm" && unpublishedManagerNames.length > 0 && (
+        <div
+          role="status"
+          className="mb-4 flex gap-2 rounded-md border border-warn/40 bg-warn/5 px-3 py-2 text-[12.5px] leading-5 text-ink"
+        >
+          <WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn" />
+          <p>
+            {unpublishedManagerNames.length === 1
+              ? `Manager agent "${unpublishedManagerNames[0]}" is unpublished. Publishing this agent will still succeed, but calls cannot hand over to it until it is published.`
+              : `These manager agents are unpublished: ${unpublishedManagerNames.join(", ")}. Publishing this agent will still succeed, but calls cannot hand over to them until they are published.`}
+          </p>
+        </div>
+      )}
 
       {status === "failed" && failureMessage && (
         <div className="mb-4 rounded-md border border-bad/30 bg-bad/5 px-3 py-2 text-[12.5px] leading-5 text-bad">

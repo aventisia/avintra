@@ -21,6 +21,7 @@ const EMPTY_PHONE_NUMBER: PhoneNumberFormValues = {
   phoneNumber: "",
   routingMode: "agent",
   flowId: "",
+  welcomeMessage: "",
   menuOptions: [],
 };
 
@@ -95,6 +96,7 @@ export const PhoneNumbersSection = () => {
       phoneNumber: number.phoneNumber,
       routingMode: number.flowId ? "agent" : "menu",
       flowId: number.flowId ?? "",
+      welcomeMessage: number.welcomeMessage ?? "",
       menuOptions: number.menuOptions.map((option) => ({ flowId: option.flowId })),
     });
   };
@@ -103,6 +105,7 @@ export const PhoneNumbersSection = () => {
     const payload = {
       phoneNumber: values.phoneNumber.trim(),
       flowId: values.routingMode === "agent" ? values.flowId : null,
+      welcomeMessage: values.routingMode === "menu" ? values.welcomeMessage.trim() : "",
       menuOptions:
         values.routingMode === "menu"
           ? values.menuOptions.map((option, index) => ({
@@ -203,6 +206,13 @@ export const PhoneNumbersSection = () => {
           />
         ) : (
           <div className="grid gap-2">
+            <InputField
+              name="welcomeMessage"
+              label="Welcome message"
+              placeholder="Welcome. How can we help you today?"
+              description='Optional. Spoken before the menu options when a caller dials this number. Defaults to "Welcome." when blank.'
+              maxLength={500}
+            />
             {fields.map((field, index) => (
               <div
                 key={field.id}

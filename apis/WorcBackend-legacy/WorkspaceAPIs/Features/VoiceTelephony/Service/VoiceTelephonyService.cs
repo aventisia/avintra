@@ -345,9 +345,16 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
 
         var flowId = NormalizeFlowId(insertTelephonyPhoneNumberDto.FlowId);
         var menuOptions = NormalizeMenuOptions(insertTelephonyPhoneNumberDto.MenuOptions);
+        var welcomeMessage = (insertTelephonyPhoneNumberDto.WelcomeMessage ?? string.Empty).Trim();
+        if (welcomeMessage.Length > TelephonyMenuHelper.MaxWelcomeMessageLength)
+            return serviceResponse.Update(
+                $"Welcome message cannot exceed {TelephonyMenuHelper.MaxWelcomeMessageLength} characters.",
+                422);
         var routingError = TelephonyMenuHelper.ValidateRouting(flowId, menuOptions);
         if (routingError is not null)
             return serviceResponse.Update(routingError, 422);
+        if (flowId is not null)
+            welcomeMessage = string.Empty;
 
         if (flowId is { } singleFlowId)
         {
@@ -392,6 +399,7 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
             TenantId = tenantId,
             PhoneNumber = phoneNumber,
             FlowId = flowId,
+            WelcomeMessage = welcomeMessage,
             CreatedByUserId = _userId,
             LastModifiedByUserId = _userId,
         };
@@ -439,9 +447,16 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
 
         var flowId = NormalizeFlowId(updateTelephonyPhoneNumberDto.FlowId);
         var menuOptions = NormalizeMenuOptions(updateTelephonyPhoneNumberDto.MenuOptions);
+        var welcomeMessage = (updateTelephonyPhoneNumberDto.WelcomeMessage ?? string.Empty).Trim();
+        if (welcomeMessage.Length > TelephonyMenuHelper.MaxWelcomeMessageLength)
+            return serviceResponse.Update(
+                $"Welcome message cannot exceed {TelephonyMenuHelper.MaxWelcomeMessageLength} characters.",
+                422);
         var routingError = TelephonyMenuHelper.ValidateRouting(flowId, menuOptions);
         if (routingError is not null)
             return serviceResponse.Update(routingError, 422);
+        if (flowId is not null)
+            welcomeMessage = string.Empty;
 
         if (flowId is { } singleFlowId)
         {
@@ -493,6 +508,7 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
         var savedOptions = await ApplyMenuOptionsAsync(number, existingOptions, menuOptions);
 
         number.FlowId = flowId;
+        number.WelcomeMessage = welcomeMessage;
         number.LastModifiedByUserId = _userId;
         number.LastModifiedOn = DateTimeOffset.UtcNow;
         _unitOfWork.TelephonyPhoneNumberRepo.Update(number);
@@ -713,6 +729,7 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
         {
             TenantId = number.TenantId,
             FlowId = number.FlowId,
+            WelcomeMessage = number.FlowId is null ? number.WelcomeMessage ?? string.Empty : string.Empty,
             MenuOptions = menuOptions,
         });
     }
@@ -1420,6 +1437,7 @@ public sealed class VoiceTelephonyService : IVoiceTelephonyService
             Id = number.Id,
             PhoneNumber = number.PhoneNumber,
             FlowId = number.FlowId,
+            WelcomeMessage = number.WelcomeMessage ?? string.Empty,
             VoiceUrlApplied = number.VoiceUrlApplied,
             MenuOptions = (menuOptions ?? [])
                 .OrderBy(option => option.Digits, StringComparer.Ordinal)

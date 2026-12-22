@@ -30,3 +30,8 @@ touches `IsDisabled`; the Disable flag and the archive flag are independent.
   flow's Unarchive.
 - The list DTO carries only the latest version's `isArchived`/`isPublished`, so the client gate is
   a convenience; the server guard is the rule.
+- `GET agent/published?includeUnpublished=true` loads `Flow`, `FlowVersionMachines`, and
+  `CreatedByUser` on its list query because `AgentTableMappingProfile` maps the flow's
+  name/description/type, machine count, and creator name/username from those relations. The
+  response shares the full `AgentTableDto` contract, so the relations remain included rather than
+  projected narrower.

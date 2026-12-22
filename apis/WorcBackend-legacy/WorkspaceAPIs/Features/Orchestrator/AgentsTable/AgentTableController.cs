@@ -12,12 +12,14 @@ public class AgentTableController : BaseApiController
         _agentTableService = agentTableService;
     }
 
-    // Retrieves a list of published flow versions for a specific flow identified by its flowId.
+    /// <summary>Fetch the list of published versions for a specific flow, optionally including accessible unpublished VoiceAgent versions.</summary>
     [Authorize(Roles = "OM")]
     [HttpGet("published")]
-    public async Task<ActionResult<ServiceResponse<IEnumerable<AgentTableDto>>>> GetPublishFlowVersionsAsync(Guid? flowId)
+    public async Task<ActionResult<ServiceResponse<IEnumerable<AgentTableDto>>>> GetPublishFlowVersionsAsync(
+        Guid? flowId,
+        [FromQuery] bool includeUnpublished = false)
     {
-        return ResultHelper(await _agentTableService.GetPublishFlowVersionsAsync(flowId));
+        return ResultHelper(await _agentTableService.GetPublishFlowVersionsAsync(flowId, includeUnpublished));
     }
 
     // Retrieves a list of archived flow versions for a specific flow identified by its flowId.
