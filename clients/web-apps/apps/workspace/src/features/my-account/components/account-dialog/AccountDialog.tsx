@@ -10,17 +10,19 @@ import { DeviceHistoryTab } from "../device-history-tab/DeviceHistoryTab";
 import { EmailSettingsTab } from "../email-settings-tab/EmailSettingsTab";
 import { UserForm } from "../profile-info-tab/UserForm";
 import { SecurityTab } from "../security-tab/SecurityTab";
+import { TwoFactorTab } from "../two-factor-tab/TwoFactorTab";
 
 const ACCOUNT_TABS = [
   { value: "profile", label: "Profile", Panel: UserForm },
   { value: "email", label: "Email", Panel: EmailSettingsTab },
   { value: "password", label: "Password", Panel: SecurityTab },
+  { value: "two-factor", label: "Two-factor", Panel: TwoFactorTab },
   { value: "devices", label: "Devices", Panel: DeviceHistoryTab },
 ] as const;
 
 /**
- * My account card dialog: profile, sign-in email, password and signed-in devices as tabs. Each tab
- * renders its own footer into the card footer while it is the active tab.
+ * My account card dialog: profile, sign-in email, password, two-factor and signed-in devices as
+ * tabs. Each tab renders its own footer into the card footer while it is the active tab.
  */
 export const AccountDialog = () => {
   const { accountTab, setAccountTab } = useAccountDialogUrlState();

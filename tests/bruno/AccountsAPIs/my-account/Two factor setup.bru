@@ -1,0 +1,52 @@
+meta {
+  name: Two factor setup
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/me/two-factor/setup
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "verificationCodeId": "{{SETUP_VERIFICATION_CODE_ID}}",
+    "secretCode": "{{MY_SETUP_EMAIL_CODE}}"
+  }
+}
+
+script:pre-request {
+  const verificationCodeId = bru.getGlobalEnvVar("SETUP_VERIFICATION_CODE_ID");
+  const emailCode = bru.getEnvVar("MY_SETUP_EMAIL_CODE");
+  if (!verificationCodeId || !emailCode) {
+    bru.runner.skipRequest();
+    return;
+  }
+  req.setBody({ verificationCodeId, secretCode: emailCode });
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("AUTHENTICATOR_SETUP_KEY", res.getBody().data.secretKey);
+  }
+}
+
+tests {
+  test("accepts the emailed confirmation code and returns setup material", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody().data;
+    expect(data.secretKey).to.match(/^[A-Z2-7]{32}$/);
+    expect(data.otpauthUri).to.contain(`secret=${data.secretKey}`);
+    expect(data.accountLabel).to.be.a("string").and.not.equal("");
+  });
+}
+
+docs {
+  > Verifies the emailed confirmation code and starts an authenticator app setup for the signed-in
+  > user, returning the setup key, otpauth URI and account label. Run `Two factor setup email code`
+  > first and put the received code into `MY_SETUP_EMAIL_CODE`; the request is skipped when either
+  > variable is missing. It refuses with 409 when an authenticator is already enrolled, and a missing
+  > or wrong emailed code cannot return setup material.
+}
