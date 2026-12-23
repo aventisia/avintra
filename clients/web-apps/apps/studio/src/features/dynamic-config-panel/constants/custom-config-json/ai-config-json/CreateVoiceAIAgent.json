@@ -483,6 +483,26 @@
     {
       "direction": "Input",
       "type": "switch",
+      "name": "__EscalationLastFallbackEnabled__Voice",
+      "label": "Enable Last Fallback",
+      "description": "When every escalation destination fails, create a support case by emailing the configured support team address with the Send Email tool from the Tools tab.",
+      "defaultValue": false,
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "text",
+      "name": "__EscalationLastFallbackEmail__Voice",
+      "label": "Last Fallback Support Team Email",
+      "description": "Support team email address that receives a support case when every escalation destination fails, sent with the Send Email tool from the Tools tab.",
+      "defaultValue": "",
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "switch",
       "name": "__TranscriptWebhookEnabled__Voice",
       "label": "Enable Transcript Webhook",
       "description": "Send the transcript to the URL below once a deployed conversation is archived. Turn this off to keep the URL but stop sending.",

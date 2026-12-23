@@ -44,6 +44,7 @@ from app.features.llm_providers.llm_providers_schemas import (
     ToolConfig,
 )
 
+from .escalation.last_fallback import last_fallback_prompt
 from .escalation.models import TRANSFER_TOOL_NAME, parse_settings
 from .handover import agent_identity
 from .metadata import VoiceJobClaims
@@ -166,6 +167,9 @@ def voice_system_prompt(agent_settings: dict) -> str | None:
     guidance = (agent_settings.get("spokenStyleGuidance") or "").strip()
     if guidance and guidance not in prompt:
         prompt = f"{prompt}\n\n{guidance}".strip()
+    fallback_guidance = last_fallback_prompt(agent_settings.get("escalation"))
+    if fallback_guidance:
+        prompt = f"{prompt}\n\n{fallback_guidance}".strip()
     return prompt or None
 
 

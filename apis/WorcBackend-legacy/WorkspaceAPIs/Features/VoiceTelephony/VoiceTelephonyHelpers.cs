@@ -58,6 +58,9 @@ public sealed class VoiceEscalationConfig
     /// <summary>The fallback message cap.</summary>
     public const int MaxFallbackMessageLength = 500;
 
+    /// <summary>The support email cap.</summary>
+    public const int MaxLastFallbackEmailLength = 254;
+
     /// <summary>Whether escalation is enabled.</summary>
     public bool Enabled { get; init; }
 
@@ -69,6 +72,12 @@ public sealed class VoiceEscalationConfig
 
     /// <summary>The closing message used when fallback is message.</summary>
     public string? FallbackMessage { get; init; }
+
+    /// <summary>Whether all failed destinations fall back to creating a support case.</summary>
+    public bool LastFallbackEnabled { get; init; }
+
+    /// <summary>The support email used by the last fallback.</summary>
+    public string? LastFallbackEmail { get; init; }
 }
 
 /// <summary>
@@ -305,6 +314,10 @@ public static class VoiceEscalationRules
     /// <summary>The condition used when a legacy rule carries none.</summary>
     public const string LegacyCondition = "The caller asks for a person.";
 
+    private static readonly Regex LastFallbackEmailPattern =
+        new(@"^[^\s@,;<>()\[\]]+@[^\s@,;<>()\[\]]+\.[^\s@,;<>()\[\]]+$",
+            RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     /// <summary>
     /// Reads the effective escalation configuration from one Voice AI node configuration.
     /// </summary>
@@ -316,6 +329,13 @@ public static class VoiceEscalationRules
         var fallbackMessage = VoiceConfigJson.GetString(
             nodeConfig,
             VoiceAgentGraphHelpers.EscalationFallbackMessageKey)?.Trim();
+        var lastFallbackEnabled = enabled &&
+            VoiceConfigJson.GetBool(
+                nodeConfig,
+                VoiceAgentGraphHelpers.EscalationLastFallbackEnabledKey) == true;
+        var lastFallbackEmail = VoiceConfigJson.GetString(
+            nodeConfig,
+            VoiceAgentGraphHelpers.EscalationLastFallbackEmailKey)?.Trim();
         var rulesArray = GetArray(nodeConfig, VoiceAgentGraphHelpers.EscalationRulesKey);
         var rules = ReadRules(rulesArray);
 
@@ -346,6 +366,8 @@ public static class VoiceEscalationRules
             Rules = rules,
             Fallback = fallback,
             FallbackMessage = string.IsNullOrEmpty(fallbackMessage) ? null : fallbackMessage,
+            LastFallbackEnabled = lastFallbackEnabled,
+            LastFallbackEmail = string.IsNullOrEmpty(lastFallbackEmail) ? null : lastFallbackEmail,
         };
     }
 
@@ -369,6 +391,9 @@ public static class VoiceEscalationRules
         if (!VoiceAgentGraphHelpers.AllowedEscalationFallbacks.Contains(fallback))
             return $"Voice agent escalation fallback '{fallback}' is not supported. Supported fallbacks: "
                 + string.Join(", ", VoiceAgentGraphHelpers.AllowedEscalationFallbacks.OrderBy(name => name, StringComparer.Ordinal)) + ".";
+
+        if (ValidateLastFallback(nodeConfig) is string lastFallbackError)
+            return lastFallbackError;
 
         var array = GetArray(nodeConfig, VoiceAgentGraphHelpers.EscalationRulesKey);
         if (array is not { Count: > 0 })
@@ -425,6 +450,25 @@ public static class VoiceEscalationRules
             }
         }
 
+        return null;
+    }
+
+    private static string? ValidateLastFallback(JsonObject? nodeConfig)
+    {
+        if (VoiceConfigJson.GetBool(
+                nodeConfig,
+                VoiceAgentGraphHelpers.EscalationLastFallbackEnabledKey) != true)
+            return null;
+
+        var email = VoiceConfigJson.GetString(
+            nodeConfig,
+            VoiceAgentGraphHelpers.EscalationLastFallbackEmailKey)?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(email))
+            return "Voice agent last fallback email is required when Last Fallback is enabled.";
+        if (email.Length > VoiceEscalationConfig.MaxLastFallbackEmailLength)
+            return $"Voice agent last fallback email cannot exceed {VoiceEscalationConfig.MaxLastFallbackEmailLength} characters.";
+        if (email.Any(char.IsControl) || !LastFallbackEmailPattern.IsMatch(email))
+            return "Voice agent last fallback email must be a valid email address.";
         return null;
     }
 

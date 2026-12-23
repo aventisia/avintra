@@ -81,4 +81,8 @@ export type VoiceEscalationRuleErrors = {
   fallback?: string;
 };
 
+export type VoiceLastFallbackErrors = {
+  email?: string;
+};
+
 export type VoicePromptStageId = "persona" | "instructions" | "opening" | "variables";

@@ -146,6 +146,17 @@ before engine switching exists keeps the primary's engine. Both the live call an
 history label every assistant turn with the active agent's name and draw a
 divider at the handover.
 
+The Escalation to a person card's Last Fallback switch stores
+`__EscalationLastFallbackEnabled__Voice` and `__EscalationLastFallbackEmail__Voice`.
+When enabled on a live call, a support team email is required and must be a single valid
+address. After the selected rule's primary and fallback destinations all fail, the
+agent uses the Send Email tool selected on the Tools tab to email that address and
+creates a support case, then tells the caller the case was created successfully.
+If the email tool is missing or fails, the existing spoken fallback runs and the
+agent never claims a case was created; an End spoken fallback still calls `end_call` to
+close the call. Test calls simulate the transfer and do not send email. Existing spoken
+fallback settings remain unchanged.
+
 ## Shared settings
 
 `__PreemptiveGeneration__Voice` is the Engine tab's "Preemptive generation"

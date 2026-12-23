@@ -52,6 +52,7 @@ import { PreferencesPage } from "./pages/05-tenant-admin/PreferencesPage";
 import { SpacesPage } from "./pages/05-tenant-admin/SpacesPage";
 import SupportTicketV2DetailPage from "./pages/05-tenant-admin/SupportTicketV2DetailPage";
 import SupportTicketsV2Page from "./pages/05-tenant-admin/SupportTicketsV2Page";
+import { TelephonyProviderDetailPage } from "./pages/05-tenant-admin/TelephonyProviderDetailPage";
 import { TenantPage } from "./pages/05-tenant-admin/TenantPage";
 import { TenantSkillsLibraryPage } from "./pages/05-tenant-admin/TenantSkillsLibraryPage";
 import { TenantTemplatesApprovalPage } from "./pages/05-tenant-admin/TenantTemplatesApprovalPage";
@@ -380,6 +381,10 @@ const routerConfig: RouteObject[] = [
           {
             path: "telephony",
             element: <VoiceTelephonyPage />,
+          },
+          {
+            path: "telephony/:provider",
+            element: <TelephonyProviderDetailPage />,
           },
           {
             path: "usage",
