@@ -53,7 +53,8 @@ public class TwilioVoiceWebhookController : ControllerBase
             return TwiML(VoiceTelephonyUrls.BuildMenuTwiML(
                 route.MenuOptions,
                 actionUrl,
-                isRetry: false));
+                isRetry: false,
+                welcomeMessage: route.WelcomeMessage));
         }
 
         return await StartInboundSessionAsync(
@@ -91,7 +92,8 @@ public class TwilioVoiceWebhookController : ControllerBase
                 return TwiML(VoiceTelephonyUrls.BuildMenuTwiML(
                     route.MenuOptions,
                     retryUrl,
-                    isRetry: true));
+                    isRetry: true,
+                    welcomeMessage: route.WelcomeMessage));
             }
 
             return TwiML(VoiceTelephonyUrls.BuildErrorTwiML(

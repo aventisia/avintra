@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from langchain_core.tools import BaseTool, StructuredTool
 from livekit.agents import ToolResult, function_tool, llm
 
+from .last_fallback import last_fallback_tool_instruction
 from .models import TRANSFER_TOOL_NAME, EscalationSettings, TransferOutcome
 
 if TYPE_CHECKING:
@@ -44,8 +45,12 @@ def realtime_transfer_tool(coordinator: TransferCoordinator) -> llm.Tool:
     ) -> ToolResult:
         outcome = await coordinator.transfer(reason, rule_id)
         # IMPORTANT NOTE: the coordinator speaks the handoff and fallback lines
-        # itself, so a reply here would talk over the person on the line.
-        return ToolResult(_spoken_result(outcome), reply_required=False)
+        # itself, so a reply here would talk over the person on the line. A Last
+        # Fallback returns control to the model so it can send the support email.
+        return ToolResult(
+            _spoken_result(outcome),
+            reply_required=outcome.last_fallback is not None,
+        )
 
     return transfer_to_human
 
@@ -68,4 +73,6 @@ def _spoken_result(outcome: TransferOutcome) -> str:
         return "Connected."
     if outcome.code == "simulated":
         return "This was only a test, so no one was called."
+    if outcome.last_fallback is not None:
+        return last_fallback_tool_instruction(outcome.last_fallback)
     return "No transfer could be made; continue helping the caller."

@@ -37,12 +37,12 @@ the call starts.
 
 ## Manager handover
 
-A voice flow may select up to five manager agents. The registry is flat: every
+A voice flow may select up to 10 manager agents. The registry is flat: every
 selected agent is a peer, so any agent may hand over to any other agent, and a
 manager may hand back to the primary. Every agent response carries
 `{ id, name, versionId, role, depth }`: `id` is the agent's `flowId`,
 `versionId` its published `flowVersionId`, `role` is `primary` or `manager`, and
-`depth` is `0` for the primary and `1`–`5` for a manager in configuration
+`depth` is `0` for the primary and `1`–`10` for a manager in configuration
 order. Pipeline rows and the realtime transcript writer persist it as
 `metadata.agent`; `transcript.final` assistant events carry it live, and the
 caller's events do not.
@@ -236,6 +236,14 @@ one path: WorkspaceAPIs creates the Twilio call, and the media gateway in
 `human-agent`. A transfer is connected only when that participant arrives; the leg times
 out after 45 s. A failed primary tries the fallback destination once, then the spoken
 fallback runs. `aclose` cancels a leg that is still ringing when the call ends.
+
+When the resolved settings enable `lastFallback`, a live call where the rule's primary and
+fallback destinations all fail returns a `transfer_to_human` instruction to use the
+configured Send Email tool to email the support address, then tell the caller the case was
+created only after the email succeeds. The agent prompt carries the same guidance. If the
+tool is unavailable or fails, the model uses the configured spoken fallback and does not
+claim a case was created; for the `end` fallback it calls `end_call` before the goodbye so
+the call still closes. Test mode still simulates the transfer and never emails.
 
 The worker never sees the Twilio credential, caller ID, SIP domain, or From number; it
 sends only the resolved E.164 number or `sip:` URI and optional DTMF. The transfer token

@@ -6,30 +6,66 @@
   if (!script || script.getAttribute("data-avintra-voice-widget-mounted") === "true") return;
   script.setAttribute("data-avintra-voice-widget-mounted", "true");
 
-  var apiKey = (script.getAttribute("data-api-key") || "").trim();
-  var tenantId = (script.getAttribute("data-tenant-id") || "").trim();
-  if (!apiKey || !tenantId) {
-    console.error("Avintra voice widget: data-api-key and data-tenant-id are required.");
+  var legacyApiKey = (script.getAttribute("data-api-key") || "").trim();
+  if (legacyApiKey) {
+    console.error(
+      "Avintra voice widget: data-api-key is no longer supported. Remove it from the embed snippet and configure the server-side BFF instead.",
+    );
     return;
   }
+
+  var bffUrlValue = (script.getAttribute("data-bff-url") || "").trim();
+  if (!bffUrlValue) {
+    console.error("Avintra voice widget: data-bff-url is required.");
+    return;
+  }
+
+  var bffUrl;
+  try {
+    bffUrl = new URL(bffUrlValue, window.location.href);
+    if (
+      (bffUrl.protocol !== "http:" && bffUrl.protocol !== "https:") ||
+      bffUrl.origin !== window.location.origin
+    ) {
+      throw new Error("cross-origin");
+    }
+  } catch (error) {
+    console.error("Avintra voice widget: data-bff-url must be a same-origin http(s) URL.");
+    return;
+  }
+  var bffBaseUrl = bffUrl.origin + bffUrl.pathname.replace(/\/+$/, "");
 
   var title = (script.getAttribute("data-title") || "").trim() || "Voice assistant";
   var label = (script.getAttribute("data-label") || "").trim() || "Open voice assistant";
   var position = script.getAttribute("data-position") === "left" ? "left" : "right";
-  var variables = script.getAttribute("data-variables") || "";
-  if (variables.length > 2048) {
+  var variables = {};
+  var rawVariables = script.getAttribute("data-variables") || "";
+  if (rawVariables.length > 2048) {
     console.warn("Avintra voice widget: data-variables truncated to 2KB.");
-    variables = variables.slice(0, 2048);
+    rawVariables = rawVariables.slice(0, 2048);
+  }
+  if (rawVariables) {
+    try {
+      var parsedVariables = JSON.parse(rawVariables);
+      if (
+        parsedVariables &&
+        typeof parsedVariables === "object" &&
+        !Array.isArray(parsedVariables)
+      ) {
+        Object.keys(parsedVariables).forEach(function (key) {
+          if (typeof parsedVariables[key] === "string") variables[key] = parsedVariables[key];
+        });
+      }
+    } catch (error) {
+      variables = {};
+    }
   }
 
   var pageUrl = new URL("voice-widget.html", script.src);
   var expectedOrigin = pageUrl.origin;
   pageUrl.hash = new URLSearchParams({
-    apiKey: apiKey,
-    tenantId: tenantId,
     origin: window.location.origin,
     title: title,
-    variables: variables,
   }).toString();
 
   function mount() {
@@ -189,7 +225,6 @@
 
     var iframe = null;
     var frameReady = false;
-    var warmScheduled = false;
 
     function isOpen() {
       return panel.getAttribute("data-open") === "true";
@@ -204,11 +239,152 @@
       }
     }
 
+    var activeConversationId = null;
+    var pendingCreates = new Set();
+    var cancelledRequests = new Set();
+
+    function postResponse(id, ok, data, error) {
+      if (!iframe || !iframe.contentWindow) return;
+      var response = { type: "avintra-voice-widget:response", id: id, ok: ok };
+      if (ok) response.data = data;
+      else response.error = error || "The voice session request failed.";
+      try {
+        iframe.contentWindow.postMessage(response, expectedOrigin);
+      } catch (error) {
+        // The frame may already be detached by the browser.
+      }
+    }
+
+    function bffRequest(path, options) {
+      var requestOptions = {
+        method: options.method || "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {},
+      };
+      if (options.body !== undefined) {
+        requestOptions.headers["Content-Type"] = "application/json";
+        requestOptions.body = JSON.stringify(options.body);
+      }
+      if (options.keepalive) requestOptions.keepalive = true;
+      return fetch(bffBaseUrl + path, requestOptions).then(function (response) {
+        return response
+          .json()
+          .catch(function () {
+            return null;
+          })
+          .then(function (payload) {
+            if (!response.ok) {
+              var message =
+                payload && typeof payload.message === "string" && payload.message
+                  ? payload.message
+                  : "The voice assistant is unavailable.";
+              throw new Error(message);
+            }
+            return payload && Object.prototype.hasOwnProperty.call(payload, "data")
+              ? payload.data
+              : null;
+          });
+      });
+    }
+
+    function endSession(conversationId) {
+      return bffRequest("/sessions/" + encodeURIComponent(conversationId) + "/end", {
+        method: "POST",
+        keepalive: true,
+      }).then(function (ended) {
+        if (activeConversationId === conversationId) activeConversationId = null;
+        return ended;
+      });
+    }
+
+    function endActiveSession() {
+      if (!activeConversationId) return;
+      var conversationId = activeConversationId;
+      endSession(conversationId).catch(function () {
+        return undefined;
+      });
+    }
+
+    function handleRequest(message) {
+      var id = typeof message.id === "string" ? message.id : "";
+      if (!id) return;
+
+      if (message.action === "cancelSession") {
+        if (pendingCreates.has(id)) cancelledRequests.add(id);
+        return;
+      }
+
+      if (message.action === "createSession") {
+        var sourceFrame = iframe;
+        pendingCreates.add(id);
+        bffRequest("/sessions", { method: "POST", body: { variables: variables } })
+          .then(function (session) {
+            var cancelled = cancelledRequests.has(id);
+            cancelledRequests.delete(id);
+            pendingCreates.delete(id);
+            var conversationId =
+              session && typeof session.conversationId === "string" ? session.conversationId : "";
+            if (cancelled || sourceFrame !== iframe || !isOpen()) {
+              if (conversationId) {
+                endSession(conversationId).catch(function () {
+                  return undefined;
+                });
+              }
+              if (!cancelled && sourceFrame === iframe && !isOpen()) {
+                postResponse(id, false, null, "The voice assistant was closed.");
+              }
+              return;
+            }
+            if (conversationId) activeConversationId = conversationId;
+            postResponse(id, true, session);
+          })
+          .catch(function (error) {
+            var cancelled = cancelledRequests.has(id);
+            cancelledRequests.delete(id);
+            pendingCreates.delete(id);
+            if (cancelled) return;
+            postResponse(
+              id,
+              false,
+              null,
+              error && error.message ? error.message : "The voice session could not be started.",
+            );
+          });
+        return;
+      }
+
+      if (message.action === "endSession") {
+        var conversationId =
+          typeof message.conversationId === "string" ? message.conversationId : "";
+        if (!conversationId) {
+          postResponse(id, false, null, "The voice session could not be ended.");
+          return;
+        }
+        endSession(conversationId)
+          .then(function (ended) {
+            postResponse(id, true, ended);
+          })
+          .catch(function (error) {
+            postResponse(
+              id,
+              false,
+              null,
+              error && error.message ? error.message : "The voice session could not be ended.",
+            );
+          });
+        return;
+      }
+
+      postResponse(id, false, null, "Unsupported widget request.");
+    }
+
     function warmFrame() {
       if (iframe) return;
       var frame = document.createElement("iframe");
       frame.title = title;
       frame.allow = "microphone; autoplay";
+      frame.referrerPolicy = "no-referrer";
       frame.src = pageUrl.toString();
       iframe = frame;
       frameReady = false;
@@ -224,22 +400,8 @@
       panel.appendChild(frame);
     }
 
-    function scheduleWarm() {
-      if (iframe || warmScheduled) return;
-      if (navigator.connection && navigator.connection.saveData) return;
-      warmScheduled = true;
-      var run = function () {
-        warmScheduled = false;
-        if (!iframe) warmFrame();
-      };
-      if (typeof window.requestIdleCallback === "function") {
-        window.requestIdleCallback(run, { timeout: 1500 });
-      } else {
-        window.setTimeout(run, 800);
-      }
-    }
-
     function releaseIframe() {
+      endActiveSession();
       var old = iframe;
       iframe = null;
       frameReady = false;
@@ -256,7 +418,6 @@
       // widget a moment to end its backend session first.
       window.setTimeout(function () {
         if (old.parentNode) old.parentNode.removeChild(old);
-        scheduleWarm();
       }, 200);
     }
 
@@ -278,14 +439,17 @@
       setOpen(!isOpen());
     });
 
+    function warmOnIntent() {
+      if (isOpen()) return;
+      if (navigator.connection && navigator.connection.saveData) return;
+      warmFrame();
+    }
+
     ["pointerenter", "touchstart", "focus"].forEach(function (eventName) {
-      launcher.addEventListener(
-        eventName,
-        function () {
-          if (!isOpen()) warmFrame();
-        },
-        { once: true, passive: eventName !== "focus" },
-      );
+      launcher.addEventListener(eventName, warmOnIntent, {
+        once: true,
+        passive: eventName !== "focus",
+      });
     });
 
     document.addEventListener("keydown", function (event) {
@@ -302,16 +466,17 @@
         if (isOpen()) sendToFrame("avintra-voice-widget:open");
       } else if (type === "avintra-voice-widget:close") {
         setOpen(false);
+      } else if (type === "avintra-voice-widget:request") {
+        handleRequest(event.data);
       }
     });
+
+    window.addEventListener("pagehide", endActiveSession);
 
     shadow.appendChild(style);
     shadow.appendChild(panel);
     shadow.appendChild(launcher);
     document.body.appendChild(host);
-
-    if (document.readyState === "complete") scheduleWarm();
-    else window.addEventListener("load", scheduleWarm, { once: true });
   }
 
   if (document.readyState === "loading") {

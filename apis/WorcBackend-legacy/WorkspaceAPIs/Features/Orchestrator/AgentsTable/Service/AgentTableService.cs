@@ -34,7 +34,9 @@ public class AgentTableService : IAgentTableService
     }
 
     // Retrieves a list of published flow versions for a specific flow by its identifier.
-    public async Task<ServiceResponse<IEnumerable<AgentTableDto>>> GetPublishFlowVersionsAsync(Guid? flowId)
+    public async Task<ServiceResponse<IEnumerable<AgentTableDto>>> GetPublishFlowVersionsAsync(
+        Guid? flowId,
+        bool includeUnpublished = false)
     {
         // Initialize ServiceResponse to indicate failure by default.
         var serviceResponse = new ServiceResponse<IEnumerable<AgentTableDto>>
@@ -45,12 +47,26 @@ public class AgentTableService : IAgentTableService
 
         try
         {
-            // Try to retrieve the flow versions from the repository.
-            var publishedFlowVersions = await _unitOfWork.FlowVersionRepo
+            var accessibleFlowIds = includeUnpublished
+                ? (await _resourceUserAccessService.GetAccessibleResourcesWithAccessAsync(
+                    _userId,
+                    ResourceTypeEnum.Flow,
+                    ResourceAccessTypeEnum.Owner,
+                    ResourceAccessTypeEnum.Edit,
+                    ResourceAccessTypeEnum.View)).Keys.ToList()
+                : new List<Guid>();
+
+            // Retrieve the flow versions from the repository.
+            var flowVersions = await _unitOfWork.FlowVersionRepo
                 .GetByConditionAsync(w =>
                     (flowId == null || w.FlowId == flowId) &&
-                    w.IsPublished &&
                     !w.IsArchived &&
+                    (w.IsPublished ||
+                        (includeUnpublished &&
+                            w.Flow.Type == FlowTypesEnum.VoiceAgent &&
+                            (w.Flow.CreatedByUserId == _userId ||
+                                w.Flow.IsTenantWideAccess ||
+                                accessibleFlowIds.Contains(w.FlowId)))) &&
                     // Central (Guid.Empty) shows only Central (null SpaceId) agents;
                     // otherwise filter by the selected space.
                     (_currentTenantService.CurrentSpaceId == Guid.Empty
@@ -60,12 +76,13 @@ public class AgentTableService : IAgentTableService
                 .Include(i => i.Flow)
                 .Include(i => i.FlowVersionMachines)
                 .Include(i => i.CreatedByUser)
-                .OrderBy(o => o.VersionNumber)
+                .OrderByDescending(o => o.IsPublished)
+                .ThenBy(o => o.VersionNumber)
                 .AsNoTracking()
                 .ToListAsync();
 
             // If successful, map the retrieved flow versions to AgentTableDto and set the response.
-            serviceResponse.Data = publishedFlowVersions.Adapt<IEnumerable<AgentTableDto>>();
+            serviceResponse.Data = flowVersions.Adapt<IEnumerable<AgentTableDto>>();
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Versions retrieved successfully";
         }

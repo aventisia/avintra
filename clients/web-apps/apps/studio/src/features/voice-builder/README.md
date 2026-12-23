@@ -127,23 +127,35 @@ defaults.
 
 ## Handover
 
-The Handover tab edits `__ManagerAgents__Voice`, a list of up to five published
-Voice agent flows. The add field and each selected row read the published agents
-from the agent `published` API once per space, keep the published, unarchived
-Voice agents other than the current flow, and filter that list by the typed name,
-ignoring case; a selected row can be changed in place or removed. On save the first id is
-mirrored into `__ManagerAgent__Voice` for older readers, and an older flow that
-only has that legacy key appears as a one-item list. The manager list is optional,
-so it adds no readiness check.
+The Handover tab edits `__ManagerAgents__Voice`, a list of up to 10 Voice agent
+flows. The add field and each selected row read the current space's published
+agents and accessible unpublished Voice agents from the agent `published` API
+once per space, keep the unarchived Voice agents other than the current flow,
+and filter that list by the typed name, ignoring case; a selected row can be
+changed in place or removed. Unpublished managers are labelled and warned about
+when publishing. On save the first id is mirrored into `__ManagerAgent__Voice`
+for older readers, and an older flow that only has that legacy key appears as a
+one-item list. The manager list is optional, so it adds no readiness check.
 
 Every selected manager is a peer: any agent in the list can hand over to any
 other agent or back to the primary. Depth is assigned by the backend when the
-registry loads, with the primary at 0 and managers at 1–5. A manager answers with
+registry loads, with the primary at 0 and managers at 1–10. A manager answers with
 its own published engine, provider, model, credential, voice, persona, tools,
 knowledge base, skills, memory, variables, and pronunciations; a manager saved
 before engine switching exists keeps the primary's engine. Both the live call and
 history label every assistant turn with the active agent's name and draw a
 divider at the handover.
+
+The Escalation to a person card's Last Fallback switch stores
+`__EscalationLastFallbackEnabled__Voice` and `__EscalationLastFallbackEmail__Voice`.
+When enabled on a live call, a support team email is required and must be a single valid
+address. After the selected rule's primary and fallback destinations all fail, the
+agent uses the Send Email tool selected on the Tools tab to email that address and
+creates a support case, then tells the caller the case was created successfully.
+If the email tool is missing or fails, the existing spoken fallback runs and the
+agent never claims a case was created; an End spoken fallback still calls `end_call` to
+close the call. Test calls simulate the transfer and do not send email. Existing spoken
+fallback settings remain unchanged.
 
 ## Shared settings
 

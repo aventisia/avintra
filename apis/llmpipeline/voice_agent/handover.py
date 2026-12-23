@@ -4,7 +4,7 @@ The primary agent keeps the conversation until its model calls
 ``delegate_to_manager``. The handover then swaps the persona, tools, knowledge
 base, and context to one published manager, or back to the primary, so the same
 call and transcript continue under the active agent. The chain is flat: up to
-five managers are selected on the root agent, and a failure speaks a fallback
+10 managers are selected on the root agent, and a failure speaks a fallback
 and keeps the current agent.
 """
 
@@ -30,6 +30,7 @@ from app.features.langgraph.services.handover_confirmation import (
     new_pending_handover,
 )
 
+from .escalation.last_fallback import last_fallback_prompt
 from .metadata import VoiceJobClaims
 
 DELEGATE_TOOL_NAME = "delegate_to_manager"
@@ -162,7 +163,11 @@ def persona_prompt(settings: dict) -> str:
 def manager_instructions(manager: dict, context: str) -> str:
     """Build the realtime instructions for a manager taking over."""
 
-    return f"{persona_prompt(manager)}\n\n{context}".strip()
+    prompt = persona_prompt(manager)
+    fallback_guidance = last_fallback_prompt(manager.get("escalation"))
+    if fallback_guidance:
+        prompt = f"{prompt}\n\n{fallback_guidance}".strip()
+    return f"{prompt}\n\n{context}".strip()
 
 
 def build_handover_context(

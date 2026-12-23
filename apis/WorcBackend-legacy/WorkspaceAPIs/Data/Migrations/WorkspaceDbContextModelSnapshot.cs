@@ -2509,6 +2509,11 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.Property<bool>("VoiceUrlApplied")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("WelcomeMessage")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedByUserId");

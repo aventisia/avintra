@@ -3,7 +3,7 @@ namespace WorkspaceAPIs.Helpers;
 /// <summary>Outcome of loading one published manager level.</summary>
 public enum VoiceManagerLevelStatus
 {
-    /// <summary>The manager level is a published Voice agent the caller may use.</summary>
+    /// <summary>The manager level is an accessible Voice agent the caller may use.</summary>
     Ok,
 
     /// <summary>No published Voice agent exists for the manager flow.</summary>
@@ -12,7 +12,7 @@ public enum VoiceManagerLevelStatus
     /// <summary>The caller cannot access the manager flow.</summary>
     NoAccess,
 
-    /// <summary>The published manager flow has no Voice AI node.</summary>
+    /// <summary>The manager flow has no Voice AI node.</summary>
     NoVoiceNode,
 }
 
@@ -22,7 +22,7 @@ public sealed class VoiceManagerLevel
     /// <summary>The load outcome.</summary>
     public VoiceManagerLevelStatus Status { get; init; }
 
-    /// <summary>The published manager flow version when the load succeeded.</summary>
+    /// <summary>The manager flow version when the load succeeded.</summary>
     public FlowVersion? Version { get; init; }
 
     /// <summary>The manager Voice AI node configuration when the load succeeded.</summary>
@@ -74,7 +74,7 @@ public sealed class VoiceManagerRegistry
 public static class VoiceAgentManagerChainHelpers
 {
     /// <summary>The maximum number of manager agents one voice agent may select.</summary>
-    public const int MaxManagerTargets = 5;
+    public const int MaxManagerTargets = 10;
 
     /// <summary>The maximum delegation depth, indexed from the primary at zero.</summary>
     public const int MaxManagerDepth = MaxManagerTargets;
@@ -90,7 +90,8 @@ public static class VoiceAgentManagerChainHelpers
         Guid userId,
         Guid tenantId,
         bool ignoreSpaceScope = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool allowUnpublishedManagers = false)
     {
         var targets = GetManagerTargets(nodeConfig);
         if (targets.Count == 0)
@@ -133,27 +134,59 @@ public static class VoiceAgentManagerChainHelpers
             candidates.Add((managerFlowId, target));
         }
 
-        var versionsByFlowId = await LoadPublishedManagerVersionsAsync(
+        var versionsByFlowId = await LoadManagerVersionsAsync(
             unitOfWork,
             tenantId,
             candidates.Select(candidate => candidate.FlowId),
+            isPublished: true,
             ignoreSpaceScope,
             cancellationToken);
+        var unpublishedVersionsByFlowId = allowUnpublishedManagers
+            ? await LoadManagerVersionsAsync(
+                unitOfWork,
+                tenantId,
+                candidates
+                    .Select(candidate => candidate.FlowId)
+                    .Where(flowId => !versionsByFlowId.ContainsKey(flowId)),
+                isPublished: false,
+                ignoreSpaceScope,
+                cancellationToken)
+            : new();
         var levels = new List<VoiceManagerLevel>();
 
         foreach (var candidate in candidates)
         {
-            versionsByFlowId.TryGetValue(candidate.FlowId, out var managerVersion);
+            if (!versionsByFlowId.TryGetValue(candidate.FlowId, out var managerVersion))
+            {
+                if (!allowUnpublishedManagers)
+                {
+                    firstFailure ??= VoiceManagerRegistryStatus.NotPublishedVoiceAgent;
+                    failedTarget ??= candidate.Target;
+                    continue;
+                }
+
+                var unpublishedVersion = unpublishedVersionsByFlowId.GetValueOrDefault(candidate.FlowId);
+                var unpublishedLevel = await BuildManagerLevelAsync(
+                    accessService,
+                    userId,
+                    unpublishedVersion);
+
+                if (unpublishedLevel.Status != VoiceManagerLevelStatus.Ok)
+                {
+                    firstFailure ??= ToRegistryStatus(unpublishedLevel.Status);
+                    failedTarget ??= candidate.Target;
+                    continue;
+                }
+
+                levels.Add(unpublishedLevel);
+                continue;
+            }
+
             var level = await BuildManagerLevelAsync(accessService, userId, managerVersion);
 
             if (level.Status != VoiceManagerLevelStatus.Ok)
             {
-                firstFailure ??= level.Status switch
-                {
-                    VoiceManagerLevelStatus.NoAccess => VoiceManagerRegistryStatus.NoAccess,
-                    VoiceManagerLevelStatus.NoVoiceNode => VoiceManagerRegistryStatus.NoVoiceNode,
-                    _ => VoiceManagerRegistryStatus.NotPublishedVoiceAgent,
-                };
+                firstFailure ??= ToRegistryStatus(level.Status);
                 failedTarget ??= candidate.Target;
                 continue;
             }
@@ -169,19 +202,23 @@ public static class VoiceAgentManagerChainHelpers
         };
     }
 
-    private static async Task<Dictionary<Guid, FlowVersion>> LoadPublishedManagerVersionsAsync(
+    private static async Task<Dictionary<Guid, FlowVersion>> LoadManagerVersionsAsync(
         IUnitOfWork unitOfWork,
         Guid tenantId,
         IEnumerable<Guid> managerFlowIds,
+        bool isPublished,
         bool ignoreSpaceScope,
         CancellationToken cancellationToken)
     {
         var flowIds = managerFlowIds.ToList();
+        if (flowIds.Count == 0)
+            return new();
+
         IQueryable<FlowVersion> query = unitOfWork.FlowVersionRepo
             .GetByConditionAsync(w =>
                 flowIds.Contains(w.FlowId) &&
                 w.TenantId == tenantId &&
-                w.IsPublished &&
+                w.IsPublished == isPublished &&
                 !w.IsArchived)
             .Include(w => w.Flow);
         if (ignoreSpaceScope)
@@ -197,6 +234,14 @@ public static class VoiceAgentManagerChainHelpers
                 group => group.Key,
                 group => group.OrderByDescending(version => version.VersionNumber).First());
     }
+
+    private static VoiceManagerRegistryStatus ToRegistryStatus(VoiceManagerLevelStatus status) =>
+        status switch
+        {
+            VoiceManagerLevelStatus.NoAccess => VoiceManagerRegistryStatus.NoAccess,
+            VoiceManagerLevelStatus.NoVoiceNode => VoiceManagerRegistryStatus.NoVoiceNode,
+            _ => VoiceManagerRegistryStatus.NotPublishedVoiceAgent,
+        };
 
     private static async Task<VoiceManagerLevel> BuildManagerLevelAsync(
         IResourceUserAccessService accessService,

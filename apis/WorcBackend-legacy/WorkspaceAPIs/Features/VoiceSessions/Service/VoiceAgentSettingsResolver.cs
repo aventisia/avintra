@@ -326,8 +326,9 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
         return setting?.SipDomain?.Trim() ?? string.Empty;
     }
 
-    // IMPORTANT NOTE: an unreadable target (legacy free text, archived manager, lost
-    // access) only disables delegation; it must never fail the call itself.
+    // IMPORTANT NOTE: an unreadable target (legacy free text, archived or
+    // unpublished manager, lost access) only disables delegation; it must never
+    // fail the call itself.
     private async Task<List<VoiceManagerAgentSettingsDto>> ResolveManagerChainAsync(
         Guid flowId,
         JsonObject nodeConfig,

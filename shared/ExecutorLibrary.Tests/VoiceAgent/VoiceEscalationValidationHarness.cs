@@ -55,6 +55,11 @@ public static class VoiceAgentEscalationValidationHarness
             AssertContains("more than 10", VoiceEscalationRules.Validate(Config(RulesJson(11))));
         });
 
+        failures += Run("E3b ten escalation rules are accepted", () =>
+        {
+            AssertNull(VoiceEscalationRules.Validate(Config(RulesJson(10))));
+        });
+
         failures += Run("E4 duplicate rule ids are rejected", () =>
         {
             var rules = new JsonArray();
@@ -232,6 +237,73 @@ public static class VoiceAgentEscalationValidationHarness
             AssertSequence([], VoiceAgentManagerChainHelpers.GetManagerTargets(new JsonObject()));
         });
 
+        failures += Run("E18 manager target and depth limits are ten", () =>
+        {
+            AssertEqual(10, VoiceAgentManagerChainHelpers.MaxManagerTargets);
+            AssertEqual(10, VoiceAgentManagerChainHelpers.MaxManagerDepth);
+        });
+
+        failures += Run("E19 a valid last fallback support email passes validation", () =>
+        {
+            AssertNull(VoiceEscalationRules.Validate(Config(
+                RulesJson(1),
+                lastFallbackEnabled: true,
+                lastFallbackEmail: " support@company.com ")));
+
+            var config = Config(
+                RulesJson(1),
+                lastFallbackEnabled: true,
+                lastFallbackEmail: "support@company.com");
+            var read = VoiceEscalationRules.Read(config);
+            AssertEqual(true, read.LastFallbackEnabled);
+            AssertEqual("support@company.com", read.LastFallbackEmail);
+        });
+
+        failures += Run("E20 an enabled last fallback requires a valid support email", () =>
+        {
+            AssertContains("required", VoiceEscalationRules.Validate(Config(
+                RulesJson(1),
+                lastFallbackEnabled: true,
+                lastFallbackEmail: "  ")));
+            AssertContains("valid email", VoiceEscalationRules.Validate(Config(
+                RulesJson(1),
+                lastFallbackEnabled: true,
+                lastFallbackEmail: "support@company")));
+            AssertContains("254", VoiceEscalationRules.Validate(Config(
+                RulesJson(1),
+                lastFallbackEnabled: true,
+                lastFallbackEmail: $"{new string('a', 243)}@company.com")));
+            AssertContains("valid email", VoiceEscalationRules.Validate(Config(
+                RulesJson(1),
+                lastFallbackEnabled: true,
+                lastFallbackEmail: "a@company.com;b@company.com")));
+            AssertContains("valid email", VoiceEscalationRules.Validate(Config(
+                RulesJson(1),
+                lastFallbackEnabled: true,
+                lastFallbackEmail: "support@.com")));
+            AssertContains("valid email", VoiceEscalationRules.Validate(Config(
+                RulesJson(1),
+                lastFallbackEnabled: true,
+                lastFallbackEmail: "support@company.com\u0080")));
+        });
+
+        failures += Run("E21 last fallback is skipped when disabled and absent by default", () =>
+        {
+            AssertNull(VoiceEscalationRules.Validate(Config(
+                RulesJson(1),
+                lastFallbackEnabled: true,
+                lastFallbackEmail: "not-an-email",
+                enabled: false)));
+            AssertNull(VoiceEscalationRules.Validate(Config(
+                RulesJson(1),
+                lastFallbackEnabled: false,
+                lastFallbackEmail: "not-an-email")));
+
+            var read = VoiceEscalationRules.Read(Config(RulesJson(1)));
+            AssertEqual(false, read.LastFallbackEnabled);
+            AssertEqual(null, read.LastFallbackEmail);
+        });
+
         Console.WriteLine($"\nResults: {(failures == 0 ? "ALL PASSED" : $"{failures} FAILED")}");
         return failures;
     }
@@ -285,12 +357,15 @@ public static class VoiceAgentEscalationValidationHarness
         string fallback = "reprompt",
         bool enabled = true,
         string? destination = null,
-        string? condition = null)
+        string? condition = null,
+        bool lastFallbackEnabled = false,
+        string? lastFallbackEmail = null)
     {
         var config = new JsonObject
         {
             [VoiceAgentGraphHelpers.EscalationEnabledKey] = enabled,
             [VoiceAgentGraphHelpers.EscalationFallbackKey] = fallback,
+            [VoiceAgentGraphHelpers.EscalationLastFallbackEnabledKey] = lastFallbackEnabled,
         };
         if (rulesJson is not null)
             config[VoiceAgentGraphHelpers.EscalationRulesKey] = JsonNode.Parse(rulesJson);
@@ -298,6 +373,8 @@ public static class VoiceAgentEscalationValidationHarness
             config[VoiceAgentGraphHelpers.EscalationDestinationKey] = destination;
         if (condition is not null)
             config[VoiceAgentGraphHelpers.EscalationConditionKey] = condition;
+        if (lastFallbackEmail is not null)
+            config[VoiceAgentGraphHelpers.EscalationLastFallbackEmailKey] = lastFallbackEmail;
         return config;
     }
 

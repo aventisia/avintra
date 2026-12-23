@@ -231,13 +231,15 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual(null, VoiceAgentIdentityHelpers.ReadDepth(
                 JsonDocument.Parse("""{ "agent": { "depth": "1" } }""")));
             AssertEqual(null, VoiceAgentIdentityHelpers.ReadDepth(
-                JsonDocument.Parse("""{ "agent": { "depth": 6 } }""")));
+                JsonDocument.Parse("""{ "agent": { "depth": 11 } }""")));
             AssertEqual(0, VoiceAgentIdentityHelpers.ReadDepth(
                 JsonDocument.Parse("""{ "agent": { "depth": 0 } }""")));
             AssertEqual(1, VoiceAgentIdentityHelpers.ReadDepth(
                 JsonDocument.Parse("""{ "agent": { "depth": 1 } }""")));
-            AssertEqual(5, VoiceAgentIdentityHelpers.ReadDepth(
-                JsonDocument.Parse("""{ "agent": { "depth": 5 } }""")));
+            AssertEqual(6, VoiceAgentIdentityHelpers.ReadDepth(
+                JsonDocument.Parse("""{ "agent": { "depth": 6 } }""")));
+            AssertEqual(10, VoiceAgentIdentityHelpers.ReadDepth(
+                JsonDocument.Parse("""{ "agent": { "depth": 10 } }""")));
 
             AssertEqual(null, VoiceAgentIdentityHelpers.ReadAgentId(null));
             AssertEqual(null, VoiceAgentIdentityHelpers.ReadAgentId(
@@ -393,11 +395,15 @@ public static class VoiceAgentSettingsFactoryHarness
                     }
                   ],
                   "__EscalationFallback__Voice": "message",
-                  "__EscalationFallbackMessage__Voice": "No one is free."
+                  "__EscalationFallbackMessage__Voice": "No one is free.",
+                  "__EscalationLastFallbackEnabled__Voice": true,
+                  "__EscalationLastFallbackEmail__Voice": " support@company.com "
                 }
                 """));
 
             AssertEqual(true, settings.Escalation.Enabled);
+            AssertEqual(true, settings.Escalation.LastFallback.Enabled);
+            AssertEqual("support@company.com", settings.Escalation.LastFallback.Email);
             AssertEqual(4, settings.Escalation.Rules.Count);
             AssertEqual("sip:7001@acme.sip.twilio.com", settings.Escalation.Rules[0].Sip!.SipCallTo);
             AssertEqual("wwww7001#", settings.Escalation.Rules[0].Sip!.Dtmf);

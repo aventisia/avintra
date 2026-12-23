@@ -16,7 +16,14 @@ import {
   releasePublishActionIfActive,
 } from "@/features/collaboration/hooks/useCollaboration";
 import { useDirtyNodeConfigGuard } from "@/features/dynamic-config-panel/hooks/useDirtyNodeConfigGuard";
-import { formatPendingSections, useVoicePendingChecks } from "@/features/voice-builder";
+import {
+  formatPendingSections,
+  getManagerTargetsFromFlowObject,
+  getUnpublishedManagerNames,
+  getVoiceAgentOptions,
+  useManagerAgentCatalog,
+  useVoicePendingChecks,
+} from "@/features/voice-builder";
 
 import { LoadFlowDto } from "../react-flow/dtos/load-flow-dto";
 import { usePublishFlowMutation } from "../react-flow/hooks/usePublishFlow";
@@ -62,6 +69,20 @@ const PublishFlow = () => {
   const voicePendingChecks = useVoicePendingChecks();
 
   const flowData = getCachedFlow();
+  const managerTargets =
+    flowData?.type === FlowTypesEnum.VoiceAgent
+      ? getManagerTargetsFromFlowObject(flowData.reactFlowObject)
+      : [];
+  const { agents: managerAgents, refetch: refetchManagerAgents } = useManagerAgentCatalog(
+    flowData?.type === FlowTypesEnum.VoiceAgent && managerTargets.length > 0,
+  );
+  const managerOptions = getVoiceAgentOptions(managerAgents, flowData?.id ?? flowId ?? "");
+  const unpublishedManagerNames = getUnpublishedManagerNames(managerOptions, managerTargets);
+
+  useEffect(() => {
+    if (isPublishCardOpen && managerTargets.length > 0) void refetchManagerAgents();
+  }, [isPublishCardOpen, managerTargets.length, refetchManagerAgents]);
+
   const flowTypeLabel = flowData?.type?.replace(/([a-z])([A-Z])/g, "$1 $2");
   const voiceBlocker =
     flowData?.type === FlowTypesEnum.VoiceAgent &&
@@ -147,6 +168,7 @@ const PublishFlow = () => {
       flowVersionId={versionId ?? ""}
       flowType={flowData?.type}
       flowTypeLabel={flowTypeLabel}
+      unpublishedManagerNames={unpublishedManagerNames}
       publish={publish}
     />
   );

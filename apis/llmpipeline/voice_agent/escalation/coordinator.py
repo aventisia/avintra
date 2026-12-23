@@ -9,6 +9,7 @@ from app.core.logger import logger
 
 from .models import (
     EscalationRule,
+    LastFallbackRequest,
     TransferOutcome,
     parse_settings,
 )
@@ -200,24 +201,39 @@ class TransferCoordinator:
                 )
             last = outcome
 
+        if self.settings.last_fallback is not None:
+            self._suppress_reply = False
+            return TransferOutcome(
+                False,
+                last.code,
+                last.destination_type,
+                last_fallback=LastFallbackRequest(
+                    support_email=self.settings.last_fallback.email,
+                    fallback_message=self._spoken_fallback_text(),
+                    ends_call=self.settings.fallback == "end",
+                ),
+            )
         await self._run_spoken_fallback()
         return last
 
-    async def _run_spoken_fallback(self) -> None:
+    def _spoken_fallback_text(self) -> str:
         fallback = self.settings.fallback
         if fallback == "end":
-            handle = self._session.speak_verbatim(END_MESSAGE)
-            if handle is None:
-                self._session.mark_closed("task_completed")
-                return
-            asyncio.create_task(self._close_after_playout(handle))
-            return
+            return END_MESSAGE
         if fallback == "message":
-            self._session.speak_verbatim(
-                self.settings.fallback_message or DEFAULT_FALLBACK_MESSAGE
-            )
+            return self.settings.fallback_message or DEFAULT_FALLBACK_MESSAGE
+        return REPROMPT_MESSAGE
+
+    async def _run_spoken_fallback(self) -> None:
+        text = self._spoken_fallback_text()
+        if self.settings.fallback != "end":
+            self._session.speak_verbatim(text)
             return
-        self._session.speak_verbatim(REPROMPT_MESSAGE)
+        handle = self._session.speak_verbatim(text)
+        if handle is None:
+            self._session.mark_closed("task_completed")
+            return
+        asyncio.create_task(self._close_after_playout(handle))
 
     async def _close_after_playout(self, handle) -> None:
         try:

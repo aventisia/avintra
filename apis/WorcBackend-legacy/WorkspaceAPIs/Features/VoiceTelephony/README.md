@@ -56,7 +56,9 @@ derives it from `APP_BASE_URL` through the standard nginx route.
 - **Single agent** — `FlowId` set and no menu options. Inbound starts that flow
   immediately, with no prompt.
 - **Menu** — `FlowId` null and 2–9 rows in `run_TelephonyMenuOptions`. Inbound
-  speaks a one-digit DTMF menu and starts the published flow the caller selects.
+  speaks the number's optional `WelcomeMessage` first, then a one-digit DTMF
+  menu, and starts the published flow the caller selects. A blank welcome
+  message falls back to `Welcome.`.
 
 `VoiceTelephonyController` exposes number CRUD and connect to `TA`; the list is
 tenant-scoped by the global query filter, so an unknown ID returns 404 rather
@@ -126,8 +128,8 @@ rotated secret takes effect promptly.
 - `POST inbound` (`to` form field) resolves the mapped number. A single-agent
   number starts the same session as a browser call with
   `VoiceSource = PhoneInbound` and returns `<Connect><Stream>` for the caller
-  gateway. A menu number returns a `<Gather>` that speaks its currently
-  published options. An unmapped number, a bad signature, an unavailable agent,
+  gateway. A menu number returns a `<Gather>` that speaks its welcome message
+  and currently published options. An unmapped number, a bad signature, an unavailable agent,
   or a menu with no published options returns the same spoken TwiML and hangs
   up cleanly, so a prober cannot tell connected numbers apart.
 - `POST inbound/menu?attempt=1|2` (`to`, `digits` form fields) validates the
@@ -168,9 +170,10 @@ credential behind.
 3. Add each Twilio number the tenant owns and map it to one published VoiceAgent
    or a menu of 2–9 published agents, then press **Connect** to apply the inbound
    webhook.
-4. For a menu number, call it, press each digit, and confirm the matching agent
-   answers. Press a wrong digit once for the retry, then again for the goodbye;
-   let the prompt time out once for the same clean hangup.
+4. For a menu number, set its welcome message, call it, press each digit, and
+   confirm the matching agent answers. Press a wrong digit once for the retry,
+   then again for the goodbye; let the prompt time out once for the same clean
+   hangup.
 5. For SIP escalation, create a Twilio SIP Domain that reaches the tenant PBX,
    queue, or extension and note `<name>.sip.twilio.com`.
 6. Place one test call to a single-agent number and one outbound call. For SIP,

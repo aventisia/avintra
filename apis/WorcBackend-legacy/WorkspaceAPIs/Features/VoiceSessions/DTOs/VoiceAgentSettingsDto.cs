@@ -137,7 +137,7 @@ public sealed class VoiceAgentIdentityDto
     [JsonPropertyName("role")]
     public string Role { get; init; } = "primary";
 
-    /// <summary>The delegation depth: 0 for the primary, 1 to 5 for a manager.</summary>
+    /// <summary>The delegation depth: 0 for the primary, 1 to 10 for a manager.</summary>
     [JsonPropertyName("depth")]
     public int Depth { get; init; }
 }
@@ -232,6 +232,22 @@ public sealed class VoiceEscalationSettingsDto
     /// <summary>The closing message used when the fallback is message.</summary>
     [JsonPropertyName("fallbackMessage")]
     public string? FallbackMessage { get; init; }
+
+    /// <summary>The last fallback that creates a support case when every destination fails.</summary>
+    [JsonPropertyName("lastFallback")]
+    public VoiceLastFallbackSettingsDto LastFallback { get; init; } = new();
+}
+
+/// <summary>The optional last fallback that emails a support address.</summary>
+public sealed class VoiceLastFallbackSettingsDto
+{
+    /// <summary>Whether the last fallback is enabled.</summary>
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; init; }
+
+    /// <summary>The support email address.</summary>
+    [JsonPropertyName("email")]
+    public string? Email { get; init; }
 }
 
 /// <summary>One escalation rule with its resolved destination.</summary>
