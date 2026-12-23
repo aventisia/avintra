@@ -395,11 +395,15 @@ public static class VoiceAgentSettingsFactoryHarness
                     }
                   ],
                   "__EscalationFallback__Voice": "message",
-                  "__EscalationFallbackMessage__Voice": "No one is free."
+                  "__EscalationFallbackMessage__Voice": "No one is free.",
+                  "__EscalationLastFallbackEnabled__Voice": true,
+                  "__EscalationLastFallbackEmail__Voice": " support@company.com "
                 }
                 """));
 
             AssertEqual(true, settings.Escalation.Enabled);
+            AssertEqual(true, settings.Escalation.LastFallback.Enabled);
+            AssertEqual("support@company.com", settings.Escalation.LastFallback.Email);
             AssertEqual(4, settings.Escalation.Rules.Count);
             AssertEqual("sip:7001@acme.sip.twilio.com", settings.Escalation.Rules[0].Sip!.SipCallTo);
             AssertEqual("wwww7001#", settings.Escalation.Rules[0].Sip!.Dtmf);

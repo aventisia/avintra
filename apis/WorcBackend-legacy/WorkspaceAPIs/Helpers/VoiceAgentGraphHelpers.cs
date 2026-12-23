@@ -158,6 +158,16 @@ public static class VoiceAgentGraphHelpers
     public const string EscalationFallbackMessageKey = "__EscalationFallbackMessage__Voice";
 
     /// <summary>
+    /// Input key holding whether the last fallback creates a support case by email.
+    /// </summary>
+    public const string EscalationLastFallbackEnabledKey = "__EscalationLastFallbackEnabled__Voice";
+
+    /// <summary>
+    /// Input key holding the support email for the last fallback.
+    /// </summary>
+    public const string EscalationLastFallbackEmailKey = "__EscalationLastFallbackEmail__Voice";
+
+    /// <summary>
     /// Input key holding the transcript webhook URL.
     /// </summary>
     public const string TranscriptWebhookUrlKey = "__TranscriptWebhookUrl__Voice";

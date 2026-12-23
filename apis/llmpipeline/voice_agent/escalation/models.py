@@ -8,12 +8,18 @@ telephony values never cross to the worker.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 PHONE = "phone"
 SIP = "sip"
 MAX_RULES = 10
+MAX_LAST_FALLBACK_EMAIL_LENGTH = 254
 TRANSFER_TOOL_NAME = "transfer_to_human"
+
+_LAST_FALLBACK_EMAIL_PATTERN = re.compile(
+    r"[^\s@,;<>()\[\]]+@[^\s@,;<>()\[\]]+\.[^\s@,;<>()\[\]]+"
+)
 
 
 @dataclass(frozen=True)
@@ -57,10 +63,23 @@ class EscalationRule:
 
 
 @dataclass(frozen=True)
+class LastFallback:
+    email: str
+
+
+@dataclass(frozen=True)
+class LastFallbackRequest:
+    support_email: str
+    fallback_message: str
+    ends_call: bool = False
+
+
+@dataclass(frozen=True)
 class TransferOutcome:
     ok: bool
     code: str
     destination_type: str
+    last_fallback: LastFallbackRequest | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +88,7 @@ class EscalationSettings:
     rules: tuple[EscalationRule, ...] = ()
     fallback: str = "reprompt"
     fallback_message: str = ""
+    last_fallback: LastFallback | None = None
 
     @property
     def active(self) -> bool:
@@ -85,11 +105,34 @@ def parse_settings(raw: object) -> EscalationSettings:
         for item in raw.get("rules") or []
         if (rule := _parse_rule(item)) is not None
     )[:MAX_RULES]
+    enabled = bool(raw.get("enabled")) and bool(rules)
     return EscalationSettings(
-        enabled=bool(raw.get("enabled")) and bool(rules),
+        enabled=enabled,
         rules=rules,
         fallback=str(raw.get("fallback") or "reprompt").strip().lower(),
         fallback_message=str(raw.get("fallbackMessage") or "").strip(),
+        last_fallback=_parse_last_fallback(raw.get("lastFallback")) if enabled else None,
+    )
+
+
+def _parse_last_fallback(raw: object) -> LastFallback | None:
+    if not isinstance(raw, dict) or not raw.get("enabled"):
+        return None
+    email = str(raw.get("email") or "").strip()
+    if (
+        not email
+        or len(email) > MAX_LAST_FALLBACK_EMAIL_LENGTH
+        or _has_control_character(email)
+        or _LAST_FALLBACK_EMAIL_PATTERN.fullmatch(email) is None
+    ):
+        return None
+    return LastFallback(email=email)
+
+
+def _has_control_character(value: str) -> bool:
+    return any(
+        ord(character) <= 0x1F or 0x7F <= ord(character) <= 0x9F
+        for character in value
     )
 
 

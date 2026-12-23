@@ -16,6 +16,7 @@ import type {
   VoiceEscalationDestinationType,
   VoiceEscalationRule,
   VoiceEscalationRuleErrors,
+  VoiceLastFallbackErrors,
   VoicePhoneDestination,
   VoicePromptStageId,
   VoiceReadinessCheck,
@@ -238,6 +239,7 @@ const LEGACY_ESCALATION_RULE_ID = "legacy";
 const LEGACY_ESCALATION_CONDITION = "The caller asks for a person.";
 
 const E164_PATTERN = /^\+[1-9]\d{6,14}$/;
+const EMAIL_PATTERN = /^[^\s@,;<>()[\]]+@[^\s@,;<>()[\]]+\.[^\s@,;<>()[\]]+$/;
 const SIP_DOMAIN_PATTERN =
   /^(?=.{1,200}$)([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/;
 const DTMF_PATTERN = /^[0-9*#w]*$/;
@@ -247,7 +249,7 @@ const SIP_DID_PATTERN = /^\+?\d{3,15}$/;
 const hasControlCharacter = (value: string): boolean => {
   for (const character of value) {
     const code = character.codePointAt(0) ?? 0;
-    if (code <= 0x1f || code === 0x7f) return true;
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true;
   }
   return false;
 };
@@ -266,6 +268,32 @@ const toSipTargetType = (value: unknown): VoiceSipTargetType =>
 
 /** Reports whether a value is an E.164 phone number, as the backend requires. */
 export const isE164Number = (value: string): boolean => E164_PATTERN.test(value.trim());
+
+/** Reports whether a value is a single valid support team email address. */
+export const isValidEscalationEmail = (value: string): boolean => {
+  const email = value.trim();
+  return (
+    email.length > 0 &&
+    email.length <= VOICE_ESCALATION_LIMITS.maxLastFallbackEmailLength &&
+    !hasControlCharacter(email) &&
+    EMAIL_PATTERN.test(email)
+  );
+};
+
+/** Inline error for the Last Fallback support team email, mirroring backend publish validation. */
+export const getLastFallbackEmailErrors = (email: string): VoiceLastFallbackErrors => {
+  const value = email.trim();
+  if (!value) return { email: "Enter the support team email address." };
+  if (value.length > VOICE_ESCALATION_LIMITS.maxLastFallbackEmailLength) {
+    return {
+      email: `Keep the email address within ${VOICE_ESCALATION_LIMITS.maxLastFallbackEmailLength} characters.`,
+    };
+  }
+  if (!isValidEscalationEmail(value)) {
+    return { email: "Enter a valid email address, for example example@company.com." };
+  }
+  return {};
+};
 
 /** Reports whether a value is a Twilio SIP domain, as the backend requires. */
 export const isValidSipDomain = (value: string): boolean => SIP_DOMAIN_PATTERN.test(value.trim());

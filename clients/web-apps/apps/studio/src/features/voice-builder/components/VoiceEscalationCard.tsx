@@ -37,6 +37,7 @@ import {
   createEscalationRule,
   getDestinationErrors,
   getEscalationRuleErrors,
+  getLastFallbackEmailErrors,
   hasUnreadableEscalationRules,
   readEscalationRules,
   resolveSipCallTo,
@@ -194,6 +195,7 @@ export const VoiceEscalationCard = () => {
         )}
 
         <EscalationFallbackFields />
+        <LastFallbackFields />
       </div>
 
       {!enabled && rules.length > 0 && (
@@ -566,6 +568,55 @@ const EscalationFallbackFields = () => {
             onChange={messageField.onChange}
           />
         </VoiceField>
+      )}
+    </div>
+  );
+};
+
+const LastFallbackFields = () => {
+  const { field: enabledField } = useController({
+    name: VOICE_FIELDS.escalationLastFallbackEnabled,
+  });
+  const { field: emailField } = useController({ name: VOICE_FIELDS.escalationLastFallbackEmail });
+  const enabled = enabledField.value === true;
+  const email = typeof emailField.value === "string" ? emailField.value : "";
+  const errors = enabled ? getLastFallbackEmailErrors(email) : {};
+  const id = useId();
+
+  return (
+    <div className="space-y-2 rounded-md border border-dashed border-line p-2.5">
+      <div className="flex items-center justify-between gap-3 text-hint text-ink-2">
+        <span>Last Fallback</span>
+        <Switch
+          size="sm"
+          checked={enabled}
+          onCheckedChange={enabledField.onChange}
+          aria-label="Enable last fallback"
+        />
+      </div>
+      {enabled && (
+        <div className="space-y-2">
+          <VoiceField
+            id={`${id}-last-fallback-email`}
+            label="Support team email"
+            error={errors.email}
+          >
+            <Input
+              id={`${id}-last-fallback-email`}
+              type="email"
+              fieldSize="sm"
+              value={email}
+              maxLength={VOICE_ESCALATION_LIMITS.maxLastFallbackEmailLength}
+              placeholder="example@company.com"
+              aria-invalid={Boolean(errors.email)}
+              onChange={(event) => emailField.onChange(event.target.value)}
+            />
+          </VoiceField>
+          <p className="text-hint text-muted-foreground">
+            When every escalation destination fails, the agent emails a support case to this
+            address. Select the Send Email tool on the Tools tab so the agent can send it.
+          </p>
+        </div>
       )}
     </div>
   );

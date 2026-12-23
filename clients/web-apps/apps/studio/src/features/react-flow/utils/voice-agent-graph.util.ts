@@ -138,6 +138,8 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
     { key: "__EscalationCondition__Voice", value: "" },
     { key: "__EscalationFallback__Voice", value: "reprompt" },
     { key: "__EscalationFallbackMessage__Voice", value: "" },
+    { key: "__EscalationLastFallbackEnabled__Voice", value: false },
+    { key: "__EscalationLastFallbackEmail__Voice", value: "" },
     { key: "__TranscriptWebhookEnabled__Voice", value: false },
     { key: "__TranscriptWebhookUrl__Voice", value: "" },
     { key: "__TranscriptWebhookSecret__Voice", value: "" },

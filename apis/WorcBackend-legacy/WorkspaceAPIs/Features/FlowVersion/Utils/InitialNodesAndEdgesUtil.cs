@@ -327,6 +327,8 @@ public static class InitialNodesAndEdgesUtil
             new { Key = "__EscalationCondition__Voice", Value = (object?)"" },
             new { Key = "__EscalationFallback__Voice", Value = (object?)"reprompt" },
             new { Key = "__EscalationFallbackMessage__Voice", Value = (object?)"" },
+            new { Key = "__EscalationLastFallbackEnabled__Voice", Value = (object?)false },
+            new { Key = "__EscalationLastFallbackEmail__Voice", Value = (object?)"" },
             new { Key = "__TranscriptWebhookEnabled__Voice", Value = (object?)false },
             new { Key = "__TranscriptWebhookUrl__Voice", Value = (object?)"" },
             new { Key = "__RedactionTranscriptEnabled__Voice", Value = (object?)true },

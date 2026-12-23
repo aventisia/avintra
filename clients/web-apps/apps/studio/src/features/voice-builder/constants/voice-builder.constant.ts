@@ -27,6 +27,8 @@ export const VOICE_FIELDS = {
   escalationCondition: "__EscalationCondition__Voice",
   escalationFallback: "__EscalationFallback__Voice",
   escalationFallbackMessage: "__EscalationFallbackMessage__Voice",
+  escalationLastFallbackEnabled: "__EscalationLastFallbackEnabled__Voice",
+  escalationLastFallbackEmail: "__EscalationLastFallbackEmail__Voice",
   firstSpeaker: "__FirstSpeaker__Voice",
   introduction: "__Introduction__Voice",
   engineMode: "__EngineMode__Voice",
@@ -121,6 +123,7 @@ export const VOICE_ESCALATION_LIMITS = {
   maxConditionLength: 300,
   maxDtmfLength: 32,
   maxFallbackMessageLength: 500,
+  maxLastFallbackEmailLength: 254,
 } as const;
 
 export const VOICE_SIP_TARGET_LABELS: Record<VoiceSipTargetType, string> = {
