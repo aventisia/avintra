@@ -1,3 +1,4 @@
+import type { TwoFactorMethodEnum } from "../../enums";
 import type { UserSessionDto } from "./user-session-dto";
 
 /** Public outcome of a social sign-in attempt */
@@ -10,6 +11,12 @@ interface SocialCallbackDto {
 
   /** Verification code the client must confirm for the TwoFARequired and LinkCodeRequired outcomes */
   verificationCodeId: string | null;
+
+  /** How the two-step code is delivered for a TwoFARequired outcome */
+  method: TwoFactorMethodEnum | null;
+
+  /** Token binding the two-step challenge to the resolved sign-in */
+  challengeId: string | null;
 
   /** Account email the code was sent to */
   email: string | null;

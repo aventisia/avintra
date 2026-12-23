@@ -1,19 +1,21 @@
 import { create } from "zustand";
 
+import type { TwoFactorMethod } from "../utils/two-factor.util";
+
 type AuthIntent = "sign-in" | "sign-up" | "reset";
 
 type AuthStep =
   "start" | "password" | "create" | "code" | "new-password" | "social-only" | "set-password";
 
 type EmailCodeChallenge = {
-  purpose: "verify-email" | "reset-pwd" | "two-fa";
+  purpose: "verify-email" | "reset-pwd";
   email: string;
   codeId: string;
   requestType: string;
 };
 
-type SocialCodeChallenge = {
-  purpose: "social-link" | "social-two-fa";
+type SocialLinkCodeChallenge = {
+  purpose: "social-link";
   email: string;
   codeId: string;
   provider: string;
@@ -21,7 +23,30 @@ type SocialCodeChallenge = {
   hasPlanIntent: boolean;
 };
 
-type CodeChallenge = EmailCodeChallenge | SocialCodeChallenge;
+type TwoFactorCodeChallenge = {
+  purpose: "two-fa";
+  email: string;
+  method: TwoFactorMethod;
+  challengeId: string;
+  codeId: string | null;
+};
+
+type SocialTwoFactorCodeChallenge = {
+  purpose: "social-two-fa";
+  email: string;
+  method: TwoFactorMethod;
+  challengeId: string;
+  codeId: string | null;
+  provider: string;
+  redirectUrl: string | null;
+  hasPlanIntent: boolean;
+};
+
+type CodeChallenge =
+  | EmailCodeChallenge
+  | SocialLinkCodeChallenge
+  | TwoFactorCodeChallenge
+  | SocialTwoFactorCodeChallenge;
 
 type CodePurpose = CodeChallenge["purpose"];
 
@@ -31,7 +56,7 @@ type State = {
   /** The email the flow is running for; kept on "change email" so the start step can prefill it */
   email: string;
 
-  /** Held in memory only, to create the account after its email is verified or to resend a 2FA code */
+  /** Held in memory only, to create the account after its email is verified */
   pwd: string;
 
   /** Whether the email belongs to an account with no password, so "back to sign in" has nowhere to go */
@@ -48,7 +73,6 @@ type Actions = {
   continueAs: (email: string, step: AuthStep, socialLoginProvider?: string | null) => void;
   setPwd: (pwd: string) => void;
   startCodeChallenge: (codeChallenge: CodeChallenge) => void;
-  refreshCodeId: (codeId: string) => void;
   changeEmail: () => void;
   reset: () => void;
 };
@@ -81,10 +105,6 @@ const useAuthStore = create<State & Actions>((set) => ({
   setPwd: (pwd) => set({ pwd }),
   startCodeChallenge: (codeChallenge) =>
     set({ codeChallenge, email: codeChallenge.email, step: "code" }),
-  refreshCodeId: (codeId) =>
-    set((state) => ({
-      codeChallenge: state.codeChallenge ? { ...state.codeChallenge, codeId } : null,
-    })),
   changeEmail: () => set((state) => ({ ...initialState, email: state.email })),
   reset: () => set(initialState),
 }));
@@ -95,6 +115,8 @@ export {
   type CodeChallenge,
   type CodePurpose,
   type EmailCodeChallenge,
-  type SocialCodeChallenge,
+  type SocialLinkCodeChallenge,
+  type SocialTwoFactorCodeChallenge,
+  type TwoFactorCodeChallenge,
   useAuthStore,
 };

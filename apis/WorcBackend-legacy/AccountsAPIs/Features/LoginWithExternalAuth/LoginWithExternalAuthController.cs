@@ -6,12 +6,16 @@ public class LoginWithExternalAuthController : BaseApiController
 {
     private readonly ILoginWithExternalAuthService _loginWithExternalAuthService;
     private readonly IAuthService _authService;
+    private readonly ITwoFactorAuthService _twoFactorAuthService;
 
     public LoginWithExternalAuthController(
-        ILoginWithExternalAuthService loginWithExternalAuthService, IAuthService authService)
+        ILoginWithExternalAuthService loginWithExternalAuthService,
+        IAuthService authService,
+        ITwoFactorAuthService twoFactorAuthService)
     {
         _loginWithExternalAuthService = loginWithExternalAuthService;
         _authService = authService;
+        _twoFactorAuthService = twoFactorAuthService;
     }
 
     // Generates an authentication URL for a specified external provider (Azure, Google, Facebook, Twitter).
@@ -95,9 +99,7 @@ public class LoginWithExternalAuthController : BaseApiController
         if (prepareResult.StatusCode != 200 || prepareResult.Data == null)
             return PlainTextError(prepareResult.StatusCode, prepareResult.Message);
 
-        return prepareResult.Data.Outcome == SocialSignInOutcomeEnum.LinkCodeRequired
-            ? await IssueSocialLinkCodeAsync(prepareResult.Data)
-            : await IssueSocialTwoFACodeAsync(prepareResult.Data.Email, prepareResult.Data.Provider);
+        return await IssueSocialLinkCodeAsync(prepareResult.Data);
     }
 
     private async Task<ActionResult<ServiceResponse<SocialCallbackDto>>> CompleteSocialResultAsync(
@@ -115,8 +117,7 @@ public class LoginWithExternalAuthController : BaseApiController
                 return await IssueSocialLinkCodeAsync(socialResult);
 
             case SocialSignInOutcomeEnum.TwoFARequired:
-                return await IssueSocialTwoFACodeAsync(socialResult.Email, socialResult.Provider, socialResult.ReturnUrl,
-                    socialResult.HasPlanIntent);
+                return await IssueSocialTwoFAChallengeAsync(socialResult);
 
             case SocialSignInOutcomeEnum.SsoRequired:
                 return ResultHelper(ServiceResponse<SocialCallbackDto>.Create(
@@ -172,17 +173,18 @@ public class LoginWithExternalAuthController : BaseApiController
             }));
     }
 
-    private async Task<ActionResult<ServiceResponse<SocialCallbackDto>>> IssueSocialTwoFACodeAsync(
-        string email, string provider, string? redirectUrl = null, bool hasPlanIntent = false)
+    private async Task<ActionResult<ServiceResponse<SocialCallbackDto>>> IssueSocialTwoFAChallengeAsync(
+        SocialSignInResultDto socialResult)
     {
-        var createVerificationCodeResult = await _authService.CreateVerificationCodeAsync(new CreateVerificationCodeDto
-        {
-            Email = email,
-            RequestType = VerificationCodeRequestTypesEnum.TwoFA
-        });
+        if (socialResult.User == null)
+            return PlainTextError(401, "Failed to sign you in. Please try again.");
 
-        if (createVerificationCodeResult.Data == null)
-            return PlainTextError(500, createVerificationCodeResult.Message);
+        var challengeResult = await _twoFactorAuthService.CreateSocialChallengeAsync(socialResult.User);
+
+        if (challengeResult.StatusCode != 200 || challengeResult.Data == null)
+            return PlainTextError(challengeResult.StatusCode, challengeResult.Message);
+
+        var challenge = challengeResult.Data;
 
         return ResultHelper(ServiceResponse<SocialCallbackDto>.Create(
             "TwoFA is enabled",
@@ -190,11 +192,13 @@ public class LoginWithExternalAuthController : BaseApiController
             new SocialCallbackDto
             {
                 Status = SocialSignInOutcomeEnum.TwoFARequired.ToString(),
-                Provider = provider,
-                Email = email,
-                VerificationCodeId = createVerificationCodeResult.Data.VerificationCodeId,
-                RedirectUrl = redirectUrl,
-                HasPlanIntent = hasPlanIntent
+                Provider = socialResult.Provider,
+                Email = challenge.Email,
+                VerificationCodeId = challenge.VerificationCodeId,
+                Method = challenge.Method,
+                ChallengeId = challenge.ChallengeId,
+                RedirectUrl = socialResult.ReturnUrl,
+                HasPlanIntent = socialResult.HasPlanIntent
             }));
     }
 

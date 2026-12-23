@@ -752,7 +752,11 @@ public class AuthService : IAuthService
             }
 
             // Convert requestType to EmailTypesEnum
-            var emailType = Enum.Parse<EmailTypesEnum>(requestType.ToString());
+            var emailType = requestType switch
+            {
+                VerificationCodeRequestTypesEnum.TwoFactorSetup => EmailTypesEnum.TwoFA,
+                _ => Enum.Parse<EmailTypesEnum>(requestType.ToString())
+            };
 
             // Failed to send VerificationCode email
             if (!await _emailService.SendEmailUsingTemplate(

@@ -27,5 +27,7 @@ script:post-response {
 }
 
 docs {
-  > The `Verify 2FA Code` endpoint is applicable only when two-factor authentication (2FA) is enabled for the user. Before calling the `Verify 2FA Code` endpoint, you must first authenticate the user by using the login endpoint (via `Login with pwd` or any supported single sign-on method).
+  > Verifies the emailed two-factor code for an email challenge (whether password or social sign-in) and
+  > creates the session. The challenge returned by Login with pwd or the social callback must have
+  > `method: "Email"` and a `verificationCodeId`; authenticator challenges use `Verify authenticator code`.
 }

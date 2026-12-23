@@ -1,0 +1,23 @@
+meta {
+  name: Two factor email code when off
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/me/two-factor/email-code
+  body: none
+  auth: none
+}
+
+tests {
+  test("refuses to send a turn-off code when two-factor is already off", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(String(res.getBody())).to.contain("Two-factor authentication is already off");
+  });
+}
+
+docs {
+  > Calls the turn-off email-code endpoint after two-factor is already off and checks that it answers
+  > 400 without sending a code. Run after `Two factor turn off` on an account with two-factor off.
+}
