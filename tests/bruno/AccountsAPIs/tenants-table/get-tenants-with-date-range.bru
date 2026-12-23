@@ -1,0 +1,33 @@
+meta {
+  name: Get tenants with a date-only range
+  type: http
+  seq: 25
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant?startDate=2026-11-22&endDate=2026-12-22
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns the tenant list", function() {
+    const body = res.getBody();
+
+    expect(body.message).to.equal("Tenants retrieved successfully");
+    expect(body.data).to.be.an("array");
+  });
+}
+
+docs {
+  > The workspace Tenants page sends date-only query parameters; the API normalizes them to UTC so
+  > Npgsql accepts the credit-usage date filter on servers with a non-UTC local offset.
+}

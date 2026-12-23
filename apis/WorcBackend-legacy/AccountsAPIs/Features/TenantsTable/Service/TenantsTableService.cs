@@ -54,6 +54,10 @@ public class TenantsTableService : ITenantsTableService
                 tenantFilterQuery.EndDate = DateTime.UtcNow.Date;
             }
 
+            // IMPORTANT NOTE: Npgsql only writes UTC DateTimeOffset values; query dates bind with the server's local offset.
+            tenantFilterQuery.StartDate = new DateTimeOffset(tenantFilterQuery.StartDate.Value.Date, TimeSpan.Zero);
+            tenantFilterQuery.EndDate = new DateTimeOffset(tenantFilterQuery.EndDate.Value.Date, TimeSpan.Zero);
+
             // Fetch the list of tenants 
             var tenants = await _unitOfWork.TenantRepo
                 .GetByConditionAsync(w => true)
@@ -211,7 +215,7 @@ public class TenantsTableService : ITenantsTableService
 
                 tenantsTableDto.LastLoginDate = lastUsedDates.Count > 0
                     ? lastUsedDates.Max()
-                    : null;
+                    : tenant.LastModifiedOn > tenant.CreatedOn ? tenant.LastModifiedOn : tenant.CreatedOn;
 
                 return tenantsTableDto;
             }).ToList();
@@ -294,7 +298,7 @@ public class TenantsTableService : ITenantsTableService
         try
         {
             // Retrieve all tenants from the repository
-            var tenants = await _unitOfWork.TenantRepo.GetByConditionAsync(w => w.IsEditable && !w.IsDefault).ToListAsync();
+            var tenants = await _unitOfWork.TenantRepo.GetByConditionAsync(w => w.IsEditable && !w.IsDefault && !w.IsArchived).ToListAsync();
 
             // If a specific tenant type is provided, filter the tenants accordingly
             if (tenantType.HasValue)
@@ -330,7 +334,7 @@ public class TenantsTableService : ITenantsTableService
         {
             // Retrieve all tenants from the repository
             var tenants = await _unitOfWork.TenantRepo.GetByConditionAsync(t =>
-            t.IsEditable && !t.IsDefault && (string.IsNullOrWhiteSpace(searchOption.UserInput) || t.Name.ToLower().Contains(searchOption.UserInput.ToLower()))).ToListAsync();
+            t.IsEditable && !t.IsDefault && !t.IsArchived && (string.IsNullOrWhiteSpace(searchOption.UserInput) || t.Name.ToLower().Contains(searchOption.UserInput.ToLower()))).ToListAsync();
 
             // Map the filtered tenant list to SelectOption and update the response
             serviceResponse.Data = tenants.Adapt<IEnumerable<SelectOption>>();
@@ -592,6 +596,107 @@ public class TenantsTableService : ITenantsTableService
         return null;
     }
 
+    public async Task<ServiceResponse<bool>> ArchiveTenantAsync(Guid id)
+    {
+        var serviceResponse = ServiceResponse<bool>.Create("Failed to archive tenant", 500);
+
+        try
+        {
+            var tenant = await _unitOfWork.TenantRepo
+                .GetByConditionAsync(w =>
+                    w.IsEditable &&
+                    !w.IsDefault &&
+                    w.Id != _currentTenantService.CurrentTenantId &&
+                    w.Id == id)
+                .SingleOrDefaultAsync();
+
+            if (tenant == null)
+                return serviceResponse.Update("Tenant does not exist", 404);
+
+            if (tenant.IsArchived)
+            {
+                await TenantsTableHelpers.TerminateTenantUserSessionsAsync(_unitOfWork, tenant.Id);
+                return serviceResponse.Update("Tenant archived", 200, true);
+            }
+
+            tenant.IsArchived = true;
+            tenant.LastModifiedByUserId = _userId;
+            tenant.LastModifiedOn = DateTimeOffset.UtcNow;
+            _unitOfWork.TenantRepo.Update(tenant);
+
+            var saved = false;
+            try
+            {
+                await _unitOfWork.ExecuteInTransactionAsync(async () =>
+                {
+                    saved = await _unitOfWork.SaveAsync();
+                    if (!saved) return;
+
+                    await TenantsTableHelpers.TerminateTenantUserSessionsAsync(_unitOfWork, tenant.Id);
+                });
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                _unitOfWork.TenantRepo.Detach(tenant);
+                return serviceResponse.Update("Tenant changed while archiving. Please reload and try again.", 409);
+            }
+
+            if (!saved)
+                return serviceResponse.Update("Failed to archive tenant", 500);
+
+            return serviceResponse.Update("Tenant archived", 200, true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to archive tenant {TenantId}.", id);
+            return serviceResponse;
+        }
+    }
+
+    public async Task<ServiceResponse<bool>> RestoreTenantAsync(Guid id)
+    {
+        var serviceResponse = ServiceResponse<bool>.Create("Failed to restore tenant", 500);
+
+        try
+        {
+            var tenant = await _unitOfWork.TenantRepo
+                .GetByConditionAsync(w =>
+                    w.IsEditable &&
+                    !w.IsDefault &&
+                    w.Id == id)
+                .SingleOrDefaultAsync();
+
+            if (tenant == null)
+                return serviceResponse.Update("Tenant does not exist", 404);
+
+            if (!tenant.IsArchived)
+                return serviceResponse.Update("Tenant restored", 200, true);
+
+            tenant.IsArchived = false;
+            tenant.LastModifiedByUserId = _userId;
+            tenant.LastModifiedOn = DateTimeOffset.UtcNow;
+            _unitOfWork.TenantRepo.Update(tenant);
+
+            try
+            {
+                if (!await _unitOfWork.SaveAsync())
+                    return serviceResponse.Update("Failed to restore tenant", 500);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                _unitOfWork.TenantRepo.Detach(tenant);
+                return serviceResponse.Update("Tenant changed while restoring. Please reload and try again.", 409);
+            }
+
+            return serviceResponse.Update("Tenant restored", 200, true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to restore tenant {TenantId}.", id);
+            return serviceResponse;
+        }
+    }
+
     // Disable multiple tenants by their IDs.
     public async Task<ServiceResponse<bool>> DisableTenantsAsync(List<Guid> ids)
     {
@@ -608,6 +713,7 @@ public class TenantsTableService : ITenantsTableService
             var tenants = await _unitOfWork.TenantRepo
                                             .GetByConditionAsync(w =>
                                                 w.IsDefault == false &&
+                                                !w.IsArchived &&
                                                 ids.Contains(w.Id))
                                             .ToListAsync();
 

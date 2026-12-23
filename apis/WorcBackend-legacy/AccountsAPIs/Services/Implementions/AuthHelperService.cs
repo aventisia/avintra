@@ -22,13 +22,18 @@ public class AuthHelperService : IAuthHelperService
         _environmentConfig = environmentConfig;
     }
 
-    // Validates the null, disabled, and expired status of a tenant.
+    // Validates the null, archived, disabled, and expired status of a tenant.
     public bool IsUserTenantValid(Tenant tenant, string userName)
     {
         try
         {
             // Tenant is null
             if (tenant == null)
+            {
+                return false;
+            }
+
+            if (tenant.IsArchived)
             {
                 return false;
             }
@@ -64,6 +69,11 @@ public class AuthHelperService : IAuthHelperService
         if (IsDeactivated(user.DeactivatedOn))
         {
             return "Your account is deleted. Please contact support adminstrator";
+        }
+
+        if (user.TenantId != null && user.Tenant?.IsArchived == true)
+        {
+            return TenantsTableHelpers.ArchivedTenantMessage;
         }
 
         if (user.TenantId != null && !IsUserTenantValid(user.Tenant, user.UserName))

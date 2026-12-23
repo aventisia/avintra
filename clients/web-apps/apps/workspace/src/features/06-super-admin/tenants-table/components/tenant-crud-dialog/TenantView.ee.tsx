@@ -18,6 +18,7 @@ import {
 } from "@avplatform/ui/record-sheet";
 import { formatDate, formatRelativeTime } from "@avplatform/ui/utils";
 import {
+  ArchiveIcon,
   CalendarBlankIcon,
   CalendarCheckIcon,
   ClockCounterClockwiseIcon,
@@ -105,19 +106,25 @@ export const TenantView = ({ rowId }: TenantViewProps) => {
     tenant.renewalDate && new Date(tenant.renewalDate).getFullYear() >= 1900
       ? tenant.renewalDate
       : undefined;
+  const isArchived = Boolean(tenant.isArchived);
+  const isDisabled = Boolean(tenant.isDisabled);
 
   return (
     <RecordSheet>
       <RecordSummary>
         <RecordStatusHero
-          Icon={IdentificationCardIcon}
-          tone={tenant.isDisabled ? "neutral" : "ok"}
-          title={tenant.isDisabled ? "Disabled" : "Active"}
+          Icon={isArchived ? ArchiveIcon : IdentificationCardIcon}
+          tone={isArchived || isDisabled ? "neutral" : "ok"}
+          title={isArchived ? "Archived" : isDisabled ? "Disabled" : "Active"}
           description={
-            renewalDate ? `Contract renews ${formatRelativeTime(renewalDate)}` : undefined
+            isArchived
+              ? "Sign-in and active sessions are blocked until the tenant is restored."
+              : renewalDate
+                ? `Contract renews ${formatRelativeTime(renewalDate)}`
+                : undefined
           }
-          detail={renewalDate && formatDate(renewalDate, true)}
-          isMuted={tenant.isDisabled}
+          detail={!isArchived && renewalDate ? formatDate(renewalDate, true) : undefined}
+          isMuted={isArchived || isDisabled}
         />
         <RecordFactGrid>
           <RecordFact Icon={GlobeIcon} label="Domain" value={tenant.domain} />

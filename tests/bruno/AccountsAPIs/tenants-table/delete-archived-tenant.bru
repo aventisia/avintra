@@ -1,0 +1,32 @@
+meta {
+  name: Delete archived tenant
+  type: http
+  seq: 24
+}
+
+delete {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant/records?tenantId={{ARCHIVE_DELETE_TENANT_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("deletes the archived tenant", function() {
+    const body = res.getBody();
+
+    expect(body.data).to.equal(true);
+    expect(body.message).to.equal("Tenant deleted successfully");
+  });
+}
+
+docs {
+  > An archived tenant can still be deleted by a super admin.
+}

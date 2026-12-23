@@ -1,0 +1,25 @@
+meta {
+  name: Archive tenant for delete check
+  type: http
+  seq: 23
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant/{{ARCHIVE_DELETE_TENANT_ID}}/archive
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("marks the tenant archived", function() {
+    expect(res.getBody().data).to.equal(true);
+  });
+}
