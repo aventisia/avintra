@@ -237,6 +237,14 @@ one path: WorkspaceAPIs creates the Twilio call, and the media gateway in
 out after 45 s. A failed primary tries the fallback destination once, then the spoken
 fallback runs. `aclose` cancels a leg that is still ringing when the call ends.
 
+When the resolved settings enable `lastFallback`, a live call where the rule's primary and
+fallback destinations all fail returns a `transfer_to_human` instruction to use the
+configured Send Email tool to email the support address, then tell the caller the case was
+created only after the email succeeds. The agent prompt carries the same guidance. If the
+tool is unavailable or fails, the model uses the configured spoken fallback and does not
+claim a case was created; for the `end` fallback it calls `end_call` before the goodbye so
+the call still closes. Test mode still simulates the transfer and never emails.
+
 The worker never sees the Twilio credential, caller ID, SIP domain, or From number; it
 sends only the resolved E.164 number or `sip:` URI and optional DTMF. The transfer token
 is scoped to one conversation and expires after one hour.

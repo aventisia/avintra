@@ -4,11 +4,12 @@ import { TableCNHeading } from "@avplatform/ui/table-cn";
 import { MagnifyingGlassIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { type ReactNode, useMemo, useState } from "react";
 
+import { ProviderSearchInput } from "@/components/provider-search-input/ProviderSearchInput";
+
 import { modelProviderDefinitions } from "../constants/model-provider-definitions";
 import { useFetchModelProviders } from "../hooks/useFetchModelProviders";
 import { type ProviderCardEntry, groupProviderCards } from "../utils/provider-cards.util";
 import { ProviderCard } from "./ProviderCard";
-import { ProviderSearchInput } from "./ProviderSearchInput";
 
 const GRID_CLASS = "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4";
 

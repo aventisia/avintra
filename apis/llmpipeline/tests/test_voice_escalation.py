@@ -18,17 +18,26 @@ from uuid import UUID
 
 import pytest
 
+from voice_agent.chat_bridge import voice_system_prompt
 from voice_agent.escalation import coordinator as coordinator_module
 from voice_agent.escalation import telephony_client
 from voice_agent.escalation.coordinator import (
     DEFAULT_FALLBACK_MESSAGE,
+    END_MESSAGE,
     REPROMPT_MESSAGE,
     WORKING_LINE,
     TransferCoordinator,
 )
+from voice_agent.escalation.last_fallback import (
+    LAST_FALLBACK_CONFIRMATION,
+    last_fallback_prompt,
+    last_fallback_tool_instruction,
+)
 from voice_agent.escalation.models import (
     Destination,
     EscalationSettings,
+    LastFallback,
+    LastFallbackRequest,
     PhoneDestination,
     SipDestination,
     TransferOutcome,
@@ -36,7 +45,9 @@ from voice_agent.escalation.models import (
 )
 from voice_agent.escalation.rules import select_rule
 from voice_agent.escalation.telephony_client import TelephonyClient, TransferStart
+from voice_agent.escalation.tool import pipeline_transfer_tool, realtime_transfer_tool
 from voice_agent.escalation.twilio import HUMAN_LEG_TIMEOUT_SECONDS, TwilioTransferHandler
+from voice_agent.handover import manager_instructions
 from voice_agent.metadata import VoiceJobClaims
 
 TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
@@ -67,8 +78,13 @@ def _claims(*, mode: str = "live") -> VoiceJobClaims:
     )
 
 
-def _instructions(*, fallback: str = "reprompt", message: str = "") -> dict:
-    return {
+def _instructions(
+    *,
+    fallback: str = "reprompt",
+    message: str = "",
+    last_fallback: dict | None = None,
+) -> dict:
+    instructions = {
         "enabled": True,
         "rules": [
             {
@@ -83,6 +99,9 @@ def _instructions(*, fallback: str = "reprompt", message: str = "") -> dict:
         "fallback": fallback,
         "fallbackMessage": message,
     }
+    if last_fallback is not None:
+        instructions["lastFallback"] = last_fallback
+    return instructions
 
 
 class _Recorder:
@@ -198,6 +217,252 @@ def test_parse_settings_caps_rules_and_disables_an_empty_set() -> None:
     assert parse_settings({"enabled": True, "rules": []}).active is False
     assert parse_settings({"enabled": False, "rules": many["rules"]}).active is False
     assert parse_settings(None).active is False
+
+
+def test_parse_settings_reads_a_valid_last_fallback() -> None:
+    settings = parse_settings(
+        _instructions(
+            fallback="message",
+            message="No one is free.",
+            last_fallback={"enabled": True, "email": " support@company.com "},
+        )
+    )
+
+    assert settings.last_fallback == LastFallback(email="support@company.com")
+    assert parse_settings(
+        _instructions(last_fallback={"enabled": False, "email": "support@company.com"})
+    ).last_fallback is None
+    assert parse_settings(
+        _instructions(last_fallback={"enabled": True, "email": "not-an-email"})
+    ).last_fallback is None
+    assert parse_settings(
+        _instructions(last_fallback={"enabled": True, "email": "support@company"})
+    ).last_fallback is None
+    assert parse_settings(
+        _instructions(
+            last_fallback={"enabled": True, "email": f"{'a' * 243}@company.com"}
+        )
+    ).last_fallback is None
+    for email in (
+        "support@.com",
+        "support@company.com\u007f",
+        "support@company.com\u0080",
+        "support@company.com\u009f",
+    ):
+        assert parse_settings(
+            _instructions(last_fallback={"enabled": True, "email": email})
+        ).last_fallback is None
+    assert parse_settings(
+        {
+            "enabled": False,
+            "rules": settings.rules,
+            "lastFallback": {"enabled": True, "email": "support@company.com"},
+        }
+    ).last_fallback is None
+
+
+def test_all_destinations_failing_hands_off_to_last_fallback_without_speaking(
+) -> None:
+    session = _Session(
+        _instructions(
+            fallback="message",
+            message="A teammate will call you back.",
+            last_fallback={"enabled": True, "email": "support@company.com"},
+        ),
+        mode="live",
+    )
+    coordinator = _coordinator(
+        session,
+        [
+            TransferOutcome(False, "timeout", "phone"),
+            TransferOutcome(False, "sip_rejected", "sip"),
+        ],
+    )
+
+    outcome = asyncio.run(coordinator.transfer("caller asked for billing", "rule-1"))
+
+    assert outcome.ok is False
+    assert outcome.last_fallback == LastFallbackRequest(
+        support_email="support@company.com",
+        fallback_message="A teammate will call you back.",
+    )
+    assert session.spoken == [WORKING_LINE]
+    assert coordinator.suppresses_reply is False
+    assert coordinator.is_idle is True
+
+
+def test_a_connected_transfer_does_not_trigger_last_fallback() -> None:
+    session = _Session(
+        _instructions(
+            last_fallback={"enabled": True, "email": "support@company.com"}
+        ),
+        mode="live",
+    )
+    coordinator = _coordinator(
+        session,
+        [TransferOutcome(True, "connected", "phone")],
+    )
+
+    outcome = asyncio.run(coordinator.transfer("caller asked for billing", "rule-1"))
+
+    assert outcome.ok is True
+    assert outcome.last_fallback is None
+    assert session.spoken == [WORKING_LINE]
+
+
+def test_test_mode_simulation_does_not_trigger_last_fallback(monkeypatch) -> None:
+    monkeypatch.setattr(coordinator_module, "SIMULATED_DELAY_SECONDS", 0)
+    session = _Session(
+        _instructions(
+            last_fallback={"enabled": True, "email": "support@company.com"}
+        ),
+        mode="test",
+    )
+    coordinator = _coordinator(session)
+
+    outcome = asyncio.run(coordinator.transfer("caller asked for billing", "rule-1"))
+
+    assert outcome.code == "simulated"
+    assert outcome.last_fallback is None
+    assert session.spoken == [WORKING_LINE, REPROMPT_MESSAGE]
+
+
+def test_last_fallback_uses_the_configured_spoken_fallback_on_email_failure() -> None:
+    session = _Session(
+        _instructions(
+            fallback="end",
+            last_fallback={"enabled": True, "email": "support@company.com"},
+        ),
+        mode="live",
+    )
+    coordinator = _coordinator(
+        session,
+        [
+            TransferOutcome(False, "timeout", "phone"),
+            TransferOutcome(False, "timeout", "sip"),
+        ],
+    )
+
+    outcome = asyncio.run(coordinator.transfer("caller asked for billing", "rule-1"))
+
+    assert outcome.last_fallback == LastFallbackRequest(
+        support_email="support@company.com",
+        fallback_message=END_MESSAGE,
+        ends_call=True,
+    )
+    instruction = last_fallback_tool_instruction(outcome.last_fallback)
+    assert "end_call" in instruction
+    assert END_MESSAGE in instruction
+
+
+def test_last_fallback_end_call_guidance_is_only_for_end_fallback() -> None:
+    end_prompt = last_fallback_prompt(
+        _instructions(
+            fallback="end",
+            last_fallback={"enabled": True, "email": "support@company.com"},
+        )
+    )
+    assert end_prompt is not None
+    assert "end_call" in end_prompt
+
+    reprompt_prompt = last_fallback_prompt(
+        _instructions(
+            fallback="reprompt",
+            last_fallback={"enabled": True, "email": "support@company.com"},
+        )
+    )
+    assert reprompt_prompt is not None
+    assert "end_call" not in reprompt_prompt
+
+    reprompt_instruction = last_fallback_tool_instruction(
+        LastFallbackRequest(
+            support_email="support@company.com",
+            fallback_message=REPROMPT_MESSAGE,
+        )
+    )
+    assert "end_call" not in reprompt_instruction
+
+
+def test_last_fallback_guidance_and_tool_instruction_name_the_support_email_and_confirmation() -> None:
+    raw = _instructions(
+        last_fallback={"enabled": True, "email": "support@company.com"}
+    )
+    prompt = last_fallback_prompt(raw)
+    assert prompt is not None
+    assert "support@company.com" in prompt
+    assert LAST_FALLBACK_CONFIRMATION in prompt
+    assert last_fallback_prompt(None) is None
+    assert last_fallback_prompt(
+        _instructions(last_fallback={"enabled": False, "email": "support@company.com"})
+    ) is None
+
+    instruction = last_fallback_tool_instruction(
+        LastFallbackRequest(
+            support_email="support@company.com",
+            fallback_message="Please try again later.",
+        )
+    )
+    assert "support@company.com" in instruction
+    assert LAST_FALLBACK_CONFIRMATION in instruction
+    assert "Please try again later." in instruction
+
+    agent = {
+        "persona": {"systemPrompt": "Help the caller."},
+        "escalation": raw,
+    }
+    assert "support@company.com" in (voice_system_prompt(agent) or "")
+    manager = {"escalation": raw}
+    assert "support@company.com" in manager_instructions(manager, "Context")
+
+
+def test_pipeline_transfer_tool_returns_the_last_fallback_instruction() -> None:
+    session = _Session(
+        _instructions(
+            last_fallback={"enabled": True, "email": "support@company.com"}
+        ),
+        mode="live",
+    )
+    coordinator = _coordinator(
+        session,
+        [
+            TransferOutcome(False, "timeout", "phone"),
+            TransferOutcome(False, "timeout", "sip"),
+        ],
+    )
+    tool = pipeline_transfer_tool(coordinator)
+
+    result = asyncio.run(
+        tool.ainvoke({"reason": "caller asked for billing", "rule_id": "rule-1"})
+    )
+
+    assert isinstance(result, str)
+    assert "support@company.com" in result
+    assert LAST_FALLBACK_CONFIRMATION in result
+    assert session.spoken == [WORKING_LINE]
+
+
+def test_realtime_transfer_tool_requests_a_reply_only_for_last_fallback() -> None:
+    session = _Session(
+        _instructions(
+            last_fallback={"enabled": True, "email": "support@company.com"}
+        ),
+        mode="live",
+    )
+    coordinator = _coordinator(
+        session,
+        [
+            TransferOutcome(False, "timeout", "phone"),
+            TransferOutcome(False, "timeout", "sip"),
+        ],
+    )
+    tool = realtime_transfer_tool(coordinator)
+
+    result = asyncio.run(
+        tool(reason="caller asked for billing", rule_id="rule-1")
+    )
+
+    assert "support@company.com" in result.output
+    assert result.reply_required is True
 
 
 def test_parse_settings_skips_unknown_or_missing_phone_destinations_but_keeps_an_unresolved_sip_rule() -> None:

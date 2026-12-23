@@ -98,6 +98,11 @@ public static class VoiceAgentSettingsFactory
             }).ToList(),
             Fallback = config.Fallback,
             FallbackMessage = config.FallbackMessage,
+            LastFallback = new VoiceLastFallbackSettingsDto
+            {
+                Enabled = config.LastFallbackEnabled,
+                Email = config.LastFallbackEmail,
+            },
         };
     }
 

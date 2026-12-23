@@ -94,6 +94,13 @@ describe("createVoiceAgentGraph model defaults", () => {
     expect(readValue(voiceNode, "__RedactionCategories__Voice")).toEqual([]);
   });
 
+  it("starts with escalation Last Fallback off and no support team email", () => {
+    const voiceNode = createVoiceAgentGraph().nodes[0];
+
+    expect(readValue(voiceNode, "__EscalationLastFallbackEnabled__Voice")).toBe(false);
+    expect(readValue(voiceNode, "__EscalationLastFallbackEmail__Voice")).toBe("");
+  });
+
   it("starts the pipeline model at low reasoning effort and leaves realtime at medium", () => {
     const voiceNode = createVoiceAgentGraph().nodes[0];
 

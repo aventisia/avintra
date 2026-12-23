@@ -8,6 +8,7 @@ import {
   getEscalationRuleErrors,
   getInactiveEngineModelFields,
   getInstructionVariables,
+  getLastFallbackEmailErrors,
   getPendingVoiceChecks,
   getPersonaVariables,
   getPromptStageMarks,
@@ -20,6 +21,7 @@ import {
   isE164Number,
   isRealtimeReady,
   isValidDtmf,
+  isValidEscalationEmail,
   readEscalationRules,
   resetInactiveEngineModels,
   resolveSipCallTo,
@@ -673,6 +675,32 @@ describe("escalation validation", () => {
     expect(getEscalationRuleErrors(phoneRule({ condition: "line\nbreak" }))).toMatchObject({
       condition: expect.stringContaining("line breaks"),
     });
+    expect(getEscalationRuleErrors(phoneRule({ condition: "line\u0080break" }))).toMatchObject({
+      condition: expect.stringContaining("control characters"),
+    });
+  });
+
+  it("validates the Last Fallback support team email address", () => {
+    expect(isValidEscalationEmail("support@company.com")).toBe(true);
+    expect(isValidEscalationEmail("  support@company.com  ")).toBe(true);
+    expect(isValidEscalationEmail("support@company")).toBe(false);
+    expect(isValidEscalationEmail("support@company.com;other@company.com")).toBe(false);
+    expect(isValidEscalationEmail("support@company.com\n")).toBe(true);
+    expect(isValidEscalationEmail("line\nbreak@company.com")).toBe(false);
+    expect(isValidEscalationEmail("support@company.com\u007f")).toBe(false);
+    expect(isValidEscalationEmail("support@company.com\u0080")).toBe(false);
+    expect(isValidEscalationEmail("support@company.com\u009f")).toBe(false);
+    expect(isValidEscalationEmail(`${"a".repeat(243)}@company.com`)).toBe(false);
+    expect(getLastFallbackEmailErrors("")).toMatchObject({
+      email: expect.stringContaining("Enter the support team email"),
+    });
+    expect(getLastFallbackEmailErrors("support@company")).toMatchObject({
+      email: expect.stringContaining("valid email"),
+    });
+    expect(getLastFallbackEmailErrors("support@company.com\u0080")).toMatchObject({
+      email: expect.stringContaining("valid email"),
+    });
+    expect(getLastFallbackEmailErrors("support@company.com")).toEqual({});
   });
 });
 
