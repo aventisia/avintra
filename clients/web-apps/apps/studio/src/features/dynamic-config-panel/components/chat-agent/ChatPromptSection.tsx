@@ -1,5 +1,5 @@
 import { BracketsCurlyIcon, IdentificationCardIcon, ListChecksIcon } from "@phosphor-icons/react";
-import { useWatch } from "react-hook-form";
+import { useFormContext, useWatch } from "react-hook-form";
 
 import { useIsVersionHistoryRoute } from "@/features/version-history/hooks/useIsVersionHistoryRoute";
 import { VoiceBuilderSection } from "@/features/voice-builder/components/VoiceBuilderSection";
@@ -58,6 +58,7 @@ const PromptField = ({
 /** Prompt tab: persona, instructions, and the dynamic variables that fill their placeholders. */
 export const ChatPromptSection = ({ tab }: { tab: string }) => {
   const isAgentHistory = useIsVersionHistoryRoute();
+  const { formState } = useFormContext();
   const [role, goal, instructions, variables] = useWatch({ name: WATCHED_FIELDS });
 
   const personaVariables = findPlaceholders([role, goal]);
@@ -79,7 +80,11 @@ export const ChatPromptSection = ({ tab }: { tab: string }) => {
       id={tab}
       action={
         isAgentHistory ? undefined : (
-          <PersonaPromptAction fields={PERSONA_FIELDS} promptTarget="ChatAgentPersona" />
+          <PersonaPromptAction
+            fields={PERSONA_FIELDS}
+            promptTarget="ChatAgentPersona"
+            disabled={formState.disabled}
+          />
         )
       }
       intro={<VoiceTabHeading label="Prompt" title="Who the agent is and how it replies" />}

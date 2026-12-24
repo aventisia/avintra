@@ -1,0 +1,143 @@
+meta {
+  name: Voice agent changed saves add history entries
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/flow-version-history/{{VOICE_HISTORY_VERSION_ID}}/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_HISTORY_TOKEN}}
+}
+
+script:pre-request {
+  const workspaceBase = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("MY_EMAIL"), pwd: bru.getEnvVar("MY_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) throw new Error("Login failed; set MY_EMAIL and MY_PWD");
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+
+  const graph = (introduction) => JSON.stringify({
+    nodes: [
+      {
+        id: "voice-agent-node",
+        type: "aiNode",
+        position: { x: 0, y: 0 },
+        data: {
+          type: "aiNode",
+          category: "AI",
+          name: "CreateVoiceAIAgent",
+          label: "Voice Agent",
+          description: "Voice agent history check",
+          inputs: [{ key: "__VoiceIntroduction__", value: introduction }],
+          outputs: [],
+        },
+      },
+    ],
+    edges: [],
+    viewport: { x: 0, y: 0, zoom: 1 },
+  });
+
+  const flow = await bru.sendRequest({
+    url: `${workspaceBase}/flow`,
+    method: "POST",
+    headers,
+    data: {
+      type: "VoiceAgent",
+      name: `History voice ${Date.now()}`,
+      description: "Flow history rule check for a voice agent",
+    },
+  });
+  const flowId = flow?.data?.data?.id;
+  if (!flowId) throw new Error("Could not create the VoiceAgent flow: " + JSON.stringify(flow?.data));
+
+  const version = await bru.sendRequest({
+    url: `${workspaceBase}/flow-version/create`,
+    method: "POST",
+    headers,
+    data: { flowId },
+  });
+  const versionId = version?.data?.data?.id;
+  if (!versionId) {
+    throw new Error("Could not create the VoiceAgent version: " + JSON.stringify(version?.data));
+  }
+
+  const save = async (reactFlowObject) => {
+    const response = await bru.sendRequest({
+      url: `${workspaceBase}/flow/save`,
+      method: "PUT",
+      headers,
+      data: { id: flowId, versionId, thumbnail: "none", reactFlowObject, inputOutputObject: "" },
+    });
+    if (response?.status !== 200) {
+      throw new Error("VoiceAgent save failed: " + JSON.stringify(response?.data ?? response));
+    }
+    return response;
+  };
+
+  await save(graph("Hello from the first voice settings"));
+  await save(graph("Hello from the first voice settings"));
+  await save(graph("Hello from the second voice settings"));
+
+  const list = await bru.sendRequest({
+    url: `${workspaceBase}/flow-version-history/${versionId}/list`,
+    method: "GET",
+    headers,
+  });
+  const entries = list?.data?.data ?? [];
+  if (entries.length !== 2) {
+    throw new Error("Expected 2 VoiceAgent history entries, got " + JSON.stringify(entries));
+  }
+
+  const latest = await bru.sendRequest({
+    url: `${workspaceBase}/flow-version-history/${entries[0].id}`,
+    method: "GET",
+    headers,
+  });
+  const older = await bru.sendRequest({
+    url: `${workspaceBase}/flow-version-history/${entries[1].id}`,
+    method: "GET",
+    headers,
+  });
+
+  bru.setVar("VOICE_HISTORY_FLOW_ID", flowId);
+  bru.setVar("VOICE_HISTORY_VERSION_ID", versionId);
+  bru.setVar("VOICE_HISTORY_TOKEN", token);
+  bru.setVar("VOICE_HISTORY_LATEST", latest?.data?.data?.reactFlowObject);
+  bru.setVar("VOICE_HISTORY_OLDER", older?.data?.data?.reactFlowObject);
+}
+
+tests {
+  test("two changed saves add two entries and an unchanged save adds none", function() {
+    const entries = res.getBody()?.data ?? [];
+    expect(entries.length).to.equal(2);
+  });
+
+  test("the newest entry holds the latest changed settings", function() {
+    expect(bru.getVar("VOICE_HISTORY_LATEST")).to.include("second voice settings");
+    expect(bru.getVar("VOICE_HISTORY_OLDER")).to.include("first voice settings");
+  });
+}
+
+script:post-response {
+  const flowId = bru.getVar("VOICE_HISTORY_FLOW_ID");
+  if (!flowId) return;
+  await bru.sendRequest({
+    url: `${bru.getEnvVar("WORKSPACE_API_BASE_URL")}/flow/${flowId}`,
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${bru.getVar("VOICE_HISTORY_TOKEN")}` },
+  });
+}
+
+docs {
+  > Saves a first change, the same content again, then a second change, and asserts the VoiceAgent
+  > version has two history entries with the newest content first. Removes its flow afterwards.
+}

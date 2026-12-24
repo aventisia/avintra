@@ -90,8 +90,10 @@ const nodeConfigValidators: Record<string, NodeConfigValidator> = {
 export const useNodeConfigValidation = (
   form: UseFormReturn<FieldValues>,
   nodeUniqueName: string,
+  enabled = true,
 ) => {
   useEffect(() => {
+    if (!enabled) return;
     const validate = nodeConfigValidators[nodeUniqueName];
     if (!validate) return;
 
@@ -99,5 +101,5 @@ export const useNodeConfigValidation = (
 
     const subscription = form.watch(() => validate(form));
     return () => subscription.unsubscribe();
-  }, [form, nodeUniqueName]);
+  }, [form, nodeUniqueName, enabled]);
 };

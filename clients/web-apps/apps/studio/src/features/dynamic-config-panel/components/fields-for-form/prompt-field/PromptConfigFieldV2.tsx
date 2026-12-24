@@ -42,6 +42,7 @@ const PromptConfigFieldV2 = ({
 }: PromptConfigFieldV2Props) => {
   const { control } = useFormContext();
   const { field } = useController({ name, control });
+  const isDisabled = Boolean(disabled) || field.disabled;
 
   const { isChatAgent } = useCurrentFlowStore(
     useShallow((state) => ({
@@ -101,10 +102,13 @@ const PromptConfigFieldV2 = ({
             <textarea
               ref={textareaRef}
               value={value}
-              disabled={disabled}
+              disabled={isDisabled}
               spellCheck={false}
               placeholder="Enter the prompt..."
-              onChange={(event) => field.onChange(event.target.value)}
+              onChange={(event) => {
+                if (isDisabled) return;
+                field.onChange(event.target.value);
+              }}
               onScroll={syncScroll}
               className="prompt-editor-scroll absolute inset-0 h-full w-full resize-none overflow-auto whitespace-pre-wrap break-words bg-transparent px-3 py-2 font-mono text-sm text-foreground outline-none placeholder:text-muted-foreground selection:bg-primary/20"
               style={{ lineHeight: `${LINE_HEIGHT}px` }}
@@ -151,7 +155,7 @@ const PromptConfigFieldV2 = ({
         <div className="mt-2 flex items-center justify-start">
           <ChatAgentPromptAction
             name={name}
-            disabled={disabled}
+            disabled={isDisabled}
             promptTarget={isImageAgent ? "ImageAgentPrompt" : "ChatAgentSystemPrompt"}
           />
         </div>

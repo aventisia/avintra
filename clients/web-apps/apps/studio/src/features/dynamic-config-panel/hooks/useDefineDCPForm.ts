@@ -24,7 +24,10 @@ import { useRegisterFormFlush } from "./useRegisterFormFlush";
  */
 export const useDefineDCPForm = (args?: {
   beforeFlush?: (form: UseFormReturn<FieldValues>) => boolean | void;
+  readOnly?: boolean;
 }) => {
+  const readOnly = args?.readOnly ?? false;
+
   // Get node unique name state (required to get config panel data)
   const { nodeId, nodeData, nodeLabel, selectedTab, setSelectedTab } = useDynamicConfigPanelStore(
     useShallow((state) => ({
@@ -114,6 +117,7 @@ export const useDefineDCPForm = (args?: {
   // Define form with zod schema
   const form = useForm<z.infer<typeof nodeConfigZodSchema>>({
     resolver: zodResolver(nodeConfigResolverSchema),
+    disabled: readOnly,
   });
 
   // Reset form values when nodeConfig or inputs/outputs change
@@ -154,17 +158,18 @@ export const useDefineDCPForm = (args?: {
     nodeLabel,
     isLabelDirty,
     beforeFlush: args?.beforeFlush,
+    readOnly,
   });
 
   // Expose the latest flush to boundary handlers (panel close / node switch /
   // tab switch / before Test / before Save).
-  useRegisterFormFlush(flushNow);
+  useRegisterFormFlush(flushNow, !readOnly);
 
-  useNodeConfigValidation(form as unknown as UseFormReturn<FieldValues>, nodeUniqueName);
+  useNodeConfigValidation(form as unknown as UseFormReturn<FieldValues>, nodeUniqueName, !readOnly);
 
   // Publish dirty state for the navigation guard (X / Escape / node switch).
   // Reading formState.isDirty during render subscribes to dirty updates.
-  const isFormDirtyNow = form.formState.isDirty || isLabelDirty;
+  const isFormDirtyNow = !readOnly && (form.formState.isDirty || isLabelDirty);
   useEffect(() => {
     useDynamicConfigPanelStore.getState().setIsFormDirty(isFormDirtyNow);
     return () => {

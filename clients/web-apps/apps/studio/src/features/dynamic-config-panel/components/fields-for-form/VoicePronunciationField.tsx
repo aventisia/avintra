@@ -164,17 +164,17 @@ export const VoicePronunciationField = ({
   const termInputRef = useRef<HTMLInputElement>(null);
   const pronunciationInputRef = useRef<HTMLInputElement>(null);
 
-  const { control, setValue } = useFormContext();
+  const { control, setValue, formState } = useFormContext();
+  const isDisabled = Boolean(disabled) || formState.disabled;
   const value = useWatch({ control, name });
   const { rows, invalidText, source } = toPronunciationRows(value);
 
   const trimmedTerm = termDraft.trim();
   const trimmedPronunciation = pronunciationDraft.trim();
-  const addDisabled = Boolean(disabled) || trimmedTerm === "" || trimmedPronunciation === "";
+  const addDisabled = isDisabled || trimmedTerm === "" || trimmedPronunciation === "";
   const trimmedEditTerm = editTermDraft.trim();
   const trimmedEditPronunciation = editPronunciationDraft.trim();
-  const saveEditDisabled =
-    Boolean(disabled) || trimmedEditTerm === "" || trimmedEditPronunciation === "";
+  const saveEditDisabled = isDisabled || trimmedEditTerm === "" || trimmedEditPronunciation === "";
 
   function hasDuplicateTerm(term: string, excludeIndex?: number): boolean {
     const entries = source ?? [];
@@ -195,7 +195,7 @@ export const VoicePronunciationField = ({
   }
 
   function tryAdd() {
-    if (addDisabled) return;
+    if (isDisabled || addDisabled) return;
     if (hasDuplicateTerm(trimmedTerm.toLowerCase())) return warnDuplicate();
 
     setValue(name, buildPronunciationOnAdd(value, trimmedTerm, trimmedPronunciation), {
@@ -209,6 +209,7 @@ export const VoicePronunciationField = ({
   }
 
   function applyExample(example: (typeof EXAMPLE_TERMS)[number]) {
+    if (isDisabled) return;
     setTermDraft(example.term);
     setPronunciationDraft(example.pronunciation);
     setNotice(null);
@@ -216,6 +217,7 @@ export const VoicePronunciationField = ({
   }
 
   function startEdit(row: PronunciationRow) {
+    if (isDisabled) return;
     setEditingIndex(row.index);
     setEditTermDraft(row.term);
     setEditPronunciationDraft(row.pronunciation);
@@ -230,7 +232,7 @@ export const VoicePronunciationField = ({
   }
 
   function trySaveEdit() {
-    if (editingIndex === null || saveEditDisabled) return;
+    if (isDisabled || editingIndex === null || saveEditDisabled) return;
     if (hasDuplicateTerm(trimmedEditTerm.toLowerCase(), editingIndex)) return warnDuplicate();
 
     setValue(
@@ -242,6 +244,7 @@ export const VoicePronunciationField = ({
   }
 
   function removeRow(originalIndex: number) {
+    if (isDisabled) return;
     if (editingIndex !== null) cancelEdit();
     setValue(name, buildPronunciationOnDelete(value, originalIndex), {
       shouldValidate: true,
@@ -282,7 +285,7 @@ export const VoicePronunciationField = ({
             setNotice(null);
           }}
           onKeyDown={handleEditKeyDown}
-          disabled={disabled}
+          disabled={isDisabled}
           aria-label="Edit term"
           fieldSize={size}
           autoFocus
@@ -294,7 +297,7 @@ export const VoicePronunciationField = ({
             setNotice(null);
           }}
           onKeyDown={handleEditKeyDown}
-          disabled={disabled}
+          disabled={isDisabled}
           aria-label="Edit pronunciation"
           fieldSize={size}
           className="font-mono"
@@ -341,7 +344,7 @@ export const VoicePronunciationField = ({
             variant="ghost"
             size="icon6"
             onClick={() => startEdit(row)}
-            disabled={disabled}
+            disabled={isDisabled}
             aria-label={`Edit ${row.term}`}
             className="text-muted-foreground"
           >
@@ -352,7 +355,7 @@ export const VoicePronunciationField = ({
             variant="ghost"
             size="icon6"
             onClick={() => removeRow(row.index)}
-            disabled={disabled}
+            disabled={isDisabled}
             aria-label={`Delete ${row.term}`}
             className="text-muted-foreground hover:bg-bad/10 hover:text-bad"
           >
@@ -368,7 +371,12 @@ export const VoicePronunciationField = ({
       name={name}
       render={() => (
         <FormItem className="space-y-2">
-          {label && <FormLabelExt size={size} {...{ label, disabled, isRequired, description }} />}
+          {label && (
+            <FormLabelExt
+              size={size}
+              {...{ label, disabled: isDisabled, isRequired, description }}
+            />
+          )}
 
           <div className="overflow-hidden rounded-md border border-line">
             {rows.length > 0 ? (
@@ -396,7 +404,7 @@ export const VoicePronunciationField = ({
                     type="button"
                     variant="outline"
                     size="xs"
-                    disabled={disabled}
+                    disabled={isDisabled}
                     onClick={() => applyExample(example)}
                     aria-label={`Use example ${example.term}`}
                     className="gap-1 font-mono"
@@ -419,7 +427,7 @@ export const VoicePronunciationField = ({
                 }}
                 onKeyDown={handleKeyDown}
                 placeholder={placeholder ?? "API"}
-                disabled={disabled}
+                disabled={isDisabled}
                 aria-label="Term"
                 fieldSize={size}
               />
@@ -432,7 +440,7 @@ export const VoicePronunciationField = ({
                 }}
                 onKeyDown={handleKeyDown}
                 placeholder={placeholder ?? "A P I"}
-                disabled={disabled}
+                disabled={isDisabled}
                 aria-label="Pronunciation"
                 fieldSize={size}
                 className="font-mono"

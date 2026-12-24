@@ -30,6 +30,7 @@ const PromptConfigField = ({ name, rows, disabled }: PromptConfigFieldProps) => 
     name,
     control,
   });
+  const isDisabled = Boolean(disabled) || promptField.disabled;
 
   const { showCustomAlertDialog } = useShowAlertHandler();
 
@@ -50,6 +51,7 @@ const PromptConfigField = ({ name, rows, disabled }: PromptConfigFieldProps) => 
   }, [templatesData]);
 
   const applyTemplate = (schema: PromptTemplateSchema) => {
+    if (isDisabled) return;
     const formValues = getValues();
 
     const promptKey = Object.keys(formValues).find((key) => key.startsWith("__Prompt__"));
@@ -89,6 +91,7 @@ const PromptConfigField = ({ name, rows, disabled }: PromptConfigFieldProps) => 
   };
 
   const handleOptionChange = (templateId: string) => {
+    if (isDisabled) return;
     const selectedTemplateData = templatesData?.data?.find(
       (template) => template.id === templateId,
     );
@@ -139,7 +142,7 @@ const PromptConfigField = ({ name, rows, disabled }: PromptConfigFieldProps) => 
           <PromptSelect
             options={templateOptions}
             value={selectedTemplate}
-            disabled={disabled}
+            disabled={isDisabled}
             placeholder="Select a prompt"
             size="sm"
             className="max-w-md"
@@ -152,8 +155,10 @@ const PromptConfigField = ({ name, rows, disabled }: PromptConfigFieldProps) => 
               variant="outline"
               size="xs"
               className="min-w-5"
+              disabled={isDisabled}
               aria-label="Save prompt template"
               onClick={() => {
+                if (isDisabled) return;
                 setShowDialog(true);
                 setFormData(getValues());
                 setTemplateId(selectedTemplate || "");
@@ -172,6 +177,7 @@ const PromptConfigField = ({ name, rows, disabled }: PromptConfigFieldProps) => 
         placeholder="Enter the prompt..."
         name={name}
         rows={rows}
+        disabled={isDisabled}
       />
 
       {canUseTemplates ? <SaveAsTemplateDialog /> : null}

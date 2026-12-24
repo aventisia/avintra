@@ -359,7 +359,10 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
                         .GetByConditionAsync(j => j.FlowVersionHistoryId == latestHistory.Id && j.TenantId == flowVersion.TenantId)
                         .AnyAsync();
 
-                    if (latestHistory == null || latestHistoryIsExecuted)
+                    var createsHistoryPerSave =
+                        flowVersion.Flow?.Type is FlowTypesEnum.ChatAgent or FlowTypesEnum.VoiceAgent;
+
+                    if (latestHistory == null || latestHistoryIsExecuted || createsHistoryPerSave)
                     {
                         var flowVersionHistory = new FlowVersionHistory
                         {

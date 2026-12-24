@@ -38,6 +38,7 @@ const RichTextEditor = ({ field, label, disabled, onUnsupportedValue }: RichText
       },
     },
     onUpdate: ({ editor }) => {
+      if (disabled) return;
       storedValueRef.current = toStoredRichTextValue(editor.getHTML());
       field.onChange(storedValueRef.current);
     },
@@ -52,8 +53,13 @@ const RichTextEditor = ({ field, label, disabled, onUnsupportedValue }: RichText
     else onUnsupportedValue();
   }, [editor, field.value, onUnsupportedValue]);
 
-  useVariableInsertion(field.name, (token) =>
-    editor?.chain().focus().insertContent({ type: "text", text: token }).run(),
+  useVariableInsertion(
+    field.name,
+    (token) => {
+      if (disabled) return;
+      editor?.chain().focus().insertContent({ type: "text", text: token }).run();
+    },
+    !disabled,
   );
 
   if (!editor) return null;
@@ -61,7 +67,7 @@ const RichTextEditor = ({ field, label, disabled, onUnsupportedValue }: RichText
   return (
     <VariableSelectorWrapper inputUniqueName={field.name}>
       <div className="group relative">
-        <VariablesTrigger name={field.name} className="-top-5" />
+        {!disabled && <VariablesTrigger name={field.name} className="-top-5" />}
         <FormControl>
           <div className={cn(FIELD_CONTAINER, disabled && "opacity-50")}>
             {!disabled && <RichTextToolbar editor={editor} />}

@@ -29,13 +29,13 @@ export const useVoiceOutputReset = ({
   providerData,
   isCatalogReady,
 }: VoiceOutputResetOptions) => {
-  const { setValue } = useFormContext();
+  const { setValue, formState } = useFormContext();
   const fields = VOICE_OUTPUT_FIELDS[mode];
   const previous = useRef<VoiceOutputSelection>({});
   const [clearedNote, setClearedNote] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!provider || !isCatalogReady) return;
+    if (formState.disabled || !provider || !isCatalogReady) return;
 
     const current: VoiceOutputSelection = { provider, model, language, credential, voice };
     const previousSelection = previous.current;
@@ -79,6 +79,7 @@ export const useVoiceOutputReset = ({
     voice,
     providerData,
     isCatalogReady,
+    formState.disabled,
     setValue,
     fields,
   ]);

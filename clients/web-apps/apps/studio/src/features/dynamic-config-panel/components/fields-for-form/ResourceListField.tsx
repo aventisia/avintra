@@ -41,24 +41,33 @@ export const ResourceListField = ({
   disabled,
 }: ResourceListFieldProps) => {
   const { field } = useController({ name });
+  const isDisabled = Boolean(disabled) || field.disabled;
   const [isOpen, setIsOpen] = useState(false);
 
   const selected: string[] = Array.isArray(field.value) ? field.value : [];
   const optionByValue = new Map(options.map((option) => [option.value, option]));
 
-  const toggle = (value: string) =>
+  const toggle = (value: string) => {
+    if (isDisabled) return;
     field.onChange(
       selected.includes(value) ? selected.filter((id) => id !== value) : [...selected, value],
     );
+  };
 
   const picker = (
-    <Popover open={isOpen} onOpenChange={setIsOpen}>
+    <Popover
+      open={isDisabled ? false : isOpen}
+      onOpenChange={(next) => {
+        if (isDisabled) return;
+        setIsOpen(next);
+      }}
+    >
       <PopoverTrigger asChild>
         <Button
           type="button"
           variant={selected.length ? "ghost" : "outline"}
           size="sm"
-          disabled={disabled}
+          disabled={isDisabled}
           className={cn(
             selected.length && "w-full justify-start rounded-none text-muted-foreground",
           )}
@@ -155,7 +164,7 @@ export const ResourceListField = ({
                 type="button"
                 variant="ghost"
                 size="icon6"
-                disabled={disabled}
+                disabled={isDisabled}
                 aria-label={`Detach ${option?.label ?? value}`}
                 onClick={() => toggle(value)}
                 className="text-muted-foreground opacity-60 hover:bg-bad/10 hover:text-bad group-hover/row:opacity-100 focus-visible:opacity-100"

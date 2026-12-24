@@ -54,6 +54,7 @@ export const VoicePromptSection = ({ renderField, renderPromptField }: VoiceProm
   const marks = getPromptStageMarks(values);
 
   const applyTemplate = (template: VoiceAgentTemplate) => {
+    if (formState.disabled) return;
     const wasDirty = formState.isDirty;
     const previous = getValues();
     const options = { shouldDirty: true };
@@ -89,7 +90,7 @@ export const VoicePromptSection = ({ renderField, renderPromptField }: VoiceProm
   return (
     <VoiceBuilderSection
       id="prompt"
-      action={<PersonaPromptAction />}
+      action={<PersonaPromptAction disabled={formState.disabled} />}
       intro={
         <div>
           <VoiceTabHeading label="Prompt" title="Who the agent is and how it talks" />
@@ -104,11 +105,13 @@ export const VoicePromptSection = ({ renderField, renderPromptField }: VoiceProm
                   key={template.id}
                   type="button"
                   onClick={() => applyTemplate(template)}
+                  disabled={formState.disabled}
                   className={cn(
                     OPTION_CARD,
                     OPTION_CARD_IDLE,
                     OPTION_CARD_FOCUS,
                     "flex items-start gap-3 p-3 text-left",
+                    formState.disabled && "cursor-not-allowed opacity-50",
                   )}
                 >
                   <IconTile Icon={SparkleIcon} />

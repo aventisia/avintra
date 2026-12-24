@@ -51,13 +51,14 @@ const ChatAgentPromptAction = ({
   const isImprove = promptValue.trim().length > 0;
 
   useEffect(() => {
+    if (disabled || isAgentHistory) return;
     if (typeof data?.data === "string" && data.data.trim().length > 0) {
       setValue(name, data.data, { shouldDirty: true });
     }
-  }, [data, name, setValue]);
+  }, [disabled, isAgentHistory, data, name, setValue]);
 
   const handleClick = () => {
-    if (isPending) return;
+    if (disabled || isPending || isAgentHistory) return;
 
     mutate({
       refType: "Agent",

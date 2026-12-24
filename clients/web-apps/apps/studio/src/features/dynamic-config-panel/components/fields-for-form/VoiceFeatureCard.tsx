@@ -29,7 +29,11 @@ const FeatureToggle = ({
     <Switch
       size="sm"
       checked={field.value === true}
-      onCheckedChange={field.onChange}
+      onCheckedChange={(checked) => {
+        if (field.disabled) return;
+        field.onChange(checked);
+      }}
+      disabled={field.disabled}
       aria-labelledby={labelledBy}
       aria-describedby={describedBy}
     />

@@ -1,12 +1,11 @@
 import { FlowTypesEnum } from "@avplatform/ui/enums";
 import { applyFlowInputsToVariables, deepParse } from "@avplatform/ui/utils";
 import { useQuery } from "@tanstack/react-query";
-import { Edge, Node, Viewport, useReactFlow } from "@xyflow/react";
+import type { Edge, Node, Viewport } from "@xyflow/react";
 import { useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 
-import { ZOOM_ANIMATION_DURATION } from "@/constants";
 import { normalizeChatAgentGraph } from "@/features/react-flow/utils/chat-agent-graph.util";
 import { normalizeVoiceAgentGraph } from "@/features/react-flow/utils/voice-agent-graph.util";
 import { useDagreAutoLayout } from "@/hooks/useDagreAutoLayout";
@@ -15,7 +14,6 @@ import { useReactFlowExtStore } from "@/stores/react-flow-ext-store";
 import { FlowVariablesObjectType } from "@/types/flow-variables-object-type";
 
 import { getFlowToLoad } from "../apis/react-flow-apis";
-import { getSavedViewport } from "../utils/viewport-persistence";
 
 export const useFetchFlowToLoad = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -64,13 +62,10 @@ export const useFetchFlowToLoad = () => {
     })),
   );
 
-  // Get react flow hook for fitView / setViewport
-  const { fitView, setViewport } = useReactFlow();
-
   // Ensures hydration runs only once
   const hasHydratedRef = useRef(false);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["flow", flowId, versionId],
     queryFn: () => getFlowToLoad(flowId!, versionId),
     enabled: !!flowId,
@@ -190,19 +185,7 @@ export const useFetchFlowToLoad = () => {
       // Store viewport reference
       setViewportState(flow.viewport);
 
-      // After render, restore the user's viewport for this flow version from localStorage
-      // (per-user, per-flow-version position + zoom) so back-and-forth navigation between
-      // parent/sub-flow and page refreshes keep the exact canvas view the developer was
-      // working on (e.g. the first few nodes of a 100-node flow) instead of re-centering.
-      // Only fit the view on the very first open by this user, and never zoom below 100%.
-      const savedViewport = getSavedViewport(flowData.versionId);
-
       setTimeout(() => {
-        if (savedViewport) {
-          setViewport(savedViewport, { duration: ZOOM_ANIMATION_DURATION });
-        } else {
-          fitView({ duration: ZOOM_ANIMATION_DURATION, minZoom: 1 });
-        }
         setIsFlowLoading(false);
         if (flowData.versionId === useCurrentFlowStore.getState().versionTransitionId) {
           setVersionTransition(null);
@@ -214,5 +197,8 @@ export const useFetchFlowToLoad = () => {
     document.title = `${flowData.name} - ${import.meta.env.VITE_APP_NAME} | ${import.meta.env.VITE_COMPANY_NAME}`;
   }, [data?.data]);
 
-  return { isLoading };
+  const flowData = data?.data;
+  const isLoadError = Boolean(flowId) && !isLoading && !isFetching && !flowData;
+
+  return { isLoading, flowData, isError: isLoadError, refetch };
 };

@@ -11,12 +11,20 @@ import { Tooltip } from "@avplatform/ui/tooltip";
 import { PlusIcon } from "@phosphor-icons/react";
 import { useCallback, useMemo, useState } from "react";
 
+import { useDynamicConfigPanelStore } from "@/features/dynamic-config-panel";
+import { isCanvasDirty, useSaveFlow } from "@/features/react-flow/hooks/useSaveFlow";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
+import { useReactFlowExtStore } from "@/stores/react-flow-ext-store";
 import { getProviderBrandIcon } from "@/utils/provider-brand-icons.util";
 
 import { studioChatSessionHost } from "../utils/studio-chat-session-host.util";
 import { transcribeSpeechRecording } from "../utils/transcribe-speech-recording.util";
 import { useChatAgentVoiceConfig } from "../voice/hooks/useChatAgentVoiceConfig.hook";
+
+const unsavedDraftReason = () =>
+  useCurrentFlowStore.getState().currentFlow?.accessType === "View"
+    ? "You have view-only access, so your changes can't be saved for a test chat."
+    : "Published versions can't be changed. Open a draft to test your changes.";
 
 type StudioTestChatProps = {
   flowVersionId: string;
@@ -41,6 +49,7 @@ export const StudioTestChat = ({
   const [sessionKey, setSessionKey] = useState(0);
   const currentFlow = useCurrentFlowStore((state) => state.currentFlow);
   const { stt, voice } = useChatAgentVoiceConfig();
+  const { saveData } = useSaveFlow();
   const refId = currentFlow?.id ?? "";
   const refName = currentFlow?.name ?? "";
 
@@ -70,6 +79,21 @@ export const StudioTestChat = ({
   );
   const startNewSession = useCallback(() => setSessionKey((key) => key + 1), []);
 
+  const prepareTestSession = useCallback(async () => {
+    await useDynamicConfigPanelStore.getState().flushForm?.();
+
+    const { isSavePending, savedSnapshot, nodes, edges, flowVariablesObject } =
+      useReactFlowExtStore.getState();
+    const draftChanged = isCanvasDirty(savedSnapshot, isSavePending, {
+      nodes,
+      edges,
+      flowVariablesObject: flowVariablesObject ?? [],
+    });
+    if (!draftChanged) return;
+
+    if (!(await saveData())) throw new Error(unsavedDraftReason());
+  }, [saveData]);
+
   return (
     <div className="relative flex h-full flex-col bg-background">
       <div className="absolute right-1 top-1 z-10">
@@ -96,6 +120,7 @@ export const StudioTestChat = ({
             host={studioChatSessionHost}
             flowVersionId={flowVersionId}
             isTemporary
+            prepare={prepareTestSession}
             hasArtifactViewer
             initialMessages={initialMessages}
             events={events}

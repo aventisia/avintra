@@ -44,15 +44,21 @@ const EngineFlow = ({ mode, isSelected }: { mode: string; isSelected: boolean })
 type VoiceEngineModePickerProps = {
   value: string;
   onChange: (value: string) => void;
+  disabled?: boolean;
 };
 
 /** Engine tab header: one option card per engine, with a glyph of the stages it runs. */
-export const VoiceEngineModePicker = ({ value, onChange }: VoiceEngineModePickerProps) => (
+export const VoiceEngineModePicker = ({
+  value,
+  onChange,
+  disabled,
+}: VoiceEngineModePickerProps) => (
   <VoiceOptionCards
     legend={<VoiceTabHeading label="Engine" title="How the agent hears, thinks, and speaks" />}
     value={value}
     options={ENGINE_OPTIONS}
     onChange={onChange}
+    disabled={disabled}
     renderTrailing={(mode, isSelected) => <EngineFlow mode={mode} isSelected={isSelected} />}
   />
 );

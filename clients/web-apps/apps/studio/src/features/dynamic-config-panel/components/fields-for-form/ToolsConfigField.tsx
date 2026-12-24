@@ -35,14 +35,18 @@ type ToolsConfigFieldProps = {
   lockApprovalToAuto?: boolean;
   /** Renders the body without its card, for a host that frames it. */
   hideGroup?: boolean;
+  /** Disables every tool control (read-only history). */
+  disabled?: boolean;
 };
 
 export function ToolsConfigField({
   name,
   lockApprovalToAuto = false,
   hideGroup = false,
+  disabled = false,
 }: ToolsConfigFieldProps) {
-  const { control, setValue, getValues } = useFormContext();
+  const { control, setValue, getValues, formState } = useFormContext();
+  const readOnly = disabled || formState.disabled;
 
   const defaultApproval = lockApprovalToAuto ? "auto" : "human";
   const approvalOptions = lockApprovalToAuto
@@ -130,6 +134,7 @@ export function ToolsConfigField({
   const prevToolRef = useRef(currentTool);
 
   useEffect(() => {
+    if (readOnly) return;
     if (prevToolRef.current !== currentTool) {
       if (editingIndex === null || (editingIndex !== null && currentTool !== initialEditTool)) {
         setValue(fieldNames.credential_name, selectedUsableTool?.credentialName ?? "", {
@@ -139,12 +144,20 @@ export function ToolsConfigField({
       }
       prevToolRef.current = currentTool;
     }
-  }, [currentTool, editingIndex, initialEditTool, selectedUsableTool, setValue, fieldNames]);
+  }, [
+    readOnly,
+    currentTool,
+    editingIndex,
+    initialEditTool,
+    selectedUsableTool,
+    setValue,
+    fieldNames,
+  ]);
 
   // IMPORTANT NOTE: voice calls cannot pause for approval, so previously saved human
   // approvals are migrated to auto without dirtying the form until the user saves.
   useEffect(() => {
-    if (!lockApprovalToAuto) return;
+    if (readOnly || !lockApprovalToAuto) return;
 
     const stored = getValues(name);
     if (!Array.isArray(stored)) return;
@@ -161,7 +174,7 @@ export function ToolsConfigField({
     });
 
     if (changed) setValue(name, migrated, { shouldValidate: true, shouldDirty: false });
-  }, [lockApprovalToAuto, fields, name, getValues, setValue]);
+  }, [readOnly, lockApprovalToAuto, fields, name, getValues, setValue]);
 
   useEffect(() => {
     setDuplicateAttempted(false);
@@ -231,7 +244,7 @@ export function ToolsConfigField({
     if (!isFieldDirty) return false;
     handleSaveConfig();
     return true;
-  });
+  }, !readOnly);
 
   const executeEdit = (index: number) => {
     const item = fields[index] as any;
@@ -280,7 +293,8 @@ export function ToolsConfigField({
   };
 
   const isEditing = editingIndex !== null;
-  const showComposer = fields.length === 0 || isComposerOpen || isEditing || isFieldDirty;
+  const showComposer =
+    !readOnly && (fields.length === 0 || isComposerOpen || isEditing || isFieldDirty);
 
   const closeComposer = () => {
     handleResetField();
@@ -378,7 +392,7 @@ export function ToolsConfigField({
                 size="icon6"
                 aria-label={`Edit ${toolConfigInfo?.name || field.tool}`}
                 onClick={() => onEditClick(index)}
-                disabled={isEditing && !isRowEditing}
+                disabled={readOnly || (isEditing && !isRowEditing)}
                 className="text-muted-foreground"
               >
                 <PencilSimpleIcon aria-hidden="true" className="size-3.5" />
@@ -389,7 +403,7 @@ export function ToolsConfigField({
                 size="icon6"
                 aria-label={`Remove ${toolConfigInfo?.name || field.tool}`}
                 onClick={() => onDeleteClick(index)}
-                disabled={isRowEditing}
+                disabled={readOnly || isRowEditing}
                 className="text-muted-foreground hover:bg-bad/10 hover:text-bad"
               >
                 <TrashIcon aria-hidden="true" className="size-3.5" />
@@ -517,7 +531,7 @@ export function ToolsConfigField({
         </Button>
       </div>
     </div>
-  ) : (
+  ) : readOnly ? null : (
     <Button
       type="button"
       variant="outline"

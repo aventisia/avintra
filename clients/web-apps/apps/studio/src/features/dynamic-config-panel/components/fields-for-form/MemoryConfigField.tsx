@@ -20,6 +20,8 @@ interface MemoryConfigFieldProps {
   name: string;
   /** Renders the body without its card, for a host that frames it. */
   hideGroup?: boolean;
+  /** Disables every control (read-only history). */
+  disabled?: boolean;
 }
 
 /** A strip of turn ticks filled up to the remembered count, so the window reads at a glance. */
@@ -42,11 +44,16 @@ const TurnWindow = ({ turns }: { turns: number }) => {
   );
 };
 
-const MemoryConfigField = ({ name, hideGroup = false }: MemoryConfigFieldProps) => {
+const MemoryConfigField = ({
+  name,
+  hideGroup = false,
+  disabled = false,
+}: MemoryConfigFieldProps) => {
   const memoryProviderFieldName = `${name}.memoryProvider` as FieldPath<FieldValues>;
   const maxDataStoredFieldName = `${name}.maxDataStored` as FieldPath<FieldValues>;
 
-  const { control } = useFormContext();
+  const { control, formState } = useFormContext();
+  const readOnly = disabled || formState.disabled;
   const turns = Number(useWatch({ control, name: maxDataStoredFieldName }) ?? 0);
 
   const body = (
@@ -57,6 +64,7 @@ const MemoryConfigField = ({ name, hideGroup = false }: MemoryConfigFieldProps) 
           name={memoryProviderFieldName}
           selectOptions={MEMORY_PROVIDER_OPTIONS}
           label="Memory provider"
+          disabled={readOnly}
         />
       </div>
 
@@ -68,6 +76,7 @@ const MemoryConfigField = ({ name, hideGroup = false }: MemoryConfigFieldProps) 
         max={MAX_TURNS}
         step={1}
         size="sm"
+        disabled={readOnly}
         formatValue={(value) => String(value)}
       />
       <div className="flex items-center gap-3">

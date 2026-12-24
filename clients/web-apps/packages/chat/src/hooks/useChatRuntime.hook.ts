@@ -39,6 +39,8 @@ export type ChatRuntimeInput = {
   flowVersionId?: string;
   /** A temporary chat sends its earlier turns with each message and is never saved. */
   isTemporary?: boolean;
+  /** Runs before each send; a rejection blocks the request and renders its error. */
+  prepare?: () => Promise<void>;
   /** Shown from the start of a chat that has no stored history. */
   initialMessages?: readonly ThreadMessageLike[];
   onConversationCreated?: (conversationId: string, flowVersionId?: string | null) => void;
@@ -73,6 +75,7 @@ export const useChatRuntime = ({
   conversationId,
   flowVersionId,
   isTemporary = false,
+  prepare,
   initialMessages,
   onConversationCreated,
   onConversationMissing,
@@ -97,6 +100,7 @@ export const useChatRuntime = ({
     host,
     flowVersionId,
     isTemporary,
+    prepare,
     sendBlockedNotice,
     getModelSelection,
     getDestinations,
@@ -111,6 +115,7 @@ export const useChatRuntime = ({
     host,
     flowVersionId,
     isTemporary,
+    prepare,
     sendBlockedNotice,
     getModelSelection,
     getDestinations,
@@ -154,6 +159,7 @@ export const useChatRuntime = ({
         createAssistantUIModelAdapter({
           getFlowVersionId: () => latest.current.flowVersionId,
           getConversationId,
+          prepare: () => latest.current.prepare?.() ?? Promise.resolve(),
           isTempChat: isTemporary,
           getExtraHeaders: () => latest.current.host.getHeaders(),
           getModelSelection: () => latest.current.getModelSelection?.() ?? null,

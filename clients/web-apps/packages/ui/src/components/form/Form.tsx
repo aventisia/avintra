@@ -151,6 +151,9 @@ const Form = <T extends FieldValues>({
         <form id={formId} className={cn("w-full", formClassName)} onSubmit={onSubmit}>
           <fieldset
             disabled={disabled}
+            // IMPORTANT NOTE: custom Radix controls (sliders, switches, card options)
+            // are not disabled by fieldset ancestry, so inert blocks them in read mode.
+            {...(disabled ? { inert: "" } : {})}
             className={cn(
               "flex w-full flex-col gap-3.5",
               isInsideCrudDialog && !isNestedForm && "gap-4",

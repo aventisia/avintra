@@ -44,7 +44,8 @@ export const VoiceVariablesEditor = ({
   usedNames,
   missingNames,
 }: VoiceVariablesEditorProps) => {
-  const { setValue, getValues } = useFormContext();
+  const { setValue, getValues, formState } = useFormContext();
+  const readOnly = formState.disabled;
   const { field, fieldState } = useController({ name });
   const [nameDraft, setNameDraft] = useState("");
   const [valueDraft, setValueDraft] = useState("");
@@ -61,15 +62,18 @@ export const VoiceVariablesEditor = ({
   // IMPORTANT NOTE: the runtime skips every variable while the stored enabled flag is false, and the
   // builder has no switch for it, so the flag follows whether any variable exists.
   useEffect(() => {
+    if (readOnly) return;
     if (enabledName && hasVariables && getValues(enabledName) !== true)
       setValue(enabledName, true, { shouldDirty: false });
-  }, [enabledName, hasVariables, getValues, setValue]);
+  }, [readOnly, enabledName, hasVariables, getValues, setValue]);
 
-  const writeVariables = (next: Record<string, unknown>) =>
+  const writeVariables = (next: Record<string, unknown>) => {
+    if (readOnly) return;
     setValue(name, next, { shouldDirty: true, shouldValidate: true });
+  };
 
   const addVariable = () => {
-    if (!canAdd) return;
+    if (readOnly || !canAdd) return;
     writeVariables(buildVariablesOnAdd(field.value, nameDraft, valueDraft.trim()));
     setNameDraft("");
     setValueDraft("");
@@ -77,6 +81,7 @@ export const VoiceVariablesEditor = ({
   };
 
   const startDefining = (missingName: string) => {
+    if (readOnly) return;
     setNameDraft(missingName);
     valueInputRef.current?.focus();
   };
@@ -102,6 +107,7 @@ export const VoiceVariablesEditor = ({
               className="font-mono"
               aria-label={`Define ${missingName}`}
               onClick={() => startDefining(missingName)}
+              disabled={readOnly}
             >
               <PlusIcon aria-hidden="true" className="size-3" />
               {missingName}
@@ -151,6 +157,7 @@ export const VoiceVariablesEditor = ({
                     aria-label={`Value of ${row.key}`}
                     aria-invalid={row.displayValue.trim() === ""}
                     placeholder="Value"
+                    disabled={readOnly}
                     className="border-transparent bg-transparent"
                   />
                   <Button
@@ -159,6 +166,7 @@ export const VoiceVariablesEditor = ({
                     size="icon6"
                     aria-label={`Remove ${row.key}`}
                     onClick={() => writeVariables(buildVariablesOnDelete(field.value, row.key))}
+                    disabled={readOnly}
                     className="justify-self-end text-muted-foreground hover:bg-bad/10 hover:text-bad"
                   >
                     <TrashIcon aria-hidden="true" className="size-3.5" />
@@ -191,6 +199,7 @@ export const VoiceVariablesEditor = ({
             onKeyDown={addOnEnter}
             placeholder="company_name"
             aria-label="New variable name"
+            disabled={readOnly}
             aria-invalid={isDuplicate}
             className="font-mono"
           />
@@ -202,12 +211,13 @@ export const VoiceVariablesEditor = ({
             onKeyDown={addOnEnter}
             placeholder="Acme"
             aria-label="New variable value"
+            disabled={readOnly}
           />
           <Button
             type="button"
             variant="outline"
             size="sm"
-            disabled={!canAdd}
+            disabled={readOnly || !canAdd}
             onClick={addVariable}
           >
             <PlusIcon aria-hidden="true" className="mr-1 size-3.5" />

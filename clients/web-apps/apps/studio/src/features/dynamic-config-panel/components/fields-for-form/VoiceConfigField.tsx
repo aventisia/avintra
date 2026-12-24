@@ -110,6 +110,7 @@ const VoiceConfigField = ({
   });
 
   useEffect(() => {
+    if (formState.disabled) return;
     const providerChanged = prevProvider.current !== providerValue;
     const languageChanged = prevLanguage.current !== languageValue;
     const voiceChanged = prevVoice.current !== voiceValue;
@@ -144,7 +145,15 @@ const VoiceConfigField = ({
       setValue(fieldNames.voice, "", { shouldDirty: true });
       prevVoice.current = "";
     }
-  }, [providerValue, languageValue, voiceValue, formState.isDirty, setValue, fieldNames]);
+  }, [
+    providerValue,
+    languageValue,
+    voiceValue,
+    formState.isDirty,
+    formState.disabled,
+    setValue,
+    fieldNames,
+  ]);
 
   if (!isVoiceNode) {
     return null;
@@ -177,7 +186,7 @@ const VoiceConfigField = ({
         name={fieldNames.language}
         selectOptions={providerData.languages}
         label="Language"
-        disabled={providerData.languages.length === 0}
+        disabled={formState.disabled || providerData.languages.length === 0}
       />
 
       <div className="flex items-end gap-1">
@@ -188,12 +197,15 @@ const VoiceConfigField = ({
             selectOptions={voices}
             label="Voice"
             primaryText="Voices"
-            disabled={voices.length === 0}
+            disabled={formState.disabled || voices.length === 0}
           />
         </div>
 
         <Popover>
-          <PopoverTrigger className={cn(buttonVariants({ size: "icon8", variant: "outline" }))}>
+          <PopoverTrigger
+            disabled={formState.disabled}
+            className={cn(buttonVariants({ size: "icon8", variant: "outline" }))}
+          >
             <SlidersHorizontalIcon className="h-3 w-3" />
           </PopoverTrigger>
 
@@ -201,7 +213,14 @@ const VoiceConfigField = ({
             <Controller
               {...speedField}
               render={({ field }) => (
-                <SliderField label="Speed" name={field.name} min={0.7} max={1.2} step={0.1} />
+                <SliderField
+                  label="Speed"
+                  name={field.name}
+                  min={0.7}
+                  max={1.2}
+                  step={0.1}
+                  disabled={formState.disabled}
+                />
               )}
             />
           </PopoverContent>
@@ -220,7 +239,7 @@ const VoiceConfigField = ({
                       : "not supported for this provider"
                   }`
           }
-          disabled={!voicePreview.canPreview && !voicePreview.isPreviewing}
+          disabled={formState.disabled || (!voicePreview.canPreview && !voicePreview.isPreviewing)}
           onClick={() =>
             voicePreview.isPreviewing ? voicePreview.stopPreview() : voicePreview.playPreview()
           }

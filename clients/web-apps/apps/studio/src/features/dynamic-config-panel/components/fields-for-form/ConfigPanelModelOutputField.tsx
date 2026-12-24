@@ -48,7 +48,7 @@ const ConfigPanelModelOutputField = ({
   const enabledFieldName = `${name}.enabled` as FieldPath<FieldValues>;
 
   // Get the form context
-  const { control } = useFormContext();
+  const { control, formState } = useFormContext();
 
   // Use nested field names
   const { field: valueField } = useController({
@@ -63,11 +63,12 @@ const ConfigPanelModelOutputField = ({
 
   // Set AutosizeInput value when selectedValue changes
   useEffect(() => {
+    if (formState.disabled) return;
     if (selectedValue && inputName === name) {
       valueField.onChange(selectedValue);
       setSelectedValue(""); // Reset selectedValue in the store
     }
-  }, [selectedValue, valueField, setSelectedValue, inputName, name]);
+  }, [formState.disabled, selectedValue, valueField, setSelectedValue, inputName, name]);
 
   // Render the ConfigPanelModelOutputField component
   return (
@@ -85,7 +86,7 @@ const ConfigPanelModelOutputField = ({
                       "z-10 h-auto w-auto rounded-xl bg-accent",
                       "p-[0.15rem] px-2.5 text-sm",
                     )}
-                    disabled={disabled || !enabledField.value}
+                    disabled={disabled || formState.disabled || !enabledField.value}
                     {...field}
                     ref={field.ref}
                     {...props}
@@ -98,7 +99,9 @@ const ConfigPanelModelOutputField = ({
                     "-ml-[3.75rem] h-[1.66rem] rounded-full pl-7 pr-2 text-xs opacity-0 group-focus-within:-ml-7 group-focus-within:opacity-100",
                     "data-[state=open]:-ml-7 data-[state=open]:opacity-100",
                   )}
+                  disabled={disabled || formState.disabled}
                   onClick={() => {
+                    if (disabled || formState.disabled) return;
                     setInputName(name);
                     setOpenState(true);
                   }}
@@ -137,6 +140,7 @@ const ConfigPanelModelOutputField = ({
                 size={"sm"}
                 checked={field.value}
                 onCheckedChange={field.onChange}
+                disabled={disabled || formState.disabled}
                 {...field}
                 ref={field.ref}
               />

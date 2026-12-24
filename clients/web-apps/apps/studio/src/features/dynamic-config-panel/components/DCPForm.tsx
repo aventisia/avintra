@@ -49,7 +49,7 @@ const CHAT_AGENT_TAB_ICONS: Record<string, ComponentType<{ className?: string }>
   Other: SlidersHorizontalIcon,
 };
 
-export const DCPForm = () => {
+export const DCPForm = ({ readOnly = false }: { readOnly?: boolean }) => {
   const [showOuputFields, setShowOutputFields] = useState(false);
 
   const isAgentHistory = useIsVersionHistoryRoute();
@@ -75,7 +75,7 @@ export const DCPForm = () => {
     selectedTab,
     setSelectedTab,
     tabKeys,
-  } = useDefineDCPForm();
+  } = useDefineDCPForm({ readOnly });
 
   const isImageAgentNode = nodeUniqueName === IMAGE_AI_NODE_NAME;
 
@@ -85,7 +85,7 @@ export const DCPForm = () => {
   // Commit the current tab's edits before switching to another tab so the Test
   // tab always sees the latest values. Always persists, even incomplete/invalid.
   const handleTabChange = (tab: string) => {
-    void flushNow();
+    if (!readOnly) void flushNow();
     setSelectedTab(tab);
   };
 
@@ -114,11 +114,13 @@ export const DCPForm = () => {
   // Test tab: the standard screen is a dev-only preview, the LLM screen is available everywhere
   // except the prod build's current-version view.
   const testScreenType = nodeConfig?.testScreenType;
-  const isTestTabVisible = isAgentHistory
-    ? testScreenType == "llmGenerateRequest"
-    : import.meta.env.MODE !== "production"
-      ? testScreenType == "standard" || testScreenType == "llmGenerateRequest"
-      : testScreenType == "llmGenerateRequest";
+  const isTestTabVisible =
+    !readOnly &&
+    (isAgentHistory
+      ? testScreenType == "llmGenerateRequest"
+      : import.meta.env.MODE !== "production"
+        ? testScreenType == "standard" || testScreenType == "llmGenerateRequest"
+        : testScreenType == "llmGenerateRequest");
   const TestIcon = testScreenType == "standard" ? PlayIcon : FlaskIcon;
 
   // The VoiceAgent persona tab hosts the Generate/Improve action for the
@@ -186,11 +188,13 @@ export const DCPForm = () => {
 
           <Form
             methods={form}
+            disabled={readOnly}
+            checkDirtyForm={!readOnly}
             className="min-h-0 flex-1"
             formClassName={selectedTab === "Test" ? "hidden" : "flex min-h-0 flex-1 flex-col"}
             onSubmit={(e) => {
               e.preventDefault();
-              void flushNow();
+              if (!readOnly) void flushNow();
             }}
           >
             {isChatAgentSetup ? (
@@ -291,11 +295,13 @@ export const DCPForm = () => {
                 </DCPTabsFooterWrapper>
               )}
           </Form>
-          <TestTabContent
-            type={nodeConfig?.testScreenType ?? "standard"}
-            formData={form.getValues()}
-            nodeUniqueName={nodeUniqueName}
-          />
+          {!readOnly && (
+            <TestTabContent
+              type={nodeConfig?.testScreenType ?? "standard"}
+              formData={form.getValues()}
+              nodeUniqueName={nodeUniqueName}
+            />
+          )}
         </DCPTabsWrapper>
       )}
     </>

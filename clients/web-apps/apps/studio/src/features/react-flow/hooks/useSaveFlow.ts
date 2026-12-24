@@ -2,7 +2,7 @@ import { IHttpResponse } from "@avplatform/ui/dtos";
 import { FlowTypesEnum } from "@avplatform/ui/enums";
 import { toast } from "@avplatform/ui/sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Edge, Node, Viewport } from "@xyflow/react";
+import type { Edge, Node, Viewport } from "@xyflow/react";
 import { useRef } from "react";
 
 import type { DCPFieldSchemaType } from "@/features/dynamic-config-panel";

@@ -1,5 +1,5 @@
 import { FlowTypesEnum } from "@avplatform/ui/enums";
-import {
+import type {
   Connection,
   Edge,
   EdgeChange,
@@ -9,10 +9,8 @@ import {
   OnEdgesChange,
   OnNodesChange,
   Viewport,
-  addEdge,
-  applyEdgeChanges,
-  applyNodeChanges,
 } from "@xyflow/react";
+import { addEdge, applyEdgeChanges, applyNodeChanges } from "@xyflow/react";
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
 

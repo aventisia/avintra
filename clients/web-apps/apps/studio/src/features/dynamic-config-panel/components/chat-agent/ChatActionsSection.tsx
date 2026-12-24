@@ -1,7 +1,7 @@
 import { Switch } from "@avplatform/ui";
 import { AutosizeTextareaField } from "@avplatform/ui/form";
 import { ChatsCircleIcon, LightbulbIcon } from "@phosphor-icons/react";
-import { useController, useWatch } from "react-hook-form";
+import { useController, useFormContext, useWatch } from "react-hook-form";
 
 import { VoiceBuilderSection } from "@/features/voice-builder/components/VoiceBuilderSection";
 import { VoiceStage } from "@/features/voice-builder/components/VoiceStage";
@@ -16,6 +16,8 @@ const FOLLOW_UPS_PROMPT_FIELD = `${CHAT_AGENT_FIELDS.recommendedActions}.followU
 
 /** Other tab: the actions offered when a chat starts and the follow-ups offered during it. */
 export const ChatActionsSection = ({ tab }: { tab: string }) => {
+  const { formState } = useFormContext();
+  const readOnly = formState.disabled;
   const defaultActions = useWatch({ name: DEFAULT_ACTIONS_FIELD });
   const { field: followUps } = useController({ name: FOLLOW_UPS_ENABLED_FIELD });
   const hasDefaultActions = Array.isArray(defaultActions) && defaultActions.length > 0;
@@ -56,7 +58,11 @@ export const ChatActionsSection = ({ tab }: { tab: string }) => {
             <Switch
               size="sm"
               checked={followUpsEnabled}
-              onCheckedChange={followUps.onChange}
+              onCheckedChange={(checked) => {
+                if (readOnly) return;
+                followUps.onChange(checked);
+              }}
+              disabled={readOnly}
               aria-label="Generate follow-up messages"
             />
           }
@@ -67,6 +73,7 @@ export const ChatActionsSection = ({ tab }: { tab: string }) => {
               label="Follow-up messages prompt"
               minHeight={0}
               size="sm"
+              disabled={readOnly}
             />
           )}
         </VoiceStage>

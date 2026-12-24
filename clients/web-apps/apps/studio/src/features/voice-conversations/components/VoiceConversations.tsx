@@ -21,7 +21,6 @@ import {
   LEFT_DOCK_PANEL_WIDTH,
   LEFT_DOCK_TITLE_CLASS,
 } from "@/components/panel/left-dock-panel.constant";
-import { useFetchFlowToLoad } from "@/features/react-flow/hooks/useFetchFlowToLoad";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
 import { useVoiceConversationRecording } from "../hooks/useVoiceConversationRecording.hook";
@@ -240,7 +239,6 @@ const ConversationDetail = ({
 
 /** Voice agent call log: calls grouped by day on the left, the selected call's transcript on the right. */
 export const VoiceConversations = () => {
-  useFetchFlowToLoad();
   const agentName = useCurrentFlowStore((state) => state.currentFlow.name) || "Agent";
   const flowVersionId = useCurrentFlowStore((state) => state.currentFlow.versionId);
   const {

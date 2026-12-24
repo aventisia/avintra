@@ -1,4 +1,5 @@
 import { InputField, MultiSelectField, SelectField, SwitchField } from "@avplatform/ui/form";
+import { useFormContext } from "react-hook-form";
 
 import { SliderField } from "@/components/Slider/SliderField";
 import { CodeEditorField } from "@/components/code-editor/CodeEditorField";
@@ -45,6 +46,10 @@ const isVoiceFeaturesField = (field: DCPFieldSchemaType): boolean =>
 
 // Helper to render the correct field type
 export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: boolean }) => {
+  const { formState } = useFormContext();
+  const disabled = Boolean(field.disabled || formState.disabled);
+  const fieldWithDisabled = { ...field, disabled };
+
   // IMPORTANT NOTE: sibling Features fields return null here; the untouched DCPForm loop and
   // useDefineDCPForm derivation still own the 18-key inputKeys retention.
   if (!force && isVoiceFeaturesField(field)) {
@@ -56,7 +61,7 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
     name: field.name,
     label: field.label,
     description: field.description,
-    disabled: field.disabled,
+    disabled,
   };
 
   // Render the field based on its type
@@ -92,7 +97,7 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
         />
       );
     case "condition-groups":
-      return <ConditionGroupsField {...field} />;
+      return <ConditionGroupsField {...fieldWithDisabled} />;
     case "config-panel-output":
       return <ConfigPanelOuputField {...baseProps} />;
     case "credentials-select":
@@ -106,6 +111,7 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
           showJsonOutput={field.showJsonOutput}
           specialty={field.specialty}
           hideByok={field.hideByok}
+          disabled={disabled}
         />
       );
     case "tools-config-select":
@@ -115,6 +121,7 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
           lockApprovalToAuto={
             useDynamicConfigPanelStore.getState().nodeData?.name === VOICE_AGENT_NODE_NAME
           }
+          disabled={disabled}
         />
       );
     case "voice-config-select":
@@ -138,12 +145,12 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
         />
       );
     case "knowledge-base-config":
-      return <KnowledgeBaseConfigField name={field.name} />;
+      return <KnowledgeBaseConfigField name={field.name} disabled={disabled} />;
     case "skills-config":
-      return <SkillsConfigField name={field.name} />;
+      return <SkillsConfigField name={field.name} disabled={disabled} />;
 
     case "memory-config":
-      return <MemoryConfigField name={field.name} />;
+      return <MemoryConfigField name={field.name} disabled={disabled} />;
     case "json-editor":
       return field.name === CHAT_AGENT_FIELDS.variables ? (
         <VoiceVariablesField {...baseProps} />
@@ -163,19 +170,25 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
     case "queue-status-select":
       return <StatusSelectorField {...baseProps} size="sm" />;
     case "queue-conditional-group":
-      return <QueueConditionGroupsField {...field} />;
+      return <QueueConditionGroupsField {...fieldWithDisabled} />;
     case "queue-priority-group":
-      return <QueuePriorityGroupsField {...field} />;
+      return <QueuePriorityGroupsField {...fieldWithDisabled} />;
     case "string-array":
-      return <StringArrayField {...field} size="sm" />;
+      return <StringArrayField {...fieldWithDisabled} size="sm" />;
     case "tag-input":
-      return <TagInputField {...field} size="sm" />;
+      return <TagInputField {...fieldWithDisabled} size="sm" />;
     case "card-select":
-      return <CardSelectField {...field} selectOptions={field.selectOptions ?? []} size="sm" />;
+      return (
+        <CardSelectField
+          {...fieldWithDisabled}
+          selectOptions={field.selectOptions ?? []}
+          size="sm"
+        />
+      );
     case "suggestions":
-      return <SuggestionsField {...field} size="sm" />;
+      return <SuggestionsField {...fieldWithDisabled} size="sm" />;
     case "code-editor":
-      return <CodeEditorField {...field} className={field.className} />;
+      return <CodeEditorField {...fieldWithDisabled} className={field.className} />;
     default:
       return null;
   }

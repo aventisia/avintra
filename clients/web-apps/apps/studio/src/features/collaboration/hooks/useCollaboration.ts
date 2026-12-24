@@ -300,7 +300,7 @@ export const useCollaboration = () => {
   const displayName = userSession ? getUserDisplayName(userSession) : undefined;
 
   const acquireLock = useCallback(
-    async (targetType: LockTargetType, targetId: string) => {
+    async (targetType: LockTargetType, targetId: string, options?: { force?: boolean }) => {
       const connection = connectionRef.current;
       if (!connection || !flowVersionIdRef.current) return null;
 
@@ -309,7 +309,7 @@ export const useCollaboration = () => {
       // Skip if a lock already exists for this key (the store already reflects it,
       // whether held by us or another user). Prevents redundant hub calls + store churn.
       const existing = useCollaborationStore.getState().locks[lockKey];
-      if (existing) {
+      if (existing && !options?.force) {
         return existing;
       }
 
@@ -335,13 +335,13 @@ export const useCollaboration = () => {
     [userSession?.email, displayName, upsertLock],
   );
 
-  const refreshLock = useCallback(async (lockKey: string) => {
+  const refreshLock = useCallback(async (lockKey: string): Promise<boolean> => {
     const connection = connectionRef.current;
-    if (!connection) return;
+    if (!connection) return false;
     try {
-      await connection.invoke("RefreshLock", lockKey);
+      return await connection.invoke<boolean>("RefreshLock", lockKey);
     } catch {
-      // ignore
+      return false;
     }
   }, []);
 

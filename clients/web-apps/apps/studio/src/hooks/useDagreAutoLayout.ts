@@ -1,6 +1,7 @@
 import { LayoutDirectionType } from "@avplatform/ui/types";
 import dagre from "@dagrejs/dagre";
-import { Edge, Node, Position, useReactFlow } from "@xyflow/react";
+import { Position } from "@xyflow/react";
+import type { Edge, Node } from "@xyflow/react";
 import { useCallback } from "react";
 
 import { NODE_HEIGHT, NODE_WIDTH } from "@/constants";
@@ -95,17 +96,21 @@ const getLayoutedElements = (nodes: Node[], edges: Edge[], direction: LayoutDire
  * Custom hook that applies the Dagre auto layout algorithm to the nodes and edges of a graph.
  */
 export const useDagreAutoLayout = () => {
-  const { getNodes, getEdges } = useReactFlow();
   /** Organize the nodes and edges using the Dagre auto layout algorithm */
   const autoLayout = useCallback(
     (newNodesEdgesObj?: {
       newNodes: Node[];
       newEdges: Edge[];
     }): { nodes: Node[]; edges: Edge[] } => {
-      const currentNodes = newNodesEdgesObj?.newNodes || getNodes();
-      const currentEdges = newNodesEdgesObj?.newEdges || getEdges();
+      const {
+        nodes: storedNodes,
+        edges: storedEdges,
+        setNodes,
+        setEdges,
+      } = useReactFlowExtStore.getState();
+      const currentNodes = newNodesEdgesObj?.newNodes || storedNodes;
+      const currentEdges = newNodesEdgesObj?.newEdges || storedEdges;
       const { layoutDirection } = useStudioPreferencesStore.getState().studioPreferences;
-      const { setNodes, setEdges } = useReactFlowExtStore.getState();
       if (currentNodes.length === 0) return { nodes: currentNodes, edges: currentEdges };
       const visibleNodes = currentNodes
         .filter((node) => !node.hidden)
@@ -153,7 +158,7 @@ export const useDagreAutoLayout = () => {
         edges: newNodesEdgesObj?.newEdges as Edge[],
       };
     },
-    [getNodes, getEdges],
+    [],
   );
   // Return the auto layout function
   return autoLayout;

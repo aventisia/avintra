@@ -29,6 +29,8 @@ type UseFlushNodeConfigArgs = {
   extras?: FlushExtras;
   /** Runs before the dirty check; returning true forces the commit through. */
   beforeFlush?: (form: UseFormReturn<FieldValues>) => boolean | void;
+  /** Read-only history views never commit edits. */
+  readOnly?: boolean;
 };
 
 /** Stable stringify with sorted object keys so key order never affects equality. */
@@ -64,10 +66,12 @@ export const useFlushNodeConfig = ({
   isLabelDirty,
   extras,
   beforeFlush,
+  readOnly = false,
 }: UseFlushNodeConfigArgs) => {
   const { updateNodeDataIO, updateFlowVariablesObject } = useUpdateNodeDataIO();
 
   const flushNow = async (options?: { force?: boolean }): Promise<void> => {
+    if (readOnly) return;
     const preDirtied = beforeFlush?.(form) ?? false;
     // Commit in-progress composite field edits (e.g. an unfinished tool) first;
     // these may not flip formState.isDirty on their own.

@@ -31,7 +31,8 @@ type VoiceEngineSectionProps = {
 
 /** Engine tab: the engine choice, then each stage of the call on a pipeline rail. */
 export const VoiceEngineSection = ({ renderModelField }: VoiceEngineSectionProps) => {
-  const { watch, setValue } = useFormContext();
+  const { watch, setValue, formState } = useFormContext();
+  const readOnly = formState.disabled;
   const values = watch();
   const engineMode = (values[VOICE_FIELDS.engineMode] as string | undefined) ?? "pipeline";
   const steps = getEngineStepReadiness(values);
@@ -44,7 +45,11 @@ export const VoiceEngineSection = ({ renderModelField }: VoiceEngineSectionProps
       intro={
         <VoiceEngineModePicker
           value={engineMode}
-          onChange={(value) => setValue(VOICE_FIELDS.engineMode, value, { shouldDirty: true })}
+          disabled={readOnly}
+          onChange={(value) => {
+            if (readOnly) return;
+            setValue(VOICE_FIELDS.engineMode, value, { shouldDirty: true });
+          }}
         />
       }
     >
@@ -135,7 +140,11 @@ const PreemptiveGenerationCard = () => {
         <Switch
           size="sm"
           checked={field.value === true}
-          onCheckedChange={field.onChange}
+          onCheckedChange={(checked) => {
+            if (field.disabled) return;
+            field.onChange(checked);
+          }}
+          disabled={field.disabled}
           aria-label="Enable preemptive generation"
         />
       }

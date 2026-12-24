@@ -1,4 +1,3 @@
-import { useReactFlow } from "@xyflow/react";
 import { useShallow } from "zustand/react/shallow";
 
 import { broadcastNodeUpdate, useReactFlowExtStore } from "@/stores/react-flow-ext-store";
@@ -10,8 +9,6 @@ import { useDynamicConfigPanelStore } from "../stores/dcp-store";
  * Hook to update a node's input/output data and flowVariablesObject in the ReactFlow store.
  */
 export const useUpdateNodeDataIO = () => {
-  const { updateNodeData } = useReactFlow();
-
   // Get ReactFlowExt store state & actions
   const { nodes, setNodes, flowVariablesObject, setFlowVariablesObject } = useReactFlowExtStore(
     useShallow((state) => ({
@@ -59,16 +56,7 @@ export const useUpdateNodeDataIO = () => {
       });
     }
 
-    updateNodeData(nodeId, {
-      inputs: newInputs,
-      outputs: newOutputs,
-      ...(validNodeLabel && { label: validNodeLabel }), //  node label
-      ...(selectedAgent !== undefined && { selectedAgent }), //  agent add if defined
-      ...(selectedModel !== undefined && { selectedModel }), //  model add if defined
-    });
-
-    // Keep the ReactFlowExt store in sync (React Flow's updateNodeData bypasses the
-    // store's onNodesChange path) and broadcast the change to collaborators in real time.
+    // Keep the ReactFlowExt store in sync and broadcast the change to collaborators in real time.
     const updatedNodes = nodes.map((node) =>
       node.id === nodeId
         ? {

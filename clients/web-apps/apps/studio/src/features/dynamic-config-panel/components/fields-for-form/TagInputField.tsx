@@ -36,12 +36,18 @@ export function TagInputField({
 }: TagInputFieldProps) {
   const { control } = useFormContext();
   const { field } = useController({ name, control });
+  const isDisabled = Boolean(disabled) || field.disabled;
 
   const items: string[] = Array.isArray(field.value) ? field.value : [];
 
-  useVariableInsertion(name, (token) => {
-    if (!items.includes(token)) field.onChange([...items, token]);
-  });
+  useVariableInsertion(
+    name,
+    (token) => {
+      if (isDisabled) return;
+      if (!items.includes(token)) field.onChange([...items, token]);
+    },
+    !isDisabled,
+  );
 
   return (
     <FormField
@@ -49,15 +55,25 @@ export function TagInputField({
       name={name}
       render={() => (
         <FormItem className="space-y-0">
-          {label && <FormLabelExt size={size} {...{ label, disabled, isRequired, description }} />}
+          {label && (
+            <FormLabelExt
+              size={size}
+              {...{ label, disabled: isDisabled, isRequired, description }}
+            />
+          )}
           <VariableSelectorWrapper inputUniqueName={name}>
             <div className="group relative">
-              <VariablesTrigger name={name} className={label ? "top-0" : "-top-5"} />
+              {!isDisabled && (
+                <VariablesTrigger name={name} className={label ? "top-0" : "-top-5"} />
+              )}
               <TagInput
                 value={items}
-                onChange={(next) => field.onChange(typeof next === "function" ? next(items) : next)}
+                onChange={(next) => {
+                  if (isDisabled) return;
+                  field.onChange(typeof next === "function" ? next(items) : next);
+                }}
                 placeholder={placeholder}
-                disabled={disabled}
+                disabled={isDisabled}
                 fieldSize={size}
               />
             </div>

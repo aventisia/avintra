@@ -1,4 +1,5 @@
 import { LoadingSpinner } from "@avplatform/ui";
+import { FlowTypesEnum } from "@avplatform/ui/enums";
 import { cn } from "@avplatform/ui/lib";
 import { toast } from "@avplatform/ui/sonner";
 import {
@@ -23,6 +24,7 @@ import {
   AGENT_HISTORY_PATH,
   countAgentHistory,
   loadAgentHistoryView,
+  loadAgentSettingsHistoryView,
   useIsVersionHistoryRoute,
 } from "@/features/version-history";
 import { useCarryParams } from "@/features/version-history/hooks/useForwardQueryParams";
@@ -32,7 +34,6 @@ import {
   loadVoiceConversationsView,
   useIsVoiceConversationsRoute,
 } from "@/features/voice-conversations";
-import { useIsAutomationAgent } from "@/hooks/useIsAutomationAgent.hook";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
 const HOVER_PRELOAD_DELAY_MS = 150;
@@ -58,7 +59,7 @@ const LOADABLE_VIEWS: Record<string, LoadableView> = {
   [VOICE_CONVERSATIONS_PATH]: {
     load: loadVoiceConversationsView,
     countEntries: countVoiceConversations,
-    emptyMessage: "No calls for this version yet",
+    emptyMessage: "No conversations for this version yet",
     opensWhenEmpty: true,
   },
 };
@@ -71,11 +72,11 @@ export const StudioViewSwitch = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
+  const flowId = searchParams.get("f");
   const isAgentHistory = useIsVersionHistoryRoute();
   const isExecutionLog = useIsExecutionLogsRoute();
-  const isVoiceConversations = useIsVoiceConversationsRoute();
-  const isVoiceAgent = useCurrentFlowStore((state) => state.isVoiceAgent);
-  const isAutomationAgent = useIsAutomationAgent();
+  const isAgentConversations = useIsVoiceConversationsRoute();
+  const currentFlow = useCurrentFlowStore((state) => state.currentFlow);
   const [pendingPath, setPendingPath] = useState<string | null>(null);
   // IMPORTANT NOTE: React state updates apply only after re-render, so a ref is the only lock that rejects a second click arriving in the same tick.
   const pendingRef = useRef<string | null>(null);
@@ -83,30 +84,53 @@ export const StudioViewSwitch = () => {
 
   useEffect(() => () => window.clearTimeout(hoverTimerRef.current), []);
 
-  const agentViews = isVoiceAgent
+  // IMPORTANT NOTE: the current-flow store starts on the Automation default until the URL's flow
+  // hydrates, so wait for it before choosing routes or preloading a history chunk.
+  const flowType = isExecutionLog
+    ? FlowTypesEnum.Agent
+    : flowId && currentFlow.id === flowId
+      ? currentFlow.type
+      : undefined;
+  if (flowType === undefined) return null;
+
+  const isSingleNodeAgent =
+    flowType === FlowTypesEnum.ChatAgent || flowType === FlowTypesEnum.VoiceAgent;
+  const isAutomationAgent = !isSingleNodeAgent;
+
+  const agentViews = isAutomationAgent
     ? [
-        { label: "Build", path: BUILD_PATH, isActive: !isAgentHistory && !isVoiceConversations },
+        { label: "Build", path: BUILD_PATH, isActive: !isAgentHistory && !isExecutionLog },
+        { label: "Conversations", path: EXECUTION_LOG_PATH, isActive: isExecutionLog },
+      ]
+    : [
+        { label: "Build", path: BUILD_PATH, isActive: !isAgentHistory && !isAgentConversations },
         {
           label: "Conversations",
           path: VOICE_CONVERSATIONS_PATH,
-          isActive: isVoiceConversations,
+          isActive: isAgentConversations,
         },
-      ]
-    : [
-        { label: "Build", path: BUILD_PATH, isActive: !isAgentHistory && !isExecutionLog },
-        { label: "Conversations", path: EXECUTION_LOG_PATH, isActive: isExecutionLog },
       ];
 
-  const views = isAutomationAgent
-    ? [...agentViews, { label: "History", path: AGENT_HISTORY_PATH, isActive: isAgentHistory }]
-    : agentViews;
+  const views = [
+    ...agentViews,
+    { label: "History", path: AGENT_HISTORY_PATH, isActive: isAgentHistory },
+  ];
+
+  // IMPORTANT NOTE: Chat and Voice history renders the settings viewer; only Automation
+  // history loads the canvas viewer chunk.
+  const loadView = (path: string) => {
+    if (path === AGENT_HISTORY_PATH && isSingleNodeAgent) {
+      return loadAgentSettingsHistoryView();
+    }
+    return LOADABLE_VIEWS[path].load();
+  };
 
   const prepareView = async (path: string): Promise<boolean> => {
     const view = LOADABLE_VIEWS[path];
     const counting = view.countEntries(queryClient, searchParams);
     const [entryCount] = await Promise.all([
       view.opensWhenEmpty ? counting.catch(() => null) : counting,
-      view.load(),
+      loadView(path),
     ]);
     return view.opensWhenEmpty === true || entryCount === null || entryCount > 0;
   };
@@ -115,7 +139,7 @@ export const StudioViewSwitch = () => {
     if (!isLoadableView(path) || pendingRef.current) return;
 
     const view = LOADABLE_VIEWS[path];
-    void view.load().catch(() => undefined);
+    void loadView(path).catch(() => undefined);
     void view.countEntries(queryClient, searchParams).catch(() => undefined);
   };
 

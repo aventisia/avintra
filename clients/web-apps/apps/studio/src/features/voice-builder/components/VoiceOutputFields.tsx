@@ -34,7 +34,8 @@ export const VoiceOutputFields = ({
   showPreview = true,
   emptyMessage,
 }: VoiceOutputFieldsProps) => {
-  const { watch } = useFormContext();
+  const { watch, formState } = useFormContext();
+  const readOnly = formState.disabled;
   const fields = VOICE_OUTPUT_FIELDS[mode];
   const language = watch(fields.language) as string | undefined;
   const selectedVoice = watch(fields.voice) as string | undefined;
@@ -142,11 +143,13 @@ export const VoiceOutputFields = ({
           selectOptions={providerData.languages}
           label="Voice language"
           description="Only helps you choose a voice. It does not set the language of the call."
+          disabled={readOnly}
         />
         <VoicePickerField
           name={fields.voice}
           voices={providerData.voices}
           preview={showPreview ? preview : undefined}
+          disabled={readOnly}
         />
         {mode === "realtime" && provider === "googlegemini" ? null : (
           <SliderField
@@ -156,6 +159,7 @@ export const VoiceOutputFields = ({
             min={0.7}
             max={1.2}
             step={0.1}
+            disabled={readOnly}
             formatValue={(value) => `${value.toFixed(1)}×`}
           />
         )}

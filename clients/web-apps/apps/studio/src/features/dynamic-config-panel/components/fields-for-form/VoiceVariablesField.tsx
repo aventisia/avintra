@@ -125,13 +125,14 @@ export const VoiceVariablesField = ({
   const [notice, setNotice] = useState<string | null>(null);
   const keyInputRef = useRef<HTMLInputElement>(null);
 
-  const { control, setValue } = useFormContext();
+  const { control, setValue, formState } = useFormContext();
+  const isDisabled = Boolean(disabled) || formState.disabled;
   const value = useWatch({ control, name });
   const { rows, invalidText, source } = toVariableRows(value);
 
   const trimmedKey = keyDraft.trim();
   const trimmedValue = valueDraft.trim();
-  const addDisabled = Boolean(disabled) || trimmedKey === "" || trimmedValue === "";
+  const addDisabled = isDisabled || trimmedKey === "" || trimmedValue === "";
 
   function updateKeyDraft(next: string) {
     setKeyDraft(next);
@@ -144,7 +145,7 @@ export const VoiceVariablesField = ({
   }
 
   function tryAdd() {
-    if (addDisabled) return;
+    if (addDisabled || isDisabled) return;
 
     if (source && Object.keys(source).includes(trimmedKey)) {
       setNotice(DUPLICATE_MESSAGE);
@@ -163,6 +164,7 @@ export const VoiceVariablesField = ({
   }
 
   function removeRow(key: string) {
+    if (isDisabled) return;
     setValue(name, buildVariablesOnDelete(value, key), {
       shouldValidate: true,
       shouldDirty: true,
@@ -184,7 +186,10 @@ export const VoiceVariablesField = ({
         render={() => (
           <FormItem className="space-y-0">
             {label && (
-              <FormLabelExt size={size} {...{ label, disabled, isRequired, description }} />
+              <FormLabelExt
+                size={size}
+                {...{ label, disabled: isDisabled, isRequired, description }}
+              />
             )}
 
             <div className="flex gap-2 mb-1 items-center">
@@ -194,7 +199,7 @@ export const VoiceVariablesField = ({
                 onChange={(event) => updateKeyDraft(event.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={placeholder ?? "company_name"}
-                disabled={disabled}
+                disabled={isDisabled}
                 aria-label="Variable name"
                 fieldSize={size}
               />
@@ -203,7 +208,7 @@ export const VoiceVariablesField = ({
                 onChange={(event) => updateValueDraft(event.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder={placeholder ?? "Acme"}
-                disabled={disabled}
+                disabled={isDisabled}
                 aria-label="Variable value"
                 fieldSize={size}
               />
@@ -252,7 +257,7 @@ export const VoiceVariablesField = ({
                 onClick={() => removeRow(row.key)}
                 variant={"caution"}
                 size={"icon5"}
-                disabled={disabled}
+                disabled={isDisabled}
               >
                 <XIcon className="size-3.5" />
               </Button>

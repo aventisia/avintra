@@ -6,7 +6,11 @@ import { useVariableSelectorStore } from "@/stores/variable-selector-store";
 /**
  * Calls `insert` with a `{{variable}}` token whenever the variable selector picks a value for `name`.
  */
-export const useVariableInsertion = (name: string, insert: (token: string) => void) => {
+export const useVariableInsertion = (
+  name: string,
+  insert: (token: string) => void,
+  enabled = true,
+) => {
   const { inputName, selectedValue, setSelectedValue } = useVariableSelectorStore(
     useShallow((state) => ({
       inputName: state.inputName,
@@ -16,9 +20,10 @@ export const useVariableInsertion = (name: string, insert: (token: string) => vo
   );
 
   React.useEffect(() => {
+    if (!enabled) return;
     if (selectedValue && inputName === name) {
       insert(`{{${selectedValue}}}`);
       setSelectedValue("");
     }
-  }, [selectedValue, setSelectedValue, inputName, name, insert]);
+  }, [enabled, selectedValue, setSelectedValue, inputName, name, insert]);
 };

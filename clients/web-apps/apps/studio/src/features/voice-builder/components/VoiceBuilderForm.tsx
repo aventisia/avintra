@@ -32,12 +32,19 @@ import { VoiceSectionTabs } from "./VoiceSectionTabs";
 import { VoiceTabHeading } from "./VoiceTabHeading";
 
 /** Voice agent settings in tabs like the node config panel, bound to the saved voice node through the node config form. */
-export const VoiceBuilderForm = ({ onRetry }: { onRetry: () => void }) => {
+export const VoiceBuilderForm = ({
+  onRetry,
+  readOnly = false,
+}: {
+  onRetry: () => void;
+  readOnly?: boolean;
+}) => {
   // IMPORTANT NOTE: both engines share one saved node, so a save empties the engine that is not
   // selected to keep one set of provider, model, and credential; its voice stays for later.
   const { form, watch, flushNow, nodeConfig, isFormReady, isLoading, hasLoadError } =
     useDefineDCPForm({
       beforeFlush: (next) => resetInactiveEngineModels(next),
+      readOnly,
     });
 
   const activeSection = useVoiceBuilderStore((state) => state.activeSection);
@@ -89,11 +96,11 @@ export const VoiceBuilderForm = ({ onRetry }: { onRetry: () => void }) => {
   // IMPORTANT NOTE: the runtime reads one voice setting for both engines, so the active
   // engine's choice is mirrored there while each engine keeps its own saved copy.
   useEffect(() => {
-    if (!isFormReady || !activeVoiceConfig) return;
+    if (readOnly || !isFormReady || !activeVoiceConfig) return;
     const shared = form.getValues(VOICE_FIELDS.voiceConfig);
     if (stableStringify(shared) === stableStringify(activeVoiceConfig)) return;
     form.setValue(VOICE_FIELDS.voiceConfig, { ...activeVoiceConfig }, { shouldDirty: false });
-  }, [activeVoiceConfig, form, isFormReady]);
+  }, [activeVoiceConfig, form, isFormReady, readOnly]);
 
   const fieldsByName = useMemo(
     () => new Map(nodeConfig.fields.map((field) => [field.name, field])),
@@ -103,7 +110,7 @@ export const VoiceBuilderForm = ({ onRetry }: { onRetry: () => void }) => {
   const renderField = (name: string, disabled = false) => {
     const field = fieldsByName.get(name);
     return field ? (
-      <RenderField key={name} {...field} disabled={field.disabled || disabled} force />
+      <RenderField key={name} {...field} disabled={field.disabled || disabled || readOnly} force />
     ) : null;
   };
 
@@ -115,7 +122,7 @@ export const VoiceBuilderForm = ({ onRetry }: { onRetry: () => void }) => {
         name={field.name}
         label={field.label}
         description={field.description}
-        disabled={field.disabled}
+        disabled={readOnly || field.disabled}
         minHeight={0}
         hideVariablesTrigger
       />
@@ -133,6 +140,7 @@ export const VoiceBuilderForm = ({ onRetry }: { onRetry: () => void }) => {
         hideByok={field.hideByok}
         hideGroup
         inline
+        disabled={readOnly || field.disabled}
       />
     ) : null;
   };
@@ -144,9 +152,11 @@ export const VoiceBuilderForm = ({ onRetry }: { onRetry: () => void }) => {
         primaryMessage="Voice settings could not be loaded"
         secondaryMessage="Check your connection and try again."
         action={
-          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-            Retry
-          </Button>
+          readOnly ? undefined : (
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+              Retry
+            </Button>
+          )
         }
       />
     );
@@ -170,10 +180,12 @@ export const VoiceBuilderForm = ({ onRetry }: { onRetry: () => void }) => {
       <div className="min-h-0 flex-1 [&>form]:h-full">
         <Form
           methods={form}
+          disabled={readOnly}
+          checkDirtyForm={!readOnly}
           className="h-full min-h-0 gap-0"
           onSubmit={(event) => {
             event.preventDefault();
-            void flushNow();
+            if (!readOnly) void flushNow();
           }}
         >
           <VoicePromptSection renderField={renderField} renderPromptField={renderPromptField} />
@@ -191,7 +203,12 @@ export const VoiceBuilderForm = ({ onRetry }: { onRetry: () => void }) => {
             }
           >
             {fieldsByName.has(VOICE_FIELDS.tools) && (
-              <ToolsConfigField name={VOICE_FIELDS.tools} lockApprovalToAuto hideGroup />
+              <ToolsConfigField
+                name={VOICE_FIELDS.tools}
+                lockApprovalToAuto
+                hideGroup
+                disabled={readOnly}
+              />
             )}
           </VoiceBuilderSection>
           <VoicePrivacySection renderField={renderField} renderModelField={renderModelField} />
