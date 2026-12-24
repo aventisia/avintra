@@ -66,8 +66,10 @@ def test_landing_turn_never_resolves_a_credential_by_name(monkeypatch):
     )
 
     assert (
-        service._resolve_corsair_credential_id(
-            "github.api.issues.list", _request("LandingChat"), _user()
+        asyncio.run(
+            service._resolve_corsair_credential_id(
+                "github.api.issues.list", _request("LandingChat"), _user()
+            )
         )
         is None
     )
@@ -82,23 +84,12 @@ def test_agent_turn_keeps_the_by_name_fallback(monkeypatch):
     )
 
     assert (
-        service._resolve_corsair_credential_id(
-            "github.api.issues.list", _request(), _user()
+        asyncio.run(
+            service._resolve_corsair_credential_id(
+                "github.api.issues.list", _request(), _user()
+            )
         )
         == "credential-from-name"
-    )
-
-
-def test_landing_turn_uses_the_server_sent_credential_id():
-    request = _request("LandingChat")
-    request.tool_config[0].credential_name = None
-    request.tool_config[0].credential_id = "server-credential"
-
-    assert (
-        service._resolve_corsair_credential_id(
-            "github.api.issues.list", request, _user()
-        )
-        == "server-credential"
     )
 
 

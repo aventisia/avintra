@@ -7,7 +7,8 @@ Internal-only sidecar for Avintra. It hosts plugin-backed tool execution and OAu
 This sidecar is not a public app and is not part of the core platform bootstrap.
 
 - Internal-only deployment: it must run behind the private network boundary and must not be exposed to end users.
-- No user-facing UI: all actions are mediated through the Workspace API and Studio UI.
+- No user-facing UI: all actions are mediated through the Workspace API, the LLM Pipeline and Studio UI.
+- No ownership checks: `POST /api/corsair/invoke` runs as whatever `connectionId` it receives. Each caller (Workspace API, LLM Pipeline) must first confirm that the user may use that credential; the LLM Pipeline does so through the Workspace API.
 - No runtime coupling in the main app: the Workspace API should not seed Corsair-owned tools at startup.
 - Corsair owns its own metadata generation and deployment assets, not the main app.
 
@@ -74,7 +75,7 @@ The sidecar runs as an internal Express service and exposes the following backen
 - GET /connect: resolve the OAuth consent state and redirect to the provider
 - GET /api/oauth/callback: complete the OAuth authorization flow and store tokens
   (reached by the browser via the Workspace API proxy at /api/integration/oauth-callback)
-- POST /api/corsair/invoke: execute a plugin tool via the Workspace API boundary
+- POST /api/corsair/invoke: execute a plugin tool for a caller that has already authorized the credential
 - GET /api/corsair/tools: introspect available operations for debugging and generation; tool-calling paths pass `?plugins=` so the sidecar shards only the configured plugins instead of the whole registry
 
 The sidecar is not intended to be called directly by browser clients or end users.
