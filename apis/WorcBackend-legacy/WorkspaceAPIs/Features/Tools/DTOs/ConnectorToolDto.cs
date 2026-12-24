@@ -88,6 +88,28 @@ public class ConnectorToolDto
     public bool IsPersonalCredential { get; set; }
 
     /// <summary>
+    /// Gets or sets the current connection's authentication method
+    /// (<c>oauth_2</c>, <c>api_key</c>, <c>bot_token</c> or <c>none</c>).
+    /// </summary>
+    public string? AuthMethod { get; set; }
+
+    /// <summary>
+    /// Gets or sets the simple fields accepted for a personal key or custom-tool connection.
+    /// </summary>
+    public List<ConnectorCredentialFieldDto> CredentialFields { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the server-confirmed connection state.
+    /// </summary>
+    public string ConnectionState { get; set; } = "Unsupported";
+
+    /// <summary>
+    /// Gets or sets the typed connection or cleanup error code.
+    /// </summary>
+    [MaxLength(64)]
+    public string? ConnectionErrorCode { get; set; }
+
+    /// <summary>
     /// Gets or sets the actions the connector is allowed to run.
     /// </summary>
     public List<ConnectorActionDto> Actions { get; set; } = [];

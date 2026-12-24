@@ -11,6 +11,15 @@ export interface ConnectorActionDto {
   isReadOnly: boolean;
 }
 
+export interface ConnectorCredentialFieldDto {
+  name: string;
+  label: string;
+  type: "text" | "password" | "textarea";
+  required: boolean;
+  description?: string | null;
+  defaultValue?: string | null;
+}
+
 export interface ConnectorToolDto {
   userToolId?: string | null;
   toolId: string;
@@ -28,6 +37,11 @@ export interface ConnectorToolDto {
   credentialId?: string | null;
   credentialName?: string | null;
   isPersonalCredential: boolean;
+  authMethod?: string | null;
+  credentialFields: ConnectorCredentialFieldDto[];
+  connectionState:
+    "Unsupported" | "NotConnected" | "Pending" | "Connected" | "ReconnectNeeded" | "OAuthAppNeeded";
+  connectionErrorCode?: string | null;
   actions: ConnectorActionDto[];
 }
 
@@ -36,11 +50,16 @@ export interface AddConnectorDto {
   toolId?: string;
 }
 
-export interface PersonalCredentialDto {
-  id?: string;
-  name: string;
-  type: string;
+export interface ConnectConnectorDto {
+  platformToolId?: string;
+  toolId?: string;
+  method: "oauth_2" | "api_key" | "bot_token" | "none";
   data?: Record<string, unknown>;
-  /** Returned when an OAuth credential was created and consent should start. */
-  oauthConnectUrl?: string;
+}
+
+export interface ConnectorConnectionDto {
+  userToolId: string;
+  state: string;
+  connectUrl?: string | null;
+  errorCode?: string | null;
 }

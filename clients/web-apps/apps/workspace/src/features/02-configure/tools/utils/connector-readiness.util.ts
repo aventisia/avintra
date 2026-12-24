@@ -10,7 +10,14 @@ export const connectorNeedsCredential = (connector: ConnectorAuth) =>
 
 /** True when an added connector has everything it needs to run in Home chat. */
 export const isConnectorReady = (
-  connector?: (ConnectorAuth & Pick<ConnectorToolDto, "isAdded" | "credentialId">) | null,
-) =>
-  Boolean(connector?.isAdded) &&
-  (Boolean(connector?.credentialId) || !connectorNeedsCredential(connector!));
+  connector?: Pick<ConnectorToolDto, "isAdded" | "connectionState" | "credentialId"> | null,
+) => Boolean(connector?.isAdded) && connector?.connectionState === "Connected";
+
+/** True when the stored connection uses a replaceable API key or bot token. */
+export const isKeyAuthMethod = (method?: string | null) =>
+  method === "api_key" || method === "bot_token";
+
+/** True when a connected connector's credential is a key the user can replace or remove. */
+export const isKeyConnector = (
+  connector?: Pick<ConnectorToolDto, "authMethod" | "connectionState"> | null,
+) => connector?.connectionState === "Connected" && isKeyAuthMethod(connector.authMethod);

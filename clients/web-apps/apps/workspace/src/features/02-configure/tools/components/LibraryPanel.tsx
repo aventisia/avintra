@@ -6,7 +6,6 @@ import {
   TOOLS_INITIAL_STATE,
   TOOLS_PAGE_SIZE_OPTIONS,
 } from "../constants/tools-table.constants";
-import { type ConnectorToolDto } from "../dtos/connector-tool.dto";
 import { type ToolDto } from "../dtos/tool.dto";
 import { ComponentTypeEnum } from "../enums/component-type-enum";
 import { useConnectorCatalog } from "../hooks/useConnectorCatalog.hook";
@@ -80,25 +79,9 @@ export const LibraryPanel = () => {
     [catalog.connectors],
   );
 
-  const addTool = (tool: ToolDto) => {
-    const entry = tool.id ? entryByToolId.get(tool.id) : undefined;
-    if (entry) {
-      if (entry.isAdded) return;
-      void catalog.addToCatalog(entry);
-      return;
-    }
-    if (!tool.id) return;
-    const stub: Pick<ConnectorToolDto, "toolId" | "type" | "name"> = {
-      toolId: tool.id,
-      type: ComponentTypeEnum.Platform,
-      name: tool.name,
-    };
-    void catalog.addToCatalog(stub);
-  };
-
   const connectTool = (tool: ToolDto) => {
     const entry = tool.id ? entryByToolId.get(tool.id) : undefined;
-    if (entry?.isAdded) catalog.setDialog({ kind: "connect", connector: entry });
+    if (entry) catalog.setDialog({ kind: "connect", connector: entry });
   };
 
   if (isToolsLoading || catalog.isLoading) {
@@ -148,6 +131,7 @@ export const LibraryPanel = () => {
                     connector={connector}
                     isBusy={catalog.busyToolId === connector.toolId}
                     onRemove={() => void catalog.removeFromCatalog(connector)}
+                    onDisconnect={() => void catalog.disconnect(connector)}
                     onConnect={() => catalog.setDialog({ kind: "connect", connector })}
                     onReconnect={() => void catalog.reconnectCatalog(connector)}
                   />
@@ -167,7 +151,6 @@ export const LibraryPanel = () => {
                       tool={row.original}
                       entry={rowEntry}
                       isBusy={catalog.busyToolId === (row.original.id ?? "")}
-                      onAdd={() => addTool(row.original)}
                       onConnect={() => connectTool(row.original)}
                       onRemove={() => {
                         if (rowEntry) void catalog.removeFromCatalog(rowEntry);
@@ -187,13 +170,8 @@ export const LibraryPanel = () => {
         <ConnectorConnectDialog
           connector={dialog.connector}
           onOAuthConnect={() => catalog.startOAuth(dialog.connector)}
-          onKeyConnect={(name, credentialData) =>
-            catalog.saveKey(dialog.connector, name, credentialData)
-          }
-          onAttachCredential={async (credentialId) => {
-            if (!dialog.connector.userToolId) throw new Error("Connector not found.");
-            await catalog.attachCredential(dialog.connector.userToolId, credentialId);
-          }}
+          onKeyConnect={(credentialData) => catalog.saveKey(dialog.connector, credentialData)}
+          onNoCredentialConnect={() => catalog.connectWithoutCredential(dialog.connector)}
           onClose={() => catalog.setDialog(null)}
         />
       )}

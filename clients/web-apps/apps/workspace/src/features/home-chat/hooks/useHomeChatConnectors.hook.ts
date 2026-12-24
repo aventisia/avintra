@@ -1,55 +1,36 @@
 import { type ChatConnectorItem, type ChatMention } from "@avplatform/chat";
-import { toast } from "@avplatform/ui/sonner";
-import { getMutationErrorMessage } from "@avplatform/ui/utils";
 import { PlugIcon } from "@phosphor-icons/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { useConnectorCatalog } from "@/features/02-configure/tools/hooks/useConnectorCatalog.hook";
 import {
-  createPersonalConnectLink,
-  getConnectors,
-  getPersonalOAuthStatus,
-} from "@/features/02-configure/tools/apis/tools.apis";
-import { isConnectorReady } from "@/features/02-configure/tools/utils/connector-readiness.util";
-import { useOAuthConnect } from "@/features/02-configure/vault-credentials/vault-credential-config/hooks/useOAuthConnect";
-import { useCurrentSpaceStore } from "@/stores/current-space-store";
+  isConnectorReady,
+  isKeyConnector,
+} from "@/features/02-configure/tools/utils/connector-readiness.util";
 
 import { getMentionedConnectorIds } from "../utils/connector-mentions.util";
 
-export const HOME_CHAT_CONNECTORS_QUERY_KEY = ["home-chat-connectors"] as const;
 export const MY_CONNECTORS_ROUTE = "/configure/tools?tab=library";
 
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 
 type SwitchState = { key: string; ids: ReadonlySet<string> };
 
-/**
- * The user's connector catalog for the Home composer: the per-chat switch
- * (connected tools default on), `@tool` mentions, and reconnect. The server
- * still re-checks every id on each turn.
- */
+/** Shares Configure's connector cache and connect dialog with Home chat. */
 export const useHomeChatConnectors = (threadKey?: string | number) => {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const spaceId = useCurrentSpaceStore((state) => state.currentSpace?.id ?? "");
-  const resetKey = `${threadKey ?? ""}|${spaceId}`;
-  const query = useQuery({
-    queryKey: [...HOME_CHAT_CONNECTORS_QUERY_KEY, spaceId],
-    queryFn: () => getConnectors(true),
-    staleTime: 30_000,
-  });
+  const catalog = useConnectorCatalog();
+  const { setDialog, reconnectCatalog, disconnect } = catalog;
+  const resetKey = `${threadKey ?? ""}`;
   const [switchState, setSwitchState] = useState<SwitchState>(() => ({
     key: resetKey,
     ids: EMPTY_IDS,
   }));
   const switchedOffIds = switchState.key === resetKey ? switchState.ids : EMPTY_IDS;
-  const { openOAuthPopup, navigateOAuthPopup, pollOAuthStatus } =
-    useOAuthConnect(getPersonalOAuthStatus);
-
   const connectors = useMemo(
-    () => (query.data?.data ?? []).filter((connector) => connector.isAdded && connector.userToolId),
-    [query.data],
+    () => catalog.connectors.filter((connector) => connector.isAdded && connector.userToolId),
+    [catalog.connectors],
   );
 
   const openMyConnectors = useCallback(() => navigate(MY_CONNECTORS_ROUTE), [navigate]);
@@ -59,6 +40,7 @@ export const useHomeChatConnectors = (threadKey?: string | number) => {
       connectors.map((connector) => {
         const id = connector.userToolId!;
         const isConnected = isConnectorReady(connector);
+        const isKeyConnection = isConnected && isKeyConnector(connector);
         return {
           id,
           name: connector.name,
@@ -79,11 +61,25 @@ export const useHomeChatConnectors = (threadKey?: string | number) => {
               else next.add(id);
               return { key: resetKey, ids: next };
             }),
-          onConnect: openMyConnectors,
+          onConnect: () => setDialog({ kind: "connect", connector }),
           onManage: openMyConnectors,
+          onReplaceKey: isKeyConnection
+            ? () => setDialog({ kind: "connect", connector })
+            : undefined,
+          onRemoveKey: isKeyConnection
+            ? () => {
+                if (
+                  window.confirm(
+                    `Remove API key for ${connector.name}? This deletes its personal credential.`,
+                  )
+                ) {
+                  void disconnect(connector);
+                }
+              }
+            : undefined,
         };
       }),
-    [connectors, openMyConnectors, resetKey, switchedOffIds],
+    [connectors, disconnect, openMyConnectors, resetKey, setDialog, switchedOffIds],
   );
 
   const mentions = useMemo<ChatMention[]>(
@@ -115,25 +111,19 @@ export const useHomeChatConnectors = (threadKey?: string | number) => {
   );
 
   const reconnect = useCallback(
-    async (credentialId: string) => {
-      const popup = openOAuthPopup();
-      try {
-        const link = await createPersonalConnectLink(credentialId);
-        if (!link.data?.connectUrl) {
-          popup?.close();
-          throw new Error("The OAuth connect link could not be created.");
-        }
-        navigateOAuthPopup(popup, link.data.connectUrl);
-        const connected = await pollOAuthStatus(credentialId, popup);
-        if (!connected) throw new Error("OAuth consent was not completed.");
-        await queryClient.invalidateQueries({ queryKey: HOME_CHAT_CONNECTORS_QUERY_KEY });
-        toast.success("Connection restored");
-      } catch (error) {
-        popup?.close();
-        toast.error(getMutationErrorMessage(error) || "Reconnecting failed.");
+    (credentialId: string) => {
+      const connector = connectors.find((item) => item.credentialId === credentialId);
+      if (!connector) {
+        openMyConnectors();
+        return;
       }
+      if (connector.authMethod === "oauth_2" && connector.supportsOAuth) {
+        void reconnectCatalog(connector);
+        return;
+      }
+      setDialog({ kind: "connect", connector });
     },
-    [navigateOAuthPopup, openOAuthPopup, pollOAuthStatus, queryClient],
+    [connectors, openMyConnectors, reconnectCatalog, setDialog],
   );
 
   return {
@@ -141,6 +131,7 @@ export const useHomeChatConnectors = (threadKey?: string | number) => {
     mentions,
     getConnectorTurn,
     reconnect,
-    isLoading: query.isLoading,
+    isLoading: catalog.isLoading,
+    catalog,
   };
 };

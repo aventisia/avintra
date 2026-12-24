@@ -1,0 +1,25 @@
+meta {
+  name: Read connector connection state
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/tools/my-connectors/{{USER_TOOL_ID}}/connection
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  const connection = res.getBody()?.data;
+
+  test("connection status is explicit and owner-scoped", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(connection.userToolId).to.equal(bru.getVar("USER_TOOL_ID"));
+    expect(["Pending", "Connected", "NotConnected"]).to.include(connection.state);
+  });
+}

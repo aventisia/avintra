@@ -20,6 +20,7 @@ import { toast } from "sonner";
 
 import { BrandIcon } from "@/components/brand-icon/BrandIcon";
 import { ROLE_TA } from "@/constants/roles";
+import { ConnectorConnectDialog } from "@/features/02-configure/tools/components/connectors/ConnectorConnectDialog";
 import { workspaceChatSessionHost } from "@/features/04-assist/workspace-chat/utils/workspace-chat-session-host.util";
 import {
   findModelProviderDefinition,
@@ -256,6 +257,7 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
     getConnectorTurn,
     reconnect,
     isLoading: areConnectorsLoading,
+    catalog: connectorCatalog,
   } = useHomeChatConnectors(props.sessionKey);
   const mentions = isAgentChat ? fileMentions : [...connectorMentions, ...fileMentions];
   const mentionsRef = useRef(mentions);
@@ -321,110 +323,125 @@ const HomeChatThreadBody = (props: HomeChatThreadProps) => {
     );
 
   return (
-    <ChatSession
-      host={workspaceChatSessionHost}
-      conversationId={props.conversationId}
-      flowVersionId={runtimeFlowVersionId}
-      isTemporary={props.isTemporary}
-      hasArtifactViewer
-      previewId={previewId}
-      onPreviewChange={setPreviewId}
-      onConversationCreated={props.onConversationCreated}
-      onConversationMissing={props.onConversationMissing}
-      sendBlockedNotice={sendBlockedNotice}
-      getModelSelection={() => modelSelectionRef.current}
-      getDestinations={() =>
-        destinationsRef.current.map(({ route, label, section }) => ({
-          route,
-          label: `${section} › ${label}`,
-        }))
-      }
-      getMentions={() => mentionsRef.current}
-      getConnectorTurn={getConnectorTurn}
-      events={{
-        onReplyStart: () => refreshHistory(true),
-        onRunFinished: () => refreshHistory(false),
-      }}
-      thread={{
-        placeholder: isAgentRoute
-          ? agent?.name
-            ? `Ask ${agent.name}…`
-            : "Ask…"
-          : `Ask ${companyName ?? "anything"}…`,
-        welcome: (
-          <HomeChatWelcome
-            isSavedChat={!!props.conversationId}
-            isTemporary={props.isTemporary}
-            agentName={isAgentRoute ? agent?.name : undefined}
-            agentDescription={isAgentRoute ? agent?.description : undefined}
-            isAgentPending={isAgentPending}
-            isAgentUnavailable={isAgentRoute && !isAgentPending && !agent}
-          />
-        ),
-        starters,
-        destinations,
-        onNavigate: navigate,
-        commands,
-        mentions,
-        onReconnect: reconnect,
-        draftKey: props.isTemporary
-          ? undefined
-          : props.conversationId
-            ? `home:${props.conversationId}`
-            : HOME_CHAT_NEW_DRAFT_KEY,
-        transcribe: dictationEnabled
-          ? (audio) => transcribeSpeech(audio, speechModel, props.conversationId)
-          : undefined,
-        connectors: isAgentChat ? undefined : connectors,
-        isConnectorsLoading: areConnectorsLoading,
-        composerTools: isRestoringSettings ? (
-          <HomeChatComposerToolsSkeleton />
-        ) : isAgentChat ? (
-          agentModel ? (
+    <>
+      <ChatSession
+        host={workspaceChatSessionHost}
+        conversationId={props.conversationId}
+        flowVersionId={runtimeFlowVersionId}
+        isTemporary={props.isTemporary}
+        hasArtifactViewer
+        previewId={previewId}
+        onPreviewChange={setPreviewId}
+        onConversationCreated={props.onConversationCreated}
+        onConversationMissing={props.onConversationMissing}
+        sendBlockedNotice={sendBlockedNotice}
+        getModelSelection={() => modelSelectionRef.current}
+        getDestinations={() =>
+          destinationsRef.current.map(({ route, label, section }) => ({
+            route,
+            label: `${section} › ${label}`,
+          }))
+        }
+        getMentions={() => mentionsRef.current}
+        getConnectorTurn={getConnectorTurn}
+        events={{
+          onReplyStart: () => refreshHistory(true),
+          onRunFinished: () => refreshHistory(false),
+        }}
+        thread={{
+          placeholder: isAgentRoute
+            ? agent?.name
+              ? `Ask ${agent.name}…`
+              : "Ask…"
+            : `Ask ${companyName ?? "anything"}…`,
+          welcome: (
+            <HomeChatWelcome
+              isSavedChat={!!props.conversationId}
+              isTemporary={props.isTemporary}
+              agentName={isAgentRoute ? agent?.name : undefined}
+              agentDescription={isAgentRoute ? agent?.description : undefined}
+              isAgentPending={isAgentPending}
+              isAgentUnavailable={isAgentRoute && !isAgentPending && !agent}
+            />
+          ),
+          starters,
+          destinations,
+          onNavigate: navigate,
+          commands,
+          mentions,
+          onReconnect: reconnect,
+          draftKey: props.isTemporary
+            ? undefined
+            : props.conversationId
+              ? `home:${props.conversationId}`
+              : HOME_CHAT_NEW_DRAFT_KEY,
+          transcribe: dictationEnabled
+            ? (audio) => transcribeSpeech(audio, speechModel, props.conversationId)
+            : undefined,
+          connectors: isAgentChat ? undefined : connectors,
+          isConnectorsLoading: areConnectorsLoading,
+          composerTools: isRestoringSettings ? (
+            <HomeChatComposerToolsSkeleton />
+          ) : isAgentChat ? (
+            agentModel ? (
+              <div className="flex min-w-0 items-center gap-0.5">
+                <ModelPicker
+                  groups={agentGroups}
+                  value={agentModel.key}
+                  onChange={() => {}}
+                  allowAuto={false}
+                  disabled
+                  renderIcon={(icon, className) => (
+                    <BrandIcon iconPath={icon} className={cn(className, "dark:p-px")} />
+                  )}
+                />
+              </div>
+            ) : (
+              <span
+                role="alert"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm text-ink-2"
+              >
+                This agent is unavailable.
+              </span>
+            )
+          ) : groups.length > 0 ? (
             <div className="flex min-w-0 items-center gap-0.5">
               <ModelPicker
-                groups={agentGroups}
-                value={agentModel.key}
-                onChange={() => {}}
+                groups={groups}
+                value={selectedModel?.key ?? null}
+                onChange={selectModel}
                 allowAuto={false}
-                disabled
+                footer={isAdminRoleSelected ? <HomeChatConfigureModelsLink /> : undefined}
                 renderIcon={(icon, className) => (
                   <BrandIcon iconPath={icon} className={cn(className, "dark:p-px")} />
                 )}
               />
+              {selectedModel?.supportsEffort && (
+                <ChatEffortPicker value={effort} onChange={selectEffort} />
+              )}
+              {selectedModel?.supportsWebSearch && (
+                <ChatWebSearchToggle value={webSearch} onChange={toggleWebSearch} />
+              )}
             </div>
           ) : (
-            <span
-              role="alert"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-sm text-ink-2"
-            >
-              This agent is unavailable.
-            </span>
-          )
-        ) : groups.length > 0 ? (
-          <div className="flex min-w-0 items-center gap-0.5">
-            <ModelPicker
-              groups={groups}
-              value={selectedModel?.key ?? null}
-              onChange={selectModel}
-              allowAuto={false}
-              footer={isAdminRoleSelected ? <HomeChatConfigureModelsLink /> : undefined}
-              renderIcon={(icon, className) => (
-                <BrandIcon iconPath={icon} className={cn(className, "dark:p-px")} />
-              )}
-            />
-            {selectedModel?.supportsEffort && (
-              <ChatEffortPicker value={effort} onChange={selectEffort} />
-            )}
-            {selectedModel?.supportsWebSearch && (
-              <ChatWebSearchToggle value={webSearch} onChange={toggleWebSearch} />
-            )}
-          </div>
-        ) : (
-          areModelsLoaded && !hasUsableModel && <HomeChatNoModelNotice />
-        ),
-      }}
-    />
+            areModelsLoaded && !hasUsableModel && <HomeChatNoModelNotice />
+          ),
+        }}
+      />
+      {connectorCatalog.dialog?.kind === "connect" && (
+        <ConnectorConnectDialog
+          connector={connectorCatalog.dialog.connector}
+          onOAuthConnect={() => connectorCatalog.startOAuth(connectorCatalog.dialog!.connector)}
+          onKeyConnect={(data) =>
+            connectorCatalog.saveKey(connectorCatalog.dialog!.connector, data)
+          }
+          onNoCredentialConnect={() =>
+            connectorCatalog.connectWithoutCredential(connectorCatalog.dialog!.connector)
+          }
+          onClose={() => connectorCatalog.setDialog(null)}
+        />
+      )}
+    </>
   );
 };
 

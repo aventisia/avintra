@@ -1,19 +1,18 @@
 import { toast } from "@avplatform/ui/sonner";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 
 import { useOAuthConnect } from "../../vault-credentials/vault-credential-config/hooks/useOAuthConnect";
 import {
   addConnector,
-  attachConnectorCredential,
-  createPersonalConnectLink,
-  createPersonalCredential,
-  getPersonalOAuthStatus,
+  connectConnector,
+  disconnectConnector,
+  getConnectorConnection,
   removeConnector,
   updateConnectorActions,
 } from "../apis/tools.apis";
 import { type ConnectorActionDto, type ConnectorToolDto } from "../dtos/connector-tool.dto";
-import { CONNECTORS_QUERY_KEY, useConnectors } from "./useConnectors.hook";
+import { useConnectors } from "./useConnectors.hook";
 
 export type ConnectorDialogState = { kind: "connect"; connector: ConnectorToolDto } | null;
 
@@ -23,9 +22,8 @@ export type ConnectorDialogState = { kind: "connect"; connector: ConnectorToolDt
  */
 export const useConnectorCatalog = (enabled = true) => {
   const { data, isLoading, isError, refresh, reportError } = useConnectors(enabled);
-  const queryClient = useQueryClient();
   const { openOAuthPopup, navigateOAuthPopup, pollOAuthStatus } =
-    useOAuthConnect(getPersonalOAuthStatus);
+    useOAuthConnect(getConnectorConnection);
   const [dialog, setDialog] = useState<ConnectorDialogState>(null);
   const [busyToolId, setBusyToolId] = useState<string | null>(null);
 
@@ -57,73 +55,82 @@ export const useConnectorCatalog = (enabled = true) => {
   const removeMutation = useMutation({
     mutationFn: (userToolId: string) => removeConnector(userToolId),
   });
-  const attachMutation = useMutation({
-    mutationFn: ({ userToolId, credentialId }: { userToolId: string; credentialId: string }) =>
-      attachConnectorCredential(userToolId, credentialId),
-  });
   const actionsMutation = useMutation({
     mutationFn: ({ userToolId, actions }: { userToolId: string; actions: ConnectorActionDto[] }) =>
       updateConnectorActions(userToolId, actions),
   });
 
+  const getTarget = (connector: ConnectorToolDto) =>
+    connector.type === "Platform"
+      ? { platformToolId: connector.toolId }
+      : { toolId: connector.toolId };
+
   const startOAuth = async (connector: ConnectorToolDto) => {
-    if (!connector.userToolId || !connector.credentialType) {
-      throw new Error("Add the connector before connecting it.");
-    }
     const popup = openOAuthPopup();
-    const created = await createPersonalCredential({
-      name: `${connector.name} personal`,
-      type: connector.credentialType,
-    });
-    const credential = created.data;
-    if (!credential?.id || !credential.oauthConnectUrl) {
+    try {
+      const result = await connectConnector({ ...getTarget(connector), method: "oauth_2" });
+      const connection = result.data;
+      if (!connection?.userToolId || !connection.connectUrl) {
+        throw new Error("The OAuth connect link could not be created.");
+      }
+
+      const oauthPopup = navigateOAuthPopup(popup, connection.connectUrl);
+      const connected = await pollOAuthStatus(connection.userToolId, oauthPopup, {
+        matchCallbackCredentialId: false,
+        awaitConnectionConfirmation: true,
+        failOnConnectionError: true,
+      });
+      if (!connected) throw new Error("OAuth consent was not completed.");
+
+      await getConnectorConnection(connection.userToolId);
+      refresh();
+      toast.success(`${connector.name} connected`);
+    } catch (error) {
       popup?.close();
-      throw new Error("The OAuth connect link could not be created.");
+      throw error;
     }
+  };
 
-    navigateOAuthPopup(popup, credential.oauthConnectUrl);
-    const connected = await pollOAuthStatus(credential.id, popup);
-    if (!connected) throw new Error("OAuth consent was not completed.");
-
-    await attachConnectorCredential(connector.userToolId, credential.id);
-    await queryClient.invalidateQueries({ queryKey: CONNECTORS_QUERY_KEY });
+  const saveKey = async (connector: ConnectorToolDto, data: Record<string, unknown>) => {
+    const result = await connectConnector({ ...getTarget(connector), method: "api_key", data });
+    if (result.statusCode < 200 || result.statusCode >= 300) {
+      throw new Error(result.message || "The connector could not be connected.");
+    }
     refresh();
     toast.success(`${connector.name} connected`);
   };
 
-  const saveKey = async (
-    connector: ConnectorToolDto,
-    name: string,
-    credentialData: Record<string, unknown>,
-  ) => {
-    if (!connector.userToolId || !connector.credentialType) {
-      throw new Error("Add the connector before connecting it.");
+  const connectWithoutCredential = async (connector: ConnectorToolDto) => {
+    const result = await connectConnector({ ...getTarget(connector), method: "none" });
+    if (result.statusCode < 200 || result.statusCode >= 300) {
+      throw new Error(result.message || "The connector could not be connected.");
     }
-    const created = await createPersonalCredential({
-      name,
-      type: connector.credentialType,
-      data: credentialData,
-    });
-    if (!created.data?.id) throw new Error("The credential could not be created.");
-    await attachConnectorCredential(connector.userToolId, created.data.id);
-    await queryClient.invalidateQueries({ queryKey: CONNECTORS_QUERY_KEY });
     refresh();
     toast.success(`${connector.name} connected`);
   };
 
   const reconnect = async (connector: ConnectorToolDto) => {
-    if (!connector.credentialId) return;
     const popup = openOAuthPopup();
-    const link = await createPersonalConnectLink(connector.credentialId);
-    if (!link.data?.connectUrl) {
+    try {
+      const result = await connectConnector({ ...getTarget(connector), method: "oauth_2" });
+      const connection = result.data;
+      if (!connection?.userToolId || !connection.connectUrl) {
+        throw new Error("The OAuth connect link could not be created.");
+      }
+      const oauthPopup = navigateOAuthPopup(popup, connection.connectUrl);
+      const connected = await pollOAuthStatus(connection.userToolId, oauthPopup, {
+        matchCallbackCredentialId: false,
+        awaitConnectionConfirmation: true,
+        failOnConnectionError: true,
+      });
+      if (!connected) throw new Error("OAuth consent was not completed.");
+      await getConnectorConnection(connection.userToolId);
+      refresh();
+      toast.success(`${connector.name} reconnected`);
+    } catch (error) {
       popup?.close();
-      throw new Error("The OAuth connect link could not be created.");
+      throw error;
     }
-    navigateOAuthPopup(popup, link.data.connectUrl);
-    const connected = await pollOAuthStatus(connector.credentialId, popup);
-    if (!connected) throw new Error("OAuth consent was not completed.");
-    refresh();
-    toast.success(`${connector.name} reconnected`);
   };
 
   const addToCatalog = (
@@ -145,11 +152,12 @@ export const useConnectorCatalog = (enabled = true) => {
   const reconnectCatalog = (connector: ConnectorToolDto): Promise<void> =>
     withBusy(connector.toolId, () => reconnect(connector)).then(() => undefined);
 
-  const attachCredential = async (userToolId: string, credentialId: string) => {
-    await attachMutation.mutateAsync({ userToolId, credentialId });
-    refresh();
-    toast.success("Credential attached");
-  };
+  const disconnect = (connector: ConnectorToolDto): Promise<void> =>
+    withBusy(connector.toolId, async () => {
+      if (!connector.userToolId) return;
+      await disconnectConnector(connector.userToolId);
+      toast.success(`${connector.name} disconnected`);
+    }).then(() => undefined);
 
   const saveActions = async (userToolId: string, actions: ConnectorActionDto[]) => {
     await actionsMutation.mutateAsync({ userToolId, actions });
@@ -167,9 +175,10 @@ export const useConnectorCatalog = (enabled = true) => {
     addToCatalog,
     removeFromCatalog,
     reconnectCatalog,
+    disconnect,
     startOAuth,
     saveKey,
-    attachCredential,
+    connectWithoutCredential,
     saveActions,
   };
 };
