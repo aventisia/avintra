@@ -56,7 +56,7 @@ public class WorkspaceDbContextFactory : IDesignTimeDbContextFactory<WorkspaceDb
         var pgDatabase = Environment.GetEnvironmentVariable("POSTGRESQL_WORKSPACE_DB_NAME")
             ?? environmentConfig.PostgresqlWorkspaceDbName;
 
-        var appDbConnectionString = $"Host={pgHost};Port={pgPort};Username={pgUsername};Password={pgPassword};Database={pgDatabase};Include Error Detail=true";
+        var appDbConnectionString = $"Host={pgHost};Port={pgPort};Username={pgUsername};Password={pgPassword};Database={pgDatabase};Include Error Detail=true{PostgresSslModeUtil.ConnectionStringSuffix()}";
 
         var optionsBuilder = new DbContextOptionsBuilder<WorkspaceDbContext>();
         optionsBuilder.UseNpgsql(appDbConnectionString, npgsqlOptions => npgsqlOptions.UseVector());

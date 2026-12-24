@@ -131,11 +131,15 @@ By default Avintra runs PostgreSQL in a container on this server, with a generat
 | Setting | Value |
 | --- | --- |
 | `COMPOSE_PROFILES` | Empty, so the database container does not start |
-| `POSTGRESQL_HOST` | Its IP address or host name, never `localhost` or `127.0.0.1` (inside a container, that is the container itself) |
+| `POSTGRESQL_HOST` | Its IP address, or a host name that DNS resolves (containers do not read this server's `/etc/hosts`); never `localhost` or `127.0.0.1` (inside a container, that is the container itself) |
 | `POSTGRESQL_PORT` | Its port, if not `5432` |
 | `POSTGRESQL_USERNAME`, `POSTGRESQL_PASSWORD` | Its login |
+| `POSTGRESQL_SSL_MODE` | Unset, or `require` to encrypt the connection (see below) |
 
-Your PostgreSQL needs the [pgvector](https://github.com/pgvector/pgvector) extension, must accept connections from Docker's networks (`listen_addresses`, and a `pg_hba.conf` entry for `172.16.0.0/12`), and its user must be allowed to create databases. Avintra creates and upgrades its own databases.
+Your PostgreSQL needs the [pgvector](https://github.com/pgvector/pgvector) extension, and its user must be allowed to create databases. Avintra creates and upgrades its own databases. It must also accept the containers' connections, which depends on where it runs:
+
+- **On this server:** set `POSTGRESQL_HOST` to this server's private IP, add that IP to `listen_addresses`, and add a `pg_hba.conf` entry for `172.16.0.0/12` (Docker's networks).
+- **On another server:** Docker sends the containers' traffic out from this server's own address. On the database server, add an IP that `ip -4 addr` shows there to `listen_addresses` (a cloud server often shows only its private IP, even when you connect to its public one), add a `pg_hba.conf` entry for this server's IP (its private IP on a shared private network, otherwise its public IP), restart PostgreSQL, and open the PostgreSQL port in that server's firewall to this server only. Prefer a private network. Over the internet, turn on SSL in PostgreSQL, write `hostssl` entries so unencrypted logins are refused, and set `POSTGRESQL_SSL_MODE=require`, or `verify-full` when the certificate comes from a public CA and names `POSTGRESQL_HOST`, which also checks the certificate.
 
 #### AI provider keys (optional)
 

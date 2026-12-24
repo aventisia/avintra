@@ -97,9 +97,9 @@ Also uncomment and set:
 - **AI, email, sign-in:** `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, other provider keys, `QDRANT_URL`, `QDRANT_API_KEY`, `SMTP_*`, `GOOGLE_OAUTH_*`, `GITHUB_OAUTH_*`, `MICROSOFT_SSO_*` (redirect URL `https://<app host>/accounts/sso-redirect`).
 - **Voice telephony** (optional): tenant Twilio settings are entered in Workspace. The template's `VOICE_*` lines override the Twilio callback URLs, the worker token lifetime, and the hourly widget and phone call limits; leave them commented to use the defaults.
 - **Database**, one of:
-  - Container (new UAT or test, no data to keep): keep the template's `COMPOSE_PROFILES=db` and `POSTGRESQL_HOST=postgres`.
-  - PostgreSQL on another server (production): empty `COMPOSE_PROFILES`, set `POSTGRESQL_HOST` to its address, `_PORT`, `_USERNAME`, `_PASSWORD`. Needs pgvector, a `pg_hba.conf` entry for `172.16.0.0/12`, and a user that can create databases.
-  - PostgreSQL installed on this server (single-server UAT or test): see below.
+  - Container (no data to keep): keep the template's `COMPOSE_PROFILES=db` and `POSTGRESQL_HOST=postgres`.
+  - PostgreSQL installed on this server: see **PostgreSQL installed on this server** below.
+  - PostgreSQL on another server: see **PostgreSQL on another server** below.
 - **Optional services (`COMPOSE_PROFILES`)**: a comma-separated list, with no spaces, of the optional service groups Docker Compose starts on this server: `db` (bundled PostgreSQL), `sandbox` (code sandbox) and `sandbox-egress` (PyPI access for it; it also needs the firewall unit in "Allow package installs", or the deploy stops). A group runs only when its name is in the list, so to add one, append its name to the existing value (`db` becomes `db,sandbox`; empty becomes `sandbox`), and to remove one, delete its name. Empty means none. The deploy applies the list; it does not change it.
 - **Secrets** (`JWT_SECRET_KEY`, `AES_*`, `CORSAIR_KEK`, `LIVEKIT_API_*`, `POSTGRESQL_PASSWORD`):
   - Empty database: leave `GENERATE_ON_FIRST_DEPLOY`.
@@ -125,6 +125,20 @@ docker run --rm postgres:16-alpine pg_isready -h <private IP> -p 5432   # "accep
 ```
 
 Keep 5432 closed in the cloud firewall. The database needs pgvector and a user that can create databases.
+
+**PostgreSQL on another server.** Docker sends the containers' traffic out from this server's own address, so the database server sees this server's IP, never a `172.…` one. That is its private IP when both servers share a private network, otherwise its public IP.
+
+1. `.env`: empty `COMPOSE_PROFILES`, `POSTGRESQL_HOST=<database server's IP>` (its private IP when the servers share a private network) or a host name that DNS resolves (containers do not read this server's `/etc/hosts`), and its port, username and password.
+2. Its `postgresql.conf`: `listen_addresses = 'localhost,<its IP>'`, with an IP that `ip -4 addr` shows on the database server (a cloud server often shows only its private IP, even when you connect to its public one).
+3. Its `pg_hba.conf`: add `host all <POSTGRESQL_USERNAME> <this server's IP>/32 scram-sha-256` for every server that runs the stack (`md5` if the existing lines use it), then restart PostgreSQL (a reload does not apply `listen_addresses`).
+4. Its firewall, and the cloud firewall: open 5432 only to the servers that run the stack.
+5. Check from each of those servers:
+
+```sh
+docker run --rm postgres:16-alpine pg_isready -h <POSTGRESQL_HOST> -p 5432   # "accepting connections"
+```
+
+Use the private IP whenever the servers share a private network. Over a public IP, also encrypt the connection: turn on SSL in PostgreSQL (`ssl = on` with a certificate), write `hostssl` instead of `host` in step 3 so unencrypted logins are refused, and set `POSTGRESQL_SSL_MODE=require` in `.env`. Use `verify-full` instead when the certificate comes from a public CA and names `POSTGRESQL_HOST`; it also checks the certificate. The database needs pgvector and a user that can create databases.
 
 ### Step 5: nginx and HTTPS
 
@@ -826,8 +840,9 @@ Services: `frontend`, `accounts-api`, `workspace-api`, `llmpipeline-api`, `corsa
 | Call recording "could not be played", CSP `media-src` error             | `media-src` in `avintra-headers.conf` must list the storage account's `https://<account>.blob.core.windows.net`; UAT and production use different accounts |
 | Voice calls fail                                                        | `LIVEKIT_WS_URL`, nginx `/livekit/`, 7881/tcp and 7882/udp open in both firewalls        |
 | `ECONNREFUSED 127.0.0.1:5432` or `127.0.1.1:5432`                       | `POSTGRESQL_HOST` is `localhost` or the server's name: use its private IP (step 4)       |
-| Database connection times out                                           | PostgreSQL on this server: the `ufw allow … 5432` rule and `listen_addresses` (step 4)   |
-| `no pg_hba.conf entry for host "172.…"`                                 | Add the `172.16.0.0/12` line to `pg_hba.conf` and restart PostgreSQL (step 4)            |
+| Database connection refused or times out                                | `listen_addresses`, then the firewall: PostgreSQL on this server, the `ufw allow … 5432` rule; on another server, its firewall and the cloud firewall (step 4) |
+| `no pg_hba.conf entry for host "…"`                                     | Add the address the error names: the `172.16.0.0/12` line for PostgreSQL on this server, this server's IP for one on another server (step 4) |
+| `no pg_hba.conf entry … no encryption`                                  | The line is `hostssl`: set `POSTGRESQL_SSL_MODE` in `.env` and run `docker compose up -d` (step 4) |
 | Container database unreachable                                          | `COMPOSE_PROFILES=db`, `POSTGRESQL_HOST=postgres`                                        |
 | Runner/desktop download missing or old                                  | Copy `files/binaries/` from another server of the branch; check `AVINTRA_FILES_ROOT`     |
 | Publish script `Permission denied`                                      | Folder owners from step 2                                                                |

@@ -166,6 +166,7 @@ Copy .env.example to .env.local and set real values before running the service.
 | WORKSPACE_API_BASE_URL   | Internal Workspace API base URL (backend-to-backend calls). Browser-facing OAuth URLs are derived from `APP_BASE_URL`, never from this value. |
 | CORSAIR_REDIRECT_URI     | Optional explicit public redirect URI for OAuth callbacks. Must match the backend's `CORSAIR_REDIRECT_URI` and the Workspace API proxy route `/api/integration/oauth-callback`. Default derived from `APP_BASE_URL`. |
 | CORSAIR_API_BASE_URL     | The sidecar's own internal base URL. Default `http://localhost:PORT`. |
+| POSTGRESQL_SSL_MODE      | Optional. `require` encrypts the database connection; `verify-full` also checks the certificate against public CAs and `POSTGRESQL_HOST`. Unset means no SSL. |
 | POSTGRESQL_DATABASE      | Sidecar database name. Default `CorsairDb`. |
 | POSTGRESQL_WORKSPACE_DB_NAME | Workspace database name used by `seed:tools`. Default `WorkspaceDb`. |
 | CORSAIR_CONFIG_DIR       | Output dir for the Corsair action-selector mapping and per-plugin configs from `generate:configs`. Unset locally. |

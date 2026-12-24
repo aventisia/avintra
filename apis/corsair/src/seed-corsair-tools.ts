@@ -32,6 +32,7 @@ import crypto from "node:crypto";
 // (e.g. the seed step on the server). The seed only needs plugin metadata, which
 // the shard worker builds from a self-contained corsair instance.
 import { runPluginShards } from "./plugin-shards.js";
+import { postgresSsl } from "./postgres-ssl.js";
 import type { GeneratedToolMetadata } from "./generate-tool-metadata.js";
 
 // --- Variable selection precedence ---
@@ -64,6 +65,7 @@ const workspacePool = new Pool({
   database: WORKSPACE_DATABASE,
   user: process.env.POSTGRESQL_USERNAME,
   password: process.env.POSTGRESQL_PASSWORD,
+  ssl: postgresSsl(),
 });
 
 /** Generate a deterministic GUID from a seed string (matching .NET's DeterministicGuid). */
