@@ -10,6 +10,11 @@ public static class EditionSubscriptionPlanHelpers
     /// </summary>
     public const string RetiredDefaultUniqueNamePrefix = "default-";
 
+    private const int CommunityEditionOrder = 0;
+    private const int EnterpriseEditionOrder = 1;
+    private const int CommercialEditionOrder = 2;
+    private const string LegacyCommunityDefaultUniqueName = "default-none-yearly-usd";
+
     /// <summary>
     /// Builds the <c>type-frequency-currency</c> unique name shared by every plan of that combination.
     /// </summary>
@@ -59,6 +64,39 @@ public static class EditionSubscriptionPlanHelpers
     {
         return !environmentConfig.IsCommunityDeployment &&
             environmentConfig.OnPremTenantType.Equals(OnPremTenantTypesEnum.Commercial.ToString(), StringComparison.InvariantCultureIgnoreCase);
+    }
+
+    /// <summary>
+    /// Whether restarting under the running edition upgrades the host subscription from <paramref name="currentPlan"/>:
+    /// the plan is a seeded default plan of a lower edition.
+    /// </summary>
+    public static bool IsUpgradeFromDefaultPlan(EnvironmentConfig environmentConfig, SubscriptionPlan currentPlan)
+    {
+        if (!currentPlan.IsDefault) return false;
+
+        var planEditionOrder = GetDefaultPlanEditionOrder(currentPlan);
+        return planEditionOrder.HasValue && planEditionOrder.Value < GetEditionOrder(environmentConfig);
+    }
+
+    private static int GetEditionOrder(EnvironmentConfig environmentConfig)
+    {
+        if (environmentConfig.IsCommunityDeployment) return CommunityEditionOrder;
+
+        return IsCommercialDeployment(environmentConfig) ? CommercialEditionOrder : EnterpriseEditionOrder;
+    }
+
+    private static int? GetDefaultPlanEditionOrder(SubscriptionPlan plan)
+    {
+        if (plan.UniqueName == BuildUniqueName(SubscriptionPlanTypeEnum.None, SubscriptionFrequenciesEnum.Yearly, CurrencyTypesEnum.INR) ||
+            plan.UniqueName == LegacyCommunityDefaultUniqueName ||
+            (string.IsNullOrEmpty(plan.UniqueName) && plan.Type == SubscriptionPlanTypeEnum.None))
+            return CommunityEditionOrder;
+        if (plan.UniqueName == BuildUniqueName(SubscriptionPlanTypeEnum.Enterprise, SubscriptionFrequenciesEnum.Yearly, CurrencyTypesEnum.INR))
+            return EnterpriseEditionOrder;
+        if (plan.UniqueName == BuildUniqueName(SubscriptionPlanTypeEnum.Pro, SubscriptionFrequenciesEnum.Yearly, CurrencyTypesEnum.INR))
+            return CommercialEditionOrder;
+
+        return null;
     }
 
     private static SubscriptionPlan CommunityPlan(Guid userId) =>
