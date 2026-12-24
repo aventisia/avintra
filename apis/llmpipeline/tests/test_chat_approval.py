@@ -19,6 +19,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from app.features.langgraph.services import chat_service as chat_service_module
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.graphs import graph_factory
 from app.features.langgraph.graphs import langraph_routes as routes
@@ -343,6 +344,22 @@ class TestGraphCache:
             svc._pending_approval_conversations.add(f"p{i}")
         svc._evict_graph_cache()
         assert len(svc._graphs) == 3
+
+    def test_expired_pause_evicts_its_graph_and_resume_index(self, monkeypatch):
+        svc = _service()
+        key = _key("expired")
+        svc._graphs[key] = "graph"
+        svc._conversation_graph_key["expired"] = key
+        svc._pending_approval_conversations.add("expired")
+        svc._pending_approval_started["expired"] = 100
+
+        now = 100 + chat_service_module._PENDING_APPROVAL_TTL_SECONDS
+        monkeypatch.setattr(chat_service_module.time, "monotonic", lambda: now)
+
+        assert svc._graph_for_conversation("expired") is None
+        assert "expired" not in svc._pending_approval_conversations
+        assert key not in svc._graphs
+        assert "expired" not in svc._conversation_graph_key
 
 
 # ---------------------------------------------------------------------------

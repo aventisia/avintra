@@ -17,6 +17,21 @@ public interface IUserToolService
     Task<ServiceResponse<ConnectorToolDto>> AddConnectorAsync(AddConnectorDto addConnectorDto);
 
     /// <summary>
+    /// Adds or reconnects a personal connector through the server-owned connection flow.
+    /// </summary>
+    Task<ServiceResponse<ConnectorConnectionDto>> ConnectConnectorAsync(ConnectConnectorDto connectConnectorDto);
+
+    /// <summary>
+    /// Retrieves and finalizes the connection state for a personal connector.
+    /// </summary>
+    Task<ServiceResponse<ConnectorConnectionDto>> GetConnectorConnectionAsync(Guid userToolId);
+
+    /// <summary>
+    /// Disconnects a personal connector and removes its personal credential.
+    /// </summary>
+    Task<ServiceResponse<bool>> DisconnectConnectorAsync(Guid userToolId);
+
+    /// <summary>
     /// Removes a tool from the user's catalog without deleting its credential.
     /// </summary>
     Task<ServiceResponse<bool>> RemoveConnectorAsync(Guid userToolId);
@@ -25,11 +40,6 @@ public interface IUserToolService
     /// Replaces the actions and approval modes of a catalog entry.
     /// </summary>
     Task<ServiceResponse<ConnectorToolDto>> UpdateConnectorActionsAsync(Guid userToolId, UpdateConnectorActionsDto updateConnectorActionsDto);
-
-    /// <summary>
-    /// Attaches an accessible credential of the matching type to a catalog entry.
-    /// </summary>
-    Task<ServiceResponse<ConnectorToolDto>> AttachConnectorCredentialAsync(Guid userToolId, AttachConnectorCredentialDto attachConnectorCredentialDto);
 
     /// <summary>
     /// Re-checks the requested catalog entries and returns those Home chat may call this turn.

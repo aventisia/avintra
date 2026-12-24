@@ -107,6 +107,29 @@ function testNormalizeInvokeError(): void {
   assert(generic.status === 400, "generic provider error status");
   assert(generic.body.errorType === "provider_error", "generic provider errorType");
 
+  // Provider plugin errors (e.g. GithubAPIError) carry a numeric status/code
+  // instead of extending ApiError; keep auth failures classified for reconnect.
+  const pluginAuth = Object.assign(new Error("Unauthorized"), { name: "GithubAPIError", code: 401 });
+  const pluginAuthNormalized = normalizeInvokeError(pluginAuth);
+  assert(pluginAuthNormalized.status === 401, "plugin auth error should map to 401");
+  assert(pluginAuthNormalized.body.errorType === "auth_failed", "plugin auth errorType");
+  assert(pluginAuthNormalized.body.needsConnect === true, "plugin auth error needsConnect");
+  const pluginStatusAuth = Object.assign(new Error("Forbidden"), { status: 403 });
+  assert(normalizeInvokeError(pluginStatusAuth).body.errorType === "auth_failed", "plugin status auth errorType");
+
+  // Plugin rate limit and outage statuses.
+  const pluginRate = normalizeInvokeError(Object.assign(new Error("Too Many Requests"), { code: 429 }));
+  assert(pluginRate.status === 429, "plugin rate limit should map to 429");
+  assert(pluginRate.body.errorType === "rate_limited", "plugin rate limit errorType");
+  const pluginOutage = normalizeInvokeError(Object.assign(new Error("Bad Gateway"), { status: 502 }));
+  assert(pluginOutage.status === 502, "plugin outage should map to 502");
+  assert(pluginOutage.body.errorType === "provider_outage", "plugin outage errorType");
+
+  // Generic plugin 4xx.
+  const pluginGeneric = normalizeInvokeError(Object.assign(new Error("Not Found"), { code: 404 }));
+  assert(pluginGeneric.status === 404, "plugin generic error status");
+  assert(pluginGeneric.body.errorType === "provider_error", "plugin generic errorType");
+
   // Network error (non-ApiError).
   const network = normalizeInvokeError(new Error("ECONNRESET"));
   assert(network.status === 503, "network error should map to 503");

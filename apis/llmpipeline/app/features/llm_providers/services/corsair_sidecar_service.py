@@ -221,6 +221,12 @@ def _resolve_corsair_credential_id(
     # credential_id; a by-name fallback there would let a forged name pick a credential.
     allow_name_fallback = getattr(llm_request, "action", None) != "LandingChat"
 
+    if not allow_name_fallback:
+        exact_config = _corsair_action_config(tool_name, llm_request.tool_config)
+        if exact_config is None or not _config_value(exact_config, "user_tool_id"):
+            return None
+        return _config_value(exact_config, "credential_id")
+
     for config in llm_request.tool_config:
         if isinstance(config, dict):
             if config.get("tool", "").lower() != plugin.lower():
@@ -251,6 +257,11 @@ def _resolve_corsair_credential_personal(
     if not llm_request.tool_config:
         return False
 
+    if getattr(llm_request, "action", None) == "LandingChat":
+        exact_config = _corsair_action_config(tool_name, llm_request.tool_config)
+        if exact_config is not None:
+            return bool(_config_value(exact_config, "credential_personal"))
+
     plugin, _ = parse_corsair_tool_name(tool_name)
     for config in llm_request.tool_config:
         if isinstance(config, dict):
@@ -264,6 +275,30 @@ def _resolve_corsair_credential_personal(
             if config.credential_id or config.credential_name:
                 return bool(config.credential_personal)
     return False
+
+
+def _config_value(config: Any, key: str) -> Any:
+    return config.get(key) if isinstance(config, dict) else getattr(config, key, None)
+
+
+def _corsair_action_config(tool_name: str, tool_config: list[Any]) -> Any | None:
+    """Find the configuration entry for the exact Corsair action."""
+
+    target = tool_name.casefold()
+    for config in tool_config:
+        tool = _config_value(config, "tool") or ""
+        for action in _config_value(config, "actions") or []:
+            action_name = _config_value(action, "action") or ""
+            if not tool or not action_name:
+                continue
+            configured_name = (
+                f"{tool}.{action_name}"
+                if "." in tool
+                else to_corsair_tool_path(tool, action_name)
+            )
+            if configured_name.casefold() == target:
+                return config
+    return None
 
 
 def _resolve_credential_id_by_name(
@@ -408,7 +443,7 @@ async def invoke_corsair_tool(
         ) if isinstance(body, dict) else f"Sidecar returned HTTP {exc.response.status_code}"
         if isinstance(body, dict) and body.get("details"):
             message = f"{message}: {body['details']}"
-        if isinstance(body, dict) and body.get("needsConnect"):
+        if isinstance(body, dict) and body.get("needsConnect") and not body.get("errorType"):
             message = (
                 f"{message}. The credential is not mirrored to Corsair; "
                 "re-save it in the vault credential to trigger the mirror."

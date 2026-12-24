@@ -93,7 +93,8 @@ export const useAddVaultCredentialMutation = () => {
   const mutate = (payload: Parameters<typeof mutation.mutate>[0]) => {
     setIsComplete(false);
     setHasFailed(false);
-    oauthPopupRef.current = isOAuthCredentialType(payload?.type) ? openOAuthPopup() : null;
+    oauthPopupRef.current =
+      scope !== "tenant" && isOAuthCredentialType(payload?.type) ? openOAuthPopup() : null;
     mutation.mutate(payload);
   };
 

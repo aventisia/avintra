@@ -232,7 +232,7 @@ class ToolExecutor:
             if body.get("needsConnect") or body.get("errorType") == "auth_failed":
                 logger.warning("Corsair connection needs reconnect for %s", tool_name)
                 return tool_message(
-                    f"The {tool_name} connection expired or was revoked. Reconnect it to continue.",
+                    f"The {tool_name} connection expired, was revoked, or is invalid. Reconnect it to continue.",
                     tool_call_id=tool_call_id,
                     name=tool_name,
                     status=TOOL_STATUS_ERROR,
