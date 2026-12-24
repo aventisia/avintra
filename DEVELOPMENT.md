@@ -241,11 +241,15 @@ These changes affect an existing deployment the next time it boots.
   - Both identity variables blank: Community, with a startup warning on stderr.
   - One identity variable set:
     `Refusing to start: <variable> is set but <other variable> is missing. Set both identity variables for a paid deployment, or unset both to run the Community edition.`
-- **Startup seeding never rewrites stored limits.** A new database gets the default plan and the default
-  tenant's subscription for the running edition: Community 1 space and 1 day of history retention,
-  Enterprise 365 days, Commercial 30 days (its own workspace sits on the Pro yearly INR plan). Existing plan and subscription
-  rows are corrected only on paid deployments, never on a Community boot, so a deployment booted without
-  its identity variables cannot downgrade them.
+- **Startup seeding moves the host workspace up an edition.** A new database gets the default plan and the
+  default tenant's subscription for the running edition: Community 1 space and 1 day of history retention,
+  Enterprise 365 days, Commercial 30 days (its own workspace sits on the Pro yearly INR plan). On restart under
+  a higher edition (Community → Enterprise → Commercial), the host subscription moves to the new edition's
+  default plan with that plan's current limits and credit allowance; existing plan rows, including seeded,
+  admin-added and admin-edited plans, are left untouched. A restart under the same or a lower edition leaves
+  the subscription, its plan and its stored limits alone; a paid boot still corrects drift between the host
+  plan and its subscription, while a Community boot never rewrites stored limits, so a deployment booted
+  without its identity variables cannot downgrade them.
 - **History retention is enforced in code for Community and stored for paid editions.** The jobs list, job
   execution logs (list and detail), node execution logs, and flow version history (list, by-id, clone)
   serve a rolling window: one day on a Community deployment, whatever the subscription row says, so a
