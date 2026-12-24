@@ -12,14 +12,24 @@ import json
 import time
 from collections import OrderedDict
 from typing import Any, List
+from uuid import UUID
 
 import httpx
 
-from app.core.config import settings
+from app.core.config import settings, workspace_api_url
 from app.core.logger import logger
 from app.core.vault_credential_manager import VaultCredentialManager
 from app.features.auth.authenticated_user import User
+from app.features.custom_tools.vault_credential_client import (
+    fetch_decrypted_vault_credential_by_id,
+)
 from app.features.llm_providers.llm_providers_schemas import LLMRequest, ToolConfig
+
+
+CREDENTIAL_UNAVAILABLE_MESSAGE = "The connector credential is not available to you."
+CREDENTIAL_CHECK_FAILED_MESSAGE = (
+    "Access to the connector credential could not be confirmed. Please try again."
+)
 
 
 class CorsairSidecarServiceError(Exception):
@@ -195,7 +205,7 @@ def _corsair_kind_to_json_schema(value: Any) -> Any:
     return {"type": "string"}
 
 
-def _resolve_corsair_credential_id(
+async def _resolve_corsair_credential_id(
     tool_name: str,
     llm_request: LLMRequest,
     user: User,
@@ -210,8 +220,8 @@ def _resolve_corsair_credential_id(
     feature). Corsair, however, keys connections by the credential ID (the
     VaultCredential Id), which it uses as the tenant/connection identifier. So when
     only a ``credential_name`` is supplied we resolve it to its Id via the
-    vault credential. An explicit ``credential_id`` is still honored for backward
-    compatibility.
+    vault credential. An explicit ``credential_id`` comes from the request body, so it
+    is used only after the Workspace API confirms the caller's access to it.
     """
     if not llm_request.tool_config:
         return None
@@ -227,7 +237,7 @@ def _resolve_corsair_credential_id(
                 continue
             credential_id = config.get("credential_id")
             if credential_id:
-                return credential_id
+                return await _authorize_credential_id(credential_id, user)
             credential_name = config.get("credential_name")
             if credential_name and allow_name_fallback:
                 return _resolve_credential_id_by_name(credential_name, user)
@@ -235,11 +245,56 @@ def _resolve_corsair_credential_id(
             if config.tool.lower() != plugin.lower():
                 continue
             if config.credential_id:
-                return config.credential_id
+                return await _authorize_credential_id(config.credential_id, user)
             if config.credential_name and allow_name_fallback:
                 return _resolve_credential_id_by_name(config.credential_name, user)
 
     return None
+
+
+async def _authorize_credential_id(credential_id: str, user: User) -> str:
+    """Return the normalized id once the Workspace API confirms the caller may use it."""
+
+    # IMPORTANT NOTE: the sidecar does not check ownership, so every failure here must
+    # refuse the call before the sidecar is contacted.
+    try:
+        normalized_id = str(UUID(str(credential_id)))
+    except ValueError:
+        raise CorsairSidecarServiceError(CREDENTIAL_UNAVAILABLE_MESSAGE) from None
+
+    try:
+        credential = await fetch_decrypted_vault_credential_by_id(
+            workspace_api_url().removesuffix("/api"),
+            normalized_id,
+            user.access_token,
+            env_type=user.env_type,
+            space_id=user.space_id,
+        )
+    except httpx.HTTPStatusError as exc:
+        logger.warning(
+            "Connector credential refused. credential_id=%s user_id=%s status=%s",
+            normalized_id,
+            user.user_id,
+            exc.response.status_code,
+        )
+        raise CorsairSidecarServiceError(
+            CREDENTIAL_CHECK_FAILED_MESSAGE
+            if exc.response.is_server_error
+            else CREDENTIAL_UNAVAILABLE_MESSAGE
+        ) from None
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning(
+            "Connector credential access check failed. credential_id=%s user_id=%s error=%s",
+            normalized_id,
+            user.user_id,
+            type(exc).__name__,
+        )
+        raise CorsairSidecarServiceError(CREDENTIAL_CHECK_FAILED_MESSAGE) from None
+
+    if credential.get("isDisabled") or credential.get("IsDisabled"):
+        raise CorsairSidecarServiceError(CREDENTIAL_UNAVAILABLE_MESSAGE)
+
+    return normalized_id
 
 
 def _resolve_corsair_credential_personal(
@@ -357,7 +412,7 @@ async def invoke_corsair_tool(
 
     plugin, action = parse_corsair_tool_name(tool_name)
     sidecar_action = to_sidecar_action(action)
-    credential_id = _resolve_corsair_credential_id(tool_name, llm_request, user)
+    credential_id = await _resolve_corsair_credential_id(tool_name, llm_request, user)
     if not credential_id:
         raise CorsairSidecarServiceError(
             f"No credential configured for Corsair tool {tool_name}. "

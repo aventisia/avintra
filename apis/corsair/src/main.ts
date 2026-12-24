@@ -592,10 +592,9 @@ app.delete("/credentials", async (req, res) => {
 });
 
 // --- Invoke a Corsair tool using a stored credential ---
-// The sidecar is backend-only and private to the deployment network. The
-// Workspace API is the authorization boundary: it authenticates the caller,
-// resolves the Vault credential, and enforces tenant/environment/resource-share
-// access before calling this endpoint.
+// IMPORTANT NOTE: this endpoint does not check who may use `connectionId`. It is
+// private to the deployment network, and both callers (Workspace API and LLM
+// Pipeline) must confirm the user's access to the credential before calling it.
 app.post("/api/corsair/invoke", async (req, res) => {
   const { connectionId, plugin, action } = req.body ?? {};
   let payload = req.body?.payload ?? {};
