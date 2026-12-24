@@ -1,0 +1,35 @@
+meta {
+  name: Start server-owned connector OAuth
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/tools/my-connectors/connect
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "platformToolId": "{{CONNECTOR_PLATFORM_TOOL_ID}}",
+    "method": "oauth_2"
+  }
+}
+
+script:post-response {
+  const connection = res.getBody()?.data;
+
+  test("OAuth starts on the server and returns a pending connection", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(connection).to.have.property("userToolId");
+    expect(connection.state).to.equal("Pending");
+    expect(connection.connectUrl).to.be.a("string").and.not.empty;
+  });
+
+  if (connection?.userToolId) bru.setVar("USER_TOOL_ID", connection.userToolId);
+}

@@ -209,9 +209,12 @@ A third `Scope` value, `User`, backs Home chat connectors. Invariants:
   `IsVaultCredentialNameAvailableAsync` and the space/tenant checks skip User rows.
 - Only the owner reads or uses one; admins can revoke (delete) but not read or use
   one. `VaultCredentialController` never lists them.
-- Endpoints on `PersonalVaultCredentialController` (`vault-credential/personal`,
-  any authenticated role, owner-only): `GET selectable?type=`, `POST`, `POST
-  {id}/connect-link`, `GET {id}/oauth-status`, `DELETE {id}`.
+- `PersonalVaultCredentialController` no longer exposes list/selectable, create,
+  connect-link, or OAuth-status endpoints. Home chat credentials are created,
+  connected, polled, and disconnected through the owner-scoped
+  `ToolsController` `my-connectors` routes; only the internal Vault service can
+  create or inspect a personal credential. The controller's `DELETE {id}` path
+  remains owner/admin-revoke scoped.
 - A key-based personal credential validates and encrypts like a space credential
   and mirrors to Corsair through its own connection id. An OAuth personal
   credential copies the client id and secret of the tenant OAuth app of the same
@@ -224,10 +227,10 @@ A tenant OAuth app is a `Scope == Tenant` credential of a Corsair OAuth type
 Outlook). It stores the tenant's client id and secret; it is not a connection.
 
 - `IsAllowedTenantCredentialType` accepts model provider types and Corsair OAuth
-  types.
-- Creating the app does not start consent. Each user starts consent from Tools → My
-  connectors, which creates a `User` credential and mirrors the app's client
-  id/secret under that credential's plugin instance
+  types, plus Twilio for the tenant telephony setting.
+- Creating the app does not start consent. Each user starts consent from Home chat
+  or Tools → Library through `my-connectors/connect`, which prepares a personal
+  connection and mirrors the app's client id/secret under that credential's plugin instance
   (`<plugin>__<credentialId>`).
 - Updating the app re-mirrors every dependent personal credential, so a rotated
   secret keeps existing connections working without a reconnect.

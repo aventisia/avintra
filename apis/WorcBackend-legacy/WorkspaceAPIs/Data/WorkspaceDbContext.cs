@@ -71,6 +71,7 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<Tool>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         modelBuilder.Entity<TenantPlatformTool>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<User_Tool>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
+        modelBuilder.Entity<ConnectorConnectAttempt>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         // Machines are a tenant-global pool (not scoped by space) — any machine in the tenant
         // can execute jobs/flow versions from any space.
         modelBuilder.Entity<Machine>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
@@ -147,13 +148,17 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<ConfigStore>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();
         modelBuilder.Entity<VaultCredential>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique().HasFilter("\"Scope\" = 'Space'");
         modelBuilder.Entity<VaultCredential>().HasIndex(index => new { index.TenantId, index.Name }).IsUnique().HasDatabaseName("IX_vault_Credentials_TenantId_Name_TenantScope").HasFilter("\"Scope\" = 'Tenant'");
-        modelBuilder.Entity<VaultCredential>().HasIndex(index => new { index.TenantId, index.CreatedByUserId, index.Name }).IsUnique().HasDatabaseName("IX_vault_Credentials_TenantId_CreatedByUserId_Name_UserScope").HasFilter("\"Scope\" = 'User'");
+        // IMPORTANT NOTE: The User-scope name index (lower("Name")) and the tenant OAuth app
+        // uniqueness index are created by raw SQL in AddUserConnectorConstraints and
+        // HardenPersonalConnectors. EF Core 8 cannot model the expression index, so both are
+        // intentionally absent here; future migrations must not recreate them.
         modelBuilder.Entity<User_Tool>().ToTable("ai_UserTools", table =>
             table.HasCheckConstraint(
                 "CK_ai_UserTools_PlatformToolId_ToolId",
                 "(\"PlatformToolId\" IS NOT NULL) <> (\"ToolId\" IS NOT NULL)"));
         modelBuilder.Entity<User_Tool>().HasIndex(index => new { index.UserId, index.PlatformToolId }).IsUnique().HasFilter("\"PlatformToolId\" IS NOT NULL");
         modelBuilder.Entity<User_Tool>().HasIndex(index => new { index.UserId, index.ToolId }).IsUnique().HasFilter("\"ToolId\" IS NOT NULL");
+        modelBuilder.Entity<ConnectorConnectAttempt>().HasIndex(index => index.UserToolId).IsUnique();
         modelBuilder.Entity<Trigger>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();
         modelBuilder.Entity<QueueTransaction>().HasIndex(e => new { e.SourceWorkItemId, e.RetryCount }).IsUnique();
         modelBuilder.Entity<Job>().HasIndex(e => new { e.SourceJobId, e.RetryCount }).IsUnique();
@@ -318,7 +323,9 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<User_Tool>().HasOne(one => one.PlatformTool).WithMany().HasForeignKey(f => f.PlatformToolId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<User_Tool>().HasOne(one => one.Tool).WithMany().HasForeignKey(f => f.ToolId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<User_Tool>().HasOne(one => one.Credential).WithMany().HasForeignKey(f => f.CredentialId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<User_Tool>().HasOne(one => one.SourceTenantCredential).WithMany().HasForeignKey(f => f.SourceTenantCredentialId).OnDelete(DeleteBehavior.SetNull);
         modelBuilder.Entity<User_Tool>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ConnectorConnectAttempt>().HasOne(one => one.UserTool).WithMany().HasForeignKey(f => f.UserToolId).OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<SkillVersion>()
             .HasOne(one => one.Skill)
@@ -534,6 +541,7 @@ public class WorkspaceDbContext : DbContext
     public DbSet<PlatformTool> PlatformTools { get; set; }
     public DbSet<TenantPlatformTool> TenantPlatformTools { get; set; }
     public DbSet<User_Tool> User_Tools { get; set; }
+    public DbSet<ConnectorConnectAttempt> ConnectorConnectAttempts { get; set; }
     public DbSet<Ticket> Tickets { get; set; }
     public DbSet<TicketComment> TicketComments { get; set; }
     public DbSet<TicketAttachment> TicketAttachments { get; set; }

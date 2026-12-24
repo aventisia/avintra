@@ -67,9 +67,6 @@ public interface IVaultCredentialService
     /// <summary>Deletes a tenant-level vault credential unless a model provider uses it.</summary>
     Task<ServiceResponse<bool>> DeleteTenantVaultCredentialAsync(Guid vaultCredentialId);
 
-    /// <summary>Retrieves the credentials the caller may attach to a personal connector.</summary>
-    Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectablePersonalVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type);
-
     /// <summary>Inserts a new personal vault credential owned by the caller.</summary>
     Task<ServiceResponse<PersonalVaultCredentialDto>> CreatePersonalVaultCredentialAsync(PersonalVaultCredentialDto personalVaultCredentialDto);
 

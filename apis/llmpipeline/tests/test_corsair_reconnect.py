@@ -93,6 +93,21 @@ def test_agent_turn_keeps_the_by_name_fallback(monkeypatch):
     )
 
 
+def test_landing_turn_uses_the_server_sent_credential_id():
+    request = _request("LandingChat")
+    request.tool_config[0].credential_name = None
+    request.tool_config[0].credential_id = "server-credential"
+    request.tool_config[0].user_tool_id = "user-tool-1"
+
+    assert (
+        service._resolve_corsair_credential_id(
+            "github.api.issues.list", request, _user()
+        )
+        == "server-credential"
+    )
+
+
+
 def test_expired_connection_becomes_a_reconnect_marker(monkeypatch):
     async def fake_invoke(*args, **kwargs):
         raise service.CorsairSidecarServiceError(

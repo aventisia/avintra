@@ -76,6 +76,11 @@ public interface ISpaceTableService
     Task<ServiceResponse<IEnumerable<SpaceUserDto>>> GetSpaceUsersAsync(Guid spaceId);
 
     /// <summary>
+    /// Checks whether the authenticated user belongs to the specified space.
+    /// </summary>
+    Task<ServiceResponse<bool>> IsCurrentUserMemberAsync(Guid spaceId);
+
+    /// <summary>
     /// Adds the given users to a space (used by the share flow to sync space membership).
     /// </summary>
     /// <param name="spaceId">The unique identifier of the space.</param>

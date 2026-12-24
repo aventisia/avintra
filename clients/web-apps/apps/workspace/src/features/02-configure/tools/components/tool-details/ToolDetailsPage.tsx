@@ -70,13 +70,8 @@ export const ToolDetailsPage = ({
 
   const operations = useMemo(() => normalizeToolOperations(tool), [tool]);
 
-  const addEntry = () => {
-    if (!entry || entry.isAdded) return;
-    void catalog.addToCatalog(entry);
-  };
-
   const connectEntry = () => {
-    if (!entry?.isAdded) return;
+    if (!entry) return;
     catalog.setDialog({ kind: "connect", connector: entry });
   };
 
@@ -135,7 +130,6 @@ export const ToolDetailsPage = ({
                             if (!entry.userToolId) throw new Error("Connector not found.");
                             await catalog.saveActions(entry.userToolId, actions);
                           },
-                          onAdd: addEntry,
                           onConnect: connectEntry,
                           connectBusy: catalog.busyToolId === tool.id,
                         }
@@ -162,13 +156,8 @@ export const ToolDetailsPage = ({
         <ConnectorConnectDialog
           connector={dialog.connector}
           onOAuthConnect={() => catalog.startOAuth(dialog.connector)}
-          onKeyConnect={(name, credentialData) =>
-            catalog.saveKey(dialog.connector, name, credentialData)
-          }
-          onAttachCredential={async (credentialId) => {
-            if (!dialog.connector.userToolId) throw new Error("Connector not found.");
-            await catalog.attachCredential(dialog.connector.userToolId, credentialId);
-          }}
+          onKeyConnect={(credentialData) => catalog.saveKey(dialog.connector, credentialData)}
+          onNoCredentialConnect={() => catalog.connectWithoutCredential(dialog.connector)}
           onClose={() => catalog.setDialog(null)}
         />
       )}

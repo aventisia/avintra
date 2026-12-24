@@ -23,15 +23,15 @@ body:json {
 script:post-response {
   const connector = res.getBody()?.data;
 
-  test("adds the tool and returns its default actions", function() {
+  test("adds the tool and returns its auto-approved default actions", function() {
     expect(res.getStatus()).to.equal(200);
     expect(connector).to.have.property("userToolId");
     expect(connector.isAdded).to.equal(true);
     expect(connector.actions).to.be.an("array");
+    expect(connector.actions.length).to.be.above(0);
     connector.actions.forEach((action) => {
       expect(action).to.have.property("action");
-      expect(["auto", "human"]).to.include(action.approval);
-      if (!action.isReadOnly) expect(action.approval).to.equal("human");
+      expect(action.approval).to.equal("auto");
     });
   });
 
