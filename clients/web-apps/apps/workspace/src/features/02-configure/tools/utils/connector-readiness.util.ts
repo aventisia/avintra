@@ -1,4 +1,4 @@
-import { type ConnectorToolDto } from "../dtos/connector-tool.dto";
+import { type ConnectorConnectionDto, type ConnectorToolDto } from "../dtos/connector-tool.dto";
 import { ToolAuthenticationTypeEnum } from "../enums/tool-authentication-type-enum";
 
 type ConnectorAuth = Pick<ConnectorToolDto, "authenticationType" | "credentialType">;
@@ -21,3 +21,17 @@ export const isKeyAuthMethod = (method?: string | null) =>
 export const isKeyConnector = (
   connector?: Pick<ConnectorToolDto, "authMethod" | "connectionState"> | null,
 ) => connector?.connectionState === "Connected" && isKeyAuthMethod(connector.authMethod);
+
+/** Returns a user-facing problem when a connection response is not fully connected. */
+export const connectorConnectionIssue = (
+  connection?: Pick<ConnectorConnectionDto, "state" | "errorCode"> | null,
+): string | null => {
+  if (!connection) return "The connector status could not be read.";
+  if (connection.errorCode === "cleanup_pending") {
+    return "The previous credential cleanup is still pending. Retry or disconnect the connector.";
+  }
+  if (connection.errorCode) return connection.errorCode.replaceAll("_", " ");
+  return connection.state.toLowerCase() === "connected"
+    ? null
+    : "The connector did not reach the connected state.";
+};

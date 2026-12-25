@@ -159,6 +159,17 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<User_Tool>().HasIndex(index => new { index.UserId, index.PlatformToolId }).IsUnique().HasFilter("\"PlatformToolId\" IS NOT NULL");
         modelBuilder.Entity<User_Tool>().HasIndex(index => new { index.UserId, index.ToolId }).IsUnique().HasFilter("\"ToolId\" IS NOT NULL");
         modelBuilder.Entity<ConnectorConnectAttempt>().HasIndex(index => index.UserToolId).IsUnique();
+        modelBuilder.Entity<ConnectorConnectAttempt>().Property(e => e.PendingCleanupCredentialIds)
+            .HasColumnType("jsonb")
+            .HasDefaultValueSql("'[]'::jsonb")
+            .HasConversion(
+                v => System.Text.Json.JsonSerializer.Serialize(v, (JsonSerializerOptions?)null),
+                v => System.Text.Json.JsonSerializer.Deserialize<List<Guid>>(v, (JsonSerializerOptions?)null) ?? new List<Guid>())
+            .Metadata.SetValueComparer(
+                new Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<List<Guid>>(
+                    (a, b) => (a ?? Enumerable.Empty<Guid>()).SequenceEqual(b ?? Enumerable.Empty<Guid>()),
+                    c => (c ?? Enumerable.Empty<Guid>()).Aggregate(0, (acc, id) => HashCode.Combine(acc, id.GetHashCode())),
+                    c => (c ?? new List<Guid>()).ToList()));
         modelBuilder.Entity<Trigger>().HasIndex(index => new { index.TenantId, index.SpaceId, index.EnvType, index.Name }).IsUnique();
         modelBuilder.Entity<QueueTransaction>().HasIndex(e => new { e.SourceWorkItemId, e.RetryCount }).IsUnique();
         modelBuilder.Entity<Job>().HasIndex(e => new { e.SourceJobId, e.RetryCount }).IsUnique();

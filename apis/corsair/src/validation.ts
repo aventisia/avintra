@@ -83,11 +83,6 @@ export function describeError(err: any): string {
   }
 }
 
-/**
- * Normalize a provider error into a consistent, safe response shape. Never
- * includes the raw error object (which may carry credentials) in the response.
- * The underlying reason is logged separately via {@link describeError}.
- */
 function normalizeProviderStatus(
   status: number,
   message: string | undefined,
@@ -125,7 +120,20 @@ function providerErrorStatus(err: any): number | undefined {
   return undefined;
 }
 
-export function normalizeInvokeError(err: any): { status: number; body: Record<string, unknown> } {
+type NormalizeInvokeErrorOptions = {
+  /** Classify provider plugin errors for Home chat connector lifecycle handling. */
+  classifyProviderErrors?: boolean;
+};
+
+/**
+ * Normalize a provider error into a consistent, safe response shape. Never
+ * includes the raw error object (which may carry credentials) in the response.
+ * The underlying reason is logged separately via {@link describeError}.
+ */
+export function normalizeInvokeError(
+  err: any,
+  options: NormalizeInvokeErrorOptions = {},
+): { status: number; body: Record<string, unknown> } {
   if (err instanceof ApiError) {
     if (err.isRateLimitError()) {
       return {
@@ -150,9 +158,11 @@ export function normalizeInvokeError(err: any): { status: number; body: Record<s
       body: { success: false, errorType: "provider_error", retryable: false, error: err.message },
     };
   }
-  const providerStatus = providerErrorStatus(err);
-  if (providerStatus !== undefined) {
-    return normalizeProviderStatus(providerStatus, "Provider rejected the request");
+  if (options.classifyProviderErrors) {
+    const providerStatus = providerErrorStatus(err);
+    if (providerStatus !== undefined) {
+      return normalizeProviderStatus(providerStatus, "Provider rejected the request");
+    }
   }
   return {
     status: 503,

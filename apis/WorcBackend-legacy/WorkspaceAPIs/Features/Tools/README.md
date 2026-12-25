@@ -110,6 +110,14 @@ untouched. Blocked actions stay private. A custom tool defines its own methods, 
 `GET` is not proof of a read; users can choose `human` for any action that needs
 confirmation.
 
+Cleanup of a replaced, removed, or deleted personal credential is tracked on the
+connector entry and attempt. Any failed deletion keeps every failed credential id in
+`cleanup_pending` and returns `ReconnectNeeded` with `cleanup_pending`; the next
+connect, status, or disconnect request retries all retained ids. A connect reuses an
+existing OAuth credential only when the owner's matching enabled credential still
+exists, and both status and Home chat turn resolution require an enabled matching
+source tenant OAuth app while an OAuth attempt is pending.
+
 The connect dialog uses only the target tool id and submitted key fields. Each
 connector DTO carries its server-owned `credentialFields` and the current
 `authMethod`. Key connections use the same canonical flat field names as

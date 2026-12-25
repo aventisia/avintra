@@ -219,6 +219,9 @@ A third `Scope` value, `User`, backs Home chat connectors. Invariants:
   and mirrors to Corsair through its own connection id. An OAuth personal
   credential copies the client id and secret of the tenant OAuth app of the same
   type into its own per-credential plugin instance and asks for consent.
+- Deleting a personal credential clears connector entries that referenced it and
+  marks them `credential_missing`; pending connect attempts for the deleted
+  credential are failed or completed instead of holding a dangling id.
 
 ## Tenant OAuth apps
 

@@ -14,7 +14,10 @@ public class UserToolService : IUserToolService
     private const string AutoApproval = "auto";
     private const string HumanApproval = "human";
     private const string BlockedApproval = "blocked";
+    private const string CleanupPending = "cleanup_pending";
     private const int MaxLandingConnectorIds = 50;
+    private const int MaxConnectAttempts = 5;
+    private static readonly TimeSpan ConnectAttemptWindow = TimeSpan.FromMinutes(10);
 
     private static readonly JsonSerializerOptions ActionJsonOptions = new()
     {
@@ -30,6 +33,7 @@ public class UserToolService : IUserToolService
     private readonly CorsairConfigRepository _corsairConfigRepository;
     private readonly CorsairIntegrationCatalogRepository _corsairIntegrationCatalogRepository;
     private readonly IVaultCredentialService _vaultCredentialService;
+    private readonly ICorsairSidecarService _corsairSidecarService;
 
     public UserToolService(
         IUnitOfWork unitOfWork,
@@ -39,7 +43,8 @@ public class UserToolService : IUserToolService
         IPlatformToolTenantService platformToolTenantService,
         CorsairConfigRepository corsairConfigRepository,
         CorsairIntegrationCatalogRepository corsairIntegrationCatalogRepository,
-        IVaultCredentialService vaultCredentialService)
+        IVaultCredentialService vaultCredentialService,
+        ICorsairSidecarService corsairSidecarService)
     {
         _unitOfWork = unitOfWork;
         _logger = logger;
@@ -49,6 +54,7 @@ public class UserToolService : IUserToolService
         _corsairConfigRepository = corsairConfigRepository;
         _corsairIntegrationCatalogRepository = corsairIntegrationCatalogRepository;
         _vaultCredentialService = vaultCredentialService;
+        _corsairSidecarService = corsairSidecarService;
     }
 
     public async Task<ServiceResponse<IEnumerable<ConnectorToolDto>>> GetConnectorsAsync(bool addedOnly = false)
@@ -295,6 +301,32 @@ public class UserToolService : IUserToolService
         ConnectConnectorDto connectConnectorDto)
     {
         var serviceResponse = ServiceResponse<ConnectorConnectionDto>.Create("Failed to connect tool.", 500);
+        try
+        {
+            return await ConnectConnectorCoreAsync(connectConnectorDto);
+        }
+        catch (DbUpdateException ex)
+        {
+            _logger.LogWarning(ex, "Connector connect attempt conflicted with a concurrent change.");
+            return serviceResponse.Update("Connection attempt changed concurrently. Retry.", 409);
+        }
+        catch (Exception ex) when (IsConnectorAccessDependencyFailure(ex))
+        {
+            _logger.LogWarning(ex, "Connector access check is unavailable.");
+            return serviceResponse.Update("Connector access check is unavailable. Try again.", 503);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to connect tool.");
+        }
+
+        return serviceResponse;
+    }
+
+    private async Task<ServiceResponse<ConnectorConnectionDto>> ConnectConnectorCoreAsync(
+        ConnectConnectorDto connectConnectorDto)
+    {
+        var serviceResponse = ServiceResponse<ConnectorConnectionDto>.Create("Failed to connect tool.", 500);
         var method = connectConnectorDto.Method.Trim().ToLowerInvariant();
         var hasPlatformTool = connectConnectorDto.PlatformToolId is { } platformToolId && platformToolId != Guid.Empty;
         var hasCustomTool = connectConnectorDto.ToolId is { } toolId && toolId != Guid.Empty;
@@ -392,16 +424,44 @@ public class UserToolService : IUserToolService
             attempt is not null &&
             !await TryCompletePendingCleanupAsync(existingEntry, attempt))
         {
-            return serviceResponse.Update(
-                "Previous credential cleanup could not be completed. Retry.",
-                502);
+            return UpdateCleanupPending(
+                serviceResponse,
+                existingEntry.Id,
+                "Previous credential cleanup could not be completed. Retry.");
         }
 
         if (attempt is not null &&
-            now - attempt.WindowStartedOn < TimeSpan.FromMinutes(10) &&
-            attempt.AttemptCount >= 5)
+            now - attempt.WindowStartedOn < ConnectAttemptWindow &&
+            attempt.AttemptCount >= MaxConnectAttempts)
         {
             return serviceResponse.Update("Too many connection attempts. Try again later.", 429);
+        }
+
+        if (method != "none" && attempt is not null)
+        {
+            var attemptId = attempt.Id;
+            _unitOfWork.ConnectorConnectAttemptRepo.Detach(attempt);
+            var windowStart = now - ConnectAttemptWindow;
+            var reserved = await _unitOfWork.ConnectorConnectAttemptRepo
+                .GetByConditionAsync(item =>
+                    item.Id == attemptId &&
+                    (item.WindowStartedOn <= windowStart || item.AttemptCount < MaxConnectAttempts))
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.AttemptCount, item =>
+                        item.WindowStartedOn <= windowStart ? 1 : item.AttemptCount + 1)
+                    .SetProperty(item => item.WindowStartedOn, item =>
+                        item.WindowStartedOn <= windowStart ? now : item.WindowStartedOn)
+                    .SetProperty(item => item.LastAttemptOn, now)
+                    .SetProperty(item => item.UpdatedOn, now));
+            if (reserved == 0)
+            {
+                return serviceResponse.Update("Too many connection attempts. Try again later.", 429);
+            }
+
+            attempt = await _unitOfWork.ConnectorConnectAttemptRepo
+                .GetByConditionAsync(item => item.Id == attemptId)
+                .FirstOrDefaultAsync()
+                ?? throw new InvalidOperationException("The connector attempt disappeared.");
         }
 
         var isNewEntry = existingEntry is null;
@@ -454,7 +514,15 @@ public class UserToolService : IUserToolService
             {
                 return serviceResponse;
             }
-            await DeleteStaleCredentialsAsync(entry.Id, previousCredentialId, previousNoCredentialPendingId);
+            var failedNoCredentialCleanup = await DeleteStaleCredentialsAsync(entry.Id, previousCredentialId, previousNoCredentialPendingId);
+            if (failedNoCredentialCleanup.Count > 0)
+            {
+                await RecordCleanupPendingAsync(entry, attempt, failedNoCredentialCleanup);
+                return UpdateCleanupPending(
+                    serviceResponse,
+                    entry.Id,
+                    "Connector connected, but the previous credential cleanup is pending.");
+            }
             return serviceResponse.Update(
                 "Connector is ready.",
                 200,
@@ -479,12 +547,25 @@ public class UserToolService : IUserToolService
                                   (attempt.Status is "pending" or "failed") &&
                                   attempt.PendingCredentialId.HasValue &&
                                   pendingCredentialExists;
-        var credentialId = method == "oauth_2" && entry.CredentialId is { } existingCredentialId &&
-                           string.Equals(entry.AuthMethod, method, StringComparison.OrdinalIgnoreCase)
-            ? existingCredentialId
-            : canReusePendingOAuth
+        Guid? reusableExistingCredentialId = null;
+        if (method == "oauth_2" &&
+            entry.CredentialId is { } existingCredentialId &&
+            string.Equals(entry.AuthMethod, method, StringComparison.OrdinalIgnoreCase))
+        {
+            if (await IsUsablePersonalCredentialAsync(existingCredentialId, credentialType))
+            {
+                reusableExistingCredentialId = existingCredentialId;
+            }
+            else
+            {
+                entry.CredentialId = null;
+                _unitOfWork.User_ToolRepo.Update(entry);
+            }
+        }
+        var credentialId = reusableExistingCredentialId
+            ?? (canReusePendingOAuth
                 ? attempt!.PendingCredentialId!.Value
-                : Guid.NewGuid();
+                : Guid.NewGuid());
         var stalePendingCredentialId = previousPendingCredentialId is { } previousPending &&
                                        previousPending != credentialId &&
                                        previousPending != entry.CredentialId
@@ -499,13 +580,11 @@ public class UserToolService : IUserToolService
                 UserId = _currentTenantService.CurrentUserId,
                 UserToolId = entry.Id,
                 WindowStartedOn = now,
+                AttemptCount = 1,
+                LastAttemptOn = now,
+                UpdatedOn = now,
             };
             await _unitOfWork.ConnectorConnectAttemptRepo.InsertAsync(attempt);
-        }
-        else if (now - attempt.WindowStartedOn >= TimeSpan.FromMinutes(10))
-        {
-            attempt.AttemptCount = 0;
-            attempt.WindowStartedOn = now;
         }
 
         attempt.AuthMethod = method;
@@ -515,7 +594,6 @@ public class UserToolService : IUserToolService
         attempt.ConnectUrl = null;
         attempt.ExpiresAt = null;
         attempt.FailureCode = null;
-        attempt.AttemptCount++;
         attempt.LastAttemptOn = now;
         attempt.UpdatedOn = now;
         if (!newAttempt)
@@ -528,7 +606,15 @@ public class UserToolService : IUserToolService
             return serviceResponse;
         }
 
-        await DeleteStaleCredentialsAsync(entry.Id, stalePendingCredentialId);
+        var staleCleanup = await DeleteStaleCredentialsAsync(entry.Id, stalePendingCredentialId);
+        if (staleCleanup.Count > 0)
+        {
+            await RecordCleanupPendingAsync(entry, attempt, staleCleanup);
+            return UpdateCleanupPending(
+                serviceResponse,
+                entry.Id,
+                "Connector cleanup is pending. Retry connect or disconnect.");
+        }
 
         if (method == "oauth_2")
         {
@@ -568,7 +654,15 @@ public class UserToolService : IUserToolService
                 var failureCode = ResolveOAuthConnectFailureCode(created.Message, created.StatusCode);
                 if (isNewEntry)
                 {
-                    await DeleteStaleCredentialsAsync(entry.Id, credentialId);
+                    var failedRollback = await DeleteStaleCredentialsAsync(entry.Id, credentialId);
+                    if (failedRollback.Count > 0)
+                    {
+                        await RecordCleanupPendingAsync(entry, attempt, failedRollback);
+                        return UpdateCleanupPending(
+                            serviceResponse,
+                            entry.Id,
+                            "Credential cleanup is pending. Retry connect or disconnect.");
+                    }
                     await DeleteNewEntryAsync(entry, attempt);
                 }
                 else
@@ -613,7 +707,15 @@ public class UserToolService : IUserToolService
         });
         if (keyCredential.StatusCode is < 200 or >= 300 || keyCredential.Data is null)
         {
-            await DeleteStaleCredentialsAsync(entry.Id, credentialId);
+            var failedRollback = await DeleteStaleCredentialsAsync(entry.Id, credentialId);
+            if (failedRollback.Count > 0)
+            {
+                await RecordCleanupPendingAsync(entry, attempt, failedRollback);
+                return UpdateCleanupPending(
+                    serviceResponse,
+                    entry.Id,
+                    "Credential cleanup is pending. Retry connect or disconnect.");
+            }
             if (isNewEntry)
             {
                 await DeleteNewEntryAsync(entry, attempt);
@@ -651,31 +753,14 @@ public class UserToolService : IUserToolService
             return serviceResponse;
         }
 
-        var failedCleanupId = await DeleteStaleCredentialsAsync(entry.Id, oldCredentialId, previousPendingCredentialId);
-        if (failedCleanupId is { } staleCredentialId)
+        var failedCleanup = await DeleteStaleCredentialsAsync(entry.Id, oldCredentialId, previousPendingCredentialId);
+        if (failedCleanup.Count > 0)
         {
-            attempt.Status = "cleanup_pending";
-            attempt.PendingCredentialId = staleCredentialId;
-            attempt.FailureCode = "cleanup_pending";
-            attempt.UpdatedOn = DateTimeOffset.UtcNow;
-            _unitOfWork.ConnectorConnectAttemptRepo.Update(attempt);
-            entry.ConnectionErrorCode = "cleanup_pending";
-            entry.ConnectionErrorOn = DateTimeOffset.UtcNow;
-            _unitOfWork.User_ToolRepo.Update(entry);
-            if (!await _unitOfWork.SaveAsync())
-            {
-                return serviceResponse;
-            }
-
-            return serviceResponse.Update(
-                "Connector connected, but the previous credential cleanup is pending.",
-                200,
-                new ConnectorConnectionDto
-                {
-                    UserToolId = entry.Id,
-                    State = "ReconnectNeeded",
-                    ErrorCode = "cleanup_pending",
-                });
+            await RecordCleanupPendingAsync(entry, attempt, failedCleanup);
+            return UpdateCleanupPending(
+                serviceResponse,
+                entry.Id,
+                "Connector connected, but the previous credential cleanup is pending.");
         }
 
         return serviceResponse.Update(
@@ -698,15 +783,7 @@ public class UserToolService : IUserToolService
             .FirstOrDefaultAsync();
         if (attempt is not null && !await TryCompletePendingCleanupAsync(entry, attempt))
         {
-            return serviceResponse.Update(
-                "Connector cleanup is pending.",
-                200,
-                new ConnectorConnectionDto
-                {
-                    UserToolId = entry.Id,
-                    State = "ReconnectNeeded",
-                    ErrorCode = "cleanup_pending",
-                });
+            return UpdateCleanupPending(serviceResponse, entry.Id, "Connector cleanup is pending.");
         }
         var now = DateTimeOffset.UtcNow;
         var target = await LoadTargetAsync(entry);
@@ -719,49 +796,6 @@ public class UserToolService : IUserToolService
                                            credentials.ContainsKey(currentCredentialId) &&
                                            !string.IsNullOrWhiteSpace(entry.AuthMethod) &&
                                            !string.Equals(entry.AuthMethod, "oauth_2", StringComparison.OrdinalIgnoreCase);
-
-        if (entry.CredentialId is { } credentialId &&
-            string.Equals(entry.AuthMethod, "oauth_2", StringComparison.OrdinalIgnoreCase) &&
-            credentials.ContainsKey(credentialId))
-        {
-            var status = await _vaultCredentialService.GetPersonalOAuthConnectionStatusAsync(credentialId);
-            if (status.StatusCode is >= 200 and < 300 && status.Data?.Connected == true)
-            {
-                var changed = false;
-                if (entry.IsActive != true ||
-                    entry.ConnectionErrorCode is not null ||
-                    entry.ConnectionErrorOn is not null)
-                {
-                    entry.IsActive = true;
-                    entry.ConnectionErrorCode = null;
-                    entry.ConnectionErrorOn = null;
-                    _unitOfWork.User_ToolRepo.Update(entry);
-                    changed = true;
-                }
-                if (attempt is not null &&
-                    string.Equals(attempt.AuthMethod, "oauth_2", StringComparison.OrdinalIgnoreCase))
-                {
-                    attempt.SourceTenantCredentialId = null;
-                    attempt.Status = "consumed";
-                    attempt.PendingCredentialId = null;
-                    attempt.ConnectUrl = null;
-                    attempt.ExpiresAt = null;
-                    attempt.FailureCode = null;
-                    attempt.UpdatedOn = now;
-                    _unitOfWork.ConnectorConnectAttemptRepo.Update(attempt);
-                    changed = true;
-                }
-                if (changed && !await _unitOfWork.SaveAsync())
-                {
-                    return serviceResponse;
-                }
-
-                return serviceResponse.Update(
-                    "Connector connected.",
-                    200,
-                    new ConnectorConnectionDto { UserToolId = entry.Id, State = "Connected" });
-            }
-        }
 
         if (attempt?.PendingCredentialId is { } pendingCredentialId &&
             (attempt.Status == "pending" ||
@@ -801,6 +835,29 @@ public class UserToolService : IUserToolService
 
             if (attempt.Status == "pending")
             {
+                if (!await IsUsableSourceTenantAppAsync(attempt.SourceTenantCredentialId, target))
+                {
+                    attempt.Status = "failed";
+                    attempt.FailureCode = "oauth_app_missing";
+                    attempt.ConnectUrl = null;
+                    attempt.ExpiresAt = null;
+                    attempt.UpdatedOn = now;
+                    _unitOfWork.ConnectorConnectAttemptRepo.Update(attempt);
+                    entry.ConnectionErrorCode = "oauth_app_missing";
+                    entry.ConnectionErrorOn = now;
+                    _unitOfWork.User_ToolRepo.Update(entry);
+                    await _unitOfWork.SaveAsync();
+                    return serviceResponse.Update(
+                        "Connector OAuth app is unavailable.",
+                        200,
+                        new ConnectorConnectionDto
+                        {
+                            UserToolId = entry.Id,
+                            State = "ReconnectNeeded",
+                            ErrorCode = "oauth_app_missing",
+                        });
+                }
+
                 var status = await _vaultCredentialService.GetPersonalOAuthConnectionStatusAsync(pendingCredentialId);
                 if (status.StatusCode is >= 200 and < 300 && status.Data?.Connected == true)
                 {
@@ -837,9 +894,17 @@ public class UserToolService : IUserToolService
                         {
                             return serviceResponse;
                         }
-                        await DeleteStaleCredentialsAsync(
+                        var failedCleanup = await DeleteStaleCredentialsAsync(
                             entry.Id,
                             previousCredentialId == credential.Id ? null : previousCredentialId);
+                        if (failedCleanup.Count > 0)
+                        {
+                            await RecordCleanupPendingAsync(entry, attempt, failedCleanup);
+                            return UpdateCleanupPending(
+                                serviceResponse,
+                                entry.Id,
+                                "Connector connected, but the previous credential cleanup is pending.");
+                        }
                         return serviceResponse.Update(
                             "Connector connected.",
                             200,
@@ -870,6 +935,74 @@ public class UserToolService : IUserToolService
                     State = "Pending",
                     ErrorCode = attempt.FailureCode,
                 });
+        }
+
+        if (entry.CredentialId is { } credentialId &&
+            string.Equals(entry.AuthMethod, "oauth_2", StringComparison.OrdinalIgnoreCase) &&
+            credentials.ContainsKey(credentialId))
+        {
+            if (!await IsUsableSourceTenantAppAsync(entry.SourceTenantCredentialId, target))
+            {
+                if (!string.Equals(entry.ConnectionErrorCode, "oauth_app_missing", StringComparison.OrdinalIgnoreCase) ||
+                    entry.ConnectionErrorOn is null)
+                {
+                    entry.ConnectionErrorCode = "oauth_app_missing";
+                    entry.ConnectionErrorOn = now;
+                    _unitOfWork.User_ToolRepo.Update(entry);
+                    if (!await _unitOfWork.SaveAsync())
+                    {
+                        return serviceResponse;
+                    }
+                }
+                return serviceResponse.Update(
+                    "Connector OAuth app is unavailable.",
+                    200,
+                    new ConnectorConnectionDto
+                    {
+                        UserToolId = entry.Id,
+                        State = "ReconnectNeeded",
+                        ErrorCode = "oauth_app_missing",
+                    });
+            }
+
+            var status = await _vaultCredentialService.GetPersonalOAuthConnectionStatusAsync(credentialId);
+            if (status.StatusCode is >= 200 and < 300 && status.Data?.Connected == true)
+            {
+                var changed = false;
+                if (entry.IsActive != true ||
+                    entry.ConnectionErrorCode is not null ||
+                    entry.ConnectionErrorOn is not null)
+                {
+                    entry.IsActive = true;
+                    entry.ConnectionErrorCode = null;
+                    entry.ConnectionErrorOn = null;
+                    _unitOfWork.User_ToolRepo.Update(entry);
+                    changed = true;
+                }
+                if (attempt is not null &&
+                    string.Equals(attempt.AuthMethod, "oauth_2", StringComparison.OrdinalIgnoreCase) &&
+                    attempt.Status is not "pending" and not "failed")
+                {
+                    attempt.SourceTenantCredentialId = null;
+                    attempt.Status = "consumed";
+                    attempt.PendingCredentialId = null;
+                    attempt.ConnectUrl = null;
+                    attempt.ExpiresAt = null;
+                    attempt.FailureCode = null;
+                    attempt.UpdatedOn = now;
+                    _unitOfWork.ConnectorConnectAttemptRepo.Update(attempt);
+                    changed = true;
+                }
+                if (changed && !await _unitOfWork.SaveAsync())
+                {
+                    return serviceResponse;
+                }
+
+                return serviceResponse.Update(
+                    "Connector connected.",
+                    200,
+                    new ConnectorConnectionDto { UserToolId = entry.Id, State = "Connected" });
+            }
         }
 
         if (target is null)
@@ -918,22 +1051,46 @@ public class UserToolService : IUserToolService
         var attempt = await _unitOfWork.ConnectorConnectAttemptRepo
             .GetByConditionAsync(item => item.UserToolId == entry.Id && item.UserId == _currentTenantService.CurrentUserId)
             .FirstOrDefaultAsync();
-        var credentialIds = new[] { entry.CredentialId, attempt?.PendingCredentialId }
+        var credentialIds = new Guid?[] { entry.CredentialId, attempt?.PendingCredentialId }
+            .Concat(GetPendingCleanupIds(attempt).Select(id => (Guid?)id))
             .Where(id => id is { } value && value != Guid.Empty)
             .Select(id => id!.Value)
             .Distinct()
             .ToList();
+        var failedCredentialIds = new List<Guid>();
+        int? failureStatusCode = null;
         foreach (var credentialId in credentialIds)
         {
-            var deleted = await _vaultCredentialService.DeletePersonalVaultCredentialAsync(credentialId);
+            var deleted = await _vaultCredentialService.DeletePersonalVaultCredentialAsync(
+                credentialId,
+                clearConnectorReferences: false);
             if (deleted.StatusCode is (< 200 or >= 300) and not 404)
             {
-                entry.ConnectionErrorCode = "cleanup_pending";
-                entry.ConnectionErrorOn = DateTimeOffset.UtcNow;
-                _unitOfWork.User_ToolRepo.Update(entry);
-                await _unitOfWork.SaveAsync();
-                return serviceResponse.Update("Connection cleanup could not be completed. Retry disconnect.", deleted.StatusCode);
+                failedCredentialIds.Add(credentialId);
+                failureStatusCode ??= deleted.StatusCode;
+                continue;
             }
+
+            if (entry.CredentialId == credentialId)
+            {
+                entry.CredentialId = null;
+            }
+            if (attempt?.PendingCredentialId == credentialId)
+            {
+                attempt.PendingCredentialId = null;
+            }
+        }
+        if (failedCredentialIds.Count > 0)
+        {
+            if (attempt is not null)
+            {
+                attempt.PendingCleanupCredentialIds = [];
+                attempt.PendingCredentialId = null;
+            }
+            await RecordCleanupPendingAsync(entry, attempt, failedCredentialIds);
+            return serviceResponse.Update(
+                "Connection cleanup could not be completed. Retry disconnect.",
+                failureStatusCode is >= 400 and < 600 ? failureStatusCode.Value : 502);
         }
 
         entry.CredentialId = null;
@@ -947,6 +1104,7 @@ public class UserToolService : IUserToolService
             attempt.SourceTenantCredentialId = null;
             attempt.Status = "consumed";
             attempt.PendingCredentialId = null;
+            attempt.PendingCleanupCredentialIds = [];
             attempt.ConnectUrl = null;
             attempt.ExpiresAt = null;
             attempt.FailureCode = null;
@@ -995,6 +1153,51 @@ public class UserToolService : IUserToolService
             entries.Where(w => w.ToolId is not null).Select(w => w.ToolId!.Value).ToList());
         var targetByEntryId = BuildTargetByEntryId(entries, platformTargets, customTargets);
         var credentials = await LoadUsableCredentialsAsync(entries, targetByEntryId);
+        var oauthEntries = entries
+            .Where(entry =>
+                targetByEntryId.ContainsKey(entry.Id) &&
+                string.IsNullOrWhiteSpace(entry.ConnectionErrorCode) &&
+                string.Equals(entry.AuthMethod, "oauth_2", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var sourceAppIds = oauthEntries
+            .Where(entry => entry.CredentialId is not null && entry.SourceTenantCredentialId is not null)
+            .Select(entry => entry.SourceTenantCredentialId!.Value)
+            .Distinct()
+            .ToList();
+        var sourceTenantCredentialTypes = await LoadUsableTenantCredentialTypesAsync(sourceAppIds);
+        var oauthChecks = oauthEntries
+            .Select(entry =>
+            {
+                if (entry.CredentialId is not { } credentialId ||
+                    !credentials.ContainsKey(credentialId) ||
+                    !targetByEntryId.TryGetValue(entry.Id, out var target) ||
+                    !IsUsableSourceTenantApp(entry.SourceTenantCredentialId, target, sourceTenantCredentialTypes) ||
+                    string.IsNullOrWhiteSpace(target.CredentialType) ||
+                    !Enum.TryParse<VaultCredentialTypesEnum>(target.CredentialType, true, out var credentialType))
+                {
+                    return (CredentialId: (Guid?)null, PluginInstance: (string?)null);
+                }
+
+                var plugin = PersonalConnectorPluginResolver.ResolveOAuthPlugin(credentialType, _corsairConfigRepository);
+                return string.IsNullOrWhiteSpace(plugin)
+                    ? (CredentialId: (Guid?)null, PluginInstance: (string?)null)
+                    : (CredentialId: credentialId, PluginInstance: (string?)CorsairPluginResolver.ToPluginInstance(plugin, credentialId));
+            })
+            .Where(check => check.CredentialId is not null && check.PluginInstance is not null)
+            .ToList();
+        var oauthStatuses = oauthChecks.Count == 0
+            ? Array.Empty<(Guid CredentialId, bool Connected)>()
+            : await Task.WhenAll(oauthChecks.Select(async check =>
+            {
+                var status = await _corsairSidecarService.GetScopedConnectionStatusAsync(
+                    check.CredentialId!.Value,
+                    check.PluginInstance!);
+                return (CredentialId: check.CredentialId.Value, Connected: status?.Connected == true);
+            }));
+        var usableOAuthCredentialIds = oauthStatuses
+            .Where(status => status.Connected)
+            .Select(status => status.CredentialId)
+            .ToHashSet();
 
         var resolved = new List<ResolvedConnectorTool>();
         foreach (var entry in entries)
@@ -1006,7 +1209,8 @@ public class UserToolService : IUserToolService
             }
 
             if (string.Equals(entry.AuthMethod, "oauth_2", StringComparison.OrdinalIgnoreCase) &&
-                !await IsOAuthEntryUsableAsync(entry, target))
+                (entry.CredentialId is not { } oauthCredentialId ||
+                 !usableOAuthCredentialIds.Contains(oauthCredentialId)))
             {
                 continue;
             }
@@ -1098,33 +1302,165 @@ public class UserToolService : IUserToolService
         return targets;
     }
 
-    private async Task<bool> IsOAuthEntryUsableAsync(User_Tool entry, ConnectorTarget target)
+    private static bool IsConnectorAccessDependencyFailure(Exception exception) =>
+        exception is HttpRequestException or InvalidDataException or TaskCanceledException or System.Text.Json.JsonException ||
+        (exception is InvalidOperationException &&
+         exception.Message.Contains("space membership", StringComparison.OrdinalIgnoreCase));
+
+    private async Task<bool> IsUsablePersonalCredentialAsync(Guid credentialId, VaultCredentialTypesEnum credentialType)
     {
-        if (entry.CredentialId is not { } credentialId ||
-            entry.ConnectionErrorCode is not null ||
-            entry.SourceTenantCredentialId is not { } sourceAppId ||
+        var userId = _currentTenantService.CurrentUserId;
+        return await _unitOfWork.VaultCredentialRepo
+            .GetByConditionAsync(item =>
+                item.Id == credentialId &&
+                item.TenantId == _currentTenantService.CurrentTenantId &&
+                item.Scope == VaultCredentialScopeEnum.User &&
+                item.CreatedByUserId == userId &&
+                item.Type == credentialType &&
+                !item.IsDisabled)
+            .IgnoreQueryFilters()
+            .AnyAsync();
+    }
+
+    private async Task<Dictionary<Guid, VaultCredentialTypesEnum>> LoadUsableTenantCredentialTypesAsync(
+        IReadOnlyCollection<Guid> credentialIds)
+    {
+        if (credentialIds.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = credentialIds.Distinct().ToList();
+        var credentials = await _unitOfWork.VaultCredentialRepo
+            .GetByConditionAsync(item =>
+                ids.Contains(item.Id) &&
+                item.TenantId == _currentTenantService.CurrentTenantId &&
+                item.Scope == VaultCredentialScopeEnum.Tenant &&
+                !item.IsDisabled)
+            .IgnoreQueryFilters()
+            .Select(item => new { item.Id, item.Type })
+            .ToListAsync();
+        return credentials.ToDictionary(item => item.Id, item => item.Type);
+    }
+
+    private static bool IsUsableSourceTenantApp(
+        Guid? sourceTenantCredentialId,
+        ConnectorTarget? target,
+        IReadOnlyDictionary<Guid, VaultCredentialTypesEnum> tenantCredentialTypesById) =>
+        sourceTenantCredentialId is { } sourceAppId &&
+        target is not null &&
+        !string.IsNullOrWhiteSpace(target.CredentialType) &&
+        tenantCredentialTypesById.TryGetValue(sourceAppId, out var sourceType) &&
+        string.Equals(sourceType.ToString(), target.CredentialType, StringComparison.OrdinalIgnoreCase);
+
+    private async Task<bool> IsUsableSourceTenantAppAsync(Guid? sourceTenantCredentialId, ConnectorTarget? target)
+    {
+        if (sourceTenantCredentialId is not { } sourceAppId ||
+            target is null ||
             string.IsNullOrWhiteSpace(target.CredentialType))
         {
             return false;
         }
 
-        var sourceApp = await _unitOfWork.VaultCredentialRepo
-            .GetByConditionAsync(w =>
-                w.Id == sourceAppId &&
-                w.TenantId == _currentTenantService.CurrentTenantId &&
-                w.Scope == VaultCredentialScopeEnum.Tenant &&
-                !w.IsDisabled)
-            .IgnoreQueryFilters()
-            .FirstOrDefaultAsync();
+        var tenantCredentialTypes = await LoadUsableTenantCredentialTypesAsync([sourceAppId]);
+        return IsUsableSourceTenantApp(sourceAppId, target, tenantCredentialTypes);
+    }
 
-        if (sourceApp is null ||
-            !string.Equals(sourceApp.Type.ToString(), target.CredentialType, StringComparison.OrdinalIgnoreCase))
+    private static List<Guid> GetPendingCleanupIds(ConnectorConnectAttempt? attempt)
+    {
+        if (attempt is null)
         {
-            return false;
+            return [];
         }
 
-        var status = await _vaultCredentialService.GetPersonalOAuthConnectionStatusAsync(credentialId);
-        return status.StatusCode is >= 200 and < 300 && status.Data?.Connected == true;
+        var cleanupIds = new List<Guid>();
+        if (attempt.PendingCleanupCredentialIds is { Count: > 0 })
+        {
+            cleanupIds.AddRange(attempt.PendingCleanupCredentialIds);
+        }
+
+        if (string.Equals(attempt.Status, CleanupPending, StringComparison.OrdinalIgnoreCase) &&
+            attempt.PendingCredentialId is { } legacyCredentialId)
+        {
+            cleanupIds.Add(legacyCredentialId);
+        }
+
+        return cleanupIds
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+    }
+
+    private static ServiceResponse<ConnectorConnectionDto> UpdateCleanupPending(
+        ServiceResponse<ConnectorConnectionDto> serviceResponse,
+        Guid userToolId,
+        string message) =>
+        serviceResponse.Update(
+            message,
+            200,
+            new ConnectorConnectionDto
+            {
+                UserToolId = userToolId,
+                State = "ReconnectNeeded",
+                ErrorCode = CleanupPending,
+            });
+
+    private async Task<ConnectorConnectAttempt?> RecordCleanupPendingAsync(
+        User_Tool entry,
+        ConnectorConnectAttempt? attempt,
+        IReadOnlyCollection<Guid> failedCredentialIds)
+    {
+        var failedIds = failedCredentialIds
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+        if (failedIds.Count == 0)
+        {
+            return attempt;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var cleanupIds = GetPendingCleanupIds(attempt)
+            .Concat(failedIds)
+            .Distinct()
+            .ToList();
+        var isNewAttempt = attempt is null;
+        if (attempt is null)
+        {
+            attempt = new ConnectorConnectAttempt
+            {
+                Id = Guid.NewGuid(),
+                UserId = _currentTenantService.CurrentUserId,
+                UserToolId = entry.Id,
+                WindowStartedOn = now,
+            };
+        }
+
+        attempt.Status = CleanupPending;
+        attempt.PendingCleanupCredentialIds = cleanupIds;
+        attempt.PendingCredentialId = null;
+        attempt.FailureCode = CleanupPending;
+        attempt.ConnectUrl = null;
+        attempt.ExpiresAt = null;
+        attempt.UpdatedOn = now;
+        if (isNewAttempt)
+        {
+            await _unitOfWork.ConnectorConnectAttemptRepo.InsertAsync(attempt);
+        }
+        else
+        {
+            _unitOfWork.ConnectorConnectAttemptRepo.Update(attempt);
+        }
+
+        entry.ConnectionErrorCode = CleanupPending;
+        entry.ConnectionErrorOn = now;
+        _unitOfWork.User_ToolRepo.Update(entry);
+        if (!await _unitOfWork.SaveAsync())
+        {
+            _logger.LogWarning("Failed to persist pending cleanup for connector {UserToolId}.", entry.Id);
+        }
+
+        return attempt;
     }
 
     private async Task<Dictionary<Guid, VaultCredential>> LoadUsableCredentialsAsync(
@@ -1553,26 +1889,28 @@ public class UserToolService : IUserToolService
         }
     }
 
-    private async Task<Guid?> DeleteStaleCredentialsAsync(Guid userToolId, params Guid?[] credentialIds)
+    private async Task<List<Guid>> DeleteStaleCredentialsAsync(Guid userToolId, params Guid?[] credentialIds)
     {
-        Guid? failedCredentialId = null;
+        var failedCredentialIds = new List<Guid>();
         foreach (var credentialId in credentialIds
             .Where(id => id is { } value && value != Guid.Empty)
             .Select(id => id!.Value)
             .Distinct())
         {
-            if (!await DeleteReplacedCredentialAsync(credentialId, userToolId) && failedCredentialId is null)
+            if (!await DeleteReplacedCredentialAsync(credentialId, userToolId))
             {
-                failedCredentialId = credentialId;
+                failedCredentialIds.Add(credentialId);
             }
         }
 
-        return failedCredentialId;
+        return failedCredentialIds;
     }
 
     private async Task<bool> DeleteReplacedCredentialAsync(Guid credentialId, Guid userToolId)
     {
-        var deleted = await _vaultCredentialService.DeletePersonalVaultCredentialAsync(credentialId);
+        var deleted = await _vaultCredentialService.DeletePersonalVaultCredentialAsync(
+            credentialId,
+            clearConnectorReferences: false);
         if (deleted.StatusCode is (< 200 or >= 300) and not 404)
         {
             _logger.LogWarning(
@@ -1587,31 +1925,59 @@ public class UserToolService : IUserToolService
 
     private async Task<bool> TryCompletePendingCleanupAsync(User_Tool entry, ConnectorConnectAttempt attempt)
     {
-        if (!string.Equals(attempt.Status, "cleanup_pending", StringComparison.OrdinalIgnoreCase) ||
-            attempt.PendingCredentialId is not { } cleanupCredentialId)
+        var cleanupIds = GetPendingCleanupIds(attempt);
+        if (!string.Equals(attempt.Status, CleanupPending, StringComparison.OrdinalIgnoreCase) &&
+            cleanupIds.Count == 0)
         {
             return true;
         }
 
-        if (!await DeleteReplacedCredentialAsync(cleanupCredentialId, entry.Id))
+        var remainingCleanupIds = new List<Guid>();
+        foreach (var cleanupCredentialId in cleanupIds)
         {
-            return false;
+            if (!await DeleteReplacedCredentialAsync(cleanupCredentialId, entry.Id))
+            {
+                remainingCleanupIds.Add(cleanupCredentialId);
+                continue;
+            }
+
+            if (entry.CredentialId == cleanupCredentialId)
+            {
+                entry.CredentialId = null;
+                entry.AuthMethod = null;
+                entry.SourceTenantCredentialId = null;
+                _unitOfWork.User_ToolRepo.Update(entry);
+            }
         }
 
+        var now = DateTimeOffset.UtcNow;
+        attempt.PendingCleanupCredentialIds = remainingCleanupIds;
         attempt.PendingCredentialId = null;
-        attempt.Status = "consumed";
-        attempt.FailureCode = null;
-        attempt.UpdatedOn = DateTimeOffset.UtcNow;
+        attempt.Status = remainingCleanupIds.Count > 0 ? CleanupPending : "consumed";
+        attempt.FailureCode = remainingCleanupIds.Count > 0 ? CleanupPending : null;
+        attempt.ConnectUrl = null;
+        attempt.ExpiresAt = null;
+        attempt.UpdatedOn = now;
         _unitOfWork.ConnectorConnectAttemptRepo.Update(attempt);
-        if (string.Equals(entry.ConnectionErrorCode, "cleanup_pending", StringComparison.OrdinalIgnoreCase))
+        if (remainingCleanupIds.Count > 0)
+        {
+            entry.ConnectionErrorCode = CleanupPending;
+            entry.ConnectionErrorOn = now;
+            _unitOfWork.User_ToolRepo.Update(entry);
+        }
+        else if (string.Equals(entry.ConnectionErrorCode, CleanupPending, StringComparison.OrdinalIgnoreCase))
         {
             entry.ConnectionErrorCode = null;
             entry.ConnectionErrorOn = null;
             _unitOfWork.User_ToolRepo.Update(entry);
         }
 
-        await _unitOfWork.SaveAsync();
-        return true;
+        if (!await _unitOfWork.SaveAsync())
+        {
+            _logger.LogWarning("Failed to persist connector cleanup result for {UserToolId}.", entry.Id);
+        }
+
+        return remainingCleanupIds.Count == 0;
     }
 
     private static string ResolveOAuthConnectFailureCode(string? message, int statusCode)

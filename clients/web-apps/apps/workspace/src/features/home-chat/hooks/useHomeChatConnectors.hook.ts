@@ -17,10 +17,10 @@ const EMPTY_IDS: ReadonlySet<string> = new Set();
 
 type SwitchState = { key: string; ids: ReadonlySet<string> };
 
-/** Shares Configure's connector cache and connect dialog with Home chat. */
+/** Loads the added connector catalog and shares the connect dialog with Configure. */
 export const useHomeChatConnectors = (threadKey?: string | number) => {
   const navigate = useNavigate();
-  const catalog = useConnectorCatalog();
+  const catalog = useConnectorCatalog(true, true);
   const { setDialog, reconnectCatalog, disconnect } = catalog;
   const resetKey = `${threadKey ?? ""}`;
   const [switchState, setSwitchState] = useState<SwitchState>(() => ({

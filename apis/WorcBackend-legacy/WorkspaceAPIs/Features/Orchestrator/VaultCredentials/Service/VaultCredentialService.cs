@@ -586,8 +586,9 @@ public class VaultCredentialService : IVaultCredentialService
                     return serviceResponse;
                 }
 
-                if (IsTenantOAuthAppType(existingVaultCredential.Type) &&
-                    existingVaultCredential.Type != vaultCredentialDto.Type)
+                if (existingVaultCredential.Type != vaultCredentialDto.Type &&
+                    (IsTenantOAuthAppType(existingVaultCredential.Type) ||
+                     IsTenantOAuthAppType(vaultCredentialDto.Type)))
                 {
                     return serviceResponse.Update("An OAuth app's provider type cannot be changed.", 400);
                 }
@@ -1621,7 +1622,7 @@ public class VaultCredentialService : IVaultCredentialService
         return serviceResponse;
     }
 
-    public async Task<ServiceResponse<bool>> DeletePersonalVaultCredentialAsync(Guid vaultCredentialId)
+    public async Task<ServiceResponse<bool>> DeletePersonalVaultCredentialAsync(Guid vaultCredentialId, bool clearConnectorReferences = true)
     {
         var serviceResponse = ServiceResponse<bool>.Create("Failed to delete credential.", 500);
 
@@ -1653,6 +1654,43 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse.Update(
                     "Credential cleanup is pending. Retry deletion.",
                     502);
+            }
+
+            if (clearConnectorReferences)
+            {
+                var now = DateTimeOffset.UtcNow;
+                await _unitOfWork.User_ToolRepo
+                    .GetByConditionAsync(item =>
+                        item.TenantId == credential.TenantId &&
+                        item.CredentialId == credential.Id)
+                    .IgnoreQueryFilters()
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.CredentialId, (Guid?)null)
+                        .SetProperty(item => item.ConnectionErrorCode, "credential_missing")
+                        .SetProperty(item => item.ConnectionErrorOn, now));
+                await _unitOfWork.ConnectorConnectAttemptRepo
+                    .GetByConditionAsync(item =>
+                        item.TenantId == credential.TenantId &&
+                        item.PendingCredentialId == credential.Id &&
+                        item.Status == "cleanup_pending")
+                    .IgnoreQueryFilters()
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.PendingCredentialId, (Guid?)null)
+                        .SetProperty(item => item.Status, "consumed")
+                        .SetProperty(item => item.FailureCode, (string?)null)
+                        .SetProperty(item => item.UpdatedOn, now));
+                await _unitOfWork.ConnectorConnectAttemptRepo
+                    .GetByConditionAsync(item =>
+                        item.TenantId == credential.TenantId &&
+                        item.PendingCredentialId == credential.Id)
+                    .IgnoreQueryFilters()
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.PendingCredentialId, (Guid?)null)
+                        .SetProperty(item => item.Status, "failed")
+                        .SetProperty(item => item.FailureCode, "credential_missing")
+                        .SetProperty(item => item.ConnectUrl, (string?)null)
+                        .SetProperty(item => item.ExpiresAt, (DateTimeOffset?)null)
+                        .SetProperty(item => item.UpdatedOn, now));
             }
 
             _unitOfWork.VaultCredentialRepo.Delete(credential);
@@ -1815,7 +1853,9 @@ public class VaultCredentialService : IVaultCredentialService
         Guid credentialId,
         string message)
     {
-        var cleanup = await DeletePersonalVaultCredentialAsync(credentialId);
+        var cleanup = await DeletePersonalVaultCredentialAsync(
+            credentialId,
+            clearConnectorReferences: false);
         return cleanup.StatusCode is >= 200 and < 300
             ? ServiceResponse<PersonalVaultCredentialDto>.Create(message, 502)
             : ServiceResponse<PersonalVaultCredentialDto>.Create(
