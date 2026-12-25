@@ -1,4 +1,3 @@
-import { appToVaultCredentialNameMapper } from "./app-to-vault-credential-name-mapper.constant";
 import catalog from "./corsair-integration-catalog.json";
 
 type CorsairIntegration = (typeof catalog)[number];
@@ -31,8 +30,5 @@ export function isCorsairOAuthCredentialType(type: string | undefined): boolean 
 
 export function getCorsairCredentialName(type: string | undefined): string | undefined {
   const integration = getCorsairIntegration(type);
-  return integration
-    ? (appToVaultCredentialNameMapper[integration.vaultCredentialType] ??
-        `${integration.vaultCredentialType.toLowerCase()}_credentials`)
-    : undefined;
+  return integration ? `${integration.vaultCredentialType.toLowerCase()}_credentials` : undefined;
 }

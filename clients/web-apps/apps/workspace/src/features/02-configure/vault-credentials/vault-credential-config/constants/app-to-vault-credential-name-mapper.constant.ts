@@ -1,7 +1,7 @@
 import { VaultCredentialAppsEnum } from "../../enums/vault-credential-apps.enum";
 import catalog from "./corsair-integration-catalog.json";
 
-export const appToVaultCredentialNameMapper: Record<string, string> = {
+const curatedNameByEnumValue: Record<string, string> = {
   [VaultCredentialAppsEnum.OpenAI]: "openai_api_key",
   [VaultCredentialAppsEnum.AWS]: "aws_access_key",
   [VaultCredentialAppsEnum.Twilio]: "twilio_auth_token",
@@ -166,6 +166,13 @@ export const appToVaultCredentialNameMapper: Record<string, string> = {
   [VaultCredentialAppsEnum.Xinference]: "xinference_credentials",
   [VaultCredentialAppsEnum.Zai]: "zai_credentials",
 };
+
+export const appToVaultCredentialNameMapper: Record<string, string> = {};
+
+for (const [enumValue, name] of Object.entries(curatedNameByEnumValue)) {
+  const type = VaultCredentialAppsEnum[Number(enumValue) as VaultCredentialAppsEnum];
+  appToVaultCredentialNameMapper[type] = name;
+}
 
 for (const integration of catalog) {
   if (!(integration.vaultCredentialType in appToVaultCredentialNameMapper)) {
