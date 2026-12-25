@@ -78,12 +78,57 @@ export function describeError(err: any): string {
   }
 }
 
+function normalizeProviderStatus(
+  status: number,
+  message: string | undefined,
+): { status: number; body: Record<string, unknown> } {
+  if (status === 429) {
+    return {
+      status: 429,
+      body: { success: false, errorType: "rate_limited", retryable: true, retryAfterMs: null, error: "Provider rate limit exceeded" },
+    };
+  }
+  if (status >= 500) {
+    return {
+      status: 502,
+      body: { success: false, errorType: "provider_outage", retryable: true, error: "Provider returned an error" },
+    };
+  }
+  if (status === 401 || status === 403) {
+    return {
+      status: 401,
+      body: { success: false, errorType: "auth_failed", retryable: false, needsConnect: true, error: "Provider authentication failed" },
+    };
+  }
+  return {
+    status,
+    body: { success: false, errorType: "provider_error", retryable: false, error: message ?? "Provider rejected the request" },
+  };
+}
+
+function providerErrorStatus(err: any): number | undefined {
+  if (!err || typeof err !== "object") return undefined;
+  for (const key of ["status", "code"]) {
+    const value = (err as Record<string, unknown>)[key];
+    if (typeof value === "number" && Number.isInteger(value) && value >= 400 && value <= 599) return value;
+  }
+  return undefined;
+}
+
+type NormalizeInvokeErrorOptions = {
+  /** Classify provider plugin errors for Home chat connector lifecycle handling. */
+  classifyProviderErrors?: boolean;
+};
+
 /**
  * Normalize a provider error into a consistent, safe response shape. Never
  * includes the raw error object (which may carry credentials) in the response.
  * The underlying reason is logged separately via {@link describeError}.
  */
-export function normalizeInvokeError(err: any): { status: number; body: Record<string, unknown> } {
+export function normalizeInvokeError(
+  err: any,
+  options: NormalizeInvokeErrorOptions = {},
+): { status: number; body: Record<string, unknown> } {
   if (err instanceof ApiError) {
     if (err.isRateLimitError()) {
       return {
@@ -107,6 +152,12 @@ export function normalizeInvokeError(err: any): { status: number; body: Record<s
       status: err.status || 500,
       body: { success: false, errorType: "provider_error", retryable: false, error: err.message },
     };
+  }
+  if (options.classifyProviderErrors) {
+    const providerStatus = providerErrorStatus(err);
+    if (providerStatus !== undefined) {
+      return normalizeProviderStatus(providerStatus, "Provider rejected the request");
+    }
   }
   return {
     status: 503,

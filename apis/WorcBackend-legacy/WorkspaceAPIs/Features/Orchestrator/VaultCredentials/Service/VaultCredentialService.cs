@@ -18,6 +18,7 @@ public class VaultCredentialService : IVaultCredentialService
     private readonly IUserManagementGuardService _userManagementGuardService;
     private const string TenantCredentialTypeNotAllowedMessage = "Tenant-level credentials support AI model provider types only.";
     private const string UserScopeCredentialNameIndex = "IX_vault_Credentials_TenantId_CreatedByUserId_Name_UserScope";
+    private const string TenantOAuthAppIndex = "IX_vault_Credentials_TenantId_Type_TenantOAuthApp";
     private static readonly HashSet<VaultCredentialTypesEnum> ModelProviderCredentialTypes = BuildModelProviderCredentialTypes();
     public VaultCredentialService(
         IUnitOfWork unitOfWork,
@@ -387,6 +388,12 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse;
             }
 
+            if (isTenantScope && IsTenantOAuthAppType(vaultCredentialDto.Type) &&
+                !HasTenantOAuthAppFields(vaultCredentialDto.Data))
+            {
+                return serviceResponse.Update("OAuth client id and secret are required.", 400);
+            }
+
             var validateData = ValidateData(vaultCredentialDto.Type, vaultCredentialDto.Data);
 
             if (string.IsNullOrEmpty(validateData.SanitizedDataJson))
@@ -404,6 +411,19 @@ public class VaultCredentialService : IVaultCredentialService
                 )
                 .IgnoreQueryFilters()
                 .FirstOrDefaultAsync();
+
+            if (isTenantScope && IsTenantOAuthAppType(vaultCredentialDto.Type) &&
+                await _unitOfWork.VaultCredentialRepo
+                    .GetByConditionAsync(w =>
+                        w.TenantId == _currentTenantService.CurrentTenantId &&
+                        w.Scope == VaultCredentialScopeEnum.Tenant &&
+                        w.Type == vaultCredentialDto.Type &&
+                        !w.IsDisabled)
+                    .IgnoreQueryFilters()
+                    .AnyAsync())
+            {
+                return serviceResponse.Update("An enabled OAuth app already exists for this provider.", 409);
+            }
 
             if (existingSecret != null)
             {
@@ -435,12 +455,20 @@ public class VaultCredentialService : IVaultCredentialService
                 newVaultCredential.EnvType = _currentTenantService.CurrentEnvType;
             }
 
-            await _unitOfWork.VaultCredentialRepo.InsertAsync(newVaultCredential);
-
-            if (!await _unitOfWork.SaveAsync())
+            try
             {
-                _logger.LogError("Failed to save newly created credential: {VaultCredentialName}", vaultCredentialDto.Name);
-                return serviceResponse;
+                await _unitOfWork.VaultCredentialRepo.InsertAsync(newVaultCredential);
+
+                if (!await _unitOfWork.SaveAsync())
+                {
+                    _logger.LogError("Failed to save newly created credential: {VaultCredentialName}", vaultCredentialDto.Name);
+                    return serviceResponse;
+                }
+            }
+            catch (DbUpdateException ex) when (IsTenantOAuthAppConflict(ex))
+            {
+                _logger.LogWarning(ex, "Tenant OAuth app creation hit the unique index for provider: {CredentialType}", vaultCredentialDto.Type);
+                return serviceResponse.Update("An enabled OAuth app already exists for this provider.", 409);
             }
 
             foreach (var kv in validateData.EncryptedValues)
@@ -556,6 +584,19 @@ public class VaultCredentialService : IVaultCredentialService
                     serviceResponse.Message = TenantCredentialTypeNotAllowedMessage;
                     serviceResponse.StatusCode = 400;
                     return serviceResponse;
+                }
+
+                if (existingVaultCredential.Type != vaultCredentialDto.Type &&
+                    (IsTenantOAuthAppType(existingVaultCredential.Type) ||
+                     IsTenantOAuthAppType(vaultCredentialDto.Type)))
+                {
+                    return serviceResponse.Update("An OAuth app's provider type cannot be changed.", 400);
+                }
+
+                if (IsTenantOAuthAppType(vaultCredentialDto.Type) &&
+                    !HasTenantOAuthAppFields(vaultCredentialDto.Data))
+                {
+                    return serviceResponse.Update("OAuth client id and secret are required.", 400);
                 }
             }
             else
@@ -767,6 +808,11 @@ public class VaultCredentialService : IVaultCredentialService
 
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Credential updated successfully.";
+        }
+        catch (DbUpdateException ex) when (IsTenantOAuthAppConflict(ex))
+        {
+            _logger.LogWarning(ex, "Tenant OAuth app update hit the unique index for credential: {VaultCredentialId}", vaultCredentialDto.Id);
+            return serviceResponse.Update("An enabled OAuth app already exists for this provider.", 409);
         }
         catch (Exception ex)
         {
@@ -1279,13 +1325,37 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse.Update(GetProviderBlockedDeleteMessage(vaultCredential.Name, usingProviders), 400);
             }
 
-            if (MapVaultCredentialTypeToCorsairOAuthPlugin(vaultCredential.Type) is not null)
+            if (MapPersonalCredentialTypeToCorsairOAuthPlugin(vaultCredential.Type) is not null)
             {
-                var dependents = await GetPersonalCredentialsForTypeAsync(vaultCredential.Type);
-                foreach (var dependent in dependents)
+                foreach (var dependent in await GetPersonalConnectionsForTenantAppAsync(vaultCredential.Id))
                 {
-                    await UnmirrorCredentialFromCorsairAsync(dependent.Id, dependent.Type);
+                    await UnmirrorCredentialFromCorsairAsync(dependent.Id, dependent.Type, true);
                 }
+
+                var connectors = await _unitOfWork.User_ToolRepo
+                    .GetByConditionAsync(item => item.SourceTenantCredentialId == vaultCredential.Id)
+                    .ToListAsync();
+                foreach (var connector in connectors)
+                {
+                    connector.ConnectionErrorCode = "oauth_app_missing";
+                    connector.ConnectionErrorOn = DateTimeOffset.UtcNow;
+                    connector.SourceTenantCredentialId = null;
+                    _unitOfWork.User_ToolRepo.Update(connector);
+                }
+
+                var attempts = await _unitOfWork.ConnectorConnectAttemptRepo
+                    .GetByConditionAsync(item => item.SourceTenantCredentialId == vaultCredential.Id)
+                    .ToListAsync();
+                foreach (var attempt in attempts)
+                {
+                    attempt.FailureCode = "oauth_app_missing";
+                    attempt.Status = "failed";
+                    attempt.SourceTenantCredentialId = null;
+                    attempt.UpdatedOn = DateTimeOffset.UtcNow;
+                    _unitOfWork.ConnectorConnectAttemptRepo.Update(attempt);
+                }
+
+                await _unitOfWork.SaveAsync();
             }
 
             _unitOfWork.VaultCredentialRepo.Delete(vaultCredential);
@@ -1300,62 +1370,6 @@ public class VaultCredentialService : IVaultCredentialService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unexpected error while deleting tenant-level credential with ID: {VaultCredentialId}", vaultCredentialId);
-        }
-
-        return serviceResponse;
-    }
-
-    public async Task<ServiceResponse<IEnumerable<SelectOption>>> GetSelectablePersonalVaultCredentialOptionsAsync(VaultCredentialTypesEnum? type)
-    {
-        var serviceResponse = ServiceResponse<IEnumerable<SelectOption>>.Create(
-            "Failed to fetch credentials list.",
-            500);
-
-        try
-        {
-            if (type is null)
-            {
-                return serviceResponse.Update("A credential type is required.", 400);
-            }
-
-            var accessibleCredentialIds = await _resourceUserAccessService.GetAccessibleResourceIdsAsync(
-                _userId,
-                ResourceTypeEnum.VaultCredential,
-                ResourceAccessTypeEnum.Owner,
-                ResourceAccessTypeEnum.View,
-                ResourceAccessTypeEnum.Edit);
-            var spaceId = _currentTenantService.CurrentSpaceId == Guid.Empty
-                ? (Guid?)null
-                : _currentTenantService.CurrentSpaceId;
-            var envType = _currentTenantService.CurrentEnvType;
-
-            var credentials = await _unitOfWork.VaultCredentialRepo
-                .GetByConditionAsync(w =>
-                    w.TenantId == _currentTenantService.CurrentTenantId &&
-                    w.Type == type &&
-                    !w.IsDisabled &&
-                    ((w.Scope == VaultCredentialScopeEnum.User && w.CreatedByUserId == _userId) ||
-                     (w.Scope == VaultCredentialScopeEnum.Space &&
-                      w.EnvType == envType &&
-                      w.SpaceId == spaceId &&
-                      (w.IsTenantWideAccess || w.CreatedByUserId == _userId || accessibleCredentialIds.Contains(w.Id)))))
-                .IgnoreQueryFilters()
-                .OrderBy(w => w.Name)
-                .ToListAsync();
-
-            return serviceResponse.Update(
-                "Credentials list fetched successfully.",
-                200,
-                credentials.Select(w => new SelectOption
-                {
-                    Label = w.Name,
-                    Value = w.Id.ToString(),
-                    Description = w.Scope == VaultCredentialScopeEnum.User ? "Personal" : null,
-                }));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error occurred while fetching selectable personal credentials.");
         }
 
         return serviceResponse;
@@ -1381,8 +1395,8 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse.Update("Personal credentials support connectors only.", 400);
             }
 
-            var oauthPlugin = MapVaultCredentialTypeToCorsairOAuthPlugin(personalVaultCredentialDto.Type);
-            var apiKeyPlugin = WorkspaceAPIs.Features.Corsair.CorsairPluginResolver.ResolveApiKeyPlugin(
+            var oauthPlugin = MapPersonalCredentialTypeToCorsairOAuthPlugin(personalVaultCredentialDto.Type);
+            var apiKeyPlugin = PersonalConnectorPluginResolver.ResolveApiKeyPlugin(
                 personalVaultCredentialDto.Type,
                 _corsairConfigRepository);
             if (personalVaultCredentialDto.Data is not null && oauthPlugin is not null && apiKeyPlugin is null)
@@ -1403,7 +1417,7 @@ public class VaultCredentialService : IVaultCredentialService
                     return serviceResponse.Update("Credential data is required.", 400);
                 }
 
-                validateData = ValidateData(personalVaultCredentialDto.Type, personalVaultCredentialDto.Data);
+                validateData = ValidateData(personalVaultCredentialDto.Type, personalVaultCredentialDto.Data, isPersonalCredential: true);
                 if (string.IsNullOrEmpty(validateData.SanitizedDataJson))
                 {
                     return serviceResponse.Update(validateData.Remark, 400);
@@ -1433,7 +1447,7 @@ public class VaultCredentialService : IVaultCredentialService
 
             var credential = new VaultCredential
             {
-                Id = Guid.NewGuid(),
+                Id = personalVaultCredentialDto.Id == Guid.Empty ? Guid.NewGuid() : personalVaultCredentialDto.Id,
                 Name = name,
                 Type = personalVaultCredentialDto.Type,
                 Data = validateData?.SanitizedDataJson ?? "{}",
@@ -1485,19 +1499,38 @@ public class VaultCredentialService : IVaultCredentialService
 
             if (validateData is not null)
             {
-                await MirrorCredentialToCorsairAsync(credential, validateData.EncryptedValues);
+                var mirrored = await MirrorCredentialToCorsairAsync(
+                    credential,
+                    validateData.EncryptedValues);
+                if (!mirrored)
+                {
+                    return await RollbackPersonalCredentialAsync(
+                        credential.Id,
+                        "The credential could not be mirrored to the connector service.");
+                }
             }
             else
             {
-                await MirrorTenantOAuthAppToPersonalAsync(tenantApp!, credential);
-                var pluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(credential.Type, credential.Id);
+                var mirrored = await MirrorTenantOAuthAppToPersonalAsync(tenantApp!, credential);
+                if (!mirrored)
+                {
+                    return await RollbackPersonalCredentialAsync(
+                        credential.Id,
+                        "The OAuth app could not be mirrored to the connector service.");
+                }
+
+                var pluginInstance = MapPersonalCredentialTypeToCorsairPluginInstance(credential.Type, credential.Id);
                 var link = string.IsNullOrWhiteSpace(pluginInstance)
                     ? null
                     : await _corsairSidecarService.CreateConnectLinkAsync(credential.Id, pluginInstance);
-                if (link is not null)
+                if (link is null)
                 {
-                    personalVaultCredentialDto.OAuthConnectUrl = link.ConnectUrl;
+                    return await RollbackPersonalCredentialAsync(
+                        credential.Id,
+                        "The OAuth connection service is unavailable.");
                 }
+
+                personalVaultCredentialDto.OAuthConnectUrl = link.ConnectUrl;
             }
 
             return serviceResponse.Update("Credential created successfully.", 200, personalVaultCredentialDto);
@@ -1524,7 +1557,7 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse.Update("Credential not found.", 404);
             }
 
-            var pluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(credential.Type, credential.Id);
+            var pluginInstance = MapPersonalCredentialTypeToCorsairPluginInstance(credential.Type, credential.Id);
             if (string.IsNullOrWhiteSpace(pluginInstance))
             {
                 return serviceResponse.Update("This credential type does not support OAuth connect.", 400);
@@ -1536,7 +1569,10 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse.Update($"Ask your admin to set up {credential.Type}.", 400);
             }
 
-            await MirrorTenantOAuthAppToPersonalAsync(tenantApp, credential);
+            if (!await MirrorTenantOAuthAppToPersonalAsync(tenantApp, credential))
+            {
+                return serviceResponse.Update("The OAuth app could not be mirrored to the connector service.", 502);
+            }
             var link = await _corsairSidecarService.CreateConnectLinkAsync(credential.Id, pluginInstance);
             if (link is null)
             {
@@ -1567,7 +1603,7 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse.Update("Credential not found.", 404);
             }
 
-            var pluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(credential.Type, credential.Id);
+            var pluginInstance = MapPersonalCredentialTypeToCorsairPluginInstance(credential.Type, credential.Id);
             if (string.IsNullOrWhiteSpace(pluginInstance))
             {
                 return serviceResponse.Update("This credential type does not support OAuth connect.", 400);
@@ -1586,7 +1622,7 @@ public class VaultCredentialService : IVaultCredentialService
         return serviceResponse;
     }
 
-    public async Task<ServiceResponse<bool>> DeletePersonalVaultCredentialAsync(Guid vaultCredentialId)
+    public async Task<ServiceResponse<bool>> DeletePersonalVaultCredentialAsync(Guid vaultCredentialId, bool clearConnectorReferences = true)
     {
         var serviceResponse = ServiceResponse<bool>.Create("Failed to delete credential.", 500);
 
@@ -1613,13 +1649,56 @@ public class VaultCredentialService : IVaultCredentialService
                 return serviceResponse.Update("Credential not found.", 404);
             }
 
+            if (!await UnmirrorCredentialFromCorsairAsync(credential.Id, credential.Type, true))
+            {
+                return serviceResponse.Update(
+                    "Credential cleanup is pending. Retry deletion.",
+                    502);
+            }
+
+            if (clearConnectorReferences)
+            {
+                var now = DateTimeOffset.UtcNow;
+                await _unitOfWork.User_ToolRepo
+                    .GetByConditionAsync(item =>
+                        item.TenantId == credential.TenantId &&
+                        item.CredentialId == credential.Id)
+                    .IgnoreQueryFilters()
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.CredentialId, (Guid?)null)
+                        .SetProperty(item => item.ConnectionErrorCode, "credential_missing")
+                        .SetProperty(item => item.ConnectionErrorOn, now));
+                await _unitOfWork.ConnectorConnectAttemptRepo
+                    .GetByConditionAsync(item =>
+                        item.TenantId == credential.TenantId &&
+                        item.PendingCredentialId == credential.Id &&
+                        item.Status == "cleanup_pending")
+                    .IgnoreQueryFilters()
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.PendingCredentialId, (Guid?)null)
+                        .SetProperty(item => item.Status, "consumed")
+                        .SetProperty(item => item.FailureCode, (string?)null)
+                        .SetProperty(item => item.UpdatedOn, now));
+                await _unitOfWork.ConnectorConnectAttemptRepo
+                    .GetByConditionAsync(item =>
+                        item.TenantId == credential.TenantId &&
+                        item.PendingCredentialId == credential.Id)
+                    .IgnoreQueryFilters()
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(item => item.PendingCredentialId, (Guid?)null)
+                        .SetProperty(item => item.Status, "failed")
+                        .SetProperty(item => item.FailureCode, "credential_missing")
+                        .SetProperty(item => item.ConnectUrl, (string?)null)
+                        .SetProperty(item => item.ExpiresAt, (DateTimeOffset?)null)
+                        .SetProperty(item => item.UpdatedOn, now));
+            }
+
             _unitOfWork.VaultCredentialRepo.Delete(credential);
             if (!await _unitOfWork.SaveAsync())
             {
                 return serviceResponse;
             }
 
-            await UnmirrorCredentialFromCorsairAsync(credential.Id, credential.Type);
             return serviceResponse.Update("Credential deleted.", 200, true);
         }
         catch (Exception ex)
@@ -1652,18 +1731,31 @@ public class VaultCredentialService : IVaultCredentialService
             .OrderBy(w => w.CreatedOn)
             .FirstOrDefaultAsync();
 
-    private async Task<List<VaultCredential>> GetPersonalCredentialsForTypeAsync(VaultCredentialTypesEnum type) =>
-        await _unitOfWork.VaultCredentialRepo
-            .GetByConditionAsync(w =>
-                w.TenantId == _currentTenantService.CurrentTenantId &&
-                w.Scope == VaultCredentialScopeEnum.User &&
-                w.Type == type)
-            .IgnoreQueryFilters()
+    private async Task<List<VaultCredential>> GetPersonalConnectionsForTenantAppAsync(Guid tenantAppId)
+    {
+        var connectorCredentialIds = await _unitOfWork.User_ToolRepo
+            .GetByConditionAsync(item => item.SourceTenantCredentialId == tenantAppId && item.CredentialId.HasValue)
+            .Select(item => item.CredentialId!.Value)
             .ToListAsync();
+        var pendingCredentialIds = await _unitOfWork.ConnectorConnectAttemptRepo
+            .GetByConditionAsync(item => item.SourceTenantCredentialId == tenantAppId && item.PendingCredentialId.HasValue)
+            .Select(item => item.PendingCredentialId!.Value)
+            .ToListAsync();
+        var credentialIds = connectorCredentialIds.Concat(pendingCredentialIds).Distinct().ToList();
+        return credentialIds.Count == 0
+            ? []
+            : await _unitOfWork.VaultCredentialRepo
+                .GetByConditionAsync(item =>
+                    credentialIds.Contains(item.Id) &&
+                    item.TenantId == _currentTenantService.CurrentTenantId &&
+                    item.Scope == VaultCredentialScopeEnum.User)
+                .IgnoreQueryFilters()
+                .ToListAsync();
+    }
 
     private async Task<bool> MirrorTenantOAuthAppToPersonalAsync(VaultCredential tenantApp, VaultCredential personalCredential)
     {
-        var pluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(personalCredential.Type, personalCredential.Id);
+        var pluginInstance = MapPersonalCredentialTypeToCorsairPluginInstance(personalCredential.Type, personalCredential.Id);
         if (string.IsNullOrWhiteSpace(pluginInstance))
         {
             return true;
@@ -1686,7 +1778,7 @@ public class VaultCredentialService : IVaultCredentialService
             string.IsNullOrWhiteSpace(clientSecret) ||
             string.IsNullOrWhiteSpace(redirectUrl))
         {
-            return true;
+            return false;
         }
 
         return await _corsairSidecarService.StoreIntegrationKeysAsync(
@@ -1699,15 +1791,27 @@ public class VaultCredentialService : IVaultCredentialService
 
     private async Task ReMirrorDependentPersonalCredentialsAsync(VaultCredential tenantApp)
     {
-        if (MapVaultCredentialTypeToCorsairOAuthPlugin(tenantApp.Type) is null)
+        if (MapPersonalCredentialTypeToCorsairOAuthPlugin(tenantApp.Type) is null)
         {
             return;
         }
 
-        foreach (var dependent in await GetPersonalCredentialsForTypeAsync(tenantApp.Type))
+        var dependents = await GetPersonalConnectionsForTenantAppAsync(tenantApp.Id);
+        foreach (var dependent in dependents)
         {
-            await MirrorTenantOAuthAppToPersonalAsync(tenantApp, dependent);
+            var mirrored = await MirrorTenantOAuthAppToPersonalAsync(tenantApp, dependent);
+            var connectorEntries = await _unitOfWork.User_ToolRepo
+                .GetByConditionAsync(item => item.CredentialId == dependent.Id)
+                .ToListAsync();
+            foreach (var connector in connectorEntries)
+            {
+                connector.ConnectionErrorCode = mirrored ? null : "sidecar_unavailable";
+                connector.ConnectionErrorOn = mirrored ? null : DateTimeOffset.UtcNow;
+                _unitOfWork.User_ToolRepo.Update(connector);
+            }
         }
+
+        await _unitOfWork.SaveAsync();
     }
 
     private static HashSet<VaultCredentialTypesEnum> BuildModelProviderCredentialTypes()
@@ -1737,6 +1841,27 @@ public class VaultCredentialService : IVaultCredentialService
             SqlState: Npgsql.PostgresErrorCodes.UniqueViolation,
             ConstraintName: UserScopeCredentialNameIndex,
         };
+
+    private static bool IsTenantOAuthAppConflict(DbUpdateException exception) =>
+        exception.InnerException is Npgsql.PostgresException
+        {
+            SqlState: Npgsql.PostgresErrorCodes.UniqueViolation,
+            ConstraintName: TenantOAuthAppIndex,
+        };
+
+    private async Task<ServiceResponse<PersonalVaultCredentialDto>> RollbackPersonalCredentialAsync(
+        Guid credentialId,
+        string message)
+    {
+        var cleanup = await DeletePersonalVaultCredentialAsync(
+            credentialId,
+            clearConnectorReferences: false);
+        return cleanup.StatusCode is >= 200 and < 300
+            ? ServiceResponse<PersonalVaultCredentialDto>.Create(message, 502)
+            : ServiceResponse<PersonalVaultCredentialDto>.Create(
+                $"{message} Cleanup is pending; retry disconnect or contact support.",
+                502);
+    }
 
     private IQueryable<VaultCredential> GetTenantScopeQuery()
     {
@@ -1768,12 +1893,32 @@ public class VaultCredentialService : IVaultCredentialService
     {
         // IMPORTANT NOTE: CodeQL's bypass query treats a resolver named for OAuth as a sensitive
         // action, so it must not run under a caller-controlled condition; resolve it first.
-        var oauthPlugin = MapVaultCredentialTypeToCorsairOAuthPlugin(type);
+        var oauthPlugin = MapPersonalCredentialTypeToCorsairOAuthPlugin(type);
 
         // IMPORTANT NOTE: the tenant telephony setting resolves its Twilio account outside any
         // space (phone webhooks), so the Twilio credential must be allowed at tenant scope.
         return type == VaultCredentialTypesEnum.Twilio ||
             (IsModelProviderType(type) ? oauthPlugin is null : oauthPlugin is not null);
+    }
+
+    private bool IsTenantOAuthAppType(VaultCredentialTypesEnum type) =>
+        !IsModelProviderType(type) && MapPersonalCredentialTypeToCorsairOAuthPlugin(type) is not null;
+
+    private static bool HasTenantOAuthAppFields(object data)
+    {
+        using var document = JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(data));
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var fields = document.RootElement.EnumerateObject()
+            .ToDictionary(property => property.Name.Replace("_", string.Empty, StringComparison.Ordinal).ToLowerInvariant(),
+                property => property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : property.Value.ToString(),
+                StringComparer.Ordinal);
+        var clientId = fields.GetValueOrDefault("clientid");
+        var clientSecret = fields.GetValueOrDefault("clientsecret");
+        return !string.IsNullOrWhiteSpace(clientId) && !string.IsNullOrWhiteSpace(clientSecret);
     }
 
     public ServiceResponse<VaultCredentialValidationResult> ValidatePlatformModelCredential(VaultCredentialTypesEnum type, object data)
@@ -1992,7 +2137,10 @@ public class VaultCredentialService : IVaultCredentialService
         return jsonObject.ToJsonString();
     }
 
-    private VaultCredentialValidationResult ValidateData(VaultCredentialTypesEnum type, object data)
+    private VaultCredentialValidationResult ValidateData(
+        VaultCredentialTypesEnum type,
+        object data,
+        bool isPersonalCredential = false)
     {
         var validationResult = new VaultCredentialValidationResult();
         var sanitizedDataJson = string.Empty;
@@ -2011,7 +2159,8 @@ public class VaultCredentialService : IVaultCredentialService
             return ValidateMicrosoftOAuthData(rawJson, jsonOptions);
         }
 
-        if (_corsairConfigRepository.GetPluginIdForVaultCredentialType(type.ToString()) is not null)
+        if (_corsairConfigRepository.GetPluginIdForVaultCredentialType(type.ToString()) is not null &&
+            !(isPersonalCredential && type == VaultCredentialTypesEnum.Twilio))
         {
             return ValidateGeneratedCorsairData(rawJson, jsonOptions);
         }
@@ -2315,7 +2464,42 @@ public class VaultCredentialService : IVaultCredentialService
                 {
                     var credentials = System.Text.Json.JsonSerializer.Deserialize<CustomApiToolCredentialsDto>(rawJson, jsonOptions);
 
-                    if (credentials?.Parameters?.Count > 0)
+                    if (isPersonalCredential)
+                    {
+                        var requiredParameters = credentials?.Type switch
+                        {
+                            ToolAuthenticationTypeEnum.Basic => new[] { "username", "password" },
+                            ToolAuthenticationTypeEnum.ApiKeyHeader => new[] { "headerName", "apiKey" },
+                            ToolAuthenticationTypeEnum.ApiKeyQuery => new[] { "parameterName", "apiKey" },
+                            ToolAuthenticationTypeEnum.Bearer => new[] { "token" },
+                            _ => Array.Empty<string>(),
+                        };
+
+                        if (credentials is not null &&
+                            credentials.Type != ToolAuthenticationTypeEnum.None &&
+                            requiredParameters.Length > 0 &&
+                            requiredParameters.All(name =>
+                                credentials.Parameters.TryGetValue(name, out var value) &&
+                                !string.IsNullOrWhiteSpace(value)))
+                        {
+                            foreach (var key in requiredParameters)
+                            {
+                                var value = credentials.Parameters[key];
+                                validationResult.EncryptedValues[key] = _encryptionService.EncryptString(value);
+                                credentials.Parameters[key] = string.Empty;
+                            }
+                            sanitizedDataJson = System.Text.Json.JsonSerializer.Serialize(credentials, jsonOptions);
+                        }
+                        else if (credentials?.Type == ToolAuthenticationTypeEnum.None)
+                        {
+                            sanitizedDataJson = System.Text.Json.JsonSerializer.Serialize(credentials, jsonOptions);
+                        }
+                        else
+                        {
+                            validationResult.Remark = "Invalid Custom API Tool credentials: authentication parameters are missing or invalid.";
+                        }
+                    }
+                    else if (credentials?.Parameters?.Count > 0)
                     {
                         foreach (var key in credentials.Parameters.Keys.ToList())
                         {
@@ -4726,6 +4910,17 @@ public class VaultCredentialService : IVaultCredentialService
         return CorsairPluginResolver.ResolveOAuthPlugin(type, _corsairConfigRepository);
     }
 
+    private string? MapPersonalCredentialTypeToCorsairOAuthPlugin(VaultCredentialTypesEnum type) =>
+        PersonalConnectorPluginResolver.ResolveOAuthPlugin(type, _corsairConfigRepository);
+
+    private string? MapPersonalCredentialTypeToCorsairPluginInstance(VaultCredentialTypesEnum type, Guid credentialId)
+    {
+        var plugin = MapPersonalCredentialTypeToCorsairOAuthPlugin(type);
+        return string.IsNullOrWhiteSpace(plugin)
+            ? null
+            : CorsairPluginResolver.ToPluginInstance(plugin, credentialId);
+    }
+
     /// <summary>
     /// Maps an <see cref="VaultCredentialTypesEnum"/> to the per-credential Corsair OAuth
     /// plugin instance id (<c>&lt;plugin&gt;__&lt;credential-id&gt;</c>).
@@ -4771,28 +4966,53 @@ public class VaultCredentialService : IVaultCredentialService
 
     /// <summary>
     /// Clears a previously mirrored credential from the Corsair sidecar.
-    /// Best-effort: failures are logged but do not fail the delete operation.
     /// </summary>
-    private async Task UnmirrorCredentialFromCorsairAsync(Guid vaultCredentialId, VaultCredentialTypesEnum type)
+    private async Task<bool> UnmirrorCredentialFromCorsairAsync(
+        Guid vaultCredentialId,
+        VaultCredentialTypesEnum type,
+        bool isPersonal = false)
     {
-        var oauthPluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(type, vaultCredentialId);
-        if (!string.IsNullOrWhiteSpace(oauthPluginInstance))
+        if (!isPersonal)
         {
-            await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, oauthPluginInstance);
-            return;
+            var oauthPluginInstance = MapVaultCredentialTypeToCorsairPluginInstance(type, vaultCredentialId);
+            if (!string.IsNullOrWhiteSpace(oauthPluginInstance))
+            {
+                await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, oauthPluginInstance);
+                return true;
+            }
+
+            var plugin = MapVaultCredentialTypeToCorsairPlugin(type);
+            var plugins = _corsairConfigRepository.GetPluginIdsForVaultCredentialType(type.ToString());
+            if (string.IsNullOrWhiteSpace(plugin) && plugins.Count == 0)
+            {
+                return true;
+            }
+
+            foreach (var pluginId in plugins.Count > 0 ? plugins : new[] { plugin! })
+            {
+                await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, pluginId);
+            }
+            return true;
         }
 
-        var plugin = MapVaultCredentialTypeToCorsairPlugin(type);
-        var plugins = _corsairConfigRepository.GetPluginIdsForVaultCredentialType(type.ToString());
-        if (string.IsNullOrWhiteSpace(plugin) && plugins.Count == 0)
+        var personalOAuthPlugin = MapPersonalCredentialTypeToCorsairOAuthPlugin(type);
+        var personalOAuthPluginInstance = string.IsNullOrWhiteSpace(personalOAuthPlugin)
+            ? null
+            : CorsairPluginResolver.ToPluginInstance(personalOAuthPlugin, vaultCredentialId);
+        if (!string.IsNullOrWhiteSpace(personalOAuthPluginInstance))
         {
-            return;
+            var aliasDeleted = await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, personalOAuthPluginInstance);
+            var baseDeleted = await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, personalOAuthPlugin!);
+            return aliasDeleted && baseDeleted;
         }
 
-        foreach (var pluginId in plugins.Count > 0 ? plugins : new[] { plugin! })
+        var personalPlugin = PersonalConnectorPluginResolver.ResolveApiKeyPlugin(type, _corsairConfigRepository);
+        if (string.IsNullOrWhiteSpace(personalPlugin))
         {
-            await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, pluginId);
+            return true;
         }
+
+        return await _corsairSidecarService.DeleteCredentialAsync(vaultCredentialId, personalPlugin);
     }
 
     /// <summary>
@@ -4806,8 +5026,13 @@ public class VaultCredentialService : IVaultCredentialService
         Dictionary<string, string> encryptedValues,
         CancellationToken cancellationToken = default)
     {
-        var plugin = MapVaultCredentialTypeToCorsairPlugin(vaultCredential.Type);
-        var plugins = _corsairConfigRepository.GetPluginIdsForVaultCredentialType(vaultCredential.Type.ToString());
+        var isPersonal = vaultCredential.Scope == VaultCredentialScopeEnum.User;
+        var plugin = isPersonal
+            ? PersonalConnectorPluginResolver.ResolveApiKeyPlugin(vaultCredential.Type, _corsairConfigRepository)
+            : MapVaultCredentialTypeToCorsairPlugin(vaultCredential.Type);
+        var plugins = isPersonal
+            ? string.IsNullOrWhiteSpace(plugin) ? Array.Empty<string>() : [plugin]
+            : _corsairConfigRepository.GetPluginIdsForVaultCredentialType(vaultCredential.Type.ToString());
         if (string.IsNullOrWhiteSpace(plugin) && plugins.Count == 0)
         {
             return true;
@@ -4844,6 +5069,10 @@ public class VaultCredentialService : IVaultCredentialService
                     "Skipping Corsair mirror for credential {VaultCredentialId}: plugin {Plugin} requires fields not present in this credential.",
                     vaultCredential.Id,
                     pluginId);
+                if (isPersonal)
+                {
+                    allMirrored = false;
+                }
                 continue;
             }
 

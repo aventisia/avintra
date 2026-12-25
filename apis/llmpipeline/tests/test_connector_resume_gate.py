@@ -55,6 +55,9 @@ class _FakeSession:
         self.rows = rows
         self.statements = []
 
+    async def get(self, entity, identity):
+        return next((row for row in self.rows.get(entity, []) if row.id == identity), None)
+
     async def execute(self, statement):
         self.statements.append(statement)
         entity = statement.column_descriptions[0]["entity"]
@@ -129,6 +132,9 @@ def _entry(user, **kwargs):
         platform_tool_id=None,
         tool_id=None,
         credential_id=None,
+        auth_method="api_key",
+        source_tenant_credential_id=None,
+        connection_error_code=None,
         actions=[{"action": "issues.create", "approval": "human"}],
         is_active=True,
         created_by_user_id=user.user_id,
@@ -171,14 +177,39 @@ def _space_credential(user, **kwargs):
     return VaultCredential(**defaults)
 
 
-def _run_validation(tool_calls, request, user, rows):
+def _run_validation(tool_calls, request, user, rows, current_connectors=None):
     session = _FakeSession(rows)
     reasons = []
-    allowed = asyncio.run(
-        validate_resumed_connector_tools(
-            tool_calls, request, user, session, reasons
-        )
+    if current_connectors is None:
+        current_connectors = [
+            {
+                "userToolId": (
+                    config.get("user_tool_id")
+                    if isinstance(config, dict)
+                    else getattr(config, "user_tool_id", None)
+                ),
+                "credentialType": (
+                    config.get("credential_type")
+                    if isinstance(config, dict)
+                    else getattr(config, "credential_type", None)
+                ),
+            }
+            for config in request.tool_config or []
+        ]
+    client = AsyncMock()
+    client.get.return_value = SimpleNamespace(
+        raise_for_status=lambda: None,
+        json=lambda: {"data": current_connectors},
     )
+    client_context = AsyncMock()
+    client_context.__aenter__.return_value = client
+
+    with patch("httpx.AsyncClient", return_value=client_context):
+        allowed = asyncio.run(
+            validate_resumed_connector_tools(
+                tool_calls, request, user, session, reasons
+            )
+        )
     return allowed, reasons
 
 
@@ -307,6 +338,35 @@ def test_credential_type_mismatch_fails_closed():
     assert "wrong type" in reasons[0]
 
 
+def test_stale_platform_credential_type_fails_closed():
+    user = _user()
+    entry, request, rows, _platform, _credential = _valid_personal_setup(user)
+    allowed, reasons = _run_validation(
+        _call(),
+        request,
+        user,
+        rows,
+        current_connectors=[
+            {"userToolId": str(entry.id), "credentialType": "Slack"}
+        ],
+    )
+
+    assert not allowed
+    assert "credential type" in reasons[0]
+
+
+def test_missing_current_connector_fails_closed():
+    user = _user()
+    _entry_row, request, rows, _platform, _credential = _valid_personal_setup(user)
+
+    allowed, reasons = _run_validation(
+        _call(), request, user, rows, current_connectors=[]
+    )
+
+    assert not allowed
+    assert "no longer available" in reasons[0]
+
+
 def test_another_users_personal_credential_fails_closed():
     user = _user()
     _entry_row, request, rows, _platform, credential = _valid_personal_setup(user)
@@ -329,7 +389,7 @@ def test_swapped_attached_credential_fails_closed():
     assert "attached credential changed" in reasons[0]
 
 
-def test_revoked_space_share_fails_closed():
+def test_space_credential_is_rejected_even_when_shared():
     user = _user()
     platform, mapping = _platform_setup(user)
     credential = _space_credential(user, is_tenant_wide_access=False, env_type="Dev")
@@ -350,7 +410,7 @@ def test_revoked_space_share_fails_closed():
     allowed, reasons = _run_validation(_call(), request, user, rows)
 
     assert not allowed
-    assert "no longer shared" in reasons[0]
+    assert "personal credential" in reasons[0]
 
     rows[ResourceUserAccess] = [
         ResourceUserAccess(
@@ -363,7 +423,8 @@ def test_revoked_space_share_fails_closed():
         )
     ]
     allowed, reasons = _run_validation(_call(), request, user, rows)
-    assert allowed, reasons
+    assert not allowed
+    assert "personal credential" in reasons[0]
 
 
 def test_space_credential_in_other_env_fails_closed():
@@ -387,7 +448,31 @@ def test_space_credential_in_other_env_fails_closed():
     allowed, reasons = _run_validation(_call(), request, user, rows)
 
     assert not allowed
-    assert "another environment" in reasons[0]
+    assert "personal credential" in reasons[0]
+
+
+def test_tenant_credential_is_rejected():
+    user = _user()
+    platform, mapping = _platform_setup(user)
+    credential = _space_credential(user, scope="Tenant", is_tenant_wide_access=False)
+    entry = _entry(user, platform_tool_id=platform.id, credential_id=credential.id)
+    request = _request_with_entry(
+        entry.id,
+        credential_id=str(credential.id),
+        credential_type="GitHub",
+    )
+    rows = {
+        UserTool: [entry],
+        PlatformTool: [platform],
+        TenantPlatformTool: mapping,
+        ResourceUserAccess: [],
+        VaultCredential: [credential],
+    }
+
+    allowed, reasons = _run_validation(_call(), request, user, rows)
+
+    assert not allowed
+    assert "personal credential" in reasons[0]
 
 
 def test_custom_tool_requires_env_space_and_access():

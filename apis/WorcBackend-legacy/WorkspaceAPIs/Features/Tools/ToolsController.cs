@@ -220,6 +220,33 @@ public class ToolsController : BaseApiController
     }
 
     /// <summary>
+    /// Adds or reconnects a personal connector using one server-owned connection operation.
+    /// </summary>
+    [HttpPost("my-connectors/connect")]
+    public async Task<ActionResult<ServiceResponse<ConnectorConnectionDto>>> ConnectConnector([FromBody] ConnectConnectorDto connectConnectorDto)
+    {
+        return ResultHelper(await _userToolService.ConnectConnectorAsync(connectConnectorDto));
+    }
+
+    /// <summary>
+    /// Retrieves and finalizes the current connection state for a personal connector.
+    /// </summary>
+    [HttpGet("my-connectors/{userToolId}/connection")]
+    public async Task<ActionResult<ServiceResponse<ConnectorConnectionDto>>> GetConnectorConnection(Guid userToolId)
+    {
+        return ResultHelper(await _userToolService.GetConnectorConnectionAsync(userToolId));
+    }
+
+    /// <summary>
+    /// Disconnects a personal connector and removes its personal credential.
+    /// </summary>
+    [HttpDelete("my-connectors/{userToolId}/connection")]
+    public async Task<ActionResult<ServiceResponse<bool>>> DisconnectConnector(Guid userToolId)
+    {
+        return ResultHelper(await _userToolService.DisconnectConnectorAsync(userToolId));
+    }
+
+    /// <summary>
     /// Removes a tool from the current user's connector catalog.
     /// </summary>
     [HttpDelete("my-connectors/{userToolId}")]
@@ -237,12 +264,4 @@ public class ToolsController : BaseApiController
         return ResultHelper(await _userToolService.UpdateConnectorActionsAsync(userToolId, updateConnectorActionsDto));
     }
 
-    /// <summary>
-    /// Attaches an existing vault credential to a connector.
-    /// </summary>
-    [HttpPut("my-connectors/{userToolId}/credential")]
-    public async Task<ActionResult<ServiceResponse<ConnectorToolDto>>> AttachConnectorCredential(Guid userToolId, [FromBody] AttachConnectorCredentialDto attachConnectorCredentialDto)
-    {
-        return ResultHelper(await _userToolService.AttachConnectorCredentialAsync(userToolId, attachConnectorCredentialDto));
-    }
 }

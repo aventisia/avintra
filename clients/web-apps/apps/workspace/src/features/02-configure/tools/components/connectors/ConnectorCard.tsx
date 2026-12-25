@@ -4,7 +4,11 @@ import { NavLink } from "react-router-dom";
 import { type ConnectorToolDto } from "../../dtos/connector-tool.dto";
 import { ComponentTypeEnum } from "../../enums/component-type-enum";
 import { needsAdminOAuthApp } from "../../utils/connector-admin-app.util";
-import { isConnectorReady } from "../../utils/connector-readiness.util";
+import {
+  isConnectorReady,
+  isKeyAuthMethod,
+  isKeyConnector,
+} from "../../utils/connector-readiness.util";
 import { getToolDetailsPath } from "../../utils/tool-details-path.util";
 import { ToolIcon } from "../ToolIcon";
 
@@ -12,6 +16,7 @@ type ConnectorCardProps = {
   connector: ConnectorToolDto;
   isBusy: boolean;
   onRemove: () => void;
+  onDisconnect: () => void;
   onConnect: () => void;
   onReconnect: () => void;
 };
@@ -21,12 +26,20 @@ export const ConnectorCard = ({
   connector,
   isBusy,
   onRemove,
+  onDisconnect,
   onConnect,
   onReconnect,
 }: ConnectorCardProps) => {
   const isConnected = isConnectorReady(connector);
+  const isKeyConnection = isKeyConnector(connector);
+  const isKeyAuth = isKeyAuthMethod(connector.authMethod);
+  const hasCleanupPending = connector.connectionErrorCode === "cleanup_pending";
   const canReconnect =
-    Boolean(connector.credentialId) && connector.isPersonalCredential && connector.supportsOAuth;
+    Boolean(connector.credentialId) &&
+    connector.isPersonalCredential &&
+    connector.supportsOAuth &&
+    !isKeyAuth;
+  const needsAdmin = needsAdminOAuthApp(connector) && !isConnected;
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface px-4 py-3.5">
@@ -68,13 +81,21 @@ export const ConnectorCard = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {!isConnected && needsAdminOAuthApp(connector) && (
+        {!isConnected && hasCleanupPending && (
+          <p className="flex items-center gap-1.5 text-[12px] font-medium text-warn">
+            <WarningCircleIcon className="size-4 shrink-0" />
+            {isKeyAuth
+              ? "The previous key could not be removed. Retry Connect or Remove key."
+              : "The previous connection could not be removed. Retry Connect or Disconnect."}
+          </p>
+        )}
+        {!isConnected && needsAdmin && (
           <p className="flex items-center gap-1.5 text-[12px] font-medium text-warn">
             <WarningCircleIcon className="size-4 shrink-0" />
             Ask your admin to set up {connector.name}
           </p>
         )}
-        {!isConnected && !needsAdminOAuthApp(connector) && (
+        {!isConnected && !needsAdmin && connector.connectionState !== "Unsupported" && (
           <button
             type="button"
             disabled={isBusy}
@@ -91,7 +112,24 @@ export const ConnectorCard = ({
             onClick={onConnect}
             className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-3 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-hover disabled:opacity-60"
           >
-            Change credential
+            {isKeyConnection ? "Replace key" : "Change connection"}
+          </button>
+        )}
+        {(isConnected || hasCleanupPending) && (
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => {
+              const confirmMessage = isKeyAuth
+                ? `Remove API key for ${connector.name}? This deletes its personal credential.`
+                : `Disconnect ${connector.name}? This removes its personal connection.`;
+              if (window.confirm(confirmMessage)) {
+                onDisconnect();
+              }
+            }}
+            className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted-foreground transition-colors hover:text-bad disabled:opacity-60"
+          >
+            {isKeyAuth ? "Remove key" : "Disconnect"}
           </button>
         )}
         {canReconnect && (

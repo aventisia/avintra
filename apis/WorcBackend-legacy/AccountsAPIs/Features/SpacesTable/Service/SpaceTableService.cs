@@ -802,6 +802,34 @@ public class SpaceTableService : ISpaceTableService
         return serviceResponse;
     }
 
+    public async Task<ServiceResponse<bool>> IsCurrentUserMemberAsync(Guid spaceId)
+    {
+        var serviceResponse = ServiceResponse<bool>.Create("Failed to verify space membership.", 500);
+
+        if (spaceId == Guid.Empty)
+        {
+            return serviceResponse.Update("Space membership verified.", 200, true);
+        }
+
+        try
+        {
+            var isMember = await _unitOfWork.SpaceUserRepo
+                .GetByConditionAsync(user =>
+                    user.SpaceId == spaceId &&
+                    user.UserId == _userId &&
+                    user.TenantId == _tenantId &&
+                    !user.IsDisabled)
+                .AnyAsync();
+
+            return serviceResponse.Update("Space membership verified.", 200, isMember);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to verify space membership for user {UserId} and space {SpaceId}.", _userId, spaceId);
+            return serviceResponse;
+        }
+    }
+
     // Adds the given users to a space (used by the share flow to sync space membership).
     public async Task<ServiceResponse<bool>> AddSpaceUsersAsync(Guid spaceId, List<Guid> userIds)
     {

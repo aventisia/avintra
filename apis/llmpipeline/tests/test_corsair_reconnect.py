@@ -93,6 +93,7 @@ def test_landing_turn_uses_the_server_sent_credential_id():
     request = _request("LandingChat")
     request.tool_config[0].credential_name = None
     request.tool_config[0].credential_id = "server-credential"
+    request.tool_config[0].user_tool_id = "user-tool-1"
 
     assert (
         service._resolve_corsair_credential_id(
@@ -168,3 +169,54 @@ def test_other_sidecar_errors_stay_plain_errors(monkeypatch):
     assert result.status == "error"
     assert _tool_status(result) == "error"
     assert "worc_reconnect" not in result.additional_kwargs
+
+
+def test_provider_error_classification_is_opt_in_for_landing_connectors(monkeypatch):
+    payloads: list[dict] = []
+
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"success": True, "data": {}}
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            payloads.append(json)
+            return FakeResponse()
+
+    monkeypatch.setattr(service.httpx, "AsyncClient", FakeClient)
+
+    landing = _request("LandingChat")
+    landing.tool_config[0].credential_name = None
+    landing.tool_config[0].credential_id = "server-credential"
+    landing.tool_config[0].user_tool_id = "user-tool-1"
+    asyncio.run(
+        service.invoke_corsair_tool(
+            "github.api.issues.list", {}, landing, _user()
+        )
+    )
+
+    agent = _request()
+    agent.tool_config[0].credential_name = None
+    agent.tool_config[0].credential_id = "server-credential"
+    asyncio.run(
+        service.invoke_corsair_tool(
+            "github.api.issues.list", {}, agent, _user()
+        )
+    )
+
+    assert payloads[0]["classifyProviderErrors"] is True
+    assert payloads[1]["classifyProviderErrors"] is False

@@ -200,6 +200,7 @@ public class StreamingChatService : IStreamingChatService
                     request,
                     landingSpaceId,
                     _currentTenantService.CurrentEnvType == ConfigureEnvironmentType.Prod ? "prod" : "dev",
+                    true,
                     cancellationToken))
                 {
                     yield return chunk;
@@ -235,6 +236,7 @@ public class StreamingChatService : IStreamingChatService
                 request,
                 tempFlowVersion.Flow?.SpaceId,
                 tempFlowVersion.IsPublished ? "prod" : "dev",
+                false,
                 cancellationToken))
             {
                 yield return chunk;
@@ -255,6 +257,7 @@ public class StreamingChatService : IStreamingChatService
                 request,
                 conversation.SpaceId,
                 _currentTenantService.CurrentEnvType == ConfigureEnvironmentType.Prod ? "prod" : "dev",
+                true,
                 cancellationToken))
             {
                 yield return chunk;
@@ -298,6 +301,7 @@ public class StreamingChatService : IStreamingChatService
             request,
             flowVersion.Flow?.SpaceId,
             flowVersion.IsPublished ? "prod" : "dev",
+            false,
             cancellationToken))
         {
             yield return chunk;
@@ -714,8 +718,18 @@ public class StreamingChatService : IStreamingChatService
         StreamingChatApprovalRequestDto request,
         Guid? spaceId,
         string envType,
+        bool requireSpaceMembership,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        if (requireSpaceMembership &&
+            spaceId is { } currentSpaceId &&
+            currentSpaceId != Guid.Empty &&
+            !await _resourceUserAccessService.IsCurrentUserMemberOfSpaceAsync(currentSpaceId))
+        {
+            yield return SerializeError("Conversation not found.");
+            yield break;
+        }
+
         var llmPayload = new
         {
             conversation_id = request.ConversationId.ToString(),

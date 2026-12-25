@@ -68,6 +68,15 @@ public class SpaceTableController : BaseApiController
         return ResultHelper(await _spaceTableService.GetSpaceUsersAsync(spaceId));
     }
 
+    /// <summary>
+    /// Checks whether the authenticated user belongs to the specified space.
+    /// </summary>
+    [HttpGet("{spaceId}/membership")]
+    public async Task<ActionResult<ServiceResponse<bool>>> IsCurrentUserMember(Guid spaceId)
+    {
+        return ResultHelper(await _spaceTableService.IsCurrentUserMemberAsync(spaceId));
+    }
+
     // Adds the given users to a space (used by the share flow to sync space membership).
     [HttpPost("{spaceId}/users")]
     public async Task<ActionResult<ServiceResponse<bool>>> AddSpaceUsers(Guid spaceId, [FromBody] List<Guid> userIds)
