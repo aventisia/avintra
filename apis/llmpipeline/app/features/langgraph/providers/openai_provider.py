@@ -146,7 +146,7 @@ def create_openai_model(
     )
     responses_api = web_search_enabled(llm_request)
 
-    return ChatOpenAI(
+    model = ChatOpenAI(
         model=llm_request.model,
         max_tokens=llm_request.max_output_tokens,
         stream_usage=True,
@@ -158,3 +158,8 @@ def create_openai_model(
         reasoning={"effort": effort} if effort and responses_api else None,
         use_responses_api=True if responses_api else None,
     )
+    # IMPORTANT NOTE: the library reads OPENAI_ORG_ID and OPENAI_PROJECT_ID from the environment; never send the platform's to a customer URL.
+    for client in (model.root_client, model.root_async_client):
+        client.organization = None
+        client.project = None
+    return model

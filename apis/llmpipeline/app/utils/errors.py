@@ -5,6 +5,11 @@ import re
 from urllib.parse import unquote
 
 
+def one_line(text: str) -> str:
+    """Join the lines of a message, so text a provider sent cannot pass for a separate log line."""
+    return " ".join(text.splitlines())
+
+
 def friendly_error(e: Exception) -> str:
     """Extract a concise, user-friendly message from an exception.
 
@@ -16,7 +21,7 @@ def friendly_error(e: Exception) -> str:
     message = str(message).strip()
     if not message:
         return "The provider returned an unknown error."
-    return message[:2000]
+    return one_line(message[:2000])
 
 
 _SECRET_PATTERNS = (
