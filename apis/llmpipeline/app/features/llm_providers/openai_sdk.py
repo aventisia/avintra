@@ -9,7 +9,7 @@ from openai import AsyncOpenAI, DefaultAsyncHttpxClient, OpenAIError
 
 from app.core.config import settings
 from app.features.llm_providers.llm_providers_utils import extract_error_message
-from app.utils.errors import redact_secrets
+from app.utils.errors import one_line, redact_secrets
 
 GENERATION_TIMEOUT_SECONDS = 600.0
 EMBEDDING_TIMEOUT_SECONDS = 300.0
@@ -42,7 +42,7 @@ def build_client(
 
 
 def readable_error(error: Exception, api_key: str | None) -> str:
-    return redact_secrets(extract_error_message(error), api_key)
+    return one_line(redact_secrets(extract_error_message(error), api_key))
 
 
 class OpenAICallError(Exception):
