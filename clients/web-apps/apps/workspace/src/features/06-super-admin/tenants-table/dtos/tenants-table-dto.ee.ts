@@ -42,6 +42,7 @@ export interface TenantsTableDto {
   dbPort?: number;
 
   isDisabled?: boolean;
+  isArchived?: boolean;
 
   createdBy?: string;
   createdOn?: Date | string;

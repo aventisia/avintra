@@ -74,6 +74,13 @@ public class LoginWithPwdService : ILoginWithPwdService
                         .FirstOrDefaultAsync()
                     : null;
 
+                if (passwordlessUserTenant?.IsArchived == true)
+                {
+                    serviceResponse.StatusCode = 400;
+                    serviceResponse.Message = TenantsTableHelpers.ArchivedTenantMessage;
+                    return serviceResponse;
+                }
+
                 var storedSsoConfig = SsoConfigHelpers.Parse(passwordlessUserTenant?.SSOConfigJson);
 
                 if (passwordlessUserTenant != null && !passwordlessUserTenant.IsSSOEnabled && storedSsoConfig != null)
@@ -258,6 +265,14 @@ public class LoginWithPwdService : ILoginWithPwdService
             if (user == null)
             {
                 serviceResponse.Message = "Invalid credentials";
+                return serviceResponse;
+            }
+
+            var signInBlockMessage = _authHelperService.GetSignInBlockMessage(user);
+            if (signInBlockMessage != null)
+            {
+                serviceResponse.StatusCode = 400;
+                serviceResponse.Message = signInBlockMessage;
                 return serviceResponse;
             }
 

@@ -87,6 +87,16 @@ public class VerificationCodeService : IVerificationCodeService
                         .AsNoTracking()
                         .SingleOrDefaultAsync();
 
+                if (user == null)
+                {
+                    return serviceResponse;
+                }
+
+                if (user.TenantId != null && user.Tenant?.IsArchived == true)
+                {
+                    return serviceResponse.Update(TenantsTableHelpers.ArchivedTenantMessage, 400);
+                }
+
                 // Retrieve the tenant's subscription along with the associated plan details.
                 var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
                     .GetByConditionAsync(subscription => subscription.Id == user.Tenant.Id)

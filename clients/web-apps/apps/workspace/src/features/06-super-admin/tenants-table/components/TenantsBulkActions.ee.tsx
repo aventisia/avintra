@@ -33,10 +33,11 @@ export function TenantsBulkActions({ table }: TenantsBulkActionsProps) {
     });
   };
 
-  // Get rowIds of selected rows
+  // Get rowIds of selected active rows
   const selectedRowIds = table
     .getFilteredSelectedRowModel()
-    .rows.map((row) => row.original.id)
+    .rows.filter((row) => !row.original.isArchived)
+    .map((row) => row.original.id)
     .filter((id): id is string => id !== undefined);
 
   // Get mutation function to disable multiple tenants
@@ -48,6 +49,8 @@ export function TenantsBulkActions({ table }: TenantsBulkActionsProps) {
 
   // Disable selected tenants handler
   const disableSelectedTenantsHandler = () => {
+    if (selectedRowIds.length === 0) return;
+
     // Show alert dialog to confirm multiple disable
     showDefaultAlertDialog({
       confirmActionFn: () => disableMultipleTenants(selectedRowIds),
@@ -63,7 +66,7 @@ export function TenantsBulkActions({ table }: TenantsBulkActionsProps) {
       <LockedActionTooltip>
         <TableCNActionBarItem
           icon={ProhibitIcon}
-          disabled={locked}
+          disabled={locked || selectedRowIds.length === 0}
           onClick={disableSelectedTenantsHandler}
         >
           Disable

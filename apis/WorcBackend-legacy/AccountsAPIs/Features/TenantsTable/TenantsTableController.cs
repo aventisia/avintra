@@ -61,6 +61,35 @@ public class TenantsTableController : BaseApiController
         return ResultHelper(await _tenantsTableService.UpdateTenantAsync(tenantsTableDto));
     }
 
+    /// <summary>
+    /// Archives a tenant by its ID.
+    /// </summary>
+    [HttpPost("{id}/archive")]
+    public async Task<ActionResult<ServiceResponse<bool>>> ArchiveTenant(Guid id)
+    {
+        if (!HasValidAppContextHeader())
+            return PlainTextError(400, "Missing or invalid X-App-Context header");
+
+        return ResultHelper(await _tenantsTableService.ArchiveTenantAsync(id));
+    }
+
+    /// <summary>
+    /// Restores an archived tenant by its ID.
+    /// </summary>
+    [HttpPost("{id}/restore")]
+    public async Task<ActionResult<ServiceResponse<bool>>> RestoreTenant(Guid id)
+    {
+        if (!HasValidAppContextHeader())
+            return PlainTextError(400, "Missing or invalid X-App-Context header");
+
+        return ResultHelper(await _tenantsTableService.RestoreTenantAsync(id));
+    }
+
+    private bool HasValidAppContextHeader() =>
+        PlatformAppHeaderUtil.TryParseAppCode(
+            Request.Headers[PlatformAppHeaderUtil.HeaderName].FirstOrDefault(),
+            out _);
+
     // Deletes a tenant by its ID (tenantId in the query parameters)
     [HttpDelete("records")]
     public async Task<ActionResult<ServiceResponse<bool>>> DeleteTenant([FromQuery] Guid tenantId)

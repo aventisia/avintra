@@ -1,0 +1,37 @@
+meta {
+  name: Archived tenant login is refused
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{MY_EMAIL}}",
+    "pwd": "{{MY_PWD}}"
+  }
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("shows the archived tenant message", function() {
+    expect(res.getBody()).to.contain("Your organization's account has been archived. Please contact your support administrator.");
+  });
+}
+
+docs {
+  > Precondition: `MY_EMAIL`/`MY_PWD` belong to a user of a non-disabled archived tenant. Archive the
+  > tenant first as a Super Admin (see the `tenants-table` archive request) and restore it after this run.
+  > A 200 here means the fixture tenant is not archived; a 401 means wrong credentials. Both are fixture
+  > gaps, and the assertions stay unconditional.
+  >
+  > Requires: `MY_EMAIL`, `MY_PWD`, and an archived non-default tenant owning that user.
+}

@@ -171,6 +171,10 @@ public class TenantsTableDto
     /// </summary>
     public bool IsEditable { get; set; } = true;
 
+    /// <summary>
+    /// Gets or sets a flag indicating whether the tenant is archived.
+    /// </summary>
+    public bool? IsArchived { get; set; }
 
     /// <summary>
     /// Gets or sets the database credentials for the Isolated/DedicatedServer option.
