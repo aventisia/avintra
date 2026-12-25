@@ -1,0 +1,28 @@
+meta {
+  name: Two-factor fallback trailing slash rate limit
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/two-factor/email-fallback/
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "challengeId": "00000000-0000-0000-0000-000000000000"
+  }
+}
+
+tests {
+  test("a trailing slash keeps the endpoint rate limit instead of the POST method bucket", function() {
+    expect(String(res.getHeader("x-ratelimit-limit"))).to.equal("5");
+  });
+}
+
+docs {
+  > Sends the fallback path with a trailing slash and checks that the response advertises the
+  > endpoint's 5-per-minute limit rather than the shared POST limit of 50.
+}

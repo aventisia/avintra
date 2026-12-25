@@ -9,13 +9,13 @@ import {
   NO_ACTIVE_SUBSCRIPTION,
   PWD_EXPIRED,
   SSO_DISABLED,
-  TWO_FA_ENABLED,
 } from "@/constants/variables";
 
 import { authenticateUser } from "../apis/auth.apis";
 import { useAuthStore } from "../stores/auth-store";
 import { rememberSignInMethod } from "../utils/last-sign-in-method.util";
 import { getPostLoginPath } from "../utils/sign-in-destination.util";
+import { isTwoFactorChallenge, toTwoFactorMethod } from "../utils/two-factor.util";
 
 type UseSignInMutationOptions = {
   /** Shows a rejected sign-in, such as a wrong password; a toast when omitted */
@@ -25,13 +25,12 @@ type UseSignInMutationOptions = {
 /** Signs in with email and password, moving to the 2FA code when the account asks for it. */
 const useSignInMutation = ({ onRejected }: UseSignInMutationOptions = {}) => {
   const navigate = useNavigate();
-  const setPwd = useAuthStore((state) => state.setPwd);
   const startCodeChallenge = useAuthStore((state) => state.startCodeChallenge);
   const reset = useAuthStore((state) => state.reset);
 
   const { mutate: signInMutation, isPending: isSignInPending } = useMutation({
     mutationFn: authenticateUser,
-    onSuccess: ({ data, message }, variables) => {
+    onSuccess: ({ data, message }) => {
       if (message.includes(PWD_EXPIRED)) {
         toast.warning("Password expired", {
           description: "Use Forgot password to choose a new one.",
@@ -39,13 +38,13 @@ const useSignInMutation = ({ onRejected }: UseSignInMutationOptions = {}) => {
         return;
       }
 
-      if (message.includes(TWO_FA_ENABLED)) {
-        setPwd(variables.pwd);
+      if (isTwoFactorChallenge(data)) {
         startCodeChallenge({
           purpose: "two-fa",
           email: data.email,
+          method: toTwoFactorMethod(data.method),
+          challengeId: data.challengeId,
           codeId: data.verificationCodeId,
-          requestType: data.requestType,
         });
         return;
       }

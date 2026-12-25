@@ -9,6 +9,7 @@ import { ADD_TENANT, NO_ACTIVE_SUBSCRIPTION, SOCIAL_SIGN_IN_STATUS } from "@/con
 import { useAuthStore } from "../stores/auth-store";
 import { rememberSignInMethod } from "../utils/last-sign-in-method.util";
 import { getSocialSignInDestination } from "../utils/sign-in-destination.util";
+import { toTwoFactorMethod } from "../utils/two-factor.util";
 
 /**
  * Moves a resolved social sign-in to its next screen: a session redirect, the two-step or
@@ -25,14 +26,29 @@ const useCompleteSocialSignIn = () => {
       return;
     }
 
-    const isCodeRequired =
-      data.status === SOCIAL_SIGN_IN_STATUS.LinkCodeRequired ||
-      data.status === SOCIAL_SIGN_IN_STATUS.TwoFARequired;
+    if (data.status === SOCIAL_SIGN_IN_STATUS.TwoFARequired) {
+      if (!data.challengeId) {
+        toast.error("Something went wrong. Please try again.");
+        return;
+      }
 
-    if (isCodeRequired && data.verificationCodeId) {
       startCodeChallenge({
-        purpose:
-          data.status === SOCIAL_SIGN_IN_STATUS.LinkCodeRequired ? "social-link" : "social-two-fa",
+        purpose: "social-two-fa",
+        email: data.email ?? "",
+        method: toTwoFactorMethod(data.method),
+        challengeId: data.challengeId,
+        codeId: data.verificationCodeId,
+        provider: data.provider ?? "",
+        redirectUrl: data.redirectUrl,
+        hasPlanIntent: data.hasPlanIntent,
+      });
+      navigate("/login");
+      return;
+    }
+
+    if (data.status === SOCIAL_SIGN_IN_STATUS.LinkCodeRequired && data.verificationCodeId) {
+      startCodeChallenge({
+        purpose: "social-link",
         email: data.email ?? "",
         codeId: data.verificationCodeId,
         provider: data.provider ?? "",
