@@ -19,6 +19,10 @@ from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.tools.outlook.outlook_client import send_email_via_outlook
 from app.features.langgraph.tools.sandbox.attachment_staging_ee import attachments_in
+from app.features.langgraph.tools.sandbox.automation_ee import (
+    SAVE_AUTOMATION_TOOL_NAME,
+    save_automation_call,
+)
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
     RUN_PYTHON_TOOL_NAME,
     run_python_call,
@@ -114,6 +118,8 @@ class ToolExecutor:
             return await self._run_python(args, tool_call_id)
         if tool_name == RUN_SKILL_SCRIPT_TOOL_NAME:
             return await self._run_skill_script(args, tool_call_id)
+        if tool_name == SAVE_AUTOMATION_TOOL_NAME:
+            return await self._save_automation(args, tool_call_id)
         return None
 
     async def execute(
@@ -203,6 +209,15 @@ class ToolExecutor:
             content,
             tool_call_id=tool_call_id,
             name=RUN_SKILL_SCRIPT_TOOL_NAME,
+            status=TOOL_STATUS_ERROR if is_error else TOOL_STATUS_SUCCESS,
+        )
+
+    async def _save_automation(self, args: dict, tool_call_id: str) -> ToolMessage:
+        content, is_error = await save_automation_call(self._request, self._user, args)
+        return tool_message(
+            content,
+            tool_call_id=tool_call_id,
+            name=SAVE_AUTOMATION_TOOL_NAME,
             status=TOOL_STATUS_ERROR if is_error else TOOL_STATUS_SUCCESS,
         )
 

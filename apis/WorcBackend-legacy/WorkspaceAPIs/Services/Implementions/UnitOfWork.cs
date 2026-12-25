@@ -44,6 +44,7 @@ public class UnitOfWork : IUnitOfWork
     public IConversationRepo ConversationRepo => new ConversationRepo(_workspaceDbContext);
     public IConversationMessageRepo ConversationMessageRepo => new ConversationMessageRepo(_workspaceDbContext);
     public IChatArtifactRepo ChatArtifactRepo => new ChatArtifactRepo(_workspaceDbContext);
+    public IChatAutomationRepo ChatAutomationRepo => new ChatAutomationRepo(_workspaceDbContext);
     public IUserChatProfileRepo UserChatProfileRepo => new UserChatProfileRepo(_workspaceDbContext);
     public IChatProjectRepo ChatProjectRepo => new ChatProjectRepo(_workspaceDbContext);
     public IChatProjectFileRepo ChatProjectFileRepo => new ChatProjectFileRepo(_workspaceDbContext);

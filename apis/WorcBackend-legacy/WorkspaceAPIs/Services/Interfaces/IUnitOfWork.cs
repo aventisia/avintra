@@ -37,6 +37,7 @@ public interface IUnitOfWork
     IConversationRepo ConversationRepo { get; }
     IConversationMessageRepo ConversationMessageRepo { get; }
     IChatArtifactRepo ChatArtifactRepo { get; }
+    IChatAutomationRepo ChatAutomationRepo { get; }
     IUserChatProfileRepo UserChatProfileRepo { get; }
     IChatProjectRepo ChatProjectRepo { get; }
     IChatProjectFileRepo ChatProjectFileRepo { get; }

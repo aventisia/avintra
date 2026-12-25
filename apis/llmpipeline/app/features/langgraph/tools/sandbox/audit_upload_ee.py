@@ -22,11 +22,26 @@ _pending: set[asyncio.Task] = set()
 
 
 def issue_audit_token(user: User) -> str:
+    return issue_workspace_token(user, "code-audit")
+
+
+def workspace_auth_headers(user: User) -> dict[str, str]:
+    """The person's sign-in and space; without the space the Workspace API reads and writes Central."""
+
+    headers = {"Authorization": f"Bearer {user.access_token}"}
+    if user.space_id:
+        headers["X-Space-Id"] = user.space_id
+    return headers
+
+
+def issue_workspace_token(user: User, audience: str) -> str:
+    """A short-lived token proving the LLM Pipeline sent the call, not the user's browser."""
+
     base = f"https://{settings.APP_BASE_URL}"
     now = int(time.time())
     claims = {
         "iss": base,
-        "aud": f"{base}/code-audit",
+        "aud": f"{base}/{audience}",
         "iat": now,
         "exp": now + AUDIT_TOKEN_LIFETIME_S,
         "uid": str(user.user_id),
@@ -62,7 +77,7 @@ async def _upload_with_retry(entry: dict, user: User) -> None:
                 response = await client.post(
                     f"{workspace_api_url()}/code-audit/entries",
                     json=entry,
-                    headers={"Authorization": f"Bearer {user.access_token}", AUDIT_TOKEN_HEADER: issue_audit_token(user)},
+                    headers={**workspace_auth_headers(user), AUDIT_TOKEN_HEADER: issue_audit_token(user)},
                 )
         except Exception as exc:
             reason = f"failed_{type(exc).__name__}"

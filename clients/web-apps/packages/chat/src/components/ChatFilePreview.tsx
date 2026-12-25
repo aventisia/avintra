@@ -24,6 +24,7 @@ import {
   type ComponentType,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   type RefObject,
   useContext,
   useEffect,
@@ -112,6 +113,8 @@ type ChatFilePreviewProps = {
   onQuoteSelection?: (quote: ChatSelectionQuote) => void;
   /** A line shown under the header, for text that stands in for the original file. */
   notice?: string;
+  /** Controls shown under the header, such as an automation's Run again. */
+  toolbar?: ReactNode;
 };
 
 const linkClassName =
@@ -281,6 +284,7 @@ export const ChatFilePreview = ({
   loadVersionText,
   onQuoteSelection,
   notice,
+  toolbar,
 }: ChatFilePreviewProps) => {
   const loadable = file?.url ? { ...file, url: file.url } : null;
   const language = loadable && SOURCE_LANGUAGES[loadable.contentType.toLowerCase()];
@@ -553,6 +557,7 @@ export const ChatFilePreview = ({
           {notice}
         </p>
       )}
+      {toolbar}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {isLoading ? (
           <div role="status" aria-label="Loading preview" className="space-y-3 p-6">

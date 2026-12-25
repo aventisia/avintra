@@ -180,6 +180,7 @@ public static class AppServicesExtension
         services.AddScoped<IConversationService, ConversationService>();
         services.AddScoped<IConversationMessageService, ConversationMessageService>();
         services.AddScoped<IChatArtifactsService, ChatArtifactsService>();
+        services.AddScoped<IChatAutomationsService, ChatAutomationsService>();
         services.AddScoped<IUserChatProfileService, UserChatProfileService>();
         services.AddScoped<IChatProjectService, ChatProjectService>();
         services.AddScoped<IStreamingChatService, StreamingChatService>();

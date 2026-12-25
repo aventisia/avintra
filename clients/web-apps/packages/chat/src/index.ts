@@ -53,6 +53,8 @@ export { createConversationIdAllocator } from "./utils/conversation-id-allocator
 export type { ConversationIdAllocatorInput } from "./utils/conversation-id-allocator.util";
 export { ChatFileCard } from "./components/ChatFileCard";
 export { ChatFilePreview } from "./components/ChatFilePreview";
+export { ChatAutomationBar } from "./components/ChatAutomationBar.ee";
+export { useChatAutomation } from "./hooks/useChatAutomation.hook.ee";
 export { ChatNameInput } from "./components/ChatNameInput";
 export { appendToComposerDraft } from "./utils/composer-draft.util";
 export { focusComposerAtEnd } from "./utils/composer-focus.util";

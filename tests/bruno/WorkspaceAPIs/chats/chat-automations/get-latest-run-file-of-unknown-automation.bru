@@ -1,0 +1,19 @@
+meta {
+  name: Get a Latest run file that is not yours
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chat-automations/11111111-1111-1111-1111-111111111111/latest-run/file?outputName=report.html
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("no file is given", function() { expect(res.getStatus()).to.equal(404); });
+}

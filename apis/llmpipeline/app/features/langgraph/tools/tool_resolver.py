@@ -15,6 +15,9 @@ from app.features.langgraph.tools.tool_config_utils import (
     field,
     platform_candidate_entries,
 )
+from app.features.langgraph.tools.sandbox.automation_ee import (
+    SAVE_AUTOMATION_TOOL_NAME,
+)
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
     RUN_PYTHON_TOOL_NAME,
     sandbox_offered,
@@ -263,6 +266,7 @@ async def resolve_tools(
         if not sandbox_offered(llm_request) and name.casefold() in {
             RUN_PYTHON_TOOL_NAME,
             RUN_SKILL_SCRIPT_TOOL_NAME,
+            SAVE_AUTOMATION_TOOL_NAME,
         }:
             continue
         if name == VOICE_DELEGATE_TOOL_NAME and llm_request is not None:

@@ -1,9 +1,12 @@
 export const SANDBOX_TOOL_NAME = "run_python";
 export const SKILL_SCRIPT_TOOL_NAME = "run_skill_script";
+export const SAVE_AUTOMATION_TOOL_NAME = "save_automation";
 
 /** Whether a tool call runs code in the chat sandbox. */
 export const isSandboxToolName = (toolName: string): boolean =>
-  toolName === SANDBOX_TOOL_NAME || toolName === SKILL_SCRIPT_TOOL_NAME;
+  toolName === SANDBOX_TOOL_NAME ||
+  toolName === SKILL_SCRIPT_TOOL_NAME ||
+  toolName === SAVE_AUTOMATION_TOOL_NAME;
 
 type SandboxReport = {
   stdout?: string;
@@ -28,7 +31,8 @@ const parseReport = (result: unknown): SandboxReport | null => {
 
 /** Reads a code sandbox step into the program that ran and the text it printed. */
 export const readSandboxRun = (args: unknown, result: unknown): SandboxRunView => {
-  const code = (args as { code?: unknown } | null | undefined)?.code;
+  const { code: program, script } = (args ?? {}) as { code?: unknown; script?: unknown };
+  const code = program ?? script;
   const view: SandboxRunView = { code: typeof code === "string" ? code : null, output: null };
   if (result === undefined || result === null || result === "") return view;
   const report = parseReport(result);
@@ -72,4 +76,28 @@ export const readSkillScriptRun = (args: unknown): string | null => {
   if (Array.isArray(scriptArguments) && scriptArguments.length > 0)
     lines.push(`Arguments: ${scriptArguments.map(String).join(" ")}`);
   return lines.join("\n");
+};
+
+type AutomationSourceArgs = {
+  label?: unknown;
+  name?: unknown;
+  tool?: unknown;
+  arguments?: unknown;
+  for_each?: AutomationSourceArgs;
+};
+
+/** Lists what a `save_automation` call asks to read, one read per line. */
+export const describeAutomationSources = (sources: unknown): string => {
+  if (!Array.isArray(sources) || sources.length === 0) return "None";
+  return sources
+    .filter((source): source is AutomationSourceArgs => !!source && typeof source === "object")
+    .flatMap((source) => [
+      `${String(source.label ?? source.name)}: ${String(source.tool)} ${JSON.stringify(source.arguments ?? {})}`,
+      ...(source.for_each
+        ? [
+            `  then for each: ${String(source.for_each.tool)} ${JSON.stringify(source.for_each.arguments ?? {})}`,
+          ]
+        : []),
+    ])
+    .join("\n");
 };
