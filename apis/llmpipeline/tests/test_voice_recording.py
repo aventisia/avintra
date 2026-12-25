@@ -815,6 +815,20 @@ class _FakeRecorderIO:
         self.closed = True
 
 
+class _FakeRoom:
+    def __init__(self) -> None:
+        self.remote_participants: dict = {}
+        self.handlers: dict[str, list] = {}
+
+    def on(self, event: str, handler) -> None:
+        self.handlers.setdefault(event, []).append(handler)
+
+    def off(self, event: str, handler) -> None:
+        handlers = self.handlers.get(event, [])
+        if handler in handlers:
+            handlers.remove(handler)
+
+
 def _fake_agent_session():
     return SimpleNamespace(
         input=SimpleNamespace(audio="caller-audio"),
@@ -832,21 +846,194 @@ def fake_recorder(monkeypatch):
     return _FakeRecorderIO
 
 
+def test_room_audio_input_mixes_caller_and_human_on_one_continuous_channel(monkeypatch):
+    import struct
+
+    from livekit import rtc
+
+    def frame(value: int) -> rtc.AudioFrame:
+        data = struct.pack("<h", value) * 960
+        return rtc.AudioFrame(
+            data=data, sample_rate=48_000, num_channels=1, samples_per_channel=960
+        )
+
+    frames = {
+        "track-caller": frame(1000),
+        "track-human": frame(2000),
+        "track-other": frame(4000),
+    }
+
+    class _FakeAudioStream:
+        def __init__(self, track, **_kwargs) -> None:
+            self._track = track
+            self._remaining = 2
+            self.closed = False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            if self._remaining <= 0:
+                await asyncio.Event().wait()
+            self._remaining -= 1
+            return SimpleNamespace(frame=frames[self._track.sid])
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+    class _Track:
+        def __init__(self, sid: str) -> None:
+            self.sid = sid
+            self.kind = rtc.TrackKind.KIND_AUDIO
+
+    def participant(identity: str, sid: str):
+        track = _Track(sid)
+        return SimpleNamespace(
+            identity=identity,
+            track_publications={
+                sid: SimpleNamespace(track=track, subscribed=True)
+            },
+        )
+
+    room = _FakeRoom()
+    room.remote_participants = {
+        "user-1": participant("user-1", "track-caller"),
+        "human-transfer-1": participant("human-transfer-1", "track-human"),
+        "other-observer": participant("other-observer", "track-other"),
+    }
+    monkeypatch.setattr(
+        recording,
+        "rtc",
+        SimpleNamespace(
+            AudioStream=_FakeAudioStream,
+            TrackKind=rtc.TrackKind,
+            AudioFrame=rtc.AudioFrame,
+        ),
+    )
+
+    async def run():
+        room_input = recording._RoomAudioInput(room, caller_identity="user-1")
+        room_input.attach_room()
+        first = await asyncio.wait_for(room_input.__anext__(), timeout=1.0)
+        second = await asyncio.wait_for(room_input.__anext__(), timeout=1.0)
+        third = await asyncio.wait_for(room_input.__anext__(), timeout=1.0)
+        await room_input.aclose()
+        return first, second, third
+
+    first, second, third = asyncio.run(run())
+
+    def sample(frame: rtc.AudioFrame, index: int = 0) -> int:
+        return struct.unpack_from("<h", bytes(frame.data), index * 2)[0]
+
+    assert sample(first) == 3000
+    assert sample(first, 959) == 3000
+    assert sample(second) == 3000
+    assert sample(third) == 0
+    assert room.handlers.get("track_subscribed") == []
+
+
+def test_room_audio_input_reattaches_a_track_after_its_reader_ends(monkeypatch):
+    import struct
+
+    from livekit import rtc
+
+    def frame(value: int) -> rtc.AudioFrame:
+        data = struct.pack("<h", value) * 960
+        return rtc.AudioFrame(
+            data=data, sample_rate=48_000, num_channels=1, samples_per_channel=960
+        )
+
+    reader_count = 0
+
+    class _EndingAudioStream:
+        def __init__(self, _track, **_kwargs) -> None:
+            nonlocal reader_count
+            reader_count += 1
+            self._value = 1111 if reader_count == 1 else 3333
+            self._ended = False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            if self._ended:
+                raise StopAsyncIteration
+            self._ended = True
+            return SimpleNamespace(frame=frame(self._value))
+
+        async def aclose(self) -> None:
+            return None
+
+    class _Track:
+        def __init__(self, sid: str) -> None:
+            self.sid = sid
+            self.kind = rtc.TrackKind.KIND_AUDIO
+
+    monkeypatch.setattr(
+        recording,
+        "rtc",
+        SimpleNamespace(
+            AudioStream=_EndingAudioStream,
+            TrackKind=rtc.TrackKind,
+            AudioFrame=rtc.AudioFrame,
+        ),
+    )
+    room = _FakeRoom()
+    track = _Track("track-caller")
+    participant = SimpleNamespace(identity="user-1")
+
+    async def run():
+        room_input = recording._RoomAudioInput(room, caller_identity="user-1")
+        room_input.attach_room()
+        subscribe = room.handlers["track_subscribed"][0]
+
+        async def next_mixed_value(expected: int) -> None:
+            for _ in range(30):
+                mixed = await asyncio.wait_for(room_input.__anext__(), timeout=1.0)
+                if struct.unpack_from("<h", bytes(mixed.data), 0)[0] == expected:
+                    return
+            pytest.fail(f"mixed output never contained {expected}")
+
+        subscribe(track, SimpleNamespace(), participant)
+        await next_mixed_value(1111)
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+            if "track-caller" not in room_input._readers:
+                break
+        assert "track-caller" not in room_input._readers
+
+        subscribe(track, SimpleNamespace(), participant)
+        await next_mixed_value(3333)
+        await room_input.aclose()
+
+    asyncio.run(run())
+
+    assert reader_count == 2
+
+
 def test_recording_manager_taps_both_streams_and_starts_the_encoder(
     fake_recorder, tmp_path
 ):
     session = _fake_agent_session()
     path = tmp_path / recording.recording_filename(_claims())
-    manager = recording.RecordingManager(session, path)
+    manager = recording.RecordingManager(
+        session, path, room=_FakeRoom(), caller_identity="user-1"
+    )
 
-    asyncio.run(manager.start())
-    asyncio.run(manager.stop())
+    async def run():
+        await manager.start()
+        await manager.stop()
+
+    asyncio.run(run())
 
     [recorder] = fake_recorder.instances
     assert recorder.options["agent_session"] is session
     assert recorder.options["sample_rate"] == 48_000
     assert recorder.options["constant_bit_rate"] is True
-    assert session.input.audio == ("recorded-input", "caller-audio")
+    # IMPORTANT NOTE: caller input belongs to the agent session untouched; the
+    # room mixer is the recorder's own input channel.
+    assert session.input.audio == "caller-audio"
+    assert isinstance(recorder.input, recording._RoomAudioInput)
     assert session.output.audio == ("recorded-output", "agent-audio")
     assert recorder.started_path == path
     assert manager.started_at == datetime.fromtimestamp(
@@ -858,10 +1045,15 @@ def test_recording_manager_taps_both_streams_and_starts_the_encoder(
 def test_recording_manager_discard_removes_the_local_file(fake_recorder, tmp_path):
     path = tmp_path / recording.recording_filename(_claims())
     path.write_bytes(b"ogg")
-    manager = recording.RecordingManager(_fake_agent_session(), path)
+    manager = recording.RecordingManager(
+        _fake_agent_session(), path, room=_FakeRoom(), caller_identity="user-1"
+    )
 
-    asyncio.run(manager.start())
-    asyncio.run(manager.discard())
+    async def run():
+        await manager.start()
+        await manager.discard()
+
+    asyncio.run(run())
 
     assert path.exists() is False
     assert fake_recorder.instances[0].closed is True
@@ -869,15 +1061,36 @@ def test_recording_manager_discard_removes_the_local_file(fake_recorder, tmp_pat
 
 def test_recording_manager_rejects_a_half_wired_session(fake_recorder, tmp_path):
     session = SimpleNamespace(
-        input=SimpleNamespace(audio=None),
-        output=SimpleNamespace(audio="agent-audio"),
+        input=SimpleNamespace(audio="caller-audio"),
+        output=SimpleNamespace(audio=None),
     )
-    manager = recording.RecordingManager(session, tmp_path / "call.ogg")
+    manager = recording.RecordingManager(
+        session, tmp_path / "call.ogg", room=_FakeRoom(), caller_identity="user-1"
+    )
 
     with pytest.raises(RuntimeError):
         asyncio.run(manager.start())
 
     assert fake_recorder.instances == []
+
+
+def test_recording_manager_rejects_a_missing_room(fake_recorder, tmp_path):
+    manager = recording.RecordingManager(
+        _fake_agent_session(), tmp_path / "call.ogg", caller_identity="user-1"
+    )
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(manager.start())
+
+    assert fake_recorder.instances == []
+
+
+def test_room_recorder_accepts_caller_and_human_identities_only():
+    assert recording._recording_participant("user-1", "user-1") is True
+    assert recording._recording_participant("human", "user-1") is True
+    assert recording._recording_participant("human-transfer-1", "user-1") is True
+    assert recording._recording_participant("user-2", "user-1") is False
+    assert recording._recording_participant("other-participant", "user-1") is False
 
 
 def test_start_recording_requires_a_grant_and_storage(
@@ -935,6 +1148,8 @@ def test_start_recording_returns_a_manager_after_the_grant(
             _claims(),
             {"callRecording": True},
             _grant(),
+            room=_FakeRoom(),
+            caller_identity="user-1",
         )
     )
 
@@ -957,6 +1172,8 @@ def test_start_recording_failure_returns_none(monkeypatch, fake_recorder, tmp_pa
             _claims(),
             {"callRecording": True},
             _grant(),
+            room=_FakeRoom(),
+            caller_identity="user-1",
         )
     )
 

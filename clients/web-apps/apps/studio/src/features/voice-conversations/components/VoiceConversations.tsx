@@ -275,7 +275,7 @@ export const VoiceConversations = () => {
     isLoading,
     isError,
     refetch,
-  } = useVoiceConversations(flowVersionId);
+  } = useVoiceConversations(flowVersionId, true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const days = useMemo(() => groupConversationsByDay(conversations), [conversations]);
 

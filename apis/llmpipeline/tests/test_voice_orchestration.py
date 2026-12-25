@@ -1089,7 +1089,7 @@ def test_waiver_records_after_the_agent_session_starts(
     fake_session = _fake_agent_session(monkeypatch)
     started_with: list[object] = []
 
-    async def fake_start(agent_session, path, _claims, _settings, _grant):
+    async def fake_start(agent_session, path, _claims, _settings, _grant, *_rest):
         started_with.append(agent_session)
         agent_session.calls.append("record")
         ctx.room.handlers["participant_disconnected"](ctx.caller)

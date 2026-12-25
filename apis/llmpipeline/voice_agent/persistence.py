@@ -93,9 +93,13 @@ async def persist_human_handoff_marker(
     agent_settings: dict,
     *,
     text: str = "A person handled this call.",
+    transfer_id: str | None = None,
 ) -> None:
     """Persist a marker that the human leg owned the call for a stretch."""
 
+    metadata: dict[str, Any] = {"human_handoff": True}
+    if transfer_id:
+        metadata["voice_handoff_transfer_id"] = transfer_id
     try:
         async with get_db_session_context(
             settings.POSTGRESQL_WORKSPACE_DB_NAME
@@ -106,7 +110,7 @@ async def persist_human_handoff_marker(
                 user=build_user(claims),
                 conversation_id=claims.conversation_id,
                 message=AIMessage(content=text),
-                metadata={"human_handoff": True},
+                metadata=metadata,
             )
             await session.commit()
     except Exception:
@@ -234,6 +238,7 @@ class VoiceRealtimeTranscriptWriter:
         timing: dict | None = None,
         turn_id: int | None = None,
         interrupted: bool | None = None,
+        metadata: dict | None = None,
     ) -> None:
         text = text.strip()
         if self._task is None or not text or role not in ("user", "assistant"):
@@ -248,8 +253,12 @@ class VoiceRealtimeTranscriptWriter:
         )
         if message_id:
             message.id = message_id
-        metadata = self._row_metadata(role, timing, turn_id, interrupted=interrupted)
-        self._queue.put_nowait((message, metadata, self._agent_settings))
+        row_metadata = self._row_metadata(
+            role, timing, turn_id, interrupted=interrupted
+        )
+        if metadata:
+            row_metadata = {**(row_metadata or {}), **metadata}
+        self._queue.put_nowait((message, row_metadata or None, self._agent_settings))
 
     def add_tool_call(self, tool_call: dict) -> None:
         if self._task is None:

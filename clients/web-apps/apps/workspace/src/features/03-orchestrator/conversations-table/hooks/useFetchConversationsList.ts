@@ -10,6 +10,10 @@ import { getConversations } from "../apis/conversations-table-apis";
 import { DATA_QUERY_KEY } from "../constants";
 import { ConversationChannelEnum } from "../enums/conversation-channel.enum";
 import { useDateRangePickerStore } from "../stores/date-range-store";
+import {
+  CONVERSATION_LIVE_POLL_MS,
+  hasActiveVoiceConversation,
+} from "../utils/conversation-live.util";
 
 /**
  * Custom hook to fetch Conversations using react query.
@@ -34,6 +38,8 @@ export const useFetchConversationsList = (channel?: ConversationChannelEnum) => 
   const { data, isFetching, isLoading, isError, error } = useQuery({
     queryKey: [...DATA_QUERY_KEY, from, to, channel, currentSpace?.id],
     queryFn: () => getConversations(from, to, channel),
+    refetchInterval: (query) =>
+      hasActiveVoiceConversation(query.state.data) ? CONVERSATION_LIVE_POLL_MS : false,
   });
 
   // Show toast on fetch error

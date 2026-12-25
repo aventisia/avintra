@@ -87,7 +87,7 @@ export type VoiceTurnLatency = {
 
 export type VoiceCaptionTurn = {
   id: string;
-  speaker: "caller" | "agent";
+  speaker: "caller" | "agent" | "human";
   text: string;
   createdAt?: string;
   isInterim?: boolean;

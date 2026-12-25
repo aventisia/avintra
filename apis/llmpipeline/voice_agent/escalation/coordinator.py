@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from typing import TYPE_CHECKING
 
 from app.core.logger import logger
@@ -14,7 +15,7 @@ from .models import (
     parse_settings,
 )
 from .rules import MAX_TRANSFER_ATTEMPTS, select_rule
-from .twilio import TwilioTransferHandler
+from .twilio import HUMAN_IDENTITY, TwilioTransferHandler
 
 if TYPE_CHECKING:
     from ..session_runtime import VoiceSession
@@ -53,6 +54,21 @@ class TransferCoordinator:
     @property
     def is_connected(self) -> bool:
         return self._connected
+
+    @property
+    def human_identity(self) -> str | None:
+        """The identity of the connected human, when a transfer dialed one."""
+
+        identity = getattr(self._handler, "human_identity", None)
+        return str(identity) if identity else None
+
+    @property
+    def human_transfer_id(self) -> str | None:
+        identity = self.human_identity or ""
+        prefix = f"{HUMAN_IDENTITY}-"
+        if identity.startswith(prefix) and identity[len(prefix) :]:
+            return identity[len(prefix) :]
+        return None
 
     @property
     def is_idle(self) -> bool:
@@ -182,6 +198,22 @@ class TransferCoordinator:
                     identity=getattr(self._handler, "human_identity", None),
                 )
                 self._session.enter_passive_mode()
+                start_human_leg = getattr(
+                    self._session, "start_human_leg_transcript", None
+                )
+                if callable(start_human_leg):
+                    try:
+                        started = start_human_leg(
+                            transfer_id=self.human_transfer_id,
+                            human_identity=self.human_identity,
+                        )
+                        if inspect.isawaitable(started):
+                            await started
+                    except Exception:
+                        logger.exception(
+                            "[voice-agent] human leg transcription failed to start conversation=%s",
+                            self._session.claims.conversation_id,
+                        )
                 return outcome
 
             if outcome.code == "declined":

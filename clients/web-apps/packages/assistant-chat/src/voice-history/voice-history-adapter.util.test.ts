@@ -202,6 +202,78 @@ describe("normalizeVoiceHistory", () => {
     expect(view.items.map((item) => item.id)).toEqual(["valid", "broken"]);
   });
 
+  it("renders human-leg caller and human messages after the handoff marker", () => {
+    const view = normalizeVoiceHistory(conversation, session, [
+      {
+        id: "marker",
+        content: "A person handled this call.",
+        role: "Assistant",
+        createdOn: "2026-12-09T10:00:10.000Z",
+        metadata: { human_handoff: true },
+      },
+      {
+        id: "human-1",
+        content: "I can take it from here.",
+        role: "User",
+        createdOn: "2026-12-09T10:00:15.000Z",
+        metadata: {
+          voice_speaker: "human",
+          voice_handoff_transcript: {
+            transferId: "transfer-1",
+            speaker: "human",
+            participant: "human-transfer-1",
+          },
+        },
+      },
+      {
+        id: "caller-1",
+        content: "Thanks.",
+        role: "User",
+        createdOn: "2026-12-09T10:00:20.000Z",
+        metadata: {
+          voice_speaker: "caller",
+          voice_handoff_transcript: {
+            transferId: "transfer-1",
+            speaker: "caller",
+            participant: "user-1",
+          },
+        },
+      },
+      {
+        id: "resumed",
+        content: "Anything else?",
+        role: "Assistant",
+        createdOn: "2026-12-09T10:00:30.000Z",
+      },
+    ]);
+
+    expect(view.items.map((item) => item.kind)).toEqual([
+      "human_handoff",
+      "message",
+      "message",
+      "message",
+    ]);
+    expect(view.items[1]).toMatchObject({
+      kind: "message",
+      speaker: "human",
+      text: "I can take it from here.",
+    });
+    expect(view.items[2]).toMatchObject({
+      kind: "message",
+      speaker: "caller",
+      text: "Thanks.",
+    });
+    expect(view.items[3]).toMatchObject({ speaker: "agent", text: "Anything else?" });
+    expect(view.stats.userTurns).toBe(2);
+    const events = view.events.map((event) => `${event.kind}:${event.title}`);
+    expect(events).toContain("human_handoff:Human handoff");
+    expect(events).toContain("message:Human message");
+    expect(events).toContain("message:Caller message");
+    expect(events.indexOf("human_handoff:Human handoff")).toBeLessThan(
+      events.indexOf("message:Human message"),
+    );
+  });
+
   it("puts the handover divider before the destination greeting row", () => {
     const primary = {
       id: "flow-primary",
