@@ -62,6 +62,35 @@ public class User_Tool : IMustHaveTenant
     public virtual VaultCredential? Credential { get; set; }
 
     /// <summary>
+    /// Gets or sets the server-selected authentication method for this connector
+    /// (<c>oauth_2</c>, <c>api_key</c>, <c>bot_token</c> or <c>none</c>).
+    /// </summary>
+    [MaxLength(32)]
+    public string? AuthMethod { get; set; }
+
+    /// <summary>
+    /// Gets or sets the tenant OAuth app credential that backs an OAuth connection.
+    /// </summary>
+    public Guid? SourceTenantCredentialId { get; set; }
+
+    /// <summary>
+    /// Navigation property that links to the tenant OAuth app credential.
+    /// </summary>
+    [ForeignKey("SourceTenantCredentialId")]
+    public virtual VaultCredential? SourceTenantCredential { get; set; }
+
+    /// <summary>
+    /// Gets or sets the last connection or cleanup failure code, if any.
+    /// </summary>
+    [MaxLength(64)]
+    public string? ConnectionErrorCode { get; set; }
+
+    /// <summary>
+    /// Gets or sets when the last connection or cleanup failure was recorded.
+    /// </summary>
+    public DateTimeOffset? ConnectionErrorOn { get; set; }
+
+    /// <summary>
     /// Gets or sets the actions and approval modes, stored as <c>[{action, approval}]</c> JSON.
     /// </summary>
     [Column(TypeName = "jsonb")]

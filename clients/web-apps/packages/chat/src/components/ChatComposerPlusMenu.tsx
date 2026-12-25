@@ -26,6 +26,10 @@ export type ChatConnectorItem = {
   onToggle: (switchedOn: boolean) => void;
   onConnect?: () => void;
   onManage?: () => void;
+  /** Replace the stored API key or bot token for a connected key connector. */
+  onReplaceKey?: () => void;
+  /** Remove the stored API key or bot token for a connected key connector. */
+  onRemoveKey?: () => void;
 };
 
 export type ChatComposerPlusMenuProps = {
@@ -175,6 +179,32 @@ export const ChatComposerPlusMenu = ({
                           Connect
                         </button>
                       )}
+                      {connector.isConnected &&
+                        (connector.onReplaceKey || connector.onRemoveKey) && (
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-3">
+                            {connector.onReplaceKey && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsOpen(false);
+                                  connector.onReplaceKey?.();
+                                }}
+                                className="text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                              >
+                                Replace key
+                              </button>
+                            )}
+                            {connector.onRemoveKey && (
+                              <button
+                                type="button"
+                                onClick={() => connector.onRemoveKey?.()}
+                                className="text-xs font-medium text-muted-foreground hover:text-bad focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                              >
+                                Remove key
+                              </button>
+                            )}
+                          </div>
+                        )}
                     </div>
                     {connector.isConnected && (
                       <Switch

@@ -8,7 +8,15 @@ const MAX_POLL_ATTEMPTS = 60;
 /** Reads whether a credential's OAuth consent completed. */
 export type OAuthStatusReader = (
   id: string,
-) => Promise<{ data?: { connected?: boolean } } | undefined>;
+) => Promise<
+  { data?: { connected?: boolean; state?: string; errorCode?: string | null } } | undefined
+>;
+
+type PollOAuthStatusOptions = {
+  matchCallbackCredentialId?: boolean;
+  awaitConnectionConfirmation?: boolean;
+  failOnConnectionError?: boolean;
+};
 
 /**
  * Helpers for the Corsair OAuth connect flow.
@@ -70,9 +78,19 @@ export const useOAuthConnect = (readStatus: OAuthStatusReader = getOAuthConnecti
    * popup can signal completion without relying solely on polling.
    */
   const pollOAuthStatus = useCallback(
-    (vaultCredentialId: string, popup: Window | null): Promise<boolean> => {
+    (
+      vaultCredentialId: string,
+      popup: Window | null,
+      options: PollOAuthStatusOptions = {},
+    ): Promise<boolean> => {
+      const {
+        matchCallbackCredentialId = true,
+        awaitConnectionConfirmation = false,
+        failOnConnectionError = false,
+      } = options;
       return new Promise((resolve) => {
         let attempts = 0;
+        let callbackReceived = false;
 
         const cleanup = () => {
           window.removeEventListener("message", onMessage);
@@ -83,10 +101,24 @@ export const useOAuthConnect = (readStatus: OAuthStatusReader = getOAuthConnecti
           if (event.origin !== window.location.origin) return;
           const data = event.data;
           if (data?.type !== "OAUTH_CALLBACK") return;
-          if (data.credentialId && data.credentialId !== vaultCredentialId) return;
-
-          cleanup();
-          resolve(Boolean(data.success) && !data.error);
+          if (
+            matchCallbackCredentialId &&
+            data.credentialId &&
+            data.credentialId !== vaultCredentialId
+          ) {
+            return;
+          }
+          if (!awaitConnectionConfirmation) {
+            cleanup();
+            resolve(Boolean(data.success) && !data.error);
+            return;
+          }
+          if (!data.success || data.error) {
+            cleanup();
+            resolve(false);
+            return;
+          }
+          callbackReceived = true;
         };
 
         window.addEventListener("message", onMessage);
@@ -94,7 +126,7 @@ export const useOAuthConnect = (readStatus: OAuthStatusReader = getOAuthConnecti
         const interval = window.setInterval(async () => {
           attempts += 1;
 
-          if (popup?.closed) {
+          if (popup?.closed && !callbackReceived) {
             cleanup();
             resolve(false);
             return;
@@ -108,9 +140,20 @@ export const useOAuthConnect = (readStatus: OAuthStatusReader = getOAuthConnecti
 
           try {
             const response = await readStatus(vaultCredentialId);
-            if (response?.data?.connected) {
+            const state = response?.data?.state?.toLowerCase();
+            if (
+              response?.data?.connected ||
+              (awaitConnectionConfirmation && state === "connected")
+            ) {
               cleanup();
               resolve(true);
+            } else if (
+              failOnConnectionError &&
+              response?.data?.errorCode &&
+              state !== "connected"
+            ) {
+              cleanup();
+              resolve(false);
             }
           } catch {
             // IMPORTANT NOTE: Transient polling errors are ignored so the poll keeps retrying.

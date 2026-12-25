@@ -97,19 +97,49 @@ Endpoints on `ToolsController`:
 | `POST` | `my-connectors` | Add a tool to the caller's catalog (reactivates an existing row). |
 | `DELETE` | `my-connectors/{userToolId}` | Remove from the catalog; sets `IsActive = false` and keeps the credential. |
 | `PUT` | `my-connectors/{userToolId}/actions` | Replace actions and approval modes (`auto`, `human`, `blocked`). Blocked actions are stored but never reach a turn. At least one non-blocked action is required. |
-| `PUT` | `my-connectors/{userToolId}/credential` | Attach an accessible credential of the tool's type. |
+| `POST` | `my-connectors/connect` | Connect the named platform or custom tool with `oauth_2`, `api_key`, `bot_token`, or `none`. The request names a tool id, never a Vault credential id or name. A catalog entry is activated only when the connection succeeds; a failed attempt does not add or reactivate one. |
+| `GET` | `my-connectors/{userToolId}/connection` | Read and finalize the caller's connection state after OAuth consent. |
+| `DELETE` | `my-connectors/{userToolId}/connection` | Disconnect and delete the caller's personal credential. |
 
-Read-only library actions default to `auto`; write actions and every custom-tool action
-default to `human`. Any action the user adds can be set to `auto`, `human`, or `blocked`;
-blocked actions stay private. A custom tool defines its own methods, so a `GET` is not
-proof of a read and never defaults to `auto`.
+Every newly connected library or custom-tool action defaults to `auto`, so enabling a
+connector in Home chat does not also require per-action approval. Users can change any
+action to `human` or `blocked`; saved choices are preserved. Entries created under the
+old default (`human` on non-read-only actions) are moved to `auto` by a one-time
+migration; an entry whose saved approvals differ from that old default is left
+untouched. Blocked actions stay private. A custom tool defines its own methods, so a
+`GET` is not proof of a read; users can choose `human` for any action that needs
+confirmation.
+
+Cleanup of a replaced, removed, or deleted personal credential is tracked on the
+connector entry and attempt. Any failed deletion keeps every failed credential id in
+`cleanup_pending` and returns `ReconnectNeeded` with `cleanup_pending`; the next
+connect, status, or disconnect request retries all retained ids. A connect reuses an
+existing OAuth credential only when the owner's matching enabled credential still
+exists, and both status and Home chat turn resolution require an enabled matching
+source tenant OAuth app while an OAuth attempt is pending.
+
+The connect dialog uses only the target tool id and submitted key fields. Each
+connector DTO carries its server-owned `credentialFields` and the current
+`authMethod`. Key connections use the same canonical flat field names as
+validation and Corsair mirroring: GitHub takes `AccessToken`, Twilio takes
+`AccountSid` and `AuthToken`, other library keys take `ApiKey`, and custom
+tools submit their authentication-type fields (`username`/`password`,
+`headerName`/`apiKey`, `parameterName`/`apiKey`, or `token`). Unknown or empty
+fields are rejected. Connected key connectors expose Replace key and Remove key;
+OAuth connections remain on the consent popup and use Change connection,
+Reconnect and Disconnect. OAuth status remains `Pending` until the API confirms
+consent and attaches the personal credential; only a `Connected` entry can be
+resolved for a Home chat turn. Personal credentials are owner-scoped and do not
+appear in Vault pickers or by-name lookup.
 
 `UserToolService.ResolveHomeChatConnectorsAsync` is the per-turn gate. It only reads
 rows the caller owns and that are still `IsActive`, re-checks the platform kill
-switch, the tenant toggle, and custom-tool space/environment access, and requires an
-attached credential whose owner and type match unless the custom tool declares no
-authentication. Anything else is dropped, so a forged id or credential never reaches
-a provider. Mentioned ids are resolved even when their per-chat switch is off and
+switch, the tenant toggle, and custom-tool space/environment access. Custom-tool
+space access also requires current membership in the Accounts space roster, not just
+a Workspace resource-share row. It requires an attached credential whose owner and
+type match unless the custom tool declares no authentication. Anything else is
+dropped, so a forged id or credential never reaches a provider. Mentioned ids are
+resolved even when their per-chat switch is off and
 marked, so the planner binds that connector for the turn, and they are prioritized
 before the connector cap. Personal (User-scope) credentials are only usable by their
 owner; see the VaultCredential README.

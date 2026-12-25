@@ -90,23 +90,26 @@ export async function deleteIntegrationCredentials(
     }
 
     if (isAliasId(pluginId)) {
+      // IMPORTANT NOTE: alias rows are per credential, so every account row
+      // referencing the row belongs to this credential, even if setup
+      // provisioned it under another tenant id.
       await client.query(
         `DELETE FROM corsair_events
          WHERE account_id IN (
-           SELECT id FROM corsair_accounts WHERE tenant_id = $1 AND integration_id = $2
+           SELECT id FROM corsair_accounts WHERE integration_id = $1
          )`,
-        [tenantId, integrationRowId],
+        [integrationRowId],
       );
       await client.query(
         `DELETE FROM corsair_entities
          WHERE account_id IN (
-           SELECT id FROM corsair_accounts WHERE tenant_id = $1 AND integration_id = $2
+           SELECT id FROM corsair_accounts WHERE integration_id = $1
          )`,
-        [tenantId, integrationRowId],
+        [integrationRowId],
       );
       await client.query(
-        "DELETE FROM corsair_accounts WHERE tenant_id = $1 AND integration_id = $2",
-        [tenantId, integrationRowId],
+        "DELETE FROM corsair_accounts WHERE integration_id = $1",
+        [integrationRowId],
       );
       await client.query("DELETE FROM corsair_integrations WHERE id = $1", [
         integrationRowId,

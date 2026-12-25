@@ -740,6 +740,83 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.ToTable("run_ConfigStore");
                 });
 
+            modelBuilder.Entity("WorkspaceAPIs.Entities.ConnectorConnectAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AuthMethod")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ConnectUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)");
+
+                    b.Property<DateTimeOffset>("CreatedOn")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FailureCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("LastAttemptOn")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PendingCleanupCredentialIds")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
+                    b.Property<Guid?>("PendingCredentialId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SourceTenantCredentialId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedOn")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserToolId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<DateTimeOffset>("WindowStartedOn")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserToolId")
+                        .IsUnique();
+
+                    b.ToTable("ai_ConnectorConnectAttempts");
+                });
+
             modelBuilder.Entity("WorkspaceAPIs.Entities.Conversation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3456,6 +3533,17 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.Property<JsonDocument>("Actions")
                         .HasColumnType("jsonb");
 
+                    b.Property<string>("AuthMethod")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ConnectionErrorCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("ConnectionErrorOn")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("CreatedByUserId")
                         .HasColumnType("uuid");
 
@@ -3469,6 +3557,9 @@ namespace WorkspaceAPIs.Data.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<Guid?>("PlatformToolId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SourceTenantCredentialId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("TenantId")
@@ -3493,6 +3584,8 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.HasIndex("CredentialId");
 
                     b.HasIndex("PlatformToolId");
+
+                    b.HasIndex("SourceTenantCredentialId");
 
                     b.HasIndex("ToolId");
 
@@ -3589,11 +3682,6 @@ namespace WorkspaceAPIs.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_vault_Credentials_TenantId_Name_TenantScope")
                         .HasFilter("\"Scope\" = 'Tenant'");
-
-                    b.HasIndex("TenantId", "CreatedByUserId", "Name")
-                        .IsUnique()
-                        .HasDatabaseName("IX_vault_Credentials_TenantId_CreatedByUserId_Name_UserScope")
-                        .HasFilter("\"Scope\" = 'User'");
 
                     b.HasIndex("TenantId", "SpaceId", "EnvType", "Name")
                         .IsUnique()
@@ -3909,6 +3997,17 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.Navigation("CreatedByUser");
 
                     b.Navigation("LastModifiedByUser");
+                });
+
+            modelBuilder.Entity("WorkspaceAPIs.Entities.ConnectorConnectAttempt", b =>
+                {
+                    b.HasOne("WorkspaceAPIs.Entities.User_Tool", "UserTool")
+                        .WithMany()
+                        .HasForeignKey("UserToolId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("UserTool");
                 });
 
             modelBuilder.Entity("WorkspaceAPIs.Entities.Conversation", b =>
@@ -4806,6 +4905,11 @@ namespace WorkspaceAPIs.Data.Migrations
                         .HasForeignKey("PlatformToolId")
                         .OnDelete(DeleteBehavior.Cascade);
 
+                    b.HasOne("WorkspaceAPIs.Entities.VaultCredential", "SourceTenantCredential")
+                        .WithMany()
+                        .HasForeignKey("SourceTenantCredentialId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("WorkspaceAPIs.Entities.Tool", "Tool")
                         .WithMany()
                         .HasForeignKey("ToolId")
@@ -4822,6 +4926,8 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.Navigation("Credential");
 
                     b.Navigation("PlatformTool");
+
+                    b.Navigation("SourceTenantCredential");
 
                     b.Navigation("Tool");
 

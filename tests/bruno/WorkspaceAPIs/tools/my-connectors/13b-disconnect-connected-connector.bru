@@ -1,0 +1,41 @@
+meta {
+  name: Disconnect deletes the attached personal credential
+  type: http
+  seq: 13.2
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/tools/my-connectors/{{USER_TOOL_ID}}/connection
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("disconnect removes the attached personal credential", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data).to.equal(true);
+  });
+
+  const message = await bru.sendRequest({
+    url: `${bru.getEnvVar("WORKSPACE_API_BASE_URL")}/tools/my-connectors/${bru.getVar("USER_TOOL_ID")}/connection`,
+    method: "GET",
+    headers: { Authorization: `Bearer ${bru.getVar("ACCESS_TOKEN")}` },
+  });
+  const connection = message?.data?.data;
+
+  test("disconnect clears the connector connection state", function() {
+    expect(connection).to.be.an("object");
+    expect(connection.state).to.equal("NotConnected");
+  });
+}
+
+docs {
+  > This disconnects a connector whose `User_Tool.CredentialId` points at a
+  > real personal credential. The credential delete fires the database
+  > `ON DELETE SET NULL` foreign key, so the final save must succeed with the
+  > refreshed concurrency version rather than returning 500.
+}
