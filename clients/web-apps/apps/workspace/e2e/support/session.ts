@@ -15,7 +15,11 @@ type SessionCookie = {
 };
 
 /** A logged-in admin: the token for direct API calls and the cookies for the browser. */
-export type Session = { accessToken: string; cookies: SessionCookie[] };
+export type Session = {
+  accessToken: string;
+  userSession: Record<string, unknown>;
+  cookies: SessionCookie[];
+};
 
 const parseSessionCookies = (headers: { name: string; value: string }[]): SessionCookie[] =>
   headers
@@ -50,8 +54,11 @@ export const loginAsAdmin = async (api: APIRequestContext): Promise<Session> => 
   });
   expect(login.ok()).toBeTruthy();
 
+  const body = await login.json();
+
   return {
-    accessToken: (await login.json()).data.accessToken,
+    accessToken: body.data.accessToken,
+    userSession: body.data,
     cookies: parseSessionCookies(login.headersArray()),
   };
 };
