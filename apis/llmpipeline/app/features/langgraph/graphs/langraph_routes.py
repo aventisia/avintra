@@ -38,11 +38,14 @@ class ChatApprovalRequest(BaseModel):
 
 
 class TranscriptWebhookRequest(BaseModel):
-    """Request body for a transcript webhook delivery."""
+    """Request body for a single transcript-ready webhook notification attempt."""
 
     webhook_url: str
-    redaction: dict[str, Any] | None = None
     webhook_secret: str | None = None
+    ended_at: str | None = None
+    agent_identity: dict[str, Any] | None = None
+    mode: str | None = None
+    idempotency_key: str | None = None
 
 
 # -----------------------------------------------------------
@@ -316,11 +319,14 @@ async def deliver_transcript_webhook_route(
     request: TranscriptWebhookRequest,
     user: User = Depends(authorize()),
 ):
-    """Deliver a stored conversation transcript to a configured webhook URL.
+    """Deliver one transcript-ready notification to a configured webhook URL.
 
-    Delivery is best-effort: a failure is reported through ``delivered`` and
-    never raised, so it cannot interrupt a voice conversation. Only a bad URL
-    is rejected with a 4xx.
+    Delivery is a single best-effort attempt made when the call ends; the event
+    carries call metadata only, never transcript content. It is signed with
+    ``X-Lyzr-Signature`` when the flow has an optional signing secret; the
+    structured outcome reports whether it was delivered, retryable, or terminal
+    and is only used for logging. Only an unsafe URL is rejected with a 400,
+    which the Workspace API dispatcher maps to a blocked target.
     """
 
     try:
@@ -334,16 +340,19 @@ async def deliver_transcript_webhook_route(
     async with get_db_session_context(
         settings.POSTGRESQL_WORKSPACE_DB_NAME,
     ) as session:
-        delivered = await send_transcript_webhook(
+        outcome = await send_transcript_webhook(
             session,
             conversation_id,
             webhook_url,
             user,
-            request.redaction,
             request.webhook_secret,
+            ended_at=request.ended_at,
+            agent_identity=request.agent_identity,
+            mode=request.mode,
+            idempotency_key=request.idempotency_key,
         )
 
-    return {"delivered": delivered}
+    return outcome.as_dict()
 
 
 def _serialize_chunk(chunk: Any) -> str:

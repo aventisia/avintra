@@ -1591,13 +1591,19 @@ def test_call_stops_at_the_maximum_duration(monkeypatch, voice_persistence):
     assert closed["code"] == WS_CLOSE_NORMAL
 
 
-def test_hung_teardown_does_not_hold_the_job_process(
+def test_hung_teardown_still_signals_the_webhook_and_does_not_hold_the_job_process(
     monkeypatch, voice_persistence
 ):
     ctx = _FakeJobContext()
     fake_session = _fake_agent_session(
         monkeypatch, on_start=_disconnect_on_start(ctx)
     )
+    notifications = []
+
+    async def notify(claims) -> None:
+        notifications.append(claims)
+
+    monkeypatch.setattr(session_runtime, "notify_transcript_webhook_ready", notify)
 
     async def hang(_self) -> None:
         await asyncio.Event().wait()
@@ -1610,6 +1616,25 @@ def test_hung_teardown_does_not_hold_the_job_process(
     [lifecycle] = voice_persistence.lifecycles
     assert lifecycle.calls == 1
     assert lifecycle.failed is False
+    assert ctx.deleted_rooms == 1
+    assert len(notifications) == 1
+
+
+def test_completed_teardown_signals_the_webhook_exactly_once(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+    _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
+    notifications = []
+
+    async def notify(claims) -> None:
+        notifications.append(claims)
+
+    monkeypatch.setattr(session_runtime, "notify_transcript_webhook_ready", notify)
+
+    asyncio.run(run_session(ctx, _claims(), _settings(firstSpeaker="human")))
+
+    assert len(notifications) == 1
     assert ctx.deleted_rooms == 1
 
 

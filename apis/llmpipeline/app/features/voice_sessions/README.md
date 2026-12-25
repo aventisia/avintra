@@ -393,6 +393,57 @@ events because the worker never joins.
   nobody ever joins). Check the worker registration when a session has no agent
   participant.
 
+## Transcript webhook
+
+When a VoiceAgent enables its transcript webhook, delivery is one best-effort
+`transcript.ready` notification event at session end. After the worker flushes
+the transcript and redaction, it sends a best-effort worker-authenticated
+`POST /assist/voice/conversations/{conversationId}/transcript-webhook`
+(5 s timeout, errors swallowed so teardown is never interrupted; the trigger is
+guarded to run at most once and the outer teardown `finally` also covers a
+timed-out `_finish`). There is no delivery table, retry schedule, or diagnostics
+endpoint; failures are logged with the target host only and ignored.
+
+WorkspaceAPIs owns the single dispatch; llmpipeline composes the deterministic
+metadata event and sends it once:
+
+- `POST /api/chat/conversations/{conversationId}/transcript-webhook` receives a
+  machine JWT from WorkspaceAPIs plus the URL, optional plain-text signing
+  secret, agent identity, `mode`, `ended_at`, and stable idempotency key.
+- The event carries call metadata only, never transcript content:
+  `event: "transcript.ready"`, `phase: "final"`, `final: true`,
+  `conversation_id`, derived `room_name` (`voice-<conversationId>`), `call_type`
+  (`studio`, `phone_inbound`, `phone_outbound`, or `widget`), `agent` identity
+  (`id`, `name`, `versionId`), `mode` (`test` for test calls, `live` for live
+  calls), `created_at`, and `ended_at`. Only the owned conversation row is read;
+  messages and redaction are not loaded, and there is no transcript URL.
+- The sender sends once with redirects disabled and validates that the URL
+  resolves only to public addresses on every call. Private targets and 3xx
+  responses are blocked (`blocked_target` / `redirect_blocked`).
+- Temporary failures (408, 429, 5xx, timeout, transport) are classified
+  `retryable` in the structured log outcome but are not retried. Other 4xx
+  responses, redirects, blocked/invalid URLs, and missing conversations fail
+  (`conversation_not_found`).
+- WorkspaceAPIs reads the flow's optional plain-text signing secret (minimum 16
+  characters when set) and passes it with the delivery request. When no secret
+  is configured the delivery is sent unsigned.
+
+Delivery headers (the idempotency key is stable per conversation):
+
+| Header | Value |
+| --- | --- |
+| `X-Lyzr-Event` | `transcript.ready` |
+| `X-Lyzr-Delivery-Id` | One unique hex delivery identifier per request |
+| `X-Avintra-Idempotency-Key` | `voice-transcript-<conversationId>` |
+| `X-Lyzr-Signature` | `t=<unix seconds>,v1=<hex>` HMAC-SHA256 over `<timestamp>.<raw body>`; absent unsigned |
+
+A configured signing secret is used exactly as supplied, including surrounding
+whitespace; an empty secret sends no signature header. Receivers must verify the
+raw request bytes before parsing JSON, reject stale timestamps parsed from `t`
+(for example older than 5 minutes), and deduplicate on the idempotency key.
+Secrets, headers, bodies, transcripts, and full URLs are never logged; the
+event carries metadata only, never transcript content.
+
 ## Metering
 
 - Realtime: `RealtimeUsageRecorder` accumulates audio tokens (input and output)
