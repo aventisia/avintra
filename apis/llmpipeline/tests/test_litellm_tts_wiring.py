@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import traceback
 import uuid
 
 import httpx
@@ -454,12 +455,12 @@ def _openai_stream_request(**overrides) -> TTSRequest:
     return TTSRequest(**fields)
 
 
-def _collect_openai_stream(
+def _stub_openai_stream(
     monkeypatch,
     handler,
     api_base: str | None = None,
     usage: list | None = None,
-):
+) -> httpx.AsyncClient:
     monkeypatch.setattr(tts_provider, "resolve_credential_name", lambda name, user, **_kwargs: "My OpenAI")
     monkeypatch.setattr(tts_provider, "get_credit_service_type", lambda *args: "service")
     monkeypatch.setattr(
@@ -476,20 +477,156 @@ def _collect_openai_stream(
     )
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     monkeypatch.setattr(tts_provider, "async_httpx_client", lambda: client)
+    return client
+
+
+def _collect_openai_stream(
+    monkeypatch,
+    handler,
+    api_base: str | None = None,
+    usage: list | None = None,
+):
+    client = _stub_openai_stream(monkeypatch, handler, api_base, usage)
 
     async def scenario():
         try:
             provider = LiteLLMTTSProvider()
-            chunks = [
+            return [
                 chunk
                 async for chunk in provider.stream_synthesize(_openai_stream_request(), _user())
             ]
-            await drain_usage_posts(5)
-            return chunks
         finally:
+            await drain_usage_posts(5)
             await client.aclose()
 
     return asyncio.run(scenario())
+
+
+def _failed_openai_stream(monkeypatch, handler) -> tuple[str, list, list]:
+    """Return the error detail, the logged errors and the usage posts of a failing stream."""
+
+    logged: list[str] = []
+    usage: list[tuple] = []
+    monkeypatch.setattr(tts_provider.logger, "error", lambda message, *_args: logged.append(str(message)))
+    with pytest.raises(HTTPException) as error:
+        _collect_openai_stream(monkeypatch, handler, "https://customer.example.com/v1", usage)
+    assert error.value.status_code == 502
+    assert logged
+    assert "oa-key" not in error.value.detail + "".join(logged)
+    assert "oa-key" not in "".join(traceback.format_exception(error.value))
+    return error.value.detail, logged, usage
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "reason"),
+    [
+        (401, b'{"error": {"message": "Incorrect API key provided: oa-key"}}', "Incorrect API key provided"),
+        (429, b'{"error": {"message": "Rate limit reached"}}', "Rate limit reached"),
+        (500, b"<html>internal page oa-key</html>", "Error code: 500"),
+        # OpenAI echoes a masked key, which makes redaction hide the whole message.
+        (401, b'{"error": {"message": "Incorrect API key provided: oa-***ey."}}', "Error code: 401"),
+    ],
+)
+def test_openai_stream_error_gives_the_reason_without_key_or_reply_body(monkeypatch, status, body, reason):
+    detail, logged, usage = _failed_openai_stream(
+        monkeypatch, lambda request: httpx.Response(status, content=body)
+    )
+
+    assert reason in detail
+    assert "internal page" not in detail + "".join(logged)
+    assert usage == []
+
+
+def test_openai_stream_unreachable_address_is_readable_and_unbilled(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route to oa-key", request=request)
+
+    detail, _logged, usage = _failed_openai_stream(monkeypatch, handler)
+
+    assert "Connection error" in detail
+    assert usage == []
+
+
+def test_openai_stream_cut_after_audio_is_cleaned_and_billed_once(monkeypatch):
+    async def body():
+        yield b"\x00\x01"
+        raise httpx.RemoteProtocolError("illegal chunk header: oa-key")
+
+    _detail, _logged, usage = _failed_openai_stream(
+        monkeypatch, lambda request: httpx.Response(200, content=body())
+    )
+
+    assert len(usage) == 1
+
+
+def test_openai_stream_keeps_its_time_limits_and_sends_no_platform_identifiers(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setenv("OPENAI_ORG_ID", "org-platform")
+    monkeypatch.setenv("OPENAI_PROJECT_ID", "proj-platform")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["timeout"] = request.extensions["timeout"]
+        captured["headers"] = dict(request.headers)
+        return httpx.Response(200, content=b"\x00\x01")
+
+    _collect_openai_stream(monkeypatch, handler, "https://customer.example.com/v1")
+
+    assert captured["timeout"] == {"connect": 5.0, "read": 30.0, "write": 30.0, "pool": 30.0}
+    assert "openai-organization" not in captured["headers"]
+    assert "openai-project" not in captured["headers"]
+
+
+def test_openai_stream_yields_audio_before_the_reply_ends(monkeypatch):
+    async def scenario():
+        release = asyncio.Event()
+
+        async def body():
+            yield b"\x00\x01"
+            await release.wait()
+            yield b"\x00\x02"
+
+        client = _stub_openai_stream(monkeypatch, lambda request: httpx.Response(200, content=body()))
+        try:
+            stream = LiteLLMTTSProvider().stream_synthesize(_openai_stream_request(), _user())
+            first = await asyncio.wait_for(anext(stream), 5)
+            release.set()
+            rest = [chunk async for chunk in stream]
+            await drain_usage_posts(5)
+            return first, rest
+        finally:
+            await client.aclose()
+
+    assert asyncio.run(scenario()) == (b"\x00\x01", [b"\x00\x02"])
+
+
+@pytest.mark.parametrize(("provider", "model"), [("openai", "gpt-4o-mini-tts"), ("elevenlabs", "eleven_multilingual_v2")])
+def test_interrupting_a_sentence_closes_the_provider_reply_at_once(monkeypatch, provider, model):
+    class _Reply(httpx.AsyncByteStream):
+        closed = False
+
+        async def __aiter__(self):
+            yield b"\x00\x01"
+            yield b"\x00\x02"
+
+        async def aclose(self):
+            self.closed = True
+
+    reply = _Reply()
+
+    async def scenario():
+        client = _stub_openai_stream(monkeypatch, lambda request: httpx.Response(200, stream=reply))
+        try:
+            request = _openai_stream_request(provider=provider, model=model)
+            stream = LiteLLMTTSProvider().stream_synthesize(request, _user())
+            await anext(stream)
+            await stream.aclose()
+            closed_at_once = reply.closed
+            await drain_usage_posts(5)
+            return closed_at_once
+        finally:
+            await client.aclose()
+
+    assert asyncio.run(scenario()) is True
 
 
 def test_openai_stream_asks_for_raw_pcm_on_the_audio_speech_endpoint(monkeypatch):

@@ -1,11 +1,13 @@
 # OpenAI speech and image calls for the LiteLLM feature, served by the official OpenAI library.
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
 from typing import Mapping
 
+import httpx
 from openai import BadRequestError, OpenAIError
 
-from app.features.llm_providers.openai_sdk import GENERATION_TIMEOUT_SECONDS, build_client, call_error
+from app.features.llm_providers.openai_sdk import GENERATION_TIMEOUT_SECONDS, OpenAICallError, build_client, call_error
 from app.features.litellm.text_generation.openai_text import output_text, responses_input
 
 IMAGE_REQUEST_TIMEOUT_SECONDS = 300.0
@@ -37,6 +39,36 @@ async def synthesize(credentials: Mapping, model: str, input: str, voice: str, s
             return response.content
     except OpenAIError as error:
         raise call_error(error, api_key) from error
+
+
+async def stream_speech(
+    credentials: Mapping,
+    model: str,
+    input: str,
+    voice: str,
+    speed: float,
+    http_client: httpx.AsyncClient,
+    timeout: httpx.Timeout,
+) -> AsyncGenerator[bytes, None]:
+    """Yield raw 24 kHz mono s16le PCM as it arrives, over the caller's shared pool."""
+
+    api_key = credentials.get("api_key")
+    # IMPORTANT NOTE: the client is deliberately left open; closing it would close the shared pool.
+    client = build_client(api_key, credentials.get("api_base"), timeout, http_client)
+    try:
+        async with client.audio.speech.with_streaming_response.create(
+            model=model, input=input, voice=voice, speed=speed, response_format="pcm"
+        ) as response:
+            async for chunk in response.iter_bytes():
+                yield chunk
+    # IMPORTANT NOTE: a reply cut mid-stream raises httpx's own error, whose text can repeat bytes the address sent.
+    except (OpenAIError, httpx.HTTPError) as error:
+        failure = call_error(error, api_key)
+        # IMPORTANT NOTE: OpenAI echoes a masked key, which makes redaction hide the whole message; the status still says what failed.
+        if failure.message == "[hidden]" and failure.status_code:
+            failure = OpenAICallError(f"Error code: {failure.status_code}", failure.status_code)
+        # IMPORTANT NOTE: the raw error repeats the reply, so it must not travel as the cause into server tracebacks.
+        raise failure from None
 
 
 def _rejects_options(error: BadRequestError, options: dict) -> bool:
