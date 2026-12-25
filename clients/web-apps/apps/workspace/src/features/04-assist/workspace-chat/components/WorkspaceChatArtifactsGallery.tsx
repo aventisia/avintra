@@ -1,4 +1,10 @@
-import { ChatFilePreview, appendToComposerDraft, toDataUrl } from "@avplatform/chat";
+import {
+  ChatAutomationBar,
+  ChatFilePreview,
+  appendToComposerDraft,
+  toDataUrl,
+  useChatAutomation,
+} from "@avplatform/chat";
 import { Input, Skeleton } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
 import { useDocumentTitle, useShowAlertHandler } from "@avplatform/ui/hooks";
@@ -51,6 +57,7 @@ import {
   filterArtifacts,
   latestArtifacts,
 } from "../utils/workspace-chat-artifact-filter.util";
+import { workspaceChatSessionHost } from "../utils/workspace-chat-session-host.util";
 import {
   WORKSPACE_CHAT_PREVIEW_PANEL_ID,
   WORKSPACE_CHAT_THREAD_PANEL_ID,
@@ -104,6 +111,7 @@ export const WorkspaceChatArtifactsGallery = () => {
     enabled: !!previewArtifactId,
   });
   const loadVersionText = useChatArtifactText(["workspace-chat-artifact"]);
+  const automation = useChatAutomation(workspaceChatSessionHost, previewArtifact.data);
   const previewVersions = useMemo(
     () =>
       previewArtifact.data
@@ -428,22 +436,25 @@ export const WorkspaceChatArtifactsGallery = () => {
             >
               <ChatFilePreview
                 file={
-                  previewArtifact.data
-                    ? {
-                        ...previewArtifact.data,
-                        url: previewArtifact.data.blobPath.startsWith("data:")
-                          ? previewArtifact.data.blobPath
-                          : null,
-                      }
-                    : null
+                  automation.isShowingRun
+                    ? (automation.runFile ?? null)
+                    : previewArtifact.data
+                      ? {
+                          ...previewArtifact.data,
+                          url: previewArtifact.data.blobPath.startsWith("data:")
+                            ? previewArtifact.data.blobPath
+                            : null,
+                        }
+                      : null
                 }
-                versions={previewVersions}
+                versions={automation.isShowingRun ? [] : previewVersions}
                 activeVersionId={previewArtifactId ?? undefined}
                 onSelectVersion={setPreviewArtifactId}
-                onSaveVersion={saveVersion}
+                onSaveVersion={automation.isShowingRun ? undefined : saveVersion}
                 isSavingVersion={isSavingVersion}
-                loadVersionText={loadVersionText}
-                isLoading={previewArtifact.isLoading}
+                loadVersionText={automation.isShowingRun ? undefined : loadVersionText}
+                isLoading={previewArtifact.isLoading || automation.isLoadingRunFile}
+                toolbar={automation.bar && <ChatAutomationBar {...automation.bar} />}
                 onClose={() => setPreviewArtifactId(null)}
               />
             </ResizablePanel>

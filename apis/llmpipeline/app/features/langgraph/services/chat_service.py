@@ -59,6 +59,7 @@ from app.features.langgraph.services.connector_resume_gate import (
     paused_tool_calls,
     validate_resumed_connector_tools,
 )
+from app.features.langgraph.tools.sandbox.automation_ee import expand_source_calls
 from app.features.langgraph.services.conversation_service import (
     ConversationService,
     conversation_service,
@@ -611,7 +612,7 @@ class ChatService:
                 paused_calls = None
                 try:
                     state = await graph.aget_state(config)
-                    paused_calls = paused_tool_calls(state)
+                    paused_calls = expand_source_calls(paused_tool_calls(state))
                 except Exception:
                     logger.exception(
                         "Failed to read paused approval state. conversation_id=%s",

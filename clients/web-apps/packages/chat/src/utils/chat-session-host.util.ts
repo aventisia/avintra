@@ -2,9 +2,15 @@ import { type ConversationMessageLike } from "@avplatform/assistant-chat/convers
 import { type IHttpResponse } from "@avplatform/ui/dtos";
 import { axiosInstance } from "@avplatform/ui/lib";
 
+import {
+  type ChatAutomation,
+  type ChatAutomationRun,
+  type ChatAutomationRunFile,
+} from "../types/chat-automation.type.ee";
 import { type ChatSessionHost, type ChatStoredArtifact } from "../types/chat-session-host.type";
 
 const SLIDE_TIMEOUT_MS = 120_000;
+const RUN_TIMEOUT_MS = 480_000;
 
 /** The session host for a Workspace API at `apiPath`, scoped by the app's `getHeaders`. */
 export const createWorkspaceChatSessionHost = (
@@ -13,6 +19,7 @@ export const createWorkspaceChatSessionHost = (
 ): ChatSessionHost => {
   const conversations = `${apiPath}/assist/conversations`;
   const artifacts = `${apiPath}/assist/chat-artifacts`;
+  const automations = `${apiPath}/assist/chat-automations`;
   return {
     getHeaders,
     createConversation: async (flowVersionId) =>
@@ -71,6 +78,30 @@ export const createWorkspaceChatSessionHost = (
             timeout: SLIDE_TIMEOUT_MS,
           })
         ).data,
+    },
+    automations: {
+      list: async (conversationId) =>
+        (
+          await axiosInstance.get<IHttpResponse<ChatAutomation[]>>(
+            `${automations}/list/${conversationId}`,
+            { headers: getHeaders() },
+          )
+        ).data.data ?? [],
+      run: async (id) =>
+        (
+          await axiosInstance.post<IHttpResponse<ChatAutomationRun>>(
+            `${automations}/${id}/run`,
+            null,
+            { headers: getHeaders(), timeout: RUN_TIMEOUT_MS },
+          )
+        ).data.data,
+      runFile: async (id, outputName) =>
+        (
+          await axiosInstance.get<IHttpResponse<ChatAutomationRunFile>>(
+            `${automations}/${id}/latest-run/file`,
+            { headers: getHeaders(), params: { outputName } },
+          )
+        ).data.data,
     },
   };
 };

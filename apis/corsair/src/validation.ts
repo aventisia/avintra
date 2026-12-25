@@ -6,6 +6,11 @@
  */
 import { ApiError } from "corsair/http";
 
+/** True only when the plugin itself marks the action as reading data; unmarked actions are not reads. */
+export function isReadAction(plugin: any, action: string): boolean {
+  return plugin?.endpointMeta?.[action]?.riskLevel === "read";
+}
+
 /**
  * Validate a tool-call payload against a Corsair FormFieldSchema (from
  * getStructuredSchema). Returns a list of human-readable validation errors.

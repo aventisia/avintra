@@ -1,7 +1,8 @@
 import { useShowAlertHandler } from "@avplatform/ui/hooks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { createElement, useMemo, useState } from "react";
 
+import { ChatAutomationBar } from "../components/ChatAutomationBar.ee";
 import { type ChatFileHandlers } from "../constants/chat-file.constant";
 import { CHAT_FILES_QUERY_KEY, CHAT_FILE_QUERY_KEY } from "../constants/chat-query-keys.constant";
 import { type ChatSessionHost } from "../types/chat-session-host.type";
@@ -12,6 +13,7 @@ import {
   readDataUrl,
   toDataUrl,
 } from "../utils/chat-file.util";
+import { useChatAutomation } from "./useChatAutomation.hook.ee";
 
 const MAX_VERSION_BYTES = 10 * 1024 * 1024;
 
@@ -110,6 +112,8 @@ export const useChatArtifacts = (
     [stored, current],
   );
 
+  const automation = useChatAutomation(host, isEnabled && previewId ? current : undefined);
+
   const loadVersionText = async (id: string) => {
     const artifact = await queryClient.fetchQuery({
       queryKey: [...CHAT_FILE_QUERY_KEY, id],
@@ -166,15 +170,16 @@ export const useChatArtifacts = (
     panel:
       isEnabled && previewId
         ? {
-            file: previewFile ?? null,
-            versions,
+            file: (automation.isShowingRun ? automation.runFile : previewFile) ?? null,
+            versions: automation.isShowingRun ? [] : versions,
             activeVersionId: previewId,
             onSelectVersion: setPreviewId,
-            onSaveVersion: saveVersion,
+            onSaveVersion: automation.isShowingRun ? undefined : saveVersion,
             isSavingVersion,
-            loadVersionText,
-            isLoading: preview.isLoading,
+            loadVersionText: automation.isShowingRun ? undefined : loadVersionText,
+            isLoading: preview.isLoading || automation.isLoadingRunFile,
             onClose: () => setPreviewId(null),
+            toolbar: automation.bar && createElement(ChatAutomationBar, automation.bar),
           }
         : null,
   };

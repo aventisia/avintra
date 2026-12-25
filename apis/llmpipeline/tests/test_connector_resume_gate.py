@@ -22,6 +22,7 @@ from app.features.custom_tools.models import Tool
 from app.features.langgraph.schemas.skill_registry_models import ResourceUserAccess
 from app.features.langgraph.services import chat_service as chat_service_module
 from app.features.langgraph.services.chat_service import ChatService
+from app.features.langgraph.tools.sandbox.automation_ee import expand_source_calls
 from app.features.langgraph.services.connector_resume_gate import (
     TenantPlatformTool,
     UserTool,
@@ -255,6 +256,19 @@ def test_blocked_action_fails_closed():
     entry.actions = [{"action": "issues.create", "approval": "blocked"}]
 
     allowed, reasons = _run_validation(_call(), request, user, rows)
+
+    assert not allowed
+    assert "blocked" in reasons[0]
+
+
+def test_resumed_save_automation_with_a_blocked_source_action_fails_closed():
+    user = _user()
+    entry, request, rows, _platform, _credential = _valid_personal_setup(user)
+    entry.actions = [{"action": "issues.create", "approval": "blocked"}]
+    source = {"name": "issues", "tool": "github_api_issues_create"}
+    paused = [{"id": "call-1", "name": "save_automation", "args": {"sources": [source]}}]
+
+    allowed, reasons = _run_validation(expand_source_calls(paused), request, user, rows)
 
     assert not allowed
     assert "blocked" in reasons[0]

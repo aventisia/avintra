@@ -391,8 +391,11 @@ async def invoke_corsair_tool(
     arguments: dict[str, Any],
     llm_request: LLMRequest,
     user: User,
+    read_only: bool = False,
 ) -> dict[str, Any]:
     """Call the Corsair sidecar ``POST /api/corsair/invoke`` for a tool.
+
+    ``read_only`` makes the sidecar refuse any action not marked as reading data.
 
     The sidecar expects::
 
@@ -428,6 +431,7 @@ async def invoke_corsair_tool(
         "plugin": plugin,
         "action": sidecar_action,
         "payload": arguments or {},
+        **({"readOnly": True} if read_only else {}),
     }
 
     try:

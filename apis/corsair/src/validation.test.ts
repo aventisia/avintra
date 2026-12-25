@@ -10,7 +10,7 @@
  *   npm run test:validation
  */
 import { ApiError } from "corsair/http";
-import { validatePayload, normalizeInvokeError, describeError } from "./validation.js";
+import { validatePayload, normalizeInvokeError, describeError, isReadAction } from "./validation.js";
 
 function assert(cond: boolean, message: string): void {
   if (!cond) throw new Error(`ASSERTION FAILED: ${message}`);
@@ -157,7 +157,16 @@ function testDescribeError(): void {
   console.log("PASS: describeError");
 }
 
+function testIsReadAction(): void {
+  const plugin = { endpointMeta: { "messages.list": { riskLevel: "read" }, "messages.send": { riskLevel: "write" } } };
+  assert(isReadAction(plugin, "messages.list"), "read action is allowed");
+  assert(!isReadAction(plugin, "messages.send"), "write action is refused");
+  assert(!isReadAction(plugin, "messages.unknown"), "unmarked action is refused");
+  assert(!isReadAction(undefined, "messages.list"), "unknown plugin is refused");
+}
+
 function main(): void {
+  testIsReadAction();
   testValidatePayload();
   testNormalizeInvokeError();
   testDescribeError();

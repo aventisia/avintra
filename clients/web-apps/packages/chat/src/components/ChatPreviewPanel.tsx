@@ -1,7 +1,14 @@
 import { useAui } from "@assistant-ui/react";
 import { Dialog, DialogContent, DialogTitle } from "@avplatform/ui/dialog";
 import { cn } from "@avplatform/ui/lib";
-import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { useMediaQuery } from "../hooks/useMediaQuery.hook";
 import { focusComposerAtEnd } from "../utils/composer-focus.util";
@@ -18,6 +25,7 @@ type ChatPreviewPanelProps = {
   loadVersionText?: (id: string) => Promise<string | null>;
   isLoading: boolean;
   onClose: () => void;
+  toolbar?: ReactNode;
 };
 
 const MIN_PANEL_WIDTH = 320;
@@ -46,6 +54,7 @@ export const ChatPreviewPanel = ({
   loadVersionText,
   isLoading,
   onClose,
+  toolbar,
 }: ChatPreviewPanelProps) => {
   useReturnFocusOnClose();
   const aui = useAui();
@@ -99,6 +108,7 @@ export const ChatPreviewPanel = ({
       onQuoteSelection={quoteSelection}
       isLoading={isLoading}
       onClose={onClose}
+      toolbar={toolbar}
     />
   );
 
