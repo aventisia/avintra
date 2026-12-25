@@ -1,0 +1,40 @@
+meta {
+  name: v2 llm list realtime voices
+  type: http
+  seq: 25
+}
+
+get {
+  url: {{LLMPIPELINE_API_BASE_URL}}/v2/llm/voices?provider=openai&model=gpt-realtime&capability=realtime&language=en
+  body: none
+  auth: bearer
+}
+
+params:query {
+  provider: openai
+  model: gpt-realtime
+  capability: realtime
+  language: en
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("status is 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("realtime uses its smaller voice set", function() {
+    const body = res.getBody();
+    expect(body.capability).to.equal("realtime");
+    expect(body.count).to.equal(10);
+    expect(body.voices.some((voice) => voice.id === "marin")).to.equal(true);
+    expect(body.voices.some((voice) => voice.id === "nova")).to.equal(false);
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

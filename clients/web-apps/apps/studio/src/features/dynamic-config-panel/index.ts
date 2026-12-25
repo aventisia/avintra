@@ -21,6 +21,10 @@ export { SkillsConfigField } from "./components/fields-for-form/SkillsConfigFiel
 export { ToolsConfigField } from "./components/fields-for-form/ToolsConfigField";
 export { PersonaPromptAction } from "./components/fields-for-form/prompt-field/PersonaPromptAction";
 export { VoicePronunciationTab } from "./components/fields-for-form/VoicePronunciationTab";
+export {
+  VoiceCatalogErrorAlert,
+  VoiceCatalogStatusMessage,
+} from "./components/fields-for-form/VoiceCatalogFeedback";
 export { VaultCredentialSelectField } from "./components/fields-for-form/VaultCredentialSelectField";
 export {
   buildVariablesOnAdd,
@@ -31,7 +35,6 @@ export * from "./components/RenderField";
 
 // constants
 export * from "./constants/default-condition-obj";
-export * from "./constants/voice-providers.constant";
 
 // hooks
 export * from "./hooks/useDCPNavigationGuard";
@@ -43,6 +46,7 @@ export * from "./hooks/useRegisterFormFlush";
 export * from "./hooks/useUpdateNodeDataIO";
 export * from "./hooks/useVoiceCatalog.hook";
 export * from "./hooks/useVoicePreview.hook";
+export { useVoiceSelectionReset } from "./hooks/useVoiceSelectionReset.hook";
 
 // stores
 export * from "./stores/dcp-store";

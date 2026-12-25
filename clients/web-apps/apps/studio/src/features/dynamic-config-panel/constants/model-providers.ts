@@ -8,9 +8,6 @@ export type Model = {
   /* A check kept to display the model in list to user*/
   available: boolean;
 
-  /* If model has capability to response in voice then its associated voice names*/
-  voices?: { label: string; value: string }[];
-
   /* Specialty of the model*/
   specialty: ("text" | "vision" | "image" | "tts" | "stt" | "video" | "realtime" | "deep-search")[];
 };
@@ -32,16 +29,6 @@ export type Provider = {
 // Mark available for the models that are provided on the platform
 //open ai , deep infra, gemini
 
-/** Curated OpenAI text-to-speech voice options. */
-export const openAIVoices = [
-  { label: "Alloy", value: "alloy" },
-  { label: "Echo", value: "echo" },
-  { label: "Fable", value: "fable" },
-  { label: "Onyx", value: "onyx" },
-  { label: "Nova", value: "nova" },
-  { label: "Shimmer", value: "shimmer" },
-];
-
 export const openAiModelList: Model[] = [
   // --- GPT-5 Frontier Series (Released Aug-Dec 2025) ---
   {
@@ -49,7 +36,6 @@ export const openAiModelList: Model[] = [
     value: "gpt-5.2",
     available: false,
     specialty: ["text", "vision"],
-    voices: openAIVoices,
   },
   {
     label: "gpt-5.1",
@@ -144,28 +130,24 @@ export const openAiModelList: Model[] = [
     value: "gpt-audio",
     available: false,
     specialty: ["tts", "stt"],
-    voices: openAIVoices,
   },
   {
     label: "gpt-realtime",
     value: "gpt-realtime",
     available: false,
     specialty: ["realtime", "tts", "stt"],
-    voices: openAIVoices,
   },
   {
     label: "gpt-realtime-mini",
     value: "gpt-realtime-mini",
     available: false,
     specialty: ["realtime", "tts", "stt"],
-    voices: openAIVoices,
   },
   {
     label: "gpt-audio-mini",
     value: "gpt-audio-mini",
     available: false,
     specialty: ["tts", "stt"],
-    voices: openAIVoices,
   },
 
   // --- GPT-4.1 Architecture (Non-Reasoning Optimization) ---
@@ -310,7 +292,6 @@ export const openAiModelList: Model[] = [
     value: "gpt-4o-mini-tts",
     available: false,
     specialty: ["tts"],
-    voices: openAIVoices,
   },
   {
     label: "gpt-4o-transcribe",
@@ -397,14 +378,12 @@ export const openAiModelList: Model[] = [
     value: "tts-1",
     available: false,
     specialty: ["tts"],
-    voices: openAIVoices,
   },
   {
     label: "tts-1-hd",
     value: "tts-1-hd",
     available: false,
     specialty: ["tts"],
-    voices: openAIVoices,
   },
   {
     label: "whisper-1",
@@ -420,16 +399,6 @@ export const openAiModelList: Model[] = [
   },
 ];
 
-// IMPORTANT NOTE: Gemini Live voices differ by model, so this list is the
-// intersection that every Live model we ship accepts.
-/** Curated Google Gemini text-to-speech voice options. */
-export const googleVoices = [
-  { label: "Charon", value: "charon" },
-  { label: "Kore", value: "kore" },
-  { label: "Puck", value: "puck" },
-  { label: "Fenrir", value: "fenrir" },
-];
-
 export const googleModelList: Model[] = [
   // --- Gemini 3 Frontier Series (Released Nov-Dec 2025) ---
   {
@@ -437,7 +406,6 @@ export const googleModelList: Model[] = [
     value: "gemini-3-pro-preview",
     available: false,
     specialty: ["text", "vision", "deep-search"],
-    voices: googleVoices,
   },
   {
     label: "Gemini 3 Flash",
@@ -490,14 +458,12 @@ export const googleModelList: Model[] = [
     value: "gemini-2.5-pro-tts",
     available: false,
     specialty: ["tts"],
-    voices: googleVoices,
   },
   {
     label: "Gemini Live 2.5 Flash (Audio)",
     value: "gemini-live-2.5-flash-native-audio",
     available: false,
     specialty: ["realtime", "tts", "stt"],
-    voices: googleVoices,
   },
   {
     label: "Gemini 2.5 Flash TTS Preview",
@@ -605,14 +571,12 @@ export const azureModelList: Model[] = [
     value: "gpt-realtime",
     available: false,
     specialty: ["realtime", "tts", "stt"],
-    voices: openAIVoices,
   },
   {
     label: "gpt-4o-realtime-preview",
     value: "gpt-4o-realtime-preview",
     available: false,
     specialty: ["realtime"],
-    voices: openAIVoices,
   },
 ];
 
@@ -622,14 +586,12 @@ export const xaiModelList: Model[] = [
     value: "grok-voice-latest",
     available: false,
     specialty: ["realtime"],
-    voices: openAIVoices,
   },
   {
     label: "grok-voice-2.0",
     value: "grok-voice-2.0",
     available: false,
     specialty: ["realtime"],
-    voices: openAIVoices,
   },
 ];
 
@@ -639,7 +601,6 @@ export const vertexAiModelList: Model[] = [
     value: "gemini-live-2.5-flash-native-audio",
     available: false,
     specialty: ["realtime", "tts", "stt"],
-    voices: googleVoices,
   },
 ];
 

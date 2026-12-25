@@ -8,6 +8,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: "@/ui", replacement: path.resolve(__dirname, "../../packages/ui/src") },
+      { find: "@/react-toolkit", replacement: path.resolve(__dirname, "./react-toolkit") },
       { find: "@", replacement: path.resolve(__dirname, "./src") },
     ],
   },
