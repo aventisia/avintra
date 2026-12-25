@@ -122,4 +122,25 @@ public class VoiceSessionsController : BaseApiController
             conversationId,
             HttpContext.RequestAborted));
     }
+
+    /// <summary>
+    /// Triggers one best-effort transcript webhook delivery for a worker-bound voice conversation at session end.
+    /// </summary>
+    [HttpPost("conversations/{conversationId:guid}/transcript-webhook")]
+    [AllowVoiceWorker]
+    public async Task<ActionResult<ServiceResponse<bool>>> DispatchTranscriptWebhook(Guid conversationId)
+    {
+        var isWorkerRequest = User.Identity?.AuthenticationType == AllowVoiceWorkerAttribute.Scheme;
+        if (!isWorkerRequest ||
+            !VoiceTranscriptWebhookHelpers.IsWorkerConversationClaimValid(
+                User.FindFirstValue("conversation_id"),
+                conversationId))
+        {
+            return PlainTextError(403, "Voice worker credentials can only trigger their own conversation.");
+        }
+
+        return ResultHelper(await _voiceSessionService.DispatchTranscriptWebhookAsync(
+            conversationId,
+            HttpContext.RequestAborted));
+    }
 }

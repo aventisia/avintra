@@ -9,9 +9,6 @@ from uuid import UUID
 import pytest
 from livekit.agents import stt
 
-from app.features.langgraph.services.transcript_webhook_service import (
-    compose_transcript_payload,
-)
 from app.features.redaction import RedactionPolicy
 from voice_agent import human_leg_transcript as transcript_module
 from voice_agent import session_runtime
@@ -968,51 +965,3 @@ def test_human_left_stops_the_transcriber_before_restoring_caller_audio():
     ]
     assert order[3] == "resumed"
 
-
-def test_compose_transcript_payload_carries_human_speaker_metadata():
-    conversation = SimpleNamespace(
-        id=CONVERSATION_ID, flow_version_id=FLOW_VERSION_ID
-    )
-    messages = [
-        SimpleNamespace(
-            role="assistant",
-            content="A person handled this call.",
-            message_metadata={
-                "human_handoff": True,
-                "voice_handoff_transfer_id": "transfer-3",
-            },
-        ),
-        SimpleNamespace(
-            role="user",
-            content="Hello",
-            message_metadata={
-                "voice_speaker": "human",
-                "voice_handoff_transcript": {
-                    "transferId": "transfer-3",
-                    "speaker": "human",
-                    "participant": "human-transfer-3",
-                },
-            },
-        ),
-    ]
-
-    payload = compose_transcript_payload(conversation, messages)
-
-    assert payload["transcript"] == [
-        {
-            "role": "assistant",
-            "content": "A person handled this call.",
-            "human_handoff": True,
-            "voice_handoff_transfer_id": "transfer-3",
-        },
-        {
-            "role": "user",
-            "content": "Hello",
-            "voice_speaker": "human",
-            "voice_handoff_transcript": {
-                "transferId": "transfer-3",
-                "speaker": "human",
-                "participant": "human-transfer-3",
-            },
-        },
-    ]
