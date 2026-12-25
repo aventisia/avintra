@@ -84,7 +84,7 @@ export const SkillDetailsWorkspace = () => {
     setDirtyPath(null);
   }, []);
 
-  const { allowLeave } = useSkillUnsavedChangesGuard(isDirty, discardDirtyChanges);
+  useSkillUnsavedChangesGuard(isDirty, discardDirtyChanges);
 
   const confirmDiscard = useCallback(
     (action: () => void) => {
@@ -170,7 +170,6 @@ export const SkillDetailsWorkspace = () => {
         skillName={querySkillName}
         activeView={activeView}
         onViewChange={handleViewChange}
-        allowLeave={allowLeave}
       />
 
       <div className="min-h-0 flex-1">
