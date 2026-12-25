@@ -374,11 +374,6 @@ const ModelConfigField = ({
 
   const modelProvidersHref = `${(import.meta.env.VITE_WORKSPACE_PATH ?? "").replace(/\/$/, "")}/tenant/model-providers`;
 
-  const currentModel = useMemo(
-    () => availableModels.find((m) => m.value === modelField.value),
-    [availableModels, modelField.value],
-  );
-
   const currentProviderLabel = filteredProviders.find((p) => p.value === providerValue)?.label;
   const providerIcon = getProviderBrandIcon(providerValue);
   const basePath = import.meta.env.VITE_STUDIO_PATH?.replace(/\/$/, "") ?? "";
@@ -712,15 +707,6 @@ const ModelConfigField = ({
         ) : (
           <div className="space-y-3.5">{modelAdvancedSettings}</div>
         ))}
-
-      {!hideVoiceConfig && currentModel?.voices?.length ? (
-        <SelectField
-          size="sm"
-          name={fieldNames.voice}
-          selectOptions={currentModel.voices}
-          label="Voice"
-        />
-      ) : null}
 
       {showInlineVoiceConfig && (
         <VoiceConfigField

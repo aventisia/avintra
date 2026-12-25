@@ -3,10 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import { useCurrentFlowStore } from "@/stores/current-flow-store";
+
 import { listLanguages, listVoices } from "../apis/voice-catalog.apis";
-import { voiceProviderData } from "../constants/voice-providers.constant";
 import type { VoiceCatalogCapability } from "../dtos/voice-catalog.dto";
-import type { VoiceOption, VoiceProviderData } from "../types/voice-provider.type";
+import type { VoiceOption } from "../types/voice-provider.type";
+import { type VoiceCatalogError, parseVoiceCatalogError } from "../utils/voice-catalog-error.util";
+import { findOfferedLanguage } from "../utils/voice-selection-reset.util";
 
 export const VOICE_CATALOG_QUERY_KEY = ["voice-catalog"] as const;
 
@@ -15,81 +18,157 @@ type VoiceCatalogRequest = {
   model?: string;
   capability: VoiceCatalogCapability;
   credentialName?: string;
+  language?: string;
   enabled?: boolean;
 };
 
-const EMPTY_PROVIDER_DATA: VoiceProviderData = { languages: [], voices: [] };
+const EMPTY_LANGUAGES: VoiceOption[] = [];
+const EMPTY_VOICES: VoiceOption[] = [];
 
 export const useVoiceCatalog = ({
   provider,
   model,
   capability,
   credentialName,
+  language,
   enabled = true,
 }: VoiceCatalogRequest) => {
   const tenantId = useUserSessionStore(useShallow((state) => state.userSession?.tenantId ?? ""));
-  const isEnabled = enabled && Boolean(tenantId) && Boolean(provider && model);
+  const spaceId = useCurrentFlowStore((state) => state.currentFlow?.spaceId ?? "");
+  const envType = useCurrentFlowStore((state) => (state.currentFlow?.isPublished ? "prod" : "dev"));
+  const providerValue = provider?.trim() || undefined;
+  const modelValue = model?.trim() || undefined;
   const credential = credentialName?.trim() || undefined;
-  const queryKey = [...VOICE_CATALOG_QUERY_KEY, tenantId, provider, model, capability, credential];
-  const query = {
-    provider: provider as string,
-    model: model as string,
+  const selectedLanguage = language && language.trim() ? language : undefined;
+  // IMPORTANT NOTE: realtime is BYOK-only in the worker, so its catalog must not
+  // load the platform account before a credential is selected.
+  const needsCredential =
+    capability === "realtime" && Boolean(providerValue && modelValue) && !credential;
+  const tenantMissing =
+    enabled && !tenantId && Boolean(providerValue) && Boolean(modelValue) && !needsCredential;
+  const isEnabled =
+    enabled &&
+    Boolean(tenantId) &&
+    Boolean(providerValue) &&
+    Boolean(modelValue) &&
+    !needsCredential;
+  const scopeKey = [
+    ...VOICE_CATALOG_QUERY_KEY,
+    tenantId,
+    spaceId ?? "",
+    envType,
+    providerValue ?? "",
+    modelValue ?? "",
+    capability,
+    credential ?? "",
+  ] as const;
+  const baseQuery = {
+    provider: providerValue as string,
+    model: modelValue as string,
     capability,
     credential_name: credential,
   };
 
-  const voicesQuery = useQuery({
-    queryKey: [...queryKey, "voices"],
-    queryFn: () => listVoices(query),
-    enabled: isEnabled,
-    retry: false,
-    staleTime: 60_000,
-  });
-
   const languagesQuery = useQuery({
-    queryKey: [...queryKey, "languages"],
-    queryFn: () => listLanguages(query),
+    queryKey: [...scopeKey, "languages"],
+    queryFn: () => listLanguages(baseQuery),
     enabled: isEnabled,
     retry: false,
     staleTime: 60_000,
   });
 
-  const staticData = provider ? voiceProviderData[provider] : undefined;
+  const languages = useMemo<VoiceOption[]>(() => {
+    if (!isEnabled || !languagesQuery.data?.languages) return EMPTY_LANGUAGES;
+    return languagesQuery.data.languages.map((entry) => ({
+      label: entry.name,
+      value: entry.id,
+    }));
+  }, [isEnabled, languagesQuery.data]);
+
+  const offeredLanguage =
+    isEnabled && selectedLanguage && languages.length > 0
+      ? findOfferedLanguage(languages, selectedLanguage)
+      : null;
+  const isLanguageOffered = Boolean(offeredLanguage);
+  const voicesEnabled = isEnabled && languagesQuery.isSuccess && Boolean(offeredLanguage);
+
+  const voicesQuery = useQuery({
+    queryKey: [...scopeKey, "voices", offeredLanguage ?? ""],
+    queryFn: () =>
+      listVoices({
+        ...baseQuery,
+        language: offeredLanguage as string,
+      }),
+    enabled: voicesEnabled,
+    retry: false,
+    staleTime: 60_000,
+  });
 
   const voices = useMemo<VoiceOption[]>(() => {
-    const liveVoices = voicesQuery.data?.voices;
-    if (liveVoices?.length) {
-      return liveVoices.map((voice) => ({
-        label: voice.name,
-        value: voice.id,
-        sample: voice.sample,
-      }));
-    }
-    return staticData?.voices ?? EMPTY_PROVIDER_DATA.voices;
-  }, [staticData, voicesQuery.data]);
+    if (!voicesEnabled || !voicesQuery.data?.voices) return EMPTY_VOICES;
+    return voicesQuery.data.voices.map((entry) => ({
+      label: entry.name,
+      value: entry.id,
+      sample: entry.sample,
+    }));
+  }, [voicesEnabled, voicesQuery.data]);
 
-  const languages = useMemo(() => {
-    const liveLanguages = languagesQuery.data?.languages;
-    if (liveLanguages?.length) {
-      return liveLanguages.map((language) => ({ label: language.name, value: language.id }));
-    }
-    return staticData?.languages ?? EMPTY_PROVIDER_DATA.languages;
-  }, [staticData, languagesQuery.data]);
+  const languagesError: VoiceCatalogError | null = languagesQuery.isError
+    ? parseVoiceCatalogError(languagesQuery.error)
+    : null;
+  const voicesError: VoiceCatalogError | null =
+    voicesEnabled && voicesQuery.isError ? parseVoiceCatalogError(voicesQuery.error) : null;
 
-  const isLoading = isEnabled && (voicesQuery.isLoading || languagesQuery.isLoading);
-  const isError = isEnabled && (voicesQuery.isError || languagesQuery.isError);
-  const isReady = !isEnabled || !isLoading;
-  const isFallback =
-    isEnabled && !isLoading && !voicesQuery.data?.voices?.length && voices.length > 0;
-  const { refetch: refetchVoices } = voicesQuery;
   const { refetch: refetchLanguages } = languagesQuery;
-  const retry = useCallback(() => {
-    void refetchVoices();
+  const { refetch: refetchVoices } = voicesQuery;
+  const retryLanguages = useCallback(() => {
     void refetchLanguages();
-  }, [refetchVoices, refetchLanguages]);
+  }, [refetchLanguages]);
+  const retryVoices = useCallback(() => {
+    void refetchVoices();
+  }, [refetchVoices]);
+
+  const languagesReady = isEnabled && languagesQuery.isSuccess;
+  const voicesReady = voicesEnabled && voicesQuery.isSuccess;
+  const isLanguagesLoading = isEnabled && languagesQuery.isLoading;
+  const isVoicesLoading = voicesEnabled && voicesQuery.isLoading;
+
+  const effectiveLanguage = offeredLanguage ?? selectedLanguage ?? "";
 
   return useMemo(
-    () => ({ providerData: { voices, languages }, isLoading, isError, isReady, isFallback, retry }),
-    [voices, languages, isLoading, isError, isReady, isFallback, retry],
+    () => ({
+      languages,
+      voices,
+      selectedLanguage: effectiveLanguage,
+      needsCredential,
+      tenantMissing,
+      isEnabled,
+      isLanguageOffered,
+      languagesReady,
+      voicesReady,
+      isLanguagesLoading,
+      isVoicesLoading,
+      languagesError,
+      voicesError,
+      retryLanguages,
+      retryVoices,
+    }),
+    [
+      languages,
+      voices,
+      effectiveLanguage,
+      needsCredential,
+      tenantMissing,
+      isEnabled,
+      isLanguageOffered,
+      languagesReady,
+      voicesReady,
+      isLanguagesLoading,
+      isVoicesLoading,
+      languagesError,
+      voicesError,
+      retryLanguages,
+      retryVoices,
+    ],
   );
 };

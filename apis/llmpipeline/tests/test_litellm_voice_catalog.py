@@ -1,7 +1,7 @@
 """Voice catalog tests for the LiteLLM TTS and realtime paths.
 
-No external provider is called: ElevenLabs HTTP is stubbed and the remaining
-catalogs are provider-defined constants.
+No external provider is called: ElevenLabs HTTP is stubbed, OpenAI, Azure and
+Gemini use their static catalogs, and credential resolution is stubbed per test.
 
 Run from ``apis/llmpipeline``:
 
@@ -10,16 +10,22 @@ Run from ``apis/llmpipeline``:
 from __future__ import annotations
 
 import asyncio
+import json
+import socket
 import uuid
 
+import httpx
 import jwt
-from fastapi import FastAPI
+import pytest
+from fastapi import FastAPI, HTTPException
 from starlette.testclient import TestClient
 
 from app.core.config import settings
 from app.features.auth.authenticated_user import User
+from app.features.custom_tools.custom_tool_executor import ResponseTooLargeError
+from app.features.custom_tools.url_guard import UnsafeUrlError
 from app.features.litellm.core.credentials import CredentialResolution
-from app.features.litellm.voice_catalog import routes, service
+from app.features.litellm.voice_catalog import catalog, routes, service
 from app.features.litellm.voice_catalog.schemas import LanguageInfo, VoiceInfo
 from app.features.litellm.voice_catalog.service import voice_catalog_service
 
@@ -59,62 +65,237 @@ def _client() -> TestClient:
     return client
 
 
-def _stub_elevenlabs_credentials(monkeypatch) -> None:
-    monkeypatch.setattr(
-        service,
-        "resolve_credentials",
-        lambda *args, **kwargs: CredentialResolution(
+@pytest.fixture(autouse=True)
+def credential_calls(monkeypatch):
+    calls: list[dict] = []
+    api_bases = {
+        "elevenlabs": "https://elevenlabs.test/v1",
+        "gemini": "https://gemini.test/v1beta",
+        "openai": "https://openai.test/v1",
+        "azure": "https://azure.test/v1",
+    }
+
+    def _resolve(provider, credential_name, user, **kwargs):
+        calls.append(
+            {
+                "provider": provider,
+                "credential_name": credential_name,
+                "user": user,
+                **kwargs,
+            }
+        )
+        return CredentialResolution(
             kwargs={
-                "api_key": "elevenlabs-test-key",
-                "api_base": "https://elevenlabs.test/v1",
+                "api_key": f"{provider}-key",
+                "api_base": api_bases.get(provider, "https://provider.test/v1"),
             },
-            uses_platform_credentials=False,
-        ),
+            uses_platform_credentials=credential_name is None,
+            credential_name=credential_name,
+        )
+
+    monkeypatch.setattr(service, "resolve_credentials", _resolve)
+    return calls
+
+
+def _models_payload(*languages: str, model: str = "eleven_multilingual_v2"):
+    return [
+        {
+            "model_id": model,
+            "languages": [{"language_id": code, "name": code.upper()} for code in languages],
+        }
+    ]
+
+
+def test_openai_tts_voices_and_languages_use_the_static_catalog(credential_calls):
+    languages_response = _client().get(
+        LANGUAGES_PATH,
+        params={"provider": "openai", "model": "gpt-4o-mini-tts", "capability": "tts"},
     )
 
+    assert languages_response.status_code == 200
+    languages = languages_response.json()
+    assert languages["provider"] == "openai"
+    assert languages["model"] == "gpt-4o-mini-tts"
+    assert languages["capability"] == "tts"
+    assert languages["count"] == len(languages["languages"]) == 57
+    assert {"id": "en", "name": "English"} in languages["languages"]
+    assert {"id": "hi", "name": "Hindi"} in languages["languages"]
 
-def test_openai_tts_voices_use_the_standard_schema():
-    response = _client().get(
+    voices_response = _client().get(
         VOICES_PATH,
-        params={"provider": "openai", "model": "tts-1", "capability": "tts"},
+        params={
+            "provider": "openai",
+            "model": "gpt-4o-mini-tts",
+            "capability": "tts",
+            "language": "en",
+        },
     )
 
-    assert response.status_code == 200
-    body = response.json()
+    assert voices_response.status_code == 200
+    body = voices_response.json()
     assert body["provider"] == "openai"
-    assert body["model"] == "tts-1"
+    assert body["model"] == "gpt-4o-mini-tts"
     assert body["capability"] == "tts"
-    assert body["count"] == len(body["voices"])
+    assert body["count"] == len(body["voices"]) == 13
     assert body["voices"][0] == {"id": "alloy", "name": "Alloy", "sample": None}
+    assert credential_calls == []
 
 
-def test_realtime_capability_is_inferred_from_a_known_model():
+def test_openai_voices_require_an_offered_language():
+    missing = _client().get(VOICES_PATH, params={"provider": "openai", "model": "tts-1"})
+
+    assert missing.status_code == 400
+    assert missing.json()["detail"] == "Language is required."
+
+    rejected = _client().get(
+        VOICES_PATH, params={"provider": "openai", "model": "tts-1", "language": "xx"}
+    )
+
+    assert rejected.status_code == 400
+    assert "Language 'xx' is not supported" in rejected.json()["detail"]
+
+
+def test_openai_tts_models_share_the_static_voice_table(credential_calls):
+    for model, language in (("tts-1", "fr"), ("gpt-4o-mini-tts-2025-12-15", "en")):
+        voices = _client().get(
+            VOICES_PATH,
+            params={"provider": "openai", "model": model, "language": language},
+        ).json()["voices"]
+
+        assert len(voices) == 13
+        assert {"alloy", "shimmer", "ballad", "verse", "marin", "cedar"} <= {
+            voice["id"] for voice in voices
+        }
+
+    assert credential_calls == []
+
+
+def test_openai_realtime_uses_the_smaller_voice_set_with_english_only():
+    languages = _client().get(
+        LANGUAGES_PATH,
+        params={"provider": "openai", "model": "gpt-realtime", "capability": "realtime"},
+    ).json()
+    assert languages["capability"] == "realtime"
+    assert languages["languages"] == [{"id": "en", "name": "English"}]
+    assert languages["count"] == 1
+
+    voices = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": "openai",
+            "model": "gpt-realtime",
+            "capability": "realtime",
+            "language": "en",
+        },
+    ).json()
+    voice_ids = {voice["id"] for voice in voices["voices"]}
+    assert voices["capability"] == "realtime"
+    assert voice_ids == {
+        "alloy",
+        "ash",
+        "ballad",
+        "coral",
+        "echo",
+        "sage",
+        "shimmer",
+        "verse",
+        "marin",
+        "cedar",
+    }
+    assert not {"fable", "onyx", "nova"} & voice_ids
+
+    rejected = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": "openai",
+            "model": "gpt-realtime",
+            "capability": "realtime",
+            "language": "fr",
+        },
+    )
+    assert rejected.status_code == 400
+    assert "Language 'fr' is not supported" in rejected.json()["detail"]
+
+
+def test_openai_capability_mismatches_are_rejected_but_unknown_models_use_static_catalog():
+    capability_mismatch = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": "openai",
+            "model": "gpt-4o",
+            "capability": "tts",
+            "language": "en",
+        },
+    )
+    assert capability_mismatch.status_code == 400
+    assert "not a tts model" in capability_mismatch.json()["detail"]
+
+    unknown = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": "openai",
+            "model": "gpt-not-a-voice-model",
+            "capability": "tts",
+            "language": "en",
+        },
+    )
+    assert unknown.status_code == 200
+    assert unknown.json()["count"] == 13
+
+    wrong_mode = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": "openai",
+            "model": "gpt-realtime",
+            "capability": "tts",
+            "language": "en",
+        },
+    )
+    assert wrong_mode.status_code == 400
+
+
+def test_azure_uses_the_static_openai_table_without_credentials(credential_calls):
     response = _client().get(
         VOICES_PATH,
-        params={"provider": "openai", "model": "gpt-realtime"},
+        params={"provider": "azure", "model": "tts-1", "capability": "tts", "language": "en"},
+    )
+
+    assert response.status_code == 200
+    assert "alloy" in {voice["id"] for voice in response.json()["voices"]}
+
+    realtime = _client().get(
+        LANGUAGES_PATH,
+        params={"provider": "azure", "model": "gpt-realtime", "capability": "realtime"},
+    )
+    assert realtime.status_code == 200
+    assert realtime.json()["capability"] == "realtime"
+    assert realtime.json()["languages"] == [{"id": "en", "name": "English"}]
+    assert credential_calls == []
+
+
+def test_gemini_alias_is_normalized_and_uses_the_static_catalog(credential_calls):
+    response = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": "googlegemini",
+            "model": "gemini-2.5-flash-preview-tts",
+            "capability": "tts",
+            "language": "en",
+        },
     )
 
     assert response.status_code == 200
     body = response.json()
-    assert body["capability"] == "realtime"
-    voice_ids = {voice["id"] for voice in body["voices"]}
-    assert "alloy" in voice_ids
-    assert "fable" not in voice_ids
+    assert body["provider"] == "gemini"
+    assert body["count"] == len(body["voices"]) == 30
+    assert {"id": "puck", "name": "Puck", "sample": None} in body["voices"]
+    assert {"id": "zephyr", "name": "Zephyr", "sample": None} in body["voices"]
+    assert credential_calls == []
 
 
-def test_realtime_capability_is_inferred_from_the_model_name():
+def test_gemini_chat_model_is_accepted_for_realtime():
     response = _client().get(
-        VOICES_PATH,
-        params={"provider": "openai", "model": "gpt-4o-realtime-preview"},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["capability"] == "realtime"
-
-
-def test_gemini_realtime_accepts_a_chat_model_id():
-    response = _client().get(
-        VOICES_PATH,
+        LANGUAGES_PATH,
         params={
             "provider": "googlegemini",
             "model": "gemini-2.5-flash",
@@ -126,203 +307,52 @@ def test_gemini_realtime_accepts_a_chat_model_id():
     body = response.json()
     assert body["provider"] == "gemini"
     assert body["capability"] == "realtime"
+    assert body["count"] == len(body["languages"]) == 30
+    assert {"id": "en", "name": "English"} in body["languages"]
 
 
-def test_gemini_alias_is_normalized_for_tts_voices():
-    response = _client().get(
+def test_gemini_languages_and_voices_are_static_and_language_validated(credential_calls):
+    languages = _client().get(
+        LANGUAGES_PATH,
+        params={"provider": "gemini", "model": "gemini-2.5-flash-preview-tts"},
+    )
+    assert languages.status_code == 200
+    body = languages.json()
+    assert body["count"] == len(body["languages"]) == 30
+    assert {"id": "en", "name": "English"} in body["languages"]
+    assert {"id": "hi", "name": "Hindi"} in body["languages"]
+
+    voices = _client().get(
         VOICES_PATH,
         params={
-            "provider": "googlegemini",
+            "provider": "gemini",
             "model": "gemini-2.5-flash-preview-tts",
-            "capability": "tts",
+            "language": "hi",
         },
     )
+    assert voices.status_code == 200
+    voice_ids = {voice["id"] for voice in voices.json()["voices"]}
+    assert len(voice_ids) == 30
+    assert {"puck", "kore", "zephyr"} <= voice_ids
 
-    assert response.status_code == 200
-    body = response.json()
-    assert body["provider"] == "gemini"
-    assert "puck" in {voice["id"] for voice in body["voices"]}
-
-
-def test_elevenlabs_voices_use_the_provider_preview_url(monkeypatch):
-    _stub_elevenlabs_credentials(monkeypatch)
-    captured: dict = {}
-
-    async def _fetch(path, api_base, api_key):
-        captured.update({"path": path, "api_base": api_base, "api_key": api_key})
-        return {
-            "voices": [
-                {
-                    "voice_id": "voice-1",
-                    "name": "Rachel",
-                    "preview_url": "https://cdn.example/rachel.mp3",
-                }
-            ]
-        }
-
-    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
-
-    response = _client().get(
-        VOICES_PATH,
-        params={"provider": "elevenlabs", "model": "eleven_multilingual_v2"},
-    )
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["voices"] == [
-        {
-            "id": "voice-1",
-            "name": "Rachel",
-            "sample": "https://cdn.example/rachel.mp3",
-        }
-    ]
-    assert captured["path"] == "/voices?page_size=100"
-
-
-def test_elevenlabs_byok_credential_is_trimmed_and_used(monkeypatch):
-    captured: dict = {}
-
-    def _resolve(provider, credential_name, user, **kwargs):
-        captured.update(
-            {
-                "provider": provider,
-                "credential_name": credential_name,
-                **kwargs,
-            }
-        )
-        return CredentialResolution(
-            kwargs={"api_key": "byok-key", "api_base": "https://byok.test/v1"},
-            uses_platform_credentials=False,
-        )
-
-    async def _fetch(path, api_base, api_key):
-        captured.update({"path": path, "api_base": api_base, "api_key": api_key})
-        return {"voices": [{"voice_id": "v1", "name": "Voice"}]}
-
-    monkeypatch.setattr(service, "resolve_credentials", _resolve)
-    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
-
-    response = _client().get(
+    rejected = _client().get(
         VOICES_PATH,
         params={
-            "provider": "elevenlabs",
-            "model": "eleven_multilingual_v2",
-            "credential_name": "  byok-credential  ",
+            "provider": "gemini",
+            "model": "gemini-2.5-flash-preview-tts",
+            "language": "xx",
         },
     )
-
-    assert response.status_code == 200
-    assert captured == {
-        "provider": "elevenlabs",
-        "credential_name": "byok-credential",
-        "model": "eleven_multilingual_v2",
-        "capability": "tts",
-        "path": "/voices?page_size=100",
-        "api_base": "https://byok.test/v1",
-        "api_key": "byok-key",
-    }
+    assert rejected.status_code == 400
+    assert "Language 'xx' is not supported" in rejected.json()["detail"]
+    assert credential_calls == []
 
 
-def test_elevenlabs_voices_follow_pagination(monkeypatch):
-    _stub_elevenlabs_credentials(monkeypatch)
-    paths: list[str] = []
-
-    async def _fetch(path, api_base, api_key):
-        paths.append(path)
-        if len(paths) == 1:
-            return {
-                "voices": [{"voice_id": "voice-1", "name": "Rachel"}],
-                "has_more": True,
-                "next_page_token": "page-2",
-            }
-        return {
-            "voices": [{"voice_id": "voice-2", "name": "Adam"}],
-            "has_more": False,
-        }
-
-    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
-
-    response = _client().get(
-        VOICES_PATH,
-        params={"provider": "elevenlabs", "model": "eleven_multilingual_v2"},
-    )
-
-    assert response.status_code == 200
-    assert [voice["id"] for voice in response.json()["voices"]] == ["voice-1", "voice-2"]
-    assert paths == ["/voices?page_size=100", "/voices?page_size=100&next_page_token=page-2"]
-
-
-def test_elevenlabs_failure_falls_back_to_the_static_catalog(monkeypatch):
-    _stub_elevenlabs_credentials(monkeypatch)
-
-    async def _fetch(*args, **kwargs):
-        raise RuntimeError("provider unavailable")
-
-    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
-
-    response = _client().get(
-        VOICES_PATH,
-        params={"provider": "elevenlabs", "model": "eleven_multilingual_v2"},
-    )
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["count"] == len(body["voices"])
-    assert body["count"] > 0
-    assert body["voices"][0]["sample"] is None
-
-
-def test_elevenlabs_partial_page_failure_keeps_the_live_voices(monkeypatch):
-    _stub_elevenlabs_credentials(monkeypatch)
-
-    async def _fetch(path, api_base, api_key):
-        if "next_page_token" in path:
-            raise RuntimeError("provider unavailable")
-        return {
-            "voices": [{"voice_id": "voice-1", "name": "Rachel"}],
-            "has_more": True,
-            "next_page_token": "page-2",
-        }
-
-    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
-
-    response = _client().get(
-        VOICES_PATH,
-        params={"provider": "elevenlabs", "model": "eleven_multilingual_v2"},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["voices"] == [
-        {"id": "voice-1", "name": "Rachel", "sample": None},
-    ]
-
-
-def test_elevenlabs_v3_fallback_covers_the_full_language_library(monkeypatch):
-    _stub_elevenlabs_credentials(monkeypatch)
-
-    async def _fetch(*args, **kwargs):
-        raise RuntimeError("provider unavailable")
-
-    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
-
-    for model in ("eleven_v3", "ELEVEN_V3"):
-        response = _client().get(
-            LANGUAGES_PATH,
-            params={"provider": "elevenlabs", "model": model},
-        )
-
-        assert response.status_code == 200
-        body = response.json()
-        assert len(body["languages"]) >= 70
-        assert {"id": "zu", "name": "Zulu"} in body["languages"]
-
-
-def test_elevenlabs_languages_come_from_the_selected_model(monkeypatch):
-    _stub_elevenlabs_credentials(monkeypatch)
+def test_elevenlabs_languages_come_from_the_selected_model(monkeypatch, credential_calls):
     captured: dict = {}
 
     async def _fetch(path, api_base, api_key):
-        captured["path"] = path
+        captured.update({"path": path, "api_base": api_base, "api_key": api_key})
         return [
             {
                 "model_id": "eleven_other",
@@ -345,87 +375,430 @@ def test_elevenlabs_languages_come_from_the_selected_model(monkeypatch):
     )
 
     assert response.status_code == 200
-    body = response.json()
-    assert body["languages"] == [
+    assert response.json()["languages"] == [
         {"id": "en", "name": "English"},
         {"id": "hi", "name": "Hindi"},
     ]
-    assert captured["path"] == "/models"
+    assert captured == {
+        "path": "/v1/models",
+        "api_base": "https://elevenlabs.test/v1",
+        "api_key": "elevenlabs-key",
+    }
+    assert credential_calls[-1]["provider"] == "elevenlabs"
+    assert credential_calls[-1]["model"] == "eleven_multilingual_v2"
+    assert credential_calls[-1]["capability"] == "tts"
 
 
-def test_openai_realtime_languages_are_english_only():
+def test_elevenlabs_language_failure_has_no_static_fallback_and_logs_no_text(monkeypatch):
+    secret = "sk_" + "b" * 32
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        service.logger,
+        "warning",
+        lambda message, *args, **kwargs: warnings.append(message % args),
+    )
+
+    async def _fetch(path, api_base, api_key):
+        raise RuntimeError(f"Illegal header value b'{secret}  '")
+
+    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
+
     response = _client().get(
         LANGUAGES_PATH,
-        params={"provider": "openai", "model": "gpt-realtime", "capability": "realtime"},
+        params={"provider": "elevenlabs", "model": "eleven_v3"},
     )
 
-    assert response.status_code == 200
-    assert response.json()["languages"] == [{"id": "en", "name": "English"}]
-
-
-def test_azure_uses_the_openai_voice_catalog():
-    response = _client().get(
-        VOICES_PATH,
-        params={"provider": "azure", "model": "tts-1", "capability": "tts"},
+    assert response.status_code == 502
+    assert response.json()["detail"] == (
+        "The ElevenLabs voice catalog is unavailable. Try again later."
     )
-
-    assert response.status_code == 200
-    assert "alloy" in {voice["id"] for voice in response.json()["voices"]}
-
-
-def test_unsupported_provider_is_rejected():
-    response = _client().get(
-        VOICES_PATH,
-        params={"provider": "anthropic", "model": "claude-4.5-sonnet-20250929"},
-    )
-
-    assert response.status_code == 400
-    assert "Unsupported voice provider" in response.json()["detail"]
+    assert warnings == [
+        "[LLM-V2] ElevenLabs language catalog unavailable: RuntimeError"
+    ]
 
 
-def test_model_capability_mismatch_is_rejected():
-    response = _client().get(
-        VOICES_PATH,
-        params={"provider": "openai", "model": "gpt-4o", "capability": "tts"},
-    )
+def test_elevenlabs_unknown_model_is_rejected(monkeypatch):
+    async def _fetch(path, api_base, api_key):
+        return [
+            {
+                "model_id": "eleven_multilingual_v2",
+                "languages": [{"language_id": "en", "name": "English"}],
+            }
+        ]
 
-    assert response.status_code == 400
-    assert "not a tts model" in response.json()["detail"]
+    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
 
-
-def test_stt_model_is_rejected_for_tts_voices():
-    response = _client().get(
-        VOICES_PATH,
-        params={"provider": "elevenlabs", "model": "scribe_v2", "capability": "tts"},
-    )
-
-    assert response.status_code == 400
-    assert "not a tts model" in response.json()["detail"]
-
-
-def test_unsupported_capability_is_rejected():
-    response = _client().get(
-        VOICES_PATH,
-        params={"provider": "openai", "model": "tts-1", "capability": "embedding"},
-    )
-
-    assert response.status_code == 400
-
-
-def test_languages_use_the_standard_schema():
     response = _client().get(
         LANGUAGES_PATH,
-        params={"provider": "gemini", "model": "gemini-2.5-flash-preview-tts"},
+        params={"provider": "elevenlabs", "model": "eleven_unknown"},
+    )
+
+    assert response.status_code == 400
+    assert "Unsupported voice model" in response.json()["detail"]
+
+
+def test_elevenlabs_voices_require_offered_language_and_filter_by_language(monkeypatch):
+    paths: list[str] = []
+
+    async def _fetch(path, api_base, api_key):
+        paths.append(path)
+        if path == "/v1/models":
+            return _models_payload("en", "hi")
+        return {
+            "voices": [
+                {
+                    "voice_id": "voice-1",
+                    "name": "Rachel",
+                    "preview_url": "https://cdn.example/rachel.mp3",
+                }
+            ],
+            "has_more": False,
+        }
+
+    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
+
+    unsupported = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": "elevenlabs",
+            "model": "eleven_multilingual_v2",
+            "language": "fr",
+        },
+    )
+    assert unsupported.status_code == 400
+    assert paths == ["/v1/models"]
+
+    paths.clear()
+    response = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": "elevenlabs",
+            "model": "eleven_multilingual_v2",
+            "language": "hi",
+        },
     )
 
     assert response.status_code == 200
-    body = response.json()
-    assert body["count"] == len(body["languages"])
-    assert {"id": "en", "name": "English"} in body["languages"]
+    assert response.json()["voices"] == [
+        {
+            "id": "voice-1",
+            "name": "Rachel",
+            "sample": "https://cdn.example/rachel.mp3",
+        }
+    ]
+    assert paths == ["/v1/models", "/v2/voices?page_size=100&language=hi"]
 
 
-def test_service_returns_provider_name_and_model_for_languages():
-    result = asyncio.run(
+def test_elevenlabs_offered_language_without_voices_returns_empty_list(monkeypatch):
+    paths: list[str] = []
+
+    async def _fetch(path, api_base, api_key):
+        paths.append(path)
+        if path == "/v1/models":
+            return _models_payload("en", "ja")
+        return {"voices": [], "has_more": False}
+
+    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
+
+    response = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": "elevenlabs",
+            "model": "eleven_multilingual_v2",
+            "language": "ja",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["voices"] == []
+    assert paths == ["/v1/models", "/v2/voices?page_size=100&language=ja"]
+
+
+def test_elevenlabs_voices_follow_pagination(monkeypatch):
+    paths: list[str] = []
+
+    async def _fetch(path, api_base, api_key):
+        paths.append(path)
+        if path == "/v1/models":
+            return _models_payload("en")
+        if "next_page_token=" not in path:
+            return {
+                "voices": [{"voice_id": "voice-1", "name": "Rachel"}],
+                "has_more": True,
+                "next_page_token": "page-2",
+            }
+        return {
+            "voices": [{"voice_id": "voice-2", "name": "Adam"}],
+            "has_more": False,
+        }
+
+    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
+
+    response = _client().get(
+        VOICES_PATH,
+        params={"provider": "elevenlabs", "model": "eleven_multilingual_v2", "language": "en"},
+    )
+
+    assert response.status_code == 200
+    assert [voice["id"] for voice in response.json()["voices"]] == ["voice-1", "voice-2"]
+    assert paths == [
+        "/v1/models",
+        "/v2/voices?page_size=100&language=en",
+        "/v2/voices?page_size=100&language=en&next_page_token=page-2",
+    ]
+
+
+def test_elevenlabs_later_page_failure_returns_error_not_partial_voices(monkeypatch):
+    async def _fetch(path, api_base, api_key):
+        if path == "/v1/models":
+            return _models_payload("en")
+        if "next_page_token=" not in path:
+            return {
+                "voices": [{"voice_id": "voice-1", "name": "Rachel"}],
+                "has_more": True,
+                "next_page_token": "page-2",
+            }
+        raise RuntimeError("provider unavailable")
+
+    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
+
+    response = _client().get(
+        VOICES_PATH,
+        params={"provider": "elevenlabs", "model": "eleven_multilingual_v2", "language": "en"},
+    )
+
+    assert response.status_code == 502
+    assert "voices" not in response.json()
+
+
+def test_elevenlabs_incomplete_or_malformed_pages_are_errors(monkeypatch):
+    async def _missing_token(path, api_base, api_key):
+        if path == "/v1/models":
+            return _models_payload("en")
+        return {"voices": [], "has_more": True}
+
+    monkeypatch.setattr(service, "_fetch_elevenlabs", _missing_token)
+    missing = _client().get(
+        VOICES_PATH,
+        params={"provider": "elevenlabs", "model": "eleven_multilingual_v2", "language": "en"},
+    )
+    assert missing.status_code == 502
+    assert "incomplete page" in missing.json()["detail"]
+
+    async def _malformed(path, api_base, api_key):
+        if path == "/v1/models":
+            return _models_payload("en")
+        return {"voices": "not-a-list"}
+
+    monkeypatch.setattr(service, "_fetch_elevenlabs", _malformed)
+    malformed = _client().get(
+        VOICES_PATH,
+        params={"provider": "elevenlabs", "model": "eleven_multilingual_v2", "language": "en"},
+    )
+    assert malformed.status_code == 502
+    assert "invalid response" in malformed.json()["detail"]
+
+
+def test_elevenlabs_list_voices_resolves_credentials_once(monkeypatch, credential_calls):
+    paths: list[str] = []
+
+    async def _fetch(path, api_base, api_key):
+        paths.append(path)
+        if path == "/v1/models":
+            return _models_payload("en")
+        return {"voices": [{"voice_id": "v1", "name": "Voice"}], "has_more": False}
+
+    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
+
+    response = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": "elevenlabs",
+            "model": "eleven_multilingual_v2",
+            "credential_name": "  byok-credential  ",
+            "language": "en",
+        },
+    )
+
+    assert response.status_code == 200
+    assert paths == ["/v1/models", "/v2/voices?page_size=100&language=en"]
+    assert len(credential_calls) == 1
+    assert credential_calls[0]["credential_name"] == "byok-credential"
+
+
+def test_elevenlabs_byok_credential_is_trimmed_and_used(monkeypatch):
+    captured: dict = {}
+
+    def _resolve(provider, credential_name, user, **kwargs):
+        captured.update(
+            {
+                "provider": provider,
+                "credential_name": credential_name,
+                **kwargs,
+            }
+        )
+        return CredentialResolution(
+            kwargs={"api_key": "  byok-key  ", "api_base": "https://byok.test/v1"},
+            uses_platform_credentials=False,
+        )
+
+    async def _fetch(path, api_base, api_key):
+        captured.update({"path": path, "api_base": api_base, "api_key": api_key})
+        if path == "/v1/models":
+            return _models_payload("en")
+        return {"voices": [{"voice_id": "v1", "name": "Voice"}], "has_more": False}
+
+    monkeypatch.setattr(service, "resolve_credentials", _resolve)
+    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
+
+    response = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": "elevenlabs",
+            "model": "eleven_multilingual_v2",
+            "credential_name": "  byok-credential  ",
+            "language": "en",
+        },
+    )
+
+    assert response.status_code == 200
+    assert captured["provider"] == "elevenlabs"
+    assert captured["credential_name"] == "byok-credential"
+    assert captured["model"] == "eleven_multilingual_v2"
+    assert captured["capability"] == "tts"
+    assert captured["api_key"] == "byok-key"
+    assert captured["api_base"] == "https://byok.test/v1"
+
+
+def test_credentials_resolution_failures_are_distinct(monkeypatch):
+    elevenlabs = {"provider": "elevenlabs", "model": "eleven_multilingual_v2"}
+
+    def _no_key(*args, **kwargs):
+        return CredentialResolution(kwargs={}, uses_platform_credentials=True)
+
+    monkeypatch.setattr(service, "resolve_credentials", _no_key)
+    missing = _client().get(LANGUAGES_PATH, params=elevenlabs)
+    assert missing.status_code == 400
+    assert missing.json()["detail"] == "No valid credentials found."
+
+    def _invalid(*args, **kwargs):
+        raise HTTPException(status_code=400, detail="No valid credentials found.")
+
+    monkeypatch.setattr(service, "resolve_credentials", _invalid)
+    invalid = _client().get(LANGUAGES_PATH, params=elevenlabs)
+    assert invalid.status_code == 400
+    assert invalid.json()["detail"] == "No valid credentials found."
+
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        service.logger,
+        "warning",
+        lambda message, *args, **kwargs: warnings.append(message % args),
+    )
+
+    def _broken(*args, **kwargs):
+        raise RuntimeError("vault secret=abc123 failed")
+
+    monkeypatch.setattr(service, "resolve_credentials", _broken)
+    broken = _client().get(LANGUAGES_PATH, params=elevenlabs)
+    assert broken.status_code == 502
+    assert broken.json()["detail"] == (
+        "The selected credential could not be loaded. Try again later."
+    )
+    assert warnings == ["[LLM-V2] ElevenLabs credentials unavailable: RuntimeError"]
+
+
+def test_credentials_are_scoped_per_provider_model_capability_and_user(
+    monkeypatch, credential_calls
+):
+    payload = [
+        {
+            "model_id": "eleven_multilingual_v2",
+            "languages": [{"language_id": "en", "name": "English"}],
+        },
+        {
+            "model_id": "eleven_v3",
+            "languages": [{"language_id": "en", "name": "English"}],
+        },
+    ]
+
+    async def _fetch(path, api_base, api_key):
+        return payload
+
+    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
+    user = _user()
+    asyncio.run(
+        voice_catalog_service.list_languages(
+            "elevenlabs", "eleven_multilingual_v2", "tts", "credential-a", user
+        )
+    )
+    asyncio.run(
+        voice_catalog_service.list_languages(
+            "elevenlabs", "eleven_v3", "tts", "credential-b", user
+        )
+    )
+
+    assert credential_calls[0]["provider"] == "elevenlabs"
+    assert credential_calls[0]["credential_name"] == "credential-a"
+    assert credential_calls[0]["model"] == "eleven_multilingual_v2"
+    assert credential_calls[0]["capability"] == "tts"
+    assert credential_calls[0]["user"] is user
+    assert credential_calls[1]["provider"] == "elevenlabs"
+    assert credential_calls[1]["credential_name"] == "credential-b"
+    assert credential_calls[1]["model"] == "eleven_v3"
+    assert credential_calls[1]["capability"] == "tts"
+    assert credential_calls[1]["user"] is user
+
+
+def test_elevenlabs_provider_errors_are_distinct(monkeypatch):
+    def _http_error(status: int) -> httpx.HTTPStatusError:
+        request = httpx.Request("GET", "https://elevenlabs.test/v1/models")
+        return httpx.HTTPStatusError(
+            "failed", request=request, response=httpx.Response(status, request=request)
+        )
+
+    def _raise(error: Exception):
+        async def _fetch(path, api_base, api_key):
+            raise error
+
+        monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
+        return _client().get(
+            LANGUAGES_PATH,
+            params={"provider": "elevenlabs", "model": "eleven_multilingual_v2"},
+        )
+
+    rejected = _raise(_http_error(401))
+    assert rejected.status_code == 400
+    assert "credential was rejected" in rejected.json()["detail"]
+
+    forbidden = _raise(_http_error(403))
+    assert forbidden.status_code == 400
+    assert "credential was rejected" in forbidden.json()["detail"]
+
+    limited = _raise(_http_error(429))
+    assert limited.status_code == 429
+    assert "rate limit" in limited.json()["detail"]
+
+    bad_request = _raise(_http_error(400))
+    assert bad_request.status_code == 400
+    assert "rejected by the provider" in bad_request.json()["detail"]
+
+    outage = _raise(_http_error(503))
+    assert outage.status_code == 502
+    assert "unavailable" in outage.json()["detail"]
+
+    assert service._error_summary(_http_error(401)) == "HTTPStatusError status=401"
+
+
+def test_elevenlabs_root_accepts_versioned_or_bare_bases():
+    assert service._elevenlabs_root("https://api.elevenlabs.io") == "https://api.elevenlabs.io"
+    assert service._elevenlabs_root("https://api.elevenlabs.io/") == "https://api.elevenlabs.io"
+    assert service._elevenlabs_root("https://api.elevenlabs.io/v1/") == "https://api.elevenlabs.io"
+    assert service._elevenlabs_root("https://api.elevenlabs.io/v2") == "https://api.elevenlabs.io"
+
+
+def test_service_returns_provider_name_model_and_typed_responses():
+    languages = asyncio.run(
         voice_catalog_service.list_languages(
             "googlegemini",
             "gemini-2.5-flash-preview-tts",
@@ -434,79 +807,441 @@ def test_service_returns_provider_name_and_model_for_languages():
             _user(),
         )
     )
-
-    assert result.provider == "gemini"
-    assert result.model == "gemini-2.5-flash-preview-tts"
-    assert result.capability == "tts"
-    assert isinstance(result.languages[0], LanguageInfo)
-    assert isinstance(
-        asyncio.run(
-            voice_catalog_service.list_voices(
-                "openai",
-                "tts-1",
-                "tts",
-                None,
-                _user(),
-            )
-        ).voices[0],
-        VoiceInfo,
+    voices = asyncio.run(
+        voice_catalog_service.list_voices(
+            "openai",
+            "tts-1",
+            "tts",
+            None,
+            "en",
+            _user(),
+        )
     )
 
+    assert languages.provider == "gemini"
+    assert languages.model == "gemini-2.5-flash-preview-tts"
+    assert languages.capability == "tts"
+    assert isinstance(languages.languages[0], LanguageInfo)
+    assert voices.provider == "openai"
+    assert isinstance(voices.voices[0], VoiceInfo)
 
-def test_elevenlabs_catalog_requests_always_include_the_version_prefix():
-    assert service._elevenlabs_base("https://api.elevenlabs.io") == "https://api.elevenlabs.io/v1"
-    assert service._elevenlabs_base("https://api.elevenlabs.io/") == "https://api.elevenlabs.io/v1"
-    assert service._elevenlabs_base("https://api.elevenlabs.io/v1/") == "https://api.elevenlabs.io/v1"
+
+def test_unsupported_providers_capabilities_and_models_are_rejected():
+    provider = _client().get(
+        VOICES_PATH,
+        params={"provider": "anthropic", "model": "claude-4.5-sonnet-20250929", "language": "en"},
+    )
+    assert provider.status_code == 400
+    assert "Unsupported voice provider" in provider.json()["detail"]
+
+    capability = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": "openai",
+            "model": "tts-1",
+            "capability": "embedding",
+            "language": "en",
+        },
+    )
+    assert capability.status_code == 400
+
+    stt = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": "elevenlabs",
+            "model": "scribe_v2",
+            "capability": "tts",
+            "language": "en",
+        },
+    )
+    assert stt.status_code == 400
+    assert "not a tts model" in stt.json()["detail"]
 
 
-def test_elevenlabs_key_whitespace_is_stripped_before_the_request(monkeypatch):
-    captured: dict = {}
-    monkeypatch.setattr(
-        service,
-        "resolve_credentials",
-        lambda *args, **kwargs: CredentialResolution(
-            kwargs={"api_key": "  sk_" + "a" * 32 + "  ", "api_base": "https://byok.test/v1"},
-            uses_platform_credentials=False,
+def test_static_tables_cover_non_elevenlabs_providers_only():
+    assert len(catalog.static_voices("openai", "tts")) == 13
+    assert len(catalog.static_voices("openai", "realtime")) == 10
+    assert len(catalog.static_voices("azure", "tts")) == 13
+    assert len(catalog.static_voices("gemini", "tts")) == 30
+    assert catalog.static_voices("gemini", "tts")[0] == VoiceInfo(
+        id="zephyr", name="Zephyr"
+    )
+    assert catalog.static_voices("elevenlabs", "tts") == []
+    assert catalog.static_voices("elevenlabs", "realtime") == []
+
+    assert len(catalog.static_languages("openai", "tts-1", "tts")) == 57
+    assert catalog.static_languages("openai", "gpt-realtime", "realtime") == [
+        LanguageInfo(id="en", name="English")
+    ]
+    assert len(catalog.static_languages("gemini", "gemini-2.5-flash-preview-tts", "tts")) == 30
+    assert catalog.static_languages("elevenlabs", "eleven_multilingual_v2", "tts") == []
+
+
+class _FakeClient:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
+@pytest.mark.parametrize(
+    ("fetcher", "path", "api_base", "label"),
+    [
+        (
+            service._fetch_elevenlabs,
+            "/v1/models",
+            "http://127.0.0.1:5401/api",
+            "ElevenLabs",
         ),
+        (
+            service._fetch_elevenlabs,
+            "/v1/models",
+            "http://169.254.169.254/latest/meta-data",
+            "ElevenLabs",
+        ),
+        (service._fetch_elevenlabs, "/v1/models", "file:///etc/passwd", "ElevenLabs"),
+        (
+            service._fetch_elevenlabs,
+            "/v1/models",
+            "https://user:pass@api.example.com",
+            "ElevenLabs",
+        ),
+        (
+            service._fetch_elevenlabs,
+            "/v1/models",
+            "https://api.elevenlabs.io?x=/v1/models",
+            "ElevenLabs",
+        ),
+        (
+            service._fetch_elevenlabs,
+            "/v1/models",
+            "https://api.elevenlabs.io/v1#frag",
+            "ElevenLabs",
+        ),
+        (
+            service._fetch_elevenlabs,
+            "/v1/models",
+            "https://api.elevenlabs.io:bad",
+            "ElevenLabs",
+        ),
+    ],
+)
+def test_live_catalog_fetches_reject_unsafe_or_malformed_credential_addresses(
+    monkeypatch, fetcher, path, api_base, label
+):
+    def _unexpected_client():
+        raise AssertionError(
+            "unsafe credential addresses must be rejected before fetching"
+        )
+
+    monkeypatch.setattr(service, "create_client", _unexpected_client)
+
+    with pytest.raises(HTTPException) as raised:
+        asyncio.run(fetcher(path, api_base, "api-key"))
+
+    assert raised.value.status_code == 400
+    assert label in raised.value.detail
+
+
+@pytest.mark.parametrize(
+    (
+        "fetcher",
+        "path",
+        "api_base",
+        "expected_url",
+        "expected_params",
+        "expected_request_url",
+        "expected_headers",
+    ),
+    [
+        (
+            service._fetch_elevenlabs,
+            "/v1/models",
+            "https://93.184.216.34/v1",
+            "https://93.184.216.34/v1/models",
+            {},
+            "https://93.184.216.34/v1/models",
+            {"xi-api-key": "api-key"},
+        ),
+        (
+            service._fetch_elevenlabs,
+            "/v2/voices?page_size=100&language=en",
+            "https://93.184.216.34/v1",
+            "https://93.184.216.34/v2/voices",
+            {"page_size": "100", "language": "en"},
+            "https://93.184.216.34/v2/voices?page_size=100&language=en",
+            {"xi-api-key": "api-key"},
+        ),
+    ],
+)
+def test_live_catalog_fetches_use_the_public_host_client_and_capped_sender(
+    monkeypatch,
+    fetcher,
+    path,
+    api_base,
+    expected_url,
+    expected_params,
+    expected_request_url,
+    expected_headers,
+):
+    calls: list[dict] = []
+    clients: list[_FakeClient] = []
+
+    def _make_client():
+        client = _FakeClient()
+        clients.append(client)
+        return client
+
+    async def _send(client, **kwargs):
+        calls.append({"client": client, **kwargs})
+        return 200, b'{"voices": []}'
+
+    monkeypatch.setattr(service, "create_client", _make_client)
+    monkeypatch.setattr(service, "send_capped_request", _send)
+
+    result = asyncio.run(fetcher(path, api_base, "api-key"))
+
+    assert result == {"voices": []}
+    assert calls == [
+        {
+            "client": clients[0],
+            "method": "GET",
+            "url": expected_url,
+            "headers": expected_headers,
+            "params": expected_params,
+            "json_body": None,
+        }
+    ]
+    request = httpx.Request(
+        "GET", calls[0]["url"], params=calls[0]["params"]
+    )
+    assert str(request.url) == expected_request_url
+
+
+def test_live_catalog_fetches_accept_public_nat64_provider_addresses(monkeypatch):
+    async def fake_getaddrinfo(host, port):
+        return [
+            (
+                socket.AF_INET6,
+                socket.SOCK_STREAM,
+                6,
+                "",
+                ("64:ff9b::2208:b8bf", 0),
+            ),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("34.8.184.191", 0)),
+        ]
+
+    calls: list[dict] = []
+
+    async def _send(client, **kwargs):
+        calls.append(kwargs)
+        return 200, b'{"voices": []}'
+
+    monkeypatch.setattr(service, "create_client", lambda: _FakeClient())
+    monkeypatch.setattr(service, "send_capped_request", _send)
+
+    async def _fetch():
+        monkeypatch.setattr(
+            asyncio.get_running_loop(), "getaddrinfo", fake_getaddrinfo
+        )
+        return await service._fetch_elevenlabs(
+            "/v1/models", "https://api.elevenlabs.io", "api-key"
+        )
+
+    assert asyncio.run(_fetch()) == {"voices": []}
+    assert calls[0]["url"] == "https://api.elevenlabs.io/v1/models"
+
+
+def test_live_catalog_fetches_reject_oversize_provider_responses(monkeypatch):
+    async def _send(client, **kwargs):
+        raise ResponseTooLargeError()
+
+    monkeypatch.setattr(service, "create_client", lambda: _FakeClient())
+    monkeypatch.setattr(service, "send_capped_request", _send)
+
+    with pytest.raises(HTTPException) as raised:
+        asyncio.run(
+            service._fetch_elevenlabs(
+                "/v1/models", "https://93.184.216.34/v1", "api-key"
+            )
+        )
+
+    assert raised.value.status_code == 502
+    assert "too large" in raised.value.detail
+
+
+def test_live_catalog_fetches_keep_provider_http_status_errors(monkeypatch):
+    async def _send(client, **kwargs):
+        return 429, b""
+
+    monkeypatch.setattr(service, "create_client", lambda: _FakeClient())
+    monkeypatch.setattr(service, "send_capped_request", _send)
+
+    with pytest.raises(httpx.HTTPStatusError) as raised:
+        asyncio.run(
+            service._fetch_elevenlabs(
+                "/v1/models", "https://93.184.216.34/v1", "api-key"
+            )
+        )
+
+    assert raised.value.response.status_code == 429
+
+
+@pytest.mark.parametrize("status_code", [302, 304])
+def test_live_catalog_fetches_treat_non_success_statuses_as_errors(
+    monkeypatch, status_code
+):
+    async def _send(client, **kwargs):
+        return status_code, b'{"voices": []}'
+
+    monkeypatch.setattr(service, "create_client", lambda: _FakeClient())
+    monkeypatch.setattr(service, "send_capped_request", _send)
+
+    with pytest.raises(httpx.HTTPStatusError) as raised:
+        asyncio.run(
+            service._fetch_elevenlabs(
+                "/v1/models", "https://93.184.216.34/v1", "api-key"
+            )
+        )
+
+    assert raised.value.response.status_code == status_code
+
+
+def test_live_catalog_fetches_map_malformed_json_to_a_fixed_error(monkeypatch):
+    async def _send(client, **kwargs):
+        return 200, b"not json"
+
+    monkeypatch.setattr(service, "create_client", lambda: _FakeClient())
+    monkeypatch.setattr(service, "send_capped_request", _send)
+
+    with pytest.raises(HTTPException) as raised:
+        asyncio.run(
+            service._fetch_elevenlabs(
+                "/v1/models", "https://93.184.216.34/v1", "api-key"
+            )
+        )
+
+    assert raised.value.status_code == 502
+    assert raised.value.detail == (
+        "The ElevenLabs voice catalog returned an invalid response."
     )
 
-    async def _fetch(path, api_base, api_key):
-        captured["api_key"] = api_key
-        return {"voices": []}
 
-    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
+@pytest.mark.parametrize(
+    ("error", "expected_detail"),
+    [
+        (
+            UnsafeUrlError("URL resolves to a non-public address."),
+            "The ElevenLabs credential address must be a public http(s) address.",
+        ),
+        (
+            httpx.InvalidURL("invalid url"),
+            "The ElevenLabs credential address is not a valid provider base URL.",
+        ),
+    ],
+)
+def test_live_catalog_fetches_map_connect_time_url_errors_to_400(
+    monkeypatch, error, expected_detail
+):
+    async def _send(client, **kwargs):
+        raise error
 
-    _client().get(VOICES_PATH, params={"provider": "elevenlabs", "model": "eleven_multilingual_v2"})
+    monkeypatch.setattr(service, "create_client", lambda: _FakeClient())
+    monkeypatch.setattr(service, "send_capped_request", _send)
 
-    assert captured["api_key"] == "sk_" + "a" * 32
+    with pytest.raises(HTTPException) as raised:
+        asyncio.run(
+            service._fetch_elevenlabs(
+                "/v1/models", "https://93.184.216.34/v1", "api-key"
+            )
+        )
+
+    assert raised.value.status_code == 400
+    assert raised.value.detail == expected_detail
 
 
-def test_elevenlabs_failure_logs_the_error_type_and_never_its_text(monkeypatch):
-    secret = "sk_" + "b" * 32
-    _stub_elevenlabs_credentials(monkeypatch)
-    warnings: list[str] = []
-    monkeypatch.setattr(
-        service.logger,
-        "warning",
-        lambda message, *args, **kwargs: warnings.append(message % args),
+def test_catalog_route_rejects_non_public_elevenlabs_credential_addresses(
+    monkeypatch,
+):
+    def _resolve(provider, credential_name, user, **kwargs):
+        return CredentialResolution(
+            kwargs={
+                "api_key": "secret-key",
+                "api_base": "http://127.0.0.1:5401/api/vault-credential/list?x=",
+            },
+            uses_platform_credentials=False,
+            credential_name=credential_name,
+        )
+
+    def _unexpected_client():
+        raise AssertionError(
+            "unsafe credential addresses must be rejected before fetching"
+        )
+
+    monkeypatch.setattr(service, "resolve_credentials", _resolve)
+    monkeypatch.setattr(service, "create_client", _unexpected_client)
+
+    response = _client().get(
+        LANGUAGES_PATH,
+        params={
+            "provider": "elevenlabs",
+            "model": "eleven_multilingual_v2",
+            "capability": "tts",
+            "credential_name": "bad-host-credential",
+        },
     )
 
-    async def _fetch(*args, **kwargs):
-        raise RuntimeError(f"Illegal header value b'{secret}  '")
-
-    monkeypatch.setattr(service, "_fetch_elevenlabs", _fetch)
-
-    _client().get(VOICES_PATH, params={"provider": "elevenlabs", "model": "eleven_multilingual_v2"})
-
-    assert warnings == ["[LLM-V2] ElevenLabs voice catalog unavailable: RuntimeError"]
+    assert response.status_code == 400
+    assert "ElevenLabs" in response.json()["detail"]
+    assert "127.0.0.1" not in response.json()["detail"]
+    assert "secret-key" not in response.json()["detail"]
 
 
-def test_elevenlabs_http_failure_logs_the_status_code(monkeypatch):
-    import httpx
+@pytest.mark.parametrize(
+    ("provider", "model", "capability", "language"),
+    [
+        ("openai", "tts-1", "tts", "en"),
+        ("azure", "gpt-realtime", "realtime", "en"),
+        ("gemini", "gemini-2.5-flash-preview-tts", "tts", "en"),
+    ],
+)
+def test_static_providers_ignore_credentials_and_never_call_provider_http(
+    monkeypatch, provider, model, capability, language
+):
+    def _unexpected_resolve(*args, **kwargs):
+        raise AssertionError("static providers must not resolve credentials")
 
-    request = httpx.Request("GET", "https://elevenlabs.test/v1/models")
-    error = httpx.HTTPStatusError(
-        "401 for url", request=request, response=httpx.Response(401, request=request)
+    def _unexpected_client():
+        raise AssertionError("static providers must not create HTTP clients")
+
+    monkeypatch.setattr(service, "resolve_credentials", _unexpected_resolve)
+    monkeypatch.setattr(service, "create_client", _unexpected_client)
+
+    languages = _client().get(
+        LANGUAGES_PATH,
+        params={
+            "provider": provider,
+            "model": model,
+            "capability": capability,
+            "credential_name": "bad-host-credential",
+        },
+    )
+    voices = _client().get(
+        VOICES_PATH,
+        params={
+            "provider": provider,
+            "model": model,
+            "capability": capability,
+            "credential_name": "bad-host-credential",
+            "language": language,
+        },
     )
 
-    assert service._error_summary(error) == "HTTPStatusError status=401"
+    assert languages.status_code == 200
+    assert voices.status_code == 200
+    expected = catalog.static_voices(provider, capability)
+    assert len(expected) > 0
+    assert voices.json()["voices"] == [
+        {"id": voice.id, "name": voice.name, "sample": None} for voice in expected
+    ]

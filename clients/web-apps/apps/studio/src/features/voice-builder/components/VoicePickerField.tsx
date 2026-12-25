@@ -115,6 +115,8 @@ type VoicePickerFieldProps = {
   /** Adds play buttons when the provider can preview its voices. */
   preview?: VoicePreviewRequest;
   label?: string;
+  disabled?: boolean;
+  placeholder?: string;
 };
 
 /** Compact voice picker: the chosen voice in one row, every voice in a searchable popover. */
@@ -123,6 +125,8 @@ export const VoicePickerField = ({
   voices,
   preview,
   label = "Voice",
+  disabled = false,
+  placeholder = "Pick a voice",
 }: VoicePickerFieldProps) => {
   const { control } = useFormContext();
   const [open, setOpen] = useState(false);
@@ -137,23 +141,29 @@ export const VoicePickerField = ({
 
         return (
           <FormItem size="sm">
-            <FormLabelExt size="sm" label={label} />
+            <FormLabelExt size="sm" label={label} disabled={disabled} />
             <div className="flex flex-wrap items-center gap-1.5">
-              <Popover open={open} onOpenChange={setOpen}>
+              <Popover
+                open={disabled ? false : open}
+                onOpenChange={(next) => {
+                  if (!disabled) setOpen(next);
+                }}
+              >
                 <FormControl>
                   <PopoverTrigger asChild>
                     <Button
                       variant="field"
                       role="combobox"
                       aria-label={label}
-                      aria-expanded={open}
+                      aria-expanded={disabled ? false : open}
+                      disabled={disabled}
                       className="h-8 min-w-0 flex-1 justify-between gap-2 px-2.5 text-xs"
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         {selectedParts ? (
                           <VoiceAvatar name={selectedParts.name} className="size-5 text-3xs" />
                         ) : null}
-                        <span className="truncate">{selectedParts?.name ?? "Pick a voice"}</span>
+                        <span className="truncate">{selectedParts?.name ?? placeholder}</span>
                         {selectedParts?.traits && (
                           <span className="truncate font-normal text-muted-foreground">
                             {selectedParts.traits}

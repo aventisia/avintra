@@ -29,6 +29,8 @@ _BLOCKED_IPV4_NETWORKS = (
     ipaddress.ip_network("240.0.0.0/4"),
 )
 
+_NAT64_WELL_KNOWN_PREFIX = ipaddress.ip_network("64:ff9b::/96")
+
 _BLOCKED_IPV6_NETWORKS = (
     ipaddress.ip_network("::/128"),
     ipaddress.ip_network("::1/128"),
@@ -148,11 +150,23 @@ def _getaddrinfo_with_timeout(host: str) -> list[tuple]:
         raise UnsafeUrlError(f"Unable to resolve host '{host}'.") from exc
 
 
+def _embedded_ipv4(
+    address: ipaddress.IPv6Address,
+) -> ipaddress.IPv4Address | None:
+    if address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    if address in _NAT64_WELL_KNOWN_PREFIX:
+        return ipaddress.IPv4Address(address.packed[-4:])
+    return None
+
+
 def _is_public_address(
     address: ipaddress.IPv4Address | ipaddress.IPv6Address,
 ) -> bool:
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
+    if isinstance(address, ipaddress.IPv6Address):
+        embedded = _embedded_ipv4(address)
+        if embedded is not None:
+            address = embedded
 
     blocked_networks = (
         _BLOCKED_IPV6_NETWORKS

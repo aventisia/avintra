@@ -33,3 +33,7 @@ export interface VoiceCatalogQueryDto {
   capability: VoiceCatalogCapability;
   credential_name?: string;
 }
+
+export interface VoiceCatalogVoicesQueryDto extends VoiceCatalogQueryDto {
+  language: string;
+}

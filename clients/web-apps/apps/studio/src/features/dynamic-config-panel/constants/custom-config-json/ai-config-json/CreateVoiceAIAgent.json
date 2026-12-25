@@ -228,7 +228,7 @@
       "name": "__VoiceConfig__TextToSpeech",
       "description": "The active engine's voice, language, and speed, read by the runtime.",
       "defaultValue": {
-        "language": "en",
+        "language": "",
         "voice": "",
         "speed": 1
       },
@@ -241,7 +241,7 @@
       "name": "__VoiceConfig__PipelineVoice",
       "description": "Voice, language, and speed used when Engine Mode is Pipeline.",
       "defaultValue": {
-        "language": "en",
+        "language": "",
         "voice": "",
         "speed": 1
       },
@@ -254,7 +254,7 @@
       "name": "__VoiceConfig__RealtimeVoice",
       "description": "Voice, language, and speed used when Engine Mode is Realtime.",
       "defaultValue": {
-        "language": "en",
+        "language": "",
         "voice": "",
         "speed": 1
       },

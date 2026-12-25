@@ -270,7 +270,7 @@ public static class InitialNodesAndEdgesUtil
                 Key = "__VoiceConfig__TextToSpeech",
                 Value = (object?)new
                 {
-                    language = "en",
+                    language = "",
                     voice = "",
                     speed = 1
                 }

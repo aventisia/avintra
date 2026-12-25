@@ -1,0 +1,38 @@
+meta {
+  name: v2 llm reject unoffered voice language
+  type: http
+  seq: 26
+}
+
+get {
+  url: {{LLMPIPELINE_API_BASE_URL}}/v2/llm/voices?provider=openai&model=gpt-4o-mini-tts&capability=tts&language=xx
+  body: none
+  auth: bearer
+}
+
+params:query {
+  provider: openai
+  model: gpt-4o-mini-tts
+  capability: tts
+  language: xx
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("status is 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+  test("names the language and provider in the error", function() {
+    const body = String(res.getBody());
+    expect(body).to.include("xx");
+    expect(body).to.include("openai");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
