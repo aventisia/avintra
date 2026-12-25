@@ -110,6 +110,11 @@ from app.features.langgraph.services.handover_confirmation import (
     fallback_confirmation_question,
     new_pending_handover,
 )
+from .human_leg_transcript import (
+    HumanLegTranscript,
+    HumanLegUtterance,
+    transfer_id_from_identity,
+)
 from .llm_adapter import VoiceEngineLLM
 from .metadata import VoiceJobClaims
 from .recording import (
@@ -150,9 +155,11 @@ from .recording_redaction_batcher import (
 from .redaction_batcher import VoiceRedactionBatcher
 from .stt_adapter import (
     STTConfigurationError,
+    build_human_leg_stt_request,
     build_stt,
     build_stt_request,
     build_user,
+    human_leg_credential_binding,
     is_streaming_adapter,
 )
 from .tool_bridge import KNOWLEDGE_SYSTEM_INSTRUCTION, RealtimeToolBridge
@@ -352,6 +359,11 @@ class VoiceSession:
     stt_usage: StreamingSTTUsageRecorder | None = None
     tts_warm_up_task: asyncio.Task[None] | None = None
     realtime_transcript: VoiceRealtimeTranscriptWriter | None = None
+    handoff_transcript_writer: VoiceRealtimeTranscriptWriter | None = None
+    human_leg_transcript: HumanLegTranscript | None = None
+    human_leg_stt_usage: StreamingSTTUsageRecorder | None = None
+    human_leg_stt_warned: bool = False
+    human_leg_closed: bool = False
     consent: VoiceConsentService | None = None
     consent_gate: ConsentGate | None = None
     consent_timeout: asyncio.Task[None] | None = None
@@ -1860,10 +1872,155 @@ class VoiceSession:
         self.events.state("transferred")
         self.agent_session.update_agent(PassiveAgent())
         self.start_human_handoff_timer()
+        transfer_id = (
+            getattr(self.escalation, "human_transfer_id", None)
+            if self.escalation is not None
+            else None
+        )
         marker = asyncio.create_task(
-            persist_human_handoff_marker(self.claims, self.agent_settings)
+            persist_human_handoff_marker(
+                self.claims,
+                self.agent_settings,
+                transfer_id=transfer_id,
+            )
         )
         marker.add_done_callback(self._log_background_failure)
+
+    async def start_human_leg_transcript(
+        self,
+        *,
+        transfer_id: str | None = None,
+        human_identity: str | None = None,
+    ) -> None:
+        """Start transcribing the connected human and caller on the same call."""
+
+        if self.human_leg_transcript is not None:
+            await self.stop_human_leg_transcript(flush_writer=False)
+        resolved_transfer_id = transfer_id or transfer_id_from_identity(
+            human_identity
+        )
+        try:
+            request = build_human_leg_stt_request(self.claims, self.agent_settings)
+        except Exception:
+            logger.exception(
+                "[voice-agent] human leg STT request failed conversation=%s",
+                self.claims.conversation_id,
+            )
+            request = None
+        if request is None:
+            if not self.human_leg_stt_warned:
+                self.human_leg_stt_warned = True
+                logger.info(
+                    "[voice-agent] human leg transcription skipped; no STT configured conversation=%s",
+                    self.claims.conversation_id,
+                )
+            return
+        credential_model, credential_capability = (
+            human_leg_credential_binding(self.agent_settings) or (None, None)
+        )
+        try:
+            vad = self.ensure_vad()
+            stt_provider = await asyncio.to_thread(
+                build_stt,
+                request=request,
+                user=build_user(self.claims),
+                vad=vad,
+                credential_model=credential_model,
+                credential_capability=credential_capability,
+            )
+        except Exception as error:
+            logger.warning(
+                "[voice-agent] human leg STT unavailable conversation=%s error=%s",
+                self.claims.conversation_id,
+                type(error).__name__,
+            )
+            return
+        # IMPORTANT NOTE: building STT yields to the event loop, so the human
+        # may have left or the call closed in the meantime.
+        if (
+            self.human_leg_closed
+            or self.disconnected.is_set()
+            or (self.escalation is not None and not self.escalation.is_connected)
+        ):
+            return
+        if is_streaming_adapter(stt_provider):
+            usage = self.stt_usage or self.human_leg_stt_usage
+            if usage is None:
+                usage = StreamingSTTUsageRecorder(self.claims, request)
+                self.human_leg_stt_usage = usage
+            try:
+                stt_provider.on("metrics_collected", usage.on_metrics_collected)
+            except Exception:
+                logger.debug(
+                    "[voice-agent] human leg STT usage hook failed conversation=%s",
+                    self.claims.conversation_id,
+                )
+        if self.handoff_transcript_writer is None:
+            self.handoff_transcript_writer = VoiceRealtimeTranscriptWriter(
+                self.claims, self.agent_settings
+            )
+            self.handoff_transcript_writer.start()
+
+        def on_utterance(utterance: HumanLegUtterance) -> None:
+            self._capture_recording_window(
+                utterance.started_at, utterance.ended_at, utterance.text
+            )
+            writer = self.handoff_transcript_writer
+            if writer is None:
+                return
+            writer.add(
+                "user",
+                utterance.text,
+                utterance.stable_id,
+                metadata={
+                    "voice_speaker": utterance.speaker,
+                    "voice_handoff_transcript": {
+                        "transferId": utterance.transfer_id,
+                        "speaker": utterance.speaker,
+                        "participant": utterance.participant_identity,
+                    },
+                },
+            )
+
+        transcriber = HumanLegTranscript(
+            room=self.ctx.room,
+            caller_identity=self.caller_identity,
+            human_identity=human_identity,
+            transfer_id=resolved_transfer_id,
+            stt_provider=stt_provider,
+            on_utterance=on_utterance,
+            conversation_id=self.claims.conversation_id,
+            vad_provider=vad,
+        )
+        self.human_leg_transcript = transcriber
+        try:
+            transcriber.start()
+        except Exception:
+            self.human_leg_transcript = None
+            logger.exception(
+                "[voice-agent] human leg transcriber failed to start conversation=%s",
+                self.claims.conversation_id,
+            )
+
+    async def stop_human_leg_transcript(self, *, flush_writer: bool) -> None:
+        transcriber = self.human_leg_transcript
+        self.human_leg_transcript = None
+        if transcriber is not None:
+            try:
+                await transcriber.aclose()
+            except Exception:
+                logger.exception(
+                    "[voice-agent] human leg transcriber close failed conversation=%s",
+                    self.claims.conversation_id,
+                )
+        if flush_writer and self.handoff_transcript_writer is not None:
+            try:
+                await self.handoff_transcript_writer.flush()
+            except Exception:
+                logger.exception(
+                    "[voice-agent] human leg transcript flush failed conversation=%s",
+                    self.claims.conversation_id,
+                )
 
     def start_human_handoff_timer(self) -> None:
         """Bound how long a connected human may keep the caller in passive mode."""
@@ -1904,6 +2061,7 @@ class VoiceSession:
         if self.escalation is None or not self.escalation.is_connected:
             return
         self.cancel_human_handoff_timer()
+        await self.stop_human_leg_transcript(flush_writer=True)
         await self.escalation.human_left()
         agent = self.pre_passive_agent
         self.pre_passive_agent = None
@@ -2048,6 +2206,8 @@ class VoiceSession:
                     self.claims,
                     self.agent_settings,
                     grant,
+                    self.ctx.room,
+                    self.caller_identity,
                 ),
                 timeout=RECORDING_START_TIMEOUT_SECONDS,
             )
@@ -2888,7 +3048,11 @@ async def _wait_for_disconnect(session: VoiceSession) -> None:
         except TimeoutError:
             # IMPORTANT NOTE: a mid-call manager switch replaces the active
             # recorder, so read the current one on every flush.
-            for recorder in (session.realtime_usage, session.stt_usage):
+            for recorder in (
+                session.realtime_usage,
+                session.stt_usage,
+                getattr(session, "human_leg_stt_usage", None),
+            ):
                 if recorder is not None:
                     await recorder.flush()
             await session.lifecycle.touch()
@@ -2912,6 +3076,7 @@ async def _close_logged(session: VoiceSession, name: str, close: Awaitable[objec
 
 
 async def _finish(session: VoiceSession) -> None:
+    session.human_leg_closed = True
     # IMPORTANT NOTE: persist the terminal status before the slow closes, so a
     # hung provider or room close still frees the per-user session cap.
     await session.lifecycle.finish(failed=session.failed or session.close_failed)
@@ -2967,6 +3132,15 @@ async def _finish(session: VoiceSession) -> None:
     human_left = getattr(session, "human_left_task", None)
     if human_left is not None and not human_left.done():
         await asyncio.gather(human_left, return_exceptions=True)
+    stop_human_leg = getattr(session, "stop_human_leg_transcript", None)
+    if callable(stop_human_leg):
+        try:
+            await stop_human_leg(flush_writer=False)
+        except Exception:
+            logger.exception(
+                "[voice-agent] human leg transcriber close failed conversation=%s",
+                session.claims.conversation_id,
+            )
     consent_timeout = getattr(session, "consent_timeout", None)
     if consent_timeout is not None and not consent_timeout.done():
         consent_timeout.cancel()
@@ -3030,6 +3204,9 @@ async def _finish(session: VoiceSession) -> None:
         await session.realtime_usage.flush()
     if session.stt_usage is not None:
         await session.stt_usage.flush()
+    human_leg_usage = getattr(session, "human_leg_stt_usage", None)
+    if human_leg_usage is not None:
+        await human_leg_usage.flush()
     await drain_usage_posts(STT_USAGE_DRAIN_TIMEOUT_SECONDS)
     recording_stop_error: str | None = None
     if session.recording is not None:
@@ -3072,6 +3249,9 @@ async def _finish(session: VoiceSession) -> None:
         # IMPORTANT NOTE: the transcript redaction flush must start only after
         # the writer has drained and closed its queue.
         await session.realtime_transcript.aclose()
+    handoff_writer = getattr(session, "handoff_transcript_writer", None)
+    if handoff_writer is not None:
+        await handoff_writer.aclose()
     redaction_batcher = getattr(session, "redaction_batcher", None)
     transcript_redaction_close = (
         asyncio.create_task(

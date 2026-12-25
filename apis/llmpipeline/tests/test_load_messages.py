@@ -95,3 +95,47 @@ def test_load_messages_skips_internal_carrier_but_keeps_annotations():
     assert len(messages) == 2
     assert messages[0].content == "Half an answer"
     assert messages[1].content == "demo-result"
+
+
+def test_load_messages_skips_human_leg_rows_but_keeps_prompt_messages():
+    human_leg = SimpleNamespace(
+        id=uuid.uuid4(),
+        role="user",
+        content="I can take it from here.",
+        message_metadata={
+            "message_id": "human-leg:transfer-1:track-human:1",
+            "voice_speaker": "human",
+            "voice_handoff_transcript": {
+                "transferId": "transfer-1",
+                "speaker": "human",
+                "participant": "human-transfer-1",
+            },
+        },
+    )
+    caller_leg = SimpleNamespace(
+        id=uuid.uuid4(),
+        role="user",
+        content="Sorry, wrong button.",
+        message_metadata={
+            "message_id": "human-leg:transfer-1:track-caller:1",
+            "voice_speaker": "caller",
+            "voice_handoff_transcript": {
+                "transferId": "transfer-1",
+                "speaker": "caller",
+                "participant": "user-1",
+            },
+        },
+    )
+    normal = SimpleNamespace(
+        id=uuid.uuid4(),
+        role="user",
+        content="Hello again",
+        message_metadata={"message_id": "u1"},
+    )
+    messages = asyncio.run(
+        load_messages(
+            _Session([human_leg, caller_leg, normal]), str(uuid.uuid4())
+        )
+    )
+
+    assert [message.content for message in messages] == ["Hello again"]

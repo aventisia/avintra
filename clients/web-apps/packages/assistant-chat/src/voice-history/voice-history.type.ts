@@ -31,7 +31,7 @@ export type VoiceHistoryItem =
   | {
       kind: "message";
       id: string;
-      speaker: "caller" | "agent";
+      speaker: "caller" | "agent" | "human";
       text: string;
       createdAt: string;
       elapsedMs: number;
@@ -75,6 +75,13 @@ export type VoiceHistoryItem =
       elapsedMs: number;
     }
   | {
+      kind: "human_handoff";
+      id: string;
+      text: string;
+      createdAt: string;
+      elapsedMs: number;
+    }
+  | {
       kind: "system";
       id: string;
       text: string;
@@ -84,7 +91,8 @@ export type VoiceHistoryItem =
 
 export type VoiceHistoryEvent = {
   id: string;
-  kind: "session" | "message" | "tool_call" | "tool_result" | "handover" | "system";
+  kind:
+    "session" | "message" | "tool_call" | "tool_result" | "handover" | "human_handoff" | "system";
   title: string;
   description: string;
   elapsedMs: number;

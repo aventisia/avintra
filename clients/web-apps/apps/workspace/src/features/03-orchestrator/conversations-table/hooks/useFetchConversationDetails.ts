@@ -3,6 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { getConversationsById } from "../apis/conversations-table-apis";
+import {
+  CONVERSATION_LIVE_POLL_MS,
+  isActiveVoiceConversationResponse,
+} from "../utils/conversation-live.util";
 
 /**
  * Custom hook to fetch Conversation details using react query.
@@ -14,6 +18,8 @@ export const useFetchConversationDetails = (id?: string) => {
     queryKey: ["Conversations-details", id],
     queryFn: () => getConversationsById(id),
     enabled: !!id,
+    refetchInterval: (query) =>
+      isActiveVoiceConversationResponse(query.state.data) ? CONVERSATION_LIVE_POLL_MS : false,
   });
 
   // Show toast on fetch error

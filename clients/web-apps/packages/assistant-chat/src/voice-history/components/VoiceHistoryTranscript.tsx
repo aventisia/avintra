@@ -59,6 +59,38 @@ const CallerMessage = ({
   </div>
 );
 
+const HumanMessage = ({
+  item,
+  isSelected,
+  isActive,
+  onSelect,
+}: {
+  item: Extract<VoiceHistoryItem, { kind: "message" }>;
+  isSelected: boolean;
+  isActive: boolean;
+  onSelect?: (item: VoiceHistoryItem) => void;
+}) => (
+  <div className="group/message flex w-full flex-col items-start gap-1 pb-2 pt-6 first:pt-2">
+    <span className="px-1 text-xs font-medium uppercase tracking-wide text-[color-mix(in_srgb,#0d9488_75%,var(--ink))]">
+      Human executive
+    </span>
+    <button
+      type="button"
+      onClick={() => onSelect?.(item)}
+      title="Inspect message"
+      className={cn(
+        "max-w-[85%] cursor-pointer whitespace-pre-wrap break-words rounded-xl rounded-tl-md bg-[color-mix(in_srgb,#0d9488_7%,var(--surface))] px-4 py-2.5 text-left text-[14.5px] leading-7 text-ink",
+        isSelected || isActive
+          ? "ring-1 ring-live"
+          : "ring-1 ring-inset ring-[color-mix(in_srgb,#0d9488_20%,transparent)]",
+      )}
+    >
+      <span className="block">{item.text}</span>
+    </button>
+    <MessageMeta createdAt={item.createdAt} />
+  </div>
+);
+
 const AgentMessage = ({
   item,
   isSelected,
@@ -135,6 +167,39 @@ const HandoverDivider = ({
   </button>
 );
 
+const HumanHandoffDivider = ({
+  item,
+  isSelected,
+  isActive,
+  onSelect,
+}: {
+  item: Extract<VoiceHistoryItem, { kind: "human_handoff" }>;
+  isSelected: boolean;
+  isActive: boolean;
+  onSelect?: (item: VoiceHistoryItem) => void;
+}) => (
+  <button
+    type="button"
+    onClick={() => onSelect?.(item)}
+    title={formatVoiceHistoryDateTime(item.createdAt)}
+    className={cn(
+      "my-2 flex w-full cursor-pointer items-center gap-2 rounded-md text-2xs uppercase tracking-wide text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus",
+      isSelected && "text-ink ring-1 ring-live",
+      isActive && "ring-1 ring-live",
+    )}
+  >
+    <span aria-hidden="true" className="h-px flex-1 bg-line" />
+    <span className="shrink-0">
+      {item.text}
+      <span className="tabular-nums normal-case tracking-normal">
+        {" "}
+        · {formatVoiceHistoryMessageTime(item.createdAt)}
+      </span>
+    </span>
+    <span aria-hidden="true" className="h-px flex-1 bg-line" />
+  </button>
+);
+
 const ToolRow = ({
   call,
   result,
@@ -194,16 +259,41 @@ export const VoiceHistoryTranscript = ({ items, selectedId, activeId, onSelect }
         const isSelected = item.id === selectedId;
         const isActive = item.id === activeId;
         if (item.kind === "message") {
-          return item.speaker === "caller" ? (
-            <CallerMessage
+          if (item.speaker === "caller") {
+            return (
+              <CallerMessage
+                key={item.id}
+                item={item}
+                isSelected={isSelected}
+                isActive={isActive}
+                onSelect={onSelect}
+              />
+            );
+          }
+          if (item.speaker === "human") {
+            return (
+              <HumanMessage
+                key={item.id}
+                item={item}
+                isSelected={isSelected}
+                isActive={isActive}
+                onSelect={onSelect}
+              />
+            );
+          }
+          return (
+            <AgentMessage
               key={item.id}
               item={item}
               isSelected={isSelected}
               isActive={isActive}
               onSelect={onSelect}
             />
-          ) : (
-            <AgentMessage
+          );
+        }
+        if (item.kind === "human_handoff") {
+          return (
+            <HumanHandoffDivider
               key={item.id}
               item={item}
               isSelected={isSelected}

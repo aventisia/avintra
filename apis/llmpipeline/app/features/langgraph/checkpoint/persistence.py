@@ -523,6 +523,11 @@ async def load_messages(
         if metadata.get("ui_transcript"):
             continue
 
+        # IMPORTANT NOTE: human-leg rows are persisted for history and audit,
+        # not replayed into the AI model's context when it resumes.
+        if isinstance(metadata.get("voice_handoff_transcript"), dict):
+            continue
+
         # IMPORTANT NOTE: system rows stored by earlier builds are instructions, not conversation, so no branch below maps them and they never replay to the model.
         message_id = metadata.get("message_id") or str(record.id)
 

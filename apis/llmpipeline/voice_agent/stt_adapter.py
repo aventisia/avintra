@@ -115,11 +115,18 @@ def build_stt(
     user: User,
     vad: vad_module.VAD,
     events: VoiceSessionEvents | None = None,
+    credential_model: str | None = None,
+    credential_capability: str | None = None,
 ) -> stt.STT:
     """Build a streaming STT when the model has one, else the batch adapter."""
 
     if uses_streaming_stt(request):
-        streaming_stt = _build_streaming_stt(request, user)
+        streaming_stt = _build_streaming_stt(
+            request,
+            user,
+            credential_model=credential_model,
+            credential_capability=credential_capability,
+        )
         if streaming_stt is not None:
             return streaming_stt
     return stt.StreamAdapter(
@@ -128,15 +135,21 @@ def build_stt(
     )
 
 
-def _build_streaming_stt(request: STTRequest, user: User) -> stt.STT | None:
+def _build_streaming_stt(
+    request: STTRequest,
+    user: User,
+    *,
+    credential_model: str | None = None,
+    credential_capability: str | None = None,
+) -> stt.STT | None:
     provider = normalize_provider(request.provider)
     try:
         credentials = resolve_credentials(
             request.provider,
             request.credential_name,
             user,
-            model=request.model,
-            capability="stt",
+            model=credential_model or request.model,
+            capability=credential_capability or "stt",
         )
     except Exception as error:
         raise STTConfigurationError(
@@ -418,6 +431,70 @@ def build_stt_request(claims: VoiceJobClaims, agent_settings: dict) -> STTReques
         ref_name=agent_name,
         action="AgentExecution",
     )
+
+
+def build_human_leg_stt_request(
+    claims: VoiceJobClaims, agent_settings: dict
+) -> STTRequest | None:
+    """Resolve the STT request for human-leg transcription, if one exists.
+
+    Pipeline agents keep their configured STT. A realtime agent has no STT
+    settings of its own, so its provider's transcription model is derived from
+    the realtime credential when supported; otherwise the caller gets no
+    human-leg transcript and the recording still works.
+    """
+
+    realtime = agent_settings.get("realtime") or {}
+    engine = str(agent_settings.get("engineMode") or "").strip().lower()
+    if engine == "realtime":
+        from .realtime_adapters import normalize_realtime_provider
+
+        provider = normalize_realtime_provider(realtime.get("provider"))
+        credential_name = str(realtime.get("credentialName") or "").strip()
+        if provider == "openai":
+            model = "gpt-4o-mini-transcribe"
+        elif provider == "gemini":
+            model = GEMINI_STREAMING_STT_MODEL
+        else:
+            model = ""
+        if provider and model and credential_name:
+            return STTRequest(
+                provider=provider,
+                model=model,
+                input="",
+                credential_name=credential_name,
+                ref_type="Agent",
+                ref_id=str(claims.flow_id),
+                ref_name=str(agent_settings.get("agentName") or ""),
+                action="AgentExecution",
+            )
+
+    request = build_stt_request(claims, agent_settings)
+    if (request.provider or "").strip() and (request.model or "").strip():
+        return request
+    return None
+
+
+def human_leg_credential_binding(
+    agent_settings: dict,
+) -> tuple[str, str] | None:
+    """Model and capability authorizing the realtime credential used by human-leg STT."""
+
+    realtime = agent_settings.get("realtime") or {}
+    engine = str(agent_settings.get("engineMode") or "").strip().lower()
+    if engine != "realtime":
+        return None
+    from .realtime_adapters import (
+        normalize_realtime_model,
+        normalize_realtime_provider,
+    )
+
+    provider = normalize_realtime_provider(realtime.get("provider"))
+    credential_name = str(realtime.get("credentialName") or "").strip()
+    model = normalize_realtime_model(provider, realtime.get("model"))
+    if provider not in ("openai", "gemini") or not credential_name or not model:
+        return None
+    return model, "realtime"
 
 
 def build_user(claims: VoiceJobClaims) -> User:
