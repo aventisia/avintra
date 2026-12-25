@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID
@@ -18,7 +19,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.checkpoint.persistence import save_message, save_transcript
 from app.features.langgraph.services.transcript_webhook_service import (
-    compose_transcript_payload,
+    WebhookDeliveryOutcome,
     send_transcript_webhook,
 )
 from app.features.redaction import (
@@ -35,7 +36,6 @@ from app.features.redaction import (
     sanitize_log_value,
     search_text,
 )
-from app.features.redaction.ai_detector import AiRedaction
 
 TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
 USER_ID = UUID("22222222-2222-2222-2222-222222222222")
@@ -369,445 +369,97 @@ def test_save_transcript_leaves_a_disabled_role_unmarked():
     asyncio.run(run())
 
 
-def test_compose_payload_reads_stored_audit_without_re_redacting():
-    conversation = SimpleNamespace(
-        id=UUID(CONVERSATION_ID),
-        flow_version_id=FLOW_VERSION_ID,
-    )
-    messages = [
-        SimpleNamespace(
-            role="user",
-            content="call me on [REDACTED:Phone Number]",
-            message_metadata={
-                "redaction": {"categories": {"Phone Number": 1}, "total": 1}
-            },
-        ),
-        SimpleNamespace(
-            role="assistant",
-            content="[REDACTED:Bank Account Number] is active",
-            message_metadata={
-                "redaction": {
-                    "categories": {"Bank Account Number": 1},
-                    "total": 1,
-                }
-            },
-        ),
-    ]
-
-    payload = compose_transcript_payload(
-        conversation,
-        messages,
-        RedactionPolicy.from_settings(
-            {"categories": [{"name": "Phone Number"}], "ai": AI_BLOCK}
-        ),
-    )
-
-    assert payload["transcript"][0]["content"] == "call me on [REDACTED:Phone Number]"
-    assert payload["redaction"] == {
-        "redacted": True,
-        "categories": {"Phone Number": 1, "Bank Account Number": 1},
-        "total": 2,
-        "source": "agent",
-        "mode": "mask",
-    }
-
-
-def test_compose_payload_reports_no_redaction_without_stored_audit():
-    conversation = SimpleNamespace(
-        id=UUID(CONVERSATION_ID),
-        flow_version_id=FLOW_VERSION_ID,
-    )
-    messages = [
-        SimpleNamespace(
-            role="user",
-            content="plain text",
-            message_metadata=None,
-        ),
-    ]
-
-    payload = compose_transcript_payload(conversation, messages)
-
-    assert payload["transcript"][0]["content"] == "plain text"
-    assert payload["redaction"]["redacted"] is False
-
-
-def test_send_webhook_redacts_rows_the_batcher_missed():
-    class StubDetector:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        async def redact(self, records):
-            return [
-                AiRedaction(
-                    record.replace("jane@example.com", "[REDACTED:Email]"),
-                    {"Email": 1} if "jane@example.com" in record else {},
-                    (("Email", "jane@example.com"),)
-                    if "jane@example.com" in record
-                    else (),
-                )
-                for record in records
-            ]
-
+def test_send_webhook_delivers_notification_without_loading_messages():
     async def run() -> None:
+        created_on = datetime(2026, 1, 2, 3, 0, tzinfo=timezone.utc)
         conversation = SimpleNamespace(
             id=UUID(CONVERSATION_ID),
             flow_version_id=FLOW_VERSION_ID,
+            voice_source="Widget",
+            created_on=created_on,
         )
         conversation_result = MagicMock()
         conversation_result.scalar_one_or_none.return_value = conversation
-        message_result = MagicMock()
-        message_result.scalars.return_value.all.return_value = [
-            SimpleNamespace(
-                id=UUID("66666666-6666-6666-6666-666666666666"),
-                conversation_id=UUID(CONVERSATION_ID),
-                role="user",
-                content="mail jane@example.com",
-                message_metadata=None,
-            )
-        ]
-        update_result = MagicMock(rowcount=1)
         session = AsyncMock()
-        session.execute.side_effect = [
-            conversation_result,
-            message_result,
-            update_result,
-        ]
-        deliver = AsyncMock(return_value=True)
-
-        with (
-            patch(
-                "app.features.langgraph.services.transcript_webhook_service.AiPiiDetector",
-                StubDetector,
-            ),
-            patch(
-                "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
-                new=deliver,
-            ),
-        ):
-            delivered = await send_transcript_webhook(
-                session,
-                CONVERSATION_ID,
-                "https://example.com/hook",
-                _user(),
-                {"categories": [{"name": "Email"}], "ai": AI_BLOCK},
-            )
-
-        assert delivered is True
-        payload = deliver.call_args.args[1]
-        assert payload["transcript"][0]["content"] == "mail [REDACTED:Email]"
-        assert payload["redaction"]["categories"] == {"Email": 1}
-        patch_body = json.loads(session.execute.call_args_list[-1].args[1]["patch"])
-        assert patch_body["redaction"]["status"] == "redacted"
-
-    asyncio.run(run())
-
-
-def test_send_webhook_redacts_a_pending_row_with_its_saved_policy():
-    class StubDetector:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        async def redact(self, records):
-            return [
-                AiRedaction(
-                    record.replace("jane@example.com", "[REDACTED:Email]"),
-                    {"Email": 1},
-                    (("Email", "jane@example.com"),),
-                )
-                for record in records
-            ]
-
-    async def run() -> None:
-        conversation = SimpleNamespace(
-            id=UUID(CONVERSATION_ID),
-            flow_version_id=FLOW_VERSION_ID,
+        session.execute.return_value = conversation_result
+        deliver = AsyncMock(
+            return_value=WebhookDeliveryOutcome(True, "delivered", http_status=200)
         )
-        conversation_result = MagicMock()
-        conversation_result.scalar_one_or_none.return_value = conversation
-        message_result = MagicMock()
-        message_result.scalars.return_value.all.return_value = [
-            SimpleNamespace(
-                id=UUID("66666666-6666-6666-6666-666666666666"),
-                conversation_id=UUID(CONVERSATION_ID),
-                role="user",
-                content="mail jane@example.com",
-                message_metadata={
-                    "redaction": {
-                        "status": "pending",
-                        "policy": {
-                            "categories": [{"name": "Email"}],
-                            "ai": AI_BLOCK,
-                        },
-                        "envType": "dev",
-                    }
-                },
-            )
-        ]
-        update_result = MagicMock(rowcount=1)
-        session = AsyncMock()
-        session.execute.side_effect = [
-            conversation_result,
-            message_result,
-            update_result,
-        ]
-        deliver = AsyncMock(return_value=True)
-
-        with (
-            patch(
-                "app.features.langgraph.services.transcript_webhook_service.AiPiiDetector",
-                StubDetector,
-            ),
-            patch(
-                "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
-                new=deliver,
-            ),
-        ):
-            delivered = await send_transcript_webhook(
-                session,
-                CONVERSATION_ID,
-                "https://example.com/hook",
-                _user(),
-                {"enabled": False},
-            )
-
-        assert delivered is True
-        payload = deliver.call_args.args[1]
-        assert payload["transcript"][0]["content"] == "mail [REDACTED:Email]"
-
-    asyncio.run(run())
-
-
-def test_send_webhook_skips_internal_carrier_but_delivers_annotations():
-    async def run() -> None:
-        conversation = SimpleNamespace(
-            id=UUID(CONVERSATION_ID),
-            flow_version_id=FLOW_VERSION_ID,
-        )
-        conversation_result = MagicMock()
-        conversation_result.scalar_one_or_none.return_value = conversation
-        message_result = MagicMock()
-        message_result.scalars.return_value.all.return_value = [
-            SimpleNamespace(
-                id=UUID("66666666-6666-6666-6666-666666666666"),
-                conversation_id=UUID(CONVERSATION_ID),
-                role="system",
-                content="",
-                message_metadata={"voice_history": {"internal": True}},
-            ),
-            SimpleNamespace(
-                id=UUID("77777777-7777-7777-7777-777777777777"),
-                conversation_id=UUID(CONVERSATION_ID),
-                role="assistant",
-                content="Half an answer",
-                message_metadata={
-                    "voice_history": {"kind": "annotations", "interrupted": True}
-                },
-            ),
-        ]
-        session = AsyncMock()
-        session.execute.side_effect = [conversation_result, message_result]
-        deliver = AsyncMock(return_value=True)
 
         with patch(
             "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
             new=deliver,
         ):
-            delivered = await send_transcript_webhook(
+            result = await send_transcript_webhook(
                 session,
                 CONVERSATION_ID,
                 "https://example.com/hook",
                 _user(),
-                {"enabled": True, "categories": []},
+                "super-secret-signing-key",
+                ended_at="2026-01-02T03:04:05+00:00",
+                agent_identity={
+                    "id": "33333333-3333-3333-3333-333333333333",
+                    "name": "Support Agent",
+                    "versionId": FLOW_VERSION_ID,
+                },
+                mode="test",
+                idempotency_key="voice-transcript-custom",
             )
 
-        assert delivered is True
-        payload = deliver.call_args.args[1]
-        assert payload["message_count"] == 1
-        assert payload["transcript"][0]["content"] == "Half an answer"
-        assert payload["transcript"][0]["voice_history"] == {"interrupted": True}
-
-    asyncio.run(run())
-
-
-def test_send_webhook_skips_delivery_when_redaction_fails():
-    class FailingDetector:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        async def redact(self, records):
-            raise RuntimeError("model_unavailable")
-
-    async def run() -> None:
-        conversation = SimpleNamespace(
-            id=UUID(CONVERSATION_ID),
-            flow_version_id=FLOW_VERSION_ID,
-        )
-        conversation_result = MagicMock()
-        conversation_result.scalar_one_or_none.return_value = conversation
-        message_result = MagicMock()
-        message_result.scalars.return_value.all.return_value = [
-            SimpleNamespace(
-                role="user",
-                content="mail jane@example.com",
-                message_metadata=None,
-            )
-        ]
-        session = AsyncMock()
-        session.execute.side_effect = [conversation_result, message_result]
-        deliver = AsyncMock(return_value=True)
-
-        with (
-            patch(
-                "app.features.langgraph.services.transcript_webhook_service.AiPiiDetector",
-                FailingDetector,
-            ),
-            patch(
-                "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
-                new=deliver,
-            ),
-        ):
-            delivered = await send_transcript_webhook(
-                session,
-                CONVERSATION_ID,
-                "https://example.com/hook",
-                _user(),
-                {"categories": [{"name": "Email"}], "ai": AI_BLOCK},
-            )
-
-        assert delivered is False
-        deliver.assert_not_awaited()
-
-    asyncio.run(run())
-
-
-def test_send_webhook_skips_delivery_when_categories_have_no_model():
-    async def run() -> None:
-        conversation = SimpleNamespace(
-            id=UUID(CONVERSATION_ID),
-            flow_version_id=FLOW_VERSION_ID,
-        )
-        conversation_result = MagicMock()
-        conversation_result.scalar_one_or_none.return_value = conversation
-        message_result = MagicMock()
-        message_result.scalars.return_value.all.return_value = [
-            SimpleNamespace(
-                id=UUID("66666666-6666-6666-6666-666666666666"),
-                conversation_id=UUID(CONVERSATION_ID),
-                role="user",
-                content="mail jane@example.com",
-                message_metadata=None,
-            )
-        ]
-        session = AsyncMock()
-        session.execute.side_effect = [conversation_result, message_result]
-        deliver = AsyncMock(return_value=True)
-
-        with patch(
-            "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
-            new=deliver,
-        ):
-            delivered = await send_transcript_webhook(
-                session,
-                CONVERSATION_ID,
-                "https://example.com/hook",
-                _user(),
-                {"enabled": True, "categories": [{"name": "Email"}]},
-            )
-
-        assert delivered is False
-        deliver.assert_not_awaited()
-
-    asyncio.run(run())
-
-
-def test_send_webhook_scopes_the_read_to_the_tenant_and_owner():
-    async def run() -> None:
-        conversation = SimpleNamespace(
-            id=UUID(CONVERSATION_ID),
-            flow_version_id=FLOW_VERSION_ID,
-        )
-        conversation_result = MagicMock()
-        conversation_result.scalar_one_or_none.return_value = conversation
-        message_result = MagicMock()
-        message_result.scalars.return_value.all.return_value = []
-        session = AsyncMock()
-        session.execute.side_effect = [conversation_result, message_result]
-
-        with patch(
-            "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
-            new=AsyncMock(return_value=True),
-        ):
-            delivered = await send_transcript_webhook(
-                session,
-                CONVERSATION_ID,
-                "https://example.com/hook",
-                _user(),
-                {"enabled": True, "categories": []},
-            )
-
-        assert delivered is True
+        assert result.delivered is True
+        assert result.outcome == "delivered"
+        assert session.execute.await_count == 1
         sql = str(session.execute.call_args_list[0].args[0])
-
         assert '"run_Conversations"."TenantId"' in sql
         assert '"run_Conversations"."UserId"' in sql
-
-    asyncio.run(run())
-
-
-def test_send_webhook_passes_the_signing_secret_to_delivery():
-    async def run() -> None:
-        conversation = SimpleNamespace(
-            id=UUID(CONVERSATION_ID),
-            flow_version_id=FLOW_VERSION_ID,
-        )
-        conversation_result = MagicMock()
-        conversation_result.scalar_one_or_none.return_value = conversation
-        message_result = MagicMock()
-        message_result.scalars.return_value.all.return_value = []
-        session = AsyncMock()
-        session.execute.side_effect = [conversation_result, message_result]
-        deliver = AsyncMock(return_value=True)
-
-        with patch(
-            "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
-            new=deliver,
-        ):
-            delivered = await send_transcript_webhook(
-                session,
-                CONVERSATION_ID,
-                "https://example.com/hook",
-                _user(),
-                {"enabled": True, "categories": []},
-                "super-secret-signing-key",
-            )
-
-        assert delivered is True
         assert deliver.call_args.kwargs["secret"] == "super-secret-signing-key"
+        assert deliver.call_args.kwargs["idempotency_key"] == "voice-transcript-custom"
+        assert deliver.call_args.args[1] == {
+            "event": "transcript.ready",
+            "phase": "final",
+            "final": True,
+            "conversation_id": CONVERSATION_ID,
+            "room_name": f"voice-{CONVERSATION_ID}",
+            "call_type": "widget",
+            "agent": {
+                "ref_type": "Agent",
+                "ref_id": str(FLOW_VERSION_ID),
+                "ref_name": "Support Agent",
+                "id": "33333333-3333-3333-3333-333333333333",
+                "name": "Support Agent",
+                "versionId": str(FLOW_VERSION_ID),
+            },
+            "mode": "test",
+            "created_at": created_on.isoformat(),
+            "ended_at": "2026-01-02T03:04:05+00:00",
+        }
 
     asyncio.run(run())
 
 
-def test_send_webhook_returns_false_for_an_unowned_conversation():
+def test_send_webhook_returns_terminal_for_an_unowned_conversation():
     async def run() -> None:
         conversation_result = MagicMock()
         conversation_result.scalar_one_or_none.return_value = None
         session = AsyncMock()
         session.execute.return_value = conversation_result
-        deliver = AsyncMock(return_value=True)
+        deliver = AsyncMock()
 
         with patch(
             "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
             new=deliver,
         ):
-            delivered = await send_transcript_webhook(
+            result = await send_transcript_webhook(
                 session,
                 CONVERSATION_ID,
                 "https://example.com/hook",
                 _user(),
-                {"enabled": True},
+                "super-secret-signing-key",
             )
 
-        assert delivered is False
+        assert result.delivered is False
+        assert result.outcome == "terminal"
+        assert result.error_code == "conversation_not_found"
         deliver.assert_not_awaited()
 
     asyncio.run(run())

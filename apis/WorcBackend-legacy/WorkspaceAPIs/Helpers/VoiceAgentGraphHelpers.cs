@@ -177,7 +177,7 @@ public static class VoiceAgentGraphHelpers
     /// </summary>
     public const string TranscriptWebhookSecretKey = "__TranscriptWebhookSecret__Voice";
 
-    /// <summary>The minimum length accepted for the transcript webhook signing secret.</summary>
+    /// <summary>The minimum length accepted for an optional transcript webhook signing secret.</summary>
     public const int MinTranscriptWebhookSecretLength = 16;
 
     /// <summary>
@@ -501,9 +501,9 @@ public static class VoiceAgentGraphHelpers
     }
 
     /// <summary>
-    /// Validates the VoiceAgent transcript webhook: when set, the URL must be an
-    /// absolute http or https endpoint and the signing secret must be a credential
-    /// reference so flow GET never exposes the secret.
+    /// Validates the VoiceAgent transcript webhook: when explicitly enabled, the URL must be an
+    /// absolute https endpoint. A missing toggle keeps legacy flows publishable without a URL.
+    /// A set signing secret must be plain text of at least 16 characters.
     /// </summary>
     /// <param name="parsedFlow">The parsed ReactFlow object.</param>
     /// <returns>An error message when invalid; otherwise, null.</returns>
@@ -513,37 +513,29 @@ public static class VoiceAgentGraphHelpers
         if (voiceNode is null)
             return null;
 
-        if (GetInputBool(voiceNode, TranscriptWebhookEnabledKey) == false)
-            return null;
-
+        var enabled = GetInputBool(voiceNode, TranscriptWebhookEnabledKey);
         var url = GetInputString(voiceNode, TranscriptWebhookUrlKey);
-        if (string.IsNullOrWhiteSpace(url))
-            return null;
+        if (enabled == true && string.IsNullOrWhiteSpace(url))
+            return "Voice agent transcript webhook URL is required when the webhook is enabled.";
 
-        if (!IsAbsoluteHttpUrl(url))
-            return "Voice agent transcript webhook URL must be an absolute http or https URL.";
+        if (enabled != false && !string.IsNullOrWhiteSpace(url) && !IsAbsoluteHttpsUrl(url))
+            return "Voice agent transcript webhook URL must be an absolute https URL.";
 
-        // IMPORTANT NOTE: legacy agents stored a URL-only webhook or a plain-text secret
-        // readable via flow GET; the archiver skips unsigned delivery and the worker skips
-        // unsigned payloads, so allowing those publishes would silently lose transcripts.
-        // Publish fails fast with a migration note instead, while archive keeps delivering
-        // already-published plain-secret webhooks until they migrate to a credential reference.
-        if (!string.IsNullOrWhiteSpace(GetTranscriptWebhookCredentialName(parsedFlow)))
-            return null;
+        if (HasUnsupportedTranscriptWebhookSecret(voiceNode))
+            return "Voice agent transcript webhook signing secret must be re-entered as plain text.";
 
-        var legacySecret = GetInputString(voiceNode, TranscriptWebhookSecretKey)?.Trim();
-        if (string.IsNullOrEmpty(legacySecret))
-            return "Voice agent transcript webhook requires a signing credential. Existing agents with a URL-only webhook must add a signing credential (credential reference with at least 16 characters) before republishing.";
+        var secret = ReadTranscriptWebhookSecret(voiceNode);
+        if (secret is not null && secret.Length < MinTranscriptWebhookSecretLength)
+            return $"Voice agent transcript webhook signing secret must be at least {MinTranscriptWebhookSecretLength} characters.";
 
-        if (legacySecret.Length >= MinTranscriptWebhookSecretLength)
-            return null;
-
-        return "Voice agent transcript webhook secret must be stored as a credential reference, not plain text. Migrate the signing secret to a vault credential and reference it before republishing.";
+        return null;
     }
 
-    private static bool IsAbsoluteHttpUrl(string value) =>
+    private static bool IsAbsoluteHttpsUrl(string value) =>
         Uri.TryCreate(value.Trim(), UriKind.Absolute, out var uri) &&
-        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+        uri.Scheme == Uri.UriSchemeHttps &&
+        !string.IsNullOrWhiteSpace(uri.Host) &&
+        string.IsNullOrEmpty(uri.UserInfo);
 
     private static string? ValidateNoiseCancellation(ReactFlowNodeModel voiceNode)
     {
@@ -749,47 +741,142 @@ public static class VoiceAgentGraphHelpers
     }
 
     /// <summary>
-    /// Reads the transcript webhook signing-credential reference from a persisted
-    /// VoiceAgent ReactFlow object, or null when unset.
+    /// Reads the optional plain-text transcript webhook signing secret from a
+    /// persisted VoiceAgent ReactFlow object, or null when unset.
     /// </summary>
     /// <param name="reactFlowObject">The persisted ReactFlow object JSON.</param>
-    /// <returns>The credential reference name, or null when unset.</returns>
-    public static string? GetTranscriptWebhookCredentialName(string? reactFlowObject) =>
-        GetTranscriptWebhookCredentialName(TryParseFlow(reactFlowObject));
-
-    /// <summary>
-    /// Reads the transcript webhook signing-credential reference from a parsed
-    /// VoiceAgent graph, or null when unset.
-    /// </summary>
-    /// <param name="parsedFlow">The parsed ReactFlow object.</param>
-    /// <returns>The credential reference name, or null when unset.</returns>
-    public static string? GetTranscriptWebhookCredentialName(ReactFlowDataModel? parsedFlow)
-    {
-        var voiceNode = FindVoiceAgentNode(parsedFlow);
-        if (voiceNode is null)
-            return null;
-
-        var input = voiceNode.Data?.Inputs?.FirstOrDefault(i =>
-            string.Equals(i.Key, TranscriptWebhookSecretKey, StringComparison.OrdinalIgnoreCase));
-        if (input?.Value is JsonElement element && element.ValueKind == JsonValueKind.Object)
-            return CredentialReferenceUtil.Resolve(element);
-
-        return null;
-    }
-
-    /// <summary>
-    /// Reads the legacy plain-text transcript webhook signing secret from a persisted
-    /// VoiceAgent ReactFlow object, or null when unset. Already-published flows keep
-    /// delivering with this value until they migrate to a credential reference.
-    /// </summary>
-    /// <param name="reactFlowObject">The persisted ReactFlow object JSON.</param>
-    /// <returns>The signing secret, or null when unset.</returns>
+    /// <returns>The signing secret exactly as stored, or null when unset.</returns>
     public static string? GetTranscriptWebhookSecret(string? reactFlowObject)
     {
         var parsedFlow = TryParseFlow(reactFlowObject);
         var voiceNode = FindVoiceAgentNode(parsedFlow);
 
-        return GetInputString(voiceNode, TranscriptWebhookSecretKey)?.Trim();
+        return ReadTranscriptWebhookSecret(voiceNode);
+    }
+
+    /// <summary>
+    /// Returns a persisted VoiceAgent ReactFlow object with any transcript webhook signing
+    /// secret replaced by an empty string, for read responses that must not expose it.
+    /// </summary>
+    /// <param name="reactFlowObject">The persisted ReactFlow object JSON.</param>
+    /// <returns>The redacted JSON, or the input unchanged when it has no secret or cannot be parsed.</returns>
+    public static string? RedactTranscriptWebhookSecret(string? reactFlowObject)
+    {
+        if (string.IsNullOrWhiteSpace(reactFlowObject))
+            return reactFlowObject;
+
+        JsonObject? root;
+        try
+        {
+            root = JsonNode.Parse(reactFlowObject) as JsonObject;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return reactFlowObject;
+        }
+
+        if (root is null)
+            return reactFlowObject;
+
+        if (!TryGetProperty(root, "nodes", out var nodesNode)
+            || nodesNode is not JsonArray nodes)
+            return reactFlowObject;
+
+        var redacted = false;
+        foreach (var node in nodes)
+        {
+            if (node is not JsonObject nodeObject
+                || !TryGetProperty(nodeObject, "type", out var typeNode)
+                || !IsStringValue(typeNode, "aiNode")
+                || !TryGetProperty(nodeObject, "data", out var dataNode)
+                || dataNode is not JsonObject data
+                || !TryGetProperty(data, "name", out var nameNode)
+                || !IsStringValue(nameNode, VoiceAgentNodeName)
+                || !TryGetProperty(data, "inputs", out var inputsNode)
+                || inputsNode is not JsonArray inputs)
+                continue;
+
+            foreach (var input in inputs)
+            {
+                if (input is not JsonObject inputObject
+                    || !TryGetProperty(inputObject, "key", out var keyNode)
+                    || !IsStringValue(keyNode, TranscriptWebhookSecretKey))
+                    continue;
+
+                foreach (var propertyName in inputObject
+                    .Select(property => property.Key)
+                    .Where(key => string.Equals(key, "value", StringComparison.OrdinalIgnoreCase))
+                    .ToList())
+                {
+                    inputObject[propertyName] = "";
+                    redacted = true;
+                }
+            }
+        }
+
+        return redacted ? root.ToJsonString() : reactFlowObject;
+    }
+
+    private static bool TryGetProperty(JsonObject obj, string name, out JsonNode? value)
+    {
+        foreach (var property in obj)
+        {
+            if (!string.Equals(property.Key, name, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            value = property.Value;
+            return true;
+        }
+
+        value = null;
+        return false;
+    }
+
+    private static bool IsStringValue(JsonNode? node, string expected) =>
+        node is JsonValue value &&
+        value.TryGetValue<string>(out var text) &&
+        string.Equals(text, expected, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Reports whether the persisted graph stores a non-string transcript webhook
+    /// signing secret, such as a legacy Vault credential reference.
+    /// </summary>
+    /// <param name="reactFlowObject">The persisted ReactFlow object JSON.</param>
+    /// <returns><c>true</c> when the stored value is neither a string nor null.</returns>
+    public static bool HasUnsupportedTranscriptWebhookSecret(string? reactFlowObject)
+    {
+        var parsedFlow = TryParseFlow(reactFlowObject);
+        var voiceNode = FindVoiceAgentNode(parsedFlow);
+
+        return HasUnsupportedTranscriptWebhookSecret(voiceNode);
+    }
+
+    private static bool HasUnsupportedTranscriptWebhookSecret(ReactFlowNodeModel? voiceNode)
+    {
+        var input = FindTranscriptWebhookSecretInput(voiceNode);
+        return input?.Value switch
+        {
+            null => false,
+            string => false,
+            JsonElement element => element.ValueKind is not (JsonValueKind.String or JsonValueKind.Null or JsonValueKind.Undefined),
+            _ => true,
+        };
+    }
+
+    private static ReactFlowNodeInput? FindTranscriptWebhookSecretInput(ReactFlowNodeModel? voiceNode) =>
+        voiceNode?.Data?.Inputs?.FirstOrDefault(i =>
+            string.Equals(i.Key, TranscriptWebhookSecretKey, StringComparison.OrdinalIgnoreCase));
+
+    private static string? ReadTranscriptWebhookSecret(ReactFlowNodeModel? voiceNode)
+    {
+        var input = FindTranscriptWebhookSecretInput(voiceNode);
+        var value = input?.Value switch
+        {
+            JsonElement element when element.ValueKind == JsonValueKind.String => element.GetString(),
+            string text => text,
+            _ => null,
+        };
+        return string.IsNullOrEmpty(value) ? null : value;
     }
 
     /// <summary>

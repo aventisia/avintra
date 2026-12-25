@@ -1,0 +1,29 @@
+meta {
+  name: Transcript webhook trigger accepts the worker token for its conversation
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/conversations/{{VOICE_WORKER_CONVERSATION_ID}}/transcript-webhook
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_WORKER_TOKEN}}
+}
+
+script:post-response {
+  test("a worker token triggers its own conversation", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data).to.equal(true);
+  });
+}
+
+docs {
+  > Set `VOICE_WORKER_CONVERSATION_ID` to the conversation UUID bound in
+  > `VOICE_WORKER_TOKEN` (the live call it was minted for). The endpoint makes
+  > one best-effort transcript webhook attempt for that call and returns true;
+  > delivery failures are logged and ignored.
+}

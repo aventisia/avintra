@@ -13,9 +13,7 @@ public class ConversationService : IConversationService
     private readonly ICurrentTenantService _currentTenantService;
     private readonly TenantDbContext _tenantDbContext;
     private readonly IServiceProvider _serviceProvider;
-    private readonly IHttpClientFactory _httpClientFactory;
     private readonly Guid _userId;
-    private readonly string _accessToken;
 
     public ConversationService(
         ILogger<ConversationService> logger,
@@ -25,11 +23,9 @@ public class ConversationService : IConversationService
         EnvironmentConfig environmentConfig,
         ICurrentTenantService currentTenantService,
         TenantDbContext tenantDbContext,
-        IServiceProvider serviceProvider,
-        IHttpClientFactory httpClientFactory)
+        IServiceProvider serviceProvider)
     {
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
-        _accessToken = GetJwtOfRequestUtil.GetJwtOfRequest(httpContextAccessor.HttpContext) ?? string.Empty;
 
         _logger = logger;
         _unitOfWork = unitOfWork;
@@ -38,7 +34,6 @@ public class ConversationService : IConversationService
         _currentTenantService = currentTenantService;
         _tenantDbContext = tenantDbContext;
         _serviceProvider = serviceProvider;
-        _httpClientFactory = httpClientFactory;
     }
 
     public async Task<ServiceResponse<IEnumerable<ConversationDto>>> GetActiveConversationsAsync(Guid flowVersionId)
@@ -735,8 +730,6 @@ public class ConversationService : IConversationService
             serviceResponse.Data = true;
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Conversation archived successfully.";
-
-            _ = Task.Run(() => DispatchTranscriptWebhookAsync(conversation.Id, _accessToken));
         }
         catch (Exception ex)
         {
@@ -748,96 +741,6 @@ public class ConversationService : IConversationService
         }
 
         return serviceResponse;
-    }
-
-    private async Task DispatchTranscriptWebhookAsync(Guid conversationId, string accessToken)
-    {
-        try
-        {
-            using var scope = _serviceProvider.CreateScope();
-            var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-
-            var conversation = await unitOfWork.ConversationRepo
-                .GetByConditionAsync(conversation => conversation.Id == conversationId)
-                .SingleOrDefaultAsync();
-            if (conversation?.FlowVersionId is null)
-                return;
-
-            var flowVersion = await unitOfWork.FlowVersionRepo
-                .GetByConditionAsync(f => f.Id == conversation.FlowVersionId)
-                .Include(f => f.Flow)
-                .FirstOrDefaultAsync();
-
-            if (flowVersion?.Flow?.Type != FlowTypesEnum.VoiceAgent)
-                return;
-
-            if (!VoiceAgentGraphHelpers.IsTranscriptWebhookEnabled(flowVersion.ReactFlowObject))
-                return;
-
-            var webhookUrl = VoiceAgentGraphHelpers.GetTranscriptWebhookUrl(flowVersion.ReactFlowObject);
-            if (string.IsNullOrWhiteSpace(webhookUrl))
-                return;
-
-            // IMPORTANT NOTE: new publishes store only a credential reference so flow GET never
-            // exposes the secret; already-published plain-secret webhooks keep delivering until
-            // they migrate, otherwise their transcripts would silently stop.
-            var credentialName = VoiceAgentGraphHelpers.GetTranscriptWebhookCredentialName(flowVersion.ReactFlowObject);
-            var legacySecret = VoiceAgentGraphHelpers.GetTranscriptWebhookSecret(flowVersion.ReactFlowObject);
-            if (string.IsNullOrWhiteSpace(credentialName) && string.IsNullOrWhiteSpace(legacySecret))
-            {
-                _logger.LogWarning(
-                    "[ArchiveConversation] Transcript webhook skipped; signing credential is not configured. ConversationId: {ConversationId}",
-                    conversationId);
-                return;
-            }
-
-            if (string.IsNullOrWhiteSpace(credentialName) && !string.IsNullOrWhiteSpace(legacySecret))
-            {
-                _logger.LogWarning(
-                    "[ArchiveConversation] Transcript webhook uses a legacy plain-text secret readable via flow GET; migrate to a credential reference. ConversationId: {ConversationId}",
-                    conversationId);
-            }
-
-            var redaction = VoiceAgentGraphHelpers.GetRedactionSettings(flowVersion.ReactFlowObject);
-
-            var endpoint = $"{_environmentConfig.LlmPipelineApiBaseUrl}/api/chat/conversations/{conversationId}/transcript-webhook";
-            var jsonContent = new StringContent(
-                System.Text.Json.JsonSerializer.Serialize(new
-                {
-                    webhook_url = webhookUrl,
-                    webhook_secret = legacySecret,
-                    webhook_credential_name = credentialName,
-                    redaction = new
-                    {
-                        transcriptEnabled = redaction.TranscriptEnabled,
-                        recordingEnabled = redaction.RecordingEnabled,
-                        categories = redaction.Categories,
-                        ai = redaction.Ai,
-                    },
-                }),
-                Encoding.UTF8,
-                "application/json");
-
-            var httpClient = _httpClientFactory.CreateClient();
-            httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            httpClient.Timeout = TimeSpan.FromSeconds(20);
-
-            using var response = await httpClient.PostAsync(endpoint, jsonContent);
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning(
-                    "[ArchiveConversation] Transcript webhook dispatch returned {StatusCode}. ConversationId: {ConversationId}",
-                    response.StatusCode,
-                    conversationId);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(
-                ex,
-                "[ArchiveConversation] Transcript webhook dispatch failed. ConversationId: {ConversationId}",
-                conversationId);
-        }
     }
 
     public async Task<ServiceResponse<bool>> UnarchiveAsync(Guid conversationId)
