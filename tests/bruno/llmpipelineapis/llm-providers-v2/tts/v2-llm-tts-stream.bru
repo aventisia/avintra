@@ -1,0 +1,44 @@
+meta {
+  name: v2 llm tts - stream (OpenAI)
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{LLMPIPELINE_API_BASE_URL}}/v2/llm/tts/stream
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "provider": "openai",
+    "model": "gpt-4o-mini-tts",
+    "input": "Hello! This is a sample streamed speech sentence.",
+    "voice_id": "alloy",
+    "speed": 1.0,
+    "credential_name": "",
+    "ref_type": "Workflow",
+    "ref_id": "wf_11224",
+    "ref_name": "LiteLLM Synthesis Pipeline",
+    "action": "WorkflowExecution"
+  }
+}
+
+tests {
+  test("streams raw PCM audio", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getHeader("content-type")).to.contain("audio/pcm");
+    expect(res.getHeader("x-sample-rate")).to.equal("24000");
+    expect(Number(res.getSize().body)).to.be.above(1000);
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
