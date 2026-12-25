@@ -1,5 +1,11 @@
 import { type ConversationMessageLike } from "@avplatform/assistant-chat/conversation-messages";
 
+import {
+  type ChatAutomation,
+  type ChatAutomationRun,
+  type ChatAutomationRunFile,
+} from "./chat-automation.type.ee";
+
 /** A file stored for a conversation, as the Workspace API returns it. */
 export type ChatStoredArtifact = {
   id: string;
@@ -41,5 +47,10 @@ export type ChatSessionHost = {
     create: (artifact: ChatArtifactInsert) => Promise<ChatStoredArtifact>;
     slideCount: (id: string) => Promise<number>;
     slide: (id: string, number: number) => Promise<Blob>;
+  };
+  automations: {
+    list: (conversationId: string) => Promise<readonly ChatAutomation[]>;
+    run: (id: string) => Promise<ChatAutomationRun>;
+    runFile: (id: string, outputName: string) => Promise<ChatAutomationRunFile>;
   };
 };

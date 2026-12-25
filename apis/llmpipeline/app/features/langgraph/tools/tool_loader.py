@@ -1,6 +1,7 @@
 from app.core.config import is_community_deployment, settings
 from app.features.langgraph.tools.translator.translator import translate_text
 from app.features.langgraph.tools.outlook.outlook_tools import outlook_send_email
+from app.features.langgraph.tools.sandbox.automation_ee import save_automation
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import run_python
 from app.features.langgraph.tools.sandbox.skill_script_tool_ee import run_skill_script
 from app.features.langgraph.tools.voice.voice_tools import end_call
@@ -29,6 +30,8 @@ def load_platform_tools(
 
         - run_python: Runs Python in the Commercial chat code sandbox (offered per request).
 
+        - save_automation: Saves a script and its read-only sources so the user can run it again.
+
         - run_skill_script: Runs a runnable skill script in the same sandbox (offered per request).
 
         - delegate_to_manager: Hands the call to the configured manager agent.
@@ -55,3 +58,4 @@ def load_platform_tools(
     if settings.SANDBOX_ENABLED and not is_community_deployment():
         registry.register(run_python)
         registry.register(run_skill_script)
+        registry.register(save_automation)

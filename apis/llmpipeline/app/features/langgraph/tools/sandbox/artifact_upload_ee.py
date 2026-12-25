@@ -10,6 +10,7 @@ import httpx
 from app.core.config import settings, workspace_api_url
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
+from app.features.langgraph.tools.sandbox.audit_upload_ee import workspace_auth_headers
 from app.features.langgraph.tools.sandbox.backend_ee import (
     ProducedFile,
     SandboxBackend,
@@ -120,7 +121,7 @@ async def _save_one(
             response = await client.post(
                 f"{workspace_api_url()}/assist/chat-artifacts",
                 json=body,
-                headers={"Authorization": f"Bearer {user.access_token}"},
+                headers=workspace_auth_headers(user),
             )
     except httpx.HTTPError:
         logger.warning("sandbox artifact upload failed to connect", extra={"artifact": name})

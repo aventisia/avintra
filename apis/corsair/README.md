@@ -75,7 +75,7 @@ The sidecar runs as an internal Express service and exposes the following backen
 - GET /connect: resolve the OAuth consent state and redirect to the provider
 - GET /api/oauth/callback: complete the OAuth authorization flow and store tokens
   (reached by the browser via the Workspace API proxy at /api/integration/oauth-callback)
-- POST /api/corsair/invoke: execute a plugin tool for a caller that has already authorized the credential
+- POST /api/corsair/invoke: execute a plugin tool for a caller that has already authorized the credential; `readOnly: true` refuses any action the plugin does not mark as a read
 - GET /api/corsair/tools: introspect available operations for debugging and generation; tool-calling paths pass `?plugins=` so the sidecar shards only the configured plugins instead of the whole registry
 
 The sidecar is not intended to be called directly by browser clients or end users.

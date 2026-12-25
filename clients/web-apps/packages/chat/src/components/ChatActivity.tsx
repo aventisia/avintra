@@ -16,6 +16,7 @@ import { type ReactNode, useState } from "react";
 import { describeActivity } from "../utils/activity-label.util";
 import {
   SANDBOX_TOOL_NAME,
+  SAVE_AUTOMATION_TOOL_NAME,
   SKILL_SCRIPT_TOOL_NAME,
   readSandboxRun,
   readSkillScriptRun,
@@ -151,8 +152,12 @@ export const ChatToolStep = ({ toolName, args, result, isError, status }: ChatTo
   const isCancelled = status.type === "incomplete" && status.reason === "cancelled";
   const hasFailed = isError || (status.type === "incomplete" && status.reason === "error");
   const isSkillScriptRun = toolName === SKILL_SCRIPT_TOOL_NAME;
+  const isAutomationSave =
+    toolName === SAVE_AUTOMATION_TOOL_NAME &&
+    typeof (args as { script?: unknown } | undefined)?.script === "string";
   const isSandboxRun =
     isSkillScriptRun ||
+    isAutomationSave ||
     (toolName === SANDBOX_TOOL_NAME &&
       typeof (args as { code?: unknown } | undefined)?.code === "string");
   const sandboxRun = isSandboxRun ? readSandboxRun(args, result) : null;
@@ -182,9 +187,11 @@ export const ChatToolStep = ({ toolName, args, result, isError, status }: ChatTo
       label={
         isSkillScriptRun
           ? "Run skill script"
-          : sandboxRun
-            ? "Run Python code"
-            : humanizeToolLabel(toolName)
+          : isAutomationSave
+            ? "Save automation"
+            : sandboxRun
+              ? "Run Python code"
+              : humanizeToolLabel(toolName)
       }
     >
       {(input || output) && (

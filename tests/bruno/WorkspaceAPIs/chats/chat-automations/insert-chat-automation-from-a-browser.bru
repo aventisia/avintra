@@ -1,0 +1,27 @@
+meta {
+  name: Insert chat automation from a browser is refused
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chat-automations
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "conversationId": "{{LANDING_CONVERSATION_ID}}",
+    "files": [{ "name": "report.html", "outputName": "report.html" }],
+    "definition": "{}"
+  }
+}
+
+script:post-response {
+  test("a caller without the pipeline token is refused", function() { expect(res.getStatus()).to.equal(403); });
+}

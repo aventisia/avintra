@@ -34,6 +34,9 @@ from app.features.langgraph.skills.skill_loader import (
     skill_matches_env,
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
+from app.features.langgraph.tools.sandbox.automation_ee import (
+    SAVE_AUTOMATION_TOOL_NAME,
+)
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
     RUN_PYTHON_TOOL_NAME,
     sandbox_offered,
@@ -233,6 +236,7 @@ def _create_agent_selector_node(
         landing_always_bound_tools = {
             RUN_PYTHON_TOOL_NAME.casefold(),
             RUN_SKILL_SCRIPT_TOOL_NAME.casefold(),
+            SAVE_AUTOMATION_TOOL_NAME,
             "workspace_navigate",
         }
 
@@ -244,6 +248,8 @@ def _create_agent_selector_node(
         configured_tool_names = list(explicit_tool_names or [])
         if sandbox_offered(current_request) and RUN_PYTHON_TOOL_NAME not in configured_tool_names:
             configured_tool_names.append(RUN_PYTHON_TOOL_NAME)
+        if sandbox_offered(current_request) and SAVE_AUTOMATION_TOOL_NAME not in configured_tool_names:
+            configured_tool_names.append(SAVE_AUTOMATION_TOOL_NAME)
         if current_request.is_voice_agent and END_CALL_TOOL_NAME not in configured_tool_names:
             configured_tool_names.append(END_CALL_TOOL_NAME)
         if current_request.is_voice_agent and (

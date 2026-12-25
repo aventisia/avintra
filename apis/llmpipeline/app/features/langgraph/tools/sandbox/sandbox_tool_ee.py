@@ -27,6 +27,7 @@ from app.features.langgraph.tools.sandbox.backend_ee import (
     SandboxUserBusy,
 )
 from app.features.langgraph.tools.sandbox.remote_docker_backend_ee import RemoteDockerBackend
+from app.features.langgraph.tools.sandbox.sandbox_claim_ee import chat_run
 from app.features.langgraph.tools.sandbox.skill_staging_ee import stage_skill_files
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
@@ -130,26 +131,27 @@ async def run_python_call(
     backend = backend or get_backend()
 
     try:
-        spec = SandboxSpec(str(user.tenant_id), str(user.user_id), request.conversation_id)
-        ref = await backend.create(spec)
-        restore = await restore_chat_files(backend, ref, user, request.conversation_id)
-        if files:
-            try:
-                for path, data in files.items():
-                    await backend.write_file(ref, path, data)
-            except SandboxError:
-                logger.warning("could not copy a skill script into the sandbox")
-                return "The skill's script could not be copied into the sandbox.", True
-        if skill_files:
-            await stage_skill_files(backend, ref, skill_files)
-        text_copies = await stage_attachments(backend, ref, attachments, restore.originals)
-        result = await backend.exec(ref, code, timeout_s)
-        queue_run_audit(result.audit_entry, user=user)
-        outcomes = []
-        if result.files:
-            outcomes = await save_produced_files(
-                backend, ref, result.files, user=user, conversation_id=request.conversation_id
-            )
+        with chat_run(user):
+            spec = SandboxSpec(str(user.tenant_id), str(user.user_id), request.conversation_id)
+            ref = await backend.create(spec)
+            restore = await restore_chat_files(backend, ref, user, request.conversation_id)
+            if files:
+                try:
+                    for path, data in files.items():
+                        await backend.write_file(ref, path, data)
+                except SandboxError:
+                    logger.warning("could not copy a skill script into the sandbox")
+                    return "The skill's script could not be copied into the sandbox.", True
+            if skill_files:
+                await stage_skill_files(backend, ref, skill_files)
+            text_copies = await stage_attachments(backend, ref, attachments, restore.originals)
+            result = await backend.exec(ref, code, timeout_s)
+            queue_run_audit(result.audit_entry, user=user)
+            outcomes = []
+            if result.files:
+                outcomes = await save_produced_files(
+                    backend, ref, result.files, user=user, conversation_id=request.conversation_id
+                )
     except SandboxUserBusy as exc:
         queue_run_audit(getattr(exc, "audit_entry", None), user=user)
         return (
@@ -288,8 +290,14 @@ async def save_connector_result(
     path = f"{INPUTS_DIR}/{name}"
     try:
         backend = backend or get_backend()
-        ref = await backend.create(SandboxSpec(str(user.tenant_id), str(user.user_id), request.conversation_id))
-        await backend.write_file(ref, path, content.encode("utf-8"))
+        with chat_run(user):
+            ref = await backend.create(SandboxSpec(str(user.tenant_id), str(user.user_id), request.conversation_id))
+            await backend.write_file(ref, path, content.encode("utf-8"))
+    except SandboxUserBusy:
+        return (
+            f"The result is large ({len(content)} characters) and the code sandbox is busy, so it was not saved. "
+            f"If this was a read, read it again once the sandbox is free; do not repeat a write. Start of the result: {content[:PREVIEW_CHARS]}"
+        )
     except SandboxError:
         logger.warning("could not save a connector result in the sandbox")
         return None

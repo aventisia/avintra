@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  describeAutomationSources,
   isSandboxToolName,
   readSandboxFileNames,
   readSandboxRun,
@@ -103,5 +104,23 @@ describe("isSandboxToolName", () => {
     expect(isSandboxToolName("run_python")).toBe(true);
     expect(isSandboxToolName("run_skill_script")).toBe(true);
     expect(isSandboxToolName("web_search")).toBe(false);
+  });
+});
+
+describe("save_automation step", () => {
+  it("shows the saved script and the files it saved", () => {
+    expect(isSandboxToolName("save_automation")).toBe(true);
+    const view = readSandboxRun({ script: "print(1)" }, '{"files_saved_to_chat":["a.html"]}');
+    expect(view).toEqual({ code: "print(1)", output: "Files: a.html" });
+  });
+});
+
+describe("describeAutomationSources", () => {
+  it("names every read, the follow-up one included", () => {
+    const text = describeAutomationSources([
+      { label: "Mail", tool: "list", arguments: { q: "x" }, for_each: { tool: "get" } },
+    ]);
+    expect(text).toBe('Mail: list {"q":"x"}\n  then for each: get {}');
+    expect(describeAutomationSources(undefined)).toBe("None");
   });
 });

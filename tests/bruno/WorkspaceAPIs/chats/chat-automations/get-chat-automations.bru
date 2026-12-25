@@ -1,0 +1,20 @@
+meta {
+  name: Get chat automations
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chat-automations/list/{{LANDING_CONVERSATION_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the list is returned", function() { expect(res.getStatus()).to.equal(200); });
+  test("it is a list", function() { expect(res.getBody().data).to.be.an("array"); });
+}

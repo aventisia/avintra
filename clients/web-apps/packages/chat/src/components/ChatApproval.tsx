@@ -10,6 +10,8 @@ import {
 } from "@phosphor-icons/react";
 import { Fragment, useState } from "react";
 
+import { SAVE_AUTOMATION_TOOL_NAME, describeAutomationSources } from "../utils/sandbox-run.util";
+
 const DENY_REASON = "User denied this action.";
 
 type ApprovalState = "pending" | "approved" | "denied" | "expired" | "skipped";
@@ -100,16 +102,23 @@ export const ChatApproval = ({
       </div>
       {entries.length > 0 && (
         <dl className="mx-4 mt-3 grid max-h-48 grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1 overflow-y-auto rounded-xl bg-sunken px-3 py-2.5 text-sm leading-6 dark:bg-fill">
-          {entries.map(([key, value]) => (
-            <Fragment key={key}>
-              <dt className="truncate text-muted-foreground first-letter:uppercase">
-                {key.replace(/[_-]+/g, " ")}
-              </dt>
-              <dd className="truncate text-ink" title={formatArg(value)}>
-                {formatArg(value)}
-              </dd>
-            </Fragment>
-          ))}
+          {entries.map(([key, value]) => {
+            const isSourceList = toolName === SAVE_AUTOMATION_TOOL_NAME && key === "sources";
+            const text = isSourceList ? describeAutomationSources(value) : formatArg(value);
+            return (
+              <Fragment key={key}>
+                <dt className="truncate text-muted-foreground first-letter:uppercase">
+                  {key.replace(/[_-]+/g, " ")}
+                </dt>
+                <dd
+                  className={`text-ink ${isSourceList ? "whitespace-pre-wrap break-all" : "truncate"}`}
+                  title={text}
+                >
+                  {text}
+                </dd>
+              </Fragment>
+            );
+          })}
         </dl>
       )}
       <div className="flex flex-wrap items-center justify-end gap-2 px-4 pb-3.5 pt-3">

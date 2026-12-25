@@ -45,6 +45,7 @@ import {
 } from "./integration-keys.js";
 import {
   validatePayload,
+  isReadAction,
   normalizeInvokeError,
   describeError,
 } from "./validation.js";
@@ -622,6 +623,16 @@ app.post("/api/corsair/invoke", async (req, res) => {
     return res
       .status(400)
       .json({ success: false, error: `Unknown action: ${pluginId}.${action}` });
+
+  if (
+    req.body?.readOnly === true &&
+    !isReadAction(plugins.find((p) => (p as any).id === resolveBasePluginId(pluginId)), parts.join("."))
+  ) {
+    return res.status(403).json({
+      success: false,
+      error: `${pluginId}.${action} is not a read action`,
+    });
+  }
 
   // Validate the payload against the plugin's declared input schema before
   // dispatching to the provider SDK. This prevents malformed/oversized input

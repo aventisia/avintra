@@ -83,6 +83,7 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<ChatProjectFile>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
         modelBuilder.Entity<ChatProjectFile>().HasIndex(i => new { i.TenantId, i.ProjectId });
         modelBuilder.Entity<ChatArtifact>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
+        modelBuilder.Entity<ChatAutomation>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId && (CurrentSpaceId == Guid.Empty ? qf.SpaceId == null : qf.SpaceId == CurrentSpaceId));
         // API keys are tenant-global credentials (not scoped by space): authorization is
         // permission-based, and key-authenticated callers (RunnerApp, webhooks) send no space context.
         modelBuilder.Entity<ApiKey>().HasQueryFilter(qf => qf.TenantId == CurrentTenantId);
@@ -288,6 +289,9 @@ public class WorkspaceDbContext : DbContext
         modelBuilder.Entity<ChatArtifact>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<ChatArtifact>().HasOne(one => one.LastModifiedByUser).WithMany().HasForeignKey(f => f.LastModifiedByUserId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<ChatArtifact>().HasOne(one => one.PreviousVersion).WithMany().HasForeignKey(f => f.PreviousVersionId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ChatAutomation>().HasOne(one => one.Conversation).WithMany().HasForeignKey(f => f.ConversationId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ChatAutomation>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ChatAutomation>().HasOne(one => one.LastModifiedByUser).WithMany().HasForeignKey(f => f.LastModifiedByUserId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<TemplateResource>().HasOne(one => one.ProjectTemplate).WithMany(many => many.TemplateResources).HasForeignKey(fKey => fKey.ProjectTemplateId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<TicketComment>().HasOne(one => one.Ticket).WithMany(many => many.Comments).HasForeignKey(fKey => fKey.TicketId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<TicketComment>().HasOne(one => one.CreatedByUser).WithMany().HasForeignKey(f => f.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
@@ -487,6 +491,7 @@ public class WorkspaceDbContext : DbContext
     public DbSet<Folder> Folders { get; set; }
 
     public DbSet<UserChatProfile> UserChatProfiles { get; set; }
+    public DbSet<ChatAutomation> ChatAutomations { get; set; }
     public DbSet<ChatProject> ChatProjects { get; set; }
     public DbSet<ChatProjectFile> ChatProjectFiles { get; set; }
     public DbSet<Machine> Machines { get; set; }
