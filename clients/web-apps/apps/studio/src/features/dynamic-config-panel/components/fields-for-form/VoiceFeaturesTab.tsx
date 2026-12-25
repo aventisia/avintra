@@ -7,6 +7,10 @@ import {
   hasRedactionModel,
   redactionCategoryCount,
 } from "@/utils/voice-redaction/voice-redaction.util";
+import {
+  isVoiceWebhookHttpsUrl,
+  isVoiceWebhookSecretValid,
+} from "@/utils/voice-webhook/voice-webhook.util";
 
 import { getCachedNodeConfig, getNodeConfig } from "../../apis/get-node-config";
 import { useDynamicConfigPanelStore } from "../../stores/dcp-store";
@@ -50,16 +54,6 @@ type CachedNodeConfig = DCPFieldSchemaType[] | { fields?: DCPFieldSchemaType[] }
 
 const isNonBlankString = (value: unknown): boolean =>
   typeof value === "string" && value.trim().length > 0;
-
-const isHttpsUrl = (value: unknown): boolean => {
-  if (typeof value !== "string" || value.trim().length === 0) return false;
-
-  try {
-    return new URL(value.trim()).protocol === "https:";
-  } catch {
-    return false;
-  }
-};
 
 const hasObjectEntries = (value: unknown): boolean =>
   typeof value === "object" &&
@@ -124,6 +118,7 @@ export const VoiceFeaturesTab = () => {
 
   const variablesValue = watch("__Variables__Voice");
   const webhookUrl = watch("__TranscriptWebhookUrl__Voice");
+  const webhookSecret = watch("__TranscriptWebhookSecret__Voice");
   const redactionCategories = watch("__RedactionCategories__Voice");
   const redactionModel = watch("__ModelConfig__Redaction");
   const redactionEnabled =
@@ -172,12 +167,17 @@ export const VoiceFeaturesTab = () => {
 
       <VoiceFeatureCard
         title="Transcript Webhook"
-        description="Send the transcript once a deployed voice conversation is archived."
+        description="Send a transcript-ready notification to your endpoint after each call ends, including test calls."
         toggleName={TOGGLE_NAMES.transcriptWebhook}
         toggleDescription={webhookToggle?.description}
         fieldNames={[...CONFIG_FIELD_NAMES.transcriptWebhook, TOGGLE_NAMES.transcriptWebhook]}
         badge={
-          <VoiceFeatureStatusBadge enabled={webhookEnabled} configured={isHttpsUrl(webhookUrl)} />
+          <VoiceFeatureStatusBadge
+            enabled={webhookEnabled}
+            configured={
+              isVoiceWebhookHttpsUrl(webhookUrl) && isVoiceWebhookSecretValid(webhookSecret)
+            }
+          />
         }
       >
         <VoiceWebhookField
@@ -189,15 +189,15 @@ export const VoiceFeaturesTab = () => {
           secretDescription={fieldByName.get("__TranscriptWebhookSecret__Voice")?.description}
         />
         <p className="text-2xs text-muted-foreground">
-          Delivery runs once after archive; failures are logged and never interrupt the
-          conversation. The secret is stored with the flow for a later runtime change; requests are
-          not signed yet.
+          Requests are sent once after each call ends, carry call metadata only (never transcript
+          content), are signed with X-Lyzr-Signature when a signing secret is set, and block
+          redirects and private targets. Failures are logged and never interrupt the call.
         </p>
       </VoiceFeatureCard>
 
       <VoiceFeatureCard
         title="Personal Data Redaction"
-        description="Remove personal data from saved transcripts, chat history, webhooks, and stored recordings using the categories you define."
+        description="Remove personal data from saved transcripts, chat history, and stored recordings using the categories you define."
         fieldNames={[...CONFIG_FIELD_NAMES.redaction]}
         badge={
           <Badge variant="outline">
@@ -224,9 +224,9 @@ export const VoiceFeaturesTab = () => {
             </p>
           )}
         <p className="text-2xs text-muted-foreground">
-          Transcript redaction removes matching data from saved transcripts, chat history, and
-          webhooks; live captions keep the actual values. Voice redaction mutes matching speech in
-          the stored recording after the call ends.
+          Transcript redaction removes matching data from saved transcripts and chat history; live
+          captions keep the actual values. Voice redaction mutes matching speech in the stored
+          recording after the call ends.
         </p>
       </VoiceFeatureCard>
 

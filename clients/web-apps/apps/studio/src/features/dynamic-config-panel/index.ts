@@ -22,6 +22,7 @@ export { ToolsConfigField } from "./components/fields-for-form/ToolsConfigField"
 export { PersonaPromptAction } from "./components/fields-for-form/prompt-field/PersonaPromptAction";
 export { VoicePronunciationTab } from "./components/fields-for-form/VoicePronunciationTab";
 export { VaultCredentialSelectField } from "./components/fields-for-form/VaultCredentialSelectField";
+export { VoiceWebhookSecretField } from "./components/fields-for-form/VoiceWebhookField";
 export {
   buildVariablesOnAdd,
   buildVariablesOnDelete,

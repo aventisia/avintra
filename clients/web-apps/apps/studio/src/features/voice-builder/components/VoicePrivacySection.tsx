@@ -1,16 +1,22 @@
-import { Switch } from "@avplatform/ui";
+import { Input, Switch } from "@avplatform/ui";
 import { FieldHelpPopover } from "@avplatform/ui/form";
 import { cn } from "@avplatform/ui/lib";
-import { RecordIcon, ShieldCheckIcon } from "@phosphor-icons/react";
+import { RecordIcon, ShieldCheckIcon, WebhooksLogoIcon } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useController, useFormContext, useWatch } from "react-hook-form";
 
+import { VoiceWebhookSecretField } from "@/features/dynamic-config-panel";
 import {
   hasRedactionModel,
   redactionCategoryCount,
 } from "@/utils/voice-redaction/voice-redaction.util";
+import {
+  VOICE_WEBHOOK_SECRET_DESCRIPTION,
+  VOICE_WEBHOOK_SECRET_LABEL,
+} from "@/utils/voice-webhook/voice-webhook.util";
 
 import { VOICE_FIELDS } from "../constants/voice-builder.constant";
+import { isVoiceWebhookConfigured } from "../utils/voice-builder.util";
 import { VoiceBuilderSection } from "./VoiceBuilderSection";
 import { VoiceStage } from "./VoiceStage";
 import { VoiceTabHeading } from "./VoiceTabHeading";
@@ -28,21 +34,37 @@ export const VoicePrivacySection = ({
   renderModelField,
 }: VoicePrivacySectionProps) => {
   const { setValue } = useFormContext();
-  const [callRecording, categories, transcriptRedaction, recordingRedaction, redactionModel] =
-    useWatch({
-      name: [
-        VOICE_FIELDS.callRecording,
-        VOICE_FIELDS.redactionCategories,
-        VOICE_FIELDS.redactionTranscriptEnabled,
-        VOICE_FIELDS.redactionRecordingEnabled,
-        VOICE_FIELDS.redactionModel,
-      ],
-    });
+  const [
+    callRecording,
+    categories,
+    transcriptRedaction,
+    recordingRedaction,
+    redactionModel,
+    webhookEnabled,
+    webhookUrl,
+    webhookSecret,
+  ] = useWatch({
+    name: [
+      VOICE_FIELDS.callRecording,
+      VOICE_FIELDS.redactionCategories,
+      VOICE_FIELDS.redactionTranscriptEnabled,
+      VOICE_FIELDS.redactionRecordingEnabled,
+      VOICE_FIELDS.redactionModel,
+      VOICE_FIELDS.transcriptWebhookEnabled,
+      VOICE_FIELDS.transcriptWebhookUrl,
+      VOICE_FIELDS.transcriptWebhookSecret,
+    ],
+  });
 
   const categoryCount = redactionCategoryCount(categories);
   const redactionEnabled = transcriptRedaction === true || recordingRedaction === true;
   const modelReady = hasRedactionModel(redactionModel);
   const isRedactionReady = categoryCount > 0 && modelReady;
+  const webhookConfigured = isVoiceWebhookConfigured({
+    [VOICE_FIELDS.transcriptWebhookEnabled]: webhookEnabled,
+    [VOICE_FIELDS.transcriptWebhookUrl]: webhookUrl,
+    [VOICE_FIELDS.transcriptWebhookSecret]: webhookSecret,
+  });
 
   const setOptions = { shouldDirty: true, shouldValidate: true };
 
@@ -55,6 +77,10 @@ export const VoicePrivacySection = ({
     setValue(VOICE_FIELDS.callRecording, enabled, setOptions);
     if (enabled && redactionEnabled)
       setValue(VOICE_FIELDS.redactionRecordingEnabled, true, setOptions);
+  };
+
+  const setWebhookEnabled = (enabled: boolean) => {
+    setValue(VOICE_FIELDS.transcriptWebhookEnabled, enabled, setOptions);
   };
 
   return (
@@ -117,7 +143,7 @@ export const VoicePrivacySection = ({
               <PrivacySwitchRow
                 name={VOICE_FIELDS.redactionTranscriptEnabled}
                 label="Redact saved transcripts"
-                help="Redacts AI-detected personal data in saved transcripts, chat history, tool calls, and webhooks. Live captions are unchanged."
+                help="Redacts AI-detected personal data in saved transcripts, chat history, and tool calls. Live captions are unchanged."
               />
               <PrivacySwitchRow
                 name={VOICE_FIELDS.redactionRecordingEnabled}
@@ -149,8 +175,63 @@ export const VoicePrivacySection = ({
             )}
           </div>
         </VoiceStage>
+
+        <VoiceStage
+          Icon={WebhooksLogoIcon}
+          tone="sky"
+          role="Sends"
+          title="Transcript webhook"
+          description="Send a transcript-ready notification to your endpoint after each call ends, including test calls."
+          mark={!webhookEnabled ? "idle" : webhookConfigured ? "ready" : "todo"}
+          aside={
+            <Switch
+              size="sm"
+              checked={webhookEnabled === true}
+              onCheckedChange={setWebhookEnabled}
+              aria-label="Enable transcript webhook"
+            />
+          }
+        >
+          <div className={cn("space-y-3", !webhookEnabled && "hidden")}>
+            <WebhookUrlInput disabled={!webhookEnabled} />
+            <div className="space-y-1.5">
+              <VoiceWebhookSecretField
+                name={VOICE_FIELDS.transcriptWebhookSecret}
+                label={VOICE_WEBHOOK_SECRET_LABEL}
+                description={VOICE_WEBHOOK_SECRET_DESCRIPTION}
+                disabled={!webhookEnabled}
+              />
+            </div>
+            <p className="text-hint text-muted-foreground">
+              Sent once after each call ends, including test calls; carries call metadata only,
+              never transcript content. Redirects and private targets are blocked. Failures are
+              logged and never interrupt the call.
+            </p>
+          </div>
+        </VoiceStage>
       </ol>
     </VoiceBuilderSection>
+  );
+};
+
+const WebhookUrlInput = ({ disabled }: { disabled: boolean }) => {
+  const { field } = useController({ name: VOICE_FIELDS.transcriptWebhookUrl });
+
+  return (
+    <div className="space-y-1">
+      <span className="flex items-center gap-0.5 text-[13px]/[18px] font-medium text-ink">
+        Endpoint URL
+        <FieldHelpPopover content="HTTPS endpoint that receives a transcript-ready notification after each call ends." />
+      </span>
+      <Input
+        {...field}
+        type="text"
+        inputMode="url"
+        placeholder="https://example.com/voice-transcript"
+        disabled={disabled}
+        fieldSize="sm"
+      />
+    </div>
   );
 };
 

@@ -12,10 +12,75 @@ import { EyeIcon, EyeSlashIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useFormContext } from "react-hook-form";
 
+import {
+  VOICE_WEBHOOK_SECRET_DESCRIPTION,
+  VOICE_WEBHOOK_SECRET_LABEL,
+  VOICE_WEBHOOK_SECRET_PLACEHOLDER,
+} from "@/utils/voice-webhook/voice-webhook.util";
+
 const VOICE_WEBHOOK_URL_NAME = "__TranscriptWebhookUrl__Voice";
 const VOICE_WEBHOOK_SECRET_NAME = "__TranscriptWebhookSecret__Voice";
 const DEFAULT_URL_PLACEHOLDER = "https://example.com/voice-transcript";
-const DEFAULT_SECRET_PLACEHOLDER = "At least 16 characters";
+
+type VoiceWebhookSecretFieldProps = {
+  name?: string;
+  label?: string;
+  description?: string;
+  placeholder?: string;
+  disabled?: boolean;
+  size?: FormFieldSizeType;
+};
+
+/** Edits the Voice Agent Transcript Webhook optional signing secret. */
+export const VoiceWebhookSecretField = ({
+  name = VOICE_WEBHOOK_SECRET_NAME,
+  label = VOICE_WEBHOOK_SECRET_LABEL,
+  description = VOICE_WEBHOOK_SECRET_DESCRIPTION,
+  placeholder = VOICE_WEBHOOK_SECRET_PLACEHOLDER,
+  disabled,
+  size = "sm",
+}: VoiceWebhookSecretFieldProps) => {
+  const [showSecret, setShowSecret] = useState(false);
+  const { control } = useFormContext();
+
+  return (
+    <FormField
+      control={control}
+      name={name}
+      render={({ field }) => (
+        <FormItem className="space-y-0">
+          {label && <FormLabelExt size={size} {...{ label, disabled, description }} />}
+          <div className="flex items-center gap-2">
+            <Input
+              {...field}
+              value={typeof field.value === "string" ? field.value : ""}
+              type={showSecret ? "text" : "password"}
+              placeholder={placeholder}
+              disabled={disabled}
+              fieldSize={size}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon7"
+              onClick={() => setShowSecret((current) => !current)}
+              disabled={disabled}
+              aria-label={showSecret ? "Hide signing secret" : "Show signing secret"}
+              aria-pressed={showSecret}
+            >
+              {showSecret ? (
+                <EyeSlashIcon className="size-3.5" />
+              ) : (
+                <EyeIcon className="size-3.5" />
+              )}
+            </Button>
+          </div>
+          <FormMessage size={size} />
+        </FormItem>
+      )}
+    />
+  );
+};
 
 type VoiceWebhookFieldProps = BaseFieldProps & {
   urlName?: string;
@@ -30,7 +95,7 @@ type VoiceWebhookFieldProps = BaseFieldProps & {
   secretPlaceholder?: string;
 };
 
-/** Edits the Voice Agent Transcript Webhook endpoint URL and its optional signing secret. */
+/** Edits the Voice Agent Transcript Webhook endpoint URL and optional signing secret. */
 export const VoiceWebhookField = ({
   urlName = VOICE_WEBHOOK_URL_NAME,
   secretName = VOICE_WEBHOOK_SECRET_NAME,
@@ -43,7 +108,6 @@ export const VoiceWebhookField = ({
   urlPlaceholder,
   secretPlaceholder,
 }: VoiceWebhookFieldProps) => {
-  const [showSecret, setShowSecret] = useState(false);
   const { control } = useFormContext();
 
   return (
@@ -52,7 +116,7 @@ export const VoiceWebhookField = ({
         control={control}
         name={urlName}
         render={({ field }) => (
-          <FormItem className="space-y-0 mb-3">
+          <FormItem className="mb-3 space-y-0">
             {urlLabel && (
               <FormLabelExt
                 size={size}
@@ -71,44 +135,13 @@ export const VoiceWebhookField = ({
           </FormItem>
         )}
       />
-      <FormField
-        control={control}
+      <VoiceWebhookSecretField
         name={secretName}
-        render={({ field }) => (
-          <FormItem className="space-y-0">
-            {secretLabel && (
-              <FormLabelExt
-                size={size}
-                {...{ label: secretLabel, disabled, description: secretDescription }}
-              />
-            )}
-            <div className="flex gap-2 items-center">
-              <Input
-                {...field}
-                type={showSecret ? "text" : "password"}
-                placeholder={secretPlaceholder ?? DEFAULT_SECRET_PLACEHOLDER}
-                disabled={disabled}
-                fieldSize={size}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon7"
-                onClick={() => setShowSecret((current) => !current)}
-                disabled={disabled}
-                aria-label={showSecret ? "Hide signing secret" : "Show signing secret"}
-                aria-pressed={showSecret}
-              >
-                {showSecret ? (
-                  <EyeSlashIcon className="size-3.5" />
-                ) : (
-                  <EyeIcon className="size-3.5" />
-                )}
-              </Button>
-            </div>
-            <FormMessage size={size} />
-          </FormItem>
-        )}
+        label={secretLabel}
+        description={secretDescription}
+        placeholder={secretPlaceholder}
+        disabled={disabled}
+        size={size}
       />
     </>
   );

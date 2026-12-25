@@ -1,0 +1,26 @@
+meta {
+  name: Transcript webhook trigger rejects a mismatched worker conversation
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/conversations/00000000-0000-0000-0000-000000000001/transcript-webhook
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{VOICE_WORKER_TOKEN}}
+}
+
+script:post-response {
+  test("a worker token cannot trigger delivery for another conversation", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > The trigger endpoint binds a worker token to its signed `conversation_id`
+  > claim. A path for a different conversation is refused with 403.
+}

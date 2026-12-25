@@ -2,9 +2,18 @@ import { maxError, maxLenError, minError, minLenError, reqError } from "@avplatf
 import { ZodBoolean, ZodNumber, ZodString, ZodTypeAny, z } from "zod";
 
 import { validateRedactionCategories } from "@/utils/voice-redaction/voice-redaction.util";
+import {
+  VOICE_WEBHOOK_SECRET_MIN_LENGTH,
+  isVoiceWebhookHttpsUrl,
+  isVoiceWebhookSecretValid,
+} from "@/utils/voice-webhook/voice-webhook.util";
 
 import { DCPFieldSchemaType } from "..";
 import { CHAT_AGENT_FIELDS } from "../constants/chat-agent-fields.constant";
+
+const VOICE_TRANSCRIPT_WEBHOOK_ENABLED_FIELD = "__TranscriptWebhookEnabled__Voice";
+const VOICE_TRANSCRIPT_WEBHOOK_URL_FIELD = "__TranscriptWebhookUrl__Voice";
+const VOICE_TRANSCRIPT_WEBHOOK_SECRET_FIELD = "__TranscriptWebhookSecret__Voice";
 
 function applyFieldOptions<T extends ZodString | ZodNumber | ZodBoolean>(
   schema: T,
@@ -515,6 +524,15 @@ export function generateZodSchema(
 ): z.ZodObject<Record<string, ZodTypeAny>> {
   const shape: Record<string, ZodTypeAny> = {};
   config.forEach((field) => {
+    if (field.name === VOICE_TRANSCRIPT_WEBHOOK_SECRET_FIELD) {
+      // IMPORTANT NOTE: the secret field must reach validateVoiceTranscriptWebhook even when a
+      // legacy graph holds a credential-reference object, so the re-entry message is shown.
+      shape[field.name] = z
+        .unknown()
+        .default(typeof field.defaultValue === "string" ? field.defaultValue : "");
+      return;
+    }
+
     shape[field.name] = getZodType(field);
   });
   return z.object(shape);
@@ -570,53 +588,36 @@ function validateVoiceAgentEngine(data: Record<string, unknown>, ctx: z.Refineme
   }
 }
 
-const VOICE_TRANSCRIPT_WEBHOOK_ENABLED_FIELD = "__TranscriptWebhookEnabled__Voice";
-const VOICE_TRANSCRIPT_WEBHOOK_URL_FIELD = "__TranscriptWebhookUrl__Voice";
-const VOICE_TRANSCRIPT_WEBHOOK_SECRET_FIELD = "__TranscriptWebhookSecret__Voice";
-const VOICE_TRANSCRIPT_WEBHOOK_SECRET_MIN_LENGTH = 16;
-
-const isAbsoluteHttpsUrl = (value: string): boolean => {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
-};
-
 function validateVoiceTranscriptWebhook(data: Record<string, unknown>, ctx: z.RefinementCtx): void {
-  if (data[VOICE_TRANSCRIPT_WEBHOOK_ENABLED_FIELD] !== true) return;
+  if (data[VOICE_TRANSCRIPT_WEBHOOK_ENABLED_FIELD] === true) {
+    const url = data[VOICE_TRANSCRIPT_WEBHOOK_URL_FIELD];
+    const trimmedUrl = typeof url === "string" ? url.trim() : "";
 
-  const url = data[VOICE_TRANSCRIPT_WEBHOOK_URL_FIELD];
-  const trimmedUrl = typeof url === "string" ? url.trim() : "";
-
-  if (trimmedUrl === "") {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: [VOICE_TRANSCRIPT_WEBHOOK_URL_FIELD],
-      message: "Endpoint URL is required when the webhook is enabled.",
-    });
-  } else if (!isAbsoluteHttpsUrl(trimmedUrl)) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: [VOICE_TRANSCRIPT_WEBHOOK_URL_FIELD],
-      message: "Enter a valid HTTPS URL, for example https://example.com/voice-transcript.",
-    });
+    if (trimmedUrl === "") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [VOICE_TRANSCRIPT_WEBHOOK_URL_FIELD],
+        message: "Endpoint URL is required when the webhook is enabled.",
+      });
+    } else if (!isVoiceWebhookHttpsUrl(trimmedUrl)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [VOICE_TRANSCRIPT_WEBHOOK_URL_FIELD],
+        message: "Enter a valid HTTPS URL, for example https://example.com/voice-transcript.",
+      });
+    }
   }
 
   const secret = data[VOICE_TRANSCRIPT_WEBHOOK_SECRET_FIELD];
-  const trimmedSecret = typeof secret === "string" ? secret.trim() : "";
-
-  if (trimmedSecret === "") {
+  if (!isVoiceWebhookSecretValid(secret)) {
+    const isLegacyReference =
+      secret !== undefined && secret !== null && secret !== "" && typeof secret !== "string";
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: [VOICE_TRANSCRIPT_WEBHOOK_SECRET_FIELD],
-      message: "Signing secret is required when the webhook is enabled.",
-    });
-  } else if (trimmedSecret.length < VOICE_TRANSCRIPT_WEBHOOK_SECRET_MIN_LENGTH) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: [VOICE_TRANSCRIPT_WEBHOOK_SECRET_FIELD],
-      message: `Signing secret must be at least ${VOICE_TRANSCRIPT_WEBHOOK_SECRET_MIN_LENGTH} characters.`,
+      message: isLegacyReference
+        ? "Signing secret must be re-entered as plain text of at least 16 characters."
+        : `Signing secret must be at least ${VOICE_WEBHOOK_SECRET_MIN_LENGTH} characters.`,
     });
   }
 }

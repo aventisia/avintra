@@ -92,6 +92,8 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
 
             // Map the entity to a DTO to return
             serviceResponse.Data = flowVersionHistory.Adapt<FlowVersionHistoryDetailDto>();
+            serviceResponse.Data.ReactFlowObject = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(
+                serviceResponse.Data.ReactFlowObject);
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Flow version history detail retrieved successfully.";
         }

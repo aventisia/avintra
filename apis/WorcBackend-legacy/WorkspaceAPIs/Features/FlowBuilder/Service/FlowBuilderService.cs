@@ -108,7 +108,7 @@ public class FlowBuilderService : IFlowBuilderService
                 FlowId = parentFlowVersion.FlowId,
                 VersionId = parentFlowVersion.Id,
                 FlowName = parentFlowVersion.Flow.Name,
-                ReactFlowObject = parentFlowVersion.ReactFlowObject,
+                ReactFlowObject = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(parentFlowVersion.ReactFlowObject),
                 InputOutputObject = parentFlowVersion.InputOutputObject
             };
 
@@ -163,6 +163,8 @@ public class FlowBuilderService : IFlowBuilderService
                     InputOutputObject = s.InputOutputObject,
                 })
                 .ToListAsync();
+            foreach (var subFlow in subFlows)
+                subFlow.ReactFlowObject = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(subFlow.ReactFlowObject);
 
             serviceResponse.Data = subFlows;
             serviceResponse.StatusCode = 200;
@@ -260,6 +262,8 @@ public class FlowBuilderService : IFlowBuilderService
             // If the user is the creator of the flow, assign 'Owner' access
             // Otherwise, use the access type from FlowUsers or default to null if not found
             loadFlowDto.AccessLevel = flow.CreatedByUserId == _userId ? ResourceAccessTypeEnum.Owner : accessLevel;
+            if (loadFlowDto.AccessLevel is not (ResourceAccessTypeEnum.Owner or ResourceAccessTypeEnum.Edit))
+                loadFlowDto.ReactFlowObject = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(loadFlowDto.ReactFlowObject);
 
             // Successfully retrieved the flow version, log and return response
             serviceResponse.Data = loadFlowDto;
