@@ -308,6 +308,21 @@ def test_dns_public_only_records_allowed(monkeypatch):
     )
 
 
+def test_dns_public_nat64_and_ipv4_records_allowed(monkeypatch):
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port: _addrinfo(
+            "64:ff9b::2208:b8bf", "34.8.184.191"
+        ),
+    )
+
+    assert (
+        validate_public_http_url("https://api.elevenlabs.io/v1/models")
+        == "https://api.elevenlabs.io/v1/models"
+    )
+
+
 def test_dns_unresolvable_host_rejected(monkeypatch):
     def fail(host, port):
         raise socket.gaierror("name not resolved")
@@ -366,6 +381,9 @@ def test_async_dns_mixed_public_and_private_records_rejected(monkeypatch):
         "http://[::1]/internal",
         "http://192.168.1.10/admin",
         "http://[::ffff:127.0.0.1]/internal",
+        "http://[64:ff9b::7f00:1]/internal",
+        "http://[64:ff9b::a00:1]/internal",
+        "http://[64:ff9b::a9fe:a9fe]/latest/meta-data",
         "http://100.64.0.1/cgnat",
         "http://224.0.0.1/multicast",
         "http://240.0.0.1/reserved",
@@ -382,8 +400,15 @@ def test_validate_public_http_url_blocks_non_http_schemes(url):
         validate_public_http_url(url)
 
 
-def test_validate_public_http_url_allows_public_hosts():
-    assert validate_public_http_url("https://93.184.216.34/api") == "https://93.184.216.34/api"
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://93.184.216.34/api",
+        "https://[64:ff9b::2208:b8bf]/api",
+    ],
+)
+def test_validate_public_http_url_allows_public_hosts(url):
+    assert validate_public_http_url(url) == url
 
 
 def test_execute_operation_envelopes_credential_failure(monkeypatch):

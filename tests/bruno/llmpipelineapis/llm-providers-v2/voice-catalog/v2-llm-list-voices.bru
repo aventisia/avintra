@@ -1,0 +1,39 @@
+meta {
+  name: v2 llm list voices for a language
+  type: http
+  seq: 24
+}
+
+get {
+  url: {{LLMPIPELINE_API_BASE_URL}}/v2/llm/voices?provider=openai&model=gpt-4o-mini-tts&capability=tts&language=en
+  body: none
+  auth: bearer
+}
+
+params:query {
+  provider: openai
+  model: gpt-4o-mini-tts
+  capability: tts
+  language: en
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("status is 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("returns the voices offered for the selected language", function() {
+    const body = res.getBody();
+    expect(body.capability).to.equal("tts");
+    expect(body.count).to.equal(body.voices.length);
+    expect(body.voices.some((voice) => voice.id === "alloy")).to.equal(true);
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
