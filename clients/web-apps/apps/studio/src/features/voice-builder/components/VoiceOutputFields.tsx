@@ -1,4 +1,3 @@
-import { Button } from "@avplatform/ui/buttons";
 import { ModelCapabilityEnum } from "@avplatform/ui/enums";
 import { SelectField } from "@avplatform/ui/form";
 import { useFormContext } from "react-hook-form";
@@ -6,6 +5,8 @@ import { useFormContext } from "react-hook-form";
 import { SliderField } from "@/components/Slider/SliderField";
 import {
   type VoiceCatalogCapability,
+  VoiceCatalogErrorAlert,
+  VoiceCatalogStatusMessage,
   useFetchTenantEnabledModels,
   useVoiceCatalog,
 } from "@/features/dynamic-config-panel";
@@ -34,18 +35,19 @@ export const VoiceOutputFields = ({
   showPreview = true,
   emptyMessage,
 }: VoiceOutputFieldsProps) => {
-  const { watch } = useFormContext();
+  const { watch, formState } = useFormContext();
   const fields = VOICE_OUTPUT_FIELDS[mode];
   const language = watch(fields.language) as string | undefined;
   const selectedVoice = watch(fields.voice) as string | undefined;
   const pronunciations = watch("__Pronunciation__Voice") as unknown;
   // IMPORTANT NOTE: the attached credential alone decides BYOK, so a blank or whitespace name is the platform path.
   const activeCredential = String(credentialName ?? "").trim() || undefined;
-  const { providerData, isLoading, isReady, isError, isFallback, retry } = useVoiceCatalog({
+  const catalog = useVoiceCatalog({
     provider,
     model,
     capability,
     credentialName: activeCredential,
+    language,
   });
   const { data: enabledModels, isSuccess: isEnabledModelsLoaded } = useFetchTenantEnabledModels(
     capability === "realtime" ? ModelCapabilityEnum.Realtime : ModelCapabilityEnum.Tts,
@@ -61,93 +63,129 @@ export const VoiceOutputFields = ({
         ? pronunciations
         : [],
   };
-
-  // IMPORTANT NOTE: the provider-level fallback list is stale for newer voices, so a saved voice
-  // is validated only against the selected model's loaded catalog. The catalog is credential-scoped
-  // when a credential is attached (a BYOK account lists its own voices) and platform-scoped otherwise.
-  const isCatalogReady = isReady && !isError && Boolean(model);
   const clearedNote = useVoiceOutputReset({
     mode,
     provider,
     model,
-    language,
+    language: language ?? "",
     credential: activeCredential,
-    voice: selectedVoice,
-    providerData,
-    isCatalogReady,
+    voice: selectedVoice ?? "",
+    languages: catalog.languages,
+    voices: catalog.voices,
+    languagesReady: catalog.languagesReady,
+    voicesReady: catalog.voicesReady,
+    isDirty: formState.isDirty,
   });
 
   const hasNoEnabledModels = isEnabledModelsLoaded && (enabledModels?.data?.length ?? 0) === 0;
-  const retryButton = (
-    <Button type="button" variant="outline" size="xs" onClick={retry}>
-      Retry
-    </Button>
-  );
+  const note = clearedNote ? (
+    <p className="text-hint text-muted-foreground">{clearedNote}</p>
+  ) : null;
 
   // IMPORTANT NOTE: the model field above already explains that no models are enabled, so this
   // stays empty rather than adding a second empty message.
   if (hasNoEnabledModels) return null;
 
-  if (isError && providerData.voices.length === 0 && providerData.languages.length === 0) {
-    return (
-      <div
-        role="alert"
-        className="flex flex-wrap items-center gap-2 rounded-lg bg-sunken px-3 py-2 text-hint text-bad"
-      >
-        Voices for this model could not be loaded.
-        {retryButton}
-      </div>
-    );
-  }
-
-  if (isLoading) {
-    return (
-      <p role="status" className="rounded-lg bg-sunken px-3 py-2 text-hint text-muted-foreground">
-        Loading voices…
-      </p>
-    );
-  }
-
-  if (!providerData.voices.length) {
+  if (!provider || !model) {
     return (
       <div className="space-y-2">
-        <p className="rounded-lg bg-sunken px-3 py-2 text-hint text-muted-foreground">
-          {emptyMessage}
-        </p>
-        {clearedNote ? <p className="text-hint text-muted-foreground">{clearedNote}</p> : null}
+        <VoiceCatalogStatusMessage>{emptyMessage}</VoiceCatalogStatusMessage>
+        {note}
       </div>
     );
   }
+
+  if (catalog.needsCredential) {
+    return (
+      <div className="space-y-2">
+        <VoiceCatalogStatusMessage>
+          Pick the credential this model uses to load its account voices.
+        </VoiceCatalogStatusMessage>
+        {note}
+      </div>
+    );
+  }
+
+  if (catalog.tenantMissing) {
+    return (
+      <div className="space-y-2">
+        <VoiceCatalogStatusMessage tone="bad">
+          Tenant context is unavailable, so voices cannot be loaded.
+        </VoiceCatalogStatusMessage>
+        {note}
+      </div>
+    );
+  }
+
+  if (catalog.languagesError) {
+    return (
+      <div className="space-y-2">
+        <VoiceCatalogErrorAlert error={catalog.languagesError} onRetry={catalog.retryLanguages} />
+        {note}
+      </div>
+    );
+  }
+
+  if (!catalog.languagesReady) {
+    return (
+      <div className="space-y-2">
+        <VoiceCatalogStatusMessage>Loading languages…</VoiceCatalogStatusMessage>
+        {note}
+      </div>
+    );
+  }
+
+  if (catalog.languages.length === 0) {
+    return (
+      <div className="space-y-2">
+        <VoiceCatalogStatusMessage>
+          No languages are offered for this model.
+        </VoiceCatalogStatusMessage>
+        {note}
+      </div>
+    );
+  }
+
+  const voicePickerDisabled = !catalog.voicesReady || catalog.voices.length === 0;
+  const hasNoVoices = catalog.voicesReady && catalog.voices.length === 0;
+  const voicePlaceholder = !catalog.selectedLanguage
+    ? "Pick a language"
+    : hasNoVoices
+      ? "No voices available"
+      : "Pick a voice";
 
   return (
     <div className="space-y-2">
-      {mode === "realtime" && provider && model && !activeCredential ? (
-        <p className="rounded-lg bg-sunken px-3 py-2 text-hint text-muted-foreground">
-          Pick the credential this model uses to load its account voices.
-        </p>
-      ) : null}
-      {isFallback ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-sunken px-3 py-2 text-hint text-muted-foreground">
-          {isError
-            ? "Live voices could not be loaded, so this is a saved list that may be out of date."
-            : "This is a saved voice list that may be out of date."}
-          {isError ? retryButton : null}
-        </div>
-      ) : null}
       <div className="grid items-start gap-3 lg:grid-cols-2 2xl:grid-cols-3">
         <SelectField
           size="sm"
           className="h-8"
           name={fields.language}
-          selectOptions={providerData.languages}
+          selectOptions={catalog.languages}
           label="Voice language"
+          placeholder="Select a language"
           description="Only helps you choose a voice. It does not set the language of the call."
         />
-        <VoicePickerField
-          name={fields.voice}
-          voices={providerData.voices}
-          preview={showPreview ? preview : undefined}
-        />
+        <div className="space-y-1.5">
+          <VoicePickerField
+            name={fields.voice}
+            voices={catalog.voices}
+            preview={showPreview ? preview : undefined}
+            disabled={voicePickerDisabled}
+            placeholder={voicePlaceholder}
+          />
+          {!catalog.selectedLanguage || !catalog.isLanguageOffered ? (
+            <p className="text-hint text-muted-foreground">Pick a language to see its voices.</p>
+          ) : catalog.voicesError ? (
+            <VoiceCatalogErrorAlert error={catalog.voicesError} onRetry={catalog.retryVoices} />
+          ) : catalog.isVoicesLoading ? (
+            <VoiceCatalogStatusMessage>Loading voices…</VoiceCatalogStatusMessage>
+          ) : catalog.voicesReady && catalog.voices.length === 0 ? (
+            <VoiceCatalogStatusMessage>
+              No voices are offered for this language.
+            </VoiceCatalogStatusMessage>
+          ) : null}
+        </div>
         {mode === "realtime" && provider === "googlegemini" ? null : (
           <SliderField
             size="sm"
@@ -160,7 +198,7 @@ export const VoiceOutputFields = ({
           />
         )}
       </div>
-      {clearedNote ? <p className="text-hint text-muted-foreground">{clearedNote}</p> : null}
+      {note}
     </div>
   );
 };

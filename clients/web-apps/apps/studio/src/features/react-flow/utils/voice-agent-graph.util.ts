@@ -75,7 +75,7 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
     {
       key: "__VoiceConfig__TextToSpeech",
       value: {
-        language: "en",
+        language: "",
         voice: "",
         speed: 1,
       },
@@ -83,7 +83,7 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
     {
       key: "__VoiceConfig__PipelineVoice",
       value: {
-        language: "en",
+        language: "",
         voice: "",
         speed: 1,
       },
@@ -91,7 +91,7 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
     {
       key: "__VoiceConfig__RealtimeVoice",
       value: {
-        language: "en",
+        language: "",
         voice: "",
         speed: 1,
       },

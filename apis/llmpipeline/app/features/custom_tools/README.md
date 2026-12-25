@@ -12,8 +12,8 @@ public addresses. The two blocklists are identical and must be changed together:
 - IPv6: `::/128`, `::1/128`, `::/96` (IPv4-compatible), `64:ff9b::/96` (NAT64), `100::/64`, `2001:db8::/32`,
   `2002::/16` (6to4), `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8`.
 
-IPv4-mapped IPv6 addresses are unwrapped to IPv4 before the check, and a host is rejected when any of its
-resolved addresses falls in a blocked range.
+IPv4-mapped IPv6 addresses and NAT64 well-known-prefix (`64:ff9b::/96`) addresses are unwrapped to their embedded
+IPv4 before the check, and a host is rejected when any of its resolved addresses falls in a blocked range.
 
 ## Following redirects
 
