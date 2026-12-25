@@ -37,7 +37,7 @@ import { runPluginShards } from "./plugin-shards.js";
 import { resolveSupabaseProjectRef } from "./supabase-project-ref.js";
 import { isKnownPlugin } from "./plugins.js";
 import type { CorsairTool } from "./dcp-generator/tools.js";
-import { isAliasId, parseAliasId } from "./alias.js";
+import { parseAliasId } from "./alias.js";
 import {
   backfillIntegrationAlias,
   deleteIntegrationCredentials,
@@ -572,9 +572,18 @@ app.delete("/credentials", async (req, res) => {
 
   const pluginId = String(plugin).toLowerCase();
   await ensurePluginLoaded(pluginId);
-  if (isAliasId(pluginId)) {
+  const parsedAlias = parseAliasId(pluginId);
+  if (parsedAlias) {
     if (!getPluginMeta(pluginId)) {
       return res.status(400).json({ error: `Unsupported plugin: ${plugin}` });
+    }
+    if (
+      parsedAlias.credentialId !==
+      String(connectionId).replaceAll("-", "").toLowerCase()
+    ) {
+      return res
+        .status(400)
+        .json({ error: "plugin instance does not belong to connectionId" });
     }
   } else if (!plugins.some((registered) => registered.id === pluginId)) {
     return res.status(400).json({ error: `Unsupported plugin: ${plugin}` });

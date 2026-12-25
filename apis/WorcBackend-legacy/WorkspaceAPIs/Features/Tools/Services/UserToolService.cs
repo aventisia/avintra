@@ -1098,7 +1098,7 @@ public class UserToolService : IUserToolService
         entry.SourceTenantCredentialId = null;
         entry.ConnectionErrorCode = null;
         entry.ConnectionErrorOn = null;
-        _unitOfWork.User_ToolRepo.Update(entry);
+        await UpdateEntryAfterCredentialCleanupAsync(entry);
         if (attempt is not null)
         {
             attempt.SourceTenantCredentialId = null;
@@ -1454,13 +1454,26 @@ public class UserToolService : IUserToolService
 
         entry.ConnectionErrorCode = CleanupPending;
         entry.ConnectionErrorOn = now;
-        _unitOfWork.User_ToolRepo.Update(entry);
+        await UpdateEntryAfterCredentialCleanupAsync(entry);
         if (!await _unitOfWork.SaveAsync())
         {
             _logger.LogWarning("Failed to persist pending cleanup for connector {UserToolId}.", entry.Id);
         }
 
         return attempt;
+    }
+
+    private async Task UpdateEntryAfterCredentialCleanupAsync(User_Tool entry)
+    {
+        // IMPORTANT NOTE: deleting a referenced credential triggers the database
+        // FK's ON DELETE SET NULL, advancing Postgres xmin used as the concurrency
+        // token; detach and reload the version so the caller's pending update applies.
+        _unitOfWork.User_ToolRepo.Detach(entry);
+        entry.Version = await _unitOfWork.User_ToolRepo
+            .GetByConditionAsync(item => item.Id == entry.Id)
+            .Select(item => item.Version)
+            .FirstOrDefaultAsync();
+        _unitOfWork.User_ToolRepo.Update(entry);
     }
 
     private async Task<Dictionary<Guid, VaultCredential>> LoadUsableCredentialsAsync(
@@ -1933,6 +1946,7 @@ public class UserToolService : IUserToolService
         }
 
         var remainingCleanupIds = new List<Guid>();
+        var entryChanged = false;
         foreach (var cleanupCredentialId in cleanupIds)
         {
             if (!await DeleteReplacedCredentialAsync(cleanupCredentialId, entry.Id))
@@ -1946,7 +1960,7 @@ public class UserToolService : IUserToolService
                 entry.CredentialId = null;
                 entry.AuthMethod = null;
                 entry.SourceTenantCredentialId = null;
-                _unitOfWork.User_ToolRepo.Update(entry);
+                entryChanged = true;
             }
         }
 
@@ -1963,15 +1977,19 @@ public class UserToolService : IUserToolService
         {
             entry.ConnectionErrorCode = CleanupPending;
             entry.ConnectionErrorOn = now;
-            _unitOfWork.User_ToolRepo.Update(entry);
+            entryChanged = true;
         }
         else if (string.Equals(entry.ConnectionErrorCode, CleanupPending, StringComparison.OrdinalIgnoreCase))
         {
             entry.ConnectionErrorCode = null;
             entry.ConnectionErrorOn = null;
-            _unitOfWork.User_ToolRepo.Update(entry);
+            entryChanged = true;
         }
 
+        if (entryChanged)
+        {
+            await UpdateEntryAfterCredentialCleanupAsync(entry);
+        }
         if (!await _unitOfWork.SaveAsync())
         {
             _logger.LogWarning("Failed to persist connector cleanup result for {UserToolId}.", entry.Id);
