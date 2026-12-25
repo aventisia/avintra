@@ -505,7 +505,7 @@
       "type": "switch",
       "name": "__TranscriptWebhookEnabled__Voice",
       "label": "Enable Transcript Webhook",
-      "description": "Send the transcript to the URL below once a deployed conversation is archived. Turn this off to keep the URL but stop sending.",
+      "description": "Send a transcript-ready notification once to the HTTPS URL below after each call ends, including test calls. The event carries call metadata only, never transcript content. Requests are signed when a signing secret is set and failures never interrupt the call; turn this off to keep the URL but stop sending.",
       "defaultValue": false,
       "required": false,
       "category": "Features"
@@ -515,7 +515,7 @@
       "type": "text",
       "name": "__TranscriptWebhookUrl__Voice",
       "label": "Transcript Webhook URL",
-      "description": "The HTTPS endpoint where the transcript will be sent after a voice conversation is archived.",
+      "description": "The HTTPS endpoint that receives the transcript-ready notification after each call ends. Redirects and private targets are blocked.",
       "defaultValue": "",
       "required": false,
       "category": "Features"
@@ -524,8 +524,8 @@
       "direction": "Input",
       "type": "password",
       "name": "__TranscriptWebhookSecret__Voice",
-      "label": "Signing secret",
-      "description": "Used to sign webhook requests so your endpoint can verify that they were sent by the voice agent.",
+      "label": "Signing secret(optional, min 16 chars)",
+      "description": "When set, each delivery is HMAC-SHA256 signed. Verify the X-Lyzr-Signature header (t=…,v1=…) by recomputing the digest over `${timestamp}.${rawBody}` with this secret.",
       "defaultValue": "",
       "required": false,
       "category": "Features"
@@ -535,7 +535,7 @@
       "type": "switch",
       "name": "__RedactionTranscriptEnabled__Voice",
       "label": "Redact saved transcripts",
-      "description": "Redact AI-detected PII from saved transcripts, chat history, tool calls, and webhooks. Live captions are unchanged.",
+      "description": "Redact AI-detected PII from saved transcripts, chat history, and tool calls. Live captions are unchanged.",
       "defaultValue": true,
       "required": false,
       "category": "Features"

@@ -186,6 +186,7 @@ public static class AppServicesExtension
         services.AddScoped<IStreamingChatService, StreamingChatService>();
         services.AddScoped<IVoiceAgentSettingsResolver, VoiceAgentSettingsResolver>();
         services.AddScoped<IVoiceSessionService, VoiceSessionService>();
+        services.AddScoped<IVoiceTranscriptWebhookDispatcher, VoiceTranscriptWebhookDispatcher>();
         services.AddScoped<IVoiceWorkerCallGuard, VoiceWorkerCallGuard>();
         services.AddScoped<IVoiceTelephonyService, VoiceTelephonyService>();
         services.AddScoped<ITwilioVoiceClient, TwilioVoiceClient>();
