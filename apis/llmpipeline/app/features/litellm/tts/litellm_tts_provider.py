@@ -12,7 +12,8 @@ import base64
 import json
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
 from typing import NamedTuple
 
 import httpx
@@ -24,6 +25,7 @@ from app.core.logger import log_exception, logger
 from app.features.auth.authenticated_user import User
 from app.utils.errors import friendly_error
 
+from ..core import openai_media
 from ..core.background_usage import post_in_background
 from ..core.credit_utils import (
     build_byok_entry,
@@ -46,8 +48,8 @@ from ..core.schemas import PronunciationEntry, TTSRequest, TTSResponse
 from .tts_base import BaseTextToSpeechProvider
 
 STREAM_OUTPUT_FORMAT = "pcm_24000"
-OPENAI_STREAM_OUTPUT_FORMAT = "pcm"
 STREAMING_PROVIDERS = frozenset({"elevenlabs", "openai"})
+STREAM_TIMEOUT = httpx.Timeout(30.0, connect=5.0)
 # IMPORTANT NOTE: only the 3.8 Gemini TTS models take the headerless L16
 # response format; the earlier models answer an encoded container.
 GEMINI_STREAM_MODELS = ("gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts")
@@ -89,22 +91,6 @@ def _elevenlabs_stream_call(tts_request: TTSRequest, kwargs: dict, api_key: str)
             "voice_settings": {
                 "speed": tts_request.speed if tts_request.speed is not None else 1.0,
             },
-        },
-    )
-
-
-def _openai_stream_call(tts_request: TTSRequest, kwargs: dict, api_key: str) -> _StreamCall:
-    base = (kwargs.get("api_base") or settings.OPENAI_API_URL).rstrip("/")
-    return _StreamCall(
-        url=f"{base}/audio/speech",
-        headers={"Authorization": f"Bearer {api_key}"},
-        params={},
-        payload={
-            "model": tts_request.model,
-            "input": apply_pronunciations(tts_request.input, tts_request.pronunciations),
-            "voice": canonical_voice("openai", tts_request.voice_id or ""),
-            "speed": tts_request.speed if tts_request.speed is not None else 1.0,
-            "response_format": OPENAI_STREAM_OUTPUT_FORMAT,
         },
     )
 
@@ -155,7 +141,6 @@ def _gemini_stream_call(tts_request: TTSRequest, kwargs: dict, api_key: str) -> 
 
 _STREAM_CALLS = {
     "elevenlabs": _elevenlabs_stream_call,
-    "openai": _openai_stream_call,
     "gemini": _gemini_stream_call,
 }
 
@@ -191,6 +176,35 @@ async def _gemini_pcm(response: httpx.Response) -> AsyncIterator[bytes]:
                 if mime and not mime.startswith("audio/"):
                     continue
                 yield base64.b64decode(encoded)
+
+
+async def _http_audio(call: _StreamCall) -> AsyncGenerator[bytes, None]:
+    async with async_httpx_client().stream(
+        "POST",
+        call.url,
+        params=call.params,
+        json=call.payload,
+        headers=call.headers,
+        timeout=STREAM_TIMEOUT,
+    ) as response:
+        response.raise_for_status()
+        chunks = _gemini_pcm(response) if call.sse else response.aiter_bytes()
+        async for chunk in chunks:
+            yield chunk
+
+
+def _stream_audio(tts_request: TTSRequest, kwargs: dict, api_key: str) -> AsyncGenerator[bytes, None]:
+    if tts_request.provider == "openai":
+        return openai_media.stream_speech(
+            kwargs,
+            tts_request.model,
+            input=apply_pronunciations(tts_request.input, tts_request.pronunciations),
+            voice=canonical_voice("openai", tts_request.voice_id or ""),
+            speed=tts_request.speed if tts_request.speed is not None else 1.0,
+            http_client=async_httpx_client(),
+            timeout=STREAM_TIMEOUT,
+        )
+    return _http_audio(_STREAM_CALLS[tts_request.provider](tts_request, kwargs, api_key))
 
 
 def canonical_voice(provider: str, voice: str) -> str:
@@ -353,21 +367,13 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
         api_key = credentials.kwargs.get("api_key")
         if not api_key:
             raise HTTPException(status_code=400, detail="No valid credentials found.")
-        call = _STREAM_CALLS[tts_request.provider](tts_request, credentials.kwargs, api_key)
+        audio = _stream_audio(tts_request, credentials.kwargs, api_key)
 
         billed = False
         try:
-            async with async_httpx_client().stream(
-                "POST",
-                call.url,
-                params=call.params,
-                json=call.payload,
-                headers=call.headers,
-                timeout=httpx.Timeout(30.0, connect=5.0),
-            ) as response:
-                response.raise_for_status()
-                chunks = _gemini_pcm(response) if call.sse else response.aiter_bytes()
-                async for chunk in chunks:
+            # IMPORTANT NOTE: an interrupted sentence must close the provider reply now, not when the inner generator is collected.
+            async with aclosing(audio):
+                async for chunk in audio:
                     if not billed:
                         # IMPORTANT NOTE: an OpenAI-compatible server may ignore the
                         # PCM format; playing its MP3 or WAV bytes as samples would be

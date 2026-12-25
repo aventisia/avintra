@@ -3,7 +3,7 @@ import os
 import base64
 from typing import Optional, Union
 
-from app.utils.errors import MAX_ERROR_MESSAGE_CHARS
+from app.utils.errors import MAX_ERROR_MESSAGE_CHARS, one_line
 
 def extract_json_from_llm_response(text: str):
     """
@@ -99,7 +99,7 @@ def extract_error_message(exception) -> str:
     """
     response = getattr(exception, "response", None)
     if response is None:
-        return str(exception)
+        return one_line(str(exception))
     status_code = getattr(exception, "status_code", None)
     if status_code is None:
         status_code = getattr(response, "status_code", None)
@@ -110,7 +110,7 @@ def extract_error_message(exception) -> str:
     except Exception:
         message = None
     if message:
-        return message
+        return one_line(message)
     if isinstance(status_code, int):
         return f"Error code: {status_code}"
-    return str(exception)
+    return one_line(str(exception))

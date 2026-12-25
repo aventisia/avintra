@@ -4,11 +4,12 @@ from __future__ import annotations
 import hashlib
 import json
 
+import httpx
 from openai import AsyncOpenAI, DefaultAsyncHttpxClient, OpenAIError
 
 from app.core.config import settings
 from app.features.llm_providers.llm_providers_utils import extract_error_message
-from app.utils.errors import redact_secrets
+from app.utils.errors import one_line, redact_secrets
 
 GENERATION_TIMEOUT_SECONDS = 600.0
 EMBEDDING_TIMEOUT_SECONDS = 300.0
@@ -18,15 +19,21 @@ _UNSUPPORTED_CACHE_PARAMS: dict[tuple[str, str], frozenset[str]] = {}
 _UNSUPPORTED_CACHE_PARAMS_LIMIT = 1024
 
 
-def build_client(api_key: str | None, base_url: str | None, timeout: float) -> AsyncOpenAI:
+def build_client(
+    api_key: str | None,
+    base_url: str | None,
+    timeout: float | httpx.Timeout,
+    http_client: httpx.AsyncClient | None = None,
+) -> AsyncOpenAI:
     # IMPORTANT NOTE: retries stay off; the hand-written calls had none and a retry would repeat a billed request.
     # IMPORTANT NOTE: the stored URL receives the customer's key, so a redirect must never forward it to another address.
+    # IMPORTANT NOTE: a passed http_client must not follow redirects, and closing this OpenAI client closes it, so never close one built on a shared pool.
     client = AsyncOpenAI(
         api_key=api_key or "",
         base_url=(base_url or settings.OPENAI_API_URL).rstrip("/"),
         timeout=timeout,
         max_retries=0,
-        http_client=DefaultAsyncHttpxClient(follow_redirects=False),
+        http_client=http_client or DefaultAsyncHttpxClient(follow_redirects=False),
     )
     # IMPORTANT NOTE: the library reads OPENAI_ORG_ID and OPENAI_PROJECT_ID from the environment; never send the platform's to a customer URL.
     client.organization = None
@@ -35,7 +42,7 @@ def build_client(api_key: str | None, base_url: str | None, timeout: float) -> A
 
 
 def readable_error(error: Exception, api_key: str | None) -> str:
-    return redact_secrets(extract_error_message(error), api_key)
+    return one_line(redact_secrets(extract_error_message(error), api_key))
 
 
 class OpenAICallError(Exception):

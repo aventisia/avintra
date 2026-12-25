@@ -7,7 +7,7 @@ from typing import AsyncIterator
 
 from fastapi import HTTPException
 from app.features.auth.authenticated_user import User
-from app.utils.errors import MAX_ERROR_MESSAGE_CHARS, redact_secrets
+from app.utils.errors import MAX_ERROR_MESSAGE_CHARS, one_line, redact_secrets
 from openai import OpenAIError
 
 from app.features.llm_providers.openai_sdk import (
@@ -136,7 +136,7 @@ def _raise_if_failed(response_data: dict, api_key: str | None) -> None:
             detail = redact_secrets(message, api_key)[:MAX_ERROR_MESSAGE_CHARS]
         else:
             detail = redact_secrets(message[:MAX_ERROR_MESSAGE_CHARS], api_key)
-        raise HTTPException(status_code=502, detail=detail)
+        raise HTTPException(status_code=502, detail=one_line(detail))
 
 
 def _provider_failure(req: LLMGenerationRequest, error: OpenAIError, api_key: str | None) -> HTTPException:

@@ -30,6 +30,11 @@ for env_file in env_files:
     if os.path.isfile(env_file):
         load_dotenv(env_file, override=(env_file != '.env'))
 
+# IMPORTANT NOTE: the OpenAI and Anthropic libraries add these headers to every call, including calls to a tenant's own
+# address, where they can replace the tenant's key. Blank them, not unset them: LiteLLM reloads .env and restores a missing one.
+for custom_headers_variable in ("OPENAI_CUSTOM_HEADERS", "ANTHROPIC_CUSTOM_HEADERS"):
+    os.environ[custom_headers_variable] = ""
+
 PLAINTEXT_SANDBOX_HOSTS = {"localhost", "127.0.0.1", "::1", "sandbox-api"}
 
 
