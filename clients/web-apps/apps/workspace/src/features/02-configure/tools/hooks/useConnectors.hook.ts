@@ -7,21 +7,20 @@ import { useCurrentSpaceStore } from "@/stores/current-space-store";
 import { getConnectors } from "../apis/tools.apis";
 import { DATA_QUERY_KEY } from "../constants/tools-table.constants";
 
-export const getConnectorsQueryKey = (spaceId: string) =>
-  [...DATA_QUERY_KEY, "MY_CONNECTORS", spaceId] as const;
+export const getConnectorsQueryKey = (spaceId: string, addedOnly = false) =>
+  [...DATA_QUERY_KEY, "MY_CONNECTORS", addedOnly ? "ADDED" : "ALL", spaceId] as const;
 
 /**
- * Loads every tool the user can add to their connector catalog, with its
- * current connection state, and refreshes both this list and the tools table
- * after a catalog change.
+ * Loads the user's connector catalog, or only added entries when requested,
+ * and refreshes this list and the tools table after a catalog change.
  */
-export const useConnectors = (enabled = true) => {
+export const useConnectors = (enabled = true, addedOnly = false) => {
   const queryClient = useQueryClient();
   const spaceId = useCurrentSpaceStore((state) => state.currentSpace?.id ?? "");
-  const queryKey = getConnectorsQueryKey(spaceId);
+  const queryKey = getConnectorsQueryKey(spaceId, addedOnly);
   const query = useQuery({
     queryKey,
-    queryFn: () => getConnectors(),
+    queryFn: () => getConnectors(addedOnly),
     staleTime: 30_000,
     enabled,
   });

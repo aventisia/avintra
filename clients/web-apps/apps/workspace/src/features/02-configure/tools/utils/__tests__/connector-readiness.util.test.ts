@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ToolAuthenticationTypeEnum } from "../../enums/tool-authentication-type-enum";
 import {
+  connectorConnectionIssue,
   connectorNeedsCredential,
   isConnectorReady,
   isKeyAuthMethod,
@@ -42,5 +43,16 @@ describe("connector readiness", () => {
     expect(isKeyConnector({ authMethod: "api_key", connectionState: "Connected" })).toBe(true);
     expect(isKeyConnector({ authMethod: "api_key", connectionState: "NotConnected" })).toBe(false);
     expect(isKeyConnector({ authMethod: "oauth_2", connectionState: "Connected" })).toBe(false);
+  });
+
+  it("surfaces cleanup pending and non-connected states", () => {
+    expect(connectorConnectionIssue({ state: "Connected" })).toBeNull();
+    expect(
+      connectorConnectionIssue({ state: "ReconnectNeeded", errorCode: "cleanup_pending" }),
+    ).toContain("cleanup is still pending");
+    expect(
+      connectorConnectionIssue({ state: "NotConnected", errorCode: "sidecar_unavailable" }),
+    ).toBe("sidecar unavailable");
+    expect(connectorConnectionIssue({ state: "Pending" })).toContain("did not reach");
   });
 });

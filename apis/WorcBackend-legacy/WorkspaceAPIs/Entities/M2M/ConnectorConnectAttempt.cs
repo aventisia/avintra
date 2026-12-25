@@ -51,7 +51,13 @@ public class ConnectorConnectAttempt : IMustHaveTenant
     public Guid? PendingCredentialId { get; set; }
 
     /// <summary>
-    /// Gets or sets the attempt status: <c>pending</c>, <c>failed</c> or <c>consumed</c>.
+    /// Gets or sets credential identifiers whose deletion failed and must be retried.
+    /// </summary>
+    [Column(TypeName = "jsonb")]
+    public List<Guid> PendingCleanupCredentialIds { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the attempt status: <c>pending</c>, <c>failed</c>, <c>consumed</c> or <c>cleanup_pending</c>.
     /// </summary>
     [MaxLength(32)]
     public string Status { get; set; } = "pending";

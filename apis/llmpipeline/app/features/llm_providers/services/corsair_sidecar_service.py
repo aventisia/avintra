@@ -233,9 +233,16 @@ async def _resolve_corsair_credential_id(
 
     if not allow_name_fallback:
         exact_config = _corsair_action_config(tool_name, llm_request.tool_config)
-        if exact_config is None or not _config_value(exact_config, "user_tool_id"):
-            return None
-        return _config_value(exact_config, "credential_id")
+        credential_id = (
+            _config_value(exact_config, "credential_id")
+            if exact_config is not None
+            else None
+        )
+        return (
+            await _authorize_credential_id(credential_id, user)
+            if credential_id
+            else None
+        )
 
     for config in llm_request.tool_config:
         if isinstance(config, dict):
@@ -450,6 +457,7 @@ async def invoke_corsair_tool(
 
     plugin, action = parse_corsair_tool_name(tool_name)
     sidecar_action = to_sidecar_action(action)
+    is_landing_connector = getattr(llm_request, "action", None) == "LandingChat"
     credential_id = await _resolve_corsair_credential_id(tool_name, llm_request, user)
     if not credential_id:
         raise CorsairSidecarServiceError(
@@ -467,6 +475,7 @@ async def invoke_corsair_tool(
         "action": sidecar_action,
         "payload": arguments or {},
         **({"readOnly": True} if read_only else {}),
+        "classifyProviderErrors": is_landing_connector,
     }
 
     try:
@@ -502,7 +511,11 @@ async def invoke_corsair_tool(
         ) if isinstance(body, dict) else f"Sidecar returned HTTP {exc.response.status_code}"
         if isinstance(body, dict) and body.get("details"):
             message = f"{message}: {body['details']}"
-        if isinstance(body, dict) and body.get("needsConnect") and not body.get("errorType"):
+        if (
+            isinstance(body, dict)
+            and body.get("needsConnect")
+            and (not is_landing_connector or not body.get("errorType"))
+        ):
             message = (
                 f"{message}. The credential is not mirrored to Corsair; "
                 "re-save it in the vault credential to trigger the mirror."

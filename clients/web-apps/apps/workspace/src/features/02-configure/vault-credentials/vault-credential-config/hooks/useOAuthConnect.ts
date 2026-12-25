@@ -149,8 +149,8 @@ export const useOAuthConnect = (readStatus: OAuthStatusReader = getOAuthConnecti
               resolve(true);
             } else if (
               failOnConnectionError &&
-              state === "notconnected" &&
-              response?.data?.errorCode
+              response?.data?.errorCode &&
+              state !== "connected"
             ) {
               cleanup();
               resolve(false);
