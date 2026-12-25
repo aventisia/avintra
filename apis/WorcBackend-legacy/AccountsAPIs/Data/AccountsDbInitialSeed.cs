@@ -622,10 +622,23 @@ public static class AccountsDbInitialSeed
                 .Where(w => w.TenantId == defaultTenant.Id && w.IsActive)
                 .SingleOrDefaultAsync();
 
-            // IMPORTANT NOTE: a Community boot must never rewrite stored limits; only a paid
-            // deployment corrects drift between paid editions here.
             if (existingSubscription != null)
             {
+                var currentPlan = await accountsDbContext.SubscriptionPlans
+                    .Where(w => w.Id == existingSubscription.PlanId)
+                    .SingleOrDefaultAsync();
+
+                // IMPORTANT NOTE: only an upgrade from a lower edition's default plan moves the host
+                // subscription; the same or a lower edition leaves the subscription, its plan and its stored limits alone.
+                if (currentPlan != null &&
+                    EditionSubscriptionPlanHelpers.IsUpgradeFromDefaultPlan(environmentConfig, currentPlan))
+                {
+                    await MoveHostSubscriptionAsync(accountsDbContext, existingSubscription, currentPlan, subscriptionPlan, superUser, logger);
+                    return true;
+                }
+
+                // IMPORTANT NOTE: a Community boot must never rewrite stored limits; only a paid
+                // deployment corrects drift between paid editions here.
                 if (!environmentConfig.IsCommunityDeployment &&
                     existingSubscription.PlanId == subscriptionPlan.Id &&
                     (existingSubscription.MaxPublishedItems != subscriptionPlan.MaxPublishedItems ||
@@ -680,6 +693,46 @@ public static class AccountsDbInitialSeed
             logger.LogError(ex, "An error occurred while seeding the tenant subscription.");
             return false;
         }
+    }
+
+    private static async Task MoveHostSubscriptionAsync(
+        AccountsDbContext accountsDbContext,
+        TenantSubscription existingSubscription,
+        SubscriptionPlan currentPlan,
+        SubscriptionPlan subscriptionPlan,
+        AccountUser superUser,
+        ILogger logger)
+    {
+        var previousMaxCredits = existingSubscription.MaxCredits;
+
+        existingSubscription.PlanId = subscriptionPlan.Id;
+        existingSubscription.Frequency = subscriptionPlan.Frequency;
+        existingSubscription.MaxCredits = subscriptionPlan.MaxCredits;
+        existingSubscription.MaxPublishedItems = subscriptionPlan.MaxPublishedItems;
+        existingSubscription.MaxSpaces = subscriptionPlan.MaxSpaces;
+        existingSubscription.MaxUsers = subscriptionPlan.MaxUsers;
+        existingSubscription.StorageLimitMB = subscriptionPlan.StorageLimitMB;
+        existingSubscription.HistoryRetentionDays = subscriptionPlan.HistoryRetentionDays;
+        existingSubscription.LastModifiedByUserId = superUser.Id;
+
+        if (previousMaxCredits != subscriptionPlan.MaxCredits)
+        {
+            var subscriptionCredits = await accountsDbContext.TenantCredits
+                .Where(w => w.TenantId == existingSubscription.TenantId &&
+                            w.SubscriptionId == existingSubscription.Id &&
+                            w.Type == CreditTypesEnum.Subscription)
+                .ToListAsync();
+
+            foreach (var subscriptionCredit in subscriptionCredits)
+            {
+                subscriptionCredit.AvailableCredits = subscriptionPlan.MaxCredits;
+                subscriptionCredit.LastModifiedByUserId = superUser.Id;
+            }
+        }
+
+        await accountsDbContext.SaveChangesAsync();
+        logger.LogWarning("Moved the default tenant subscription {SubscriptionId} from {PreviousPlanUniqueName} to the {PlanUniqueName} plan after an edition upgrade.",
+            existingSubscription.Id, currentPlan.UniqueName, subscriptionPlan.UniqueName);
     }
 
     private static async Task<bool> SeedTenantCreditsAsync(AccountsDbContext accountsDbContext, AccountUser superUser, ILogger logger)
