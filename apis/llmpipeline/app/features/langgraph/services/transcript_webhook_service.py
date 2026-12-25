@@ -1,35 +1,53 @@
-"""Compose and deliver a VoiceAgent conversation transcript to a webhook.
+"""Compose and deliver a VoiceAgent transcript-ready notification to a webhook.
 
-Delivery is signed with HMAC-SHA256 over ``<timestamp>.<body>`` and retried a
-bounded number of times with the same idempotency key. Every failure is logged
-as a warning with the redacted host and never raised, so a webhook can never
-interrupt a voice conversation.
+Each request is a single best-effort HTTP attempt made after the call ends. The
+event carries call metadata only; transcript content is never loaded or sent.
+Failures are ignored; there is no retry, backoff, delivery record, or status
+persistence.
 
-A receiver verifies a request with the configured signing secret::
+Signing contract when a secret is set::
 
-    expected = "sha256=" + hmac.new(
+    timestamp = str(int(time.time()))
+    expected = hmac.new(
         secret.encode("utf-8"),
         f"{timestamp}.".encode("utf-8") + raw_body,
         hashlib.sha256,
     ).hexdigest()
-    valid = hmac.compare_digest(expected, request.headers["X-Avintra-Signature"])
+    header = f"t={timestamp},v1={expected}"
 
-Compare the raw request body bytes before parsing JSON, reject stale
-``X-Avintra-Timestamp`` values, and deduplicate on
-``X-Avintra-Idempotency-Key`` so a retried 5xx delivery is processed once.
+Receivers parse ``t`` and ``v1`` from the ``X-Lyzr-Signature`` header and
+recompute HMAC-SHA256 over ``f"{timestamp}.".encode("utf-8") + raw_body`` with
+the shared secret. Headers on every delivery:
+
+- ``X-Lyzr-Event``: ``transcript.ready``
+- ``X-Lyzr-Delivery-Id``: one unique delivery identifier
+- ``X-Avintra-Idempotency-Key``: ``voice-transcript-<conversationId>``, stable for
+  one conversation
+- ``X-Lyzr-Signature``: ``t=<Unix seconds>,v1=<hex>`` when a signing secret is
+  set; absent when the flow has no signing secret (unsigned delivery)
+
+The notification body carries ``event`` (``transcript.ready``), ``phase``
+(``final``), ``final`` (true), ``conversation_id``, ``room_name``, ``call_type``,
+``agent`` identity, ``mode`` (``test`` for draft calls, ``live`` for published
+calls), ``created_at``, and ``ended_at``. Receivers verify the raw request body
+bytes before parsing JSON, reject stale timestamps parsed from ``t`` (a small
+tolerance such as 5 minutes), and deduplicate on the idempotency key. Redirects
+are never followed; a 3xx response is a terminal ``redirect_blocked`` failure,
+and private/internal targets are rejected on every call. Every failure is logged
+with the target host only and returned as a structured outcome, never raised.
 """
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import hmac
 import json
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Awaitable, Callable, Optional, Sequence
+from typing import Any, Mapping, Optional
 from urllib.parse import urlsplit
+import uuid as _uuid
 
 import httpx
 from sqlalchemy import select
@@ -42,37 +60,44 @@ from app.features.custom_tools.url_guard import (
     UnsafeUrlError,
     resolve_public_addresses_async,
 )
-from app.features.langgraph.checkpoint.models import (
-    Conversation,
-    ConversationMessage,
-)
-from app.features.redaction import (
-    RedactionPolicy,
-    add_counts,
-    apply_updates,
-    needs_redaction,
-    redacted_update,
-    redaction_summary,
-    search_text,
-    snapshot_env_type,
-    snapshot_policy,
-)
-from app.features.redaction.ai_detector import AiPiiDetector
+from app.features.langgraph.checkpoint.models import Conversation
 
 WEBHOOK_TIMEOUT_SECONDS = 15.0
-WEBHOOK_MAX_ATTEMPTS = 3
-WEBHOOK_RETRY_BACKOFF_SECONDS = (0.5, 1.5)
-WEBHOOK_TIMESTAMP_HEADER = "X-Avintra-Timestamp"
-WEBHOOK_SIGNATURE_HEADER = "X-Avintra-Signature"
+WEBHOOK_SIGNATURE_HEADER = "X-Lyzr-Signature"
+WEBHOOK_EVENT_HEADER = "X-Lyzr-Event"
+WEBHOOK_DELIVERY_ID_HEADER = "X-Lyzr-Delivery-Id"
 WEBHOOK_IDEMPOTENCY_HEADER = "X-Avintra-Idempotency-Key"
+TRANSCRIPT_READY_EVENT = "transcript.ready"
+TRANSCRIPT_FINAL_PHASE = "final"
 _RETRYABLE_STATUS_CODES = frozenset({408, 429})
+_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+_MAX_SIGNATURE_TIMESTAMP_DIGITS = 20
+_CALL_TYPE_BY_VOICE_SOURCE = {
+    "studio": "studio",
+    "phoneinbound": "phone_inbound",
+    "phone_inbound": "phone_inbound",
+    "phoneoutbound": "phone_outbound",
+    "phone_outbound": "phone_outbound",
+    "widget": "widget",
+}
 
 
 @dataclass(frozen=True)
-class _TranscriptEntry:
-    role: str | None
-    content: str
-    message_metadata: dict[str, Any]
+class WebhookDeliveryOutcome:
+    """Structured single-attempt delivery result."""
+
+    delivered: bool
+    outcome: str
+    http_status: int | None = None
+    error_code: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        body: dict[str, Any] = {"delivered": self.delivered, "outcome": self.outcome}
+        if self.http_status is not None:
+            body["http_status"] = self.http_status
+        if self.error_code is not None:
+            body["error_code"] = self.error_code
+        return body
 
 
 async def validate_webhook_url(webhook_url: str) -> str:
@@ -112,113 +137,150 @@ def _redacted_host(url: str) -> str:
         return "<unknown>"
 
 
-def compose_transcript_payload(
+def _normalize_mode(mode: str | None) -> str:
+    return "test" if str(mode or "").strip().lower() == "test" else "live"
+
+
+def _normalize_timestamp(value: Any) -> str | None:
+    if isinstance(value, datetime):
+        effects = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return effects.astimezone(timezone.utc).isoformat()
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def _normalize_ended_at(ended_at: Any) -> str:
+    return _normalize_timestamp(ended_at) or datetime.now(timezone.utc).isoformat()
+
+
+def _normalize_call_type(voice_source: Any) -> str:
+    value = str(voice_source or "studio").strip().lower().replace("-", "_").replace(" ", "_")
+    return _CALL_TYPE_BY_VOICE_SOURCE.get(value, "studio")
+
+
+def _normalize_agent_identity(
     conversation: Conversation,
-    messages: Sequence[ConversationMessage | _TranscriptEntry],
-    redaction_policy: RedactionPolicy | None = None,
-) -> dict[str, Any]:
-    """Build the transcript webhook payload from a persisted conversation.
-
-    The stored rows are expected to be redacted already; delivery-time redaction
-    in ``send_transcript_webhook`` protects rows the background batcher missed.
-    """
-
-    policy = redaction_policy or RedactionPolicy()
-    counts: dict[str, int] = {}
-    transcript: list[dict[str, Any]] = []
-
-    for message in messages:
-        content = message.content or ""
-        metadata = getattr(message, "message_metadata", None) or {}
-        stored = metadata.get("redaction") or {}
-        counts = add_counts(counts, stored.get("categories") or {})
-        entry: dict[str, Any] = {"role": message.role or "unknown", "content": content}
-        agent = metadata.get("agent")
-        if isinstance(agent, dict) and agent:
-            entry["agent"] = agent
-        voice_turn_id = metadata.get("voice_turn_id")
-        if isinstance(voice_turn_id, int):
-            entry["voice_turn_id"] = voice_turn_id
-        voice_handover = metadata.get("voice_handover")
-        if isinstance(voice_handover, dict) and voice_handover:
-            entry["voice_handover"] = voice_handover
-        voice_timing = metadata.get("voice_turn_timing")
-        if isinstance(voice_timing, dict) and voice_timing:
-            entry["voice_turn_timing"] = voice_timing
-        # IMPORTANT NOTE: redacted per-row annotations stay in the payload while
-        # their PII counts stay in the redaction summary; the internal session
-        # carrier never reaches here because send_transcript_webhook filters it.
-        voice_history = metadata.get("voice_history")
-        if isinstance(voice_history, dict) and voice_history.get("kind") == "annotations":
-            annotations: dict[str, Any] = {}
-            tool_args = voice_history.get("toolArgs")
-            if isinstance(tool_args, dict) and tool_args:
-                annotations["toolArgs"] = tool_args
-            if voice_history.get("interrupted") is True:
-                annotations["interrupted"] = True
-            if annotations:
-                entry["voice_history"] = annotations
-        transcript.append(entry)
-
-    has_handover = any("voice_handover" in entry for entry in transcript)
-    has_timing = any("voice_turn_timing" in entry for entry in transcript)
-
+    agent_identity: Mapping[str, Any] | None,
+) -> dict[str, str] | None:
+    if not isinstance(agent_identity, Mapping):
+        return None
+    version_id = agent_identity.get("versionId") or agent_identity.get("version_id")
     return {
-        "conversation_id": str(conversation.id),
-        "ended_at": datetime.now(timezone.utc).isoformat(),
-        "agent": {
+        "id": str(agent_identity.get("id") or ""),
+        "name": str(agent_identity.get("name") or ""),
+        "versionId": str(version_id or conversation.flow_version_id or ""),
+    }
+
+
+def compose_transcript_ready_payload(
+    conversation: Conversation,
+    *,
+    ended_at: Any = None,
+    agent_identity: Mapping[str, Any] | None = None,
+    mode: str | None = None,
+) -> dict[str, Any]:
+    """Build the deterministic transcript-ready notification from call metadata."""
+
+    ended_at_value = _normalize_ended_at(ended_at)
+    created_at_value = (
+        _normalize_timestamp(getattr(conversation, "created_on", None)) or ended_at_value
+    )
+    conversation_id = str(conversation.id)
+    identity = _normalize_agent_identity(conversation, agent_identity)
+    if identity is not None:
+        agent_payload: dict[str, Any] = {
+            "ref_type": "Agent",
+            "ref_id": identity["versionId"],
+            "ref_name": identity["name"],
+            "id": identity["id"],
+            "name": identity["name"],
+            "versionId": identity["versionId"],
+        }
+    else:
+        agent_payload = {
             "ref_type": "Agent",
             "ref_id": str(conversation.flow_version_id),
             "ref_name": None,
-        },
-        "message_count": len(messages),
-        "is_temp_chat": False,
-        "transcript": transcript,
-        "voice": {
-            "has_handover_markers": has_handover,
-            "has_turn_timing": has_timing,
-        },
-        "redaction": redaction_summary(counts, policy),
+        }
+
+    return {
+        "event": TRANSCRIPT_READY_EVENT,
+        "phase": TRANSCRIPT_FINAL_PHASE,
+        "final": True,
+        "conversation_id": conversation_id,
+        "room_name": f"voice-{conversation_id}",
+        "call_type": _normalize_call_type(getattr(conversation, "voice_source", None)),
+        "agent": agent_payload,
+        "mode": _normalize_mode(mode),
+        "created_at": created_at_value,
+        "ended_at": ended_at_value,
     }
 
 
 def sign_transcript_webhook(secret: str, timestamp: str, body: bytes) -> str:
-    """Return the ``sha256=<hex>`` signature for ``timestamp.body``."""
+    """Return the hex HMAC-SHA256 digest for ``<timestamp>.<raw body>``."""
 
-    digest = hmac.new(
+    return hmac.new(
         secret.encode("utf-8"),
         timestamp.encode("utf-8") + b"." + body,
         hashlib.sha256,
     ).hexdigest()
-    return f"sha256={digest}"
+
+
+def _signature_header(timestamp: str, digest: str) -> str:
+    return f"t={timestamp},v1={digest}"
+
+
+def _parse_signature_header(signature: str) -> tuple[str, list[str]] | None:
+    timestamp: str | None = None
+    digests: list[str] = []
+    for part in (signature or "").split(","):
+        key, separator, value = part.strip().partition("=")
+        if not separator:
+            continue
+        key = key.strip()
+        value = value.strip()
+        if key == "t":
+            if not (value.isascii() and value.isdigit()):
+                return None
+            if len(value) > _MAX_SIGNATURE_TIMESTAMP_DIGITS:
+                return None
+            timestamp = value
+        elif (
+            key == "v1"
+            and value
+            and value.isascii()
+            and all(char in _HEX_DIGITS for char in value)
+        ):
+            digests.append(value)
+    if timestamp is None or not digests:
+        return None
+    return timestamp, digests
 
 
 def verify_transcript_webhook_signature(
     secret: str,
-    timestamp: str,
     body: bytes,
     signature: str,
     *,
     max_age_seconds: int | None = None,
     now: float | None = None,
 ) -> bool:
-    """Verify a signature in constant time, optionally rejecting a stale timestamp."""
+    """Verify an ``X-Lyzr-Signature`` header in constant time, optionally rejecting a stale timestamp."""
 
     if not secret or not signature:
         return False
+    parsed = _parse_signature_header(signature)
+    if parsed is None:
+        return False
+    timestamp, digests = parsed
     if max_age_seconds is not None:
-        try:
-            sent_at = int(timestamp)
-        except (TypeError, ValueError):
-            return False
         current = time.time() if now is None else now
-        if abs(current - sent_at) > max_age_seconds:
+        if abs(current - int(timestamp)) > max_age_seconds:
             return False
     expected = sign_transcript_webhook(secret, timestamp, body)
-    provided = signature.strip()
-    if not provided.startswith("sha256="):
-        provided = f"sha256={provided}"
-    return hmac.compare_digest(expected, provided)
+    return any(hmac.compare_digest(expected, digest) for digest in digests)
 
 
 def _webhook_body(payload: dict[str, Any]) -> bytes:
@@ -248,91 +310,100 @@ async def deliver_transcript_webhook(
     *,
     secret: str | None = None,
     idempotency_key: str | None = None,
-    sleep: Callable[[float], Awaitable[Any]] | None = None,
-) -> bool:
-    """POST a signed ``payload`` with bounded retries, never raising.
+) -> WebhookDeliveryOutcome:
+    """POST one notification ``payload``, signed when a secret is set, never following redirects or raising.
 
-    Every attempt carries a fresh timestamp and signature plus the same
-    idempotency key so a retried 5xx response is deduplicated by the receiver.
-    A delivery without a signing secret is skipped rather than sent unsigned.
+    Without a signing secret the delivery is sent unsigned; a configured secret
+    is used exactly as provided (no trimming) and adds
+    ``X-Lyzr-Signature: t=<timestamp>,v1=<hex>`` with HMAC-SHA256 over
+    ``<timestamp>.<raw body>``.
     """
 
     host = _redacted_host(webhook_url)
-    normalized_secret = (secret or "").strip()
-    if not normalized_secret:
-        logger.warning(
-            "Transcript webhook skipped; signing secret is not configured | host=%s",
-            host,
-        )
-        return False
-
+    normalized_secret = secret or ""
     body = _webhook_body(payload)
     key = idempotency_key or _default_idempotency_key(payload, body)
-    sleep_fn = sleep or asyncio.sleep
-
-    for attempt in range(1, WEBHOOK_MAX_ATTEMPTS + 1):
+    headers = {
+        "Content-Type": "application/json",
+        WEBHOOK_EVENT_HEADER: TRANSCRIPT_READY_EVENT,
+        WEBHOOK_DELIVERY_ID_HEADER: _uuid.uuid4().hex,
+        WEBHOOK_IDEMPOTENCY_HEADER: key,
+    }
+    if normalized_secret:
         timestamp = str(int(time.time()))
-        headers = {
-            "Content-Type": "application/json",
-            WEBHOOK_TIMESTAMP_HEADER: timestamp,
-            WEBHOOK_SIGNATURE_HEADER: sign_transcript_webhook(
-                normalized_secret, timestamp, body
-            ),
-            WEBHOOK_IDEMPOTENCY_HEADER: key,
-        }
-        try:
-            if client is not None:
-                response = await client.post(
-                    webhook_url, content=body, headers=headers
-                )
-            else:
-                async with create_client() as owned_client:
-                    response = await owned_client.post(
-                        webhook_url,
-                        content=body,
-                        headers=headers,
-                        timeout=WEBHOOK_TIMEOUT_SECONDS,
-                    )
-        except Exception as exc:
-            if attempt < WEBHOOK_MAX_ATTEMPTS:
-                logger.warning(
-                    "Transcript webhook delivery failed; retrying | host=%s attempt=%s error=%s",
-                    host,
-                    attempt,
-                    exc,
-                )
-                await sleep_fn(WEBHOOK_RETRY_BACKOFF_SECONDS[attempt - 1])
-                continue
-            logger.warning(
-                "Transcript webhook delivery failed | host=%s attempts=%s error=%s",
-                host,
-                attempt,
-                exc,
-            )
-            return False
-
-        if response.is_success:
-            return True
-
-        if _is_retryable_status(response.status_code) and attempt < WEBHOOK_MAX_ATTEMPTS:
-            logger.warning(
-                "Transcript webhook returned a retryable status; retrying | host=%s status=%s attempt=%s",
-                host,
-                response.status_code,
-                attempt,
-            )
-            await sleep_fn(WEBHOOK_RETRY_BACKOFF_SECONDS[attempt - 1])
-            continue
-
-        logger.warning(
-            "Transcript webhook returned a non-success status | host=%s status=%s attempts=%s",
-            host,
-            response.status_code,
-            attempt,
+        headers[WEBHOOK_SIGNATURE_HEADER] = _signature_header(
+            timestamp,
+            sign_transcript_webhook(normalized_secret, timestamp, body),
         )
-        return False
 
-    return False
+    try:
+        if client is not None:
+            response = await client.post(
+                webhook_url,
+                content=body,
+                headers=headers,
+                follow_redirects=False,
+            )
+        else:
+            # IMPORTANT NOTE: the pinned public-host transport revalidates the
+            # DNS answer at connect time, and redirects stay disabled.
+            async with create_client() as owned_client:
+                response = await owned_client.post(
+                    webhook_url,
+                    content=body,
+                    headers=headers,
+                    timeout=WEBHOOK_TIMEOUT_SECONDS,
+                    follow_redirects=False,
+                )
+    except UnsafeUrlError:
+        logger.warning(
+            "Transcript webhook blocked unsafe target | host=%s",
+            host,
+        )
+        return WebhookDeliveryOutcome(False, "terminal", error_code="blocked_target")
+    except httpx.TimeoutException:
+        logger.warning(
+            "Transcript webhook timed out | host=%s",
+            host,
+        )
+        return WebhookDeliveryOutcome(False, "retryable", error_code="timeout")
+    except Exception as exc:
+        logger.warning(
+            "Transcript webhook transport failed | host=%s error=%s",
+            host,
+            type(exc).__name__,
+        )
+        return WebhookDeliveryOutcome(False, "retryable", error_code="transport_error")
+
+    status = response.status_code
+    if response.is_success:
+        return WebhookDeliveryOutcome(True, "delivered", http_status=status)
+    if 300 <= status < 400:
+        logger.warning(
+            "Transcript webhook redirected; redirects are not followed | host=%s status=%s",
+            host,
+            status,
+        )
+        return WebhookDeliveryOutcome(
+            False, "terminal", http_status=status, error_code="redirect_blocked"
+        )
+    if _is_retryable_status(status):
+        logger.warning(
+            "Transcript webhook returned a temporary status | host=%s status=%s",
+            host,
+            status,
+        )
+        return WebhookDeliveryOutcome(
+            False, "retryable", http_status=status, error_code="http_retryable"
+        )
+    logger.warning(
+        "Transcript webhook returned a terminal rejection | host=%s status=%s",
+        host,
+        status,
+    )
+    return WebhookDeliveryOutcome(
+        False, "terminal", http_status=status, error_code="http_client_error"
+    )
 
 
 async def send_transcript_webhook(
@@ -340,22 +411,23 @@ async def send_transcript_webhook(
     conversation_id: str,
     webhook_url: str,
     user: User,
-    redaction: dict[str, Any] | None = None,
     webhook_secret: str | None = None,
-) -> bool:
-    """Load an owned conversation transcript and deliver it to ``webhook_url``."""
+    *,
+    ended_at: Any = None,
+    agent_identity: Mapping[str, Any] | None = None,
+    mode: str | None = None,
+    idempotency_key: str | None = None,
+) -> WebhookDeliveryOutcome:
+    """Load an owned conversation's call metadata and send one transcript-ready notification."""
 
     try:
-        conversation_uuid = conversation_id
-        import uuid as _uuid
-
         conversation_uuid = _uuid.UUID(conversation_id)
     except ValueError:
         logger.warning(
             "Transcript webhook skipped; invalid conversation id | conversation_id=%s",
             conversation_id,
         )
-        return False
+        return WebhookDeliveryOutcome(False, "terminal", error_code="invalid_conversation")
 
     result = await db_session.execute(
         select(Conversation).where(
@@ -372,168 +444,17 @@ async def send_transcript_webhook(
             user.tenant_id,
             user.user_id,
         )
-        return False
+        return WebhookDeliveryOutcome(False, "terminal", error_code="conversation_not_found")
 
-    message_result = await db_session.execute(
-        select(ConversationMessage)
-        .where(ConversationMessage.conversation_id == conversation_uuid)
-        .order_by(ConversationMessage.created_on)
+    payload = compose_transcript_ready_payload(
+        conversation,
+        ended_at=ended_at,
+        agent_identity=agent_identity,
+        mode=mode,
     )
-    messages: list[ConversationMessage] = []
-    for record in message_result.scalars().all():
-        metadata = record.message_metadata or {}
-        if metadata.get("ui_transcript"):
-            continue
-        # IMPORTANT NOTE: only the external (.NET) session carrier
-        # (voice_history.internal) is skipped; per-row annotations
-        # (toolArgs/interrupted) are delivered as transcript rows.
-        voice_history = metadata.get("voice_history")
-        if isinstance(voice_history, dict) and voice_history.get("internal") is True:
-            continue
-        messages.append(record)
-
-    policy = RedactionPolicy.from_settings(redaction)
-    entries = await _redact_for_delivery(
-        db_session,
-        messages,
-        policy,
-        user,
-        conversation_id,
-    )
-    if entries is None:
-        return False
-    payload = compose_transcript_payload(conversation, entries, policy)
     return await deliver_transcript_webhook(
-        webhook_url, payload, secret=webhook_secret
+        webhook_url,
+        payload,
+        secret=webhook_secret,
+        idempotency_key=idempotency_key or f"voice-transcript-{conversation_uuid}",
     )
-
-
-async def _redact_for_delivery(
-    db_session: AsyncSession,
-    messages: Sequence[ConversationMessage],
-    policy: RedactionPolicy,
-    user: User,
-    conversation_id: str,
-) -> list[_TranscriptEntry] | None:
-    """Redact, persist, and return entries; None when delivery must be skipped.
-
-    A row stays hidden until the model pass stores its redacted text. Rows the
-    background batcher already finished are read as stored; rows it missed (a
-    crash, or an older call) are redacted here and saved before delivery.
-    """
-
-    targets = [
-        record
-        for record in messages
-        if needs_redaction(record.message_metadata, policy)
-    ]
-    if not targets:
-        return [
-            _TranscriptEntry(
-                record.role,
-                record.content or "",
-                _metadata_of(record),
-            )
-            for record in messages
-        ]
-
-    updates = {}
-    for group in _policy_groups(targets):
-        effective = snapshot_policy(group[0].message_metadata) or policy
-        if not effective.ai_active:
-            logger.warning(
-                "Transcript webhook skipped; redaction needs a model | conversation_id=%s",
-                conversation_id,
-            )
-            return None
-
-        group_user = user.model_copy(
-            update={"env_type": snapshot_env_type(group[0].message_metadata)}
-        )
-        detector = AiPiiDetector(
-            effective.ai,
-            group_user,
-            categories=effective.ai_categories,
-            mode=effective.mode,
-            ref_id=conversation_id,
-        )
-        detectable: list[tuple[Any, str]] = []
-        blank: list[Any] = []
-        for record in group:
-            text = search_text(record.content or "", record.message_metadata)
-            if text:
-                detectable.append((record, text))
-            else:
-                blank.append(record)
-        try:
-            results = (
-                await detector.redact([text for _record, text in detectable])
-                if detectable
-                else []
-            )
-        except Exception as exc:
-            logger.warning(
-                "Transcript webhook skipped; delivery redaction failed | conversation_id=%s error=%s",
-                conversation_id,
-                type(exc).__name__,
-            )
-            return None
-
-        for record in blank:
-            updates[record.id] = redacted_update(
-                record.id,
-                record.conversation_id,
-                record.content or "",
-                record.message_metadata,
-                (),
-                effective,
-            )
-        for (record, _text), result in zip(detectable, results):
-            updates[record.id] = redacted_update(
-                record.id,
-                record.conversation_id,
-                record.content or "",
-                record.message_metadata,
-                result.values,
-                effective,
-            )
-
-    # IMPORTANT NOTE: a stale update loses its content guard, so that row stays
-    # hidden and the next delivery attempt retries it instead of showing it raw.
-    await apply_updates(db_session, updates.values())
-    await db_session.commit()
-
-    entries: list[_TranscriptEntry] = []
-    for record in messages:
-        update = updates.get(record.id)
-        if update is None:
-            entries.append(
-                _TranscriptEntry(
-                    record.role,
-                    record.content or "",
-                    _metadata_of(record),
-                )
-            )
-            continue
-        metadata = _metadata_of(record)
-        metadata.update(update.patch)
-        entries.append(_TranscriptEntry(record.role, update.content, metadata))
-    return entries
-
-
-def _policy_groups(
-    messages: Sequence[ConversationMessage],
-) -> list[list[ConversationMessage]]:
-    groups: dict[tuple[str, str], list[ConversationMessage]] = {}
-    for record in messages:
-        key = (
-            repr(snapshot_policy(record.message_metadata)),
-            snapshot_env_type(record.message_metadata),
-        )
-        groups.setdefault(key, []).append(record)
-    return list(groups.values())
-
-
-def _metadata_of(record: ConversationMessage) -> dict[str, Any]:
-    metadata = record.message_metadata
-    return dict(metadata) if isinstance(metadata, dict) else {}

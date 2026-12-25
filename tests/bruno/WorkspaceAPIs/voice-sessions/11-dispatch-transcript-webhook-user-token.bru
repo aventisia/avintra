@@ -1,0 +1,27 @@
+meta {
+  name: User token cannot trigger transcript webhook delivery
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/voice/conversations/{{VOICE_CONVERSATION_ID}}/transcript-webhook
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("only a worker token bound to the conversation can trigger delivery", function() {
+    expect(res.getStatus()).to.equal(403);
+  });
+}
+
+docs {
+  > The transcript webhook trigger endpoint accepts only a worker token whose
+  > signed `conversation_id` claim matches the path. A normal user token is
+  > refused with 403.
+}

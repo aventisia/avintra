@@ -39,7 +39,7 @@ public class JobExecutionLogMappingProfile : IRegister
                     : null)
             .Map(dest => dest.ReactFlowObject,
                 src => src.FlowVersionHistory != null
-                    ? src.FlowVersionHistory.ReactFlowObject
+                    ? VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(src.FlowVersionHistory.ReactFlowObject)
                     : null)
             .Map(dest => dest.FlowVariablesObject,
                 src => src.FlowVersion != null

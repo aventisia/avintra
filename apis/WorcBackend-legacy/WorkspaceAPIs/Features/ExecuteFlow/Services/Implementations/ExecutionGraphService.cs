@@ -79,7 +79,7 @@ public class ExecutionGraphService : IExecutionGraphService
                 return serviceResponse;
             }
 
-            var reactFlowObject = flowVersion.ReactFlowObject ?? "{}";
+            var reactFlowObject = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(flowVersion.ReactFlowObject) ?? "{}";
 
             var subFlows = await CollectSubFlowGraphsAsync(reactFlowObject);
 
