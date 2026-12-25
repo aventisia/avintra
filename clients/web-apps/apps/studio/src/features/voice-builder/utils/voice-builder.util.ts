@@ -2,6 +2,11 @@ import {
   hasRedactionModel,
   redactionCategoryCount,
 } from "@/utils/voice-redaction/voice-redaction.util";
+import {
+  VOICE_WEBHOOK_SECRET_MIN_LENGTH,
+  isVoiceWebhookHttpsUrl,
+  isVoiceWebhookSecretValid,
+} from "@/utils/voice-webhook/voice-webhook.util";
 
 import {
   VOICE_ENGINE_MODEL_FIELDS,
@@ -207,14 +212,34 @@ const getPromptReadiness = (values: FormValues) => {
   return { hint: "", isReady: true };
 };
 
+/** Whether the transcript webhook is enabled with an HTTPS URL and a valid signing secret. */
+export const isVoiceWebhookConfigured = (values: FormValues): boolean =>
+  values[VOICE_FIELDS.transcriptWebhookEnabled] === true &&
+  isVoiceWebhookHttpsUrl(values[VOICE_FIELDS.transcriptWebhookUrl]) &&
+  isVoiceWebhookSecretValid(values[VOICE_FIELDS.transcriptWebhookSecret]);
+
 const getPrivacyReadiness = (values: FormValues) => {
-  const enabled =
+  const redactionEnabled =
     values[VOICE_FIELDS.redactionTranscriptEnabled] === true ||
     values[VOICE_FIELDS.redactionRecordingEnabled] === true;
-  if (!enabled || redactionCategoryCount(values[VOICE_FIELDS.redactionCategories]) === 0)
-    return { hint: "", isReady: true };
-  if (!hasRedactionModel(values[VOICE_FIELDS.redactionModel]))
-    return { hint: "Pick an AI redaction model.", isReady: false };
+  if (redactionEnabled && redactionCategoryCount(values[VOICE_FIELDS.redactionCategories]) > 0) {
+    if (!hasRedactionModel(values[VOICE_FIELDS.redactionModel]))
+      return { hint: "Pick an AI redaction model.", isReady: false };
+  }
+
+  if (values[VOICE_FIELDS.transcriptWebhookEnabled] === true) {
+    const url = values[VOICE_FIELDS.transcriptWebhookUrl];
+    if (!hasText(url)) return { hint: "Add a transcript webhook URL.", isReady: false };
+    if (!isVoiceWebhookHttpsUrl(url))
+      return { hint: "Enter a valid HTTPS webhook URL.", isReady: false };
+  }
+
+  if (!isVoiceWebhookSecretValid(values[VOICE_FIELDS.transcriptWebhookSecret]))
+    return {
+      hint: `Signing secret must be at least ${VOICE_WEBHOOK_SECRET_MIN_LENGTH} characters.`,
+      isReady: false,
+    };
+
   return { hint: "", isReady: true };
 };
 

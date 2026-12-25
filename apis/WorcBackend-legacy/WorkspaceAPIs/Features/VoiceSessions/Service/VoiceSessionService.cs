@@ -48,6 +48,13 @@ public interface IVoiceSessionService
     Task<ServiceResponse<VoiceConversationHistoryDto>> GetHistoryAsync(
         Guid conversationId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Triggers one best-effort transcript webhook delivery for a worker-bound voice conversation at session end.
+    /// </summary>
+    Task<ServiceResponse<bool>> DispatchTranscriptWebhookAsync(
+        Guid conversationId,
+        CancellationToken cancellationToken = default);
 }
 
 /// <inheritdoc />
@@ -64,6 +71,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
 
     private readonly IUnitOfWork _unitOfWork;
     private readonly IVoiceAgentSettingsResolver _settingsResolver;
+    private readonly IVoiceTranscriptWebhookDispatcher _transcriptWebhookDispatcher;
     private readonly ICurrentTenantService _currentTenantService;
     private readonly TenantDbContext _tenantDbContext;
     private readonly EnvironmentConfig _environmentConfig;
@@ -80,6 +88,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
     public VoiceSessionService(
         IUnitOfWork unitOfWork,
         IVoiceAgentSettingsResolver settingsResolver,
+        IVoiceTranscriptWebhookDispatcher transcriptWebhookDispatcher,
         ICurrentTenantService currentTenantService,
         TenantDbContext tenantDbContext,
         EnvironmentConfig environmentConfig,
@@ -91,6 +100,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
     {
         _unitOfWork = unitOfWork;
         _settingsResolver = settingsResolver;
+        _transcriptWebhookDispatcher = transcriptWebhookDispatcher;
         _currentTenantService = currentTenantService;
         _tenantDbContext = tenantDbContext;
         _environmentConfig = environmentConfig;
@@ -547,6 +557,37 @@ public sealed class VoiceSessionService : IVoiceSessionService
             Session = session,
             Messages = visibleMessages,
         });
+    }
+
+    /// <inheritdoc />
+    public async Task<ServiceResponse<bool>> DispatchTranscriptWebhookAsync(
+        Guid conversationId,
+        CancellationToken cancellationToken = default)
+    {
+        var serviceResponse = ServiceResponse<bool>.Create("Failed to dispatch transcript webhook.", 500);
+        var tenantId = _currentTenantService.CurrentTenantId;
+        try
+        {
+            // IMPORTANT NOTE: the worker waits only a few seconds for this signal, so the
+            // single outbound attempt must not be cancelled when that request disconnects.
+            var found = await _transcriptWebhookDispatcher.DispatchAsync(
+                tenantId,
+                _userId,
+                conversationId,
+                CancellationToken.None);
+            if (!found)
+                return serviceResponse.Update("Voice conversation not found.", 404);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(
+                "Transcript webhook dispatch failed. ConversationId={ConversationId} TenantId={TenantId} Error={ErrorType}",
+                conversationId,
+                tenantId,
+                exception.GetType().Name);
+        }
+
+        return serviceResponse.Update("Transcript webhook dispatched.", 200, true);
     }
 
     private Conversation CreateVoiceConversation(Guid flowVersionId)

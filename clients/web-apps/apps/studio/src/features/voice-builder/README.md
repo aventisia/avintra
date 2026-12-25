@@ -99,31 +99,61 @@ switch controls whether the test console asks for consent before starting: with
 consent required, the agent announces recording and a caller who leaves consent
 unchecked gets an unrecorded call; without it, the agent records and announces
 recording for quality purposes. Personal data redaction is a master switch over
-two independent paths: saving transcripts, chat history, and webhooks, and
-muting the stored recording. Turning the master on or off sets both paths, and
-turning call recording on while redaction is on turns recording redaction on, so
-the order of the two switches never leaves a recording unredacted. Each path can
-still be turned off on its own. The configured AI model detects every
-configured category; publishing is blocked when redaction is on with categories
-but no model, so raw transcripts and recordings are never shipped. Transcript
-and voice redaction are on by default with no categories; add the categories the
+two independent paths: saving transcripts and chat history, and muting the
+stored recording. Turning the master on or off sets both paths, and turning call
+recording on while redaction is on turns recording redaction on, so the order of
+the two switches never leaves a recording unredacted. Each path can still be
+turned off on its own. The configured AI model detects every configured
+category; publishing is blocked when redaction is on with categories but no
+model, so raw transcripts and recordings are never shipped. Transcript and
+voice redaction are on by default with no categories; add the categories the
 agent should protect. Categories are name-only; each row shows the
 `[REDACTED:<name>]` label it writes, and an empty category list redacts nothing,
 even when a model is configured. Agents saved before the split toggles keep
 their old single switch and, when it was on with no categories, the legacy
 five-category set. The batcher replaces detected values with
 `[REDACTED:category]` in saved transcripts, chat history, and tool calls after
-the row is written; webhook delivery runs one more detection pass, so a row the
-batcher has not reached yet still leaves redacted. Live captions keep the actual
-values. Recorded speech is detected
-from text windows during the call and muted by timestamp after the call ends;
-audio is never sent to the model. Voice redaction can only be changed while call
-recording is on.
+the row is written. Live captions keep the actual values. Recorded speech is
+detected from text windows during the call and muted by timestamp after the call
+ends; audio is never sent to the model. Voice redaction can only be changed
+while call recording is on. The transcript webhook sends call metadata only and
+never transcript content, so it needs no redaction pass.
 
 The redaction mode and the recording replacement are no longer configurable:
 every agent masks detected values and silences the matching recording audio.
 Values saved earlier for either setting are ignored and fall back to those
 defaults.
+
+## Transcript webhook
+
+The Privacy tab's Transcript webhook stage edits
+`__TranscriptWebhookEnabled__Voice`, `__TranscriptWebhookUrl__Voice`, and
+`__TranscriptWebhookSecret__Voice`. When enabled it asks for an HTTPS endpoint
+and an optional plain-text "Signing secret(optional, min 16 chars)" input
+(placeholder "At least 16 characters", with a Show signing secret toggle); no
+Vault credential picker is used. The helper copy explains that when the secret
+is set each delivery is HMAC-SHA256 signed and the receiver verifies the
+`X-Lyzr-Signature` header (`t=…,v1=…`) by recomputing the digest over
+`${timestamp}.${rawBody}` with that secret. Publishing blocks an enabled webhook
+without a valid HTTPS URL (userinfo is rejected), rejects a set signing secret
+shorter than 16 characters in either toggle state (the secret is preserved
+exactly, including whitespace), and rejects a legacy credential-reference
+object until its secret is re-entered as plain text.
+
+Delivery makes one best-effort `transcript.ready` notification POST after each
+call ends, including Studio test calls, so test calls can verify the endpoint
+without publishing. The event body carries metadata only, never transcript
+content: `event`, `phase`, `final`, `conversation_id`, `room_name`, `call_type`,
+`agent` identity (`id`, `name`, `versionId`), top-level `mode` (`test` for test
+calls, `live` for live calls), `created_at`, and `ended_at`. Every request also
+carries `X-Lyzr-Event: transcript.ready`, a unique `X-Lyzr-Delivery-Id`, and one
+stable `X-Avintra-Idempotency-Key: voice-transcript-<conversationId>` per
+conversation. When a signing secret is set, requests carry
+`X-Lyzr-Signature: t=<timestamp>,v1=<hex>` where the digest is HMAC-SHA256 over
+`<timestamp>.<raw body>`; without a secret the delivery is sent unsigned.
+Redirects and private targets are blocked, failures are logged and ignored, and
+delivery never interrupts call teardown. The Privacy stage mark and old Features
+card badge require a valid URL and secret to show configured.
 
 ## Handover
 

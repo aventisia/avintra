@@ -129,7 +129,7 @@ from .recording_redaction import (
     upload_raw_recording,
     write_recording_status,
 )
-from .settings_client import claims_with_tenant_container
+from .settings_client import claims_with_tenant_container, notify_transcript_webhook_ready
 from .persistence import (
     VoiceConversationLifecycle,
     VoiceRealtimeTranscriptWriter,
@@ -391,6 +391,7 @@ class VoiceSession:
     close_reason: str = ""
     close_failed: bool = False
     close_code: str | None = None
+    transcript_webhook_notified: bool = False
     failed: bool = False
     realtime_turn_id: int | None = None
     realtime_caller_stopped_at: float | None = None
@@ -2503,25 +2504,30 @@ async def run_session(
         )
         session.mark_closed("error", error=True)
     finally:
+        finish_completed = False
         try:
             await asyncio.wait_for(_finish(session), timeout=FINISH_TIMEOUT_SECONDS)
+            finish_completed = True
         except TimeoutError:
             logger.error(
                 "[voice-agent] teardown timed out conversation=%s",
                 claims.conversation_id,
             )
-            # IMPORTANT NOTE: the timed-out `_finish` never reached its own room
-            # deletion, so retry it best-effort; an abandoned room would keep
-            # occupying LiveKit and pile dispatches up behind the caller cap.
-            try:
-                await asyncio.wait_for(
-                    delete_room(session.ctx), timeout=DELETE_ROOM_TIMEOUT_SECONDS
-                )
-            except TimeoutError:
-                logger.error(
-                    "[voice-agent] room deletion timed out conversation=%s",
-                    claims.conversation_id,
-                )
+        finally:
+            # IMPORTANT NOTE: a timed-out `_finish` may never reach its own webhook
+            # trigger or room deletion, so run both best-effort here; the helper
+            # records completion so a normal teardown never triggers twice.
+            await _notify_transcript_webhook_ready(session)
+            if not finish_completed:
+                try:
+                    await asyncio.wait_for(
+                        delete_room(session.ctx), timeout=DELETE_ROOM_TIMEOUT_SECONDS
+                    )
+                except TimeoutError:
+                    logger.error(
+                        "[voice-agent] room deletion timed out conversation=%s",
+                        claims.conversation_id,
+                    )
 
 
 async def run_pipeline_session(session: VoiceSession) -> None:
@@ -3201,8 +3207,13 @@ async def _finish(session: VoiceSession) -> None:
             STATUS_NOT_REQUIRED,
             reason="not_recorded",
         )
-    if transcript_redaction_close is not None:
-        await transcript_redaction_close
+    try:
+        if transcript_redaction_close is not None:
+            await transcript_redaction_close
+    finally:
+        # IMPORTANT NOTE: webhook delivery is best-effort and must survive a failed
+        # or timed-out redaction flush, while still running before room teardown.
+        await _notify_transcript_webhook_ready(session)
     session.events.close(
         session.close_reason or "job_shutdown",
         error=session.close_failed,
@@ -3214,6 +3225,25 @@ async def _finish(session: VoiceSession) -> None:
         "[voice-agent] ended conversation=%s",
         session.claims.conversation_id,
     )
+
+
+async def _notify_transcript_webhook_ready(session: VoiceSession) -> None:
+    if getattr(session, "transcript_webhook_notified", False):
+        return
+    # IMPORTANT NOTE: mark the attempt before awaiting so a cancellation during
+    # the trigger cannot replay it from the outer teardown finally.
+    session.transcript_webhook_notified = True
+    try:
+        await asyncio.wait_for(
+            notify_transcript_webhook_ready(session.claims),
+            timeout=5.0,
+        )
+    except Exception as error:
+        logger.warning(
+            "[voice-agent] transcript webhook trigger skipped conversation=%s error=%s",
+            session.claims.conversation_id,
+            type(error).__name__,
+        )
 
 
 async def _flush_transcript_redaction(

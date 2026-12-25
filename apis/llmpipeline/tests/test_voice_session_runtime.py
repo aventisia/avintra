@@ -267,6 +267,140 @@ def test_the_provider_session_closes_and_bills_before_the_recording_work(
     assert calls.index("stop") < calls.index("upload") < calls.index("finalize")
 
 
+def test_teardown_signals_the_transcript_webhook_after_redaction_flush(
+    monkeypatch, tmp_path
+):
+    calls: list[str] = []
+    session = _teardown_session(monkeypatch, tmp_path, calls)
+
+    class _Batcher:
+        async def aclose(self, flush=True):
+            calls.append("redaction_flush")
+
+        async def mark_failed(self):
+            calls.append("redaction_failed")
+
+    async def record_close(*_args, **_kwargs):
+        calls.append("events_aclose")
+
+    async def notify(_claims):
+        calls.append("webhook")
+
+    session.redaction_batcher = _Batcher()
+    session.events = SimpleNamespace(
+        close=lambda *_args, **_kwargs: calls.append("events_close"),
+        aclose=record_close,
+    )
+    monkeypatch.setattr(session_runtime, "notify_transcript_webhook_ready", notify)
+
+    asyncio.run(_finish(session))
+
+    assert calls.count("webhook") == 1
+    assert calls.index("redaction_flush") < calls.index("webhook")
+    assert calls.index("webhook") < calls.index("events_close")
+
+
+def test_teardown_still_signals_the_webhook_when_redaction_flush_fails(
+    monkeypatch, tmp_path
+):
+    calls: list[str] = []
+    session = _teardown_session(monkeypatch, tmp_path, calls)
+
+    class _Batcher:
+        async def aclose(self, flush=True):
+            calls.append("redaction_flush" if flush else "redaction_close")
+            if flush:
+                raise RuntimeError("flush failed")
+
+        async def mark_failed(self):
+            calls.append("redaction_failed")
+
+    async def notify(_claims):
+        calls.append("webhook")
+
+    session.redaction_batcher = _Batcher()
+    monkeypatch.setattr(session_runtime, "notify_transcript_webhook_ready", notify)
+
+    asyncio.run(_finish(session))
+
+    assert calls.index("redaction_failed") < calls.index("webhook")
+    assert "delete_room" in calls
+
+
+def test_teardown_ignores_a_failing_transcript_webhook_signal(monkeypatch, tmp_path):
+    calls: list[str] = []
+    session = _teardown_session(monkeypatch, tmp_path, calls)
+
+    async def notify(_claims):
+        calls.append("webhook")
+        raise RuntimeError("signal failed")
+
+    monkeypatch.setattr(session_runtime, "notify_transcript_webhook_ready", notify)
+
+    asyncio.run(_finish(session))
+
+    assert calls.count("webhook") == 1
+    assert "delete_room" in calls
+
+
+def test_cancelled_transcript_webhook_signal_is_not_replayed(monkeypatch, tmp_path):
+    calls: list[str] = []
+    session = _teardown_session(monkeypatch, tmp_path, calls)
+
+    async def notify(_claims):
+        calls.append("webhook")
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(session_runtime, "notify_transcript_webhook_ready", notify)
+
+    async def run() -> None:
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(_finish(session), timeout=0.01)
+        assert session.transcript_webhook_notified is True
+        await session_runtime._notify_transcript_webhook_ready(session)
+
+    asyncio.run(run())
+
+    assert calls.count("webhook") == 1
+
+
+def test_the_opening_is_spoken_only_after_the_recorder_starts():
+    spoken: list[str] = []
+
+    async def scenario():
+        session = _pipeline_session()
+        session.agent_session.say = lambda text, **_kwargs: spoken.append(text)
+        session.consent = SimpleNamespace(audio_granted=True)
+        recorder_started = asyncio.Event()
+
+        async def start_recorder():
+            await recorder_started.wait()
+            return {"audio"}
+
+        session.consent_resolution_task = asyncio.create_task(start_recorder())
+
+        assert session.speak_after_recording_starts("I am Ava.") is True
+        await asyncio.sleep(0)
+        assert spoken == []
+
+        recorder_started.set()
+        await session.opening_speech_task
+        return session
+
+    session = asyncio.run(scenario())
+
+    assert spoken == ["I am Ava."]
+    assert session.pending_assistant_text == "I am Ava."
+
+
+def test_the_opening_stays_in_the_turn_without_a_recording():
+    session = _pipeline_session()
+    session.consent = SimpleNamespace(audio_granted=False)
+    session.consent_resolution_task = SimpleNamespace()
+
+    assert session.speak_after_recording_starts("I am Ava.") is False
+
+
 def test_session_events_publish_the_primary_agent_state():
     published: list[dict] = []
     events = VoiceSessionEvents("c", publish=published.append)

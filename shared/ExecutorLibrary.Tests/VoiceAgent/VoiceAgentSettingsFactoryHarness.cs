@@ -831,18 +831,142 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual("scribe_v2", effective.Stt.Model);
         });
 
-        failures += Run("Transcript webhook requires a credential reference with a migration note", () =>
+        failures += Run("Transcript webhook requires https URL and optional secret minimum when enabled", () =>
         {
-            var urlOnly = VoiceNodeFlow(
-                """{ "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" }""");
-            var plainSecret = VoiceNodeFlow("""
+            var enabledNoUrl = VoiceNodeFlow(
+                """{ "key": "__TranscriptWebhookEnabled__Voice", "value": true }""");
+            var httpUrl = VoiceNodeFlow("""
+                { "key": "__TranscriptWebhookEnabled__Voice", "value": true },
+                { "key": "__TranscriptWebhookUrl__Voice", "value": "http://example.com/hook" },
+                { "key": "__TranscriptWebhookSecret__Voice", "value": "plain-secret-123456" }
+                """);
+            var shortSecret = VoiceNodeFlow("""
+                { "key": "__TranscriptWebhookEnabled__Voice", "value": true },
                 { "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" },
-                { "key": "__TranscriptWebhookSecret__Voice", "value": "plain-secret" }
+                { "key": "__TranscriptWebhookSecret__Voice", "value": "short-secret" }
+                """);
+            var urlOnly = VoiceNodeFlow("""
+                { "key": "__TranscriptWebhookEnabled__Voice", "value": true },
+                { "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" }
+                """);
+            var userInfoUrl = VoiceNodeFlow("""
+                { "key": "__TranscriptWebhookEnabled__Voice", "value": true },
+                { "key": "__TranscriptWebhookUrl__Voice", "value": "https://user:pass@example.com/hook" }
                 """);
 
-            AssertContains("signing credential", VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(urlOnly));
-            AssertContains("credential reference", VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(plainSecret));
-            AssertEqual(null, VoiceAgentGraphHelpers.GetTranscriptWebhookCredentialName(urlOnly));
+            AssertContains("URL is required", VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(enabledNoUrl));
+            AssertContains("https URL", VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(httpUrl));
+            AssertContains("https URL", VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(userInfoUrl));
+            AssertContains("at least 16 characters", VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(shortSecret));
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(urlOnly));
+            AssertEqual(null, VoiceAgentGraphHelpers.GetTranscriptWebhookSecret("""
+                { "key": "__TranscriptWebhookEnabled__Voice", "value": true },
+                { "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" }
+                """));
+        });
+
+        failures += Run("Transcript webhook validation accepts https URL with optional plain signing secret", () =>
+        {
+            var flowJson = VoiceNodeFlowJson("""
+                { "key": "__TranscriptWebhookEnabled__Voice", "value": true },
+                { "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" },
+                { "key": "__TranscriptWebhookSecret__Voice", "value": "plain-secret-123456" }
+                """);
+            var parsed = VoiceAgentGraphHelpers.TryParseFlow(flowJson)!;
+
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(parsed));
+            AssertEqual("plain-secret-123456", VoiceAgentGraphHelpers.GetTranscriptWebhookSecret(flowJson));
+            AssertEqual("https://example.com/hook", VoiceAgentGraphHelpers.GetTranscriptWebhookUrl(flowJson));
+            AssertEqual(true, VoiceAgentGraphHelpers.IsTranscriptWebhookEnabled(flowJson));
+        });
+
+        failures += Run("Transcript webhook validation accepts the 16-character secret minimum and rejects shorter", () =>
+        {
+            var exact = VoiceNodeFlow("""
+                { "key": "__TranscriptWebhookEnabled__Voice", "value": true },
+                { "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" },
+                { "key": "__TranscriptWebhookSecret__Voice", "value": "0123456789abcdef" }
+                """);
+            var oneShort = VoiceNodeFlow("""
+                { "key": "__TranscriptWebhookEnabled__Voice", "value": true },
+                { "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" },
+                { "key": "__TranscriptWebhookSecret__Voice", "value": "0123456789abcde" }
+                """);
+
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(exact));
+            AssertContains("at least 16 characters", VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(oneShort));
+        });
+
+        failures += Run("Transcript webhook disabled without URL is valid and secret stays readable", () =>
+        {
+            var disabled = VoiceNodeFlow("""{ "key": "__TranscriptWebhookEnabled__Voice", "value": false }""");
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(disabled));
+
+            var legacyJson = VoiceNodeFlowJson("""
+                { "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" },
+                { "key": "__TranscriptWebhookSecret__Voice", "value": " legacy-secret-value " }
+                """);
+            AssertEqual(" legacy-secret-value ", VoiceAgentGraphHelpers.GetTranscriptWebhookSecret(legacyJson));
+            AssertEqual("https://example.com/hook", VoiceAgentGraphHelpers.GetTranscriptWebhookUrl(legacyJson));
+            AssertEqual(true, VoiceAgentGraphHelpers.IsTranscriptWebhookEnabled(legacyJson));
+        });
+
+        failures += Run("Transcript webhook validates the signing secret even when the webhook is disabled and preserves exact whitespace", () =>
+        {
+            var disabledShort = VoiceNodeFlow("""
+                { "key": "__TranscriptWebhookEnabled__Voice", "value": false },
+                { "key": "__TranscriptWebhookSecret__Voice", "value": "short" }
+                """);
+            var rawMinimum = VoiceNodeFlowJson("""
+                { "key": "__TranscriptWebhookEnabled__Voice", "value": true },
+                { "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" },
+                { "key": "__TranscriptWebhookSecret__Voice", "value": "123456789012345 " }
+                """);
+
+            AssertContains("at least 16 characters", VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(disabledShort));
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(
+                VoiceAgentGraphHelpers.TryParseFlow(rawMinimum)!));
+            AssertEqual("123456789012345 ", VoiceAgentGraphHelpers.GetTranscriptWebhookSecret(rawMinimum));
+        });
+
+        failures += Run("Transcript webhook without a toggle keeps legacy blank-URL publish valid", () =>
+        {
+            var legacyNoWebhook = VoiceNodeFlow("""
+                { "key": "__TranscriptWebhookSecret__Voice", "value": "plain-secret-123456" }
+                """);
+            var legacyWithUrl = VoiceNodeFlow("""
+                { "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" },
+                { "key": "__TranscriptWebhookSecret__Voice", "value": "plain-secret-123456" }
+                """);
+
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(legacyNoWebhook));
+            AssertEqual(null, VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(legacyWithUrl));
+            AssertContains(
+                "URL is required",
+                VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(
+                    VoiceNodeFlow("""{ "key": "__TranscriptWebhookEnabled__Voice", "value": true }""")));
+        });
+
+        failures += Run("Transcript webhook rejects legacy credential-reference secret values", () =>
+        {
+            var legacyJson = VoiceNodeFlowJson("""
+                { "key": "__TranscriptWebhookEnabled__Voice", "value": true },
+                { "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" },
+                { "key": "__TranscriptWebhookSecret__Voice", "value": { "credential_name": "Billing signer" } }
+                """);
+            var legacyFlow = VoiceAgentGraphHelpers.TryParseFlow(legacyJson)!;
+            var plaintextJson = VoiceNodeFlowJson("""
+                { "key": "__TranscriptWebhookEnabled__Voice", "value": true },
+                { "key": "__TranscriptWebhookUrl__Voice", "value": "https://example.com/hook" },
+                { "key": "__TranscriptWebhookSecret__Voice", "value": "plain-secret-123456" }
+                """);
+
+            AssertContains(
+                "re-entered as plain text",
+                VoiceAgentGraphHelpers.ValidateVoiceAgentTranscriptWebhook(legacyFlow));
+            AssertEqual(null, VoiceAgentGraphHelpers.GetTranscriptWebhookSecret(legacyJson));
+            AssertEqual(true, VoiceAgentGraphHelpers.HasUnsupportedTranscriptWebhookSecret(legacyJson));
+            AssertEqual(false, VoiceAgentGraphHelpers.HasUnsupportedTranscriptWebhookSecret(plaintextJson));
         });
 
         Console.WriteLine($"\nVoice settings results: {(failures == 0 ? "ALL PASSED" : $"{failures} FAILED")}");
@@ -851,8 +975,7 @@ public static class VoiceAgentSettingsFactoryHarness
 
     private static JsonObject Parse(string json) => JsonNode.Parse(json)!.AsObject();
 
-    private static ReactFlowDataModel VoiceNodeFlow(string inputsJson) =>
-        VoiceAgentGraphHelpers.TryParseFlow($$"""
+    private static string VoiceNodeFlowJson(string inputsJson) => $$"""
         {
           "nodes": [
             {
@@ -863,7 +986,10 @@ public static class VoiceAgentSettingsFactoryHarness
           ],
           "edges": []
         }
-        """)!;
+        """;
+
+    private static ReactFlowDataModel VoiceNodeFlow(string inputsJson) =>
+        VoiceAgentGraphHelpers.TryParseFlow(VoiceNodeFlowJson(inputsJson))!;
 
     private static VoiceAgentSettingsDto Create(
         Guid flowVersionId,

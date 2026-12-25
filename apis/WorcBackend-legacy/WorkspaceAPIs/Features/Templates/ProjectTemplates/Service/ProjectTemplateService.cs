@@ -62,7 +62,7 @@ namespace WorkspaceAPIs.Services
                     .ToListAsync();
 
                 // Map entities to DTOs and set success response
-                serviceResponse.Data = projectTemplates.Adapt<IEnumerable<ProjectTemplateDto>>();
+                serviceResponse.Data = RedactTemplateSchemas(projectTemplates.Adapt<IEnumerable<ProjectTemplateDto>>());
                 serviceResponse.StatusCode = 200;
                 serviceResponse.Message = "Project templates retrieved successfully.";
             }
@@ -104,7 +104,7 @@ namespace WorkspaceAPIs.Services
                 }
 
                 // Map entity to DTO and set success response
-                serviceResponse.Data = projectTemplate.Adapt<ProjectTemplateDto>();
+                serviceResponse.Data = RedactTemplateSchema(projectTemplate.Adapt<ProjectTemplateDto>());
                 serviceResponse.StatusCode = 200;
                 serviceResponse.Message = "Project template retrieved successfully.";
             }
@@ -137,7 +137,7 @@ namespace WorkspaceAPIs.Services
                     .Include(i => i.TemplateResources)
                     .FirstOrDefaultAsync();
 
-                serviceResponse.Data = projectTemplate.Adapt<ProjectTemplateDto>();
+                serviceResponse.Data = RedactTemplateSchema(projectTemplate.Adapt<ProjectTemplateDto>());
                 serviceResponse.StatusCode = 200;
                 serviceResponse.Message = "Project template retrieved successfully.";
             }
@@ -199,7 +199,7 @@ namespace WorkspaceAPIs.Services
                 }
 
                 // Map saved entity back to DTO and set success response
-                serviceResponse.Data = newProjectTemplate.Adapt<ProjectTemplateDto>();
+                serviceResponse.Data = RedactTemplateSchema(newProjectTemplate.Adapt<ProjectTemplateDto>());
                 serviceResponse.StatusCode = 200;
                 serviceResponse.Message = "Project template inserted successfully.";
             }
@@ -360,7 +360,7 @@ namespace WorkspaceAPIs.Services
                     }
                 }
                 // Map updated entity to DTO and set success response
-                serviceResponse.Data = existingTemplate.Adapt<ProjectTemplateDto>();
+                serviceResponse.Data = RedactTemplateSchema(existingTemplate.Adapt<ProjectTemplateDto>());
                 serviceResponse.StatusCode = 200;
                 serviceResponse.Message = "Project template updated successfully.";
             }
@@ -545,7 +545,7 @@ namespace WorkspaceAPIs.Services
                     .ToListAsync();
 
                 // Map entities to DTOs and set success response
-                serviceResponse.Data = pendingApprovalTemplates.Adapt<IEnumerable<ProjectTemplateDto>>();
+                serviceResponse.Data = RedactTemplateSchemas(pendingApprovalTemplates.Adapt<IEnumerable<ProjectTemplateDto>>());
                 serviceResponse.StatusCode = 200;
                 serviceResponse.Message = "Project templates pending approval retrieved successfully.";
             }
@@ -585,7 +585,7 @@ namespace WorkspaceAPIs.Services
                     .ToListAsync();
 
                 // Map entities to DTOs and set success response
-                serviceResponse.Data = pendingApprovalTemplates.Adapt<IEnumerable<ProjectTemplateDto>>();
+                serviceResponse.Data = RedactTemplateSchemas(pendingApprovalTemplates.Adapt<IEnumerable<ProjectTemplateDto>>());
                 serviceResponse.StatusCode = 200;
                 serviceResponse.Message = "Project templates pending approval retrieved successfully.";
             }
@@ -697,7 +697,7 @@ namespace WorkspaceAPIs.Services
                     }
                 }
                 // Map updated entity to DTO and set success response
-                serviceResponse.Data = existingTemplate.Adapt<ProjectTemplateDto>();
+                serviceResponse.Data = RedactTemplateSchema(existingTemplate.Adapt<ProjectTemplateDto>());
                 serviceResponse.StatusCode = 200;
                 serviceResponse.Message = "Project template status updated successfully.";
             }
@@ -793,7 +793,7 @@ namespace WorkspaceAPIs.Services
 
                             newProjectTemplate.RefId = flowVersion.Id;
                             newProjectTemplate.Icons = IconSorterUtil.SortByPriority(projectTemplateIcons);
-                            newProjectTemplate.Schema = flowVersion.ReactFlowObject;
+                            newProjectTemplate.Schema = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(flowVersion.ReactFlowObject);
                             newProjectTemplate.SchemaVersion = flowVersion.VersionNumber;
                             newProjectTemplate.AccessPath = $"/agent?f={flowVersion.FlowId}&v={flowVersion.Id}";
                             break;
@@ -892,7 +892,7 @@ namespace WorkspaceAPIs.Services
                 }
 
                 // On success, adapt to DTO and set response
-                serviceResponse.Data = projectTemplates?.FirstOrDefault().Adapt<ProjectTemplateDto>();
+                serviceResponse.Data = RedactTemplateSchema(projectTemplates?.FirstOrDefault().Adapt<ProjectTemplateDto>());
                 serviceResponse.StatusCode = 200;
                 serviceResponse.Message = "Template published successfully.";
             }
@@ -1026,7 +1026,7 @@ namespace WorkspaceAPIs.Services
                     return serviceResponse;
                 }
 
-                var projectTemplateDto = projectTemplate.Adapt<ProjectTemplateDto>();
+                var projectTemplateDto = RedactTemplateSchema(projectTemplate.Adapt<ProjectTemplateDto>());
 
                 // Trim string properties in DTO to clean up any extra whitespace
                 trendingTemplateDto = TrimDtoStringPropsUtil.TrimDtoStringProps(trendingTemplateDto);
@@ -1055,7 +1055,7 @@ namespace WorkspaceAPIs.Services
 
                     // Template schemas bypass normal initial graph creation, so normalize
                     // ChatAgent and VoiceAgent schemas to the single-node shape before persisting
-                    var templateSchema = projectTemplate.Schema;
+                    var templateSchema = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(projectTemplate.Schema);
                     if (projectTemplate.Type == ProjectTemplateTypesEnum.ChatAgent)
                     {
                         templateSchema = ChatAgentGraphHelpers.NormalizeChatAgentSchema(
@@ -1206,7 +1206,7 @@ namespace WorkspaceAPIs.Services
                     .Select(s => new SelectOption
                     {
                         Label = s.Name,
-                        Description = s.Schema,
+                        Description = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(s.Schema),
                         Value = s.Id.ToString(),
                     })
                     .ToList();
@@ -1221,6 +1221,20 @@ namespace WorkspaceAPIs.Services
             }
 
             return serviceResponse;
+        }
+
+        private static ProjectTemplateDto RedactTemplateSchema(ProjectTemplateDto? projectTemplate)
+        {
+            if (projectTemplate is not null)
+                projectTemplate.Schema = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(projectTemplate.Schema);
+            return projectTemplate!;
+        }
+
+        private static IEnumerable<ProjectTemplateDto> RedactTemplateSchemas(IEnumerable<ProjectTemplateDto> projectTemplates)
+        {
+            foreach (var projectTemplate in projectTemplates)
+                projectTemplate.Schema = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(projectTemplate.Schema);
+            return projectTemplates;
         }
     }
 }

@@ -22,6 +22,7 @@ import {
   isRealtimeReady,
   isValidDtmf,
   isValidEscalationEmail,
+  isVoiceWebhookConfigured,
   readEscalationRules,
   resetInactiveEngineModels,
   resolveSipCallTo,
@@ -180,6 +181,56 @@ describe("getInactiveEngineModelFields", () => {
   });
 });
 
+describe("voice webhook helpers", () => {
+  it("reports a configured webhook from its switch and HTTPS URL", () => {
+    expect(
+      isVoiceWebhookConfigured({
+        [VOICE_FIELDS.transcriptWebhookEnabled]: true,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "https://example.com/hook",
+      }),
+    ).toBe(true);
+    expect(
+      isVoiceWebhookConfigured({
+        [VOICE_FIELDS.transcriptWebhookEnabled]: true,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "https://example.com/hook",
+        [VOICE_FIELDS.transcriptWebhookSecret]: "super-secret-signing-key",
+      }),
+    ).toBe(true);
+    expect(
+      isVoiceWebhookConfigured({
+        [VOICE_FIELDS.transcriptWebhookEnabled]: true,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "http://example.com/hook",
+      }),
+    ).toBe(false);
+    expect(
+      isVoiceWebhookConfigured({
+        [VOICE_FIELDS.transcriptWebhookEnabled]: true,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "https://user:pass@example.com/hook",
+      }),
+    ).toBe(false);
+    expect(
+      isVoiceWebhookConfigured({
+        [VOICE_FIELDS.transcriptWebhookEnabled]: true,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "https://example.com/hook",
+        [VOICE_FIELDS.transcriptWebhookSecret]: "short-secret",
+      }),
+    ).toBe(false);
+    expect(
+      isVoiceWebhookConfigured({
+        [VOICE_FIELDS.transcriptWebhookEnabled]: true,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "https://example.com/hook",
+        [VOICE_FIELDS.transcriptWebhookSecret]: { credential_name: "Billing signer" },
+      }),
+    ).toBe(false);
+    expect(
+      isVoiceWebhookConfigured({
+        [VOICE_FIELDS.transcriptWebhookEnabled]: false,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "https://example.com/hook",
+      }),
+    ).toBe(false);
+  });
+});
+
 describe("resetInactiveEngineModels", () => {
   const makeForm = (store: Record<string, unknown>) => {
     const setCalls: string[] = [];
@@ -292,6 +343,84 @@ describe("getVoiceReadiness", () => {
     };
 
     expect(getVoiceReadiness(redacting)[2].isReady).toBe(false);
+  });
+
+  it("requires an HTTPS URL and enforces the optional signing-secret minimum when the webhook is on", () => {
+    const enabled = {
+      ...READY_PIPELINE,
+      [VOICE_FIELDS.transcriptWebhookEnabled]: true,
+    };
+
+    expect(getVoiceReadiness(enabled)[2]).toMatchObject({
+      isReady: false,
+      hint: "Add a transcript webhook URL.",
+    });
+    expect(
+      getVoiceReadiness({
+        ...enabled,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "http://example.com",
+      })[2],
+    ).toMatchObject({ isReady: false, hint: "Enter a valid HTTPS webhook URL." });
+    expect(
+      getVoiceReadiness({
+        ...enabled,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "https://user:pass@example.com/hook",
+      })[2],
+    ).toMatchObject({ isReady: false, hint: "Enter a valid HTTPS webhook URL." });
+    expect(
+      getVoiceReadiness({
+        ...enabled,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "https://example.com/hook",
+        [VOICE_FIELDS.transcriptWebhookSecret]: "",
+      })[2],
+    ).toEqual({ section: "privacy", label: "Privacy", hint: "", isReady: true });
+    expect(
+      getVoiceReadiness({
+        ...enabled,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "https://example.com/hook",
+        [VOICE_FIELDS.transcriptWebhookSecret]: "   ",
+      })[2],
+    ).toMatchObject({
+      isReady: false,
+      hint: "Signing secret must be at least 16 characters.",
+    });
+    expect(
+      getVoiceReadiness({
+        ...READY_PIPELINE,
+        [VOICE_FIELDS.transcriptWebhookEnabled]: false,
+        [VOICE_FIELDS.transcriptWebhookSecret]: "short-secret",
+      })[2],
+    ).toMatchObject({
+      isReady: false,
+      hint: "Signing secret must be at least 16 characters.",
+    });
+    expect(
+      getVoiceReadiness({
+        ...enabled,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "https://example.com/hook",
+        [VOICE_FIELDS.transcriptWebhookSecret]: "short-secret",
+      })[2],
+    ).toMatchObject({
+      isReady: false,
+      hint: "Signing secret must be at least 16 characters.",
+    });
+    expect(
+      getVoiceReadiness({
+        ...enabled,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "https://example.com/hook",
+        [VOICE_FIELDS.transcriptWebhookSecret]: "super-secret-signing-key",
+      })[2],
+    ).toEqual({ section: "privacy", label: "Privacy", hint: "", isReady: true });
+    expect(
+      getVoiceReadiness({
+        ...enabled,
+        [VOICE_FIELDS.transcriptWebhookUrl]: "https://example.com/hook",
+        [VOICE_FIELDS.transcriptWebhookSecret]: { credential_name: "Billing signer" },
+      })[2],
+    ).toMatchObject({
+      isReady: false,
+      hint: "Signing secret must be at least 16 characters.",
+    });
   });
 
   it("asks for the language model before the speech models", () => {
