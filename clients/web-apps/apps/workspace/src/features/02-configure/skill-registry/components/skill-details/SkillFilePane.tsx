@@ -61,11 +61,12 @@ export const SkillFilePane = ({
 
   const savedContent = data?.data?.content ?? "";
   const [draft, setDraft] = useState<string | null>(null);
-  const [mode, setMode] = useState<"edit" | "preview">(isMarkdown && !canEdit ? "preview" : "edit");
+  const [mode, setMode] = useState<"edit" | "preview">("preview");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showRunnableDialog, setShowRunnableDialog] = useState(false);
 
   const editorValue = draft ?? savedContent;
+  const isPreview = !canEdit || mode === "preview";
   const isDirty = !isLoading && draft !== null && draft !== savedContent;
 
   useEffect(() => {
@@ -130,7 +131,7 @@ export const SkillFilePane = ({
           )}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          {isMarkdown && (
+          {canEdit && (
             <Tabs value={mode} onValueChange={(value) => setMode(value as "edit" | "preview")}>
               <TabsList className={cn(SEGMENTED_TABS_LIST_CLASS, "h-7")}>
                 <TabsTrigger value="edit" className={cn(SEGMENTED_TABS_TRIGGER_CLASS, "text-xs")}>
@@ -203,7 +204,7 @@ export const SkillFilePane = ({
         <div className="p-4 text-sm text-bad">{error?.toString() ?? "Failed to load file"}</div>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
-          {isMarkdown && mode === "preview" ? (
+          {isMarkdown && isPreview ? (
             <SkillMarkdownPreview content={editorValue} />
           ) : (
             <CodeEditor
@@ -214,7 +215,7 @@ export const SkillFilePane = ({
               }}
               language={language}
               placeholder=""
-              disabled={!canEdit || saveMutation.isPending}
+              disabled={isPreview || saveMutation.isPending}
               className="min-h-full rounded-none border-0"
             />
           )}
