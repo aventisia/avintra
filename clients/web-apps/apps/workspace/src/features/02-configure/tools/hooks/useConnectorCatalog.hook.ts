@@ -12,6 +12,7 @@ import {
   updateConnectorActions,
 } from "../apis/tools.apis";
 import { type ConnectorActionDto, type ConnectorToolDto } from "../dtos/connector-tool.dto";
+import { connectorConnectionIssue } from "../utils/connector-readiness.util";
 import { useConnectors } from "./useConnectors.hook";
 
 export type ConnectorDialogState = { kind: "connect"; connector: ConnectorToolDto } | null;
@@ -20,8 +21,8 @@ export type ConnectorDialogState = { kind: "connect"; connector: ConnectorToolDt
  * Owns the user's connector catalog: the entry list, add/remove/reconnect,
  * the connect dialog, and the OAuth and key flows behind it.
  */
-export const useConnectorCatalog = (enabled = true) => {
-  const { data, isLoading, isError, refresh, reportError } = useConnectors(enabled);
+export const useConnectorCatalog = (enabled = true, addedOnly = false) => {
+  const { data, isLoading, isError, refresh, reportError } = useConnectors(enabled, addedOnly);
   const { openOAuthPopup, navigateOAuthPopup, pollOAuthStatus } =
     useOAuthConnect(getConnectorConnection);
   const [dialog, setDialog] = useState<ConnectorDialogState>(null);
@@ -35,6 +36,7 @@ export const useConnectorCatalog = (enabled = true) => {
         refresh();
         return result;
       } catch (error) {
+        refresh();
         reportError(error);
         return undefined;
       } finally {
@@ -65,11 +67,19 @@ export const useConnectorCatalog = (enabled = true) => {
       ? { platformToolId: connector.toolId }
       : { toolId: connector.toolId };
 
-  const startOAuth = async (connector: ConnectorToolDto) => {
+  const runOAuthConnect = async (connector: ConnectorToolDto, successMessage: string) => {
     const popup = openOAuthPopup();
     try {
       const result = await connectConnector({ ...getTarget(connector), method: "oauth_2" });
+      if (result.statusCode < 200 || result.statusCode >= 300) {
+        throw new Error(result.message || "The connector could not be connected.");
+      }
       const connection = result.data;
+      if (connection?.errorCode) {
+        throw new Error(
+          connectorConnectionIssue(connection) ?? "The connector could not be connected.",
+        );
+      }
       if (!connection?.userToolId || !connection.connectUrl) {
         throw new Error("The OAuth connect link could not be created.");
       }
@@ -80,16 +90,28 @@ export const useConnectorCatalog = (enabled = true) => {
         awaitConnectionConfirmation: true,
         failOnConnectionError: true,
       });
-      if (!connected) throw new Error("OAuth consent was not completed.");
+      if (!connected) {
+        const status = await getConnectorConnection(connection.userToolId).catch(() => undefined);
+        throw new Error(
+          status?.data?.errorCode
+            ? (connectorConnectionIssue(status.data) ?? "OAuth consent was not completed.")
+            : "OAuth consent was not completed.",
+        );
+      }
 
-      await getConnectorConnection(connection.userToolId);
+      const final = await getConnectorConnection(connection.userToolId);
       refresh();
-      toast.success(`${connector.name} connected`);
+      const issue = connectorConnectionIssue(final.data);
+      if (issue) throw new Error(issue);
+      toast.success(successMessage);
     } catch (error) {
       popup?.close();
       throw error;
     }
   };
+
+  const startOAuth = (connector: ConnectorToolDto) =>
+    runOAuthConnect(connector, `${connector.name} connected`);
 
   const saveKey = async (connector: ConnectorToolDto, data: Record<string, unknown>) => {
     const result = await connectConnector({ ...getTarget(connector), method: "api_key", data });
@@ -97,6 +119,8 @@ export const useConnectorCatalog = (enabled = true) => {
       throw new Error(result.message || "The connector could not be connected.");
     }
     refresh();
+    const issue = connectorConnectionIssue(result.data);
+    if (issue) throw new Error(issue);
     toast.success(`${connector.name} connected`);
   };
 
@@ -106,32 +130,13 @@ export const useConnectorCatalog = (enabled = true) => {
       throw new Error(result.message || "The connector could not be connected.");
     }
     refresh();
+    const issue = connectorConnectionIssue(result.data);
+    if (issue) throw new Error(issue);
     toast.success(`${connector.name} connected`);
   };
 
-  const reconnect = async (connector: ConnectorToolDto) => {
-    const popup = openOAuthPopup();
-    try {
-      const result = await connectConnector({ ...getTarget(connector), method: "oauth_2" });
-      const connection = result.data;
-      if (!connection?.userToolId || !connection.connectUrl) {
-        throw new Error("The OAuth connect link could not be created.");
-      }
-      const oauthPopup = navigateOAuthPopup(popup, connection.connectUrl);
-      const connected = await pollOAuthStatus(connection.userToolId, oauthPopup, {
-        matchCallbackCredentialId: false,
-        awaitConnectionConfirmation: true,
-        failOnConnectionError: true,
-      });
-      if (!connected) throw new Error("OAuth consent was not completed.");
-      await getConnectorConnection(connection.userToolId);
-      refresh();
-      toast.success(`${connector.name} reconnected`);
-    } catch (error) {
-      popup?.close();
-      throw error;
-    }
-  };
+  const reconnect = (connector: ConnectorToolDto) =>
+    runOAuthConnect(connector, `${connector.name} reconnected`);
 
   const addToCatalog = (
     connector: Pick<ConnectorToolDto, "toolId" | "type" | "name">,

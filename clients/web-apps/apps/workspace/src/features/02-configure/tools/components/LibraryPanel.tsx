@@ -32,16 +32,21 @@ export const LibraryPanel = () => {
   const catalog = useConnectorCatalog();
   const dialog = catalog.dialog;
 
-  // Anything actually connected lives in Connected above, so the
-  // Popular/All sections only list what is not connected yet. Added but
-  // not yet connected tools stay below until the credential exists.
-  const connectedToolIds = useMemo(
-    () => new Set(catalog.connectors.filter(isConnectorReady).map((connector) => connector.toolId)),
+  const managed = useMemo(
+    () =>
+      catalog.connectors.filter(
+        (connector) =>
+          isConnectorReady(connector) || connector.connectionErrorCode === "cleanup_pending",
+      ),
     [catalog.connectors],
   );
+  const managedToolIds = useMemo(
+    () => new Set(managed.map((connector) => connector.toolId)),
+    [managed],
+  );
   const libraryTools = useMemo(
-    () => (data?.data ?? []).filter((tool) => !(tool.id && connectedToolIds.has(tool.id))),
-    [data, connectedToolIds],
+    () => (data?.data ?? []).filter((tool) => !(tool.id && managedToolIds.has(tool.id))),
+    [data, managedToolIds],
   );
 
   // Search, paging and sectioning match the tools table; the page rows feed Popular/All.
@@ -58,17 +63,25 @@ export const LibraryPanel = () => {
     .trim()
     .toLowerCase();
   const pageRows = table.getRowModel().rows;
-  const connected = useMemo(
+  const visibleManaged = useMemo(
     () =>
-      catalog.connectors.filter(
+      managed.filter(
         (connector) =>
-          isConnectorReady(connector) &&
-          (!needle ||
-            connector.name.toLowerCase().includes(needle) ||
-            (connector.description ?? "").toLowerCase().includes(needle)),
+          !needle ||
+          connector.name.toLowerCase().includes(needle) ||
+          (connector.description ?? "").toLowerCase().includes(needle),
       ),
-    [catalog.connectors, needle],
+    [managed, needle],
   );
+  const connected = useMemo(() => visibleManaged.filter(isConnectorReady), [visibleManaged]);
+  const cleanupPending = useMemo(
+    () => visibleManaged.filter((connector) => !isConnectorReady(connector)),
+    [visibleManaged],
+  );
+  const managedSections = [
+    { key: "connected", title: "Connected", connectors: connected },
+    { key: "cleanup", title: "Needs attention", connectors: cleanupPending },
+  ];
   const entryByToolId = useMemo(
     () =>
       new Map(
@@ -113,32 +126,34 @@ export const LibraryPanel = () => {
       </p>
       <TableCNToolbar table={table} searchPlaceholder="Search tools..." withViewOptions={false} />
 
-      {connected.length === 0 && pageRows.length === 0 ? (
+      {visibleManaged.length === 0 && pageRows.length === 0 ? (
         <p className="rounded-lg border border-line bg-surface px-4 py-8 text-center text-sm text-muted-foreground">
           {needle ? "No tools match your search." : "No library tools are available."}
         </p>
       ) : (
         <div className="space-y-4">
-          {connected.length > 0 && (
-            <section className="space-y-2">
-              <h3 className="ml-1 text-sm font-semibold text-ink">
-                Connected ({connected.length})
-              </h3>
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {connected.map((connector) => (
-                  <ConnectorCard
-                    key={`${connector.type}-${connector.toolId}`}
-                    connector={connector}
-                    isBusy={catalog.busyToolId === connector.toolId}
-                    onRemove={() => void catalog.removeFromCatalog(connector)}
-                    onDisconnect={() => void catalog.disconnect(connector)}
-                    onConnect={() => catalog.setDialog({ kind: "connect", connector })}
-                    onReconnect={() => void catalog.reconnectCatalog(connector)}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
+          {managedSections
+            .filter((section) => section.connectors.length > 0)
+            .map((section) => (
+              <section key={section.key} className="space-y-2">
+                <h3 className="ml-1 text-sm font-semibold text-ink">
+                  {section.title} ({section.connectors.length})
+                </h3>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {section.connectors.map((connector) => (
+                    <ConnectorCard
+                      key={`${connector.type}-${connector.toolId}`}
+                      connector={connector}
+                      isBusy={catalog.busyToolId === connector.toolId}
+                      onRemove={() => void catalog.removeFromCatalog(connector)}
+                      onDisconnect={() => void catalog.disconnect(connector)}
+                      onConnect={() => catalog.setDialog({ kind: "connect", connector })}
+                      onReconnect={() => void catalog.reconnectCatalog(connector)}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
           {buildToolSections(pageRows).map((section) => (
             <section key={section.key} className="space-y-2">
               <h3 className="ml-1 text-sm font-semibold text-ink">{section.title}</h3>

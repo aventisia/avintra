@@ -597,7 +597,7 @@ app.delete("/credentials", async (req, res) => {
 // resolves the Vault credential, and enforces tenant/environment/resource-share
 // access before calling this endpoint.
 app.post("/api/corsair/invoke", async (req, res) => {
-  const { connectionId, plugin, action } = req.body ?? {};
+  const { connectionId, plugin, action, classifyProviderErrors } = req.body ?? {};
   let payload = req.body?.payload ?? {};
   const pluginId = String(plugin).toLowerCase();
   if (!connectionId || !pluginId || !action) {
@@ -680,7 +680,9 @@ app.post("/api/corsair/invoke", async (req, res) => {
         message: err.message,
       });
     }
-    const normalized = normalizeInvokeError(err);
+    const normalized = normalizeInvokeError(err, {
+      classifyProviderErrors: classifyProviderErrors === true,
+    });
     // Log only a sanitized summary — never the raw error object, which can carry
     // the Authorization header / request body containing the live credential.
     // `describeError` adds the error name/message + Node error code (ENOTFOUND,

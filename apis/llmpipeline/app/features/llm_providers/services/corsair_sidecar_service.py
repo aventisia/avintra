@@ -392,6 +392,7 @@ async def invoke_corsair_tool(
 
     plugin, action = parse_corsair_tool_name(tool_name)
     sidecar_action = to_sidecar_action(action)
+    is_landing_connector = getattr(llm_request, "action", None) == "LandingChat"
     credential_id = _resolve_corsair_credential_id(tool_name, llm_request, user)
     if not credential_id:
         raise CorsairSidecarServiceError(
@@ -408,6 +409,7 @@ async def invoke_corsair_tool(
         "plugin": plugin,
         "action": sidecar_action,
         "payload": arguments or {},
+        "classifyProviderErrors": is_landing_connector,
     }
 
     try:
@@ -443,7 +445,11 @@ async def invoke_corsair_tool(
         ) if isinstance(body, dict) else f"Sidecar returned HTTP {exc.response.status_code}"
         if isinstance(body, dict) and body.get("details"):
             message = f"{message}: {body['details']}"
-        if isinstance(body, dict) and body.get("needsConnect") and not body.get("errorType"):
+        if (
+            isinstance(body, dict)
+            and body.get("needsConnect")
+            and (not is_landing_connector or not body.get("errorType"))
+        ):
             message = (
                 f"{message}. The credential is not mirrored to Corsair; "
                 "re-save it in the vault credential to trigger the mirror."

@@ -84,7 +84,9 @@ export const ConnectorCard = ({
         {!isConnected && hasCleanupPending && (
           <p className="flex items-center gap-1.5 text-[12px] font-medium text-warn">
             <WarningCircleIcon className="size-4 shrink-0" />
-            The previous key could not be removed. Retry Connect or Remove key.
+            {isKeyAuth
+              ? "The previous key could not be removed. Retry Connect or Remove key."
+              : "The previous connection could not be removed. Retry Connect or Disconnect."}
           </p>
         )}
         {!isConnected && needsAdmin && (

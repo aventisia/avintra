@@ -710,6 +710,12 @@ namespace WorkspaceAPIs.Data.Migrations
                     b.Property<DateTimeOffset?>("LastAttemptOn")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("PendingCleanupCredentialIds")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<Guid?>("PendingCredentialId")
                         .HasColumnType("uuid");
 
