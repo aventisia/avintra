@@ -178,7 +178,7 @@ export const useVaultCredentialDynamicForm = ({
     availabilityMessage,
     checkAvailabilityMutation,
   } = useCheckAvailability<z.infer<typeof vaultCredentialConfigZodSchema>, z.ZodString>({
-    defaultInputValue: credName,
+    defaultInputValue: crudAction === "create" ? "" : credName,
     fieldName: "name",
     form,
     fieldSchema: vaultCredentialNameSchema,
@@ -198,11 +198,12 @@ export const useVaultCredentialDynamicForm = ({
     );
 
     const selectedTypeValue = vaultCredentialData?.type ?? form.watch("selectedType")?.value;
-    const name = vaultCredentialData?.name ?? appToVaultCredentialNameMapper[selectedTypeValue];
+    const name =
+      vaultCredentialData?.name ?? appToVaultCredentialNameMapper[selectedTypeValue] ?? "";
 
     setCredName(name);
 
-    if (crudAction == "create") checkAvailabilityMutation({ userInput: name });
+    if (crudAction == "create" && name) checkAvailabilityMutation({ userInput: name });
 
     if (isCustomApiTool) {
       const mapped = mapCustomApiToolDataToFormValues(vaultCredentialData);
