@@ -215,7 +215,7 @@ public class TenantsTableService : ITenantsTableService
 
                 tenantsTableDto.LastLoginDate = lastUsedDates.Count > 0
                     ? lastUsedDates.Max()
-                    : tenant.LastModifiedOn > tenant.CreatedOn ? tenant.LastModifiedOn : tenant.CreatedOn;
+                    : tenant.CreatedOn;
 
                 return tenantsTableDto;
             }).ToList();

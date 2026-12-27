@@ -67,7 +67,9 @@ succeeded, and the session is issued in the controller after that.
 - **Single sign-on wins.** When the person's domain belongs to a tenant that is offered single sign-on,
   the callback returns that tenant's Entra URL and nothing is created or linked. Community deployments
   never take that branch. The exception is a default user, whom the callback refuses first (see
-  Invariants).
+  Invariants). An archived tenant takes no new people: an email on its domain with no account gets the
+  archived-organization message here and from `POST /auth/discover`, while an existing account continues
+  to its own sign-in.
 - **Existing account, provider identity unknown: link only by code.** Silent linking happens only when
   the provider owns the mailbox: a `gmail.com`/`googlemail.com` address or a Google Workspace domain
   (`hd`). Every GitHub address, and a Google account registered on an outside address, answers

@@ -31,6 +31,6 @@ tests {
 }
 
 docs {
-  > Tenants without any session activity fall back to the later of CreatedOn and LastModifiedOn
-  > for LastLoginDate, so the column is never empty.
+  > Tenants without any session activity fall back to CreatedOn for LastLoginDate, so the column
+  > is never empty and archiving or editing a tenant never moves the date.
 }
