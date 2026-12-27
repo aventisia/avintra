@@ -15,6 +15,8 @@ export const verificationCodeProps: InputOtpFieldProps = {
   children: "", // Add an empty children property
 };
 
+export const UN_QUERY_KEY_TWO_FACTOR_STATUS = ["two-factor-status"];
+
 const className = "h-11 text-sm";
 
 // Email

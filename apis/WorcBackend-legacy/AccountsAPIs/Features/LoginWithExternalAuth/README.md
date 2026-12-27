@@ -34,8 +34,13 @@ or for a default user.
    server, resolves the person, and answers one of four outcomes: `SignedIn` (session cookies are set),
    `TwoFARequired`, `LinkCodeRequired` or `SsoRequired` (the tenant's single sign-on URL).
 5. `POST /auth/social/link/verify` confirms the link code, and `POST /auth/social/challenge/resend`
-   reissues the two-step or link code. Both refuse with the password-login message when authentication
-   is off, and with a neutral message when this installation must not offer social sign-in.
+   reissues an account-link code. A `TwoFARequired` outcome also carries `method` and `challengeId`:
+   authenticator challenges are completed by `POST /auth/verify-authenticator-code` (no email is
+   sent), and `POST /auth/two-factor/email-fallback` switches the challenge to email or resends its
+   code. The accounts app keeps the provider, redirect and paid-plan intent in its sign-in state
+   across the fallback. The social endpoints refuse with the password-login message when
+   authentication is off, and with a neutral message when this installation must not offer social
+   sign-in.
 
 Outcomes are a resolution, not a session: the account is created or linked only when the exchange
 succeeded, and the session is issued in the controller after that.
@@ -79,7 +84,10 @@ succeeded, and the session is issued in the controller after that.
   from `AccountProvisioningHelpers`, so a social sign-up produces the same account as an email sign-up.
   A parallel sign-up for the same address loses the race and is linked instead of duplicated.
 - **Two-step verification and account blocks behave like email sign-in.** A tenant or user with 2FA gets
-  the normal code screen (existing `verify-2fa-code` completes it), and a disabled, deleted or
+  the normal code step: an enrolled authenticator answers a challenge verified through
+  `POST /auth/verify-authenticator-code` with no email sent, and an account without one answers an
+  emailed challenge verified through `POST /auth/verify-2fa-code`. `POST /auth/two-factor/email-fallback`
+  sends a fresh email code for the same challenge and switches it to email. A disabled, deleted or
   invalid-tenant account gets the same message a password login would get, with no session.
 - **The link code is internal and capped.** Only the social callback mints a `LinkSocialLogin` code, so
   the public `POST /auth/create-code` refuses that request type with the same `403` it answers for

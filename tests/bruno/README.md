@@ -60,9 +60,10 @@ Folder runs require `-r` (recursive) — without it `bru` silently runs 0 reques
 Store secrets in a `.env` file at this collection's root — `tests/bruno/.env` (gitignored). Bruno loads it automatically for both the CLI and the desktop app, and `environments/*.bru` map the login credentials into variables:
 
 ```sh
-# tests/bruno/.env  — copy .env.example and fill in your own values
+# tests/bruno/.env — copy .env.example and fill in your own values
 MY_EMAIL=you@example.com
 MY_PWD='secret'
+MY_AUTHENTICATOR_SECRET='BASE32SETUPKEYFORTHEENROLLEDAUTHENTICATOR'
 
 # Local service ports read by environments/localhost.bru
 ACCOUNTS_API_PORT=4000
@@ -74,6 +75,8 @@ GLOBALADMIN_API_PORT=4004
 # Global Admin session token for the GlobalAdminAPIs collection
 SA_TOKEN=
 ```
+
+`MY_AUTHENTICATOR_SECRET` is the base32 setup key of the authenticator already enrolled for `MY_EMAIL`. `AccountsAPIs/login-with-pwd/verify-authenticator-code.bru` uses it to prove a valid six-digit code creates a session, a wrong code is rejected, and replaying the accepted code fails. `MY_SETUP_EMAIL_CODE` is the code emailed for the manual authenticator setup flow; leave it empty to skip the setup request when the account already has an enrolled authenticator.
 
 With that in place, the normal commands work with no extra flags:
 
@@ -105,7 +108,7 @@ The exception is `GLOBALADMIN_API_PORT`: the script does not remap `4004`, so `G
 ```yaml
 - run: npm ci
   working-directory: tests/bruno
-- run: npm run test:ci -- --env-var MY_EMAIL=${{ secrets.BRU_EMAIL }} --env-var MY_PWD=${{ secrets.BRU_PWD }}
+- run: npm run test:ci -- --env-var MY_EMAIL=${{ secrets.BRU_EMAIL }} --env-var MY_PWD=${{ secrets.BRU_PWD }} --env-var MY_AUTHENTICATOR_SECRET=${{ secrets.BRU_AUTHENTICATOR_SECRET }}
   working-directory: tests/bruno
   env:
     BRU_ENV: uat

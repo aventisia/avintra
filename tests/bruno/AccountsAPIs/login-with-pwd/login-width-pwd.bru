@@ -18,16 +18,15 @@ body:json {
 }
 
 script:post-response {
-  if(res.getStatus() == 200 && 
-     res.getBody().message=== "TwoFA is enabled")
+  if(res.getStatus() == 200 && res.getBody().message === "TwoFA is enabled")
   {
-      bru.setGlobalEnvVar(
-        "VERIFICATION_CODE_ID", 
-        res.getBody().data.verificationCodeId
-      );
+      const challenge = res.getBody().data;
+      bru.setGlobalEnvVar("TWO_FACTOR_METHOD", challenge.method);
+      bru.setGlobalEnvVar("TWO_FACTOR_CHALLENGE_ID", challenge.challengeId);
+      bru.setGlobalEnvVar("VERIFICATION_CODE_ID", challenge.verificationCodeId ?? "");
   }
   
-  if(res.getStatus() == 200)
+  if(res.getStatus() == 200 && res.getBody().data?.accessToken)
   {
       bru.setGlobalEnvVar(
         "ACCESS_TOKEN", 
@@ -36,6 +35,30 @@ script:post-response {
   }
 }
 
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("a two-factor sign-in returns an explicit challenge", function() {
+    if (res.getBody().message !== "TwoFA is enabled") return;
+    const challenge = res.getBody().data;
+    expect(challenge.challengeId).to.be.a("string").and.not.equal("");
+    expect(["Authenticator", "Email"]).to.include(challenge.method);
+    expect(challenge.requestType).to.equal("TwoFA");
+    expect(JSON.stringify(challenge)).to.not.contain("secret");
+    if (challenge.method === "Authenticator") {
+      expect(challenge.verificationCodeId ?? null).to.equal(null);
+    } else {
+      expect(challenge.verificationCodeId).to.be.a("string");
+    }
+  });
+}
+
 docs {
-  > If two-factor authentication (2FA) is enabled for the user, the response will include a verification code and a message indicating "TwoFA is enabled" instead of a JWT token. To authenticate the user, you must then call the `Verify 2FA Code` endpoint.
+  > If two-factor authentication (2FA) is enabled for the user, the response carries a challenge with
+  > `method` `"Authenticator"` or `"Email"` and a `challengeId`. An authenticator challenge has no
+  > `verificationCodeId` and sends no email; verify it with `Verify authenticator code`. An email
+  > challenge also carries `verificationCodeId`; verify it with `Verify 2FA code`. Use
+  > `Two-factor email fallback` to switch an open challenge to email or resend the email code.
 }

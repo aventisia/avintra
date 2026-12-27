@@ -8,6 +8,7 @@ public class LoginWithPwdService : ILoginWithPwdService
     private readonly HttpContext _httpContext;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuthHelperService _authHelperService;
+    private readonly ITwoFactorAuthService _twoFactorAuthService;
     private readonly EnvironmentConfig _environmentConfig;
 
     public LoginWithPwdService(
@@ -17,6 +18,7 @@ public class LoginWithPwdService : ILoginWithPwdService
         IUnitOfWork unitOfWork,
         IAuthHelperService authHelperService,
         UserManager<AccountUser> userManager,
+        ITwoFactorAuthService twoFactorAuthService,
         EnvironmentConfig environmentConfig)
     {
         _signInManager = signInManager;
@@ -25,6 +27,7 @@ public class LoginWithPwdService : ILoginWithPwdService
         _unitOfWork = unitOfWork;
         _authHelperService = authHelperService;
         _userManager = userManager;
+        _twoFactorAuthService = twoFactorAuthService;
         _environmentConfig = environmentConfig;
     }
 
@@ -138,36 +141,30 @@ public class LoginWithPwdService : ILoginWithPwdService
                 return serviceResponse;
             }
 
-            if (user.TenantId != null)
+            if (user.TenantId != null && user.Tenant?.IsPwdNeverExpiresEnabled == false && (DateTimeOffset.UtcNow - user.PwdSetOn)?.Days > user.Tenant.DaysBeforePwdExpires)
             {
-                // Password has expired
-                if (user?.Tenant.IsPwdNeverExpiresEnabled == false && (DateTimeOffset.UtcNow - user.PwdSetOn)?.Days > user?.Tenant.DaysBeforePwdExpires)
-                {
-                    serviceResponse.StatusCode = 200;
+                serviceResponse.StatusCode = 200;
 
-                    /********IMPORTANCT NOTE********
-                    DO NOT CHANGE the message's part "Your password has
-                    been expired" as it has to match on frontend side
-                    ********IMPORTANCT NOTE********/
+                /********IMPORTANCT NOTE********
+                DO NOT CHANGE the message's part "Your password has
+                been expired" as it has to match on frontend side
+                ********IMPORTANCT NOTE********/
 
-                    serviceResponse.Message = "Your password has been expired. Please reset it to use your account";
-                    return serviceResponse;
-                }
+                serviceResponse.Message = "Your password has been expired. Please reset it to use your account";
+                return serviceResponse;
+            }
 
-                // TwoFA enabled
-                if (user.Tenant.IsTwoFAEnabled || user.TwoFactorEnabled)
-                {
-                    // log information
+            if (user.Tenant?.IsTwoFAEnabled == true || user.TwoFactorEnabled)
+            {
+                /********IMPORTANCT NOTE********
+                DO NOT CHANGE the message's part "TwoFA is enabled"
+                as it has to match in Controller and frontend side
+                ********IMPORTANCT NOTE********/
 
-                    /********IMPORTANCT NOTE********
-                    DO NOT CHANGE the message's part "TwoFA is enabled" 
-                    as it has to match in Controller and frontend side
-                    ********IMPORTANCT NOTE********/
-
-                    serviceResponse.StatusCode = 200;
-                    serviceResponse.Message = "TwoFA is enabled";
-                    return serviceResponse;
-                }
+                serviceResponse.Data = user;
+                serviceResponse.StatusCode = 200;
+                serviceResponse.Message = "TwoFA is enabled";
+                return serviceResponse;
             }
             // User is authenticated
             serviceResponse.Data = user;
@@ -200,48 +197,6 @@ public class LoginWithPwdService : ILoginWithPwdService
 
         try
         {
-            // Get user's deviceId
-            var userAgent = _httpContext.Request.Headers["User-Agent"].ToString();
-
-            // Get VerificationCode
-            var verificationCode = await _unitOfWork.VerificationCodeRepo
-                    .GetByConditionAsync(w =>
-                        w.Id == checkVerificationCodeDto.VerificationCodeId &&
-                        w.Email == checkVerificationCodeDto.Email &&
-                        // TODO: Uncomment to check for DeviceId mismatch when needed
-                        // w.DeviceId == userAgent &&
-                        // IMPORTANT NOTE: this endpoint mints a session, so it only accepts two-step codes and never a link or reset code.
-                        w.RequestType == VerificationCodeRequestTypesEnum.TwoFA
-                    )
-                    .SingleOrDefaultAsync();
-
-            // VerificationCode not found
-            if (verificationCode == null)
-            {
-                return serviceResponse;
-            }
-
-            // Code did not match
-            if (verificationCode.SecretCode != checkVerificationCodeDto.SecretCode)
-            {
-                return serviceResponse;
-            }
-
-            // Code has expired
-            if (verificationCode.ExpiresOn <= DateTimeOffset.UtcNow)
-            {
-                return serviceResponse;
-            }
-
-            // Delete verificationCode
-            _unitOfWork.VerificationCodeRepo.Delete(verificationCode);
-
-            // Delete-verificationCode job failed
-            if (!await _unitOfWork.SaveAsync())
-            {
-                return serviceResponse;
-            }
-
             // Get user (Includes Tenant and Roles)
             var user = await _unitOfWork.AccountUserRepo
                     .GetByConditionAsync(w => EF.Functions.ILike(checkVerificationCodeDto.Email, w.UserName))
@@ -261,20 +216,54 @@ public class LoginWithPwdService : ILoginWithPwdService
                 return serviceResponse;
             }
 
-            // User is authenticated
+            return await _twoFactorAuthService.RunWithUserLockAsync(user.Id, async () =>
+            {
+                // Get VerificationCode
+                var verificationCode = await _unitOfWork.VerificationCodeRepo
+                        .GetByConditionAsync(w =>
+                            w.Id == checkVerificationCodeDto.VerificationCodeId &&
+                            w.Email == checkVerificationCodeDto.Email &&
+                            // TODO: Uncomment to check for DeviceId mismatch when needed
+                            // w.DeviceId == userAgent &&
+                            // IMPORTANT NOTE: this endpoint mints a session, so it only accepts two-step codes and never a link or reset code.
+                            w.RequestType == VerificationCodeRequestTypesEnum.TwoFA
+                        )
+                        .SingleOrDefaultAsync();
 
-            // Task successful
-            serviceResponse.Data = user;
-            serviceResponse.StatusCode = 200;
-            serviceResponse.Message = "TwoFA code has been validated successfully";
+                // VerificationCode not found
+                if (verificationCode == null)
+                {
+                    return serviceResponse;
+                }
 
+                var verificationResult = await _twoFactorAuthService.VerifyEmailCodeAttemptAsync(
+                    user.Id, verificationCode, checkVerificationCodeDto.SecretCode, "Failed to verify code. Please try again");
+                if (verificationResult.StatusCode != 200)
+                {
+                    serviceResponse.Message = verificationResult.Message ?? "Failed to verify code. Please try again";
+                    return serviceResponse;
+                }
+
+                // Delete verificationCode
+                _unitOfWork.VerificationCodeRepo.Delete(verificationCode);
+
+                // Delete-verificationCode job failed
+                if (!await _unitOfWork.SaveAsync())
+                {
+                    return serviceResponse;
+                }
+
+                // Task successful
+                serviceResponse.Data = user;
+                serviceResponse.StatusCode = 200;
+                serviceResponse.Message = "TwoFA code has been validated successfully";
+                return serviceResponse;
+            });
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to verify 2FA code.");
             return serviceResponse;
         }
-
-        return serviceResponse;
     }
 }

@@ -35,13 +35,24 @@ const axiosInstance = axios.create({
 const SKIP_REFRESH_URLS = [
   "/auth/login",
   "/auth/verify-2fa-code",
+  "/auth/verify-authenticator-code",
+  "/auth/two-factor/email-fallback",
   "/me/refresh-session",
   "/me/my-session",
   "/me/logoff",
   "/auth/desktop/exchange",
 ];
 
+const INLINE_401_URLS = [
+  "/auth/login",
+  "/auth/verify-2fa-code",
+  "/auth/verify-authenticator-code",
+  "/auth/two-factor/email-fallback",
+];
+
 const shouldSkipRefresh = (url: string) => SKIP_REFRESH_URLS.some((path) => url.endsWith(path));
+
+const shouldRejectInlineOn401 = (url: string) => INLINE_401_URLS.some((path) => url.endsWith(path));
 
 // Requests that handle their own failures and must not raise global notifications: the optional
 // branding endpoint falls back to defaults, and the desktop exchange landing shows its own error.
@@ -187,7 +198,7 @@ axiosInstance.interceptors.response.use(
       case 429:
         return Promise.reject(errorMessage); // Return just the error message so that it can be used in the component to show toast notification and take action accordingly
       case 401:
-        if (error.config?.url.endsWith("/auth/login")) {
+        if (error.config?.url && shouldRejectInlineOn401(error.config.url)) {
           return Promise.reject(errorMessage);
         }
         toast.error(errorMessage);

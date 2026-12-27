@@ -9,6 +9,7 @@ public class AccountUsersTableService : IAccountUsersTableService
     private readonly IAuthHelperService _authHelperService;
     private readonly ICurrentTenantService _currentTenantService;
     private readonly IUserManagementGuardService _userManagementGuardService;
+    private readonly ITwoFactorAuthService _twoFactorAuthService;
     private readonly string _jwt;
     private readonly Guid _userId;
     private readonly PlatformAppsEnum? _platformApp;
@@ -20,6 +21,7 @@ public class AccountUsersTableService : IAccountUsersTableService
         IAuthHelperService authHelperService,
         ICurrentTenantService currentTenantService,
         IUserManagementGuardService userManagementGuardService,
+        ITwoFactorAuthService twoFactorAuthService,
         IHttpContextAccessor httpContextAccessor,
         IUnitOfWork unitOfWork)
     {
@@ -39,6 +41,7 @@ public class AccountUsersTableService : IAccountUsersTableService
         _authHelperService = authHelperService;
         _currentTenantService = currentTenantService;
         _userManagementGuardService = userManagementGuardService;
+        _twoFactorAuthService = twoFactorAuthService;
         _unitOfWork = unitOfWork;
     }
 
@@ -393,22 +396,33 @@ public class AccountUsersTableService : IAccountUsersTableService
             // Trim dto' string props
             accountUsersTableDto = TrimDtoStringPropsUtil.TrimDtoStringProps(accountUsersTableDto);
 
-            // Has email changed? (Note: Check before auto mapping)
             var hasEmailChanged = user.Email.ToLower() == accountUsersTableDto.Email.ToLower();
 
-            // Default mapping 
-            accountUsersTableDto.Adapt(user);
-            user.EmailConfirmed = hasEmailChanged;
-            user.UserName = accountUsersTableDto.Email.ToLower();
-            user.Email = accountUsersTableDto.Email.ToLower();
-            user.LastModifiedByUserId = _userId;
-            user.LastModifiedOn = DateTimeOffset.UtcNow;
+            var updateUserSucceeded = await _twoFactorAuthService.RunWithUserLockAsync(user.Id, async () =>
+            {
+                var wasTwoFactorEnabled = await _userManager.Users
+                    .Where(w => w.Id == user.Id)
+                    .Select(w => w.TwoFactorEnabled)
+                    .SingleAsync();
 
-            // Update Indentity User using UserManager
-            var updateUserResult = await _userManager.UpdateAsync(user);
+                accountUsersTableDto.Adapt(user);
+                user.EmailConfirmed = hasEmailChanged;
+                user.UserName = accountUsersTableDto.Email.ToLower();
+                user.Email = accountUsersTableDto.Email.ToLower();
+                user.LastModifiedByUserId = _userId;
+                user.LastModifiedOn = DateTimeOffset.UtcNow;
 
-            // User Update-Job failed
-            if (!updateUserResult.Succeeded)
+                if (wasTwoFactorEnabled && !user.TwoFactorEnabled)
+                {
+                    if (!await _twoFactorAuthService.RemoveAuthenticatorAsync(user))
+                        return false;
+                }
+
+                var updateUserResult = await _userManager.UpdateAsync(user);
+                return updateUserResult.Succeeded;
+            });
+
+            if (!updateUserSucceeded)
             {
                 return serviceResponse;
             }
