@@ -14,6 +14,7 @@ from app.features.auth.authenticated_user import User
 from app.features.langgraph.checkpoint.models import Conversation
 from app.features.langgraph.checkpoint.persistence import (
     _message_content,
+    attach_voice_call_end,
     attach_voice_turn_timing,
     ensure_conversation,
     load_messages,
@@ -408,6 +409,30 @@ def test_handover_divider_lands_on_the_first_visible_assistant_row():
         assert saved[2] == {"agent": agent, "voice_handover": divider}
         assert saved[3] == {"agent": agent}
         assert request.handover_row_metadata is None
+
+    asyncio.run(run())
+
+
+def test_voice_call_end_merges_into_the_session_row_and_keeps_its_config():
+    async def run() -> None:
+        history = {"internal": True, "kind": "session", "config": {"agentName": "A"}}
+        record = SimpleNamespace(message_metadata={"voice_history": history})
+        result = MagicMock()
+        result.scalar_one_or_none.return_value = record
+        session = AsyncMock()
+        session.execute.return_value = result
+
+        for end in ({"reason": "max_duration"}, {"usage": {"inputTokens": 5}}):
+            assert await attach_voice_call_end(session, CONVERSATION_ID, end) is True
+
+        assert record.message_metadata["voice_history"] == {
+            **history,
+            "end": {"reason": "max_duration", "usage": {"inputTokens": 5}},
+        }
+        assert "end" not in history
+
+        result.scalar_one_or_none.return_value = None
+        assert await attach_voice_call_end(session, CONVERSATION_ID, {}) is False
 
     asyncio.run(run())
 

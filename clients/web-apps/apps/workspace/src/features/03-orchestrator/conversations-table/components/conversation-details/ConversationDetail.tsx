@@ -57,17 +57,19 @@ export default function ConversationDetail() {
               "w-full border border-line flex bg-surface rounded-lg  overflow-hidden h-[calc(100vh-2.5*var(--header-height))]"
             }
           >
-            <div className="w-full md:w-[30%] lg:w-[25%] md:border-r flex-shrink-0 flex flex-col">
-              <ConversationMeta data={data?.data} />
-            </div>
+            {data.data.channel === ConversationChannelEnum.Voice ? (
+              <VoiceHistoryDetail key={data.data.id} data={data.data} />
+            ) : (
+              <>
+                <div className="w-full md:w-[30%] lg:w-[25%] md:border-r flex-shrink-0 flex flex-col">
+                  <ConversationMeta data={data?.data} />
+                </div>
 
-            <div className={"w-full md:w-[70%] lg:w-[75%] flex-shrink-0 flex flex-col"}>
-              {data.data.channel === ConversationChannelEnum.Voice ? (
-                <VoiceHistoryDetail key={data.data.id} data={data?.data} />
-              ) : (
-                <ChatSection data={data?.data} />
-              )}
-            </div>
+                <div className={"w-full md:w-[70%] lg:w-[75%] flex-shrink-0 flex flex-col"}>
+                  <ChatSection data={data?.data} />
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>

@@ -21,6 +21,7 @@ from voice_agent.consent import ConsentGrant
 from voice_agent.consent.state import PURPOSE_AUDIO
 from voice_agent.metadata import VoiceJobClaims
 from voice_agent.recording_redaction_batcher import RecordingRedactionBatcher
+from voice_agent.usage import RealtimeCallTokens
 
 TENANT_ID = UUID("11111111-1111-1111-1111-111111111111")
 USER_ID = UUID("22222222-2222-2222-2222-222222222222")
@@ -143,7 +144,8 @@ def _finish_session(recording_manager=None, *, uncertain=False, withdrawn=False)
         consent=None,
         consent_resolution_task=None,
         redaction_policy=RedactionPolicy(),
-        lifecycle=SimpleNamespace(finish=_noop),
+        lifecycle=SimpleNamespace(finish=_noop, record_end=_noop),
+        realtime_tokens=RealtimeCallTokens(),
         events=SimpleNamespace(close=lambda *_args, **_kwargs: None, aclose=_noop),
         agent_session=None,
         pipeline_bridge=None,
@@ -650,7 +652,8 @@ def test_finish_does_not_restore_the_status_after_a_withdrawal(monkeypatch):
         consent_resolution_task=None,
         recording_segments=[],
         redaction_policy=RedactionPolicy(),
-        lifecycle=SimpleNamespace(finish=noop),
+        lifecycle=SimpleNamespace(finish=noop, record_end=noop),
+        realtime_tokens=RealtimeCallTokens(),
         events=SimpleNamespace(close=lambda *_args, **_kwargs: None, aclose=noop),
         agent_session=None,
         pipeline_bridge=None,

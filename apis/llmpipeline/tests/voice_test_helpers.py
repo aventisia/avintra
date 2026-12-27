@@ -22,6 +22,8 @@ class FakeConversationLifecycle:
         self.calls = 0
         self.failed: bool | None = None
         self.touches = 0
+        self.end_reason: str | None = None
+        self.end_usage: dict | None = None
         self.instances.append(self)
 
     async def touch(self) -> None:
@@ -30,6 +32,12 @@ class FakeConversationLifecycle:
     async def finish(self, *, failed: bool) -> None:
         self.calls += 1
         self.failed = failed
+
+    async def record_end(
+        self, *, reason: str | None = None, usage: dict | None = None
+    ) -> None:
+        self.end_reason = reason or self.end_reason
+        self.end_usage = usage or self.end_usage
 
 
 def voice_claims(*, mode: str = "test") -> VoiceJobClaims:

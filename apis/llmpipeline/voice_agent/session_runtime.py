@@ -157,7 +157,11 @@ from .stt_adapter import (
 )
 from .tool_bridge import KNOWLEDGE_SYSTEM_INSTRUCTION, RealtimeToolBridge
 from .tts_adapter import LiteLLMTTS, build_tts_request
-from .usage import RealtimeUsageRecorder, StreamingSTTUsageRecorder
+from .usage import (
+    RealtimeCallTokens,
+    RealtimeUsageRecorder,
+    StreamingSTTUsageRecorder,
+)
 
 if TYPE_CHECKING:
     from livekit.agents.voice.speech_handle import SpeechHandle
@@ -349,6 +353,7 @@ class VoiceSession:
     pipeline_bridge: VoiceChatBridge | None = None
     knowledge_prefetcher: KnowledgePrefetcher | None = None
     realtime_usage: RealtimeUsageRecorder | None = None
+    realtime_tokens: RealtimeCallTokens = field(default_factory=RealtimeCallTokens)
     stt_usage: StreamingSTTUsageRecorder | None = None
     tts_warm_up_task: asyncio.Task[None] | None = None
     realtime_transcript: VoiceRealtimeTranscriptWriter | None = None
@@ -1703,6 +1708,7 @@ class VoiceSession:
         return marks
 
     def on_metrics_collected(self, event) -> None:
+        self.realtime_tokens.add(event)
         if self.realtime_usage is not None:
             self.realtime_usage.on_metrics_collected(event)
         if self.stt_usage is not None:
@@ -2234,6 +2240,7 @@ async def _reject(
     await events.aclose()
     await delete_room(ctx)
     await lifecycle.finish(failed=True)
+    await lifecycle.record_end(reason="error")
     ctx.shutdown(message)
 
 
@@ -2275,6 +2282,7 @@ async def _join(
         await events.aclose()
         await delete_room(ctx)
         await lifecycle.finish(failed=True)
+        await lifecycle.record_end(reason="error")
         logger.info(
             "[voice-agent] ended conversation=%s", claims.conversation_id
         )
@@ -2290,6 +2298,7 @@ async def _join(
         await events.aclose()
         await delete_room(ctx)
         await lifecycle.finish(failed=True)
+        await lifecycle.record_end(reason="error")
         raise
 
 
@@ -2915,6 +2924,9 @@ async def _finish(session: VoiceSession) -> None:
     # IMPORTANT NOTE: persist the terminal status before the slow closes, so a
     # hung provider or room close still frees the per-user session cap.
     await session.lifecycle.finish(failed=session.failed or session.close_failed)
+    end_record = asyncio.create_task(
+        session.lifecycle.record_end(reason=session.close_reason or "job_shutdown")
+    )
     escalation = getattr(session, "escalation", None)
     if escalation is not None:
         try:
@@ -3028,6 +3040,8 @@ async def _finish(session: VoiceSession) -> None:
         )
     if session.realtime_usage is not None:
         await session.realtime_usage.flush()
+    await end_record
+    await session.lifecycle.record_end(usage=session.realtime_tokens.as_usage())
     if session.stt_usage is not None:
         await session.stt_usage.flush()
     await drain_usage_posts(STT_USAGE_DRAIN_TIMEOUT_SECONDS)

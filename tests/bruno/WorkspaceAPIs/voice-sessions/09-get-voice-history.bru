@@ -16,10 +16,12 @@ auth:bearer {
 assert {
   res.status: eq 200
   res.body.data.conversation.id: eq "{{VOICE_CONVERSATION_ID}}"
+  res.body.data.end: isDefined
 }
 
 docs {
   > Returns one caller-owned voice conversation with its history envelope.
   > `session` is null for legacy rows without a carrier; `messages` excludes
-  > the internal carrier and redaction-hidden rows.
+  > the internal carrier and redaction-hidden rows. `end` holds the end reason,
+  > end time, and realtime token totals, and is null when none were recorded.
 }

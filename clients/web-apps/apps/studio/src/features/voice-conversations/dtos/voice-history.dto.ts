@@ -100,8 +100,21 @@ export interface VoiceHistoryConversationDto {
   userId: string;
 }
 
+export interface VoiceHistoryUsageDto {
+  inputTokens: number;
+  outputTokens: number;
+  isPartial: boolean;
+}
+
+export interface VoiceHistoryEndDto {
+  reason?: string | null;
+  endedAt?: string | null;
+  usage?: VoiceHistoryUsageDto | null;
+}
+
 export interface VoiceConversationHistoryDto {
   conversation: VoiceHistoryConversationDto;
   session?: VoiceHistorySessionDto | null;
+  end?: VoiceHistoryEndDto | null;
   messages: ConversationMessageDto[];
 }

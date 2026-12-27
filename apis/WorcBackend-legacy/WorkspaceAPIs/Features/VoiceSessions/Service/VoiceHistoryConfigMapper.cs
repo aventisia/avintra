@@ -139,6 +139,24 @@ public static class VoiceHistoryConfigMapper
         };
     }
 
+    /// <summary>Reads how the call ended from the carrier metadata, or null when it was not recorded.</summary>
+    public static VoiceHistoryEndDto? ReadEnd(JsonDocument? metadata)
+    {
+        if (!VoiceHistoryMetadata.IsInternal(metadata)
+            || !metadata!.RootElement.GetProperty(VoiceHistoryMetadata.Key).TryGetProperty("end", out var end)
+            || end.ValueKind != JsonValueKind.Object)
+            return null;
+
+        try
+        {
+            return JsonSerializer.Deserialize<VoiceHistoryEndDto>(end.GetRawText(), CarrierJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private static VoiceHistoryModelDto FromModel(VoiceModelSettingsDto? model)
     {
         if (model is null)
