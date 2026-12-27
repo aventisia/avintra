@@ -74,7 +74,7 @@ export const VoiceCallDetail = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto xl:flex-row xl:overflow-hidden">
       <aside
-        className="flex h-96 shrink-0 flex-col overflow-hidden border-b border-line xl:h-auto xl:w-[21rem] xl:border-b-0 xl:border-r"
+        className="flex h-96 shrink-0 flex-col overflow-hidden border-b border-line xl:h-auto xl:w-[45%] xl:max-w-[44rem] xl:border-b-0 xl:border-r"
         aria-label="Call details"
       >
         <VoiceHistorySidebar
@@ -96,9 +96,9 @@ export const VoiceCallDetail = ({
       >
         {recording}
         <ScrollArea className="min-h-0 flex-1">
-          <div className="px-6 py-5">
+          <div className="px-6 py-4">
             {view.isReconstructed || session?.recorded === false ? (
-              <p className="mx-auto mb-3 w-full max-w-xl rounded bg-warn/10 px-3 py-2 text-2xs text-warn">
+              <p className="mx-auto mb-3 w-full max-w-[60rem] rounded bg-warn/10 px-3 py-2 text-2xs text-warn">
                 Reconstructed from stored messages
                 {session?.recorded === false
                   ? " · Configuration was not recorded for this conversation"

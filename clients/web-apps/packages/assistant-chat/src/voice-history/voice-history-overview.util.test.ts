@@ -88,17 +88,9 @@ describe("voice history overview", () => {
 
   it("shows missing details of an older call as not recorded", () => {
     const rows = [reply("a", 5)];
-    for (const label of [
-      "End reason",
-      "Channel",
-      "Mode",
-      "Typical reply",
-      "Slowest reply",
-      "Input tokens",
-      "Output tokens",
-      "Total tokens",
-    ])
+    for (const label of ["End reason", "Channel", "Mode", "Typical reply", "Slowest reply"])
       expect(valueOf(label, rows), label).toBe("Not recorded");
+    expect(overviewOf(rows).tokens).toBeNull();
   });
 
   it("leaves the greeting and unmeasured turns out of the reply times", () => {
@@ -121,7 +113,42 @@ describe("voice history overview", () => {
       ],
       { end: { usage: { inputTokens: 50, outputTokens: 5, isPartial: false } } },
     );
-    expect(overview.tokens).toEqual({ inputTokens: 150, outputTokens: 25, isPartial: false });
+    expect(overview.tokens).toMatchObject({ inputTokens: 150, outputTokens: 25, isPartial: false });
+  });
+
+  it("counts tokens per model, naming it from the reply before the saved settings", () => {
+    const usage = { usage_metadata: { input_tokens: 100, output_tokens: 20 } };
+    const named = { ...usage, response_metadata: { model_name: "gpt-5-mini" } };
+    const session = {
+      schemaVersion: 1,
+      recorded: true,
+      mode: "test" as const,
+      config: {
+        llm: { model: "configured" },
+        realtime: { model: "configured-realtime" },
+        analysis: { enabled: true, model: { model: "reader" } },
+      },
+    };
+    const modelsOf = (rows: VoiceHistoryMessageRow[], end: VoiceHistoryConversation["end"]) =>
+      normalizeVoiceHistory({ ...conversation, end }, session, rows).overview.tokens?.models;
+    const realtime = { inputTokens: 50, outputTokens: 5, isPartial: false };
+
+    expect(
+      modelsOf([reply("a", 5, named), reply("b", 10, named), reply("c", 15, usage)], {
+        usage: { ...realtime, models: ["gpt-realtime"] },
+      }),
+    ).toEqual([
+      { model: "gpt-realtime", inputTokens: 50, outputTokens: 5 },
+      { model: "gpt-5-mini", inputTokens: 200, outputTokens: 40 },
+      { model: "configured", inputTokens: 100, outputTokens: 20 },
+    ]);
+    expect(modelsOf([], { usage: realtime })?.[0].model).toBe("configured-realtime");
+    expect(overviewOf([reply("a", 5, usage)]).tokens?.models[0].model).toBeNull();
+
+    const analysis = { status: "completed" };
+    expect(
+      normalizeVoiceHistory({ ...conversation, analysis }, session, []).overview.analysis?.model,
+    ).toBe("reader");
   });
 
   it("marks the total partial when a reply reported no tokens", () => {
@@ -130,9 +157,6 @@ describe("voice history overview", () => {
       reply("b", 10),
     ]);
     expect(overview.tokens?.isPartial).toBe(true);
-    expect(formatVoiceHistoryOverview(overview).map(({ title }) => title)).toContain(
-      "Usage (partial)",
-    );
   });
 
   it("does not expect tokens from a handover confirmation question", () => {

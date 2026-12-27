@@ -909,11 +909,12 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual("failed", VoiceHistoryConfigMapper.ReadAnalysis(Pending(11))!.Status);
 
             var done = VoiceHistoryConfigMapper.ReadAnalysis(Carrier("""
-                , "analysis": { "status": "completed", "startedAt": "2020-01-01T00:00:00+00:00", "intent": "Refund",
+                , "analysis": { "status": "completed", "startedAt": "2020-01-01T00:00:00+00:00", "intent": "Refund", "model": "gpt-5-mini",
                   "fields": [{ "name": "City", "value": null }], "inputTokens": 5 }
                 """))!;
             AssertEqual("completed", done.Status);
             AssertEqual("Refund", done.Intent);
+            AssertEqual("gpt-5-mini", done.Model);
             AssertEqual(null, done.Summary);
             AssertEqual(null, done.Fields.Single().Value);
         });

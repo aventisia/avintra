@@ -115,6 +115,7 @@ def test_results_are_checked_against_the_settings_before_they_are_stored(monkeyp
             {"name": "Topic", "value": "Shipping"},
             {"name": "City", "value": None},
         ],
+        "model": "gpt-4o-mini",
         "inputTokens": 100,
         "outputTokens": 20,
     }
@@ -213,6 +214,7 @@ def test_a_second_failure_is_stored_as_failed(monkeypatch):
     assert run.outcome == {
         "status": "failed",
         "reason": "analysis_failed",
+        "model": "gpt-4o-mini",
         "inputTokens": 0,
         "outputTokens": 0,
     }

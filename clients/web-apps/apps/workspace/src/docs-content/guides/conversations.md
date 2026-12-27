@@ -36,7 +36,7 @@ A voice conversation shows the call's details beside its recording and transcrip
 
 Select an event, or a tool in **Overview**, to scroll the transcript to it. If the recording can be played, it moves to about the same moment without starting. Selecting an item also shows its raw data; use **Back to** to return to the tab you were on.
 
-**Not recorded** means the call has no value for that detail, for example because it was made before the detail was saved. **Usage (partial)** means some replies did not report their tokens.
+**Not recorded** means the call has no value for that detail, for example because it was made before the detail was saved. **Token usage** lists the input and output tokens for each model that answered. **Token usage (partial)** means some replies did not report their tokens.
 
 ### Analysis
 
@@ -45,6 +45,7 @@ When an agent analyzes its calls, **Overview** starts with an **Analysis** secti
 - The AI reads the saved transcript, so hidden personal data stays hidden. It can be wrong; check the transcript before you act on a result.
 - **Not mentioned** means the call has no value for that field.
 - **Not analyzed** gives the reason: the analysis failed, there was not enough conversation, or personal data could not be hidden.
+- The line under the results names the model that analyzed the call and the tokens it used. They are not part of **Token usage**.
 - Calls made before analysis was turned on have no **Analysis** section.
 
 ## Tips

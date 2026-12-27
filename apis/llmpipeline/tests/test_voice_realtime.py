@@ -561,6 +561,7 @@ class _FakeUsageRecorder:
         self.agent_settings = agent_settings
         self.metrics: list[object] = []
         self.flushes = 0
+        self.model = "gpt-realtime"
         self.timing: dict | None = None
         self.instances.append(self)
 
