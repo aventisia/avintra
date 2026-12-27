@@ -164,23 +164,14 @@ const useCodeChallenge = (form: UseFormReturn<CodeFormValues>) => {
     }
 
     const { codeChallenge } = useAuthStore.getState();
-    if (codeChallenge?.purpose === "two-fa") {
-      startCodeChallenge({
-        ...codeChallenge,
-        method: "email",
-        challengeId: data.challengeId,
-        codeId: data.verificationCodeId,
-      });
-    } else if (codeChallenge?.purpose === "social-two-fa") {
-      startCodeChallenge({
-        ...codeChallenge,
-        method: "email",
-        challengeId: data.challengeId,
-        codeId: data.verificationCodeId,
-      });
-    } else {
-      return;
-    }
+    if (codeChallenge?.purpose !== "two-fa" && codeChallenge?.purpose !== "social-two-fa") return;
+
+    startCodeChallenge({
+      ...codeChallenge,
+      method: "email",
+      challengeId: data.challengeId,
+      codeId: data.verificationCodeId,
+    });
 
     onDone?.();
   };

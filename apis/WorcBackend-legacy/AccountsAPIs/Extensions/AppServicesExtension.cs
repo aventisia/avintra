@@ -100,6 +100,7 @@ public static partial class AppServicesExtension
         services.AddScoped<IResetPwdService, ResetPwdService>();
         services.AddScoped<ILoginWithPwdService, LoginWithPwdService>();
         services.AddScoped<ITwoFactorAuthService, TwoFactorAuthService>();
+        services.AddStringEncryptionService();
         services.AddScoped<IBrandingService, BrandingService>();
         services.AddScoped<IMyAccountService, MyAccountService>();
         services.AddScoped<ITenantAccountService, TenantAccountService>();
