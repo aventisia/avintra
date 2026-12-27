@@ -14,6 +14,8 @@ public static class VoiceHistoryConfigMapper
         PropertyNameCaseInsensitive = true,
     };
 
+    private static readonly TimeSpan AnalysisPendingLimit = TimeSpan.FromMinutes(10);
+
     /// <summary>
     /// Maps resolved settings to the allowlisted history snapshot.
     /// </summary>
@@ -94,6 +96,15 @@ public static class VoiceHistoryConfigMapper
                 Enabled = settings.Redaction?.Enabled ?? false,
                 Categories = ReadRedactionCategories(settings.Redaction),
             },
+            Analysis = new VoiceHistoryAnalysisConfigDto
+            {
+                Enabled = settings.Analysis?.Enabled ?? false,
+                Model = new VoiceHistoryModelDto
+                {
+                    Provider = settings.Analysis?.Provider,
+                    Model = settings.Analysis?.Model,
+                },
+            },
         };
     }
 
@@ -137,6 +148,40 @@ public static class VoiceHistoryConfigMapper
             Mode = VoiceHistoryMetadata.ReadMode(metadata) ?? VoiceHistoryMetadata.ModeNotRecorded,
             Config = config,
         };
+    }
+
+    /// <summary>Reads how the call ended from the carrier metadata, or null when it was not recorded.</summary>
+    public static VoiceHistoryEndDto? ReadEnd(JsonDocument? metadata) =>
+        ReadSection<VoiceHistoryEndDto>(metadata, "end");
+
+    /// <summary>Reads the call's AI analysis from the carrier metadata, or null when the call has none.</summary>
+    public static VoiceHistoryAnalysisDto? ReadAnalysis(JsonDocument? metadata)
+    {
+        var analysis = ReadSection<VoiceHistoryAnalysisDto>(metadata, "analysis");
+
+        // IMPORTANT NOTE: a worker that stops mid-analysis leaves the pending marker behind,
+        // so an old one reads as failed instead of keeping the page waiting forever.
+        return analysis?.Status == VoiceHistoryAnalysisDto.Pending
+            && DateTimeOffset.UtcNow - analysis.StartedAt > AnalysisPendingLimit
+                ? new VoiceHistoryAnalysisDto { Status = VoiceHistoryAnalysisDto.Failed, Reason = "analysis_failed" }
+                : analysis;
+    }
+
+    private static T? ReadSection<T>(JsonDocument? metadata, string key) where T : class
+    {
+        if (!VoiceHistoryMetadata.IsInternal(metadata)
+            || !metadata!.RootElement.GetProperty(VoiceHistoryMetadata.Key).TryGetProperty(key, out var section)
+            || section.ValueKind != JsonValueKind.Object)
+            return null;
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(section.GetRawText(), CarrierJsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static VoiceHistoryModelDto FromModel(VoiceModelSettingsDto? model)

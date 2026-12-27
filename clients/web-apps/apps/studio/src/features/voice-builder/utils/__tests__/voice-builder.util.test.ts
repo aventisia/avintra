@@ -245,6 +245,7 @@ describe("getVoiceReadiness", () => {
       { section: "prompt", label: "Prompt", hint: "", isReady: true },
       { section: "engine", label: "Engine", hint: "", isReady: true },
       { section: "privacy", label: "Privacy", hint: "", isReady: true },
+      { section: "analysis", label: "Analysis", hint: "", isReady: true },
     ]);
   });
 

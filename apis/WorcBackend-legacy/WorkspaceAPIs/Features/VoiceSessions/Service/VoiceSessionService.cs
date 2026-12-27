@@ -477,9 +477,9 @@ public sealed class VoiceSessionService : IVoiceSessionService
                 existing.Status == ConversationStatusEnum.Active)
             .IgnoreQueryFilters()
             .ExecuteUpdateAsync(
-                setters => setters.SetProperty(
-                    existing => existing.Status,
-                    ConversationStatusEnum.Completed),
+                setters => setters
+                    .SetProperty(existing => existing.Status, ConversationStatusEnum.Completed)
+                    .SetProperty(existing => existing.LastModifiedOn, DateTimeOffset.UtcNow),
                 cancellationToken);
 
         return serviceResponse.Update("Voice session ended.", 200, true);
@@ -545,6 +545,8 @@ public sealed class VoiceSessionService : IVoiceSessionService
                 UserId = conversation.UserId,
             },
             Session = session,
+            End = VoiceHistoryConfigMapper.ReadEnd(carrier?.Metadata),
+            Analysis = VoiceHistoryConfigMapper.ReadAnalysis(carrier?.Metadata),
             Messages = visibleMessages,
         });
     }

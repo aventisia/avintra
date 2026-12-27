@@ -18,8 +18,10 @@
 
     <ItemGroup>
         <Compile Include="..\..\apis\WorcBackend-legacy\WorkspaceAPIs\Helpers\VoiceAgentGraphHelpers.cs" />
+        <Compile Include="..\..\apis\WorcBackend-legacy\WorkspaceAPIs\Helpers\VoiceAgentAnalysisHelpers.cs" />
         <Compile Include="..\..\apis\WorcBackend-legacy\WorkspaceAPIs\Features\VoiceSessions\DTOs\VoiceAgentSettingsDto.cs" />
         <Compile Include="..\..\apis\WorcBackend-legacy\WorkspaceAPIs\Features\VoiceSessions\Service\VoiceAgentSettingsFactory.cs" />
+        <Compile Include="..\..\apis\WorcBackend-legacy\WorkspaceAPIs\Features\VoiceSessions\Service\VoiceHistoryConfigMapper.cs" />
     </ItemGroup>
 
     <ItemGroup>

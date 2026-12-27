@@ -120,5 +120,12 @@ export const formatVoiceHistoryConfig = (
     },
   ]);
 
+  const analysis = config.analysis as Record<string, unknown> | null | undefined;
+  if (analysis)
+    push("Analysis", [
+      { label: "Enabled", value: toYesNo(analysis.enabled) ?? "Not recorded" },
+      { label: "Model", value: formatModel(analysis.model) ?? "Not recorded" },
+    ]);
+
   return sections;
 };
