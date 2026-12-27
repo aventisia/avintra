@@ -9,6 +9,47 @@ export type VoiceHistorySession = {
   config: Record<string, unknown> | null;
 };
 
+export type VoiceHistoryTokens = {
+  inputTokens: number;
+  outputTokens: number;
+  /** True when some replies reported no tokens. */
+  isPartial: boolean;
+};
+
+/** How the call ended; `usage` covers realtime replies only. */
+export type VoiceHistoryEnd = {
+  reason?: string | null;
+  endedAt?: string | null;
+  usage?: VoiceHistoryTokens | null;
+};
+
+export type VoiceHistoryToolSummary = {
+  name: string;
+  firstItemId: string;
+  runs: number;
+  failures: number;
+  averageMs: number | null;
+};
+
+export type VoiceHistoryOverview = {
+  startedAt: string;
+  durationMs: number;
+  isInProgress: boolean;
+  endReason: string | null;
+  voiceSource: string | null;
+  mode: VoiceHistoryMode;
+  typicalReplyMs: number | null;
+  slowestReplyMs: number | null;
+  callerMessages: number;
+  agentMessages: number;
+  humanMessages: number;
+  interruptions: number;
+  tokens: VoiceHistoryTokens | null;
+  tools: VoiceHistoryToolSummary[];
+  handovers: { id: string; fromName: string; toName: string }[];
+  hasHumanTakeover: boolean;
+};
+
 export type VoiceHistoryConversation = {
   id: string;
   flowVersionId?: string | null;
@@ -17,6 +58,7 @@ export type VoiceHistoryConversation = {
   status?: string | null;
   createdOn: string;
   lastModifiedOn?: string | null;
+  end?: VoiceHistoryEnd | null;
 };
 
 export type VoiceHistoryMessageRow = {
@@ -31,7 +73,7 @@ export type VoiceHistoryItem =
   | {
       kind: "message";
       id: string;
-      speaker: "caller" | "agent";
+      speaker: "caller" | "agent" | "human";
       text: string;
       createdAt: string;
       elapsedMs: number;
@@ -75,6 +117,13 @@ export type VoiceHistoryItem =
       elapsedMs: number;
     }
   | {
+      kind: "human_handoff";
+      id: string;
+      text: string;
+      createdAt: string;
+      elapsedMs: number;
+    }
+  | {
       kind: "system";
       id: string;
       text: string;
@@ -84,7 +133,8 @@ export type VoiceHistoryItem =
 
 export type VoiceHistoryEvent = {
   id: string;
-  kind: "session" | "message" | "tool_call" | "tool_result" | "handover" | "system";
+  kind:
+    "session" | "message" | "tool_call" | "tool_result" | "handover" | "human_handoff" | "system";
   title: string;
   description: string;
   elapsedMs: number;
@@ -95,6 +145,7 @@ export type VoiceHistoryEvent = {
 export type VoiceHistoryViewModel = {
   items: VoiceHistoryItem[];
   events: VoiceHistoryEvent[];
+  overview: VoiceHistoryOverview;
   stats: {
     messages: number;
     userTurns: number;

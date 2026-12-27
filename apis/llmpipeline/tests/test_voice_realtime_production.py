@@ -329,6 +329,7 @@ def test_live_writer_persists_items_in_order_and_attaches_timing(monkeypatch):
     }
     assert service.saved[2]["metadata"] == {
         "agent": agent_identity(_settings()),
+        "voice_engine": "realtime",
         "voice_turn_timing": TIMING,
     }
     assert service.saved[0]["request"].channel == "voice"

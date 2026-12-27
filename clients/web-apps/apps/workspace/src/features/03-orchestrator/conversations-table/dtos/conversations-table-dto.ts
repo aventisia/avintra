@@ -1,3 +1,5 @@
+import type { VoiceHistoryEnd } from "@avplatform/assistant-chat";
+
 import { ConversationChannelEnum } from "../enums/conversation-channel.enum";
 import { ConversationStatusEnum } from "../enums/conversation-status-enum";
 import { ConversationMessageDto } from "./conversation-message-dto";
@@ -75,6 +77,18 @@ export interface AdminConversationDto {
    * Gets or sets the version number of the associated flow.
    */
   versionNumber: number;
+
+  /** When the conversation started; returned by the detail read. */
+  createdOn?: string;
+
+  /** When the conversation last changed; returned by the detail read. */
+  lastModifiedOn?: string;
+
+  /** Public channel that started a voice conversation; returned by the detail read. */
+  voiceSource?: string;
+
+  /** How a voice call ended; null when it was not recorded. */
+  voiceEnd?: VoiceHistoryEnd | null;
 
   /** Voice recording redaction status: not_required, processing, redacted, failed, or null. */
   recordingStatus?: string | null;

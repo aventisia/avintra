@@ -8,6 +8,7 @@ Run from ``apis/llmpipeline``:
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -17,15 +18,15 @@ from sqlalchemy.dialects import postgresql
 from app.features.voice_sessions import reconciler
 
 
+LAST_SEEN = datetime(2026, 12, 9, 10, 2, tzinfo=timezone.utc)
+
+
 class _FakeResult:
     def __init__(self, ids) -> None:
         self._ids = list(ids)
 
-    def scalars(self):
-        return self
-
     def all(self):
-        return list(self._ids)
+        return [SimpleNamespace(id=item, last_modified_on=LAST_SEEN) for item in self._ids]
 
 
 class _FakeSession:
@@ -33,11 +34,11 @@ class _FakeSession:
         self,
         *,
         ids=(),
-        rowcount: int = 0,
+        closed=(),
         error: Exception | None = None,
     ) -> None:
         self.ids = list(ids)
-        self.rowcount = rowcount
+        self.closed = list(closed)
         self.error = error
         self.statements = []
         self.commits = 0
@@ -48,7 +49,7 @@ class _FakeSession:
         self.statements.append(statement)
         if getattr(statement, "is_select", False):
             return _FakeResult(self.ids)
-        return SimpleNamespace(rowcount=self.rowcount)
+        return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: self.closed))
 
     async def commit(self) -> None:
         self.commits += 1
@@ -75,16 +76,23 @@ def _patch_session(monkeypatch, session: _FakeSession) -> None:
 
 def test_stale_voice_sweep_redacts_before_failing_expired_conversations(monkeypatch):
     ids = [uuid4(), uuid4(), uuid4()]
-    session = _FakeSession(ids=ids, rowcount=3)
+    session = _FakeSession(ids=ids, closed=ids[:2])
     _patch_session(monkeypatch, session)
     redact = AsyncMock(return_value=3)
     monkeypatch.setattr(reconciler, "redact_pending_transcript_rows", redact)
+    attach = AsyncMock(return_value=True)
+    monkeypatch.setattr(reconciler, "attach_voice_call_end", attach)
 
     count = asyncio.run(reconciler.close_stale_voice_conversations())
 
-    assert count == 3
+    assert count == 2
     redact.assert_awaited_once_with(conversation_ids=ids)
-    assert session.commits == 1
+    assert session.commits == 2
+    assert [call.args[1] for call in attach.await_args_list] == [str(i) for i in ids[:2]]
+    assert attach.await_args.args[2] == {
+        "reason": "connection_lost",
+        "endedAt": LAST_SEEN.isoformat(),
+    }
     select_statement, update_statement = session.statements
     assert getattr(select_statement, "is_select", False)
     sql = str(
