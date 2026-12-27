@@ -1,0 +1,208 @@
+---
+title: Tenant
+description: Review your Avintra Cloud plan, credits and next payment, upgrade or top up, manage billing details, and set sign-in security for your tenant.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Tenant
+
+The Tenant page is the home of your Avintra Cloud subscription. It shows your plan, what you have used against its
+limits, your credit balance and your next payment. It also holds your billing details and the sign-in rules that
+apply to everyone in the tenant: two-factor authentication, password expiry and single sign-on.
+
+<PageInfo where="Admin console › Tenant" roles="Tenant administrator" editions="Avintra Cloud" />
+
+## How it works
+
+- **One page, five tabs.** **Overview**, **Payment methods**, **Billing history**, **Billing details** and
+  **Preferences**.
+- **Plans.** Avintra Cloud has two plans: **Starter** (free) and **Pro** (paid monthly or yearly).
+  Each plan sets limits on credits, published agents, users, storage and history retention. The Overview tab shows
+  the limits of your plan.
+- **Credits pay for running agents.** 500 credits buy one hour of execution time. Model calls made through
+  Aventisia's keys are charged in credits too. Your plan includes a credit allowance each billing period, and you
+  can buy more at any time. See [Usage](/workspace/admin/usage) for where the credits went.
+- **Self-hosted editions don't have this page.** In Enterprise and Community Edition, the sign-in settings are on
+  [Preferences](/workspace/admin/preferences).
+
+## Overview
+
+The top of the tab shows your **Current plan**: its name and status (**Active**, **Expired**, or **Updating** while
+a payment is processed), how often it is billed, its renewal date and whether auto-pay is on, and its price.
+
+| Section                   | What it shows                                                                                                                             |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Usage**                 | Meters for **Published agents** and **Storage** against your plan's limits, with what is left. A meter turns amber at 80% and red when the limit is reached. |
+| **Included in your plan** | **Credits** per month or year, **Published agents**, **History retention**, **Users** and **Storage**. "Unlimited" means the plan sets no limit. |
+| **Credits**               | Your balance in credits available, and the allowance your plan includes. A balance below zero is shown in red.                         |
+| **Next payment**          | The due date, **Subscription fee**, **Tax** and **Total**, with a **Make payment** button.                                                |
+
+**History retention** is how long job history, conversations and recordings are kept before they are deleted
+automatically. It is set by your plan, not on any page. See [Archive](/workspace/admin/archive).
+
+## Upgrade to Pro
+
+<Steps>
+
+### Start the upgrade
+
+On the **Overview** tab, click **Upgrade**. Choose **Choose Pro** on the **Aventisia multi-tenant cloud** card.
+
+### Choose a plan
+
+Pick **Monthly** or **Yearly** billing and the currency, then select a plan in the **Plans** list. If your billing
+address is in India, prices are shown in INR. The **Charge summary** shows what you will pay.
+
+### Check your billing details
+
+Review the billing details shown beside the plans. To change them, close the dialog and edit them on the
+**Billing details** tab first.
+
+### Pay
+
+Click **Make payment**. Payment opens in a secure checkout. When it completes, the plan shows **Updating** until your
+account is updated, which takes a short while.
+
+</Steps>
+
+The **Self-hosted** card in the same dialog is for moving to the Enterprise edition, which runs on your own
+infrastructure. It is arranged with Aventisia's sales team.
+
+## Buy credits
+
+<Steps>
+
+### Open the top-up
+
+On the **Overview** tab, click **Add credits** in the **Credits** section. The button isn't shown on the Starter
+plan, and it is disabled while your plan is expired or a payment is being processed.
+
+### Enter the amount
+
+In **Credits**, enter how many credits you want, in multiples of 500 (minimum 500). **Price** shows the cost, and the
+line below it shows the price per 500 credits in the selected currency.
+
+### Pay
+
+Check the **Charge summary** and click **Make payment** to open the secure checkout.
+
+</Steps>
+
+<Callout type="info">
+  Turn on the **Low credit** notification to hear when your balance falls below a threshold you choose. See
+  [Notifications](/workspace/admin/notifications).
+</Callout>
+
+## Cancel plan
+
+**Cancel plan** on the Overview tab opens a summary of what cancelling means before you confirm:
+
+- On **Starter**, your account is deleted immediately, with all agents and their data. Export anything you need first.
+- On **Pro**, your plan stays active until the end of the current billing period. Then your account and all its
+  agents and data are permanently deleted.
+- Unused top-up credits are forfeited, even if they haven't expired.
+- A cancelled plan can't be restored.
+
+## Payment methods
+
+Lists the **Saved cards** on your account with the card network, type, last four digits and issuer. Cards issued
+outside your country are marked **International**. This tab is read-only.
+
+## Billing history
+
+A searchable list of your payments.
+
+| Column             | What it shows                                                      |
+| ------------------ | ------------------------------------------------------------------ |
+| **Invoice**        | The invoice name.                                                  |
+| **Type**           | What the payment was for, such as a subscription or a credit top-up. |
+| **Paid on**        | The payment date.                                                  |
+| **Amount**         | The amount and currency.                                           |
+| **Payment status** | **Pending**, **Success**, **Refunded** or **Failed**.              |
+
+Downloading invoices from this list isn't available yet.
+
+## Billing details
+
+Shows your **Billing contact**, **Billing address** and **Tax details**. Click **Edit** next to **Billing contact**
+to change them.
+
+| Field                       | Description                                                                 | Required |
+| --------------------------- | --------------------------------------------------------------------------- | -------- |
+| **Organization name**       | Your organization's name. Shown for organization accounts; it can't be changed here. | No       |
+| **Billing email**           | Where billing messages are sent.                                            | Yes      |
+| **Contact person**          | The person to contact about billing.                                        | Yes      |
+| **Address line 1**          | First line of the billing address, up to 255 characters.                    | Yes      |
+| **Address line 2**          | Second line of the address.                                                 | No       |
+| **City**                    | City.                                                                       | Yes      |
+| **Pin code**                | Postal code, digits only, up to 10.                                         | Yes      |
+| **State**                   | State or region.                                                            | Yes      |
+| **Country**                 | Set when the account was created; it can't be changed here.                 | Yes      |
+| **Are you GST registered?** | Shown when the country is India. Turn it on to add your GST number.         | No       |
+| **GST number**              | Your 15-character GST number. Shown when **Are you GST registered?** is on. | Depends  |
+
+## Preferences
+
+The **Preferences** tab holds the tenant's sign-in rules. They apply to everyone in the tenant.
+
+### Sign-in security
+
+| Setting                                     | What it does                                                                                                                                                                  |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Required two factor authentication (2FA)** | Everyone must enter a one-time code, sent to their email, after their password. To require it for some people only, use the switch on their user instead. See [Users](/workspace/admin/users). |
+| **Password never expires**                  | On by default. Turn it off to make passwords expire.                                                                                                                          |
+| **Days before password expires**            | Shown when **Password never expires** is off. When a password is older than this, the person is asked to reset it at their next sign-in.                                       |
+
+Click **Save changes** to apply them.
+
+### Single sign-on
+
+The **Single sign-on** card lets people with your company's email domain sign in with their Microsoft work
+account. Microsoft Entra ID is the only identity provider supported. The card appears only when single sign-on is
+available for your account.
+
+<Steps>
+
+### Connect Microsoft Entra ID
+
+Single sign-on is for organization accounts, and you must be signed in with an email on your organization's domain.
+Click **Connect**. You are sent to Microsoft to grant Avintra access to your organization's directory. This needs
+someone who can grant admin consent in your Microsoft Entra tenant. When you return, the card shows **Connected** and
+the **Email domain** it applies to.
+
+### Turn it on
+
+Turn on **Enable SSO** and confirm with **Yes, enable**. From now on, when someone enters an email address with your
+domain on the sign-in page, they are sent straight to Microsoft to sign in, even if they also have a password.
+
+</Steps>
+
+- People who sign in with Microsoft for the first time get an account in your tenant with the Developer and User
+  roles. Change their roles and spaces on [Users](/workspace/admin/users).
+- Use **Reconnect** if the connection to your Microsoft tenant needs to be granted again.
+
+<Callout type="warning">
+  When you turn single sign-on off, people who only ever signed in with Microsoft have no password and can't sign in
+  until they set one with **Forgot password** on the sign-in page. After you turn it off, the card shows how many
+  people this affects and names any Tenant administrators among them, until they have all set a password.
+</Callout>
+
+## Troubleshooting
+
+| Problem                                       | Likely cause                                                       | What to do                                                                                   |
+| --------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| **Add credits** is missing.                   | You are on the Starter plan.                                       | Upgrade to Pro to buy credits.                                                                |
+| **Add credits** is disabled.                  | The plan has expired, or a payment is still being processed.       | Wait for **Updating** to clear, or renew the plan with **Make payment**.                      |
+| The plan still shows **Updating**.            | The payment is being confirmed.                                    | Refresh the page after a few minutes. If it doesn't clear, raise a ticket on [Support](/workspace/admin/support). |
+| "Credits must be in multiples of 500."        | The amount isn't a multiple of 500.                                | Enter 500, 1000, 1500 and so on.                                                             |
+| **Enable SSO** is disabled.                   | Microsoft Entra ID isn't connected yet.                            | Click **Connect** first.                                                                      |
+| Someone is asked to reset their password.     | Their password is older than **Days before password expires**.     | They reset it from the sign-in page, or you turn on **Password never expires**.               |
+
+## Related
+
+- [Usage](/workspace/admin/usage): where your credits went.
+- [Users](/workspace/admin/users): invite people and set two-factor authentication per person.
+- [Notifications](/workspace/admin/notifications): low credit and renewal reminders.
+- [Sign in](/get-started/sign-in): what people see when they sign in.
+- [Editions](/get-started/editions): Avintra Cloud, Enterprise and Community Edition.

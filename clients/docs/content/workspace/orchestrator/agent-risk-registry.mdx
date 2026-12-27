@@ -1,0 +1,220 @@
+---
+title: Agent risk registry
+description: Assess each published agent's risk in a six-step record, get the composite risk tier, and send the assessment to an approver for a decision.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Agent risk registry
+
+The agent risk registry is your governance record for published agents. For each published version you describe
+what the agent does, score its risk, list the risks and how you mitigate them, review the models and tools it
+depends on, and send the assessment to a named approver. Use it to show reviewers, auditors and risk teams that
+every agent in production has been assessed and signed off.
+
+<PageInfo where="Orchestrator › Agent risk registry" roles="Orchestrator manager" editions="All editions" />
+
+<Callout type="info">
+  The registry records and approves risk. It doesn't block publishing: an agent can be published and run whether or
+  not it has an approved assessment. Make the assessment part of your own release process.
+</Callout>
+
+## How it works
+
+- **One assessment per published version.** Every published version in the current space has a row. A new version
+  starts unassessed, so assess it again when you publish a change.
+- **The tier is calculated, not chosen.** You score four factors from 1 to 5, and the **Composite risk tier** is set
+  by the highest score. See [How the risk tier is calculated](#how-the-risk-tier-is-calculated).
+- **Models and tools are filled in for you.** The registry reads the agent's definition and lists the AI models and
+  third-party tools it uses, so you only add the assessment.
+- **One person approves.** You choose an approver by name. Only that person can approve, reject or request changes.
+- **Archiving deletes the assessment.** When a version is archived, its assessment is removed from the registry.
+
+## Assess an agent
+
+<Steps>
+
+### Open the assessment
+
+Go to **Orchestrator › Agent risk registry** and click the agent's name. The assessment opens with its six steps on
+the left.
+
+### Fill in each step
+
+Complete the step on screen and click **Save & Continue**. Each step is saved as you go, even when a required field
+is still empty; Avintra then tells you what is missing and stays on the step. Use **Back** to return to an earlier
+step.
+
+### Submit for approval
+
+In the last step, confirm that the information is accurate, search for the approver by name, pick them and click
+**Submit for approval**.
+
+### Save and finish
+
+Click **Save & Finish**. Avintra checks every required field in all six steps, saves the assessment and notifies the
+approver.
+
+</Steps>
+
+## The six steps
+
+| Step                         | What you record                                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **Agent identity**           | The agent's name, type, version, publish date and ID (filled in for you), whether it is customer- or consumer-facing, its **Intended use & business purpose** and the **Business processes affected**. |
+| **Risk tiering**             | The four sub-scores and an optional **Tier justification**. The composite tier and its rationale update as you score.                 |
+| **Risks & mitigations**      | A register of the agent's risks. For each: a name, **Category**, **Likelihood**, **Impact**, **Owner**, mitigation **Status** and **Mitigation plan**. **Severity (auto)** is calculated. |
+| **AI models used**           | Each model the agent uses, with its node, model type and linked knowledge bases, skills and tools. You add a **Risk rating**, who consumes the output, a monitoring plan, usage restrictions, risks and mitigations. |
+| **Third-party tools used**   | Each tool the agent uses. You add the **Due diligence status**, risks and mitigations.                                                |
+| **Validation & approval**    | The accuracy confirmation, the approver, and the approver's decision and notes.                                                       |
+
+### Required fields
+
+| Step                      | Required                                                                                                   |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Agent identity**        | **Intended use & business purpose** and **Business processes affected**.                                   |
+| **Risk tiering**          | All four sub-scores.                                                                                       |
+| **Risks & mitigations**   | A name and a **Mitigation plan** for every risk you add.                                                   |
+| **AI models used**        | A **Risk rating** (**Low**, **Medium** or **High**) for every model.                                       |
+| **Validation & approval** | The accuracy confirmation and an approver.                                                                 |
+
+## How the risk tier is calculated
+
+Score each factor from 1 to 5:
+
+| Factor                              | 1                         | 2                    | 3                          | 4                        | 5                          |
+| ----------------------------------- | ------------------------- | -------------------- | -------------------------- | ------------------------ | -------------------------- |
+| **Scope / autonomy**                | Advisory only             | Low autonomy         | Human-reviewed             | High autonomy            | Fully autonomous           |
+| **Data sensitivity**                | Public                    | Internal             | Confidential               | Sensitive                | Highly restricted          |
+| **Dependency complexity**           | No external dependencies  | Few internal deps    | Mixed internal/external    | Many third-party deps    | Complex multi-vendor       |
+| **Supervisory / regulatory impact** | No regulatory impact      | Minimal              | Moderate                   | Significant              | High regulatory impact     |
+
+The **Composite risk tier** comes from the highest of the four scores. Scores are never averaged, so a low score on
+one factor can't hide a high score on another.
+
+| Highest score | Tier       | Rationale shown                                                          |
+| ------------- | ---------- | ------------------------------------------------------------------------ |
+| 1 or 2        | **Low**    | Eligible for standard review.                                            |
+| 3             | **Medium** | Eligible for delegated review, subject to periodic reporting.            |
+| 4 or 5        | **High**   | Requires elevated review and approval. Subject to enhanced monitoring.   |
+
+## How risk severity is calculated
+
+Each risk in **Risks & mitigations** gets a severity from its likelihood and impact on a 5 × 5 matrix. Likelihood
+runs from **Rare** (1) through **Unlikely**, **Possible** and **Likely** to **Almost certain** (5). Impact runs from
+**Negligible** (1) through **Minor**, **Moderate** and **Major** to **Severe** (5). The two numbers are multiplied:
+
+| Likelihood × impact | Severity     |
+| ------------------- | ------------ |
+| 16 to 25            | **Critical** |
+| 10 to 15            | **High**     |
+| 5 to 9              | **Medium**   |
+| 1 to 4              | **Low**      |
+
+For example, a **Likely** (4) risk with **Moderate** (3) impact scores 12 and is **High**. A new risk starts as
+**Possible** and **Moderate**, which is **Medium**. Risk categories are **Data**, **Model / output**,
+**Compliance**, **Security**, **Operational** and **Reputational**. Mitigation statuses are **Planned**,
+**In progress**, **Implemented** and **Monitored**.
+
+## Approve an assessment
+
+When an assessment is submitted to you, Avintra sends you a notification ("A risk assessment for '…' is pending your
+approval"), and a banner on the registry says how many assessments are awaiting your approval.
+
+<Steps>
+
+### Open the assessment
+
+Click **Review** in the banner, or click the agent's name in the registry, and go to **Validation & approval**.
+
+### Record your decision
+
+Add **Decision notes** if you want, then click **Approve**, **Reject** or **Request changes**.
+
+### Save
+
+Click **Save & Finish**. Your name and the date are recorded with the decision.
+
+</Steps>
+
+Only the approver named in the request can decide. Others see "Only the designated approver can make a decision on
+this submission." To send the assessment to someone else or change it after submitting, click
+**Edit approval request**; this clears any decision so the assessment can be submitted again.
+
+The approver notification is on by default. A Tenant administrator can turn it off with **Agent risk assessment
+approval** in the notification settings of [Tenant](/workspace/admin/tenant).
+
+## Lifecycle statuses
+
+The **Status** column uses these lifecycle statuses:
+
+| Status                     | Meaning                                                   |
+| -------------------------- | --------------------------------------------------------- |
+| **Not Assessed**           | No assessment has been recorded yet.                      |
+| **In Assessment**          | The assessment is being filled in.                        |
+| **Submitted**              | The assessment has been sent for approval.                |
+| **In Review**              | The approver is reviewing it.                             |
+| **Approved**               | The assessment is approved.                               |
+| **Approved w/ Exceptions** | Approved, with exceptions recorded.                       |
+| **Monitored**              | The agent is live and under monitoring.                   |
+| **Action Required**        | Something must be done before the agent can stay live.    |
+| **Retired**                | The agent or assessment is no longer in use.              |
+
+<Callout type="info">
+  Submitting and deciding an assessment fills in **Reviewed on** and **Approved on**, and the decision is shown in
+  **Validation & approval**. It doesn't change **Status**, which shows **Not Assessed** for now.
+</Callout>
+
+## Issues register
+
+Each row has an **Issues** button that opens the agent's **Issues & violations** register: a list of problems found
+while the agent runs, such as a wrong answer or a data-handling concern. Click **Add issue** and fill in the
+**Title**, **Category** (**Model output**, **Data**, **Security**, **Compliance**, **Operational** or **Other**),
+**Status** (**Open**, **Investigating**, **Resolved** or **Won't fix**), **Detected on**, **Description** and
+**Resolution notes**. New issues start with **Medium** severity. **Open issues** in the registry counts the issues
+that are **Open** or **Investigating**.
+
+<Callout type="warning">
+  Issues you add in this register aren't saved to the registry yet, and they are cleared when you open the agent's
+  assessment. Record risks you need to keep in the **Risks & mitigations** step.
+</Callout>
+
+## The list
+
+Use the search box to find agents by name.
+
+| Column                  | What it shows                                                                    |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| **Agent name**          | The agent and its version. Click it to open the assessment.                      |
+| **Composite risk tier** | **Low**, **Medium** or **High**, or empty until the four factors are scored.     |
+| **Status**              | The lifecycle status.                                                            |
+| **Open issues**         | Issues that are **Open** or **Investigating**.                                   |
+| **Reviewed on**         | When the assessment was submitted for approval.                                  |
+| **Approved on**         | When the approver recorded a decision.                                           |
+
+## Good practice
+
+- Assess every agent before you share it widely or connect it to customers, and assess each new version again.
+- Write the justification for your scores, so reviewers understand them later.
+- Give every risk a named owner and a mitigation plan.
+- Choose an approver who is independent of the agent's builders.
+- Treat **High** tier agents with extra care: review them more often and monitor their
+  [conversations](/workspace/orchestrator/conversations) and [jobs](/workspace/orchestrator/jobs).
+
+## Troubleshooting
+
+| Problem                                                       | Likely cause                                                        | What to do                                                                 |
+| ------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| An agent isn't listed.                                         | It isn't published, it is archived, or it is in another space.      | Publish it, and check the space you are in.                                |
+| **Save & Continue** doesn't move to the next step.             | A required field in this step is empty.                             | Fill in the field named in the message. Your entries are already saved.    |
+| **Save & Finish** names a field in another step.               | The last step checks all six steps.                                 | Go back to that step and complete it.                                      |
+| The approver didn't get a notification.                        | The notification is turned off, or the assessment was submitted before. | Check the tenant's notification settings. The notification is sent only on the first submission. |
+| "Only the designated approver can make an approval decision."  | You aren't the approver named in the request.                       | Ask the approver to decide, or use **Edit approval request** to change it. |
+| The assessment is gone after a new version was published.      | Each version has its own assessment.                                | Assess the new version.                                                    |
+
+## Related
+
+- [Published agents](/workspace/orchestrator/published-agents): the versions the registry assesses.
+- [Conversations](/workspace/orchestrator/conversations): review what chat and voice agents say.
+- [Jobs](/workspace/orchestrator/jobs): review how automation agents run.
+- [Notifications](/workspace/admin/notifications): notifications sent in your tenant.

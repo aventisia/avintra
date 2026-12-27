@@ -1,0 +1,179 @@
+---
+title: Tools
+description: Connect agents and Home chat to other apps with library tools and your own API tools, choose credentials, and decide which actions need approval.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Tools
+
+A tool lets an agent, or the assistant in Home chat, act in another app: look up a customer, create a ticket, send a
+message. Each tool offers a set of operations, such as `get_customer` or `create_invoice`. You can use ready-made
+library tools for common apps, or describe any REST API yourself as a custom tool.
+
+<PageInfo
+  where="Configure › Tools"
+  roles="Orchestrator manager, Developer, Tenant administrator, User"
+  editions="All editions"
+/>
+
+## How it works
+
+- **Library tools** connect to common apps. Your administrators decide which ones are switched on for your
+  organization in [Admin › Tool library](/workspace/admin/tool-library). The full app catalog is at
+  [aventisia.com/integrations](https://aventisia.com/integrations/).
+- **Custom tools** call a REST API you describe: a base URL, the methods it offers, and how to authenticate.
+- **Agents** use tools from the **Tools** section of AI agent nodes in Agent Builder, with a credential from the
+  [Vault](/workspace/configure/vault) and the operations the agent may call.
+- **Home chat** uses the tools you add to your own list from the **Library** tab and connect with your account.
+- **Custom tools belong to a space and an environment.** Agents being built and tested use the **Dev** copy; published
+  agents use the **Prod** copy. See [Dev and Prod](/workspace/configure/environments).
+- **Two access lists protect custom tools.** **Share** controls which people can see or change a tool; **Assign
+  agents** controls which agents can use it. See [Sharing and agent access](/workspace/configure/sharing-and-access).
+
+The page has two tabs: **All** lists your custom tools and the ones shared with you; **Library** lists library tools
+for Home chat.
+
+## Create a custom tool
+
+<Steps>
+
+### Start in Dev
+
+Go to **Configure › Tools**, make sure **Dev** is selected, and click **Create tool**.
+
+### Details
+
+Enter a **Name**, a **Description** and the **Base URL** of the API, such as `https://api.example.com`. Add an
+**Icon URL** if you like, and turn on **Follow redirects** for APIs that answer with a redirect.
+
+### Add methods
+
+Under **Methods**, click **Create method** for each call the tool offers. Give it a **Name** such as
+`get_current_weather`, a **Description**, the HTTP **Method** and the **Endpoint**, such as `/forecast`. Write a
+path parameter in braces, as in `/customers/{id}`. Add **Headers** and **Parameters** the caller fills in, and for
+POST, PUT, PATCH and DELETE an example **JSON payload**.
+
+### Authenticate
+
+Pick the **Authentication type** and the **Credential** that holds the secret. Custom tool credentials are kept in the
+[Vault](/workspace/configure/vault).
+
+### Test in the Playground
+
+Select an operation, enter its parameters as JSON and click **Test operation**. An operation is marked **Verified**
+only after a test returns an HTTP 2xx response.
+
+### Create
+
+Click **Create tool**, then use **Assign agents** from the tool's **⋮** menu.
+
+</Steps>
+
+<Callout type="warning">
+  Agents and Home chat can call only **Verified** operations. Test every operation you want to use. While the tool
+  doesn't exist yet, each successful test runs again when you click **Create tool**, so avoid testing operations that
+  create, change or delete data until then.
+</Callout>
+
+## Fields
+
+| Field                   | Description                                                                                                    | Required |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- | -------- |
+| **Name**                | The tool's name. It must differ from your organization's other tools and from library tool names.              | Yes      |
+| **Description**         | What the tool does. Agents read it to decide when to use the tool.                                             | No       |
+| **Base URL**            | The address every method calls. Must be `http` or `https` and reach a public address.                          | Yes      |
+| **Icon URL**            | An image for the tool's card. The default icon is used when empty.                                             | No       |
+| **Follow redirects**    | Follows up to 5 redirects, for example for Google Apps Script web apps.                                        | No       |
+| **Methods**             | At least one, each with a **Name**, **Method** (GET, POST, PUT, PATCH or DELETE) and **Endpoint**.             | Yes      |
+| **Authentication type** | **No authentication**, **API key (header)**, **API key (query)**, **Bearer token** or **Basic authentication**. | Yes      |
+| **Credential**          | The Vault credential with the key, token or user name and password.                                            | No       |
+
+Prefer a header-based type over **API key (query)** when the API supports it: a key in the address can end up in the
+API's access logs.
+
+## Protection against internal addresses
+
+Custom tools can reach only public internet addresses. A call is refused when the tool's address resolves to a
+private, loopback, link-local or other reserved network address, such as `10.0.0.0/8`, `192.168.0.0/16` or
+`127.0.0.1`, and every redirect is checked the same way. Each call has 30 seconds to finish and can read up to 5 MB.
+
+## Connect apps for Home chat
+
+The **Library** tab lists the library tools switched on for your organization, as **Popular Tools** and **All Other
+Tools**. Tools you have connected appear under **Connected**.
+
+<Steps>
+
+### Add the tool
+
+Click **Add** on a tool's card. Its status changes from **Available** to **Added**.
+
+### Connect it
+
+Click **Connect** and choose how: **Sign in** with your account in the app, **Add new** to enter a key, or **Existing**
+to pick a credential you already saved. Then click **Save and connect** or **Attach**.
+
+</Steps>
+
+Connections you make here are personal: only you can see or use the credential. The **Connected** section shows each
+tool's credential, marked **personal** or **shared**, with **Change credential**, **Reconnect** and **Remove**. If a
+card says "Ask your admin to set up" the app, sign-in needs an app registration that a Tenant administrator adds in
+[Admin › Credentials](/workspace/admin/credentials). A card marked **Off** is switched off for your organization.
+
+## Approval for each action
+
+You decide, per operation, whether a call runs straight away or waits for a person.
+
+| Where                  | Modes                                                                                                                          | Default                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| **Home chat**          | **Auto** runs immediately; **Ask first** pauses for your approval; **Block** stops Home chat from using the operation.          | **Auto** for library operations that only read; otherwise **Ask first**. |
+| **Agents**             | **Auto approval** or **Human approval**, chosen for each tool you add to an AI agent node.                                      | **Human approval**                                          |
+
+For Home chat, open a tool you have added, go to **Operations**, and pick the mode next to each operation; it saves at
+once. Voice agents can't pause for approval, so their tool calls always run automatically.
+
+## Tools in Prod
+
+When you publish an agent, Avintra copies the custom tools it uses into **Prod**, with their agent assignments and
+sharing. Library tools aren't copied. In **Prod**, nobody can create or delete a tool or assign agents, and only
+Orchestrator managers can edit one.
+
+## The list
+
+Under **All**, each card shows the tool's name, icon, your access level and description. Click a card to see its
+**Operations**, its **Specification** and its settings. Each card has a **⋮** menu:
+
+| Action            | What it does                                                    |
+| ----------------- | --------------------------------------------------------------- |
+| **View**          | Opens the tool's page.                                          |
+| **Edit**          | Changes the details, methods or authentication.                 |
+| **Assign agents** | Chooses which agents can use the tool. Not available in **Prod**. |
+| **Share**         | Gives people access to it.                                      |
+| **Delete**        | Removes the tool.                                               |
+| **Remove access** | For a tool shared with you: removes it from your list.          |
+
+## Good practice
+
+- Give methods clear names and descriptions; agents choose operations by reading them.
+- Give each tool the fewest operations it needs, and keep **Human approval** or **Ask first** for anything that
+  changes data or sends messages.
+- Use a credential with only the permissions the tool needs.
+
+## Troubleshooting
+
+| Problem                                                            | Likely cause                                                         | What to do                                                                 |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| An operation doesn't appear in the agent or in Home chat.          | It isn't **Verified**, or it is set to **Block** in Home chat.       | Test it in the Playground until it returns 2xx, or change its mode.        |
+| "…has a base URL that resolves to a non-public address."           | The API is on an internal network.                                    | Use a publicly reachable address for the API.                              |
+| "A redirect to a non-public or unresolvable address was refused." | The API redirects to an internal or unknown host.                     | Call the final address directly.                                           |
+| The test call fails with a redirect status.                        | **Follow redirects** is off.                                          | Edit the tool and turn on **Follow redirects**.                            |
+| The tool doesn't appear in the agent's node.                       | It isn't assigned to the agent, or it is in another space.            | Use **Assign agents**, and check the space you are in.                     |
+| A library tool card says **Off**.                                  | It is switched off for your organization.                             | Ask a Tenant administrator or Orchestrator manager to switch it on in **Admin › Tool library**. |
+
+## Related
+
+- [Admin › Tool library](/workspace/admin/tool-library): which library tools your organization can use.
+- [Vault](/workspace/configure/vault): credentials for tools.
+- [Sharing and agent access](/workspace/configure/sharing-and-access): who can use a tool, and which agents.
+- [Agent Builder reference](/agent-builder): the **Tools** section of AI agent nodes.

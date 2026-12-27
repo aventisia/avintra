@@ -1,0 +1,210 @@
+---
+title: Tenants
+description: Create and manage every tenant on Avintra Cloud, set sign-in rules, disable or delete tenants, switch into one, and set fixed credits for agents.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Tenants
+
+The Tenants page lists every tenant on the platform with its plan, credit balance and usage. Use it to create a
+tenant for a new customer, change a tenant's sign-in rules, disable or delete a tenant, look at a tenant's workspace
+from the inside, and set a fixed credit charge for a published agent.
+
+<PageInfo where="Multi-tenant console › Tenants" roles="Super administrator" editions="Avintra Cloud" />
+
+## How it works
+
+- **A tenant is one customer's organization.** It has its own users, spaces, agents, credentials and credits.
+  Nothing in one tenant is visible to another.
+- **Each new tenant starts with a Central space.** Avintra creates it with the tenant, so the tenant administrator
+  can sign in and start at once.
+- **Usage follows the date range.** The **Consumed credits** and **Execution time** columns and the summary cards
+  above the list cover the dates picked in the date range filter. The default is the last 30 days.
+- **Your own tenant is protected.** You can't edit or delete the tenant you belong to, or the platform's default
+  tenant, from this page.
+
+## Create a tenant
+
+<Steps>
+
+### Open the Tenants page
+
+Open the account menu at the bottom of the sidebar and choose **Multi-tenant console**, then **Tenants**.
+
+### Start a new tenant
+
+Click **Create** at the top of the list.
+
+### Fill in the details
+
+Enter a **Name** that no other tenant uses, the tenant's email **Domain**, and pick a **Type** and **Currency**. Set
+**Contract starts** and **Contract renews**. All fields are listed in [Fields](#fields).
+
+### Choose the sign-in rules
+
+Turn on **Require two-factor authentication (2FA)** if every user must confirm each sign-in with a code. Turn off
+**Passwords never expire** to make users change their password after a number of days. Single sign-on can't be
+turned on here; see [Single sign-on](#single-sign-on).
+
+### Save
+
+Click **Create tenant**. The tenant appears in the list with its Central space.
+
+</Steps>
+
+## Fields
+
+| Field                                       | Description                                                                                                                                                                       | Required |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **Name**                                    | The tenant's name. Up to 100 characters: letters and numbers, with a single space between words. It must be unique, and you can change it later.                                | Yes      |
+| **Domain**                                  | The tenant's email domain, for example `acme.com`. Single sign-on matches it against the email domain of the administrator who connects Microsoft Entra ID. Up to 100 characters. | No       |
+| **Type**                                    | The deployment type of the tenant: **Shared**, **On-prem** or **Dedicated**.                                                                                                     | Yes      |
+| **Currency**                                | The tenant's currency, chosen from the list of world currencies.                                                                                                                 | Yes      |
+| **Contract starts**                         | When the tenant's contract takes effect.                                                                                                                                         | Yes      |
+| **Contract renews**                         | When the contract renews. It appears in the list as **Renewal date**.                                                                                                            | Yes      |
+| **Enable single sign-on (SSO)**             | Shown when you edit a tenant. It turns on by itself when the tenant administrator connects the identity provider; here you can only turn it off.                               | No       |
+| **Require two-factor authentication (2FA)** | Every user confirms each sign-in with a one-time code sent by email.                                                                                                             | No       |
+| **Passwords never expire**                  | On by default. Turn it off to set **Password expires after (days)**.                                                                                                             | No       |
+| **Password expires after (days)**           | Shown when **Passwords never expire** is off. After this many days, users must reset their password before they can sign in with it again. The default is 730.                  | Depends  |
+| **Enable change requests**                  | Lets the tenant's administrators choose **Change request** as the request type when they raise a support ticket.                                                                | No       |
+| **Disable tenant**                          | Shown when you edit a tenant. Turn it on to stop everyone in the tenant from signing in.                                                                                          | No       |
+
+## Single sign-on
+
+Avintra supports single sign-on with Microsoft Entra ID. The connection is made by the tenant: a tenant administrator
+connects Entra ID from the Admin console, and Avintra checks that their email domain matches the tenant's
+**Domain**. When the connection succeeds, **Enable single sign-on (SSO)** turns on for the tenant.
+
+From this page you can turn single sign-on off again, for example while the tenant replaces its identity provider.
+To turn it back on, the tenant administrator connects Entra ID again. See [Tenant](/workspace/admin/tenant).
+
+## Disable a tenant
+
+Disabling a tenant keeps all its data but stops everyone in it from signing in or using the workspace. Use it when a
+customer's contract ends or is suspended.
+
+- **One tenant:** open its **⋮** menu, choose **Edit**, turn on **Disable tenant** and click **Save changes**.
+- **Several tenants:** show the **Select row** column from the column options, select the tenants, then click
+  **Disable** in the bar that appears.
+
+To enable a tenant again, edit it and turn **Disable tenant** off.
+
+## Switch into a tenant
+
+**Switch tenant** opens a tenant's workspace as if you were signed in there, so you can see what its users see while
+you investigate a support ticket or check a setup.
+
+<Steps>
+
+### Choose the tenant
+
+Open the tenant's **⋮** menu and choose **Switch tenant**. The workspace reloads.
+
+### Work in the tenant
+
+The header shows a **Viewing • tenant name** badge while you are in another tenant. The sidebar shows the menus your
+own roles allow.
+
+### Return to your own tenant
+
+Choose **Log out** from the account menu and sign in again.
+
+</Steps>
+
+<Callout type="warning">
+  Switching doesn't make the tenant read-only. Anything you create, change or delete while the badge is showing is
+  changed for that tenant. Look, don't edit, unless the tenant has asked you to.
+</Callout>
+
+## Set fixed credits for an agent
+
+By default, an agent's runs use credits for the execution time and model usage they consume. For a published agent
+that should cost the same every time, you can set a fixed number of credits per run instead.
+
+<Steps>
+
+### Open the tenant's published agents
+
+Click the tenant's name in the list. The page lists its published agents.
+
+### Open Set fixed credits
+
+Open the agent's **⋮** menu and choose **Set fixed credits**.
+
+### Enter the amount
+
+Enter the **Fixed credits** for each run, 0 or more, and click **Save changes**. Every run of the agent is then
+charged this amount, replacing the default calculation.
+
+</Steps>
+
+To go back to the default calculation, open the dialog again and click **Remove fixed credits**, or clear the field
+and save.
+
+The published agents list shows each agent's **Agent name** and version, **Published on**, **Daily average
+credits**, **Daily avg runtime** and **Fixed credit** (**Not Applicable** when none is set).
+
+## The list
+
+Summary cards above the list show **Total tenants**, **Consumed credits** and **Execution time**, each broken down by
+plan. Use the search box, the date range filter (with presets from **Today** to **Last 30 days**) and the **Plan**
+filter to narrow the list. When the page opens, the **Plan** filter selects the **Pro** and **Starter** plans;
+select other plans in the filter to see tenants on them.
+
+| Column                | What it shows                                                     |
+| --------------------- | ----------------------------------------------------------------- |
+| **Name**              | The tenant's name. Click it to see the tenant's published agents. |
+| **Plan**              | The tenant's subscription plan.                                   |
+| **Renewal date**      | When the tenant's contract renews.                                |
+| **Users**             | How many users the tenant has.                                    |
+| **Available credits** | The tenant's remaining credit balance.                            |
+| **Consumed credits**  | Credits used in the date range.                                   |
+| **Execution time**    | How long the tenant's agents ran in the date range.               |
+| **Last login date**   | When someone in the tenant last signed in.                        |
+
+From the column options you can also show **Type**, **Currency**, **Resource type**, **Effective date**,
+**Expires on**, **Domain**, **Country**, **Employees**, **Industry**, **Storage**, **Publish agent**, **Jobs**,
+**Disabled** and the created and modified details.
+
+Each row has a **⋮** menu:
+
+| Action            | What it does                                                                      |
+| ----------------- | --------------------------------------------------------------------------------- |
+| **View**          | Shows the tenant's details, contract dates and sign-in settings.                 |
+| **Edit**          | Changes the tenant's details and sign-in rules, or disables it.                  |
+| **Switch tenant** | Opens the tenant's workspace. See [Switch into a tenant](#switch-into-a-tenant). |
+| **Delete**        | Deletes the tenant and all its data, after you confirm.                          |
+
+<Callout type="warning">
+  Deleting a tenant permanently removes its users, spaces, agents, credentials, files and usage records. A tenant
+  with billing history can't be deleted; disable it instead.
+</Callout>
+
+## Good practice
+
+- Disable a tenant rather than delete it when a contract ends. You can enable it again if the customer returns.
+- Set the **Domain** when you create a tenant, so its administrator can connect single sign-on without waiting for
+  you.
+- Use fixed credits for agents sold at a fixed price per run, and check the daily averages before you choose the
+  amount.
+- After switching into a tenant, log out as soon as you are done.
+
+## Troubleshooting
+
+| Problem                                                        | Likely cause                                                                | What to do                                                  |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| A tenant is missing from the list.                             | The **Plan** filter hides its plan.                                         | Open **Plan** and select the tenant's plan.                 |
+| "A tenant with same Name already exists."                      | Tenant names are unique, ignoring case.                                     | Choose another name.                                        |
+| **Enable single sign-on (SSO)** can't be turned on.            | Single sign-on is turned on by the tenant connecting its identity provider. | Ask the tenant administrator to connect Microsoft Entra ID. |
+| "Cannot delete a tenant with existing billing history."        | The tenant has paid invoices.                                               | Disable the tenant instead.                                 |
+| Saving changes to a tenant fails with "Tenant does not exist". | It is your own tenant or the platform's default tenant.                     | These tenants can't be changed from this page.              |
+| Users of a tenant can't sign in.                               | The tenant is disabled.                                                     | Edit the tenant and turn **Disable tenant** off.            |
+
+## Related
+
+- [Subscription plans](/workspace/multi-tenant/subscription-plans): the plans tenants subscribe to.
+- [Credit plans](/workspace/multi-tenant/credit-plans): how usage converts to credits.
+- [Support](/workspace/multi-tenant/support): tickets raised by tenants.
+- [Tenant](/workspace/admin/tenant): what a tenant administrator manages.
+- [Sign in](/get-started/sign-in): how users sign in, including two-factor authentication.

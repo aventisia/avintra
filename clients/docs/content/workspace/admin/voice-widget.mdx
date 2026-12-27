@@ -1,0 +1,289 @@
+---
+title: Voice widget
+description: Put a published voice agent on your website with a small script and a server-side endpoint that keeps your Avintra API key off the page.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Voice widget
+
+The voice widget puts one of your published voice agents on a website. Visitors click a button in the corner of the
+page and talk to the agent in their browser. Your website's server keeps the Avintra API key and starts each call,
+so the key never reaches the visitor's browser.
+
+<PageInfo
+  where="Orchestrator › API keys (the key) and Admin console › Telephony (the snippet)"
+  roles="Orchestrator manager, Tenant administrator"
+  editions="All editions"
+/>
+
+## How it works
+
+- **Three parts work together.** A script on your web page shows the button and the call window. When a visitor
+  starts a call, the script asks an endpoint on **your own server**. That endpoint, a small backend-for-frontend
+  (BFF), adds the API key and asks Avintra to start the call.
+- **One key is tied to one agent.** You create an API key with the **Voice widget** permission in
+  [API keys](/workspace/orchestrator/api-keys), choose the voice agent and list the websites allowed to use it.
+  Avintra refuses calls for any other website.
+- **The widget uses the agent's latest published version.** Publishing a new version changes what visitors talk
+  to without any change to the key or the page.
+- **Nothing loads until it is needed.** The call window loads when the visitor opens the widget, and the browser
+  asks for the microphone only when the call starts.
+- **Calls are conversations.** Each widget call appears in [Conversations](/workspace/orchestrator/conversations)
+  as a voice conversation, listed under the person who created the API key.
+- **The widget doesn't need Twilio.** Calls run in the browser, so you don't need a phone provider for it.
+
+## Before you start
+
+You need:
+
+- A published voice agent. See [Published agents](/workspace/orchestrator/published-agents).
+- An Orchestrator manager to create the API key.
+- A Tenant administrator to copy the tenant ID and the snippet from **Admin console › Telephony**.
+- A developer who can add two endpoints to your website's server and edit its pages.
+
+## Set up the widget
+
+<Steps>
+
+### Create the API key
+
+In **Orchestrator › API keys**, click **Create API key**. Give it a name, turn on **Voice widget** under **Feature
+access**, pick the **Voice agent**, and enter each website origin under **Allowed origins**, one per line, for
+example `https://www.example.com`. Create the key and copy it from **Your API key**. It is shown only once. See
+[Voice widget keys](/workspace/orchestrator/api-keys#voice-widget-keys).
+
+### Copy the tenant ID and the snippet
+
+Go to **Admin console › Telephony** and scroll to **Voice widget**. Note your tenant ID, shown in the setup steps,
+and click the copy button next to the snippet.
+
+### Add the BFF to your server
+
+Add two endpoints to your website's server that forward calls to Avintra with the key. Store the key, the tenant
+ID and your workspace API address in the server's secret settings. See [The BFF](#the-bff).
+
+### Add the snippet to your pages
+
+Paste the snippet into the pages that should show the widget. If your BFF uses a path other than
+`/api/avintra/voice`, change `data-bff-url` to match. See [Embed snippet](#embed-snippet).
+
+### Test it
+
+Open a page, click the widget button, allow the microphone and talk to the agent. Then check that the call appears
+in **Orchestrator › Conversations**.
+
+</Steps>
+
+<Callout type="warning">
+  Never put the API key in page HTML, the snippet or any code that runs in the browser. Anyone who can see it can
+  start calls on your account.
+</Callout>
+
+## The BFF
+
+Your server exposes two endpoints on the same origin as the page, under a base path such as `/api/avintra/voice`:
+
+```http
+POST /api/avintra/voice/sessions
+Content-Type: application/json
+
+{ "variables": { "plan": "pro" } }
+```
+
+```http
+POST /api/avintra/voice/sessions/{conversationId}/end
+```
+
+Each endpoint forwards the request to Avintra, at your workspace API address (your Avintra address followed by
+`/workspace/api`):
+
+| Your endpoint                          | Avintra endpoint                                                  |
+| -------------------------------------- | ----------------------------------------------------------------- |
+| `POST …/sessions`                      | `POST /assist/voice/widget/sessions`                              |
+| `POST …/sessions/{conversationId}/end` | `POST /assist/voice/widget/sessions/{conversationId}/end`          |
+
+with these headers:
+
+```http
+X-API-KEY: <the widget API key>
+X-TENANT-ID: <your tenant ID>
+X-Widget-Origin: <the origin of the page that made the request>
+Content-Type: application/json
+```
+
+Pass Avintra's answer back to the script unchanged when it succeeds. Your BFF should also:
+
+- Accept requests only from your own pages (same origin), and send no wildcard CORS headers.
+- Check the request's origin against the key's allowed origins and send that origin in `X-Widget-Origin`.
+- Set `Cache-Control: no-store` and `X-Content-Type-Options: nosniff` on its answers.
+- Never return or log the API key.
+- Replace Avintra's key and server errors with a general message for the browser.
+- Limit how many requests one visitor can make, and add your site's own sign-in or bot check if the widget
+  shouldn't be open to everyone.
+
+<Callout type="info">
+  Checking the origin stops other websites from using your widget in a browser, but scripts outside a browser can
+  fake the origin. The per-visitor limit on your server and Avintra's own limits protect you from that.
+</Callout>
+
+### Reference BFF
+
+The Avintra source repository includes a reference BFF for Node.js 18 or later, with no other dependencies. Copy
+its two routes into your server, or run it on its own. It reads these settings:
+
+| Setting                               | Value                                                                                          |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `AVINTRA_WORKSPACE_API_URL`           | Your workspace API address, for example `https://avintra.example.com/workspace/api`.           |
+| `AVINTRA_TENANT_ID`                   | Your tenant ID.                                                                                |
+| `AVINTRA_WIDGET_API_KEY`              | The widget API key, for one agent.                                                             |
+| `AVINTRA_WIDGET_ORIGINS`              | The allowed origins for that key, separated by commas.                                         |
+| `AVINTRA_WIDGET_ORIGIN`               | A single origin, used when `AVINTRA_WIDGET_ORIGINS` isn't set.                                 |
+| `AVINTRA_WIDGET_AGENTS`               | For several agents: a JSON list of entries with `basePath`, `apiKey` and `allowedOrigins`.     |
+| `AVINTRA_WIDGET_RATE_LIMIT_MAX`       | Requests one visitor may make in the window. Default `30`.                                     |
+| `AVINTRA_WIDGET_RATE_LIMIT_WINDOW_MS` | The length of the window in milliseconds. Default `60000`.                                     |
+| `AVINTRA_WIDGET_TRUST_PROXY`          | Set to `true` only behind a proxy you trust, so the visitor's address is read from its headers. |
+
+It also accepts an optional `authorize` function, where you can check your site's own session or a bot check
+before a call starts.
+
+## Embed snippet
+
+The snippet on **Admin console › Telephony** looks like this, with your Avintra address:
+
+```html
+<script
+  defer
+  src="https://avintra.example.com/workspace/voice-widget-embed.js"
+  data-bff-url="/api/avintra/voice"
+  data-title="Voice assistant"
+></script>
+```
+
+| Attribute        | What it does                                                                                   | Required |
+| ---------------- | ---------------------------------------------------------------------------------------------- | -------- |
+| `data-bff-url`   | The path of your BFF. It must be on the same origin as the page.                               | Yes      |
+| `data-title`     | The title of the call window. Default "Voice assistant".                                       | No       |
+| `data-label`     | The label screen readers announce for the button. Default "Open voice assistant".              | No       |
+| `data-position`  | `right` (default) or `left`: the corner the button sits in.                                    | No       |
+| `data-variables` | A JSON object of values to pass to the agent. See [Pass values to the agent](#pass-values-to-the-agent). | No       |
+
+Load the script with `defer` so it doesn't slow down the page.
+
+### Pass values to the agent
+
+Use `data-variables` to pass values from the page to the agent's variables, for example the visitor's plan:
+
+```html
+data-variables='{"plan": "pro"}'
+```
+
+- Only variables the agent declares are accepted.
+- You can pass up to 20 variables. Each value can be up to 500 characters, and all of them together must stay under
+  4,096 characters. The script cuts the attribute off at 2 KB.
+- Anyone can read the attribute in the page source, so never put secrets or sensitive customer data in it.
+
+### Your page's security settings
+
+If your site sends a Content Security Policy, allow:
+
+- the embed script's address in `script-src`,
+- your Avintra address in `frame-src`, for the call window,
+- `'self'` in `connect-src`, for the requests to your BFF.
+
+If your site sends a `Permissions-Policy` header, allow the microphone for your Avintra address, for example
+`microphone=(self "https://avintra.example.com")`.
+
+## Several agents or websites
+
+One key serves one agent, but it can list up to 20 allowed origins. To use the same agent on several websites,
+list every origin on the key and make sure your BFF sends the origin of the page that made the request.
+
+To offer different agents, create one key per agent and give each its own BFF path, for example
+`/api/avintra/voice/sales` and `/api/avintra/voice/support`. Point each page's `data-bff-url` at the right path.
+The visitor's browser never chooses the agent: the BFF path and the key behind it do.
+
+## Recording consent
+
+Whether a call is recorded depends on the voice agent's **Privacy** settings in the Voice builder, not on the
+widget. The same rules apply to calls in the workspace and on the phone.
+
+- **Call recording off:** the call isn't recorded. The transcript is still saved.
+- **Call recording on, with Require caller consent:** before recording, the agent asks "Would you like to continue
+  this call with recording enabled? Please say yes or no." A yes starts the recording. A no, silence or an unclear
+  answer that isn't cleared up after asking again means the call goes on without recording.
+- **Call recording on, without Require caller consent:** the agent says "This call is being recorded for quality
+  purposes." and recording starts.
+
+A caller who says "stop recording" during the call stops it, and the audio recorded so far is deleted. The
+transcript is saved whatever the caller answers. If the call is handed over to a person, that part isn't recorded.
+
+<Callout type="info">
+  Check which consent and notice rules apply where your visitors are before you turn off **Require caller
+  consent**.
+</Callout>
+
+## Limits
+
+| Limit                                         | Default |
+| --------------------------------------------- | ------- |
+| Widget calls started per API key per hour     | 30      |
+| Widget calls started per tenant per hour      | 120     |
+| Voice calls running at the same time per tenant | 25    |
+
+The last limit counts widget, phone and workspace calls together. When a limit is reached, Avintra refuses new
+calls until the count drops. See [Call limits](/workspace/admin/telephony#call-limits).
+
+## Moving from the old snippet
+
+Older snippets put the API key in the page with a `data-api-key` attribute. That is no longer supported: while the
+attribute is present, the widget doesn't appear and the browser console shows an error.
+
+<Steps>
+
+### Add the BFF
+
+Add the BFF to your server and deploy the new snippet with `data-bff-url`.
+
+### Remove the old attribute
+
+Remove `data-api-key` from every page.
+
+### Replace the key
+
+Once the new setup works, create a new widget key, use it in the BFF, and revoke the old key in
+**Orchestrator › API keys**. The old key was visible to anyone who viewed the page.
+
+</Steps>
+
+## Good practice
+
+- Create a separate widget key for each website or agent, so you can revoke one without affecting the others.
+- List only the origins that really host the widget.
+- Keep the key in your server's secret store and rotate it on a schedule.
+- Keep the per-visitor limit in your BFF, and add your own sign-in or bot check for widgets that shouldn't be
+  anonymous.
+- Review a few widget calls in **Conversations** after you publish a new version of the agent.
+
+## Troubleshooting
+
+| Problem                                                   | Likely cause                                                                     | What to do                                                                                              |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| The button doesn't appear.                                | `data-bff-url` is missing or on another origin, or the page still has `data-api-key`. | Check the browser console. Use a same-origin path and remove `data-api-key`.                       |
+| "This origin is not allowed for the widget key."          | The page's origin isn't on the key, or the BFF sends the wrong `X-Widget-Origin`. | Add the origin to the key's **Allowed origins** and send the page's origin from the BFF.                |
+| "Widget key is not scoped to an agent."                   | The key has no voice agent.                                                      | Edit the key in **API keys** and pick a **Voice agent**.                                                |
+| "API key does not have the required permission."          | **Voice widget** isn't turned on for the key.                                    | Edit the key and turn on **Voice widget**.                                                              |
+| "The widget agent has no published version."              | The agent was never published, or its versions were archived.                    | Publish the agent, then try again.                                                                      |
+| "This widget has reached its session limit."              | The key started 30 calls in the last hour.                                       | Wait, or spread traffic over several keys and agents.                                                   |
+| "This organization has reached its widget session limit." | The tenant started 120 widget calls in the last hour.                            | Wait and try again later.                                                                               |
+| "Voice session variables are too large."                  | `data-variables` has too many values or values that are too long.                | Pass fewer or shorter values.                                                                           |
+| The call starts but the agent can't hear the visitor.     | The browser blocked the microphone, or your `Permissions-Policy` doesn't allow it. | Allow the microphone in the browser and for your Avintra address in `Permissions-Policy`.               |
+| The call window stays blank.                              | Your Content Security Policy blocks the call window.                             | Add your Avintra address to `frame-src`.                                                                |
+
+## Related
+
+- [API keys](/workspace/orchestrator/api-keys): create and revoke widget keys.
+- [Telephony](/workspace/admin/telephony): the snippet, your tenant ID and phone numbers.
+- [Conversations](/workspace/orchestrator/conversations): transcripts and recordings of widget calls.
+- [Published agents](/workspace/orchestrator/published-agents): publish the voice agent the widget uses.
+- [Agent Builder](/agent-builder): set up the voice agent, its recording and its privacy settings.

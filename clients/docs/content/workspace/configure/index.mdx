@@ -1,0 +1,82 @@
+---
+title: Configure
+description: The Configure pages, where you set up the queues, triggers, settings, credentials, knowledge bases, skills and tools your agents use.
+---
+
+# Configure
+
+The Configure pages hold the resources your agents use: the credentials that reach other systems, the queues that
+hold work, the triggers that start runs, and the settings, documents, skills and tools agents call on. You set a
+resource up once and use it in as many agents as you like.
+
+Open **Configure** in the sidebar; its pages then appear in the sidebar menu. You see only the pages your roles
+include.
+
+## Pages in this section
+
+| Page                                                          | What you do there                                                                       | Who sees it                                             | Available in |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------- | ------------ |
+| [Queues](/workspace/configure/queues)                         | Create queues that hold work items for agents and people, and set their retry rules.    | Orchestrator manager, Developer                         | All editions |
+| [Triggers](/workspace/configure/triggers)                     | Start agents on a schedule, from new emails or Teams messages, or from a web request.   | Orchestrator manager, Developer                         | All editions |
+| [Key store](/workspace/configure/key-store)                   | Keep settings such as URLs, limits and switches that agents read by name.               | Orchestrator manager, Developer                         | All editions |
+| [Vault](/workspace/configure/vault)                           | Store API keys, passwords, tokens and app connections.                                  | Tenant administrator, Orchestrator manager, Developer   | All editions |
+| [Knowledge bases](/workspace/configure/knowledge-bases)       | Add documents that agents search before they answer.                                    | Orchestrator manager, Developer                         | All editions |
+| [Skills](/workspace/configure/skills)                         | Package instructions, reference files and scripts that agents load when needed.         | Orchestrator manager, Developer                         | All editions |
+| [Tools](/workspace/configure/tools)                           | Connect agents and Home chat to other apps and APIs.                                    | Orchestrator manager, Developer, Tenant administrator, User | All editions |
+
+Two more pages explain rules that apply across the section:
+
+- [Dev and Prod](/workspace/configure/environments): the two copies of every resource, and how publishing moves
+  resources to production.
+- [Sharing and agent access](/workspace/configure/sharing-and-access): who can see or change a resource, and which
+  agents can use it.
+
+## A typical order
+
+1. Store the secrets the agent needs in the [Vault](/workspace/configure/vault).
+2. Create the queues, keys, knowledge bases, skills and tools it uses, in **Dev**.
+3. Use **Assign agents** on each one to let the agent use it.
+4. Build and test the agent in Agent Builder, then publish it. Publishing copies the resources to **Prod**.
+5. Add a [trigger](/workspace/configure/triggers) to start the published agent automatically.
+
+## How agents use these resources
+
+Agents refer to resources by name. When you pick a credential, queue, key, knowledge base, skill or tool in Agent
+Builder, the agent stores its name, not a copy of it. So:
+
+- Changing a resource, such as a password in the Vault or a value in the Key store, takes effect in every agent that
+  uses it, without editing the agents.
+- Names are fixed once a resource is created, so the link from the agent can't break by accident. Skills are the
+  exception: rename one through its `SKILL.md` and agents follow the new name.
+- When an agent is published, Avintra finds the **Prod** resource with the same name.
+
+Triggers work the other way round: a trigger names the agents it starts.
+
+## Dev and Prod
+
+Every Configure page has a **Dev** / **Prod** switch next to the **Configure** heading in the sidebar. It chooses
+which copy of the resources you see and change:
+
+- **Dev** holds the resources agents use while you build and test them. You create resources here.
+- **Prod** holds the copies that published agents use. Publishing an agent copies the resources it needs from **Dev**
+  into **Prod**. In **Prod**, nobody can create or delete resources, and only Orchestrator managers can edit them.
+
+Avintra remembers your choice. See [Dev and Prod](/workspace/configure/environments).
+
+## Sharing and agent access
+
+Every resource has an owner, the person who created it. Two access lists decide who else can use it:
+
+- **Share** gives people access, at **Can view**, **Can edit** or **Owner**.
+- **Assign agents** chooses which agents can use the resource. A new resource can't be used by any agent until you
+  assign it.
+
+Each page lists the resources you own and those shared with you. See
+[Sharing and agent access](/workspace/configure/sharing-and-access).
+
+## Related
+
+- [Build](/workspace/build): create the agents that use these resources.
+- [Orchestrator](/workspace/orchestrator): run published agents.
+- [Roles and permissions](/get-started/roles-and-permissions): which roles see which pages.
+- [Agent Builder reference](/agent-builder): where agents pick these resources.

@@ -1,0 +1,114 @@
+---
+title: Library
+description: Start a new agent from an approved template, and learn how agents become templates in the Avintra Cloud Library.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Library
+
+The Library holds ready-made agents and prompts that you can clone and build on, so you don't start every agent from
+an empty canvas. Use it when someone in your organization, or Aventisia, has already solved a problem like yours.
+
+<PageInfo where="Sidebar › Library" roles="Developer" editions="Avintra Cloud" />
+
+## How it works
+
+- **Templates are approved before they appear.** The Library lists only approved templates: public templates, which
+  every organization sees, and your own organization's templates.
+- **Cloning makes a copy.** Cloning a template creates a new agent in your list. The template stays as it is, and
+  changes you make to your copy don't affect it.
+- **There are four types.** **Automation agent**, **Chat agent** and **Voice agent** templates can be cloned.
+  **Prompt** templates show a prompt and its model settings to read and reuse; they can't be cloned.
+- **Templates come from agents.** Builders submit an agent with **Save as template** in Agent Builder. See
+  [How templates get into the Library](#how-templates-get-into-the-library).
+
+## Use a template
+
+<Steps>
+
+### Find a template
+
+Go to **Library** in the sidebar. Browse the cards, or switch to the table, and search by name or tag. Filter by **Type**
+or **Access** (**Public** or **Tenant**).
+
+### Read about it
+
+Click a template to open its page. It shows what the template does, its **Instructions** for setting it up, and
+**Details** such as its type, access, status and version. It also lists the **Integrations**, **Tools** and
+**Resources** (files) it comes with. Download a resource file by clicking it.
+
+### Clone it
+
+Click **Clone template**. Avintra creates a new agent named after the template with a number, such as
+`Invoice processor #3`, and opens it in Agent Builder in a new tab.
+
+### Set it up
+
+Follow the template's instructions. Usually you pick your own credentials, queues or knowledge bases in its nodes,
+then test the agent and publish it.
+
+</Steps>
+
+<Callout type="info">
+  The cloned agent uses your organization's resources, not the template author's. Check every node that connects to
+  another system before you run it.
+</Callout>
+
+## How templates get into the Library
+
+<Steps>
+
+### A builder submits an agent
+
+In Agent Builder, the builder opens the menu at the top right, chooses **Save as template**, fills in the
+**Template name**, **Instructions**, optional **Tags** and files, chooses who can use it and clicks
+**Submit for approval**. Agents it calls and AI nodes it uses must already be approved templates.
+
+### An administrator reviews it
+
+- **Organization** templates are reviewed by a Tenant administrator in **Admin console › Approvals**. See
+  [Approvals](/workspace/admin/approvals).
+- **Public** templates, listed for every organization, are reviewed by a Super administrator in
+  **Multi-tenant console › Approvals**. See [Approvals](/workspace/multi-tenant/approvals).
+
+### The template appears
+
+Once approved, the template is listed in the Library. If it is rejected, the builder sees the reviewer's remark in
+**Save as template**, can change the template and submit it again. Submitting changes sends the template for review
+again.
+
+</Steps>
+
+## The list
+
+| Column           | What it shows                                                     |
+| ---------------- | ----------------------------------------------------------------- |
+| **Name**         | The template's name.                                              |
+| **Type**         | **Automation agent**, **Chat agent**, **Voice agent** or **Prompt**. |
+| **Access**       | **Public** or **Tenant** (your organization only).                |
+| **Integrations** | The apps the template connects to.                                |
+| **Tags**         | The template's tags. Hidden at first; turn it on from **View**.   |
+| **Created by**   | Who submitted the template.                                       |
+| **Clones**       | How many times it has been cloned.                                |
+| **Created on**   | When it was created.                                              |
+
+A Tenant administrator can delete an organization template, and a Super administrator a public one, with
+**Delete template** on the template's page.
+
+## Troubleshooting
+
+| Problem                                    | Likely cause                                              | What to do                                                                 |
+| ------------------------------------------ | --------------------------------------------------------- | -------------------------------------------------------------------------- |
+| **Library** isn't in the sidebar.          | You don't have the Developer role, or you aren't on Avintra Cloud. | Ask a Tenant administrator for the Developer role.                 |
+| **Clone template** is missing.             | It is a **Prompt** template.                              | Copy the prompt and model settings into your own agent.                    |
+| **Clone template** is disabled.            | The template isn't approved.                              | Wait for an administrator to approve it.                                   |
+| The cloned agent didn't open.              | Your browser blocked the new tab.                         | Allow pop-ups for the workspace, or find the agent in **Agents** in the sidebar.  |
+| Your template doesn't appear.              | It is waiting for approval or was rejected.               | Open **Save as template** in Agent Builder to see its status.              |
+
+## Related
+
+- [Agents](/workspace/build/agents): your agents, including clones.
+- [Approvals](/workspace/admin/approvals): approve organization templates.
+- [Approvals (multi-tenant)](/workspace/multi-tenant/approvals): approve public templates.
+- [Editions and plans](/get-started/editions): what each edition includes.

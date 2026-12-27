@@ -1,0 +1,239 @@
+---
+title: Queues
+description: Hold work items for agents or people to process, with a schema for item data, retries, duplicate checks, encryption and statuses that route items on.
+---
+
+import { Steps } from "nextra/components";
+
+# Queues
+
+A queue holds work items that wait to be processed, by an agent or by a person. One part of your process adds items,
+for example an agent that reads invoices from a mailbox, and another part takes them one at a time, for example an
+agent that enters each invoice in your ERP. Queues let the two parts work at their own pace, and keep a record of
+every item and its outcome.
+
+<PageInfo
+  where="Configure › Queues"
+  roles="Orchestrator manager, Developer"
+  editions="All editions"
+/>
+
+## How it works
+
+- **A work item is a small JSON record.** Its fields are defined by the queue's **Work item schema**, for example
+  `requestId`, `amount` and `submittedOn`.
+- **The instance type says who processes items.** An **Agent** queue is worked by agents. A **User** queue is worked by
+  people in **Queues** in the sidebar, who close each item with a disposition status such as **Approved** or **Rejected**.
+  See [Queues for people](/workspace/build/queues).
+- **The processing mode says how items are picked.** In a **Fifo** queue, items are taken oldest first, one at a time.
+  In a **Flexible** queue, any item can be picked.
+- **Each queue belongs to a space and an environment.** The page shows the queues of the space you are in and the
+  environment selected with the **Dev** / **Prod** switch. See [Dev and Prod](/workspace/configure/environments).
+- **Agents refer to a queue by name.** When you publish an agent, the queues it uses are copied to **Prod**.
+- **Two access lists protect each queue.** **Share** controls which people can see or change it; **Assign agents**
+  controls which agents can use it. A new queue can't be used by any agent until you assign it. See
+  [Sharing and agent access](/workspace/configure/sharing-and-access).
+
+## Create a queue
+
+<Steps>
+
+### Open queues
+
+Go to **Configure › Queues** and make sure **Dev** is selected. You can't create queues in **Prod**.
+
+### Name the queue
+
+Click **Create**. Enter a **Unique name**, such as `invoice-requests`, and a **Description**.
+
+### Choose who processes items and how
+
+Pick the **Instance type** (**Agent** or **User**) and the **Processing mode** (**Flexible** or **Fifo**). Set **Max
+retries**, from 0 to 10.
+
+### Describe the work items
+
+Edit the **Work item schema**: a JSON array with one object per field. An example is filled in for you, and **Browse
+file** loads a schema from a `.json` file. See [Work item schema](#work-item-schema).
+
+### Add disposition statuses
+
+For a **User** queue, edit **Disposition statuses**: the outcomes people can choose when they close an item. See
+[Statuses](#statuses).
+
+### Choose the options and save
+
+Turn on **Enforce unique references** to block duplicate items, and **Store in encrypted format** to encrypt item data.
+Click **Create queue**.
+
+### Give agents access
+
+Open the queue's **⋮** menu, choose **Assign agents** and pick the agents that add or process items. Until you do,
+no agent can use the queue.
+
+</Steps>
+
+## Fields
+
+| Field                         | Description                                                                                                                                  | Required |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **Unique name**               | Up to 255 characters: letters, numbers, spaces, underscores (`_`) and hyphens (`-`). Agents refer to the queue by it. Can't be changed after creation. | Yes      |
+| **Description**               | A short summary of what the queue is used for.                                                                                               | No       |
+| **Instance type**             | **Agent**: items are processed by agents. **User**: items are processed by people.                                                          | Yes      |
+| **Processing mode**           | **Flexible**: items can be picked in any order. **Fifo**: items are processed first in, first out.                                          | Yes      |
+| **Max retries**               | How many times an item can be retried, from 0 to 10. The default is 3.                                                                       | Yes      |
+| **Credential**                | A Microsoft 365 credential from the Vault that the queue uses to open files linked to work items. Leave it on **None** if not needed.       | No       |
+| **Work item schema**          | A JSON array that defines the fields of each work item.                                                                                      | Yes      |
+| **Disposition statuses**      | A JSON array of closing statuses, such as **Approved** and **Rejected**.                                                                     | For **User** queues |
+| **Enforce unique references** | Rejects a new item whose unique fields match an item already in the queue.                                                                   | No       |
+| **Store in encrypted format** | Encrypts work item data at rest, so it can't be read in plain text in the database.                                                         | No       |
+| **Disable record**            | Shown when you edit a queue. Turn it on when the queue is outdated or no longer needed.                                                     | No       |
+
+### Work item schema
+
+Each object in the array describes one field:
+
+| Key                         | Description                                                            |
+| --------------------------- | ---------------------------------------------------------------------- |
+| `name`                      | The field's key in the item data.                                      |
+| `label`                     | The name shown on screen.                                              |
+| `description`               | Optional help text.                                                    |
+| `type`                      | `string`, `int`, `Date` or `Array`.                                    |
+| `isRequired`                | `true` if every item must have this field.                             |
+| `isUsedForUniqueIdentifier` | `true` if the field is part of the item's identity for duplicate checks. |
+
+```json
+[
+  { "name": "requestId", "label": "Request ID", "type": "string", "isRequired": true, "isUsedForUniqueIdentifier": true },
+  { "name": "amount", "label": "Amount", "type": "int", "isRequired": true, "isUsedForUniqueIdentifier": false }
+]
+```
+
+An item missing a required field is rejected with "Missing required field". With **Enforce unique references** on,
+an item whose unique fields match an existing item is rejected with "Duplicate entry detected". When several items
+are added at once and any one fails, none of them are added.
+
+## Statuses
+
+Every work item has one of four core statuses:
+
+| Status          | Meaning                                                   |
+| --------------- | --------------------------------------------------------- |
+| **Pending**     | Waiting to be processed. New items start here.            |
+| **In-progress** | Claimed by an agent or a person and being worked on.      |
+| **Completed**   | Processed successfully.                                   |
+| **Failed**      | Processing failed.                                        |
+
+**Disposition statuses** add outcomes of your own. They always end the item. Each one has a `name`, a `label`, a
+badge `color` such as `#22c55e`, and an optional `routeQueue`: the name of another queue the item moves to when
+someone picks that status. For example, **Approved** items in a review queue can route to the queue an agent uses to
+post payments, while **Rejected** items stop there.
+
+```json
+[
+  { "name": "Approved", "label": "Approved", "color": "#22c55e", "routeQueue": "post-payments" },
+  { "name": "Rejected", "label": "Rejected", "color": "#ef4444", "routeQueue": "" }
+]
+```
+
+### Retries
+
+A retry is a new work item that points back to the original through its **Source work item ID** and has a higher
+**Retry count**. The queue refuses a retry once **Max retries** is reached. A retry can carry a **Retry time**; the
+item isn't handed out before that time.
+
+## Add work items
+
+There are three ways to put items in a queue:
+
+- **From an agent.** Use the **Create Work Item** node. See the [Agent Builder reference](/agent-builder).
+- **From a file.** Open the queue's **⋮** menu and choose **Upload items**. Click **Browse file**, pick a JSON, CSV or
+  Excel file with one item per row or array element, check the items, add an optional **Remark** and click
+  **Upload**.
+- **From another system.** Call the API with an API key that has the **Create queue work item** permission, created in
+  [API keys](/workspace/orchestrator/api-keys):
+
+```bash
+curl -X POST "https://<your-avintra-host>/workspace/api/queue/workitem" \
+  -H "X-API-KEY: <api-key>" \
+  -H "X-TENANT-ID: <tenant-id>" \
+  -H "X-Env-Type: prod" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "queueName": "invoice-requests",
+    "workItemData": "[{\"requestId\": \"INV-1042\", \"amount\": 1200}]"
+  }'
+```
+
+`workItemData` is a string that holds one JSON object or an array of objects. Send `X-Env-Type: prod` to add items to
+the **Prod** queue that published agents read; without it, items go to the **Dev** queue. A success returns `200`
+with "Work item validated and added successfully."; a validation failure returns `409` and adds nothing.
+
+## Process work items in an agent
+
+Agents read and update items with the queue nodes, such as **Get Next Work Item**, **Get Work Items**, **Get Work Item
+By ID**, **Update Work Item** and **Route Work Item**. **Get Next Work Item** works only on **Fifo** queues: it claims
+the oldest **Pending** item that has no future retry time, marks it **In-progress** and returns it. When the queue is
+empty, it returns no item instead of failing. See the [Agent Builder reference](/agent-builder).
+
+The agent must be assigned to the queue with **Assign agents** in **Dev**; publishing copies the assignment to
+**Prod**. Publishing checks this, and so does every run.
+
+## The work items page
+
+Click a queue's name to open its work items. The page lists every item with its **Work item ID**, **Queue name**,
+**Status**, **Last updated on**, **Created by** and **Created on**, plus a column for each field of the work item
+schema except `Array` fields. **Source work item ID**, **Retry time** and **Retry count** are hidden by default; turn
+them on from **View**.
+
+Click an item to see its data. If you can edit the queue, you can change the item's data there. Use the row's **⋮**
+menu, or select several rows, to **Delete** items.
+
+## The list
+
+The page lists your own queues and the queues shared with you.
+
+| Column              | What it shows                                   |
+| ------------------- | ----------------------------------------------- |
+| **Name**            | The queue's name. Click it to open its work items. |
+| **Type**            | **Agent** or **User**.                          |
+| **Processing mode** | **Flexible** or **Fifo**.                       |
+| **Agent**           | The agents assigned to the queue.               |
+| **Last updated at** | When the queue was last changed.                |
+
+**Active work items**, **Created by** and **Created on** are hidden by default; turn them on from **View**.
+
+| Action            | What it does                                                                 |
+| ----------------- | ---------------------------------------------------------------------------- |
+| **View**          | Shows the queue's settings. Shown in **Prod**.                               |
+| **Edit**          | Changes the queue's settings.                                                |
+| **Assign agents** | Chooses which agents can use the queue. Not available in **Prod**.           |
+| **Upload items**  | Adds work items from a JSON, CSV or Excel file.                              |
+| **Share**         | Gives people access to the queue.                                            |
+| **Delete**        | Removes the queue. Agents that use it stop working.                          |
+| **Remove access** | For a queue shared with you: removes it from your list.                      |
+
+## Good practice
+
+- Mark the fields that identify a request, such as an invoice number, as unique and turn on **Enforce unique
+  references**, so the same request isn't processed twice.
+- Turn on **Store in encrypted format** for queues that hold personal or financial data.
+- Use **Fifo** for agents that should work through items in order, and **Flexible** when people pick what to work on.
+- Keep **Max retries** low; fix the cause of repeated failures instead.
+
+## Troubleshooting
+
+| Problem                                                       | Likely cause                                                       | What to do                                                                          |
+| ------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| "Set Processing Mode to Fifo to use 'Get Next Work Item'."    | The queue is **Flexible**.                                         | Edit the queue and choose **Fifo**, or use **Get Work Items** in the agent.         |
+| Publishing or a run fails with an access error naming the queue. | The agent isn't assigned to the queue.                          | In **Dev**, use **Assign agents** on the queue to add the agent, then publish again. |
+| Items added by API don't reach the published agent.           | They went to the **Dev** queue.                                    | Send `X-Env-Type: prod`.                                                            |
+| An upload adds nothing.                                       | At least one item failed validation.                               | Check required fields and duplicates, fix the file and upload again.                |
+| "Maximum retry attempts exceeded."                            | The item has been retried **Max retries** times.                   | Investigate the failure, or raise **Max retries**.                                  |
+
+## Related
+
+- [Queues for people](/workspace/build/queues): where people work on items in **User** queues.
+- [Sharing and agent access](/workspace/configure/sharing-and-access): who can use a queue, and which agents.
+- [Email triggers](/workspace/configure/triggers/email): start an agent that fills a queue from a mailbox.
+- [API keys](/workspace/orchestrator/api-keys): let other systems add work items.

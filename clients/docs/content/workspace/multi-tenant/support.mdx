@@ -1,0 +1,139 @@
+---
+title: Support
+description: Handle support tickets from every tenant on Avintra Cloud. Review service and change requests, triage change requests, reply and close tickets.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Support
+
+The Support page is where the Aventisia team handles the support tickets that tenants raise. It lists tickets from
+every tenant on Avintra Cloud, newest first. Open a ticket to read the request, add comments and files, triage a
+change request and move the ticket from new to closed.
+
+<PageInfo where="Multi-tenant console › Support" roles="Super administrator" editions="Avintra Cloud" />
+
+## How it works
+
+- **Tenants raise tickets from their Admin console.** Tenant administrators open **Admin console › Support** to
+  raise a ticket and follow it. See [Support](/workspace/admin/support) in the Admin console.
+- **There are two request types.** A **Service request** is a question, a problem or a request for help, with an
+  optional **Required by** date. A **Change request** asks for a change to one of the tenant's published agents. A
+  tenant can raise change requests only when **Enable change requests** is on in its
+  [tenant record](/workspace/multi-tenant/tenants).
+- **Ticket numbers show the type.** Service request numbers start with `SR-` and change request numbers with `CR-`,
+  followed by the date and time the ticket was raised.
+- **You move tickets along.** A ticket starts as **New**. You mark it **In progress** while you work on it and close
+  it when you're done. Tenant users can't change a ticket's status.
+- **Closed tickets are read-only.** Nobody can add comments or attachments to a closed ticket.
+
+## Work on a ticket
+
+<Steps>
+
+### Open Support
+
+Open the account menu, choose **Multi-tenant console**, then **Support**. The **Support Tickets** list opens on the
+**In Progress** tab, which shows tickets that are new or in progress.
+
+### Open the ticket
+
+Click the ticket's title, or open its **⋮** menu and choose **Open**. The ticket page shows the ticket number, type,
+status, dates and the people who raised and last changed it, then the **Description**. A change request also shows
+its **Change request details**: the agent, what should change, why, how the agent should behave afterwards and the
+requested timeline.
+
+### Start work
+
+Click **Mark as In Progress**. The ticket stays on the **In Progress** tab.
+
+### Triage a change request
+
+For a change request, fill in the **Triage panel** and click **Save triage**. See [Triage fields](#triage-fields).
+
+### Reply and share files
+
+Write in **Add a comment** and click **Post Comment** to ask for details or explain what you've done. Click
+**Add attachment** to upload files such as screenshots or logs.
+
+### Close the ticket
+
+Click **Close Ticket**. The ticket moves to the **Closed** tab.
+
+</Steps>
+
+## Triage fields
+
+The **Triage panel** appears on change requests only. Use it to record your assessment of the change. It isn't
+shown on the tenant's own ticket page.
+
+| Field                        | Description                                                                                         | Required |
+| ---------------------------- | --------------------------------------------------------------------------------------------------- | -------- |
+| **Disposition**              | The ticket's status: **New**, **In progress** or **Closed**. Use it to reopen a closed change request. | No       |
+| **Complexity**               | **Low**, **Medium** or **High**.                                                                    | No       |
+| **Risk level**               | **Low**, **Medium** or **High**.                                                                    | No       |
+| **Estimated effort (hours)** | The work you expect the change to take, in whole hours.                                             | No       |
+| **Estimated completion**     | The date you expect to finish.                                                                      | No       |
+| **Billable**                 | Marks the change as billable to the tenant.                                                         | No       |
+| **Requires approval**        | Marks the change as needing the customer's approval before you go ahead.                            | No       |
+| **Dependencies**             | Anything the change depends on, up to 500 characters.                                               | No       |
+| **Remarks**                  | Notes on the triage, up to 1,000 characters.                                                        | No       |
+
+## Comments and attachments
+
+- Comments can be up to 500 characters. You can edit or delete your own comments while the ticket is open.
+- Attachments can be PDF, Word, Excel, PNG, JPG, GIF, TXT or CSV files. You can add several at once by dragging them
+  onto the upload box or clicking **Choose file**.
+
+## Raise a ticket
+
+You can also raise a ticket yourself, for example to record work for your own team. Click **Create**, choose the
+**Request type**, fill in the **Title** and **Description** and the fields for that type, then click
+**Create ticket**. The ticket belongs to your own tenant.
+
+## The list
+
+| Column           | What it shows                                                                  |
+| ---------------- | ------------------------------------------------------------------------------ |
+| **Ticket**       | The title, with the ticket number, how long ago it was opened and who opened it. |
+| **Type**         | **Service Request** or **Change Request**.                                     |
+| **Status**       | **New**, **In progress** or **Closed**.                                        |
+| **Agent**        | The agent a change request is about.                                           |
+| **Created by**   | The person who raised the ticket.                                              |
+| **Created on**   | When the ticket was raised.                                                    |
+
+You can also show **Ticket number**, **Total comments** and **Total attachments** from the column options. Use
+**Search tickets...** to find a ticket by title or ticket number.
+
+| Action     | What it does                                                                                    |
+| ---------- | ----------------------------------------------------------------------------------------------- |
+| **Open**   | Opens the ticket page.                                                                          |
+| **Edit**   | Changes the ticket's title, description and request details.                                    |
+| **Delete** | Deletes the ticket, after you confirm. To delete several, select them and click **Delete**.  |
+
+<Callout type="warning">
+  Deleting a ticket removes it for the tenant as well. Close tickets instead, so both sides keep the history.
+</Callout>
+
+## Good practice
+
+- Check the **In Progress** tab every day. Avintra doesn't send you a notification when a tenant raises a ticket.
+- Changing a ticket here doesn't send the requester a notification, so tell them about anything urgent another way.
+- Mark a ticket **In progress** as soon as someone picks it up, so the requester can see it's being handled.
+- Agree billable work with the customer before you mark a change request **Billable**.
+
+## Troubleshooting
+
+| Problem                                              | Likely cause                                                     | What to do                                                                     |
+| ---------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| You can't add a comment or attachment.               | The ticket is closed.                                            | For a change request, set **Disposition** to **In progress** and save. Otherwise ask the requester to raise a new ticket. |
+| A tenant says they can't raise a change request.     | **Enable change requests** is off for the tenant.                | Turn it on in the tenant record on the [Tenants](/workspace/multi-tenant/tenants) page. |
+| There's no triage panel on a ticket.                 | The ticket is a service request.                                 | Triage is for change requests only.                                            |
+| A ticket you closed isn't in the list.               | The list opens on the **In Progress** tab.                       | Choose the **Closed** tab.                                                     |
+
+## Related
+
+- [Support](/workspace/admin/support): how tenant administrators raise and follow tickets.
+- [Tenants](/workspace/multi-tenant/tenants): turn change requests on or off for a tenant.
+- [Notifications](/workspace/multi-tenant/notifications): send a message to a tenant's users.
+- [Published agents](/workspace/orchestrator/published-agents): the agents that change requests are about.
