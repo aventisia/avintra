@@ -11,7 +11,7 @@ fails stays pending and is retried with the next flush.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from livekit.agents import metrics
@@ -52,8 +52,9 @@ class RealtimeCallTokens:
     input_tokens: int = 0
     output_tokens: int = 0
     has_unreported_reply: bool = False
+    models: list[str] = field(default_factory=list)
 
-    def add(self, event: Any) -> None:
+    def add(self, event: Any, model: str = "") -> None:
         collected = getattr(event, "metrics", event)
         if not isinstance(collected, metrics.RealtimeModelMetrics):
             return
@@ -63,6 +64,8 @@ class RealtimeCallTokens:
             self.has_unreported_reply = True
         self.input_tokens += input_tokens
         self.output_tokens += output_tokens
+        if model and model not in self.models:
+            self.models.append(model)
 
     def as_usage(self) -> dict[str, Any] | None:
         if not self.input_tokens and not self.output_tokens:
@@ -71,6 +74,7 @@ class RealtimeCallTokens:
             "inputTokens": self.input_tokens,
             "outputTokens": self.output_tokens,
             "isPartial": self.has_unreported_reply,
+            "models": self.models,
         }
 
 
@@ -83,7 +87,7 @@ class RealtimeUsageRecorder:
         self._agent_name = str(agent_settings.get("agentName") or "")
         self._flow_id = str(agent_settings.get("flowId") or claims.flow_id)
         self._provider = normalize_realtime_provider(realtime.get("provider"))
-        self._model = str(realtime.get("model") or "")
+        self.model = str(realtime.get("model") or "")
         self._credential_name = realtime.get("credentialName") or None
         self._pending = _PendingUsage()
         self._response_timing: dict[str, int] | None = None
@@ -173,7 +177,7 @@ class RealtimeUsageRecorder:
         return build_byok_entry(
             "AgentExecutionTime",
             self._provider,
-            self._model,
+            self.model,
             consumed_units,
             unit_type,
             self._credential_name,

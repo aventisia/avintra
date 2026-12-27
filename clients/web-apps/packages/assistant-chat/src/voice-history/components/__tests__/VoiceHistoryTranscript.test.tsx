@@ -75,13 +75,13 @@ describe("VoiceHistoryTranscript", () => {
 
     expect(caller.parentElement?.className).toContain("items-end");
     expect(human.parentElement?.className).toContain("items-start");
-    expect(agent.parentElement?.className).toContain("w-full");
+    expect(agent.parentElement?.className).toContain("items-start");
 
     expect(human.parentElement?.textContent).toContain("Human executive");
-    expect(caller.parentElement?.textContent).not.toContain("Human executive");
+    expect(caller.parentElement?.textContent).toContain("Caller");
     expect(agent.parentElement?.textContent).toContain("Support Agent");
 
-    expect(human.className).toContain("rounded-tl-md");
     expect(human.className).not.toBe(caller.className);
+    expect(human.className).not.toBe(agent.className);
   });
 });

@@ -283,12 +283,13 @@ def test_realtime_tokens_total_across_replies_and_flag_a_silent_one():
 
     tokens = RealtimeCallTokens()
     assert tokens.as_usage() is None
-    tokens.add(reply(100, 20))
-    tokens.add(reply(50, 10))
+    tokens.add(reply(100, 20), "gpt-realtime")
+    tokens.add(reply(50, 10), "gpt-realtime")
     assert tokens.as_usage() == {
         "inputTokens": 150,
         "outputTokens": 30,
         "isPartial": False,
+        "models": ["gpt-realtime"],
     }
     tokens.add(reply(0, 0))
     assert tokens.as_usage()["isPartial"] is True

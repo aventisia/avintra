@@ -366,8 +366,9 @@ events because the worker never joins.
 - After the terminal status, the worker merges how the call ended into
   `metadata.voice_history.end` on the conversation's hidden session row:
   `reason` and `endedAt` first, then `usage` (`inputTokens`, `outputTokens`,
-  `isPartial`) for realtime replies once their usage is flushed. Standard replies
-  keep tokens in their own `usage_metadata`. Each write is limited to
+  `isPartial`, `models`) for realtime replies once their usage is flushed. Standard
+  replies keep tokens in their own `usage_metadata` and the model in
+  `response_metadata`. Each write is limited to
   `RECORD_END_TIMEOUT_SECONDS` (5 seconds) and never fails the teardown. It does
   not depend on who wrote the status, so it also covers a browser hang-up. The
   reconciler writes `connection_lost` with the last heartbeat as `endedAt`.

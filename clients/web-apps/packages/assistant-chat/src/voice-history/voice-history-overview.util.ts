@@ -4,9 +4,9 @@ import type {
   VoiceHistoryConversation,
   VoiceHistoryItem,
   VoiceHistoryMessageRow,
+  VoiceHistoryModelTokens,
   VoiceHistoryOverview,
   VoiceHistorySession,
-  VoiceHistoryTokens,
   VoiceHistoryToolSummary,
 } from "./voice-history.type";
 
@@ -57,21 +57,50 @@ const toReplyTimes = (rows: VoiceHistoryMessageRow[]): number[] =>
     return typeof replyMs === "number" && Number.isFinite(replyMs) && replyMs >= 0 ? [replyMs] : [];
   });
 
+const readModel = (settings: unknown): string | null =>
+  isRecord(settings) && typeof settings.model === "string" && settings.model
+    ? settings.model
+    : null;
+
+const readReplyModel = (metadata: VoiceHistoryMessageRow["metadata"]): string | null => {
+  const response = metadata?.response_metadata;
+  return isRecord(response) && typeof response.model_name === "string" && response.model_name
+    ? response.model_name
+    : null;
+};
+
 const toTokens = (
   rows: VoiceHistoryMessageRow[],
-  realtime: VoiceHistoryTokens | null | undefined,
-): VoiceHistoryTokens | null => {
-  let inputTokens = toCount(realtime?.inputTokens);
-  let outputTokens = toCount(realtime?.outputTokens);
+  realtime: NonNullable<VoiceHistoryConversation["end"]>["usage"],
+  config: Record<string, unknown> | null,
+): VoiceHistoryOverview["tokens"] => {
+  const byModel = new Map<string | null, VoiceHistoryModelTokens>();
+  const add = (model: string | null, input: unknown, output: unknown) => {
+    const inputTokens = toCount(input);
+    const outputTokens = toCount(output);
+    if (!inputTokens && !outputTokens) return;
+    const total = byModel.get(model) ?? { model, inputTokens: 0, outputTokens: 0 };
+    total.inputTokens += inputTokens;
+    total.outputTokens += outputTokens;
+    byModel.set(model, total);
+  };
   let isPartial = realtime?.isPartial === true;
+  add(
+    realtime?.models?.join(", ") || readModel(config?.realtime),
+    realtime?.inputTokens,
+    realtime?.outputTokens,
+  );
 
   for (const row of rows) {
     const metadata = row.metadata;
     if (row.role !== "Assistant" || metadata?.ui_transcript === true) continue;
     const usage = metadata?.usage_metadata;
     if (isRecord(usage)) {
-      inputTokens += toCount(usage.input_tokens);
-      outputTokens += toCount(usage.output_tokens);
+      add(
+        readReplyModel(metadata) ?? readModel(config?.llm),
+        usage.input_tokens,
+        usage.output_tokens,
+      );
       continue;
     }
     const isScripted =
@@ -82,7 +111,14 @@ const toTokens = (
     if (metadata?.voice_engine !== "realtime" || !realtime) isPartial = true;
   }
 
-  return inputTokens || outputTokens ? { inputTokens, outputTokens, isPartial } : null;
+  const models = [...byModel.values()];
+  if (!models.length) return null;
+  return {
+    inputTokens: models.reduce((sum, model) => sum + model.inputTokens, 0),
+    outputTokens: models.reduce((sum, model) => sum + model.outputTokens, 0),
+    isPartial,
+    models,
+  };
 };
 
 const toTools = (items: VoiceHistoryItem[]): VoiceHistoryToolSummary[] => {
@@ -123,6 +159,13 @@ export const toVoiceHistoryOverview = (
   const isOutsideStudio = Boolean(
     conversation.voiceSource && conversation.voiceSource !== "Studio",
   );
+  const handovers = items.flatMap((item) =>
+    item.kind === "handover" && item.phase === "completed"
+      ? [{ id: item.id, fromName: item.fromName, toName: item.toName }]
+      : [],
+  );
+  const { analysis } = conversation;
+  const analysisConfig = session?.config?.analysis;
 
   return {
     startedAt: conversation.createdOn,
@@ -137,14 +180,22 @@ export const toVoiceHistoryOverview = (
     agentMessages: messages.filter((item) => item.speaker === "agent").length,
     humanMessages: messages.filter((item) => item.speaker === "human").length,
     interruptions: messages.filter((item) => item.interrupted).length,
-    analysis: conversation.analysis ?? null,
-    tokens: toTokens(rows, conversation.end?.usage),
-    tools: toTools(items),
-    handovers: items.flatMap((item) =>
-      item.kind === "handover" && item.phase === "completed"
-        ? [{ id: item.id, fromName: item.fromName, toName: item.toName }]
-        : [],
+    analysis: analysis
+      ? {
+          ...analysis,
+          model:
+            analysis.model || (isRecord(analysisConfig) ? readModel(analysisConfig.model) : null),
+        }
+      : null,
+    // IMPORTANT NOTE: the saved settings are the first agent's, so after a handover they
+    // cannot name the model of a reply that did not record its own.
+    tokens: toTokens(
+      rows,
+      conversation.end?.usage,
+      handovers.length ? null : (session?.config ?? null),
     ),
+    tools: toTools(items),
+    handovers,
     hasHumanTakeover: items.some(
       (item) =>
         item.kind === "human_handoff" || (item.kind === "message" && item.speaker === "human"),
@@ -177,15 +228,12 @@ const formatEndReason = ({ isInProgress, endReason }: VoiceHistoryOverview): str
   return END_REASON_LABELS[endReason] ?? "Ended";
 };
 
-const formatTokens = (count: number | undefined): string =>
-  count === undefined ? NOT_RECORDED : count.toLocaleString();
-
-/** Lays the Overview figures out as label and value rows; tools are rendered separately. */
+/** Lays the Overview figures out as label and value rows; tokens and tools are rendered separately. */
 export const formatVoiceHistoryOverview = (
   overview: VoiceHistoryOverview,
   callRows: { label: string; value: string }[] = [],
 ): VoiceHistoryConfigSection[] => {
-  const { tokens, handovers } = overview;
+  const { handovers } = overview;
   const startedAt = new Date(overview.startedAt);
   return [
     {
@@ -215,17 +263,6 @@ export const formatVoiceHistoryOverview = (
           ? [{ label: "Person messages", value: String(overview.humanMessages) }]
           : []),
         { label: "Interruptions", value: String(overview.interruptions) },
-      ],
-    },
-    {
-      title: tokens?.isPartial ? "Usage (partial)" : "Usage",
-      rows: [
-        { label: "Input tokens", value: formatTokens(tokens?.inputTokens) },
-        { label: "Output tokens", value: formatTokens(tokens?.outputTokens) },
-        {
-          label: "Total tokens",
-          value: formatTokens(tokens ? tokens.inputTokens + tokens.outputTokens : undefined),
-        },
       ],
     },
     {

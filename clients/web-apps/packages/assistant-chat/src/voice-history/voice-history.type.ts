@@ -16,11 +16,18 @@ export type VoiceHistoryTokens = {
   isPartial: boolean;
 };
 
+export type VoiceHistoryModelTokens = {
+  /** The model's name, or null when it was not recorded. */
+  model: string | null;
+  inputTokens: number;
+  outputTokens: number;
+};
+
 /** How the call ended; `usage` covers realtime replies only. */
 export type VoiceHistoryEnd = {
   reason?: string | null;
   endedAt?: string | null;
-  usage?: VoiceHistoryTokens | null;
+  usage?: (VoiceHistoryTokens & { models?: string[] | null }) | null;
 };
 
 /** What the AI reported about a finished call; results the agent did not select are null. */
@@ -36,6 +43,7 @@ export type VoiceHistoryAnalysis = {
   unansweredQuestions?: string[] | null;
   criteria?: { name: string; result: string; reason?: string | null }[];
   fields?: { name: string; value?: string | null }[];
+  model?: string | null;
   inputTokens?: number;
   outputTokens?: number;
 };
@@ -61,7 +69,7 @@ export type VoiceHistoryOverview = {
   agentMessages: number;
   humanMessages: number;
   interruptions: number;
-  tokens: VoiceHistoryTokens | null;
+  tokens: (VoiceHistoryTokens & { models: VoiceHistoryModelTokens[] }) | null;
   tools: VoiceHistoryToolSummary[];
   handovers: { id: string; fromName: string; toName: string }[];
   hasHumanTakeover: boolean;

@@ -12,6 +12,9 @@ import { VoiceCallDetail } from "../VoiceCallDetail";
 vi.mock("@avplatform/ui/lib", () => ({
   cn: (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(" "),
 }));
+vi.mock("@avplatform/ui/badge", () => ({
+  Badge: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("@avplatform/ui/scroll", () => ({
   ScrollArea: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
@@ -124,6 +127,7 @@ describe("VoiceCallDetail", () => {
         { name: "City", value: null },
         { name: "Order", value: "42" },
       ],
+      model: "gpt-5-mini",
       inputTokens: 1200,
       outputTokens: 80,
     });
@@ -131,15 +135,42 @@ describe("VoiceCallDetail", () => {
       "Summary<b>Asked</b> about an order.",
       "ResolutionNot resolved",
       "Follow-upsNone",
-      "Order foundMetThe agent read it out.",
-      "CityNot mentioned",
+      "Success criteriaOrder foundMetThe agent read it out.",
+      "Custom fieldsCityNot mentioned",
       "Order42",
-      "Analysis tokens: 1,200 in · 80 out",
-      "Total tokensNot recorded",
+      "Analyzed by gpt-5-mini · 1,200 input tokens · 80 output tokens",
+      "Token usageNot recorded",
     ])
       expect(text()).toContain(shown);
     expect(text()).not.toContain("Customer satisfaction");
     expect(text()).not.toContain("Unanswered questions");
+
+    await act(async () =>
+      root.render(
+        <VoiceCallDetail
+          conversationId="conv-1"
+          view={normalizeVoiceHistory(
+            { id: "conv-1", status: "Completed", createdOn: at(0) },
+            null,
+            ["gpt-5", "gpt-5-mini"].map((model_name, index) => ({
+              id: model_name,
+              role: "Assistant",
+              content: "Hello",
+              createdOn: at(index),
+              metadata: {
+                response_metadata: { model_name },
+                usage_metadata: { input_tokens: 1000, output_tokens: 10 },
+              },
+            })),
+          )}
+          session={null}
+          audioRef={createRef<HTMLAudioElement>()}
+          recording={null}
+        />,
+      ),
+    );
+    for (const shown of ["gpt-51,000101,010", "gpt-5-mini1,000101,010", "All models2,000202,020"])
+      expect(text()).toContain(shown);
 
     await render({ status: "failed", reason: "no_conversation" });
     expect(text()).toContain("there was not enough conversation");
