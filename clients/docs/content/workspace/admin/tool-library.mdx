@@ -1,0 +1,107 @@
+---
+title: Tool library
+description: Switch library tools such as Gmail, Slack or HubSpot on or off for your tenant, and control what builders and Home chat can connect to.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Tool library
+
+The tool library is the catalog of ready-made app integrations, such as Gmail, Slack or HubSpot, that agents and
+Home chat can use. This page decides which of them your tenant uses. Switch on the tools your people need; tools you
+leave off don't appear anywhere in the tenant.
+
+<PageInfo
+  where="Admin console › Tool library"
+  roles="Tenant administrator, Orchestrator manager"
+  editions="All editions"
+/>
+
+## How it works
+
+- **Tools start off, except popular ones.** The first time someone in your tenant opens the tool library, the tools
+  listed under **Popular Tools** are switched on for you. Every other tool stays off until you switch it on. Once you
+  have made any choice, nothing is switched on for you again.
+- **Your choice applies to the whole tenant.** Switching a tool on or off applies to every space, and to **Dev** and
+  **Prod** alike.
+- **The catalog is managed for the platform.** You can't add tools to the library or change them. A tool the
+  platform has switched off for every tenant isn't listed here. To connect a system that isn't in the library,
+  builders create a custom tool in [Configure › Tools](/workspace/configure/tools).
+
+## What builders see
+
+When a tool is on for your tenant:
+
+- **Agents** can use it. It appears among the tools builders can pick in Agent Builder, next to the tenant's custom
+  tools.
+- **Home chat** can use it. In the **Library** tab of **Configure › Tools**, the tool shows **Available**. Each
+  person chooses **Add** and then **Connect** to sign in with their own account. Only they can see or use their
+  personal connection.
+
+When a tool is off, it disappears from Agent Builder's tool lists, and Home chat stops using it. In the **Library**
+tab of **Configure › Tools** it shows **Off**, with a note that an admin can switch it on here. Agents that already
+use the tool keep running; check them before you switch off a tool in use.
+
+Some tools connect only through an OAuth app that your tenant registers with the app's provider. Until a Tenant
+administrator adds that app in [Admin console › Credentials](/workspace/admin/credentials), people who add the tool
+see **Ask your admin to set up** followed by the tool's name.
+
+## Switch a tool on or off
+
+<Steps>
+
+### Open the Tool library
+
+Open the account menu, choose **Admin console**, then **Tool library**.
+
+### Find the tool
+
+Search for it by name or description. Tools are grouped into **Popular Tools** and **All Other Tools**.
+
+### Turn its switch on or off
+
+Turn on the switch on the tool's card to make it available to the tenant. The card reads **On for this tenant**.
+Turn it off to hide it; the card reads **Off for this tenant**.
+
+</Steps>
+
+<Callout type="info">
+  Click a tool's name to see what it can do before you switch it on. The **Operations** tab lists every action the
+  tool can take in the connected app.
+</Callout>
+
+## The list
+
+Each card shows the tool's icon, name and description, a status line and the switch.
+
+| Status line                 | Meaning                                                                         |
+| --------------------------- | ------------------------------------------------------------------------------- |
+| **On for this tenant**      | People in the tenant can use the tool.                                          |
+| **Off for this tenant**     | The tool is hidden from the tenant.                                             |
+| **Disabled in the catalog** | The tool is withdrawn from the catalog. Its switch can't be turned on.          |
+
+A tool's page shows whether it is **Active**, **Inactive** or **Disabled** for your tenant, whether it is verified,
+how many operations it has and how it authenticates. The **Operations** tab lists what it can do, and the
+**Specification** tab, when present, shows its API specification.
+
+## Good practice
+
+- Switch on only the tools your people need. Fewer tools make the lists in Agent Builder and Home chat easier to use.
+- Read a tool's **Operations** before you switch it on, so you know what it can read and change.
+- Before you switch off a tool, ask builders whether their agents use it.
+
+## Troubleshooting
+
+| Problem                                                    | Likely cause                                                       | What to do                                                                  |
+| ---------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| A tool you expected isn't in the list.                     | The platform has switched it off for every tenant.                 | Contact your platform administrator or Avintra support.                     |
+| A tool's switch can't be turned on.                        | The tool is disabled in the catalog.                               | It can't be used until it is restored in the catalog.                       |
+| A builder can't find a tool in Agent Builder.              | The tool is off for the tenant.                                    | Switch it on here.                                                          |
+| People see **Ask your admin to set up** on a tool.         | The tool needs your tenant's own OAuth app.                        | Add the app in **Admin console › Credentials**.                             |
+
+## Related
+
+- [Tools](/workspace/configure/tools): custom tools, and personal connections for Home chat.
+- [Tool library](/workspace/multi-tenant/tool-library): the platform-wide switch a super administrator manages.
+- [Skills library](/workspace/admin/skills-library): the same choice for library skills.
+- [Credentials](/workspace/admin/credentials): tenant OAuth apps and model provider keys.

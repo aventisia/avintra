@@ -9,7 +9,7 @@ script:
 
 It uses only the Node standard library and runs on Node 18 or newer. See
 [`INTEGRATION.md`](./INTEGRATION.md) for customer setup and the product guide
-at [`clients/docs/content/workspace/voice-widget.mdx`](../../clients/docs/content/workspace/voice-widget.mdx).
+at [`clients/docs/content/workspace/admin/voice-widget.mdx`](../../clients/docs/content/workspace/admin/voice-widget.mdx) (published at https://docs.aventisia.com/workspace/admin/voice-widget).
 
 ## Environment
 

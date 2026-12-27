@@ -1,0 +1,141 @@
+---
+title: Skills library
+description: Choose which library skills your tenant's agents can use, switch platform skills off for your tenant, and add skills for the whole tenant.
+---
+
+import { Steps } from "nextra/components";
+
+# Skills library
+
+The Skills library decides which ready-made skills are available to everyone in your tenant. It lists the skills
+the platform provides and the skills your administrators have added for the tenant. Switch off the ones your agents
+shouldn't use, and add your own when a skill should be available to every builder without sharing it person by
+person.
+
+<PageInfo
+  where="Admin console › Skills library"
+  roles="Tenant administrator, Orchestrator manager"
+  editions="All editions"
+/>
+
+## How it works
+
+- **Two tabs, two sources.** The **Platform** tab lists the global skills provided for every tenant on the platform.
+  The **Tenant** tab lists skills your own administrators added, which only your tenant can see.
+- **Library skills are on by default.** Every library skill is available to your tenant until you switch it off.
+  Switching off affects only your tenant.
+- **They apply to the whole tenant.** A library skill belongs to no space and no environment. Switching it on or off
+  applies to every space, and to **Dev** and **Prod** alike.
+- **The platform has the last word.** A super administrator can switch a global skill off for every tenant from
+  the [Multi-tenant console](/workspace/multi-tenant/skills-library). Such a skill disappears from your **Platform**
+  tab, and you can't switch it back on.
+
+## What builders see
+
+Library skills that are on for your tenant appear in the **Library** tab of
+[Configure › Skills](/workspace/configure/skills). Builders can open them and read their files, but can't change
+them, and agents in the tenant can load them.
+
+When you switch a skill off, it disappears from that tab, and agents stop loading it on their next run.
+
+Builders' own skills, created in **Configure › Skills**, are separate. They belong to a space and environment, are
+shared with people one by one, and are assigned to agents. Nothing on this page changes them.
+
+| Where the skill lives                            | Managed by                                      | Available to                              |
+| ------------------------------------------------ | ----------------------------------------------- | ----------------------------------------- |
+| **Platform** tab (global skills)                 | Super administrators                            | Every tenant, unless switched off         |
+| **Tenant** tab (tenant skills)                   | Tenant administrators and Orchestrator managers | Your tenant, unless switched off          |
+| **Configure › Skills** (custom skills)           | Builders                                        | The people and agents they're shared with |
+
+## Switch a skill off for your tenant
+
+<Steps>
+
+### Open the Skills library
+
+Open the account menu, choose **Admin console**, then **Skills library**.
+
+### Find the skill
+
+Choose the **Platform** or **Tenant** tab and search for the skill by name or description.
+
+### Switch it off
+
+Open the skill's **⋮** menu and choose **Disable for tenant**. The card shows **Disabled**.
+
+</Steps>
+
+To switch it back on, choose **Enable for tenant** from the same menu.
+
+## Add a skill for the whole tenant
+
+<Steps>
+
+### Open the Tenant tab
+
+In the Skills library, choose the **Tenant** tab. Make sure the **Dev** environment is selected with the switch
+next to the **Configure** heading; skills can't be created in **Prod**.
+
+### Create the skill
+
+Click **Create skill** and choose **Custom** to create it by hand, or **GitHub** to import `SKILL.md` and its files
+from a public GitHub repository.
+
+### Fill in the details
+
+For **Custom**, enter a **Unique name** and a **Description**, then click **Create skill**. For **GitHub**, paste
+the **GitHub URL**; Avintra fills in the name and description, and you click **Import skill**.
+
+### Add the files
+
+Open the skill to add files and write its `SKILL.md`. Editing files and versions works as described in
+[Skills](/workspace/configure/skills).
+
+</Steps>
+
+The new skill is on for the tenant straight away.
+
+## Fields
+
+| Field              | Description                                                                                                                                                  | Required |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| **Unique name**    | Lowercase letters, numbers and single hyphens, starting with a letter, for example `invoice-checker`. Up to 255 characters. To rename it later, change the `name` in its root `SKILL.md`. | Yes      |
+| **Description**    | A short summary of what the skill does. Agents use it to decide when the skill applies.                                                                     | No       |
+| **GitHub URL**     | For **GitHub** only. A public repository, subfolder or raw `SKILL.md` URL. Private repositories are rejected.                                              | Yes      |
+| **Disable record** | Shown when you edit a tenant skill. Turns the skill off everywhere, including agent pickers, until you turn this off again.                                 | No       |
+
+## The list
+
+Each card shows the skill's name, a **Global** badge on the **Platform** tab or a **Tenant** badge on the **Tenant**
+tab, **Enabled** or **Disabled**, its description, when it was created and how many files it has.
+
+| Action                                          | What it does                                                                      |
+| ----------------------------------------------- | --------------------------------------------------------------------------------- |
+| **Open**                                        | Opens the skill's files and version history.                                     |
+| **Enable for tenant** / **Disable for tenant**  | Switches the skill on or off for your tenant.                                    |
+| **Edit**                                        | Changes a tenant skill's description. Shown on tenant skills you created.        |
+| **Delete**                                      | Removes a tenant skill. Shown on tenant skills you created.                      |
+
+Global skills can only be opened and switched on or off for your tenant; their content is managed by the platform.
+
+## Good practice
+
+- Review the **Platform** tab when you set up the tenant, and switch off skills that don't fit your work.
+- Add a skill to the **Tenant** tab when most builders need it. Keep team-specific skills in
+  **Configure › Skills**, shared with that team.
+- Tell builders before you switch off a skill their agents use.
+
+## Troubleshooting
+
+| Problem                                                    | Likely cause                                                             | What to do                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| A platform skill has disappeared from the **Platform** tab. | A super administrator switched it off for every tenant.                  | Contact your platform administrator or Avintra support.          |
+| You can't edit or delete a tenant skill.                    | Another administrator created it.                                        | Ask the person who created it.                                   |
+| "Cannot create skill in the PROD environment."              | The **Prod** environment is selected.                                    | Switch to **Dev** and try again.                                 |
+| A builder can't find a library skill.                       | The skill is switched off for the tenant.                                | Choose **Enable for tenant** on the skill.                       |
+
+## Related
+
+- [Skills](/workspace/configure/skills): builders' own skills, and how to edit skill files.
+- [Skills library](/workspace/multi-tenant/skills-library): the global skills a super administrator manages.
+- [Tool library](/workspace/admin/tool-library): the same choice for library tools.

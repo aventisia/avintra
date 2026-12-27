@@ -1,0 +1,182 @@
+---
+title: Knowledge bases
+description: Store documents and text that agents search before they answer, choose the embedding model, and test what a search returns.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Knowledge bases
+
+A knowledge base holds documents and text that your agents search before they answer, such as product manuals,
+policies or FAQs. Avintra splits each document into chunks, turns every chunk into an embedding, and stores it in a
+vector store. When an agent runs, it looks up the chunks closest to the question and uses them as context.
+
+<PageInfo
+  where="Configure › Knowledge bases"
+  roles="Orchestrator manager, Developer"
+  editions="All editions"
+/>
+
+## How it works
+
+- **You add content in chunks.** Each file or piece of text is split into chunks of the size you choose. The
+  **Chunks** count shows how many each document produced.
+- **The embedding model decides how chunks are matched.** Every chunk is embedded with the knowledge base's
+  **Embedding model**, and searches use the same model.
+- **Agents attach knowledge bases by name.** AI agent nodes in Agent Builder list the knowledge bases the agent
+  searches and how many chunks to fetch. See [Use it in an agent](#use-it-in-an-agent).
+- **Each knowledge base belongs to a space and an environment.** Agents being built and tested search the **Dev**
+  copy; published agents search the **Prod** copy. See [Dev and Prod](/workspace/configure/environments).
+- **Two access lists protect it.** **Share** controls which people can see or change it; **Assign agents** controls
+  which agents can search it. See [Sharing and agent access](/workspace/configure/sharing-and-access).
+
+## Create a knowledge base
+
+<Steps>
+
+### Start in Dev
+
+Go to **Configure › Knowledge bases**, make sure **Dev** is selected, and click **Create knowledge base**.
+
+### Name and describe it
+
+Enter a **Unique name**, such as `product_manuals`, and a **Description** of what it contains.
+
+### Choose the vector store and embedding model
+
+Pick the **Vector store**, then the **Embedding provider** (**OpenAI** or **OpenRouter**) and the **Embedding
+model**. On Enterprise and Community Edition you can turn on **Bring your own API key** and pick the **Credential**
+from the [Vault](/workspace/configure/vault) that holds your provider key.
+
+### Save
+
+Click **Create knowledge base**. Open it from the list to add content.
+
+### Give agents access
+
+From the knowledge base's **⋮** menu, choose **Assign agents** and pick the agents that search it.
+
+</Steps>
+
+## Fields
+
+| Field                      | Description                                                                                                                                             | Required |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **Unique name**            | Up to 255 characters: letters, numbers and underscores (`_`), starting with a letter or underscore. No spaces. Can't be changed after creation.          | Yes      |
+| **Description**            | A short summary of what the knowledge base contains.                                                                                                    | No       |
+| **Vector store**           | Where the embeddings are stored: **pgvector** or **qdrant**. Only **pgvector** knowledge bases can be published to **Prod**.                             | Yes      |
+| **Bring your own API key** | Uses your own provider key instead of the platform-hosted models. Enterprise and Community Edition.                                                     | No       |
+| **Embedding provider**     | **OpenAI** or **OpenRouter**.                                                                                                                           | Yes      |
+| **Credential**             | Shown when **Bring your own API key** is on: the Vault credential that holds your provider key.                                                         | Yes, if shown |
+| **Embedding model**        | For OpenAI: `text-embedding-3-small` or `text-embedding-ada-002`. For OpenRouter: **OpenAI: Text Embedding 3 Small** or **OpenAI: Text Embedding Ada 002**. | Yes      |
+| **Disable record**         | Shown when you edit a knowledge base. Turn it on when it is outdated or no longer needed.                                                               | No       |
+
+<Callout type="warning">
+  Choose the embedding model before you add content. If you change it later, documents already in the knowledge base
+  keep the embeddings from the old model, and searches stop matching them. Delete and add those documents again.
+</Callout>
+
+## Add documents
+
+Open the knowledge base and click **Add file** (or press Ctrl+Alt+N). From the arrow next to it you can also choose
+**Add text**.
+
+<Steps>
+
+### Pick the content
+
+For **Add file**, drop files on the box or click **Choose file**. Supported formats are PDF, DOCX and TXT, up to
+50 MB per file. For **Add text**, paste the text into **Text content**; it is saved as a text file named after its
+first words.
+
+### Set the chunking
+
+Set **Chunk size** and **Chunk overlap**, both in characters. The defaults, 500 and 50, suit most documents.
+
+### Upload
+
+Click **Upload** (or **Add text**). Files are processed one at a time; each shows **Registering file...**, then
+**Chunking in progress...**, then **Upload complete** or **Upload failed** with the reason.
+
+</Steps>
+
+| Setting           | Range                                                     |
+| ----------------- | --------------------------------------------------------- |
+| **Chunk size**    | 100 to 8,000 characters. Default 500.                     |
+| **Chunk overlap** | 0 up to 20% of the chunk size. Default 50.                |
+
+Smaller chunks give more precise matches; larger chunks keep more context together. The overlap repeats the end of
+one chunk at the start of the next, so a sentence split between chunks can still be found.
+
+The **Files** table lists each document with its **File/document name**, **Chunks**, **Status**, **Created by** and
+**Created on**. **Status** is **Completed** once the chunks are stored, or **Failed** if processing stopped. Use the
+delete button on a row to remove a document and its chunks.
+
+## Test a search
+
+The **Test chunks retrieval** panel on the knowledge base's page runs a search without an agent. Type a query, set the
+**Number of chunks** to return (1 to 100) and the **Score threshold** (0 to 1), and click **Retrieve**. The
+**Retrieved chunks** list shows the matching passages. Use it to check that a document was added and to find a
+sensible threshold before you set up the agent.
+
+## Use it in an agent
+
+In Agent Builder, AI agent nodes have a **Knowledge base** section. Add the knowledge bases the agent should search,
+then set **Retrieval**:
+
+| Setting                 | What it does                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------ |
+| **Chunks per lookup**   | How many chunks the agent fetches per search, from 1 to 100. Default 5.              |
+| **Relevance threshold** | From 0 to 1. Passages scoring below the threshold are skipped. Default 0.1.          |
+
+Only knowledge bases assigned to the agent, or open to any agent, appear in the list. See the
+[Agent Builder reference](/agent-builder).
+
+## Knowledge bases in Prod
+
+When you publish an agent, Avintra copies the knowledge bases it uses into **Prod**, including their documents and
+chunks, agent assignments and sharing. Publishing again adds documents that are new in **Dev**; it doesn't remove
+documents from **Prod** that you deleted in **Dev**.
+
+In **Prod**, nobody can create a knowledge base, add documents or assign agents, and only Orchestrator managers can
+edit one.
+
+## The list
+
+The page shows a card for each knowledge base you own or that is shared with you, with its name, your access level,
+a **Restricted** label when it is limited to selected agents, its description and its creation date. Click a card to
+open it. Each card has a **⋮** menu:
+
+| Action            | What it does                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------- |
+| **Open**          | Opens the knowledge base's page.                                                      |
+| **Edit**          | Changes the description, vector store or embedding settings.                          |
+| **Assign agents** | Chooses which agents can search it. Not available in **Prod**.                        |
+| **Share**         | Gives people access to it.                                                            |
+| **Delete**        | Removes the knowledge base, its chunks, its sharing and its agent assignments.        |
+| **Remove access** | For a knowledge base shared with you: removes it from your list.                      |
+
+## Good practice
+
+- Keep one topic per knowledge base, such as HR policies or product manuals, and attach only the ones an agent needs.
+- Remove outdated documents so agents don't quote old versions.
+- Use **Test chunks retrieval** with real questions before you publish.
+- Don't upload documents with sensitive personal data unless you are allowed to share them.
+
+## Troubleshooting
+
+| Problem                                                    | Likely cause                                                                   | What to do                                                                                   |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| A file shows **Upload failed**.                            | It is over 50 MB, password-protected, or has no extractable text.              | Use a smaller or unprotected file, or paste the text with **Add text**.                      |
+| Upload fails with a message about the embedding credential. | The credential saved on the knowledge base was deleted or renamed.            | Edit the knowledge base and pick a valid **Credential**.                                     |
+| The agent doesn't use the documents.                       | The threshold is too high, or the knowledge base isn't attached to the node.   | Lower **Relevance threshold**, test with **Test chunks retrieval**, and check the node.     |
+| The knowledge base doesn't appear in the agent's node.     | It isn't assigned to the agent, or it is in another space.                     | Use **Assign agents**, and check the space you are in.                                       |
+| Publishing fails because the knowledge base uses qdrant.   | Only **pgvector** knowledge bases can be copied to **Prod**.                   | Create a **pgvector** knowledge base with the same content and use it in the agent.          |
+| The published agent doesn't know a new document.           | You added it in **Dev** after the last publish.                                | Publish the agent again.                                                                     |
+
+## Related
+
+- [Vault](/workspace/configure/vault): the credential for your own embedding key.
+- [Sharing and agent access](/workspace/configure/sharing-and-access): who can use a knowledge base, and which agents.
+- [Dev and Prod](/workspace/configure/environments): how knowledge bases move to production.
+- [Agent Builder reference](/agent-builder): AI agent nodes.

@@ -1,0 +1,129 @@
+---
+title: Dev and Prod
+description: Keep test and production settings apart. Build with Dev resources; publishing copies them to Prod, where only Orchestrator managers can edit.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Dev and Prod
+
+Every resource under **Configure** exists in two environments. **Dev** is where you create resources and test
+agents with them. **Prod** holds the copies that published agents use. Keeping the two apart lets builders test with
+sandbox accounts and sample data while production runs with live accounts that only Orchestrator managers can change.
+
+<PageInfo
+  where="Configure › Dev / Prod switch"
+  roles="Everyone who can open a Configure page; editing in Prod needs Orchestrator manager"
+  editions="All editions"
+/>
+
+## How it works
+
+- **Each environment has its own copy.** A credential, queue, key, knowledge base, skill or tool in **Dev** and its
+  copy in **Prod** share a name but have their own values, settings, agent assignments and sharing.
+- **The agent version decides which copy is used.** Agents being built and tested in Agent Builder use **Dev**
+  resources. Published agents use **Prod** resources, whether they run from a trigger, a schedule, chat or the API.
+- **Publishing creates the Prod copies.** You never create resources in **Prod** yourself: publishing an agent copies
+  every resource it uses from **Dev**. See [What publishing copies](#what-publishing-copies).
+- **Prod is protected.** In **Prod**, nobody can create or delete resources, and only Orchestrator managers can edit
+  them.
+
+## Switch environment
+
+The **Dev** / **Prod** switch sits next to the **Configure** heading in the sidebar. Click **Dev** or **Prod**; every
+Configure page then shows and changes the records of that environment.
+
+Avintra remembers your choice for your account in this browser, and starts in **Dev** the first time.
+
+When **Prod** is selected, a banner at the top of each Configure page reads "You're in **PROD** mode. Some actions
+are restricted.", and the switch turns amber so the environment is hard to miss.
+
+## What is blocked in Prod
+
+| Action                    | In Dev                                  | In Prod                                                                 |
+| ------------------------- | --------------------------------------- | ----------------------------------------------------------------------- |
+| Create                    | Anyone whose role can open the page.    | Nobody. **Create** buttons are disabled.                                |
+| View                      | People the resource is shared with.     | People the resource is shared with.                                     |
+| Edit                      | People with **Can edit** or **Owner** access. | Orchestrator managers only.                                       |
+| Delete                    | People with **Owner** access.           | Nobody.                                                                 |
+| Share                     | People with **Owner** access.           | People with **Owner** access.                                           |
+| Assign agents             | People who can edit the resource.       | Not available from the menu.                                            |
+| Skill file changes        | People who can edit the skill.          | Nobody: adding, editing, renaming and deleting files, script settings and reverting versions are locked. |
+
+You also can't delete a **Dev** resource that has a **Prod** copy with the same name: "Cannot delete … because a
+published (PROD) version with the same name exists." This protects the resource a published agent depends on.
+
+## What publishing copies
+
+When you publish an agent from Agent Builder, the publish timeline shows each step:
+
+<Steps>
+
+### Collect referenced resources
+
+Avintra lists the credentials, queues, tools, knowledge bases, skills and keys the agent uses, by name.
+
+### Check Dev access
+
+For each group, Avintra checks that the agent is assigned to every restricted resource it uses in **Dev**.
+
+### Clone Production resources
+
+Each resource that has no **Prod** copy yet is copied from **Dev**, with its values, its agent assignments and the
+people it is shared with. Knowledge bases bring their processed content and skills bring their files. For a resource
+that already has a **Prod** copy, only the agent assignments and people that **Dev** has and **Prod** lacks are added.
+
+### Check Production access
+
+Avintra checks the agent's access again against the **Prod** copies.
+
+### Finalize and mark published
+
+The version is marked as published. Orchestrator managers get a notification.
+
+</Steps>
+
+If any step fails, nothing is published and you can safely try again. Publishing an already published version runs
+the same steps again and creates any **Prod** copy that is missing.
+
+<Callout type="warning">
+  Copying is add-only. Publishing never overwrites the values of a **Prod** copy that already exists, never removes
+  agent assignments or people from it, and never opens a **Prod** copy that is restricted to selected agents. To change
+  a **Prod** value, an Orchestrator manager edits it in **Prod**.
+</Callout>
+
+Triggers aren't copied. A trigger stays in **Dev** and starts the agent version you pick; a published version then
+uses **Prod** resources. See [Triggers](/workspace/configure/triggers).
+
+## A recommended way to work
+
+1. **Build with test values in Dev.** Create credentials for sandbox accounts, keys with test URLs and queues with
+   sample items. Assign them to the agent and test in Agent Builder.
+2. **Publish.** The first publish copies every resource into **Prod** with the same test values.
+3. **Set production values in Prod.** An Orchestrator manager switches to **Prod**, edits each copied credential and
+   key, and enters the live values, such as the production CRM account.
+4. **Keep iterating in Dev.** Later changes to **Dev** values don't reach **Prod**, so builders can keep testing
+   without touching production. When a new version uses a new resource, publishing copies just that resource.
+
+<Callout type="info">
+  Because publishing doesn't overwrite **Prod**, a change you make in **Dev** to a resource that already has a **Prod**
+  copy, such as a new field in a queue's schema, must also be made in **Prod** by an Orchestrator manager.
+</Callout>
+
+## Troubleshooting
+
+| Problem                                                         | Likely cause                                                        | What to do                                                                     |
+| --------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| "Cannot create … in the PROD environment."                      | **Prod** is selected.                                               | Switch to **Dev** and create the resource there.                               |
+| "Only OM users can edit … in PROD mode."                        | You aren't an Orchestrator manager.                                 | Ask an Orchestrator manager to make the change.                                |
+| You can't delete a resource in **Dev**.                         | A **Prod** copy with the same name exists.                          | Leave it, or retire the published agents that use it first.                    |
+| The published agent still uses an old value.                    | You edited **Dev**; published agents use **Prod**.                  | Edit the **Prod** copy, as an Orchestrator manager.                            |
+| Publishing fails at "Check Production access".                  | The agent isn't assigned to the **Prod** copy of a resource.        | Assign the agent to the resource in **Dev** and publish again; publishing adds the assignment to **Prod**. |
+| A resource you expected is missing in **Prod**.                 | No published agent uses it yet.                                     | Publish an agent that uses it.                                                 |
+
+## Related
+
+- [Configure](/workspace/configure): what each Configure page holds.
+- [Sharing and agent access](/workspace/configure/sharing-and-access): the access lists that publishing checks.
+- [Vault](/workspace/configure/vault): production credentials.
+- [Roles and permissions](/get-started/roles-and-permissions): what an Orchestrator manager can do.

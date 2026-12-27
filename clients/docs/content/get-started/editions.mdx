@@ -1,0 +1,118 @@
+---
+title: Editions and plans
+description: Compare Avintra Cloud, Enterprise and Community Edition, the Starter and Pro plans, credits, and which workspace features each one includes.
+---
+
+import { Callout } from "nextra/components";
+
+# Editions and plans
+
+Avintra comes in three editions. They share the same workspace, Agent Builder and Desktop App; they differ in who
+hosts Avintra, how you pay, and a few features. The docs mark each page with the editions that include it.
+
+| Edition               | Hosted by                         | In short                                                                                     |
+| --------------------- | --------------------------------- | -------------------------------------------------------------------------------------------- |
+| **Avintra Cloud**     | Aventisia                         | Sign up and start. Choose the **Starter** or **Pro** plan; usage is measured in credits.     |
+| **Enterprise**        | You, on your own servers          | Self-hosted with a license from Aventisia, for organizations that need their data in their own environment. |
+| **Community Edition** | You, on your own servers          | Free and self-hosted, for trying Avintra and for small teams. One space and one day of history. |
+
+For plans and prices, see [aventisia.com/pricing](https://aventisia.com/pricing/).
+
+## Avintra Cloud plans
+
+When you create an account on Avintra Cloud, you **Choose your plan**: **Starter** or **Pro**. Your plan sets these
+allowances, which a Tenant administrator can see in **Admin console › Tenant**:
+
+| Allowance             | What it limits                                                         |
+| --------------------- | ---------------------------------------------------------------------- |
+| **Credits**           | How much agents and the assistant can run each month or year.          |
+| **Users**             | How many people can be in your organization.                           |
+| **Spaces**            | How many spaces you can create.                                        |
+| **History retention** | How many days of job, conversation and other run history are kept.    |
+| **Storage**           | How much file storage you can use.                                     |
+| **Published agents**  | How many agents you can publish.                                       |
+
+**Starter** is a small allowance for getting to know Avintra. By default it allows up to 3 users, the single
+**Central** space, 1 day of history and 500 credits a month. **Pro** raises these limits, for example with more
+credits, more users and spaces, and 30 days of history. Check the pricing page for the current figures.
+
+### Credits
+
+On Avintra Cloud, everything that runs uses credits from your organization's balance: the execution time of your
+agents and the model and API usage that goes through Aventisia's keys. **500 credits equal 1 execution hour.**
+
+- The balance is shown as **Credits left** at the bottom of the sidebar and in Agent Builder.
+- Tenant administrators see where credits went in **Admin console › Usage**, and buy more with **Add credits** in
+  **Admin console › Tenant**. See [Usage](/workspace/admin/usage) and [Tenant](/workspace/admin/tenant).
+- When credits run low, Tenant administrators get a notification. See [Notifications](/workspace/admin/notifications).
+
+On Avintra Cloud, agents are connected using Aventisia's model keys, so you don't need your own provider account.
+
+## Enterprise and Community Edition
+
+Both editions run on your own servers. You manage the installation, the email server that sends sign-in codes, and
+the model providers.
+
+- **Models:** a Tenant administrator adds your own provider keys in **Admin console › Models**. See
+  [Models](/workspace/admin/models).
+- **Settings:** sign-in and security settings for the organization are in **Admin console › Preferences**. See
+  [Preferences](/workspace/admin/preferences).
+- **Enterprise** needs a tenant ID and instance key from Aventisia; the server checks the license when it starts and
+  once a day. It keeps 365 days of history by default.
+- **Community Edition** is free and needs no license. It is limited to one **Central** space, which can't be changed,
+  and keeps run history for **1 day**.
+
+## Features by edition
+
+### Workspace
+
+| Feature                                                    | Avintra Cloud | Enterprise | Community Edition |
+| ---------------------------------------------------------- | :-----------: | :--------: | :---------------: |
+| [Home](/workspace/home): chat with the Avintra assistant   | Yes           | Yes        | Yes               |
+| Assistant code sandbox and **Run again** automations       | Yes           | Yes        |                   |
+| [Agents](/workspace/build/agents), [Queues](/workspace/build/queues), [Artifacts](/workspace/build/artifacts) | Yes | Yes | Yes |
+| [Library](/workspace/build/library) and **Save as template** | Yes         |            |                   |
+| [Configure](/workspace/configure): queues, triggers, key store, vault, knowledge bases, skills, tools | Yes | Yes | Yes |
+| [Orchestrator](/workspace/orchestrator): published agents, risk registry, machines, jobs, conversations, API keys | Yes | Yes | Yes |
+| More than one space                                        | Pro           | Yes        |                   |
+
+### Admin console
+
+| Page                                                                                       | Avintra Cloud | Enterprise | Community Edition |
+| ------------------------------------------------------------------------------------------ | :-----------: | :--------: | :---------------: |
+| **Users**, **Spaces**, **Models**, **Voice**, **Credentials**, **Telephony**               | Yes           | Yes        | Yes               |
+| **Skills library**, **Tool library**, **Notifications**, **Archive**                       | Yes           | Yes        | Yes               |
+| **Code audit**                                                                             | Yes           | Yes        |                   |
+| **Tenant** (plan and billing), **Usage**, **Approvals**, **Support**                       | Yes           |            |                   |
+| **Preferences**                                                                            |               | Yes        | Yes               |
+
+On Avintra Cloud, the same organization settings are on the **Preferences** tab of **Admin console › Tenant**.
+
+### Multi-tenant console (Super administrators)
+
+| Page                                                                    | Avintra Cloud | Enterprise | Community Edition |
+| ----------------------------------------------------------------------- | :-----------: | :--------: | :---------------: |
+| **Notifications**, **Credentials**, **Skills library**, **Tool library** | Yes          | Yes        |                   |
+| **Tenants**, **Approvals**, **Subscription plans**, **Credit plans**, **Support** | Yes | |                   |
+
+### Sign-in
+
+| Method                                | Avintra Cloud | Enterprise | Community Edition |
+| ------------------------------------- | :-----------: | :--------: | :---------------: |
+| Email and password, with emailed codes for two-factor authentication | Yes | Yes | Yes |
+| Microsoft Entra ID single sign-on     | Yes           | Yes        |                   |
+| Google and GitHub                     | Yes           |            |                   |
+
+See [Sign in](/get-started/sign-in).
+
+<Callout type="info">
+  On Enterprise, the assistant's code sandbox is optional and is turned on when the installation is set up. Ask your
+  administrator if **Run again** isn't offered.
+</Callout>
+
+## Related
+
+- [Roles and permissions](/get-started/roles-and-permissions): which roles see which pages.
+- [Key concepts](/get-started/key-concepts): tenants, spaces, credits and more.
+- [Usage](/workspace/admin/usage): where credits go on Avintra Cloud.
+- [Pricing](https://aventisia.com/pricing/): plans and prices.
