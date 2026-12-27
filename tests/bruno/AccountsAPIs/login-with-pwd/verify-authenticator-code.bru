@@ -1,0 +1,176 @@
+meta {
+  name: Verify authenticator code
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/verify-authenticator-code
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "challengeId": "{{TWO_FACTOR_CHALLENGE_ID}}",
+    "secretCode": "000000"
+  }
+}
+
+script:pre-request {
+  const axios = require('axios');
+  const CryptoJS = require('crypto-js');
+  const base = bru.getEnvVar('ACCOUNTS_API_BASE_URL');
+  const secret = bru.getEnvVar('MY_AUTHENTICATOR_SECRET');
+  if (!secret) {
+    bru.runner.skipRequest();
+    return;
+  }
+
+  const send = async (config) => {
+    try {
+      return await axios({ ...config, validateStatus: () => true });
+    } catch (error) {
+      if (error.response) return error.response;
+      throw error;
+    }
+  };
+
+  const decodeBase32Hex = (input) => {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    let bits = 0;
+    let value = 0;
+    let hex = '';
+    for (const character of input.replace(/=+$/, '').toUpperCase()) {
+      const index = alphabet.indexOf(character);
+      if (index < 0) throw new Error(`Invalid base32 character ${character}`);
+      value = (value << 5) | index;
+      bits += 5;
+      if (bits >= 8) {
+        bits -= 8;
+        const byte = (value >> bits) & 0xff;
+        hex += (byte < 16 ? '0' : '') + byte.toString(16);
+      }
+    }
+    return hex;
+  };
+
+  const totp = (secretKey, stepOffset = 0) => {
+    const key = CryptoJS.enc.Hex.parse(decodeBase32Hex(secretKey));
+    const counter = Math.floor(Date.now() / 1000 / 30) + stepOffset;
+    const counterHex = counter.toString(16).padStart(16, '0');
+    const digest = CryptoJS.enc.Hex.stringify(CryptoJS.HmacSHA1(CryptoJS.enc.Hex.parse(counterHex), key));
+    const offset = parseInt(digest.slice(-2), 16) & 0x0f;
+    const at = offset * 2;
+    const binary =
+      ((parseInt(digest.slice(at, at + 2), 16) & 0x7f) << 24) |
+      ((parseInt(digest.slice(at + 2, at + 4), 16) & 0xff) << 16) |
+      ((parseInt(digest.slice(at + 4, at + 6), 16) & 0xff) << 8) |
+      (parseInt(digest.slice(at + 6, at + 8), 16) & 0xff);
+    return String(binary % 1000000).padStart(6, '0');
+  };
+
+  const invalidCode = () => {
+    const valid = new Set([-1, 0, 1].map((offset) => totp(secret, offset)));
+    for (let index = 1; index < 1000000; index++) {
+      const candidate = String((index * 7919) % 1000000).padStart(6, '0');
+      if (!valid.has(candidate)) return candidate;
+    }
+    throw new Error('Could not generate an invalid authenticator code');
+  };
+
+  const login = await send({
+    method: 'post',
+    url: `${base}/auth/login`,
+    data: { email: bru.getEnvVar('MY_EMAIL'), pwd: bru.getEnvVar('MY_PWD') }
+  });
+  const challenge = login.data?.data;
+  if (login.status !== 200 || login.data?.message !== 'TwoFA is enabled' || challenge?.method !== 'Authenticator') {
+    throw new Error(`MY_EMAIL must have an enrolled authenticator for MY_AUTHENTICATOR_SECRET: ${login.status} ${JSON.stringify(login.data)}`);
+  }
+
+  const validCode = totp(secret, 0);
+  const wrong = await send({
+    method: 'post',
+    url: `${base}/auth/verify-authenticator-code`,
+    data: { challengeId: challenge.challengeId, secretCode: invalidCode() }
+  });
+
+  bru.setVar('AUTHENTICATOR_WRONG_CODE_STATUS', wrong.status);
+  bru.setVar('AUTHENTICATOR_WRONG_CODE_HAS_SESSION', Boolean(wrong.data?.data?.accessToken));
+  bru.setVar('AUTHENTICATOR_VALID_CODE', validCode);
+  bru.setVar('AUTHENTICATOR_CHALLENGE_ID', challenge.challengeId);
+  req.setBody({ challengeId: challenge.challengeId, secretCode: validCode });
+}
+
+script:post-response {
+  const axios = require('axios');
+  const base = bru.getEnvVar('ACCOUNTS_API_BASE_URL');
+  const results = {
+    wrongStatus: bru.getVar('AUTHENTICATOR_WRONG_CODE_STATUS'),
+    wrongHasSession: bru.getVar('AUTHENTICATOR_WRONG_CODE_HAS_SESSION'),
+    validStatus: res.getStatus(),
+    validHasSession: Boolean(res.getBody()?.data?.accessToken),
+    replayStatus: null,
+    replayHasSession: null
+  };
+
+  if (res.getStatus() === 200 && res.getBody()?.data?.accessToken) {
+    bru.setGlobalEnvVar('ACCESS_TOKEN', res.getBody().data.accessToken);
+
+    const send = async (config) => {
+      try {
+        return await axios({ ...config, validateStatus: () => true });
+      } catch (error) {
+        if (error.response) return error.response;
+        throw error;
+      }
+    };
+
+    const login = await send({
+      method: 'post',
+      url: `${base}/auth/login`,
+      data: { email: bru.getEnvVar('MY_EMAIL'), pwd: bru.getEnvVar('MY_PWD') }
+    });
+    const challengeId = login.data?.data?.challengeId;
+    if (login.status === 200 && challengeId) {
+      const replay = await send({
+        method: 'post',
+        url: `${base}/auth/verify-authenticator-code`,
+        data: { challengeId, secretCode: bru.getVar('AUTHENTICATOR_VALID_CODE') }
+      });
+      results.replayStatus = replay.status;
+      results.replayHasSession = Boolean(replay.data?.data?.accessToken);
+    }
+  }
+
+  bru.setVar('AUTHENTICATOR_CODE_RESULTS', results);
+}
+
+tests {
+  const results = bru.getVar('AUTHENTICATOR_CODE_RESULTS') || {};
+
+  test("rejects a wrong authenticator code without a session", function() {
+    expect(results.wrongStatus).to.equal(400);
+    expect(results.wrongHasSession).to.equal(false);
+  });
+
+  test("accepts a valid authenticator code and creates a session", function() {
+    expect(results.validStatus).to.equal(200);
+    expect(results.validHasSession).to.equal(true);
+  });
+
+  test("rejects replaying the accepted authenticator code", function() {
+    expect(results.replayStatus).to.equal(400);
+    expect(results.replayHasSession).to.equal(false);
+  });
+}
+
+docs {
+  > Generates a six-digit TOTP from `MY_AUTHENTICATOR_SECRET`, opens a fresh password sign-in
+  > challenge, and proves three outcomes: a wrong code answers 400 without a session, a valid code
+  > answers 200 with a session, and replaying the accepted code on a new challenge answers 400.
+  > Requires: `MY_EMAIL`, `MY_PWD` for an account with an enrolled authenticator, and
+  > `MY_AUTHENTICATOR_SECRET` set to that authenticator's base32 setup key. Skipped when
+  > `MY_AUTHENTICATOR_SECRET` is empty.
+}

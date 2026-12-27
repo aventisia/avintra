@@ -1,51 +1,55 @@
-# Overview
-
-## Orchestrator
-
-The Orchestrator is the command center of Avintra it allows you to manage, schedule, and monitor all live automations and AI agents in production. From assigning tasks to machines, managing queues and triggers, to tracking executions and accessing secure resources like keys and secrets, Orchestrator ensures your operations run smoothly, reliably, and at scale.
-It provides complete visibility and control over how your agents perform across the organization.
-
-Orchestrator is a web application that enables you to orchestrate agents in executing repetitive business processes. Orchestrator manages the resources to be used in automation projects and consumed by agents, and access to them through support for hierarchical structuring combined with fine-grained role assignment. It acts as an integration point with third-party solutions and applications.
-
-Its power comes from its capability of managing your entire agent fleet.
-
-In attended automation, Orchestrator ensures the centralized management and correct delivery of package versions to agents for execution.
-
-In unattended automation, Orchestrator allows launching unattended execution on the spot or by setting it up in a preplanned manner with triggers. Orchestrator can distribute the workload to unattended agents and, when allowed to distribute the workload dynamically (with no constraints), can maximize efficiency and optimize agent usage. - Machines - Queues - Triggers - Executions - Key Store - Vault
-
-These tools help orchestrate automation processes across multiple machines and workflows:
-
-#### **Machines**
-
-- Represents the computing resources (on-premise or cloud-based) that execute agents and workflows.
-- Users can register machines, assign workloads, and monitor their availability and status.
-
-#### **Queues**
-
-- Manages task scheduling and distribution across agents and machines.
-- Helps balance workloads and enables prioritization, retry logic, and scalability for high-throughput environments.
-
-#### **Triggers**
-
-- Automates execution of workflows using event-based or time-based triggers.
-- Examples: Trigger a process daily at 8 AM, or when a file is uploaded or an email is received.
-
-#### **Executions**
-
-- Logs and monitors every instance of a workflow or agent execution.
-- Provides detailed insights including:
-- Current and historical execution status (e.g., Running, Success, Failed)
-- Logs, error messages, and audit trails
-- Execution time and performance metrics
-
-#### **Key Store**
-
-- A secure repository to store API keys, credentials, and environment variables.
-- Ensures secrets are accessible only during workflow execution, avoiding hardcoding or manual input.
-
-#### **Vault**
-
-- A robust security layer for storing and managing highly sensitive or encrypted information.
-- Supports access controls, version history, and compliance-grade auditing to meet enterprise security standards.
-
 ---
+title: Orchestrator
+description: The Orchestrator pages, where Orchestrator managers run and govern published agents, their machines, jobs, conversations and API keys.
+---
+
+# Orchestrator
+
+The Orchestrator is where you run and look after agents once they are published. You decide which machines and
+people each agent version gets, record and approve its risks, register the Windows machines that run desktop jobs,
+follow every run, read the conversations people have with your agents, and create the API keys that other systems
+use to reach Avintra.
+
+The Orchestrator is for Orchestrator managers. Open it with **Orchestrator** in the sidebar; its pages then appear in
+the sidebar menu. If you don't see **Orchestrator**, your roles don't include it; see
+[Roles and permissions](/get-started/roles-and-permissions).
+
+## Pages in this section
+
+| Page                                                               | What you do there                                                                                          | Who sees it          | Available in |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- | -------------------- | ------------ |
+| [Published agents](/workspace/orchestrator/published-agents)       | Give each published version machines and people, run it by hand, and disable or archive versions.          | Orchestrator manager | All editions |
+| [Agent risk registry](/workspace/orchestrator/agent-risk-registry) | Assess each agent's risks, record mitigations, and send the assessment for approval.                        | Orchestrator manager | All editions |
+| [Machines](/workspace/orchestrator/machines)                       | See the Windows machines that run desktop jobs, choose their agents, and disable or delete them.           | Orchestrator manager | All editions |
+| [Jobs](/workspace/orchestrator/jobs)                               | Follow every run, start a run by hand, close a stuck job, open its logs and export history.                | Orchestrator manager | All editions |
+| [Conversations](/workspace/orchestrator/conversations)             | Read the chat and voice conversations people have with your agents, with recordings and redaction counts. | Orchestrator manager | All editions |
+| [API keys](/workspace/orchestrator/api-keys)                       | Create and revoke the keys that runners, other systems and the voice widget use to call Avintra.           | Orchestrator manager | All editions |
+
+In the sidebar, **Published agents** appears as **Published**.
+
+## How the pages fit together
+
+1. **A builder publishes an agent** from Agent Builder. Each published version appears in
+   [Published agents](/workspace/orchestrator/published-agents).
+2. **You assess its risks** in the [Agent risk registry](/workspace/orchestrator/agent-risk-registry) and send the
+   assessment to an approver. The registry records the decision; it doesn't stop an agent from being published.
+3. **You give the version what it needs to run.** For desktop agents, register Windows machines in
+   [Machines](/workspace/orchestrator/machines) and assign them to the version. Share chat and voice agents with
+   the people who should use them. Triggers that start the agent are set up in **Configure**; see
+   [Triggers](/workspace/configure/triggers).
+4. **The agent runs.** Every run, whether started by a trigger, a queue or a person, appears in
+   [Jobs](/workspace/orchestrator/jobs). Chats and calls with the agent appear in
+   [Conversations](/workspace/orchestrator/conversations).
+5. **Other systems connect with API keys.** Runners, webhook callers, systems that add queue items and the website
+   [voice widget](/workspace/admin/voice-widget) all authenticate with keys from
+   [API keys](/workspace/orchestrator/api-keys).
+
+When a version is no longer needed, disable or archive it in
+[Published agents](/workspace/orchestrator/published-agents).
+
+## Related
+
+- [Build](/workspace/build): create, test and publish agents.
+- [Configure](/workspace/configure): credentials, queues, triggers and other resources agents use.
+- [Desktop App](/desktop-app): run desktop jobs on a Windows machine.
+- [Roles and permissions](/get-started/roles-and-permissions): which roles see which pages.

@@ -278,6 +278,41 @@ public class CorsairConfigRepository
             .FirstOrDefault();
     }
 
+    public string? GetPersonalOAuthPluginIdForVaultCredentialType(string vaultCredentialType)
+    {
+        if (string.IsNullOrWhiteSpace(vaultCredentialType))
+        {
+            return null;
+        }
+
+        return GetCatalogEntries()?
+            .Where(entry =>
+                string.Equals(entry.VaultCredentialType, NormalizeVaultCredentialType(vaultCredentialType), StringComparison.OrdinalIgnoreCase) &&
+                entry.AuthModes.Any(mode => string.Equals(mode.Mode, "oauth_2", StringComparison.OrdinalIgnoreCase)) &&
+                entry.OAuthConfig is not null)
+            .Select(entry => entry.PluginId)
+            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
+    }
+
+    public string? GetPersonalApiKeyPluginIdForVaultCredentialType(string vaultCredentialType)
+    {
+        if (string.IsNullOrWhiteSpace(vaultCredentialType))
+        {
+            return null;
+        }
+
+        return GetCatalogEntries()?
+            .Where(entry =>
+                string.Equals(entry.VaultCredentialType, NormalizeVaultCredentialType(vaultCredentialType), StringComparison.OrdinalIgnoreCase) &&
+                entry.AuthModes.Any(mode =>
+                    string.Equals(mode.Mode, "api_key", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(mode.Mode, "bot_token", StringComparison.OrdinalIgnoreCase)))
+            .Select(entry => entry.PluginId)
+            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
+    }
+
     /// <summary>
     /// Returns the parsed integration catalog, re-reading it only when the file's
     /// last-write time or length changed since the cached parse.
@@ -350,7 +385,13 @@ public class CorsairConfigRepository
         public string PluginId { get; set; } = string.Empty;
         public string VaultCredentialType { get; set; } = string.Empty;
         public string DefaultAuthMode { get; set; } = string.Empty;
+        public List<CorsairAuthMode> AuthModes { get; set; } = [];
         public System.Text.Json.JsonElement? OAuthConfig { get; set; }
+    }
+
+    private sealed class CorsairAuthMode
+    {
+        public string Mode { get; set; } = string.Empty;
     }
 
     /// <summary>

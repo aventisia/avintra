@@ -1,0 +1,130 @@
+---
+title: Notifications
+description: Send announcements to users in every tenant, in chosen tenants, or with chosen roles, in the workspace or by email, now or on a schedule.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Notifications
+
+Use this page to tell people across the platform about something that affects them, such as planned maintenance, a
+new feature or a change to plans. A notification can go to every user, to all users of chosen tenants, to users with
+chosen roles, or to named people, and it can be sent now, later or on a repeating schedule.
+
+<PageInfo
+  where="Multi-tenant console › Notifications"
+  roles="Super administrator"
+  editions="Avintra Cloud, Enterprise"
+/>
+
+## How it works
+
+- **You reach across tenants.** A tenant administrator can only notify their own tenant from
+  [Admin console › Notifications](/workspace/admin/notifications). From here you can reach users in any tenant.
+- **People see notifications in the workspace, by email or both.** In the workspace, notifications appear under
+  **Notifications** in the account menu, with a count of unread ones.
+- **Sent notifications are final.** Once a notification has been sent, you can view it but no longer edit or delete
+  it. A scheduled notification can be changed until it goes out.
+- **These are your own messages.** Avintra also sends automatic notifications, such as low credit warnings and
+  subscription renewals. Those are not listed or managed here.
+
+## Send a notification
+
+<Steps>
+
+### Open Notifications
+
+Open the account menu, choose **Multi-tenant console**, then **Notifications**, and click **Create**.
+
+### Write the message
+
+Enter the **Message**, and optionally a **Title** and an **Action URL** that opens when someone clicks the
+notification. Pick a **Type**, such as **Warning** for maintenance, and a **Delivery channel**.
+
+### Choose the audience
+
+Choose who receives it in **Audience**:
+
+- **All users**: every user in every tenant.
+- **Selected users**: search for people in any tenant and pick them.
+- **Selected roles**: users who hold any of the roles you pick.
+- **Selected tenants**: all users of the tenants you pick.
+
+### Choose when to send it
+
+Leave **Send at** empty to send it now, or pick a time in the future. To repeat it, choose **Daily**, **Weekly**
+or **Monthly** in **Repeat**, then the days and an **End repeat on** date.
+
+### Create it
+
+Click **Create notification**. It is sent at once, or listed as scheduled until its time comes.
+
+</Steps>
+
+<Callout type="info">
+  A repeating notification needs both a **Send at** time, which is when the first one goes out, and an **End repeat
+  on** date.
+</Callout>
+
+## Fields
+
+| Field                | Description                                                                                                      | Required |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------- | -------- |
+| **Title**            | A short heading. Letters and spaces only, up to 200 characters.                                                  | No       |
+| **Message**          | The text people read. Up to 500 characters.                                                                      | Yes      |
+| **Action URL**       | A link opened when the notification is clicked, for example a status page.                                      | No       |
+| **Type**             | **Information** (the default), **Warning**, **Alert** or **Reminder**.                                          | Yes      |
+| **Delivery channel** | **Platform** (in the workspace, the default), **Email**, or **Both**.                                           | Yes      |
+| **Audience**         | **All users**, **Selected users**, **Selected roles** or **Selected tenants**.                                  | Yes      |
+| **Users**            | Shown for **Selected users**. Search and pick people from any tenant.                                           | Depends  |
+| **Roles**            | Shown for **Selected roles**. Only users who hold one of these roles receive it.                                | Depends  |
+| **Tenants**          | Shown for **Selected tenants**. Every user of these tenants receives it.                                        | Depends  |
+| **Send at**          | When to send it. Leave empty to send immediately. It must be in the future.                                     | No       |
+| **Repeat**           | **None**, **Daily**, **Weekly** or **Monthly**.                                                                  | No       |
+| **Weekdays**         | Shown for **Weekly**. The days of the week to send it.                                                          | Depends  |
+| **Days of month**    | Shown for **Monthly**. The days of the month to send it.                                                        | Depends  |
+| **End repeat on**    | Shown when the notification repeats. The date after which it stops.                                             | Depends  |
+
+## The list
+
+| Column         | What it shows                                                      |
+| -------------- | ------------------------------------------------------------------ |
+| **Title**      | The notification's title.                                          |
+| **Message**    | The text of the notification.                                      |
+| **Type**       | **Information**, **Warning**, **Alert** or **Reminder**.           |
+| **Status**     | **Draft**, **Scheduled**, **Sent** or **Failed**.                  |
+| **Tenants**    | How many tenants it reaches.                                       |
+| **Recipients** | How many people it reaches.                                        |
+| **Created on** | When it was created.                                               |
+
+| Action     | What it does                                                                |
+| ---------- | --------------------------------------------------------------------------- |
+| **View**   | Shows the notification and its audience.                                    |
+| **Edit**   | Changes the notification. Not available once it has been sent.              |
+| **Delete** | Removes the notification. Not available once it has been sent.              |
+
+To delete several notifications that haven't been sent, select them and click **Delete** in the bar that appears.
+
+## Good practice
+
+- Use **Selected tenants** or **Selected roles** when a message only concerns some customers. Notifications people
+  can ignore teach them to ignore all of them.
+- Announce maintenance a day ahead with a scheduled **Warning**, and add the start and end times in the message.
+- Use **Both** for anything people must not miss, such as a change to prices or plans.
+- Add an **Action URL** when there is more to read, instead of a long message.
+
+## Troubleshooting
+
+| Problem                                                   | Likely cause                                                    | What to do                                              |
+| --------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------- |
+| "Title can only contain alphabetic characters."           | The title has digits or punctuation.                            | Use letters and spaces only, or leave the title empty.  |
+| "Scheduled send time must be in the future."              | **Send at** is in the past.                                     | Pick a later time, or clear it to send now.             |
+| "An end date is required for recurring notifications."    | **Repeat** is set but **End repeat on** is empty.               | Pick an end date.                                       |
+| **Edit** and **Delete** are disabled.                     | The notification has been sent.                                 | Create a new notification with the correction.          |
+| Someone didn't get the email.                             | The delivery channel is **Platform**, or the email was filtered. | Use **Email** or **Both**, and ask them to check spam.  |
+
+## Related
+
+- [Notifications](/workspace/admin/notifications): notifications a tenant administrator sends to their tenant.
+- [Tenants](/workspace/multi-tenant/tenants): the tenants you can target.
+- [Roles and permissions](/get-started/roles-and-permissions): the roles you can target.

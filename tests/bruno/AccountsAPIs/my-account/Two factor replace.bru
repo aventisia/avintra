@@ -1,0 +1,85 @@
+meta {
+  name: Two factor replace
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/me/two-factor/replace
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "secretCode": "000000"
+  }
+}
+
+script:pre-request {
+  const CryptoJS = require('crypto-js');
+  const secret = bru.getEnvVar("MY_AUTHENTICATOR_SECRET");
+  if (!secret) {
+    bru.runner.skipRequest();
+    return;
+  }
+
+  const decodeBase32Hex = (input) => {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    let bits = 0;
+    let value = 0;
+    let hex = '';
+    for (const character of input.replace(/=+$/, '').toUpperCase()) {
+      const index = alphabet.indexOf(character);
+      if (index < 0) throw new Error(`Invalid base32 character ${character}`);
+      value = (value << 5) | index;
+      bits += 5;
+      if (bits >= 8) {
+        bits -= 8;
+        const byte = (value >> bits) & 0xff;
+        hex += (byte < 16 ? '0' : '') + byte.toString(16);
+      }
+    }
+    return hex;
+  };
+
+  const totp = (secretKey, stepOffset = 0) => {
+    const key = CryptoJS.enc.Hex.parse(decodeBase32Hex(secretKey));
+    const counter = Math.floor(Date.now() / 1000 / 30) + stepOffset;
+    const counterHex = counter.toString(16).padStart(16, '0');
+    const digest = CryptoJS.enc.Hex.stringify(CryptoJS.HmacSHA1(CryptoJS.enc.Hex.parse(counterHex), key));
+    const offset = parseInt(digest.slice(-2), 16) & 0x0f;
+    const at = offset * 2;
+    const binary =
+      ((parseInt(digest.slice(at, at + 2), 16) & 0x7f) << 24) |
+      ((parseInt(digest.slice(at + 2, at + 4), 16) & 0xff) << 16) |
+      ((parseInt(digest.slice(at + 4, at + 6), 16) & 0xff) << 8) |
+      (parseInt(digest.slice(at + 6, at + 8), 16) & 0xff);
+    return String(binary % 1000000).padStart(6, '0');
+  };
+
+  req.setBody({ secretCode: totp(secret, 1) });
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("AUTHENTICATOR_SETUP_KEY", res.getBody().data.secretKey);
+  }
+}
+
+tests {
+  test("accepts a current authenticator code and returns a new setup key", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody().data;
+    expect(data.secretKey).to.match(/^[A-Z2-7]{32}$/);
+    expect(data.otpauthUri).to.contain(`secret=${data.secretKey}`);
+  });
+}
+
+docs {
+  > Verifies a current code from the active authenticator and starts a replacement setup. The code is
+  > generated from `MY_AUTHENTICATOR_SECRET`; the old authenticator keeps working until the new setup
+  > is confirmed, and the returned setup key replaces `AUTHENTICATOR_SETUP_KEY` for confirmation.
+  > Skipped when `MY_AUTHENTICATOR_SECRET` is missing; requires an account with that authenticator
+  > already enrolled.
+}

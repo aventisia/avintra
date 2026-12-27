@@ -25,6 +25,7 @@ import {
   syncEscalationRules,
 } from "../utils/voice-builder.util";
 import { syncManagerAgents } from "../utils/voice-handover.util";
+import { VoiceAnalysisSection } from "./VoiceAnalysisSection";
 import { VoiceBuilderSection } from "./VoiceBuilderSection";
 import { VoiceContextSection } from "./VoiceContextSection";
 import { VoiceEngineSection } from "./VoiceEngineSection";
@@ -206,6 +207,7 @@ export const VoiceBuilderForm = ({ onRetry }: { onRetry: () => void }) => {
           </VoiceBuilderSection>
           <VoiceHandoverSection />
           <VoicePrivacySection renderField={renderField} renderModelField={renderModelField} />
+          <VoiceAnalysisSection renderModelField={renderModelField} />
         </Form>
       </div>
     </Tabs>

@@ -11,34 +11,26 @@ import { ToolIcon } from "./ToolIcon";
 
 type LibraryToolCardProps = {
   tool: ToolDto;
-  /** The user's catalog entry for this tool, when the catalog knows it. */
   entry?: ConnectorToolDto;
   isBusy: boolean;
-  onAdd: () => void;
   onConnect: () => void;
   onRemove: () => void;
 };
 
-/**
- * One tenant-enabled library tool: Add puts it in the catalog (Home list),
- * Connect attaches the credential, Remove from catalog drops it from the catalog.
- * Tools the tenant switched off render muted without an action; connected
- * tools are managed from the Connected section above.
- */
+/** One tenant-enabled library tool whose Connect action adds and connects inline. */
 export const LibraryToolCard = ({
   tool,
   entry,
   isBusy,
-  onAdd,
   onConnect,
   onRemove,
 }: LibraryToolCardProps) => {
   const toolId = tool.id ?? "";
   const isAdded = Boolean(entry?.isAdded);
   const isConnected = isConnectorReady(entry);
-  const isPending = isAdded && !isConnected;
   const tenantOn = tool.isActive && !tool.isDisabled;
   const needsAdmin = Boolean(entry && needsAdminOAuthApp(entry) && !isConnected);
+  const unsupported = entry?.connectionState === "Unsupported";
 
   return (
     <div
@@ -72,7 +64,7 @@ export const LibraryToolCard = ({
                     : "border-line bg-sunken text-muted-foreground opacity-70",
               )}
             >
-              {isConnected ? "Connected" : isPending ? "Added" : tenantOn ? "Available" : "Off"}
+              {isConnected ? "Connected" : isAdded ? "Added" : tenantOn ? "Available" : "Off"}
             </span>
           </div>
           <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
@@ -91,65 +83,33 @@ export const LibraryToolCard = ({
             Connected{entry?.credentialName ? ` with ${entry.credentialName}` : ""}. Manage it in
             Connected above.
           </p>
-        ) : isPending ? (
-          needsAdmin ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] font-medium text-warn">
-                <WarningCircleIcon className="size-4 shrink-0" />
-                Ask your admin to set up {tool.name}
-              </p>
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={onRemove}
-                className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted-foreground transition-colors hover:text-bad disabled:opacity-60"
-              >
-                Remove
-              </button>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={onConnect}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-3 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-hover disabled:opacity-60"
-              >
-                Connect
-              </button>
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={onRemove}
-                className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted-foreground transition-colors hover:text-bad disabled:opacity-60"
-              >
-                Remove
-              </button>
-            </div>
-          )
         ) : needsAdmin ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[12px] font-medium text-warn">
-              <WarningCircleIcon className="size-4 shrink-0" />
-              Ask your admin to set up {tool.name}
-            </p>
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={onAdd}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-3 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-hover disabled:opacity-60"
-            >
-              Add
-            </button>
-          </div>
+          <p className="flex items-center gap-1.5 text-[12px] font-medium text-warn">
+            <WarningCircleIcon className="size-4 shrink-0" />
+            Ask your admin to set up {tool.name}
+          </p>
+        ) : unsupported ? (
+          <p className="text-[12px] text-muted-foreground">
+            This provider is not available for personal connections yet.
+          </p>
         ) : (
           <button
             type="button"
-            disabled={isBusy}
-            onClick={onAdd}
+            disabled={isBusy || !entry}
+            onClick={onConnect}
             className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-3 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-hover disabled:opacity-60"
           >
-            Add
+            Connect
+          </button>
+        )}
+        {isAdded && !isConnected && (
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onRemove}
+            className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted-foreground transition-colors hover:text-bad disabled:opacity-60"
+          >
+            Remove
           </button>
         )}
       </div>

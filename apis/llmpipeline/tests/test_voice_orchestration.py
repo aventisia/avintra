@@ -25,6 +25,7 @@ import pytest
 from livekit.agents import AutoSubscribe, llm, stt
 from livekit.plugins import elevenlabs
 
+from voice_agent.call_analysis import CallAnalysis
 from voice_agent import session_runtime, stt_adapter
 from app.features.litellm.tts.litellm_tts_provider import LiteLLMTTSProvider
 from voice_agent.chat_bridge import VoiceChatBridge, VoiceTurnFrame, build_voice_llm_request
@@ -223,6 +224,7 @@ class _FakeJobContext:
         return self.caller
 
     def add_shutdown_callback(self, callback) -> None:
+        assert callback.__code__, "LiveKit registers only functions and methods"
         self.shutdown_callbacks.append(callback)
 
     def shutdown(self, reason: str) -> None:
@@ -962,6 +964,143 @@ def test_ai_first_speaks_the_resolved_introduction_and_wires_the_pipeline(
     assert closed["reason"] == "participant_disconnected"
     assert closed["code"] == WS_CLOSE_NORMAL
     assert events[-1] is closed
+
+
+def test_an_analyzed_call_is_marked_at_the_end_and_analyzed_only_after_teardown(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+    _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
+    saved: list[str] = []
+
+    async def save(_self, analysis) -> None:
+        saved.append(analysis["status"])
+
+    async def analyze(_self) -> dict:
+        assert ctx.deleted_rooms == 1
+        return {}
+
+    monkeypatch.setattr(CallAnalysis, "_save", save)
+    monkeypatch.setattr(CallAnalysis, "_analyze", analyze)
+
+    asyncio.run(run_session(ctx, _claims(), _settings(analysis={"enabled": True})))
+    assert saved == ["pending"]
+
+    asyncio.run(ctx.shutdown_callbacks[-1]())
+    assert saved == ["pending", "completed"]
+
+
+def test_a_call_cancelled_after_its_transcript_was_saved_is_still_analyzed(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+    _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
+    saved: list[str] = []
+
+    async def save(_self, analysis) -> None:
+        saved.append(analysis["status"])
+
+    async def analyze(_self) -> dict:
+        return {}
+
+    async def scenario() -> None:
+        slow_step = asyncio.Event()
+
+        async def hang(_ctx) -> None:
+            slow_step.set()
+            await asyncio.sleep(60)
+
+        monkeypatch.setattr(session_runtime, "delete_room", hang)
+        call = asyncio.create_task(
+            run_session(ctx, _claims(), _settings(analysis={"enabled": True}))
+        )
+        await asyncio.wait_for(slow_step.wait(), timeout=10)
+        call.cancel()
+        await asyncio.gather(call, return_exceptions=True)
+        await ctx.shutdown_callbacks[-1]()
+
+    monkeypatch.setattr(CallAnalysis, "_save", save)
+    monkeypatch.setattr(CallAnalysis, "_analyze", analyze)
+    asyncio.run(scenario())
+
+    assert saved == ["pending", "completed"]
+
+
+def test_the_analysis_waits_for_the_transcript_redaction():
+    steps: list[str] = []
+
+    async def redact() -> None:
+        await asyncio.sleep(0.01)
+        steps.append("redacted")
+
+    async def run() -> None:
+        steps.append("analyzed")
+
+    async def scenario() -> None:
+        await session_runtime._analyze_call(
+            SimpleNamespace(
+                is_transcript_written=True,
+                transcript_redaction_close=asyncio.create_task(redact()),
+                analysis=SimpleNamespace(run=run),
+            )
+        )
+
+    asyncio.run(scenario())
+    assert steps == ["redacted", "analyzed"]
+
+
+def test_a_transcript_still_being_written_is_never_analyzed(monkeypatch, voice_persistence):
+    ctx = _FakeJobContext()
+    saved: list[str] = []
+
+    async def save(_self, analysis) -> None:
+        saved.append(analysis["status"])
+
+    async def scenario() -> None:
+        writing = asyncio.Event()
+
+        async def hang() -> None:
+            writing.set()
+            await asyncio.sleep(60)
+
+        async def run_pipeline(session) -> None:
+            session.realtime_transcript = SimpleNamespace(aclose=hang)
+
+        monkeypatch.setattr(session_runtime, "run_pipeline_session", run_pipeline)
+        call = asyncio.create_task(
+            run_session(ctx, _claims(), _settings(analysis={"enabled": True}))
+        )
+        await asyncio.wait_for(writing.wait(), timeout=10)
+        call.cancel()
+        await asyncio.gather(call, return_exceptions=True)
+        await ctx.shutdown_callbacks[-1]()
+
+    monkeypatch.setattr(CallAnalysis, "_save", save)
+    asyncio.run(scenario())
+    assert saved == ["pending", "failed"]
+
+
+def test_a_teardown_cut_off_before_the_transcript_marks_the_analysis_failed(
+    monkeypatch, voice_persistence
+):
+    ctx = _FakeJobContext()
+    _fake_agent_session(monkeypatch, on_start=_disconnect_on_start(ctx))
+    saved: list[str] = []
+
+    async def save(_self, analysis) -> None:
+        saved.append(analysis["status"])
+
+    async def hang(_session) -> None:
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(CallAnalysis, "_save", save)
+    monkeypatch.setattr(session_runtime, "_finish", hang)
+    monkeypatch.setattr(session_runtime, "FINISH_TIMEOUT_SECONDS", 0.01)
+
+    asyncio.run(run_session(ctx, _claims(), _settings(analysis={"enabled": True})))
+
+    asyncio.run(ctx.shutdown_callbacks[-1]())
+    assert saved == ["failed"]
 
 
 def test_a_pipeline_call_warms_the_speech_provider_and_chat_graph_at_start(

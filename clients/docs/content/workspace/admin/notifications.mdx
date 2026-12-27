@@ -1,0 +1,142 @@
+---
+title: Notifications
+description: Send announcements to people in your tenant, schedule or repeat them, and choose which automatic notifications Avintra sends and how.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Notifications
+
+Notifications has two jobs. In **Manual** mode you write announcements to people in your tenant, such as planned
+maintenance or a new agent they can use, and send them now, later or on a schedule. In **Auto** mode you choose
+which notifications Avintra sends by itself, such as a low credit warning, and whether they arrive in the app, by
+email or both.
+
+<PageInfo where="Admin console › Notifications" roles="Tenant administrator" editions="All editions" />
+
+## How it works
+
+- **Two delivery channels.** **Platform** notifications appear under the bell in the workspace. **Email**
+  notifications go to the person's email address. **Both** sends each notification both ways.
+- **Manual notifications reach your own tenant only.** You can send to everyone, to chosen people or to everyone
+  with chosen roles.
+- **Automatic notifications follow events.** Four kinds can be turned on or off: low credit, subscription renewal,
+  agent published, and agent risk assessment approval. All are on by default.
+- **No job failure alerts.** Avintra doesn't send a notification when a job fails. Check
+  [Jobs](/workspace/orchestrator/jobs) for failed runs.
+
+Use the **Manual** / **Auto** switch next to the page heading to move between the two.
+
+## Send a notification
+
+<Steps>
+
+### Start a notification
+
+On **Manual**, click **Create**.
+
+### Write it
+
+Enter a **Title** and a **Message**. Add an **Action URL** if the notification should open a page when clicked.
+Choose a **Type** (**Information**, **Warning**, **Alert** or **Reminder**) and a **Delivery channel**.
+
+### Choose the audience
+
+In **Audience**, pick **All users**, **Selected users** or **Selected roles**. For selected users, search for and add
+the people in **Users**. For selected roles, pick the **Roles**; only people who hold one of them receive it.
+
+### Choose when it is sent
+
+Leave **Send at** empty to send it straight away, or pick a date and time. To repeat it, choose a **Repeat** value
+and fill in the fields that appear.
+
+### Create it
+
+Click **Create notification**.
+
+</Steps>
+
+## Fields
+
+| Field                | Description                                                                                              | Required |
+| -------------------- | -------------------------------------------------------------------------------------------------------- | -------- |
+| **Title**            | The subject line. Letters and spaces only, up to 200 characters.                                         | No       |
+| **Message**          | The body text, up to 500 characters.                                                                     | Yes      |
+| **Action URL**       | A link opened when the notification is clicked.                                                          | No       |
+| **Type**             | **Information**, **Warning**, **Alert** or **Reminder**.                                                 | Yes      |
+| **Delivery channel** | **Platform**, **Email** or **Both**.                                                                     | Yes      |
+| **Audience**         | **All users**, **Selected users** or **Selected roles**.                                                 | Yes      |
+| **Users**            | The people to notify. Shown for **Selected users**.                                                      | Depends  |
+| **Roles**            | The roles to notify. Shown for **Selected roles**.                                                       | Depends  |
+| **Send at**          | When to send it. Leave empty to send immediately.                                                        | No       |
+| **Repeat**           | **None**, **Daily**, **Weekly** or **Monthly**.                                                          | No       |
+| **Weekdays**         | For weekly notifications: the days of the week it is sent.                                               | Depends  |
+| **Days of month**    | For monthly notifications: the days of the month it is sent.                                             | Depends  |
+| **End repeat on**    | For repeating notifications: the date after which it stops.                                             | No       |
+
+## The list
+
+The **Manual** view lists the notifications you have created. Search by title or message.
+
+| Column         | What it shows                                              |
+| -------------- | ---------------------------------------------------------- |
+| **Title**      | The subject line.                                          |
+| **Message**    | The body text.                                             |
+| **Type**       | **Information**, **Warning**, **Alert** or **Reminder**.   |
+| **Status**     | **Draft**, **Scheduled**, **Sent** or **Failed**.          |
+| **Recipients** | How many people it goes to.                                |
+| **Created on** | When it was created.                                       |
+
+| Action     | What it does                                                         |
+| ---------- | -------------------------------------------------------------------- |
+| **View**   | Shows the notification and its schedule.                             |
+| **Edit**   | Changes it. Not available once it has been sent.                     |
+| **Delete** | Deletes it. Not available once it has been sent.                     |
+
+To delete several notifications at once, show the **Select row** column from the table's view options, select
+them, and use the bar that appears.
+
+<Callout type="info">
+  A sent notification can't be edited or recalled. To correct one, send a new notification.
+</Callout>
+
+## Automatic notifications
+
+Switch to **Auto** to set them up, then click **Save changes**.
+
+| Setting                            | What it does                                                                                                                    |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| **Delivery channel**               | How automatic notifications are delivered: **Platform**, **Email** or **Both** (the default).                                    |
+| **Low credit**                     | Notifies Tenant administrators when the credit balance falls below the **Low credit threshold**.                                 |
+| **Low credit threshold**           | Shown when **Low credit** is on. The balance below which the notification is sent. Must be greater than 0; 1000 by default.     |
+| **Subscription**                   | Notifies Tenant administrators that the subscription is about to renew.                                                         |
+| **Subscription reminder days**     | Shown when **Subscription** is on. How many days before renewal the reminders start. Must be greater than 0; 7 by default.      |
+| **Publish agent**                  | Notifies Orchestrator managers when an agent is published and ready for use.                                                    |
+| **Agent risk assessment approval** | Notifies the designated approver when an agent's risk assessment is submitted for approval. See [Agent risk registry](/workspace/orchestrator/agent-risk-registry). |
+
+**Low credit** and **Subscription** matter on Avintra Cloud, where plans have a credit balance and a renewal date.
+
+## Good practice
+
+- Use **Warning** or **Alert** sparingly, so people notice them.
+- Send to roles rather than lists of people where you can, so new team members are included.
+- For planned maintenance, schedule a **Reminder** the day before with **Send at**.
+- Set the **Low credit threshold** to roughly a week of your usual consumption, which you can see on
+  [Usage](/workspace/admin/usage).
+
+## Troubleshooting
+
+| Problem                                         | Likely cause                                                     | What to do                                                                      |
+| ----------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| **Edit** and **Delete** are disabled.           | The notification has been sent.                                  | Send a new notification instead.                                                |
+| A notification shows **Failed**.                | It couldn't be delivered.                                        | Send it again. On self-hosted installations, ask whoever runs Avintra to check its email settings. |
+| People don't receive emails.                    | The delivery channel is **Platform**.                            | Choose **Email** or **Both**.                                                   |
+| You aren't told when a job fails.               | Avintra has no job failure notifications.                        | Check [Jobs](/workspace/orchestrator/jobs).                                     |
+| The low credit warning never arrives.           | **Low credit** is off, or the threshold is very low.             | Turn it on and raise the **Low credit threshold**.                              |
+
+## Related
+
+- [Tenant](/workspace/admin/tenant): credits and renewal dates on Avintra Cloud.
+- [Usage](/workspace/admin/usage): your credit consumption.
+- [Published agents](/workspace/orchestrator/published-agents): what Orchestrator managers are told about.
+- [Agent risk registry](/workspace/orchestrator/agent-risk-registry): risk assessments and their approvers.

@@ -1,0 +1,32 @@
+meta {
+  name: Two factor setup email code
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/me/two-factor/setup/email-code
+  body: none
+  auth: none
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("SETUP_VERIFICATION_CODE_ID", res.getBody().data.verificationCodeId);
+  }
+}
+
+tests {
+  test("sends a TwoFactorSetup confirmation code", function() {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody().data;
+    expect(data.verificationCodeId).to.be.a("string").and.not.equal("");
+    expect(data.requestType).to.equal("TwoFactorSetup");
+  });
+}
+
+docs {
+  > Sends the emailed confirmation code required before starting authenticator setup. It refuses with
+  > 400 when an authenticator is already enrolled. Put the six-digit emailed code into
+  > `MY_SETUP_EMAIL_CODE` before running `Two factor setup`.
+}

@@ -176,7 +176,7 @@ class AiPiiDetector:
                 openai_text.generate(request, messages, response_format, self._user),
                 timeout=settings.VOICE_PII_REQUEST_TIMEOUT_SECONDS,
             )
-            parsed = _parse_json_object(served.output)
+            parsed = parse_json_object(served.output)
         else:
             result = await asyncio.wait_for(
                 litellm_service.chat_completion(
@@ -233,10 +233,12 @@ def _payload(result: Any) -> dict | None:
     content = getattr(message, "content", None)
     if isinstance(content, dict):
         return content
-    return _parse_json_object(content)
+    return parse_json_object(content)
 
 
-def _parse_json_object(content: Any) -> dict | None:
+def parse_json_object(content: Any) -> dict | None:
+    """Parse a model's JSON object, with or without a code fence, or return None."""
+
     if not isinstance(content, str) or not content.strip():
         return None
     text = content.strip()

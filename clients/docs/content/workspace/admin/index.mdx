@@ -1,1 +1,117 @@
-# Overview
+---
+title: Admin console
+description: The Admin console is where Tenant administrators manage people, spaces, models, voice, credentials, libraries, usage, notifications and support.
+---
+
+import { Callout } from "nextra/components";
+
+# Admin console
+
+The Admin console holds the settings that apply to your whole tenant: who can sign in and what they can reach, which
+AI models and voice services agents use, which shared credentials, skills and tools exist, and how you keep track of
+usage, approvals and history. Most of it is for Tenant administrators. Orchestrator managers also see the two
+libraries.
+
+## Open the Admin console
+
+Click your name at the bottom of the sidebar and, under **Administration**, choose **Admin console**. The sidebar
+then lists the Admin console pages your role and edition give you. If **Administration** doesn't appear, your roles
+don't include any Admin console page; see [Roles and permissions](/get-started/roles-and-permissions).
+
+## Pages
+
+### Your tenant and its people
+
+- [Tenant](/workspace/admin/tenant): your plan, credits, payment methods, billing history and details, and the sign-in
+  rules for everyone, including single sign-on. Avintra Cloud only.
+- [Preferences](/workspace/admin/preferences): the sign-in rules for everyone on a self-hosted installation,
+  including two-factor authentication, password expiry and, on Enterprise, single sign-on.
+- [Users](/workspace/admin/users): add people, give them roles and spaces, require two-factor authentication, and
+  disable or delete accounts.
+- [Spaces](/workspace/admin/spaces): create spaces to separate the work of different teams, and choose who belongs
+  to each.
+
+### Models and voice
+
+- [Models](/workspace/admin/models): connect AI model providers with your own keys and choose which models people
+  can pick. On Avintra Cloud, agents use models through Aventisia's keys.
+- [Voice](/workspace/admin/voice): turn Dictation and Read aloud on or off in Home chat, and choose their speech
+  models.
+- [Telephony](/workspace/admin/telephony): connect a telephony provider so voice agents can handle phone calls.
+- [Voice widget](/workspace/admin/voice-widget): embed a published voice agent on your website. It is set up from
+  the **Telephony** page.
+- [Code audit](/workspace/admin/code-audit): review the code Home chat ran in its sandbox, export the log and set
+  how long entries are kept.
+
+### Shared credentials, skills and tools
+
+- [Credentials](/workspace/admin/credentials): tenant-wide AI model provider keys and OAuth apps, which builders use
+  without ever seeing the secrets.
+- [Skills library](/workspace/admin/skills-library): choose which library skills your agents can use, and add skills
+  for the whole tenant. Also open to Orchestrator managers.
+- [Tool library](/workspace/admin/tool-library): choose which app integrations, such as Gmail or Slack, agents and
+  Home chat can connect to. Also open to Orchestrator managers.
+
+### Oversight and history
+
+- [Usage](/workspace/admin/usage): see where your credits go, by space, person, agent and model, and export the
+  details. Avintra Cloud only.
+- [Approvals](/workspace/admin/approvals): approve or reject templates that builders submit for your organization.
+  Avintra Cloud only.
+- [Notifications](/workspace/admin/notifications): send announcements to people in your tenant, and choose which
+  automatic notifications Avintra sends.
+- [Archive](/workspace/admin/archive): see the agents that have been archived, and learn how long run history is
+  kept.
+
+### Help
+
+- [Support](/workspace/admin/support): raise tickets with Aventisia and follow them until they are closed. Avintra
+  Cloud only.
+
+## What each edition shows
+
+| Page           | Avintra Cloud | Enterprise | Community Edition |
+| -------------- | ------------- | ---------- | ----------------- |
+| Tenant         | Yes           | No         | No                |
+| Preferences    | No            | Yes        | Yes               |
+| Users          | Yes           | Yes        | Yes               |
+| Spaces         | Yes           | Yes        | Yes               |
+| Models         | Yes           | Yes        | Yes               |
+| Voice          | Yes           | Yes        | Yes               |
+| Telephony      | Yes           | Yes        | Yes               |
+| Code audit     | Yes           | Yes        | No                |
+| Credentials    | Yes           | Yes        | Yes               |
+| Skills library | Yes           | Yes        | Yes               |
+| Tool library   | Yes           | Yes        | Yes               |
+| Usage          | Yes           | No         | No                |
+| Approvals      | Yes           | No         | No                |
+| Notifications  | Yes           | Yes        | Yes               |
+| Archive        | Yes           | Yes        | Yes               |
+| Support        | Yes           | No         | No                |
+
+Some pages behave differently by edition or plan even where they appear. For example, Community Edition and the
+Avintra Cloud Starter plan have a single space, and single sign-on isn't available on Community Edition. Each page
+describes its own differences.
+
+<Callout type="info">
+  The sign-in rules sit on the **Preferences** tab of **Tenant** on Avintra Cloud, and on their own **Preferences**
+  page on Enterprise and Community Edition. They are the same settings.
+</Callout>
+
+## Where to start
+
+On a new tenant, a Tenant administrator usually:
+
+1. Sets the sign-in rules on [Tenant](/workspace/admin/tenant) or [Preferences](/workspace/admin/preferences).
+2. Creates [spaces](/workspace/admin/spaces) for the teams that will build agents.
+3. Adds [users](/workspace/admin/users) and gives them roles and spaces.
+4. On a self-hosted installation, connects AI model providers in [Models](/workspace/admin/models).
+5. Reviews the [Tool library](/workspace/admin/tool-library) and [Skills library](/workspace/admin/skills-library)
+   so builders see only what your organization allows.
+
+## Related
+
+- [Roles and permissions](/get-started/roles-and-permissions): what each role can do.
+- [Editions](/get-started/editions): what Avintra Cloud, Enterprise and Community Edition include.
+- [Configure](/workspace/configure): environments, triggers, the Vault and the other settings builders use.
+- [Orchestrator](/workspace/orchestrator): run and monitor published agents.

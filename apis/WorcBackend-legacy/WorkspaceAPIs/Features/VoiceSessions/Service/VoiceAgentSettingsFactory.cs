@@ -68,6 +68,7 @@ public static class VoiceAgentSettingsFactory
             ManagerChain = managerChain?.ToList() ?? [],
             Escalation = ReadEscalation(nodeConfig, tenantSipDomain),
             Redaction = ReadRedaction(nodeConfig),
+            Analysis = VoiceAgentAnalysisHelpers.Read(nodeConfig),
         };
     }
 
@@ -210,6 +211,7 @@ public static class VoiceAgentSettingsFactory
             SoundEffects = primary.SoundEffects,
             Escalation = primary.Escalation,
             Redaction = primary.Redaction,
+            Analysis = primary.Analysis,
         };
     }
 

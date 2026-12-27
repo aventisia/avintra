@@ -188,12 +188,16 @@ async def entrypoint(ctx: JobContext) -> None:
         await _cancel_tasks(connect_task, settings_task)
         raise
     except Exception:
-        await VoiceConversationLifecycle(claims).finish(failed=True)
+        lifecycle = VoiceConversationLifecycle(claims)
+        await lifecycle.finish(failed=True)
         await delete_room(ctx)
+        await lifecycle.record_end(reason="error")
         raise
 
     if agent_settings is None:
-        await VoiceConversationLifecycle(claims).finish(failed=True)
+        lifecycle = VoiceConversationLifecycle(claims)
+        await lifecycle.finish(failed=True)
+        await lifecycle.record_end(reason="error")
         return
 
     logger.info(

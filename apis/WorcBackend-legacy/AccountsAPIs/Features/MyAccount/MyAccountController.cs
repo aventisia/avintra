@@ -72,24 +72,73 @@ public class MyAccountController(
         return ResultHelper(await _myAccountService.UpdateEmailAsync(emailUpdateDto));
     }
 
-    //Update two factor authentication of the user (request is from MyAcccount) -------Endpoint not tested, should be tested while deployement
-    [HttpPost("toggle-2fa")]
-    public async Task<ActionResult<ServiceResponse<Toggle2FADto>>> Toggle2FA([FromBody] Toggle2FADto toggle2FADto)
+    /// <summary>
+    /// Gets the two-factor authentication status for the signed-in user.
+    /// </summary>
+    [HttpGet("2fa-status")]
+    public async Task<ActionResult<ServiceResponse<TwoFactorStatusDto>>> GetTwoFactorStatus()
     {
-        return ResultHelper(await _myAccountService.Toggle2FAAsync(toggle2FADto));
+        return ResultHelper(await _myAccountService.GetTwoFactorStatusAsync());
+    }
+
+    /// <summary>
+    /// Sends the emailed confirmation code required to start an authenticator app setup for the signed-in user.
+    /// </summary>
+    [HttpPost("two-factor/setup/email-code")]
+    public async Task<ActionResult<ServiceResponse<CreatedVerificationCodeDto>>> SendTwoFactorSetupEmailCode()
+    {
+        return ResultHelper(await _myAccountService.SendTwoFactorSetupEmailCodeAsync());
+    }
+
+    /// <summary>
+    /// Verifies the emailed confirmation code and starts an authenticator app setup for the signed-in user.
+    /// </summary>
+    [HttpPost("two-factor/setup")]
+    public async Task<ActionResult<ServiceResponse<AuthenticatorSetupDto>>> StartTwoFactorSetup([FromBody] TwoFactorSetupDto twoFactorSetupDto)
+    {
+        return ResultHelper(await _myAccountService.StartTwoFactorSetupAsync(twoFactorSetupDto));
+    }
+
+    /// <summary>
+    /// Verifies the current authenticator code and starts a replacement setup.
+    /// </summary>
+    [HttpPost("two-factor/replace")]
+    public async Task<ActionResult<ServiceResponse<AuthenticatorSetupDto>>> StartTwoFactorReplacement([FromBody] TwoFactorCodeDto twoFactorCodeDto)
+    {
+        return ResultHelper(await _myAccountService.StartTwoFactorReplacementAsync(twoFactorCodeDto));
+    }
+
+    /// <summary>
+    /// Confirms the pending authenticator setup or replacement.
+    /// </summary>
+    [HttpPost("two-factor/confirm")]
+    public async Task<ActionResult<ServiceResponse<bool>>> ConfirmTwoFactorSetup([FromBody] TwoFactorCodeDto twoFactorCodeDto)
+    {
+        return ResultHelper(await _myAccountService.ConfirmTwoFactorSetupAsync(twoFactorCodeDto));
+    }
+
+    /// <summary>
+    /// Sends an emailed code for turning off two-factor authentication.
+    /// </summary>
+    [HttpPost("two-factor/email-code")]
+    public async Task<ActionResult<ServiceResponse<CreatedVerificationCodeDto>>> SendTwoFactorEmailCode()
+    {
+        return ResultHelper(await _myAccountService.SendTwoFactorEmailCodeAsync());
+    }
+
+    /// <summary>
+    /// Turns off two-factor authentication after verifying the supplied code.
+    /// </summary>
+    [HttpPost("two-factor/turn-off")]
+    public async Task<ActionResult<ServiceResponse<bool>>> TurnOffTwoFactor([FromBody] TurnOffTwoFactorDto turnOffTwoFactorDto)
+    {
+        return ResultHelper(await _myAccountService.TurnOffTwoFactorAsync(turnOffTwoFactorDto));
     }
     // Gets user's active sessions to view latest user's info
     [HttpGet("active-sessions")]
     public async Task<ActionResult<ServiceResponse<IEnumerable<ActiveSessionDto>>>> GetAllActiveSession()
     {
         return ResultHelper(await _myAccountService.GetAllActiveSessionsAsync());
-    }
-
-    // Gets user's 2fa-status to view latest user's info
-    [HttpGet("2fa-status")]
-    public async Task<ActionResult<ServiceResponse<bool>>> GetCurrent2FAStatus()
-    {
-        return ResultHelper(await _myAccountService.GetCurrent2FAStatusAsync());
     }
 
     // Deletes an user account.

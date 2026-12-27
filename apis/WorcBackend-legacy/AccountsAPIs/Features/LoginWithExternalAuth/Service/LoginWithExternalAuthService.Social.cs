@@ -213,7 +213,9 @@ public partial class LoginWithExternalAuthService
         return await ContinueExistingUserAsync(user, provider.Value, pendingLink.ProviderKey, pendingLink.Email, authState, true);
     }
 
-    // Prepares the resend of the outstanding two-step or account-link code of a social attempt.
+    /// <summary>
+    /// Prepares the resend of the outstanding account-link code of a social attempt.
+    /// </summary>
     public async Task<ServiceResponse<SocialSignInResultDto>> PrepareSocialChallengeResendAsync(Guid verificationCodeId, string email, string provider)
     {
         if (_environmentConfig.OnPremLoginDisabled)
@@ -222,50 +224,37 @@ public partial class LoginWithExternalAuthService
         if (!SocialAuthHelpers.IsSocialOffered(_environmentConfig))
             return ServiceResponse<SocialSignInResultDto>.Create("Invalid or expired sign-in attempt.", 400);
 
-        var parsedProvider = SocialAuthHelpers.ParseProvider(provider);
-        if (parsedProvider == null)
+        if (SocialAuthHelpers.ParseProvider(provider) == null)
             return ServiceResponse<SocialSignInResultDto>.Create("Unsupported authentication provider.", 400);
 
-        var providerName = SocialAuthHelpers.GetProviderName(parsedProvider.Value)!;
-
         var verificationCode = await _unitOfWork.VerificationCodeRepo
-            .GetByConditionAsync(w => w.Id == verificationCodeId && w.Email == email)
+            .GetByConditionAsync(w =>
+                w.Id == verificationCodeId &&
+                w.Email == email &&
+                w.RequestType == VerificationCodeRequestTypesEnum.LinkSocialLogin)
             .SingleOrDefaultAsync();
 
         if (verificationCode == null)
             return ServiceResponse<SocialSignInResultDto>.Create("This sign-in attempt has expired. Please try again.", 400);
 
-        if (verificationCode.RequestType == VerificationCodeRequestTypesEnum.LinkSocialLogin)
+        var pendingLink = await GetSocialLinkChallengeAsync(verificationCodeId);
+
+        // IMPORTANT NOTE: the attempt count survives a resend, so a resend never grants fresh guesses.
+        if (pendingLink == null || pendingLink.FailedAttempts >= SocialLinkMaxFailedAttempts)
         {
-            var pendingLink = await GetSocialLinkChallengeAsync(verificationCodeId);
-
-            // IMPORTANT NOTE: the attempt count survives a resend, so a resend never grants fresh guesses.
-            if (pendingLink == null || pendingLink.FailedAttempts >= SocialLinkMaxFailedAttempts)
-            {
-                await DeleteSocialLinkChallengeAsync(verificationCode);
-                return ServiceResponse<SocialSignInResultDto>.Create("This sign-in attempt has expired. Please try again.", 400);
-            }
-
-            return ServiceResponse<SocialSignInResultDto>.Create("Link code must be reissued.", 200, new SocialSignInResultDto
-            {
-                Outcome = SocialSignInOutcomeEnum.LinkCodeRequired,
-                Provider = pendingLink.Provider,
-                Email = pendingLink.Email,
-                ProviderKey = pendingLink.ProviderKey,
-                ReturnUrl = pendingLink.ReturnUrl,
-                HasPlanIntent = pendingLink.HasPlanIntent,
-                FailedAttempts = pendingLink.FailedAttempts
-            });
+            await DeleteSocialLinkChallengeAsync(verificationCode);
+            return ServiceResponse<SocialSignInResultDto>.Create("This sign-in attempt has expired. Please try again.", 400);
         }
 
-        if (verificationCode.RequestType != VerificationCodeRequestTypesEnum.TwoFA)
-            return ServiceResponse<SocialSignInResultDto>.Create("This sign-in attempt has expired. Please try again.", 400);
-
-        return ServiceResponse<SocialSignInResultDto>.Create("Two-step code must be reissued.", 200, new SocialSignInResultDto
+        return ServiceResponse<SocialSignInResultDto>.Create("Link code must be reissued.", 200, new SocialSignInResultDto
         {
-            Outcome = SocialSignInOutcomeEnum.TwoFARequired,
-            Provider = providerName,
-            Email = email
+            Outcome = SocialSignInOutcomeEnum.LinkCodeRequired,
+            Provider = pendingLink.Provider,
+            Email = pendingLink.Email,
+            ProviderKey = pendingLink.ProviderKey,
+            ReturnUrl = pendingLink.ReturnUrl,
+            HasPlanIntent = pendingLink.HasPlanIntent,
+            FailedAttempts = pendingLink.FailedAttempts
         });
     }
 

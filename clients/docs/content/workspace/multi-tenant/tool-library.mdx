@@ -1,0 +1,99 @@
+---
+title: Tool library
+description: Decide which library tools tenants can switch on, and switch a tool off for every tenant at once if it misbehaves.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Tool library
+
+The tool library is the catalog of ready-made app integrations, such as Gmail, Slack or HubSpot, that agents and
+Home chat can use. This page is the platform-wide switch for each tool: a tool you switch off disappears from every
+tenant at once and stops running anywhere. A tool you leave on is offered to tenants, and each tenant decides for
+itself whether to use it.
+
+<PageInfo
+  where="Multi-tenant console › Tool library"
+  roles="Super administrator"
+  editions="Avintra Cloud, Enterprise"
+/>
+
+## How it works
+
+Agents in a tenant can use a library tool when the first two switches are on. Home chat also needs the third:
+
+1. **Platform (this page).** The tool is on for the platform. This is the default.
+2. **Tenant.** A tenant administrator or Orchestrator manager has switched it on in
+   [Admin console › Tool library](/workspace/admin/tool-library).
+3. **Person.** For Home chat, the person has added the tool in **Configure › Tools** and connected their own
+   account.
+
+- **Tenants choose tools for themselves.** Library tools start off for a tenant, except the ones listed under
+  **Popular Tools**: those are switched on for a tenant the first time someone there opens the tool library, as long
+  as the tenant hasn't chosen any tools yet.
+- **Your switch overrides theirs.** When you switch a tool off, it disappears from every tenant's Tool library,
+  every user's tool list and Home chat, and runs that need it can no longer use it. Tenants can't switch it back on.
+- **Switching back on restores everything.** When you switch a tool on again, tenants that had it on have it on
+  again, and the connections people made still work.
+- **The catalog itself comes with Avintra.** The tools in the list are updated with Avintra releases. You can't add
+  or remove tools here, only switch them on or off.
+
+## Switch a tool off for every tenant
+
+<Steps>
+
+### Open the Tool library
+
+Open the account menu, choose **Multi-tenant console**, then **Tool library**.
+
+### Find the tool
+
+Search for it by name or description. Tools are grouped into **Popular Tools** and **All Other Tools**.
+
+### Turn its switch off
+
+Turn off the switch on the tool's card. The card now reads **Off for every tenant**.
+
+</Steps>
+
+To make the tool available again, turn the switch back on. The card reads **On here; each tenant still switches it
+on**.
+
+<Callout type="warning">
+  Switching a tool off affects every tenant immediately, including agents in production that use it. Use it when a
+  tool is broken or unsafe, and tell affected tenants with a [notification](/workspace/multi-tenant/notifications).
+</Callout>
+
+## The list
+
+Each card shows the tool's icon, name and description, a status line and the switch.
+
+| Status line                                     | Meaning                                                                                       |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| **On here; each tenant still switches it on**   | The tool is available. Each tenant decides whether to use it.                                 |
+| **Off for every tenant**                        | You switched it off. No tenant can see or use it.                                             |
+| **Disabled in the catalog**                     | The tool is withdrawn from the catalog. Its switch can't be turned on.                        |
+
+Click a tool's name to open its page. The page shows whether the tool is **Active**, **Inactive** or **Disabled**,
+whether it is verified, how many operations it has and how it authenticates. The **Operations** tab lists what the
+tool can do, and the **Specification** tab, when present, shows its API specification.
+
+## Good practice
+
+- Before switching off a popular tool, check with a few tenants how they use it, unless it is causing harm now.
+- Read a tool's **Operations** before relying on it, to see what it can read and change in the connected app.
+- Switch a tool back on as soon as the problem is fixed. People's connections are kept while it is off.
+
+## Troubleshooting
+
+| Problem                                              | Likely cause                                                        | What to do                                                                     |
+| ---------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| A tool's switch can't be turned on.                  | The tool is disabled in the catalog.                                | It can't be used until a release restores it.                                  |
+| A tenant can't see a tool that is on here.           | The tenant hasn't switched it on.                                   | Ask the tenant administrator to switch it on in their Tool library.            |
+| A tenant still sees a tool you switched off.         | Their page was loaded before the change.                            | Ask them to refresh the page.                                                  |
+
+## Related
+
+- [Tool library](/workspace/admin/tool-library): how a tenant switches library tools on or off.
+- [Tools](/workspace/configure/tools): custom tools, and personal connections for Home chat.
+- [Skills library](/workspace/multi-tenant/skills-library): the platform's switch for library skills.

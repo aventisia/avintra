@@ -6,6 +6,11 @@ namespace WorkspaceAPIs.Services;
 public interface IResourceUserAccessService
 {
     /// <summary>
+    /// Checks whether the authenticated user belongs to the specified Accounts space.
+    /// </summary>
+    Task<bool> IsCurrentUserMemberOfSpaceAsync(Guid spaceId);
+
+    /// <summary>
     /// Gets all resources shared with the current user. Optionally filters results by resource type.
     /// </summary>
     /// <param name="resourceType"> Optional resource type used to filter shared resources. </param>

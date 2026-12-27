@@ -32,11 +32,6 @@ public interface IMyAccountService
     /// <returns>User's active session info without JWT</returns>
     Task<ServiceResponse<IEnumerable<ActiveSessionDto>>> GetAllActiveSessionsAsync();
 
-    /// <summary>
-    /// Gets user's 2fa-status to view latest user's info
-    /// </summary>
-    Task<ServiceResponse<bool>> GetCurrent2FAStatusAsync();
-
     // <summary>
     /// Deletes an user account.
     /// </summary>
@@ -58,13 +53,44 @@ public interface IMyAccountService
     /// <returns>A task that represents the asynchronous operation. The task result contains the service response indicating whether the email update was successful or not.</returns>
     Task<ServiceResponse<UserSessionDto>> UpdateEmailAsync(EmailUpdateDto emailUpdateDto);
 
+    /// <summary>
+    /// Gets the two-factor authentication status of the signed-in user's account.
+    /// </summary>
+    Task<ServiceResponse<TwoFactorStatusDto>> GetTwoFactorStatusAsync();
 
     /// <summary>
-    /// Update user's two factor authentication
+    /// Sends the emailed confirmation code required to start an authenticator app setup for the signed-in user.
     /// </summary>
-    /// <param name="toggle2FADto">the toggle 2FA Dto</param>
-    /// <returns>A task that represents the asynchronous operation. The task result contains the service response indicating whether user's two factor authentication update was successful or not.</returns>
-    Task<ServiceResponse<Toggle2FADto>> Toggle2FAAsync(Toggle2FADto toggle2FADto);
+    Task<ServiceResponse<CreatedVerificationCodeDto>> SendTwoFactorSetupEmailCodeAsync();
+
+    /// <summary>
+    /// Verifies the emailed confirmation code and starts an authenticator app setup for the signed-in user.
+    /// </summary>
+    /// <param name="twoFactorSetupDto">The emailed confirmation code.</param>
+    Task<ServiceResponse<AuthenticatorSetupDto>> StartTwoFactorSetupAsync(TwoFactorSetupDto twoFactorSetupDto);
+
+    /// <summary>
+    /// Verifies the current authenticator code and starts a replacement setup for the signed-in user.
+    /// </summary>
+    /// <param name="twoFactorCodeDto">The current authenticator code.</param>
+    Task<ServiceResponse<AuthenticatorSetupDto>> StartTwoFactorReplacementAsync(TwoFactorCodeDto twoFactorCodeDto);
+
+    /// <summary>
+    /// Confirms the pending authenticator setup or replacement for the signed-in user.
+    /// </summary>
+    /// <param name="twoFactorCodeDto">The code from the new authenticator app.</param>
+    Task<ServiceResponse<bool>> ConfirmTwoFactorSetupAsync(TwoFactorCodeDto twoFactorCodeDto);
+
+    /// <summary>
+    /// Sends an emailed code for turning off two-factor authentication when no authenticator is enrolled.
+    /// </summary>
+    Task<ServiceResponse<CreatedVerificationCodeDto>> SendTwoFactorEmailCodeAsync();
+
+    /// <summary>
+    /// Turns off the signed-in user's two-factor authentication after verifying the supplied code.
+    /// </summary>
+    /// <param name="turnOffTwoFactorDto">The authenticator or emailed code.</param>
+    Task<ServiceResponse<bool>> TurnOffTwoFactorAsync(TurnOffTwoFactorDto turnOffTwoFactorDto);
 
     /// <summary>
     /// Update user's profile details

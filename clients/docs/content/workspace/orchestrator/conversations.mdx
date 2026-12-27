@@ -1,0 +1,212 @@
+---
+title: Conversations
+description: Review the chat and voice conversations people have with your agents, read transcripts, play call recordings and check redaction counts.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Conversations
+
+**Conversations** lists the chats and voice calls that people have had with your agents. Use it to check how an
+agent answers in real use, to follow up on a complaint, or to find out what a caller said. You can read each
+transcript, play a call's recording and, for voice agents that redact personal data, see how much was removed.
+
+<PageInfo
+  where="Orchestrator › Conversations"
+  roles="Orchestrator manager"
+  editions="All editions"
+/>
+
+## How it works
+
+- **Conversations from every channel are listed.** That includes chats in the workspace, voice calls made from the
+  workspace, calls to a phone number connected in [Telephony](/workspace/admin/telephony) and calls from the
+  [voice widget](/workspace/admin/voice-widget) on a website. Test calls made while building a voice agent in Agent
+  Builder are left out.
+- **The list is read-only.** You can open and read any conversation, but you can't reply, change, archive or
+  delete one from here.
+- **Archived conversations leave the list.** When the person who had the conversation archives it in their own
+  chat history, it no longer appears in **Conversations**.
+- **Old voice conversations are removed automatically.** Voice conversations and their recordings are deleted
+  once they are older than your plan's history retention. See
+  [How long history is kept](/workspace/orchestrator/jobs#how-long-history-is-kept).
+- **Phone and widget calls belong to a workspace user.** A caller from outside has no Avintra account, so the
+  conversation is listed under a workspace user instead. For phone calls, that is the person who created the agent
+  or, if that person no longer exists, the person who added the phone number. For widget calls, it is the person
+  who created the widget's API key.
+
+## Find a conversation
+
+<Steps>
+
+### Open Conversations
+
+Go to **Orchestrator › Conversations**. The page shows the conversations started in the last 7 days.
+
+### Choose the dates
+
+Click the date range and pick a preset (**Today**, **Week to date**, **Month to date**, **Last 7 days**,
+**Last 15 days** or **Last 30 days**), or choose your own start and end dates on the calendar. The range matches
+the day each conversation **started**, not its last activity.
+
+### Pick a channel
+
+Use the channel filter to show **All channels**, only **Chat** or only **Voice** conversations.
+
+### Search
+
+Type in **Search...** to narrow the list further.
+
+</Steps>
+
+The summary cards above the list count what the filters show: **Total conversations**, **Total agents** (the
+number of different agents in those conversations) and **Total exchanges**.
+
+## Read a conversation
+
+Click a conversation's title to open it. What you see depends on the channel.
+
+### Chat conversations
+
+The right panel shows the messages in order, as the person saw them. The left panel shows:
+
+| Item             | What it shows                                                                   |
+| ---------------- | ------------------------------------------------------------------------------- |
+| **Conversation** | The conversation's ID and when it started.                                      |
+| **User**         | The person the conversation belongs to, with their username.                    |
+| **Agent**        | The agent and the published version that answered, for example **Version 3**. |
+| **Stats**        | **Exchanges**: the number of replies the agent gave.                            |
+
+### Voice conversations
+
+The call's details are on the left, with the recording and transcript on the right. On a narrow screen they are
+stacked. The details have three tabs:
+
+- **Overview** sums up the call.
+- **Events** lists what happened during the call, in order.
+- **Config** shows the agent settings recorded for the call.
+
+If the agent [analyzes its calls](#call-analysis), **Overview** starts with an **Analysis** section. It also has
+these sections:
+
+| Section         | What it shows                                                                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| **Call**        | When the call started, how long it lasted, why it ended, its channel, the agent, the user and the number of redactions of each kind. |
+| **Performance** | Typical and slowest reply time, the number of messages from each side, and interruptions.                                            |
+| **Token usage** | The tokens each model used: input, output and total. **Token usage (partial)** means some replies didn't report theirs.              |
+| **Handovers**   | Handovers between agents, and whether a person took over the call.                                                                   |
+| **Tools**       | Each tool the agent used, how often it ran and failed, and its average time.                                                         |
+
+**Not recorded** means the call has no value for that detail, for example because it was made before the detail was
+saved.
+
+Select an event, or a tool in **Overview**, to scroll the transcript to it. If the recording can be played, it moves
+to about the same moment without starting. Selecting an item also shows its details, which you can copy with **Copy
+JSON**. Use **Back to** to return to the tab you were on.
+
+While a call is still going on, new messages appear by themselves. The end reason, tokens and recording can take a
+moment to appear after it ends.
+
+If the call's settings weren't recorded, the transcript shows **Reconstructed from stored messages**: the text is
+rebuilt from the saved messages, and the **Config** tab has no settings to show.
+
+Use the **Conversations** link at the top of the page to go back to the list.
+
+## Call recordings
+
+A voice conversation has a recording only if **Call recording** is on in the agent's **Privacy** settings in the
+Voice builder and, when the agent asks for consent, the caller agreed. See
+[Recording consent](/workspace/admin/voice-widget#recording-consent) for how consent works.
+
+The recording can take a moment to appear after a call ends. While it is being prepared, the page shows **The
+recording is being processed…**. If it shows **The recording could not be loaded.** or **The recording could not
+be played.**, click **Reload** to try again.
+
+## Call analysis
+
+A voice agent can have an AI model read each call after it ends and report on it. It is off until someone turns on
+**Analyze calls when they end** under **Analysis** in the Voice builder and picks a model. The agent's settings
+decide what the **Analysis** section shows:
+
+| Result                     | What it shows                                                                    |
+| -------------------------- | -------------------------------------------------------------------------------- |
+| **Summary**                | What happened, in a few sentences.                                               |
+| **Caller intent**          | Why the person called.                                                           |
+| **Resolution**             | **Resolved**, **Partly resolved**, **Not resolved** or **Unclear**.              |
+| **Customer satisfaction**  | **Satisfied**, **Neutral**, **Dissatisfied** or **Unclear**, with a reason.      |
+| **Follow-ups**             | What was promised or still has to be done.                                       |
+| **Unanswered questions**   | What the caller asked and the agent couldn't answer.                             |
+| Your success criteria      | **Met**, **Not met** or **Unclear** for each statement, with a reason.           |
+| Your custom fields         | The value found in the call, or **Not mentioned**.                               |
+
+The section shows **Analyzing…** until the results arrive. **Not analyzed** gives the reason there are none: the
+analysis failed, there wasn't enough conversation, or personal data couldn't be hidden. Calls made before analysis
+was turned on have no **Analysis** section, and changing the settings doesn't change earlier results.
+
+The model reads the saved transcript, so data hidden by [redaction](#redaction) stays hidden. Each analysis is
+charged like the agent's other AI requests, and the model and its tokens are shown under the results, apart from
+the call's **Token usage**.
+
+<Callout type="info">
+  The AI can be wrong, and satisfaction is judged only from the caller's words. Check the transcript before you act
+  on a result.
+</Callout>
+
+## Redaction
+
+Voice agents can hide the kinds of personal data you name, such as phone numbers or card numbers, in what Avintra
+saves. It is set up per agent in the Voice builder under **Privacy**, with **Redact saved transcripts** and **Mute
+saved recordings**. Redaction applies only to saved data: the live call keeps the real values.
+
+When redaction is on, the transcript you see here has the personal data replaced, the recording has those parts
+muted, and **Redactions** in the call's **Overview** shows how many items were removed and of which kind. Redaction runs shortly
+after each turn of the call, so a conversation you open while the call is still going on can show values that
+haven't been redacted yet.
+
+<Callout type="info">
+  Redaction is available for voice agents only. Chat conversations are saved as they were typed.
+</Callout>
+
+## The list
+
+| Column            | What it shows                                                                                         |
+| ----------------- | ----------------------------------------------------------------------------------------------------- |
+| **Conversation**  | The first words of the conversation, or **Untitled Conversation**. Click it to open the conversation. |
+| **Agent**         | The agent the person talked to.                                                                       |
+| **Exchanges**     | The number of replies the agent gave.                                                                 |
+| **Status**        | Hidden by default. **Active**, **Completed** or **Failed**.                                           |
+| **Channel**       | **Chat** or **Voice**.                                                                                |
+| **Last activity** | When the last message was sent.                                                                       |
+| **User**          | The person the conversation belongs to.                                                               |
+
+Use the view options above the list to show the **Status** column or hide other columns.
+
+## Good practice
+
+- Review a sample of conversations after you publish a new agent version, to catch wrong or unhelpful answers
+  early.
+- Turn on redaction for voice agents that may hear personal data, and check **Redactions** on a few calls
+  to confirm it works as expected.
+- Limit who has the Orchestrator manager role: anyone with it can read the conversations people have with your
+  agents.
+- If you need a voice conversation for longer than your plan keeps history, copy what you need before it is
+  removed.
+
+## Troubleshooting
+
+| Problem                                                        | Likely cause                                                                               | What to do                                                                                           |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| A conversation you expect isn't listed.                        | It started outside the date range, the channel filter hides it, or the person archived it. | Widen the date range and choose **All channels**. Archived conversations aren't shown here.          |
+| A test call from Agent Builder isn't listed.                   | Test calls made while building a voice agent are left out.                                 | Test the published agent from the workspace, by phone or through the widget instead.                 |
+| A voice conversation has no recording.                         | **Call recording** is off for the agent, or the caller didn't agree to be recorded.         | Check the agent's **Privacy** settings in the Voice builder.                                         |
+| The recording stays on **The recording is being processed…**.  | The call ended recently and the audio is still being prepared.                             | Wait a few minutes and open the conversation again.                                                  |
+| **Redactions** shows 0.                                        | Nothing was redacted, or redaction is off for the agent.                                   | Check the agent's **Privacy** settings in the Voice builder.                                         |
+| An old voice conversation has disappeared.                     | It is older than your plan's history retention.                                            | See [How long history is kept](/workspace/orchestrator/jobs#how-long-history-is-kept).               |
+
+## Related
+
+- [Published agents](/workspace/orchestrator/published-agents): the agents people talk to.
+- [Telephony](/workspace/admin/telephony): give a voice agent a phone number.
+- [Voice widget](/workspace/admin/voice-widget): put a voice agent on a website.
+- [Jobs](/workspace/orchestrator/jobs): runs of agents, and how long history is kept.
+- [Agent Builder](/agent-builder): set up a voice agent's recording and redaction.

@@ -189,9 +189,9 @@ public sealed class VoiceWidgetService : IVoiceWidgetService
                 existing.Status == ConversationStatusEnum.Active)
             .IgnoreQueryFilters()
             .ExecuteUpdateAsync(
-                setters => setters.SetProperty(
-                    existing => existing.Status,
-                    ConversationStatusEnum.Completed),
+                setters => setters
+                    .SetProperty(existing => existing.Status, ConversationStatusEnum.Completed)
+                    .SetProperty(existing => existing.LastModifiedOn, DateTimeOffset.UtcNow),
                 cancellationToken);
 
         if (updated == 0)

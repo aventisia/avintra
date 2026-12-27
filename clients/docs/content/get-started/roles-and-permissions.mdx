@@ -1,0 +1,134 @@
+---
+title: Roles and permissions
+description: The five Avintra roles, the pages each one sees, who can assign them, and how sharing with Can view, Can edit and Owner works on top.
+---
+
+import { Callout } from "nextra/components";
+
+# Roles and permissions
+
+Two things decide what you can do in Avintra. Your **roles** decide which pages you see. **Sharing** decides which
+agents, credentials, queues and other items you can open and change on those pages. A Tenant administrator assigns
+roles; the owner of an item shares it.
+
+## The five roles
+
+Avintra has five fixed roles. You can't create your own.
+
+| Role                     | What it is for                                                                                                    |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| **Super administrator**  | Runs the whole platform across organizations (tenants): tenants, plans, public templates and shared libraries. On Avintra Cloud this is Aventisia; on Enterprise, the team that operates the installation. |
+| **Tenant administrator** | Runs one organization: users, spaces, models, voice and telephony, credentials, usage, approvals and settings.   |
+| **Orchestrator manager** | Runs agents in production: published agents, machines, jobs, conversations, API keys and the Prod copies of resources. |
+| **Developer**            | Builds agents and the resources they use: queues, triggers, key stores, credentials, knowledge bases, skills and tools. |
+| **User**                 | Uses what others built: runs assigned agents, chats with shared chat and voice agents, and handles work items in queues. |
+
+**People can hold several roles.** A small team might give one person every role. The workspace shows everything
+any of your roles allows.
+
+Everyone except people who are only Super administrators also gets [Home](/workspace/home), the chat with the
+Avintra assistant, and [My account](/workspace/my-account).
+
+## What each role sees
+
+Pages also depend on your edition; see [Editions and plans](/get-started/editions). "Yes" means the role sees the
+page.
+
+### Build and Configure
+
+| Page                        | Super administrator | Tenant administrator | Orchestrator manager | Developer | User |
+| --------------------------- | :-----------------: | :------------------: | :------------------: | :-------: | :--: |
+| **Agents** (sidebar)          |                     |                      |                      | Yes       | Yes  |
+| **Queues** (sidebar)          |                     |                      |                      |           | Yes  |
+| **Library** (sidebar)         |                     |                      |                      | Yes       |      |
+| **Artifacts** (sidebar)       |                     |                      |                      |           | Yes  |
+| **Configure › Queues**      |                     |                      | Yes                  | Yes       |      |
+| **Configure › Triggers**    |                     |                      | Yes                  | Yes       |      |
+| **Configure › Key store**   |                     |                      | Yes                  | Yes       |      |
+| **Configure › Vault**       |                     | Yes                  | Yes                  | Yes       |      |
+| **Configure › Knowledge bases** |                 |                      | Yes                  | Yes       |      |
+| **Configure › Skills**      |                     |                      | Yes                  | Yes       |      |
+| **Configure › Tools**       |                     | Yes                  | Yes                  | Yes       | Yes  |
+
+### Orchestrator
+
+Every Orchestrator page is for Orchestrator managers only: **Published**, **Agent risk registry**, **Machines**,
+**Jobs**, **Conversations** and **API keys**.
+
+### Admin console and Multi-tenant console
+
+| Page                                    | Super administrator | Tenant administrator | Orchestrator manager |
+| --------------------------------------- | :-----------------: | :------------------: | :------------------: |
+| **Admin console › Skills library**      |                     | Yes                  | Yes                  |
+| **Admin console › Tool library**        |                     | Yes                  | Yes                  |
+| Every other **Admin console** page      |                     | Yes                  |                      |
+| Every **Multi-tenant console** page     | Yes                 |                      |                      |
+
+The other Admin console pages are **Tenant**, **Users**, **Spaces**, **Models**, **Voice**, **Code audit**,
+**Credentials**, **Telephony**, **Usage**, **Approvals**, **Notifications**, **Archive**, **Preferences** and
+**Support**. Open both consoles from your name at the bottom of the sidebar.
+
+<Callout type="info">
+  A Super administrator who also holds other roles can choose which of them are active, with **Roles** in the account
+  menu. Everyone else always works with all their roles.
+</Callout>
+
+## Dev and Prod
+
+Roles also decide what you can change in each environment. Configure pages have a **Dev** / **Prod** switch:
+
+- In **Dev**, Developers and Orchestrator managers create and change resources for building and testing.
+- In **Prod**, nobody can create or delete resources, and only Orchestrator managers can edit them. Published agents
+  use the **Prod** copies, which publishing creates from **Dev**.
+
+See [Dev and Prod](/workspace/configure/environments).
+
+## Who can assign roles
+
+| You are                  | You can assign                                                      |
+| ------------------------ | ------------------------------------------------------------------- |
+| **Super administrator**  | Any role, including Super administrator.                            |
+| **Tenant administrator** | Tenant administrator, Orchestrator manager, Developer and User.     |
+| Any other role           | No roles. You can't manage other people.                            |
+
+Tenant administrators invite people and change their roles in **Admin console › Users**. A person must have at least
+one role. See [Users](/workspace/admin/users).
+
+## Sharing on top of roles
+
+Roles open the pages; sharing opens the items on them. An agent, credential, queue, trigger, key store, knowledge base,
+skill or tool is private to the person who creates it until they share it. You see your own items and the items
+shared with you.
+
+| Access       | What the person can do                    |
+| ------------ | ----------------------------------------- |
+| **Can view** | Open and use the item, or run an agent.   |
+| **Can edit** | Also change it.                           |
+| **Owner**    | Also delete and share it.                 |
+
+- To share, open the item's **⋮** menu and choose **Share**. Pick **Specific people** and give each person an access
+  level, or **Everyone** to give everyone in the organization **Can view** access.
+- You can't change your own access, and a person you share with still needs a role that shows the page.
+- When you share an agent, Avintra offers to share the items it uses with the same people at **Can view**.
+- Separately, **Assign agents** on a resource decides which _agents_ may use it. Sharing with people doesn't do that.
+
+See [Sharing and agent access](/workspace/configure/sharing-and-access).
+
+<Callout type="warning">
+  **Can view** on a credential lets a person use it in their own agents. Share credentials only with people who
+  should be able to act with them.
+</Callout>
+
+## Good practice
+
+- Give each person the fewest roles they need. Most people need only **User**; builders need **Developer**.
+- Keep the **Orchestrator manager** role for the few people who run production.
+- Have at least two Tenant administrators, so someone can always unlock accounts and manage users.
+- Share with **Can view** unless the person needs to change the item.
+
+## Related
+
+- [Users](/workspace/admin/users): invite people and assign roles.
+- [Sharing and agent access](/workspace/configure/sharing-and-access): share items with people and agents.
+- [Workspace overview](/workspace): where each section sits.
+- [Editions and plans](/get-started/editions): which pages each edition includes.

@@ -1,0 +1,181 @@
+---
+title: API keys
+description: Create API keys that let runners, other systems and your website call Avintra, choose what each key may do, and revoke keys you no longer need.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# API keys
+
+API keys let software call Avintra without a person signing in: a runner registering a machine, another system
+starting an agent through a webhook or adding work to a queue, or your website's server starting a voice widget
+call. Each key carries only the permissions you turn on, so you can give every system exactly the access it needs
+and revoke it on its own.
+
+<PageInfo where="Orchestrator › API keys" roles="Orchestrator manager" editions="All editions" />
+
+## How it works
+
+- **Keys belong to the tenant.** Every Orchestrator manager sees and manages the same list of keys.
+- **The secret is shown once.** Avintra stores only a fingerprint of the key. After you close the window that
+  shows it, nobody can see the full key again; the list shows only its first characters, such as `av-Xy3...`.
+- **Permissions are checked on every request.** A request that needs a permission the key doesn't have is refused,
+  and changing a key's permissions takes effect on the next request.
+- **Keys can expire.** A key with an expiry date stops working at that moment. A key without one works until you
+  revoke or delete it.
+
+## Permissions
+
+Turn on only what the system using the key needs.
+
+| Permission                 | What it allows                                                                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Machine authentication** | A runner registers a computer as a machine and then fetches and reports the jobs it runs. Use it when you install the runner as a Windows service. See [Machines](/workspace/orchestrator/machines). |
+| **Webhook trigger**        | Another system starts a published agent with `POST /execute-flow/webhook`. See [Webhook triggers](/workspace/configure/triggers/webhook).             |
+| **Create queue work item** | Another system adds work items to a queue with `POST /queue/workitem` or `POST /queue/workitem/data-items`. See [Queues](/workspace/configure/queues). |
+| **Cloud execution**        | Shown in the app as "synchronous execution of published agents via API". No public endpoint requires it yet. To start an agent from another system, use **Webhook trigger**. |
+| **Voice widget**           | Your website's server starts and ends voice widget calls for one published voice agent, only from the website origins you list. See [Voice widget](/workspace/admin/voice-widget). |
+
+## Create an API key
+
+<Steps>
+
+### Open API keys
+
+Go to **Orchestrator › API keys** and click **Create**.
+
+### Name the key
+
+Enter a **Name** that says which system uses the key, for example `CRM webhook` or `Runner - finance PC`. Names
+must be unique.
+
+### Set an expiry date
+
+Pick a date and time in **Expires at**, or leave it blank for a key that doesn't expire. A date in the next 30 days
+shows the key as **Expiring soon**.
+
+### Choose the permissions
+
+Under **Feature access**, turn on the permissions the system needs. If you turn on **Voice widget**, also choose the
+**Voice agent** and the **Allowed origins** under **Widget scope**. See [Voice widget keys](#voice-widget-keys).
+
+### Create and copy the key
+
+Click **Create API key**. The **Your API key** window shows the key once. Copy it and store it in the other
+system's secret store or a password manager, then click **Done**.
+
+</Steps>
+
+<Callout type="warning">
+  You can't see the key again after you close the window. If you lose it, create a new key and delete the old one.
+</Callout>
+
+### Fields
+
+| Field               | Description                                                                                                                  | Required |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **Name**            | A friendly name, up to 255 characters: letters, numbers, spaces, underscores and hyphens. You can change it later.          | Yes      |
+| **Expires at**      | When the key stops working. Must be in the future. Leave blank to keep the key active until you revoke it.                  | No       |
+| **Feature access**  | One switch per permission. See [Permissions](#permissions).                                                                  | No       |
+| **Voice agent**     | Shown when **Voice widget** is on. The published voice agent the widget talks to.                                           | Depends  |
+| **Allowed origins** | Shown when **Voice widget** is on. The website origins the widget may run on, one per line.                                 | Depends  |
+| **Revoke key**      | Shown when you edit a key. Blocks the key permanently.                                                                       | No       |
+
+## Voice widget keys
+
+A key with the **Voice widget** permission is tied to one published voice agent and a list of website origins:
+
+- **Voice agent** lists the latest published version of each voice agent. The widget always talks to the agent's
+  latest published version, so publishing a new version doesn't require a new key.
+- **Allowed origins** takes one bare origin per line: the scheme, host and optional port, with no path, for example
+  `https://example.com` or `https://app.example.com`. A key can list up to 20 origins. Calls from any other origin
+  are refused.
+
+To put voice agents on several websites or pages that need different agents, create one key per agent. Keep widget
+keys on your website's server, never in page HTML. See [Voice widget](/workspace/admin/voice-widget).
+
+## Send the key in requests
+
+Send the key in the `X-API-KEY` header and your tenant ID in the `X-TENANT-ID` header. Requests go to your
+workspace API address, which is your Avintra address followed by `/workspace/api`:
+
+```http
+POST https://<your Avintra address>/workspace/api/execute-flow/webhook
+X-API-KEY: av-...
+X-TENANT-ID: <your tenant ID>
+Content-Type: application/json
+```
+
+Your tenant ID is shown in the **Voice widget** section of **Admin console › Telephony**. Ask a Tenant administrator
+if you can't open that page.
+
+If Avintra refuses a request, it answers with status 401 and one of these messages:
+
+| Message                                           | Meaning                                                                    |
+| ------------------------------------------------- | -------------------------------------------------------------------------- |
+| "API key is missing."                             | The request has no `X-API-KEY` header.                                     |
+| "API key is invalid."                             | The key is wrong, revoked, expired or belongs to another tenant.           |
+| "API key does not have the required permission."  | The key exists but the permission this request needs isn't turned on.      |
+
+## Revoke or delete a key
+
+- **Revoke** a key when it may have leaked or a system no longer needs it: open its **⋮** menu, choose **Edit**,
+  turn on **Revoke key** and save. The key stops working at once and stays in the list as **Revoked**, so you can
+  still see when it was last used. Revoking can't be undone, and a revoked key can't be edited.
+- **Delete** a key to remove it from the list. It stops working at once. Select several keys to delete them
+  together.
+
+To replace a key without downtime, create the new key, update the system that uses it, check that the old key's
+**Last used** time stops changing, then revoke the old key.
+
+## The list
+
+| Column               | What it shows                                                                          |
+| -------------------- | -------------------------------------------------------------------------------------- |
+| **ID**               | The key's ID, not the secret.                                                          |
+| **Name**             | The key's name.                                                                        |
+| **Secret key**       | The first characters of the key, so you can tell keys apart.                           |
+| **Expires at**       | When the key expires, if it does.                                                      |
+| **Status**           | **Active**, **Expiring soon** (within 30 days), **Expired** or **Revoked**.            |
+| **Last used**        | When a request last used the key. Updated at most every five minutes.                  |
+| **Permissions**      | The permissions turned on.                                                             |
+| **Created by**       | Who created the key.                                                                   |
+| **Created at**       | When it was created.                                                                   |
+| **Last modified by** | Who last changed it.                                                                   |
+| **Last modified at** | When it was last changed.                                                              |
+
+Each row has a **⋮** menu:
+
+| Action     | What it does                                                                         |
+| ---------- | ------------------------------------------------------------------------------------ |
+| **View**   | Shows the key's status, when it was last used, its details and its feature access.   |
+| **Edit**   | Changes the name, expiry, permissions and widget scope, or revokes the key.           |
+| **Delete** | Removes the key. Systems using it stop working.                                       |
+
+## Good practice
+
+- Create one key per system or runner, so you can revoke one without breaking the others.
+- Name keys after the system that uses them, and set an expiry date where the system lets you rotate keys.
+- Keep keys on servers and in secret stores. Never put a key in a web page, a mobile app, a script you share or a
+  code repository.
+- Turn on only the permissions the system needs.
+- Watch **Last used**: a key that hasn't been used for months can probably be revoked.
+- Revoke a key at once if you think it has leaked, then create a new one.
+
+## Troubleshooting
+
+| Problem                                                     | Likely cause                                                       | What to do                                                                           |
+| ----------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| Requests fail with "API key is invalid."                    | The key is revoked or expired, was copied incompletely, or `X-TENANT-ID` is missing or wrong. | Check the key's **Status**, copy the full key again, and send the right tenant ID. |
+| Requests fail with "API key does not have the required permission." | The permission for that endpoint isn't on.                 | Edit the key and turn on the permission, or use a key that has it.                   |
+| "API key name already exists."                              | Another key has the same name.                                     | Choose another name.                                                                 |
+| **Voice agent** has no options.                             | No voice agent is published yet.                                   | Publish a voice agent, then edit the key.                                            |
+| "Each origin must be a bare http or https origin."          | An origin has a path, a trailing page or no scheme.                | Enter only `https://host` or `https://host:port`, one per line.                      |
+| You lost a key.                                             | Keys are shown only once.                                          | Create a new key, update the system, and delete the old key.                         |
+
+## Related
+
+- [Machines](/workspace/orchestrator/machines): register runners with a **Machine authentication** key.
+- [Webhook triggers](/workspace/configure/triggers/webhook): start agents from other systems.
+- [Queues](/workspace/configure/queues): add work items from other systems.
+- [Voice widget](/workspace/admin/voice-widget): put a voice agent on your website.

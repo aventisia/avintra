@@ -29,4 +29,5 @@ export * from "./pricing-unit-types-enum";
 export * from "./products-enum";
 export * from "./queue-work-item-status-enum";
 export * from "./terminate-session-reasons-enum";
+export * from "./two-factor-method-enum";
 export * from "./verification-code-request-types-enum";

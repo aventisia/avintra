@@ -395,6 +395,11 @@ public class FlowBuilderService : IFlowBuilderService
                 if (VoiceAgentGraphHelpers.ValidateVoiceAgentModelsEnabled(parsedVoiceFlow, enabledModelOptions) is string voiceModelError)
                     return serviceResponse.Update(voiceModelError, 400);
 
+                if (VoiceAgentAnalysisHelpers.Validate(
+                        VoiceAgentGraphHelpers.GetVoiceAgentNodeConfig(parsedVoiceFlow),
+                        enabledModelOptions) is string voiceAnalysisError)
+                    return serviceResponse.Update(voiceAnalysisError, 400);
+
                 var tenantSipDomain = await _unitOfWork.TenantTelephonySettingRepo
                     .GetByConditionAsync(existing => existing.TenantId == flowVersion.Flow.TenantId)
                     .IgnoreQueryFilters()

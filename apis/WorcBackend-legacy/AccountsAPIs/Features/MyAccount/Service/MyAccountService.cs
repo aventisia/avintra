@@ -13,6 +13,7 @@ public class MyAccountService : IMyAccountService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuthService _authService;
     private readonly IAuthHelperService _authHelperService;
+    private readonly ITwoFactorAuthService _twoFactorAuthService;
     private readonly IEmailService _emailService;
     private readonly EnvironmentConfig _environmentConfig;
     private readonly AppDefaultConfig _appDefaultConfig;
@@ -33,6 +34,7 @@ public class MyAccountService : IMyAccountService
         IUnitOfWork unitOfWork,
         IAuthHelperService authHelperService,
         IAuthService authService,
+        ITwoFactorAuthService twoFactorAuthService,
         EnvironmentConfig environmentConfig,
         AppDefaultConfig appDefaultConfig,
         IEmailService emailService)
@@ -44,6 +46,7 @@ public class MyAccountService : IMyAccountService
         _unitOfWork = unitOfWork;
         _authService = authService;
         _authHelperService = authHelperService;
+        _twoFactorAuthService = twoFactorAuthService;
         _emailService = emailService;
         _environmentConfig = environmentConfig;
         _appDefaultConfig = appDefaultConfig;
@@ -768,85 +771,192 @@ public class MyAccountService : IMyAccountService
         return serviceResponse;
     }
 
-    //Update user's two factor authentication
-    public async Task<ServiceResponse<Toggle2FADto>> Toggle2FAAsync(Toggle2FADto toggle2FADto)
+    /// <summary>
+    /// Gets the two-factor authentication status for the signed-in user.
+    /// </summary>
+    public async Task<ServiceResponse<TwoFactorStatusDto>> GetTwoFactorStatusAsync()
     {
-        //Initialize ServiceResponse with Failed response
-        var serviceResponse = new ServiceResponse<Toggle2FADto>()
-        {
-            Data = null,
-            Message = "Failed to update two factor aunthentication. Please try again later"
-        };
+        var serviceResponse = ServiceResponse<TwoFactorStatusDto>.Create("An error occurred while retrieving two-factor authentication status", 500);
 
         try
         {
-            var methodName = nameof(UpdateEmailAsync);
-
-            // Get user
             var user = await _userManager.FindByNameAsync(_userName);
-
-            // User doesn't exist
             if (user == null)
+                return serviceResponse.Update("User not found", 404);
+
+            var workspaceRequiresTwoFactor = await _twoFactorAuthService.WorkspaceRequiresTwoFactorAsync(user);
+            var authenticatorEnrolled = await _twoFactorAuthService.HasActiveAuthenticatorAsync(user);
+
+            return serviceResponse.Update("Two-factor authentication status retrieved successfully", 200, new TwoFactorStatusDto
             {
-                _logger.LogInformation(userNotFoundTemplate, methodName, _userName);
-                serviceResponse.Message = userDoesNotExists;
-                return serviceResponse;
-            }
-
-            // Verifty email to disable two factor authentication
-            if (!toggle2FADto.TwoFactorEnabled)
-            {
-                // Get Verification secret code
-                var verificationCode = await _unitOfWork.VerificationCodeRepo
-                           .GetByConditionAsync(w => w.Id == toggle2FADto.VerificationCodeId)
-                           .SingleOrDefaultAsync();
-
-                // Verification secret code not found
-                if (verificationCode == null)
-                {
-                    serviceResponse.Message = "Failed to verify code. Please try again";
-                    return serviceResponse;
-                }
-
-                // Match Verification secret code
-                var verificationCodeMatches = verificationCode.SecretCode.Equals(toggle2FADto.SecretCode)
-                    && DateTimeOffset.UtcNow < verificationCode.ExpiresOn;
-
-                // Delete Verification secret Code
-                _unitOfWork.VerificationCodeRepo.Delete(verificationCode);
-                await _unitOfWork.SaveAsync();
-
-                // Secret code did not match
-                if (!verificationCodeMatches)
-                {
-                    serviceResponse.Message = "Failed to verify code. Please try again";
-                    return serviceResponse;
-                }
-            }
-
-            // Update account User using UserManager
-            user.TwoFactorEnabled = toggle2FADto.TwoFactorEnabled;
-            var updateUserResult = await _userManager.UpdateAsync(user);
-
-            // User Update-Job failed
-            if (!updateUserResult.Succeeded)
-            {
-                serviceResponse.Message = "User's two factor authentication update failed";
-                return serviceResponse;
-            }
-
-            // Task successful
-            serviceResponse.Data = toggle2FADto;
-            serviceResponse.StatusCode = 200;
-            serviceResponse.Message = "Your two factor authentication has been updated successfully";
+                TwoFactorEnabled = user.TwoFactorEnabled,
+                WorkspaceRequiresTwoFactor = workspaceRequiresTwoFactor,
+                AuthenticatorEnrolled = authenticatorEnrolled
+            });
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error occured while performing {Name}", ex.TargetSite.Name);
-
+            _logger.LogError(ex, "Error occurred while performing {Name}", ex.TargetSite?.Name);
             return serviceResponse;
         }
-        return serviceResponse;
+    }
+
+    /// <summary>
+    /// Sends the emailed confirmation code required to start an authenticator app setup for the signed-in user.
+    /// </summary>
+    public async Task<ServiceResponse<CreatedVerificationCodeDto>> SendTwoFactorSetupEmailCodeAsync()
+    {
+        var serviceResponse = ServiceResponse<CreatedVerificationCodeDto>.Create("Failed to send setup code", 500);
+
+        try
+        {
+            var user = await _userManager.FindByNameAsync(_userName);
+            if (user == null)
+                return serviceResponse.Update(userDoesNotExists, 404);
+
+            var result = await _twoFactorAuthService.SendSetupEmailCodeAsync(user);
+            return serviceResponse.Update(result.Message, result.StatusCode, result.Data);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error occurred while performing {Name}", ex.TargetSite?.Name);
+            return serviceResponse;
+        }
+    }
+
+    /// <summary>
+    /// Verifies the emailed confirmation code and starts an authenticator app setup for the signed-in user.
+    /// </summary>
+    public async Task<ServiceResponse<AuthenticatorSetupDto>> StartTwoFactorSetupAsync(TwoFactorSetupDto twoFactorSetupDto)
+    {
+        var serviceResponse = ServiceResponse<AuthenticatorSetupDto>.Create("Failed to start authenticator setup", 500);
+
+        try
+        {
+            var user = await _userManager.FindByNameAsync(_userName);
+            if (user == null)
+                return serviceResponse.Update(userDoesNotExists, 404);
+
+            var result = await _twoFactorAuthService.StartSetupAsync(
+                user, twoFactorSetupDto.VerificationCodeId, twoFactorSetupDto.SecretCode);
+            return serviceResponse.Update(result.Message, result.StatusCode, result.Data);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error occurred while performing {Name}", ex.TargetSite?.Name);
+            return serviceResponse;
+        }
+    }
+
+    /// <summary>
+    /// Verifies the current authenticator code and starts a replacement setup.
+    /// </summary>
+    public async Task<ServiceResponse<AuthenticatorSetupDto>> StartTwoFactorReplacementAsync(TwoFactorCodeDto twoFactorCodeDto)
+    {
+        var serviceResponse = ServiceResponse<AuthenticatorSetupDto>.Create("Failed to start authenticator replacement", 500);
+
+        try
+        {
+            var user = await _userManager.FindByNameAsync(_userName);
+            if (user == null)
+                return serviceResponse.Update(userDoesNotExists, 404);
+
+            var result = await _twoFactorAuthService.StartReplacementAsync(user, twoFactorCodeDto.SecretCode);
+            return serviceResponse.Update(result.Message, result.StatusCode, result.Data);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error occurred while performing {Name}", ex.TargetSite?.Name);
+            return serviceResponse;
+        }
+    }
+
+    /// <summary>
+    /// Confirms the pending authenticator setup or replacement.
+    /// </summary>
+    public async Task<ServiceResponse<bool>> ConfirmTwoFactorSetupAsync(TwoFactorCodeDto twoFactorCodeDto)
+    {
+        var serviceResponse = ServiceResponse<bool>.Create("Failed to confirm authenticator setup", 500);
+
+        try
+        {
+            var user = await _userManager.FindByNameAsync(_userName);
+            if (user == null)
+                return serviceResponse.Update(userDoesNotExists, 404);
+
+            var result = await _twoFactorAuthService.ConfirmSetupAsync(user, twoFactorCodeDto.SecretCode);
+            return serviceResponse.Update(result.Message, result.StatusCode, result.Data);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error occurred while performing {Name}", ex.TargetSite?.Name);
+            return serviceResponse;
+        }
+    }
+
+    /// <summary>
+    /// Sends an emailed code for turning off two-factor authentication.
+    /// </summary>
+    public async Task<ServiceResponse<CreatedVerificationCodeDto>> SendTwoFactorEmailCodeAsync()
+    {
+        var serviceResponse = ServiceResponse<CreatedVerificationCodeDto>.Create("Failed to send email code", 500);
+
+        try
+        {
+            var user = await _userManager.FindByNameAsync(_userName);
+            if (user == null)
+                return serviceResponse.Update(userDoesNotExists, 404);
+
+            if (!user.TwoFactorEnabled)
+                return serviceResponse.Update("Two-factor authentication is already off", 400);
+
+            if (await _twoFactorAuthService.HasActiveAuthenticatorAsync(user))
+                return serviceResponse.Update("Use your authenticator app code", 400);
+
+            if (await _twoFactorAuthService.WorkspaceRequiresTwoFactorAsync(user))
+                return serviceResponse.Update("Two-factor authentication is required by your workspace", 400);
+
+            var email = user.Email ?? user.UserName;
+            if (string.IsNullOrWhiteSpace(email))
+                return serviceResponse.Update("Account email is missing", 400);
+
+            var result = await _authService.CreateVerificationCodeAsync(new CreateVerificationCodeDto
+            {
+                Email = email,
+                RequestType = VerificationCodeRequestTypesEnum.TwoFA
+            });
+
+            return serviceResponse.Update(result.Message, result.StatusCode, result.Data);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error occurred while performing {Name}", ex.TargetSite?.Name);
+            return serviceResponse;
+        }
+    }
+
+    /// <summary>
+    /// Turns off two-factor authentication after verifying the supplied code.
+    /// </summary>
+    public async Task<ServiceResponse<bool>> TurnOffTwoFactorAsync(TurnOffTwoFactorDto turnOffTwoFactorDto)
+    {
+        var serviceResponse = ServiceResponse<bool>.Create("Failed to turn off two-factor authentication", 500);
+
+        try
+        {
+            var user = await _userManager.FindByNameAsync(_userName);
+            if (user == null)
+                return serviceResponse.Update(userDoesNotExists, 404);
+
+            var result = await _twoFactorAuthService.TurnOffAsync(
+                user, turnOffTwoFactorDto.SecretCode, turnOffTwoFactorDto.VerificationCodeId);
+            return serviceResponse.Update(result.Message, result.StatusCode, result.Data);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error occurred while performing {Name}", ex.TargetSite?.Name);
+            return serviceResponse;
+        }
     }
 
     // Gets user's active sessions to view latest user's info
@@ -885,47 +995,6 @@ public class MyAccountService : IMyAccountService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error occured while performing {Name}", ex.TargetSite.Name);
-
-            return serviceResponse;
-        }
-
-        return serviceResponse;
-    }
-
-    // Gets user's 2fa-status to view latest user's info
-    public async Task<ServiceResponse<bool>> GetCurrent2FAStatusAsync()
-    {
-        // Initialize ServiceResponse with failed response
-        var serviceResponse = new ServiceResponse<bool>
-        {
-            Data = false,
-            Message = "An error occurred while retrieving Two-factor authentication status"
-        };
-
-        try
-        {
-            // Fetch the user from the database using userId
-            var user = await _unitOfWork.AccountUserRepo.GetByConditionAsync(w => w.Id == _userId).FirstOrDefaultAsync();
-
-            // If the user is not found, return an error response
-            if (user == null)
-            {
-                serviceResponse.Message = "User not found";
-                serviceResponse.StatusCode = 404;
-                return serviceResponse;
-            }
-
-            // If the user is found, set the Data property to the TwoFactorEnabled value
-            serviceResponse.Data = user.TwoFactorEnabled;
-
-            // Set success message and status code
-            serviceResponse.StatusCode = 200;
-            serviceResponse.Message = "Two-factor authentication status retrieved successfully";
-        }
-        catch (Exception ex)
-        {
-
             _logger.LogError(ex, "Error occured while performing {Name}", ex.TargetSite.Name);
 
             return serviceResponse;

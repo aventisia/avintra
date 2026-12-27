@@ -5,9 +5,19 @@ meta {
 
 docs {
   The user catalog behind Home chat connectors. A plain user runs these:
-  add/remove a tool, connect a personal credential, pick allowed actions.
+  add/remove a tool, connect it through the server-owned OAuth or API-key flow,
+  read its status, and disconnect it. Key requests send the canonical flat
+  fields from the connector's credentialFields (GitHub uses AccessToken).
+  Requests 6 and 9 are negative regressions for the removed
+  personal-credential picker and browser attach routes; request 10 checks
+  another user cannot read the connection. Request 12 checks that a failed
+  reconnect does not reactivate a removed connector. Requests 13.1 and 13.2
+  connect a key connector and disconnect the attached credential to cover
+  cleanup of a connected personal connector.
 
   Run against the local stack with the TU user from `.env`. Request 10 also
-  signs in as `MY_EMAIL`/`MY_PWD`, which must belong to a second user in the
-  same tenant.
+  signs in as `MY_EMAIL`/`MY_PWD`, which must belong to a second plain user in
+  the same tenant. Requests 17–19 require a configured tenant OAuth app for the
+  selected connector; complete consent in the returned URL before checking for
+  Connected, then run disconnect to clean up.
 }

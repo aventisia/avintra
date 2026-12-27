@@ -1,0 +1,120 @@
+---
+title: Usage
+description: See how your Avintra Cloud credits are spent on execution time and model calls, by space, person, agent and model, and export the detail as CSV.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Usage
+
+Usage shows where your Avintra Cloud credits go: how much was spent running agents and how much on AI model calls,
+which people and agents used the most, and which models. Use it to keep an eye on your balance, find unexpected
+spikes and plan when to buy more credits.
+
+<PageInfo where="Admin console › Usage" roles="Tenant administrator" editions="Avintra Cloud" />
+
+## How credits work
+
+- **Execution credits** pay for the time agents run: 500 credits buy one hour of execution time.
+- **LLM credits** pay for AI model calls made through Aventisia's keys. On Avintra Cloud, agents are connected
+  using Aventisia keys, so model use is charged to your credits. Each model is charged separately for input,
+  output and cached tokens.
+- **Your balance** is your plan's allowance plus any credits you bought, minus what you used. It is shown as
+  **Available Credits** next to the page title, in red if it falls below zero. Buy more on the
+  [Tenant](/workspace/admin/tenant) page.
+
+## Review your usage
+
+<Steps>
+
+### Open Usage
+
+Go to **Admin console › Usage**. The **Platform credits** tab opens.
+
+### Choose the spaces
+
+Use the space filter to include all spaces (**All spaces**) or only the ones you pick. Charts and tables then show
+only usage in those spaces.
+
+### Choose the period
+
+Use the date range picker to pick a preset, such as **Today**, **Week to date**, **Month to date**, or **Last 7**,
+**15**, **30**, **90** or **365 days**, or a custom range.
+
+### Read the charts and tables
+
+Start with the three totals, then see which models and which people or agents used the most.
+
+</Steps>
+
+## What the page shows
+
+| Section                       | What it shows                                                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **Total credits used**        | All credits used in the period, over time.                                                                        |
+| **Total execution credits**   | Credits spent on execution time.                                                                                  |
+| **Total LLM credits**         | Credits spent on model calls.                                                                                     |
+| **LLM credits by model**      | One chart per model, split into **Input**, **Output** and **Cached** tokens, with the model's total credits. Use **Charts per page** to show more at once. |
+| **Usage by users & agents**   | Two tabs, **Users** and **Agents**, with a searchable table each.                                                 |
+
+The **Users** and **Agents** tables have these columns:
+
+| Column                | What it shows                                                     |
+| --------------------- | ----------------------------------------------------------------- |
+| **User** or **Agent** | Who or what used the credits.                                     |
+| **Total credits**     | All credits used in the period.                                   |
+| **LLM credits**       | Credits spent on model calls.                                     |
+| **Execution credits** | Credits spent on execution time.                                  |
+| **Breakdown**         | A bar showing the split between execution and LLM credits.        |
+
+<Callout type="info">
+  The page may also show a **BYOK consumption** tab, for models called with a tenant's own provider keys. Avintra
+  Cloud agents use Aventisia keys, so your usage is on **Platform credits**.
+</Callout>
+
+## Export usage
+
+<Steps>
+
+### Open the export
+
+Click **Export** next to the date range picker. The **Export credit usage** dialog opens.
+
+### Choose what to include
+
+Pick one or more **Service type** values to export only those, such as agent execution time or a particular model,
+or leave it empty. Choose at least one person in **Users** and at least one agent in **Agents**. Optionally set a
+**Start date** and **End date**.
+
+### Download
+
+Click **Download**. The usage downloads as a CSV file.
+
+</Steps>
+
+The export uses the choices in the dialog. It doesn't apply the space filter or the date range set on the page.
+
+## Good practice
+
+- Check **Usage** weekly, and compare **Month to date** with your plan's monthly allowance on the Tenant page.
+- Sort the **Agents** table by **Total credits** to find agents that cost more than expected, and look at their
+  runs in [Jobs](/workspace/orchestrator/jobs).
+- If LLM credits dominate an agent's breakdown, consider a smaller model for that agent.
+- Turn on the **Low credit** notification so you hear before the balance runs out. See
+  [Notifications](/workspace/admin/notifications).
+
+## Troubleshooting
+
+| Problem                                             | Likely cause                                                   | What to do                                                       |
+| --------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------- |
+| The charts are empty.                               | Nothing ran in the selected period or spaces.                  | Widen the date range or select **All spaces**.                   |
+| **Available Credits** is red.                       | Your balance is below zero.                                    | Buy credits on the [Tenant](/workspace/admin/tenant) page.       |
+| **Download** is disabled or shows an error.         | **Users** or **Agents** is empty.                              | Choose at least one person and one agent.                        |
+| The export doesn't match the charts.                | The export ignores the page's space filter and date range.     | Set the dates in the export dialog.                              |
+
+## Related
+
+- [Tenant](/workspace/admin/tenant): your plan, balance and credit top-ups.
+- [Spaces](/workspace/admin/spaces): how usage is grouped by team.
+- [Jobs](/workspace/orchestrator/jobs): the runs behind execution credits.
+- [Notifications](/workspace/admin/notifications): low credit alerts.

@@ -14,6 +14,7 @@ from voice_agent.consent.service import ConsentOutcome
 from voice_agent.events import VoiceSessionEvents
 from voice_agent.metadata import VoiceJobClaims
 from voice_agent.session_runtime import VoiceSession, _consent_gate_for, _finish
+from voice_agent.usage import RealtimeCallTokens
 
 
 def _claims() -> VoiceJobClaims:
@@ -132,7 +133,10 @@ def _teardown_session(monkeypatch, tmp_path, calls: list[str], **overrides):
         consent=None,
         consent_resolution_task=None,
         redaction_policy=RedactionPolicy(),
-        lifecycle=SimpleNamespace(finish=record("lifecycle")),
+        lifecycle=SimpleNamespace(
+            finish=record("lifecycle"), record_end=record("record_end")
+        ),
+        realtime_tokens=RealtimeCallTokens(),
         events=SimpleNamespace(close=lambda *_a, **_k: None, aclose=record("events")),
         agent_session=SimpleNamespace(aclose=record("agent_session")),
         pipeline_bridge=SimpleNamespace(aclose=record("bridge")),
@@ -246,7 +250,10 @@ def test_the_provider_session_closes_and_bills_before_the_recording_work(
         consent=None,
         consent_resolution_task=None,
         redaction_policy=RedactionPolicy(),
-        lifecycle=SimpleNamespace(finish=record("lifecycle")),
+        lifecycle=SimpleNamespace(
+            finish=record("lifecycle"), record_end=record("record_end")
+        ),
+        realtime_tokens=RealtimeCallTokens(),
         events=SimpleNamespace(close=lambda *_a, **_k: None, aclose=record("events")),
         agent_session=SimpleNamespace(aclose=record("agent_session")),
         pipeline_bridge=SimpleNamespace(aclose=record("bridge")),

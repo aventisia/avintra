@@ -1,0 +1,22 @@
+meta {
+  name: Disconnect personal connector
+  type: http
+  seq: 19
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/tools/my-connectors/{{USER_TOOL_ID}}/connection
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("disconnect removes the personal connection", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data).to.equal(true);
+  });
+}
