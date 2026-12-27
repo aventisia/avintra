@@ -11,6 +11,8 @@ IMPORTANT NOTE: internal endpoints authenticate with a bearer header on every
 call, so the clients are only connection pools; do not rely on cookies.
 """
 
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+
 import httpx
 import requests
 
@@ -19,6 +21,11 @@ from app.core.config import settings
 _requests_session: requests.Session | None = None
 _httpx_client: httpx.Client | None = None
 _async_httpx_client: httpx.AsyncClient | None = None
+
+
+def _no_cookies() -> CookieJar:
+    # IMPORTANT NOTE: the pools are shared across tenants, so a cookie from one tenant's reply must never be stored.
+    return CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
 
 
 def requests_session() -> requests.Session:
@@ -38,7 +45,7 @@ def httpx_client() -> httpx.Client:
 
     global _httpx_client
     if _httpx_client is None or _httpx_client.is_closed:
-        _httpx_client = httpx.Client(verify=settings.SSL_VERIFY)
+        _httpx_client = httpx.Client(verify=settings.SSL_VERIFY, cookies=_no_cookies())
     return _httpx_client
 
 
@@ -51,5 +58,5 @@ def async_httpx_client() -> httpx.AsyncClient:
 
     global _async_httpx_client
     if _async_httpx_client is None or _async_httpx_client.is_closed:
-        _async_httpx_client = httpx.AsyncClient(verify=settings.SSL_VERIFY)
+        _async_httpx_client = httpx.AsyncClient(verify=settings.SSL_VERIFY, cookies=_no_cookies())
     return _async_httpx_client
