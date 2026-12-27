@@ -43,6 +43,7 @@ export default function VoiceHistoryDetail({ data }: { data: AdminConversationDt
         createdOn: data.createdOn ?? data.timestamp,
         lastModifiedOn: data.lastModifiedOn ?? data.timestamp,
         end: data.voiceEnd,
+        analysis: data.voiceAnalysis,
       },
       data.voiceHistory ?? null,
       (data.messages ?? []).map((message) => ({

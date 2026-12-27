@@ -38,6 +38,7 @@ from app.features.litellm.tts.litellm_tts_provider import LiteLLMTTSProvider, su
 from app.features.redaction import RedactionPolicy
 from app.features.voice_sessions.worker_token import MAX_CALL_DURATION_SECONDS
 
+from .call_analysis import CallAnalysis
 from .chat_bridge import (
     KnowledgePrefetcher,
     VoiceChatBridge,
@@ -413,6 +414,9 @@ class VoiceSession:
     handover_reask_task: asyncio.Task[None] | None = None
     handover_answer_text: str | None = None
     handover_interim_task: asyncio.Task[None] | None = None
+    analysis: CallAnalysis | None = None
+    is_transcript_written: bool = False
+    transcript_redaction_close: asyncio.Task[None] | None = None
 
     def mark_closed(self, reason: str, *, error: bool = False) -> None:
         if error:
@@ -2437,6 +2441,7 @@ async def run_session(
             connect_ms=connect_ms,
             settings_ms=settings_ms,
         ),
+        analysis=CallAnalysis.from_settings(claims, agent_settings),
     )
     session.escalation = TransferCoordinator(session)
 
@@ -2513,6 +2518,14 @@ async def run_session(
         )
         session.mark_closed("error", error=True)
     finally:
+        # IMPORTANT NOTE: LiveKit cancels this function 15 seconds after the room is gone,
+        # even mid-teardown, so the analysis runs as a shutdown callback, which it waits for.
+        if session.analysis is not None:
+
+            async def _on_call_ended() -> None:
+                await _analyze_call(session)
+
+            ctx.add_shutdown_callback(_on_call_ended)
         try:
             await asyncio.wait_for(_finish(session), timeout=FINISH_TIMEOUT_SECONDS)
         except TimeoutError:
@@ -2921,13 +2934,27 @@ async def _close_logged(session: VoiceSession, name: str, close: Awaitable[objec
         )
 
 
+async def _record_call_end(session: VoiceSession) -> None:
+    await session.lifecycle.record_end(reason=session.close_reason or "job_shutdown")
+    analysis = getattr(session, "analysis", None)
+    if analysis is not None:
+        await analysis.mark_pending()
+
+
+async def _analyze_call(session: VoiceSession) -> None:
+    if not session.is_transcript_written:
+        await session.analysis.fail()
+        return
+    if session.transcript_redaction_close is not None:
+        await asyncio.gather(session.transcript_redaction_close, return_exceptions=True)
+    await session.analysis.run()
+
+
 async def _finish(session: VoiceSession) -> None:
     # IMPORTANT NOTE: persist the terminal status before the slow closes, so a
     # hung provider or room close still frees the per-user session cap.
     await session.lifecycle.finish(failed=session.failed or session.close_failed)
-    end_record = asyncio.create_task(
-        session.lifecycle.record_end(reason=session.close_reason or "job_shutdown")
-    )
+    end_record = asyncio.create_task(_record_call_end(session))
     escalation = getattr(session, "escalation", None)
     if escalation is not None:
         try:
@@ -3097,6 +3124,8 @@ async def _finish(session: VoiceSession) -> None:
         if redaction_batcher is not None
         else None
     )
+    session.transcript_redaction_close = transcript_redaction_close
+    session.is_transcript_written = True
     recording_segments: list[RecordingSegment] = []
     recording_batcher = getattr(session, "recording_redaction_batcher", None)
     if recording_batcher is not None:
@@ -3217,7 +3246,9 @@ async def _finish(session: VoiceSession) -> None:
             reason="not_recorded",
         )
     if transcript_redaction_close is not None:
-        await transcript_redaction_close
+        # IMPORTANT NOTE: LiveKit may cancel this wait; the redaction must still finish,
+        # because the analysis reads only redacted rows.
+        await asyncio.shield(transcript_redaction_close)
     session.events.close(
         session.close_reason or "job_shutdown",
         error=session.close_failed,

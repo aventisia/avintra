@@ -154,6 +154,28 @@ const createDefaultVoiceAgentData = (): NodeDataType => ({
         model: "",
       },
     },
+    { key: "__AnalysisEnabled__Voice", value: false },
+    {
+      key: "__ModelConfig__Analysis",
+      value: {
+        provider: "",
+        credential_name: "",
+        model: "",
+      },
+    },
+    {
+      key: "__AnalysisResults__Voice",
+      value: [
+        "summary",
+        "intent",
+        "resolution",
+        "satisfaction",
+        "follow_ups",
+        "unanswered_questions",
+      ],
+    },
+    { key: "__AnalysisCriteria__Voice", value: [] },
+    { key: "__AnalysisFields__Voice", value: [] },
     { key: "__SfxToolCallCueEnabled__Voice", value: false },
     { key: "__SfxToolCallCueUrl__Voice", value: "" },
     { key: "__SfxAmbienceEnabled__Voice", value: false },

@@ -546,6 +546,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
             },
             Session = session,
             End = VoiceHistoryConfigMapper.ReadEnd(carrier?.Metadata),
+            Analysis = VoiceHistoryConfigMapper.ReadAnalysis(carrier?.Metadata),
             Messages = visibleMessages,
         });
     }

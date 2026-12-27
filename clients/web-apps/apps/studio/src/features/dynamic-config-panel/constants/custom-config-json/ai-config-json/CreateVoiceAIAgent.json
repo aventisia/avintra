@@ -591,6 +591,77 @@
     {
       "direction": "Input",
       "type": "switch",
+      "name": "__AnalysisEnabled__Voice",
+      "label": "Analyze calls when they end",
+      "description": "Let an AI model read the saved transcript after each call and save what it found with the call.",
+      "defaultValue": false,
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "model-config-select",
+      "name": "__ModelConfig__Analysis",
+      "label": "Analysis model",
+      "description": "Required when analysis is on. Provider, text model, and credential used to read the saved transcript. Leave the credential empty to use platform credentials.",
+      "defaultValue": {
+        "provider": "",
+        "credential_name": "",
+        "model": ""
+      },
+      "required": false,
+      "showJsonOutput": false,
+      "hideByok": true,
+      "renderIf": {
+        "conditions": [
+          {
+            "field": "__AnalysisEnabled__Voice",
+            "equals": true
+          }
+        ]
+      },
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "json-editor",
+      "name": "__AnalysisResults__Voice",
+      "label": "Standard results",
+      "description": "Results reported for every analyzed call, selected in the Analysis tab.",
+      "defaultValue": [
+        "summary",
+        "intent",
+        "resolution",
+        "satisfaction",
+        "follow_ups",
+        "unanswered_questions"
+      ],
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "json-editor",
+      "name": "__AnalysisCriteria__Voice",
+      "label": "Success criteria",
+      "description": "Statements each call is judged against, edited in the Analysis tab.",
+      "defaultValue": [],
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "json-editor",
+      "name": "__AnalysisFields__Voice",
+      "label": "Custom fields",
+      "description": "Values picked out of each call, edited in the Analysis tab.",
+      "defaultValue": [],
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "switch",
       "name": "__SfxToolCallCueEnabled__Voice",
       "label": "Enable Tool Call Sound",
       "description": "Play the tool call sound below when a tool runs. Turn this off to keep the sound URL but stop playing it.",

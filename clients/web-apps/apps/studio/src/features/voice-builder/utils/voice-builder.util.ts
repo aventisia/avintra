@@ -24,6 +24,12 @@ import type {
   VoiceSipTargetType,
   VoiceStageMark,
 } from "../types/voice-builder.type";
+import {
+  getAnalysisFieldErrors,
+  readAnalysisCriteria,
+  readAnalysisFields,
+  readAnalysisResults,
+} from "./voice-analysis.util";
 
 type FormValues = Record<string, unknown>;
 
@@ -218,12 +224,34 @@ const getPrivacyReadiness = (values: FormValues) => {
   return { hint: "", isReady: true };
 };
 
+const getAnalysisReadiness = (values: FormValues) => {
+  if (values[VOICE_FIELDS.analysisEnabled] !== true) return { hint: "", isReady: true };
+
+  const results = readAnalysisResults(values[VOICE_FIELDS.analysisResults]);
+  const criteria = readAnalysisCriteria(values[VOICE_FIELDS.analysisCriteria]);
+  const fields = readAnalysisFields(values[VOICE_FIELDS.analysisFields]);
+
+  if (!hasProviderModel(values[VOICE_FIELDS.analysisModel]))
+    return { hint: "Pick an analysis model.", isReady: false };
+  if (results.length + criteria.length + fields.length === 0)
+    return {
+      hint: "Select a result, or add a success criterion or custom field.",
+      isReady: false,
+    };
+  if (criteria.some(({ statement }) => !statement.trim()))
+    return { hint: "Write a statement for every success criterion.", isReady: false };
+  if (fields.some((field) => Object.keys(getAnalysisFieldErrors(field, fields)).length > 0))
+    return { hint: "Finish every custom field.", isReady: false };
+  return { hint: "", isReady: true };
+};
+
 /** Every required setup check in tab order, each with the hint for its first unmet step. */
 export const getVoiceReadiness = (values: FormValues): VoiceReadinessCheck[] => {
   return [
     { section: "prompt", label: "Prompt", ...getPromptReadiness(values) },
     { section: "engine", label: "Engine", ...getEngineReadiness(values) },
     { section: "privacy", label: "Privacy", ...getPrivacyReadiness(values) },
+    { section: "analysis", label: "Analysis", ...getAnalysisReadiness(values) },
   ];
 };
 

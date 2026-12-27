@@ -242,6 +242,12 @@ const escalationRuleSchema = z.object({
   fallbackDestination: escalationDestinationSchema.optional(),
 });
 
+const VOICE_ANALYSIS_LIST_FIELDS = [
+  "__AnalysisResults__Voice",
+  "__AnalysisCriteria__Voice",
+  "__AnalysisFields__Voice",
+];
+
 function getJsonEditorSchema(field: DCPFieldSchemaType): ZodTypeAny {
   if (field.name === "__Variables__Voice" || field.name === CHAT_AGENT_FIELDS.variables) {
     return z.record(z.string()).default({});
@@ -255,6 +261,10 @@ function getJsonEditorSchema(field: DCPFieldSchemaType): ZodTypeAny {
 
   if (field.name === "__EscalationRules__Voice") {
     return z.array(escalationRuleSchema).max(ESCALATION_LIMITS.maxRules).default([]);
+  }
+
+  if (VOICE_ANALYSIS_LIST_FIELDS.includes(field.name)) {
+    return z.array(z.unknown()).default([]);
   }
 
   return applyFieldOptions(z.string(), field);

@@ -424,11 +424,30 @@ async def attach_voice_call_end(
 ) -> bool:
     """Merge how a voice call ended into its internal session row."""
 
+    return await _merge_voice_history(session, conversation_id, "end", end)
+
+
+async def attach_voice_call_analysis(
+    session: AsyncSession,
+    conversation_id: str,
+    analysis: dict[str, Any],
+) -> bool:
+    """Merge what the AI reported about a voice call into its internal session row."""
+
+    return await _merge_voice_history(session, conversation_id, "analysis", analysis)
+
+
+async def _merge_voice_history(
+    session: AsyncSession,
+    conversation_id: str,
+    section: str,
+    values: dict[str, Any],
+) -> bool:
     try:
         conversation_uuid = uuid.UUID(conversation_id)
     except ValueError:
         logger.error(
-            "Cannot attach voice call end; invalid conversation_id UUID: %s",
+            "Cannot attach voice call details; invalid conversation_id UUID: %s",
             conversation_id,
         )
         return False
@@ -450,7 +469,7 @@ async def attach_voice_call_end(
 
     metadata = dict(record.message_metadata or {})
     history = dict(metadata["voice_history"])
-    history["end"] = {**(history.get("end") or {}), **end}
+    history[section] = {**(history.get(section) or {}), **values}
     metadata["voice_history"] = history
     record.message_metadata = metadata
     return True

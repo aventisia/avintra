@@ -6,8 +6,8 @@ the saved graph is the only source of runtime settings.
 ## Layout and gating
 
 `VoiceBuilderForm` binds the node config form to the voice node and shows its
-settings in tabs: Prompt, Engine, Context, Tools, Pronunciation, Handover, and
-Privacy (`VOICE_BUILDER_SECTION_META`). A tab that fails a required readiness
+settings in tabs: Prompt, Engine, Context, Tools, Pronunciation, Handover,
+Privacy, and Analysis (`VOICE_BUILDER_SECTION_META`). A tab that fails a required readiness
 check carries a dot.
 
 Publish (`PublishFlow`) and the test console (`VoiceTestConsole`) both read
@@ -124,6 +124,19 @@ The redaction mode and the recording replacement are no longer configurable:
 every agent masks detected values and silences the matching recording audio.
 Values saved earlier for either setting are ignored and fall back to those
 defaults.
+
+## Call analysis
+
+The Analysis tab edits `__AnalysisEnabled__Voice` (off by default),
+`__ModelConfig__Analysis`, `__AnalysisResults__Voice` (ticked standard results),
+`__AnalysisCriteria__Voice` (`{ id, statement }`), and `__AnalysisFields__Voice`
+(`{ id, name, type, description, options }`, type `text`, `number`, `boolean`, or
+`list`). After a test or live call the voice worker reads the saved transcript with
+that model and stores what it found with the call; Conversations shows it. While
+analysis is on, the tab blocks Publish and test calls until it has a model, at least
+one result, criterion, or field, and no incomplete one. Limits live in
+`VOICE_ANALYSIS_LIMITS` and mirror `VoiceAgentAnalysisHelpers` in WorkspaceAPIs,
+which also rejects a model the tenant has not enabled.
 
 ## Handover
 

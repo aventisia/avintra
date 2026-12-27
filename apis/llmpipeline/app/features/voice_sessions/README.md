@@ -371,6 +371,18 @@ events because the worker never joins.
   `RECORD_END_TIMEOUT_SECONDS` (5 seconds) and never fails the teardown. It does
   not depend on who wrote the status, so it also covers a browser hang-up. The
   reconciler writes `connection_lost` with the last heartbeat as `endedAt`.
+- When the agent's `analysis` settings are on, the same row gets
+  `metadata.voice_history.analysis`: `pending` with the end reason, then `completed`
+  with the results or `failed` with `analysis_failed`, `no_conversation`, or
+  `redaction_failed` (`voice_agent/call_analysis.py`). It runs as a LiveKit shutdown
+  callback, because LiveKit cancels the entrypoint 15 seconds after the room is
+  gone, even mid-teardown. It needs only the saved transcript, so a slow recording
+  does not stop it; a teardown cut off before the transcript was written stores
+  `analysis_failed`. It reads only saved rows, sends none of them while any is
+  hidden by redaction or redaction is on without a model, makes at most two attempts
+  of 70 seconds so it fits in the worker token's 5-minute grace, and is charged as
+  `VoiceCallAnalysis`. WorkspaceAPIs reads a `pending` marker older than 10 minutes
+  as failed.
 - The browser also ends the row through
   `POST /assist/voice/sessions/{conversationId}/end` on hang-up, start timeout,
   failed join, or dispose. WorkspaceAPIs marks it `Completed` at once, so a
