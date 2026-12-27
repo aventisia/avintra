@@ -417,6 +417,45 @@ async def attach_voice_turn_timing(
     return True
 
 
+async def attach_voice_call_end(
+    session: AsyncSession,
+    conversation_id: str,
+    end: dict[str, Any],
+) -> bool:
+    """Merge how a voice call ended into its internal session row."""
+
+    try:
+        conversation_uuid = uuid.UUID(conversation_id)
+    except ValueError:
+        logger.error(
+            "Cannot attach voice call end; invalid conversation_id UUID: %s",
+            conversation_id,
+        )
+        return False
+
+    result = await session.execute(
+        select(ConversationMessage)
+        .where(
+            ConversationMessage.conversation_id == conversation_uuid,
+            ConversationMessage.message_metadata["voice_history"]["internal"]
+            .as_boolean()
+            .is_(True),
+        )
+        .order_by(ConversationMessage.created_on)
+        .limit(1)
+    )
+    record = result.scalar_one_or_none()
+    if record is None:
+        return False
+
+    metadata = dict(record.message_metadata or {})
+    history = dict(metadata["voice_history"])
+    history["end"] = {**(history.get("end") or {}), **end}
+    metadata["voice_history"] = history
+    record.message_metadata = metadata
+    return True
+
+
 async def update_conversation_status(
     session: AsyncSession,
     conversation_id: str,

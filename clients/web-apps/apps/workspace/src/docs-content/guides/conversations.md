@@ -26,6 +26,18 @@ A **Status** column is hidden by default; turn it on from **View**.
 
 Click a conversation to open its full transcript. From the details you can review the messages exchanged between the user and the agent.
 
+## Voice calls
+
+A voice conversation shows the call's details beside its recording and transcript. The details have three tabs:
+
+- **Overview** — when the call started, how long it lasted and why it ended, plus reply times, messages, interruptions, token use, tools and handovers.
+- **Events** — everything that happened in the call, in order.
+- **Config** — the agent settings saved with a test call.
+
+Select an event, or a tool in **Overview**, to scroll the transcript to it. If the recording can be played, it moves to about the same moment without starting. Selecting an item also shows its raw data; use **Back to** to return to the tab you were on.
+
+**Not recorded** means the call has no value for that detail, for example because it was made before the detail was saved. **Usage (partial)** means some replies did not report their tokens.
+
 ## Tips
 
 - Review conversations regularly to spot agent quality issues.

@@ -1,9 +1,18 @@
-import { normalizeVoiceHistory, toVoiceHistoryInput } from "@avplatform/assistant-chat";
+import {
+  isVoiceCallSettling,
+  normalizeVoiceHistory,
+  toVoiceHistoryInput,
+} from "@avplatform/assistant-chat";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { getHistory } from "../apis/voice-conversations.apis";
 import { toVoiceCallActivity } from "../utils/voice-call-activity.util";
+import {
+  VOICE_LIVE_POLL_MS,
+  isActiveVoiceHistory,
+  voiceConversationPollMs,
+} from "../utils/voice-conversation-live.util";
 import { toVoiceConversationSummary } from "../utils/voice-conversation.util";
 import {
   VOICE_CONVERSATIONS_QUERY_KEY,
@@ -11,10 +20,11 @@ import {
   voiceConversationsQueryOptions,
 } from "../utils/voice-conversations-query.util";
 
-export const useVoiceConversations = (flowVersionId: string | undefined) =>
+export const useVoiceConversations = (flowVersionId: string | undefined, pollWhenIdle = false) =>
   useQuery({
     ...voiceConversationsQueryOptions(flowVersionId as string),
     enabled: Boolean(flowVersionId),
+    refetchInterval: (query) => voiceConversationPollMs(query.state.data, pollWhenIdle),
     select: (response) => response.data.filter(isVoiceConversation).map(toVoiceConversationSummary),
   });
 
@@ -23,6 +33,11 @@ export const useVoiceConversationHistory = (conversationId: string | undefined) 
     queryKey: [VOICE_CONVERSATIONS_QUERY_KEY, conversationId, "history"],
     queryFn: () => getHistory(conversationId as string),
     enabled: Boolean(conversationId),
+    refetchInterval: (query) =>
+      isActiveVoiceHistory(query.state.data) ||
+      isVoiceCallSettling(query.state.data?.data?.conversation.lastModifiedOn)
+        ? VOICE_LIVE_POLL_MS
+        : false,
     select: (response) => {
       const history = response.data;
       const input = toVoiceHistoryInput(
@@ -34,6 +49,7 @@ export const useVoiceConversationHistory = (conversationId: string | undefined) 
           status: history.conversation.status,
           createdOn: history.conversation.createdOn,
           lastModifiedOn: history.conversation.lastModifiedOn,
+          end: history.end,
         },
         history.session
           ? {

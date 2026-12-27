@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { type ReactNode, act, createRef } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { normalizeVoiceHistory } from "../../voice-history-adapter.util";
+import type { VoiceHistoryMessageRow } from "../../voice-history.type";
+import { VoiceCallDetail } from "../VoiceCallDetail";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+vi.mock("@avplatform/ui/lib", () => ({
+  cn: (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(" "),
+}));
+vi.mock("@avplatform/ui/scroll", () => ({
+  ScrollArea: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("../../../components/chat-tool-call", () => ({ ChatToolCall: () => null }));
+
+const at = (seconds: number) => new Date(Date.UTC(2026, 11, 9, 10, 0, seconds)).toISOString();
+
+const row = (id: string, seconds: number, content: string): VoiceHistoryMessageRow => ({
+  id,
+  role: "User",
+  content,
+  createdOn: at(seconds),
+});
+
+const viewOf = (rows: VoiceHistoryMessageRow[]) =>
+  normalizeVoiceHistory({ id: "conv-1", status: "Active", createdOn: at(0) }, null, rows);
+
+const click = async (container: HTMLElement, region: string, text: string) => {
+  const button = [...container.querySelectorAll(`[aria-label="${region}"] button`)].find(
+    (candidate) => candidate.textContent?.includes(text),
+  );
+  if (!button) throw new Error(`No ${text} button in ${region}`);
+  await act(async () => button.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+};
+
+describe("VoiceCallDetail", () => {
+  const scrollIntoView = vi.fn();
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play");
+
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = scrollIntoView;
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+    vi.clearAllMocks();
+  });
+
+  it("scrolls and seeks to a selected event, and keeps it through a live refresh", async () => {
+    const audioRef = createRef<HTMLAudioElement>();
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const render = (rows: VoiceHistoryMessageRow[]) =>
+      act(async () =>
+        root.render(
+          <VoiceCallDetail
+            conversationId="conv-1"
+            view={viewOf(rows)}
+            session={null}
+            audioRef={audioRef}
+            recordingStartedAt={at(2)}
+            recording={<audio ref={audioRef} />}
+          />,
+        ),
+      );
+
+    const rows = [row("m1", 5, "first words"), row("m2", 12, "second words")];
+    await render(rows);
+    await click(container, "Call details", "Events");
+    await click(container, "Call details", "12.0s");
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(audioRef.current?.currentTime).toBe(10);
+    expect(play).not.toHaveBeenCalled();
+
+    await render([...rows, row("m3", 20, "third words")]);
+    expect(container.textContent).toContain("third words");
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+    await click(container, "Call details", "Back to Events");
+    expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
+      "Events",
+    );
+  });
+});

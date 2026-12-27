@@ -1,3 +1,4 @@
+import { isVoiceCallSettling } from "@avplatform/assistant-chat";
 import type { IHttpResponse } from "@avplatform/ui/dtos";
 import { useQuery } from "@tanstack/react-query";
 
@@ -14,7 +15,7 @@ const RECORDING_QUERY_KEY = "conversation-recording";
 const RECORDING_URL_MAX_STALE_MS = 4 * 60_000;
 const RECORDING_URL_STALE_MARGIN_MS = 30_000;
 const RECORDING_POLL_MS = 10_000;
-const RECORDING_MAX_POLLS = 30;
+const RECORDING_MAX_POLLS = 42;
 
 /**
  * Fetches the playable recording for one admin-viewed voice conversation.
@@ -23,6 +24,7 @@ const RECORDING_MAX_POLLS = 30;
 export const useFetchConversationRecording = (
   conversationId: string | undefined,
   channel: ConversationChannelEnum | undefined,
+  endedOn?: string,
 ) => {
   const query = useQuery({
     queryKey: [RECORDING_QUERY_KEY, conversationId],
@@ -50,7 +52,12 @@ export const useFetchConversationRecording = (
         Math.min(data.expiresIn * 1000 - RECORDING_URL_STALE_MARGIN_MS, RECORDING_URL_MAX_STALE_MS),
       );
     },
-    refetchInterval: (query) => (query.state.data?.kind === "pending" ? RECORDING_POLL_MS : false),
+    refetchInterval: (query) => {
+      const kind = query.state.data?.kind;
+      return kind === "pending" || (kind === "none" && isVoiceCallSettling(endedOn))
+        ? RECORDING_POLL_MS
+        : false;
+    },
     refetchOnWindowFocus: false,
   });
 

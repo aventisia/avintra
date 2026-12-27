@@ -270,6 +270,38 @@ public sealed class VoiceHistorySessionDto
     public VoiceHistoryConfigDto? Config { get; init; }
 }
 
+/// <summary>How a voice call ended, recorded by the voice worker.</summary>
+public sealed class VoiceHistoryEndDto
+{
+    /// <summary>The worker's close reason.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+
+    /// <summary>When the call ended.</summary>
+    [JsonPropertyName("endedAt")]
+    public DateTimeOffset? EndedAt { get; init; }
+
+    /// <summary>The token totals of the call's realtime replies.</summary>
+    [JsonPropertyName("usage")]
+    public VoiceHistoryUsageDto? Usage { get; init; }
+}
+
+/// <summary>Token totals of a call's realtime replies.</summary>
+public sealed class VoiceHistoryUsageDto
+{
+    /// <summary>The input token count.</summary>
+    [JsonPropertyName("inputTokens")]
+    public long InputTokens { get; init; }
+
+    /// <summary>The output token count.</summary>
+    [JsonPropertyName("outputTokens")]
+    public long OutputTokens { get; init; }
+
+    /// <summary>Whether some replies reported no tokens.</summary>
+    [JsonPropertyName("isPartial")]
+    public bool IsPartial { get; init; }
+}
+
 /// <summary>Voice conversation history for Studio detail.</summary>
 public sealed class VoiceConversationHistoryDto
 {
@@ -280,6 +312,10 @@ public sealed class VoiceConversationHistoryDto
     /// <summary>The voice-history session envelope.</summary>
     [JsonPropertyName("session")]
     public VoiceHistorySessionDto? Session { get; init; }
+
+    /// <summary>How the call ended, or null when it was not recorded.</summary>
+    [JsonPropertyName("end")]
+    public VoiceHistoryEndDto? End { get; init; }
 
     /// <summary>The visible messages in chronological order.</summary>
     [JsonPropertyName("messages")]

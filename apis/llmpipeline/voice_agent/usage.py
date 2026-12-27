@@ -45,6 +45,35 @@ class _PendingUsage:
         self.session_seconds += other.session_seconds
 
 
+@dataclass
+class RealtimeCallTokens:
+    """Token totals of one call's realtime replies, kept across agent handovers."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    has_unreported_reply: bool = False
+
+    def add(self, event: Any) -> None:
+        collected = getattr(event, "metrics", event)
+        if not isinstance(collected, metrics.RealtimeModelMetrics):
+            return
+        input_tokens = max(collected.input_tokens, 0)
+        output_tokens = max(collected.output_tokens, 0)
+        if not input_tokens and not output_tokens:
+            self.has_unreported_reply = True
+        self.input_tokens += input_tokens
+        self.output_tokens += output_tokens
+
+    def as_usage(self) -> dict[str, Any] | None:
+        if not self.input_tokens and not self.output_tokens:
+            return None
+        return {
+            "inputTokens": self.input_tokens,
+            "outputTokens": self.output_tokens,
+            "isPartial": self.has_unreported_reply,
+        }
+
+
 class RealtimeUsageRecorder:
     """Accumulate realtime provider usage and post it without breaking the call."""
 

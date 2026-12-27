@@ -1,7 +1,6 @@
-import { useState } from "react";
+import { type RefObject, useState } from "react";
 
-import { ConversationChannelEnum } from "../../enums/conversation-channel.enum";
-import { useFetchConversationRecording } from "../../hooks/useFetchConversationRecording.hook";
+import type { useFetchConversationRecording } from "../../hooks/useFetchConversationRecording.hook";
 
 const RecordingReload = ({ onReload }: { onReload: () => void }) => (
   <button
@@ -15,21 +14,16 @@ const RecordingReload = ({ onReload }: { onReload: () => void }) => (
 
 /** Plays the voice recording when one exists, else shows the redaction status; nothing renders otherwise. */
 export default function ConversationRecording({
-  conversationId,
-  channel,
+  audioRef,
+  query: { recording, isLoading, isError, refetch },
   recordingStatus,
 }: {
-  conversationId: string;
-  channel: ConversationChannelEnum;
+  audioRef: RefObject<HTMLAudioElement>;
+  query: ReturnType<typeof useFetchConversationRecording>;
   recordingStatus?: string | null;
 }) {
   const [mediaFailed, setMediaFailed] = useState(false);
-  const { recording, isLoading, isError, refetch } = useFetchConversationRecording(
-    conversationId,
-    channel,
-  );
 
-  if (channel !== ConversationChannelEnum.Voice) return null;
   if (
     !isLoading &&
     !isError &&
@@ -40,7 +34,7 @@ export default function ConversationRecording({
     return null;
 
   return (
-    <div className="space-y-2">
+    <div className="shrink-0 space-y-2 border-b border-line px-6 py-3 text-sm">
       <p className="text-xs text-muted-foreground">Recording</p>
       {isLoading ? (
         <p className="text-xs text-muted-foreground">Loading recording…</p>
@@ -66,6 +60,7 @@ export default function ConversationRecording({
         </div>
       ) : recording?.kind === "playable" ? (
         <audio
+          ref={audioRef}
           aria-label="Call recording"
           className="h-9 w-full"
           controls

@@ -363,6 +363,14 @@ events because the worker never joins.
   disconnect.
 - The terminal status is written once even if several disconnect/error callbacks
   fire. Room deletion is also attempted on every failure path.
+- After the terminal status, the worker merges how the call ended into
+  `metadata.voice_history.end` on the conversation's hidden session row:
+  `reason` and `endedAt` first, then `usage` (`inputTokens`, `outputTokens`,
+  `isPartial`) for realtime replies once their usage is flushed. Standard replies
+  keep tokens in their own `usage_metadata`. Each write is limited to
+  `RECORD_END_TIMEOUT_SECONDS` (5 seconds) and never fails the teardown. It does
+  not depend on who wrote the status, so it also covers a browser hang-up. The
+  reconciler writes `connection_lost` with the last heartbeat as `endedAt`.
 - The browser also ends the row through
   `POST /assist/voice/sessions/{conversationId}/end` on hang-up, start timeout,
   failed join, or dispose. WorkspaceAPIs marks it `Completed` at once, so a
