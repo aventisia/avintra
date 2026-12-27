@@ -14,6 +14,7 @@ from app.features.auth.authenticated_user import User
 from app.features.langgraph.checkpoint.models import Conversation
 from app.features.langgraph.checkpoint.persistence import (
     _message_content,
+    attach_voice_call_analysis,
     attach_voice_call_end,
     attach_voice_turn_timing,
     ensure_conversation,
@@ -430,6 +431,12 @@ def test_voice_call_end_merges_into_the_session_row_and_keeps_its_config():
             "end": {"reason": "max_duration", "usage": {"inputTokens": 5}},
         }
         assert "end" not in history
+
+        for analysis in ({"status": "pending", "startedAt": "now"}, {"status": "completed"}):
+            await attach_voice_call_analysis(session, CONVERSATION_ID, analysis)
+        stored = record.message_metadata["voice_history"]
+        assert stored["analysis"] == {"status": "completed", "startedAt": "now"}
+        assert stored["end"]["reason"] == "max_duration"
 
         result.scalar_one_or_none.return_value = None
         assert await attach_voice_call_end(session, CONVERSATION_ID, {}) is False

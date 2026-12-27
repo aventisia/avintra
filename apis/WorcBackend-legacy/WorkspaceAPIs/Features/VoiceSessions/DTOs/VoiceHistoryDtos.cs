@@ -96,6 +96,22 @@ public sealed class VoiceHistoryConfigDto
     /// <summary>The personal-data policy summary.</summary>
     [JsonPropertyName("redaction")]
     public VoiceHistoryRedactionDto Redaction { get; init; } = new();
+
+    /// <summary>Whether the call was set to be analyzed, or null when the call predates analysis.</summary>
+    [JsonPropertyName("analysis")]
+    public VoiceHistoryAnalysisConfigDto? Analysis { get; init; }
+}
+
+/// <summary>Whether finished calls are analyzed, and the model that reads them.</summary>
+public sealed class VoiceHistoryAnalysisConfigDto
+{
+    /// <summary>Whether analysis is enabled.</summary>
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; init; }
+
+    /// <summary>The model that reads the transcript.</summary>
+    [JsonPropertyName("model")]
+    public VoiceHistoryModelDto Model { get; init; } = new();
 }
 
 /// <summary>Safe model settings for voice history display.</summary>
@@ -302,6 +318,100 @@ public sealed class VoiceHistoryUsageDto
     public bool IsPartial { get; init; }
 }
 
+/// <summary>What the AI reported about a finished call; unselected results are null.</summary>
+public sealed class VoiceHistoryAnalysisDto
+{
+    /// <summary>The status of an analysis that is still running.</summary>
+    public const string Pending = "pending";
+
+    /// <summary>The status of a call that could not be analyzed.</summary>
+    public const string Failed = "failed";
+
+    /// <summary>The status: pending, completed, or failed.</summary>
+    [JsonPropertyName("status")]
+    public string Status { get; init; } = string.Empty;
+
+    /// <summary>Why the call was not analyzed: analysis_failed, no_conversation, or redaction_failed.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+
+    /// <summary>When the analysis was requested.</summary>
+    [JsonPropertyName("startedAt")]
+    public DateTimeOffset StartedAt { get; init; }
+
+    /// <summary>The call summary.</summary>
+    [JsonPropertyName("summary")]
+    public string? Summary { get; init; }
+
+    /// <summary>Why the caller rang.</summary>
+    [JsonPropertyName("intent")]
+    public string? Intent { get; init; }
+
+    /// <summary>The resolution: resolved, partly_resolved, not_resolved, or unclear.</summary>
+    [JsonPropertyName("resolution")]
+    public string? Resolution { get; init; }
+
+    /// <summary>The satisfaction: satisfied, neutral, dissatisfied, or unclear.</summary>
+    [JsonPropertyName("satisfaction")]
+    public string? Satisfaction { get; init; }
+
+    /// <summary>The reason for the satisfaction.</summary>
+    [JsonPropertyName("satisfactionReason")]
+    public string? SatisfactionReason { get; init; }
+
+    /// <summary>What was promised or still has to be done.</summary>
+    [JsonPropertyName("followUps")]
+    public List<string>? FollowUps { get; init; }
+
+    /// <summary>What the caller asked and the agent could not answer.</summary>
+    [JsonPropertyName("unansweredQuestions")]
+    public List<string>? UnansweredQuestions { get; init; }
+
+    /// <summary>The success criteria with their verdicts.</summary>
+    [JsonPropertyName("criteria")]
+    public List<VoiceHistoryAnalysisCriterionDto> Criteria { get; init; } = [];
+
+    /// <summary>The custom fields with their values.</summary>
+    [JsonPropertyName("fields")]
+    public List<VoiceHistoryAnalysisFieldDto> Fields { get; init; } = [];
+
+    /// <summary>The input tokens the analysis used.</summary>
+    [JsonPropertyName("inputTokens")]
+    public long InputTokens { get; init; }
+
+    /// <summary>The output tokens the analysis used.</summary>
+    [JsonPropertyName("outputTokens")]
+    public long OutputTokens { get; init; }
+}
+
+/// <summary>One success criterion's verdict.</summary>
+public sealed class VoiceHistoryAnalysisCriterionDto
+{
+    /// <summary>The statement the call was judged against.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>The verdict: met, not_met, or unclear.</summary>
+    [JsonPropertyName("result")]
+    public string Result { get; init; } = string.Empty;
+
+    /// <summary>The reason for the verdict.</summary>
+    [JsonPropertyName("reason")]
+    public string? Reason { get; init; }
+}
+
+/// <summary>One custom field's value.</summary>
+public sealed class VoiceHistoryAnalysisFieldDto
+{
+    /// <summary>The field name.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>The display value, or null when the call does not mention it.</summary>
+    [JsonPropertyName("value")]
+    public string? Value { get; init; }
+}
+
 /// <summary>Voice conversation history for Studio detail.</summary>
 public sealed class VoiceConversationHistoryDto
 {
@@ -316,6 +426,10 @@ public sealed class VoiceConversationHistoryDto
     /// <summary>How the call ended, or null when it was not recorded.</summary>
     [JsonPropertyName("end")]
     public VoiceHistoryEndDto? End { get; init; }
+
+    /// <summary>What the AI reported about the call, or null when it was not analyzed.</summary>
+    [JsonPropertyName("analysis")]
+    public VoiceHistoryAnalysisDto? Analysis { get; init; }
 
     /// <summary>The visible messages in chronological order.</summary>
     [JsonPropertyName("messages")]

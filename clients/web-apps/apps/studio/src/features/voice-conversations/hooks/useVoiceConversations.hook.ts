@@ -35,7 +35,10 @@ export const useVoiceConversationHistory = (conversationId: string | undefined) 
     enabled: Boolean(conversationId),
     refetchInterval: (query) =>
       isActiveVoiceHistory(query.state.data) ||
-      isVoiceCallSettling(query.state.data?.data?.conversation.lastModifiedOn)
+      isVoiceCallSettling(
+        query.state.data?.data?.conversation.lastModifiedOn,
+        query.state.data?.data?.analysis,
+      )
         ? VOICE_LIVE_POLL_MS
         : false,
     select: (response) => {
@@ -50,6 +53,7 @@ export const useVoiceConversationHistory = (conversationId: string | undefined) 
           createdOn: history.conversation.createdOn,
           lastModifiedOn: history.conversation.lastModifiedOn,
           end: history.end,
+          analysis: history.analysis,
         },
         history.session
           ? {

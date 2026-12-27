@@ -21,6 +21,7 @@ import type {
   VoiceHistorySession,
   VoiceHistoryToolSummary,
 } from "../voice-history.type";
+import { VoiceCallAnalysis } from "./VoiceCallAnalysis";
 
 const TABS = { overview: "Overview", events: "Events", config: "Config" } as const;
 
@@ -190,6 +191,7 @@ export const VoiceHistorySidebar = ({
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {tab === "overview" ? (
           <div className="flex flex-col gap-4 p-2">
+            {overview.analysis ? <VoiceCallAnalysis analysis={overview.analysis} /> : null}
             {formatVoiceHistoryOverview(overview, callRows).map((section) => (
               <DetailSection key={section.title} {...section} />
             ))}

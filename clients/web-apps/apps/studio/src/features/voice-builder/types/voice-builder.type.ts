@@ -1,7 +1,7 @@
 import type { Icon } from "@phosphor-icons/react";
 
 export type VoiceBuilderSectionId =
-  "prompt" | "engine" | "context" | "tools" | "handover" | "privacy";
+  "prompt" | "engine" | "context" | "tools" | "handover" | "privacy" | "analysis";
 
 export type VoiceReadinessCheck = {
   section: VoiceBuilderSectionId;
@@ -83,6 +83,33 @@ export type VoiceEscalationRuleErrors = {
 
 export type VoiceLastFallbackErrors = {
   email?: string;
+};
+
+export type VoiceAnalysisResult =
+  "summary" | "intent" | "resolution" | "satisfaction" | "follow_ups" | "unanswered_questions";
+
+export type VoiceAnalysisFieldType = "text" | "number" | "boolean" | "list";
+
+/** One statement each call is judged against, as stored in `__AnalysisCriteria__Voice`. */
+export type VoiceAnalysisCriterion = {
+  id: string;
+  statement: string;
+};
+
+/** One value to pick out of each call, as stored in `__AnalysisFields__Voice`. */
+export type VoiceAnalysisField = {
+  id: string;
+  name: string;
+  type: VoiceAnalysisFieldType;
+  description: string;
+  /** Allowed values of a `list` field, one per edited line. */
+  options: string[];
+};
+
+export type VoiceAnalysisFieldErrors = {
+  name?: string;
+  description?: string;
+  options?: string;
 };
 
 export type VoicePromptStageId = "persona" | "instructions" | "opening" | "variables";

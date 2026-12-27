@@ -602,7 +602,7 @@ public static class VoiceAgentGraphHelpers
         return null;
     }
 
-    private static bool IsModelEnabled(
+    internal static bool IsModelEnabled(
         string? provider,
         string? model,
         string capability,

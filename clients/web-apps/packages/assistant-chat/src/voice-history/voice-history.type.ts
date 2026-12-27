@@ -23,6 +23,23 @@ export type VoiceHistoryEnd = {
   usage?: VoiceHistoryTokens | null;
 };
 
+/** What the AI reported about a finished call; results the agent did not select are null. */
+export type VoiceHistoryAnalysis = {
+  status: string;
+  reason?: string | null;
+  summary?: string | null;
+  intent?: string | null;
+  resolution?: string | null;
+  satisfaction?: string | null;
+  satisfactionReason?: string | null;
+  followUps?: string[] | null;
+  unansweredQuestions?: string[] | null;
+  criteria?: { name: string; result: string; reason?: string | null }[];
+  fields?: { name: string; value?: string | null }[];
+  inputTokens?: number;
+  outputTokens?: number;
+};
+
 export type VoiceHistoryToolSummary = {
   name: string;
   firstItemId: string;
@@ -48,6 +65,7 @@ export type VoiceHistoryOverview = {
   tools: VoiceHistoryToolSummary[];
   handovers: { id: string; fromName: string; toName: string }[];
   hasHumanTakeover: boolean;
+  analysis: VoiceHistoryAnalysis | null;
 };
 
 export type VoiceHistoryConversation = {
@@ -59,6 +77,7 @@ export type VoiceHistoryConversation = {
   createdOn: string;
   lastModifiedOn?: string | null;
   end?: VoiceHistoryEnd | null;
+  analysis?: VoiceHistoryAnalysis | null;
 };
 
 export type VoiceHistoryMessageRow = {

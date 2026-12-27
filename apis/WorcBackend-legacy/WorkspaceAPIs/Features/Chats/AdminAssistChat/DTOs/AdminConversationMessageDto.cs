@@ -44,4 +44,9 @@ public class AdminConversationMessageDto : AdminConversationDto
     /// Gets or sets how a voice call ended, or null when it was not recorded.
     /// </summary>
     public WorkspaceAPIs.Features.VoiceSessions.DTOs.VoiceHistoryEndDto? VoiceEnd { get; set; }
+
+    /// <summary>
+    /// Gets or sets what the AI reported about a voice call, or null when it was not analyzed.
+    /// </summary>
+    public WorkspaceAPIs.Features.VoiceSessions.DTOs.VoiceHistoryAnalysisDto? VoiceAnalysis { get; set; }
 }

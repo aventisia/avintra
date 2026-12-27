@@ -275,7 +275,7 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
                 engineError);
         }
 
-        if (mode == VoiceAgentSettingsMode.Live && await GetDisabledModelErrorAsync(parsedFlow) is string modelError)
+        if (mode == VoiceAgentSettingsMode.Live && await GetDisabledModelErrorAsync(parsedFlow, nodeConfig) is string modelError)
         {
             return VoiceAgentSettingsResolution.Failed(
                 VoiceAgentSettingsResolutionStatus.Unavailable,
@@ -373,17 +373,24 @@ public sealed class VoiceAgentSettingsResolver : IVoiceAgentSettingsResolver
         return query.AnyAsync(cancellationToken);
     }
 
-    private async Task<string?> GetDisabledModelErrorAsync(ReactFlowDataModel parsedFlow)
+    private async Task<string?> GetDisabledModelErrorAsync(ReactFlowDataModel parsedFlow, JsonObject nodeConfig)
     {
         var enabledModels = await _tenantModelProviderService.GetEnabledModelsAsync(null, null);
         if (enabledModels.Data is null)
             return "Voice agent model configuration could not be verified. Please try again.";
 
-        return VoiceAgentGraphHelpers.ValidateVoiceAgentModelsEnabled(
-            parsedFlow,
-            enabledModels.Data.Select(model => (
+        var modelOptions = enabledModels.Data
+            .Select(model => (
                 Provider: model.ProviderType.ToString(),
                 Model: model.ModelId,
-                Capability: model.Capability?.ToString())));
+                Capability: model.Capability?.ToString()))
+            .ToList();
+
+        // IMPORTANT NOTE: analysis runs after the call, so a model the tenant disabled since
+        // publishing fails only the analysis; dropping it here keeps the call itself working.
+        if (VoiceAgentAnalysisHelpers.DisabledModelError(nodeConfig, modelOptions) is not null)
+            nodeConfig.Remove(VoiceAgentAnalysisHelpers.ModelKey);
+
+        return VoiceAgentGraphHelpers.ValidateVoiceAgentModelsEnabled(parsedFlow, modelOptions);
     }
 }

@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { normalizeVoiceHistory } from "../../voice-history-adapter.util";
-import type { VoiceHistoryMessageRow } from "../../voice-history.type";
+import type { VoiceHistoryAnalysis, VoiceHistoryMessageRow } from "../../voice-history.type";
 import { VoiceCallDetail } from "../VoiceCallDetail";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -85,5 +85,65 @@ describe("VoiceCallDetail", () => {
     expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
       "Events",
     );
+  });
+
+  it("shows the analysis from pending to results, and why a call has none", async () => {
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    const render = (analysis: VoiceHistoryAnalysis | null) =>
+      act(async () =>
+        root.render(
+          <VoiceCallDetail
+            conversationId="conv-1"
+            view={normalizeVoiceHistory(
+              { id: "conv-1", status: "Completed", createdOn: at(0), analysis },
+              null,
+              [],
+            )}
+            session={null}
+            audioRef={createRef<HTMLAudioElement>()}
+            recording={null}
+          />,
+        ),
+      );
+    const text = () => container.querySelector('[aria-label="Call details"]')?.textContent ?? "";
+
+    await render(null);
+    expect(text()).not.toContain("Analysis");
+
+    await render({ status: "pending" });
+    expect(text()).toContain("Analyzing…");
+
+    await render({
+      status: "completed",
+      summary: "<b>Asked</b> about an order.",
+      resolution: "not_resolved",
+      followUps: [],
+      criteria: [{ name: "Order found", result: "met", reason: "The agent read it out." }],
+      fields: [
+        { name: "City", value: null },
+        { name: "Order", value: "42" },
+      ],
+      inputTokens: 1200,
+      outputTokens: 80,
+    });
+    for (const shown of [
+      "Summary<b>Asked</b> about an order.",
+      "ResolutionNot resolved",
+      "Follow-upsNone",
+      "Order foundMetThe agent read it out.",
+      "CityNot mentioned",
+      "Order42",
+      "Analysis tokens: 1,200 in · 80 out",
+      "Total tokensNot recorded",
+    ])
+      expect(text()).toContain(shown);
+    expect(text()).not.toContain("Customer satisfaction");
+    expect(text()).not.toContain("Unanswered questions");
+
+    await render({ status: "failed", reason: "no_conversation" });
+    expect(text()).toContain("there was not enough conversation");
+    await render({ status: "failed", reason: "analysis_failed" });
+    expect(text()).toContain("the analysis failed");
   });
 });

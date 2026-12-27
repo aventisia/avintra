@@ -1,5 +1,6 @@
 import type { VoiceHistoryConfigSection } from "./voice-history-config.util";
 import type {
+  VoiceHistoryAnalysis,
   VoiceHistoryConversation,
   VoiceHistoryItem,
   VoiceHistoryMessageRow,
@@ -136,6 +137,7 @@ export const toVoiceHistoryOverview = (
     agentMessages: messages.filter((item) => item.speaker === "agent").length,
     humanMessages: messages.filter((item) => item.speaker === "human").length,
     interruptions: messages.filter((item) => item.interrupted).length,
+    analysis: conversation.analysis ?? null,
     tokens: toTokens(rows, conversation.end?.usage),
     tools: toTools(items),
     handovers: items.flatMap((item) =>
@@ -152,10 +154,14 @@ export const toVoiceHistoryOverview = (
 
 const VOICE_CALL_SETTLE_MS = 120_000;
 
-/** Whether a finished call ended so recently that its end details, last messages, or recording may still arrive. */
-export const isVoiceCallSettling = (lastModifiedOn: string | null | undefined): boolean =>
-  Boolean(lastModifiedOn) &&
-  Math.abs(Date.now() - new Date(lastModifiedOn as string).getTime()) < VOICE_CALL_SETTLE_MS;
+/** Whether a finished call may still gain its end details, last messages, recording, or analysis. */
+export const isVoiceCallSettling = (
+  lastModifiedOn: string | null | undefined,
+  analysis?: VoiceHistoryAnalysis | null,
+): boolean =>
+  analysis?.status === "pending" ||
+  (Boolean(lastModifiedOn) &&
+    Math.abs(Date.now() - new Date(lastModifiedOn as string).getTime()) < VOICE_CALL_SETTLE_MS);
 
 export const formatVoiceHistoryDuration = (ms: number): string => {
   const totalSeconds = Math.round(ms / 1000);
