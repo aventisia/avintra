@@ -1,0 +1,152 @@
+---
+title: Time triggers
+description: Run agents on a schedule, every few minutes or on set days and times, in the time zone you choose, with hours, weekdays and dates to skip.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Time triggers
+
+A time trigger starts one or more agents on a schedule: every few minutes, every few hours, on chosen days or on
+chosen dates of the month. Use it for work that should happen at a known time, such as a nightly invoice sync or a
+report every Monday at 8:00.
+
+<PageInfo
+  where="Configure › Triggers › Time"
+  roles="Orchestrator manager, Developer"
+  editions="All editions"
+/>
+
+## How it works
+
+- **The schedule runs in the time zone you pick.** "Every day at 09:00" means 09:00 in the trigger's **Timezone**,
+  not in your browser's time zone.
+- **Avintra checks schedules every minute.** When a trigger is due, Avintra creates one job for each agent the trigger
+  runs and works out the next run time, which the list shows as **Next trigger time**.
+- **Exceptions skip runs.** A run that falls in an **Exception hour**, on an **Exception weekday** or on an
+  **Exception date** is skipped, and the schedule moves on to the next allowed time.
+- **The job runs on a machine.** A job started by a time trigger runs on a machine assigned to the agent in
+  **Orchestrator › Published**. See [What happens when a run is still going](#what-happens-when-a-run-is-still-going).
+- **It runs the agent version you pick.** Published versions use **Prod** resources; versions that aren't published
+  use **Dev** resources. See [Triggers](/workspace/configure/triggers).
+
+## Create a time trigger
+
+<Steps>
+
+### Open time triggers
+
+Go to **Configure › Triggers › Time** and make sure **Dev** is selected next to the **Configure** heading. You
+can't create triggers in **Prod**.
+
+### Name the trigger and pick the time zone
+
+Click **Create**. Enter a **Unique name**, such as `Nightly invoice sync`, and choose the **Timezone** the schedule
+runs in.
+
+### Set the schedule
+
+Choose a **Frequency** and fill in the fields that appear for it. They are described in
+[Frequencies](#frequencies). Then set **Starts on**, the date and time of the first possible run, and, if the
+schedule should stop, **Ends on**.
+
+### Add exceptions
+
+Optionally pick **Exception hours**, **Exception weekdays** and **Exception dates** to skip, for example weekends or
+public holidays.
+
+### Choose the agents
+
+In **Agents**, search for an agent by name and pick the version to run. You can add several agents; each one gets
+its own job at every run.
+
+### Save
+
+Click **Create trigger**. The trigger is active straight away and runs at the first scheduled time after
+**Starts on**.
+
+</Steps>
+
+## Frequencies
+
+| Frequency                  | Fields                                                                                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Minute By Minute**       | **Repeat every (minutes)**: 1 to 59 minutes.                                                                                                    |
+| **Hourly**                 | **Repeat every (hours)**: 1 to 23 hours. **Minutes**: the minute past the hour to run at, 0 to 59.                                              |
+| **Days**                   | **Repeat every (N day)**: every 1 to 31 days. **Time**: the time of day. Required.                                                              |
+| **Weekly**                 | **Repeat every (week)**: the weekdays to run on, one or more. **Time**: the time of day. Both required.                                         |
+| **Monthly (day of month)** | **Repeat every (month)**: every 1 to 12 months. **Day(s) of the month**: one or more days from 1 to 31. **Time**: the time of day. All required. |
+
+## Fields
+
+| Field                  | Description                                                                                                                     | Required |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **Unique name**        | Up to 255 characters: letters, numbers, spaces, underscores (`_`) and hyphens (`-`). Can't be changed after creation.          | Yes      |
+| **Timezone**           | The time zone the schedule runs in.                                                                                             | Yes      |
+| **Frequency**          | How often the trigger repeats. The fields for each choice are listed in [Frequencies](#frequencies).                           | Yes      |
+| **Starts on**          | When the schedule starts. Must be in the future when you create the trigger. Once the trigger has started, it can't be changed. | Yes      |
+| **Ends on**            | When the schedule stops. Must be after **Starts on**, in the future, and after the next scheduled run.                         | No       |
+| **Exception hours**    | One-hour ranges to skip, such as **12 AM to 1 AM**.                                                                             | No       |
+| **Exception weekdays** | Weekdays to skip, for example **Saturday** and **Sunday**.                                                                      | No       |
+| **Exception dates**    | Dates to skip, typed as `YYYY-MM-DD`, such as `2026-12-25`. Each date must be in the future.                                    | No       |
+| **Agents**             | The agent versions to run at each scheduled time. At least one.                                                                 | Yes      |
+| **Disable trigger**    | Shown when you edit a trigger. Turn it on to pause the schedule without deleting the trigger.                                  | No       |
+
+## What happens when a run is still going
+
+A time trigger doesn't wait for the previous run to finish. At every scheduled time it creates a new job for each
+agent, even if an earlier job for the same agent is still running or waiting.
+
+Each job runs on a machine assigned to the agent that is online and free. If every assigned machine is busy or
+offline, the new job waits, and machines pick up waiting jobs, oldest first, as they become free. Jobs can therefore
+pile up when runs take longer than the interval between them.
+
+<Callout type="warning">
+  If no machine is assigned to the agent, jobs from a time trigger never start. Assign machines in **Orchestrator ›
+  Published**, and choose an interval longer than a typical run so jobs don't queue up.
+</Callout>
+
+If your tenant runs out of credits, scheduled jobs are canceled instead of started.
+
+## The list
+
+The page lists your own time triggers and the ones shared with you.
+
+| Column                | What it shows                  |
+| --------------------- | ------------------------------ |
+| **Name**              | The trigger's name.            |
+| **Frequency**         | How often the trigger runs.    |
+| **Next trigger time** | When the trigger runs next.    |
+| **Agent(s)**          | The agents the trigger starts. |
+
+**Last triggered**, **Timezone**, **Effective date**, **Created by**, **Created on**, **Last modified by** and
+**Last modified on** are hidden by default; turn them on from **View**.
+
+Each row's **⋮** menu offers **View**, **Edit**, **Share**, **Delete** and **Remove access**, depending on your
+access. See [Triggers](/workspace/configure/triggers#the-list).
+
+## Good practice
+
+- Pick the time zone of the people or systems the schedule serves, so daylight saving changes behave as expected.
+- Use **Exception weekdays** and **Exception dates** for weekends and holidays instead of disabling the trigger by
+  hand.
+- Leave room between runs: an agent that takes 20 minutes shouldn't run every 10 minutes.
+- Use **Disable trigger** to pause a schedule you will need again.
+
+## Troubleshooting
+
+| Problem                                                           | Likely cause                                                                       | What to do                                                                                  |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| "Effective date and time cannot be in the past for new triggers." | **Starts on** is earlier than now.                                                 | Pick a future date and time.                                                                |
+| "End date/time must be after the next scheduled execution."       | **Ends on** leaves no room for another run.                                        | Move **Ends on** later, or clear it.                                                        |
+| The trigger ran but the job never started.                        | No machine is assigned to the agent, or all assigned machines are busy or offline. | Check **Orchestrator › Machines** and the agent's machines in **Orchestrator › Published**. |
+| The trigger runs at the wrong hour.                               | The **Timezone** isn't the one you expected.                                       | Edit the trigger and pick the right time zone.                                              |
+| The trigger still runs an old version of the agent.               | A trigger runs the version you picked, not the latest one.                         | Edit the trigger and pick the new version in **Agents**.                                    |
+| **Starts on** is greyed out.                                      | The trigger has already started.                                                   | Create a new trigger if you need a different start.                                         |
+
+## Related
+
+- [Triggers](/workspace/configure/triggers): how triggers start agents, sharing, and Dev and Prod.
+- [Machines](/workspace/orchestrator/machines): the machines that run triggered jobs.
+- [Jobs](/workspace/orchestrator/jobs): follow the jobs a trigger creates.
+- [Published agents](/workspace/orchestrator/published-agents): assign machines to an agent.

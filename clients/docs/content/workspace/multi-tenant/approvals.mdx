@@ -1,0 +1,94 @@
+---
+title: Approvals
+description: Review templates that builders submit as Public, and approve them for every tenant's Library or reject them with a remark.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Approvals
+
+Builders can save an agent or prompt as a template and offer it to everyone on Avintra Cloud by choosing the
+**Public** access level. Those templates wait here until a super administrator reviews them. An approved public
+template appears in the Library of every tenant; a rejected one goes back to its creator with your remark.
+
+<PageInfo where="Multi-tenant console › Approvals" roles="Super administrator" editions="Avintra Cloud" />
+
+## How it works
+
+- **Only public templates come here.** When a builder saves a template in Agent Builder with **Save as template**,
+  they choose **Organization** (only people in their tenant) or **Public** (listed for every organization once
+  approved). Organization templates are approved by the tenant's own administrators in **Admin console ›
+  Approvals**. See [Approvals](/workspace/admin/approvals).
+- **Approval is about templates, not agents.** Approving a template doesn't publish or change the agent it was made
+  from. It only decides whether other people can see and clone the template in the
+  [Library](/workspace/build/library).
+- **The creator sees the outcome.** In the **Save as template** dialog, the creator sees **Pending** while the
+  template waits, **Approved** with the name of the approver, or **Rejected** with your remark. They can revise a
+  rejected template and submit it again.
+- **The list shows pending templates only.** Once you approve or reject a template, it leaves the list.
+
+## Review a template
+
+<Steps>
+
+### Open Approvals
+
+Open the account menu, choose **Multi-tenant console**, then **Approvals**. The **Template Approvals** list shows
+every public template waiting for review, newest first.
+
+### Look at the template
+
+Open the template's **⋮** menu and choose **View**. The template opens in the Library in a new browser tab, with
+its description, details and files. Check that it works as described and contains nothing private to the
+creator's organization, such as customer names, internal URLs or test data.
+
+### Approve or reject it
+
+- To publish it to every tenant, choose **Approve** from the **⋮** menu.
+- To send it back, choose **Reject**, enter a **Remark** that tells the creator what to change, and click
+  **Reject template**. A remark is required.
+
+</Steps>
+
+<Callout type="warning">
+  An approved public template can be seen and cloned by every tenant on the platform. Check its files and
+  instructions for anything that belongs to one customer before you approve it.
+</Callout>
+
+## The list
+
+| Column         | What it shows                                                                  |
+| -------------- | ------------------------------------------------------------------------------ |
+| **Name**       | The template's name.                                                           |
+| **Type**       | The kind of template: an automation, chat or voice agent, or a prompt.        |
+| **Version**    | The template's version.                                                        |
+| **Created by** | The builder who submitted it.                                                  |
+| **Created on** | When it was submitted.                                                         |
+
+Use the search box to find a template by name.
+
+| Action      | What it does                                                         |
+| ----------- | -------------------------------------------------------------------- |
+| **View**    | Opens the template in the Library in a new tab.                     |
+| **Approve** | Makes the template available in every tenant's Library.             |
+| **Reject**  | Returns the template to its creator with the remark you enter.      |
+
+## Good practice
+
+- Write remarks the creator can act on, such as "Remove the sample customer emails from the knowledge files".
+- Check the template's description and tags, since tenants find templates by searching them.
+- Review the list regularly. Builders can't share a public template until you act on it.
+
+## Troubleshooting
+
+| Problem                                          | Likely cause                                                       | What to do                                                                   |
+| ------------------------------------------------ | ------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| A template a builder submitted isn't listed.     | They chose **Organization**, so it went to their tenant's admins. | Ask the builder to check the access level in **Save as template**.          |
+| **Reject template** is disabled.                 | The **Remark** is empty.                                           | Enter a remark.                                                              |
+| A user can't find the Library at all.            | The **Library** menu is shown to people with the Developer role.  | Ask the tenant administrator to give the user the Developer role.           |
+
+## Related
+
+- [Library](/workspace/build/library): where approved templates appear and are cloned.
+- [Approvals](/workspace/admin/approvals): approving templates shared inside one tenant.
+- [Notifications](/workspace/multi-tenant/notifications): tell tenants about new templates.

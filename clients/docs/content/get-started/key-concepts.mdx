@@ -1,0 +1,127 @@
+---
+title: Key concepts
+description: The terms used across Avintra, from tenants, spaces and roles to agents, jobs, queues, triggers, credentials and credits.
+---
+
+# Key concepts
+
+This page explains the words you meet across Avintra, in the order you usually meet them. Each section links to the
+page with the details.
+
+## Your organization
+
+### Tenant
+
+A tenant is your organization's account in Avintra. It holds your people, spaces, settings and, on Avintra Cloud, your
+plan and credits. Tenant administrators manage it from the **Admin console**. See [Users](/workspace/admin/users) and
+[Tenant](/workspace/admin/tenant).
+
+### Space
+
+A space is a separate working area inside your tenant, usually one per team or business unit. Each space keeps its own
+agents, queues, triggers and other resources, and people only see the spaces they belong to. Every tenant has a
+default space called **Central**, which can't be removed. Community Edition and the Starter plan have only Central. See
+[Spaces](/workspace/admin/spaces) and [Workspace](/workspace).
+
+### Dev and Prod
+
+Every resource under **Configure** exists twice: a **Dev** copy that builders create and test with, and a **Prod** copy
+that published agents use. Nobody creates resources in Prod, and only Orchestrator managers can change them there. See
+[Dev and Prod](/workspace/configure/environments).
+
+### Roles
+
+Your roles decide which pages you see and what you can do. There are five: Super administrator, Tenant administrator,
+Orchestrator manager, Developer and User. One person can have several. See
+[Roles and permissions](/get-started/roles-and-permissions).
+
+## Agents
+
+### Agents and versions
+
+An agent is the automation you build. There are three types: an **automation agent** runs a workflow of steps, a
+**chat agent** holds written conversations and a **voice agent** holds spoken ones. Each agent has numbered versions:
+you edit a draft, and a published version is locked. To change a published agent, you start a new draft from it. See
+[Agents](/workspace/build/agents) and [Agent Builder](/agent-builder).
+
+### Publishing and published agents
+
+Publishing makes a version live. It checks your access to every resource the agent uses, copies those resources from
+Dev to Prod and marks the version published. Published agents are listed in **Orchestrator › Published**, where
+Orchestrator managers choose the machines they run on, decide who can use chat and voice agents, and disable them. See
+[Published agents](/workspace/orchestrator/published-agents).
+
+### Jobs
+
+A job is one run of a published automation agent. A job starts when someone runs the agent by hand, when a trigger
+fires or when another system calls Avintra with an API key. Each job records its status, such as **Running**,
+**Completed** or **Failed**, how long it ran and, on Avintra Cloud, the credits it used. See
+[Jobs](/workspace/orchestrator/jobs) and [API keys](/workspace/orchestrator/api-keys).
+
+### Conversations
+
+A conversation is a chat or voice call between a person and a published chat or voice agent. Orchestrator managers
+can read transcripts and play recordings. Chats with the assistant on Home are different: they are private to you. See
+[Conversations](/workspace/orchestrator/conversations).
+
+### Machines
+
+A machine is a Windows computer that runs the Avintra runner, in the [Desktop App](/desktop-app) or as a Windows
+service. Automation agents that work with desktop programs run their jobs on a machine. Chat and voice agents, and jobs
+set to run on the cloud, run on Avintra servers instead. See [Machines](/workspace/orchestrator/machines).
+
+### Credits
+
+On Avintra Cloud, running agents and calling AI models uses credits. 500 credits buy one execution hour. Your plan
+includes credits each month, the sidebar shows **Credits left**, and Tenant administrators can buy more. Credits
+apply only to Avintra Cloud. See [Editions and plans](/get-started/editions) and
+[Usage](/workspace/admin/usage).
+
+## What agents work with
+
+### Queues and work items
+
+A queue holds work items waiting to be processed. One agent adds items, for example invoices read from a mailbox, and
+another agent or a person takes them one at a time. Agent queues are processed by agents; user queues are worked
+through by people, for example to review or approve an item. See [Queues](/workspace/configure/queues) for setting
+them up and [Queues](/workspace/build/queues) for working through your items.
+
+### Triggers
+
+A trigger starts agents without anyone clicking a button: on a schedule, when an email or a Microsoft Teams message
+arrives, or when another system calls a webhook. See [Triggers](/workspace/configure/triggers).
+
+### Credentials and the Vault
+
+A credential is a secret an agent needs to reach another system, such as an API key, a password or an app connection.
+Credentials are kept encrypted in the Vault, and agents refer to them by name. You choose who can see each credential
+and which agents can use it. See [Vault](/workspace/configure/vault).
+
+### Key store
+
+The key store holds named settings that agents read when they run, such as a URL, a threshold, a switch or a JSON
+object. Because agents use the name, you can change a value, or give Prod a different one, without editing the agent.
+See [Key store](/workspace/configure/key-store).
+
+### Knowledge bases
+
+A knowledge base holds documents and text, such as manuals, policies or FAQs, that agents search before they answer.
+See [Knowledge bases](/workspace/configure/knowledge-bases).
+
+### Skills
+
+A skill is a package of instructions, reference files and scripts that an agent loads when a task calls for it. You
+write it once and attach it to every agent that needs it. See [Skills](/workspace/configure/skills).
+
+### Tools and connectors
+
+A tool lets an agent, or the assistant on Home, act in another app: look up a customer, create a ticket or send a
+message. Tools come from the tool library or are custom tools you describe for your own API. On Home, the apps you
+connect with your own account are called connectors. See [Tools](/workspace/configure/tools) and
+[Home](/workspace/home).
+
+## Related
+
+- [Quickstart](/get-started): build, test and publish your first agent.
+- [Workspace](/workspace): find your way around the sidebar, spaces and Dev and Prod.
+- [Roles and permissions](/get-started/roles-and-permissions): what each role can do.

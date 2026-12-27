@@ -1,0 +1,118 @@
+---
+title: Queues
+description: Review and close the work items that agents hand to people, such as approving an invoice or checking extracted data.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Queues
+
+**Queues** in the sidebar is your inbox for work that needs a person. When an agent can't or shouldn't finish a task on its
+own, for example approving a payment or checking data it read from a document, it puts a work item in a queue. You
+open the item, check or correct it, choose an outcome such as **Approved** or **Rejected**, and close it.
+
+<PageInfo where="Sidebar › Queues" roles="User" editions="All editions" />
+
+## How it works
+
+- **A queue holds work items.** Each item carries data, often with a file or email attached. Builders create queues
+  and decide what the items contain in **Configure › Queues**. See [Queues](/workspace/configure/queues).
+- **You see the queues shared with you.** The page lists the user queues in the current space that a queue owner has
+  shared with you or assigned you to. These are the **Prod** queues that published agents use.
+- **This is the human-review step of an automation.** A typical flow: an agent reads an invoice, adds a work item
+  with what it extracted to a user queue, and a person reviews it here. The outcome you pick is saved on the item. A
+  queue owner can set an outcome to route the item on to another queue, for example an agent queue where another agent
+  posts the approved invoice.
+- **Queues are processed in one of two modes.**
+
+  | Mode         | How you pick items                                                                                     |
+  | ------------ | ------------------------------------------------------------------------------------------------------ |
+  | **Fifo**     | First in, first out. Click **Get Next Item** to claim the oldest item. You can only close the item you claimed. |
+  | **Flexible** | Open any item you like. Opening a pending item marks it as in progress.                                |
+
+- **Outcomes are called disposition statuses.** The queue owner defines them, for example **Approved**,
+  **Rejected** or **Needs info**. You must choose one to close an item.
+
+## Review a work item
+
+<Steps>
+
+### Open the queue
+
+Go to **Queues** in the sidebar. The overview shows a card for each of your queues. Click a queue to see its work items.
+
+### Pick an item
+
+In a **Fifo** queue, click **Get Next Item**. In a **Flexible** queue, open any item from the **Current** tab.
+
+### Check the details
+
+The item opens with its file or email on the left and the data on the right. Switch between **Form** and **JSON** to
+read the data, and correct any field the agent got wrong. Use the timeline to see what has happened to the item so
+far, and add a comment with **Comment** if others need context.
+
+### Close it
+
+Choose a **Disposition status**, then click **Close**. In a **Fifo** queue, the next item opens automatically. In a
+**Flexible** queue, you return to the list.
+
+</Steps>
+
+<Callout type="info">
+  Closing saves your corrections to the item's data along with the outcome. Check the form before you click
+  **Close**.
+</Callout>
+
+## Queue overview
+
+Each card shows the queue's processing mode, the agents that work with it and these figures. Pick a date range at
+the top right to change the **Completed** count and processing time; it starts at today.
+
+| Figure                         | What it shows                                                  |
+| ------------------------------ | -------------------------------------------------------------- |
+| **Pending**                    | Items waiting or in progress.                                  |
+| **Completed**                  | Items closed in the date range.                                |
+| **Avg Age (Active)**           | How long items that are still open have been waiting.          |
+| **Avg Processing (Completed)** | How long closed items took, on average.                        |
+
+Use the **User queues** / **Agent queues** switch to see the agent queues shared with you as well. Items in agent
+queues are processed by agents, so you can review them but not claim, close or comment on them.
+
+## The work item list
+
+The **Current** tab lists open items and **History** lists closed ones. On **History**, pick a date range to narrow
+the list. Use the queue picker above the table to switch queues, and the search box to find an item.
+
+| Column                 | What it shows                                                    |
+| ---------------------- | ---------------------------------------------------------------- |
+| **WorkItem**           | The item's ID. Click it to open the item.                        |
+| **Assignee**           | Who is working on the item.                                      |
+| **Created on**         | When the item was added.                                         |
+| **Closed on**          | **History** only: when the item was closed.                      |
+| **Status**             | Where the item is, such as pending or in progress.               |
+| **Disposition Status** | **History** only: the outcome chosen when the item was closed.   |
+
+Queues can show more columns from the item's data, such as an invoice number or amount.
+
+## Good practice
+
+- In a **Fifo** queue, finish the item you claimed before you claim the next one.
+- Add a comment when you choose a negative outcome, so the next person or the requester knows why.
+- Use **History** to check how similar items were handled before.
+
+## Troubleshooting
+
+| Problem                                         | Likely cause                                                             | What to do                                                            |
+| ----------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| "No queues available"                           | No user queue in this space is shared with you.                          | Ask the queue owner to share it, and check the space you are in.      |
+| **Close** is disabled.                          | No **Disposition status** is chosen, or in a **Fifo** queue you didn't claim this item. | Choose a status. In a **Fifo** queue, use **Get Next Item**. |
+| The **Disposition status** list is empty.       | The queue has no disposition statuses.                                   | Ask the queue owner to add them in **Configure › Queues**.            |
+| You can't close or comment on an item.          | It is in an agent queue, which is view-only here.                        | Nothing to do; agents process these items.                            |
+| Items you test in Dev don't appear.             | This page shows the queues used by published agents only.                | Builders can see Dev items in **Configure › Queues**.                  |
+
+## Related
+
+- [Queues (Configure)](/workspace/configure/queues): create queues, disposition statuses and routing.
+- [Agents](/workspace/build/agents): the agents that add work items.
+- [Sharing and agent access](/workspace/configure/sharing-and-access): how a queue is shared with you.
+- [Key concepts](/get-started/key-concepts): queues and work items in context.

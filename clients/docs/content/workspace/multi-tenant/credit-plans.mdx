@@ -1,0 +1,124 @@
+---
+title: Credit plans
+description: Set how many credits each billable service costs on Avintra Cloud, from agent execution time to model tokens, and what happens when credits run low.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Credit plans
+
+Credits are how tenants pay for what their agents use on Avintra Cloud. A credit plan sets the price of one billable
+service in credits: for example, how many credits an hour of agent execution costs, or a million input tokens of a
+given model. Every time a tenant uses a service, Avintra converts the usage into credits with its credit plan and
+takes them from the tenant's balance.
+
+<PageInfo where="Multi-tenant console › Credit plans" roles="Super administrator" editions="Avintra Cloud" />
+
+## How it works
+
+- **One credit plan per service.** Each service type, such as **Agent Execution Time** or **GPT 5.1-input**, has
+  exactly one credit plan.
+- **Credits charged = units used ÷ One unit × Credits.** With **Agent Execution Time** measured in **Seconds**,
+  **One unit** set to `3600` and **Credits** set to `500`, an hour of execution costs 500 credits.
+- **Usage is execution time plus API usage through Aventisia's keys.** Tenants are charged for the time their agents
+  run, and for the model, embedding, speech-to-text and text-to-speech calls made with the platform keys in
+  [Credentials](/workspace/multi-tenant/credentials).
+- **Fixed credits override the calculation.** A published agent with fixed credits is charged that amount per run
+  instead. See [Set fixed credits for an agent](/workspace/multi-tenant/tenants#set-fixed-credits-for-an-agent).
+- **Changes apply to new usage.** A new rate applies from the next charge; credits already taken stay as they were.
+
+## When credits run low
+
+**Low credit warnings.** Once a day, Avintra checks every tenant's balance. When it is below the tenant's threshold,
+the tenant's administrators receive a low credit notification. The threshold is 1,000 credits unless the tenant
+administrator changes it in the tenant's notification settings. See [Notifications](/workspace/admin/notifications).
+
+**The credit gate.** When a tenant is down to its last 10 credits, Avintra stops starting new work that needs
+credits:
+
+- New jobs can't be created or started, and running an agent shows an "Insufficient credits" message.
+- Jobs already waiting to run are canceled, with the remark **Insufficient credits** in the job list.
+- Model calls through Aventisia's keys are refused with an "Insufficient credits" message, in agents and in Home
+  chat.
+
+New jobs and model calls go ahead again as soon as the tenant has more credits, for example after it buys more or
+renews its plan. Canceled jobs don't run again by themselves.
+
+<Callout type="info">
+  The credit gate and low credit warnings apply on Avintra Cloud only. Enterprise and Community Edition don't meter
+  credits.
+</Callout>
+
+## Create or change a credit plan
+
+<Steps>
+
+### Open Credit plans
+
+Open the account menu, choose **Multi-tenant console**, then **Credit plans**.
+
+### Open the plan
+
+To price a service that has no plan yet, click **Create plan**. To change a price, open the plan's **⋮** menu and
+choose **Edit**.
+
+### Set the rate
+
+Choose the **Service type** and **Unit type**, then enter **One unit**, the quantity priced together, and
+**Credits**, what that quantity costs.
+
+### Save
+
+Click **Create credit plan** or **Save changes**. The rate applies to usage from now on.
+
+</Steps>
+
+## Fields
+
+| Field            | Description                                                                                                                                                           | Required |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **Service type** | The service being priced: **Agent Execution Time**, the input, output and cached tokens of each supported model, embedding models, or **ElevenLabs STT** and **ElevenLabs TTS**. | Yes      |
+| **Unit type**    | How the service is measured: **Seconds**, **Tokens**, **Email**, **Message** or **Transaction**.                                                                     | Yes      |
+| **One unit**     | The quantity of the unit priced together, for example `3600` seconds or `1000000` tokens.                                                                             | Yes      |
+| **Credits**      | The credits charged for that quantity. Decimals are allowed.                                                                                                         | Yes      |
+
+## The list
+
+| Column           | What it shows                                    |
+| ---------------- | ------------------------------------------------ |
+| **Service type** | The service the plan prices.                     |
+| **Unit type**    | How the service is measured.                     |
+| **One unit**     | The quantity priced together.                    |
+| **Credits**      | The credits charged for that quantity.           |
+
+| Action     | What it does                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| **View**   | Shows the plan's details.                                                                  |
+| **Edit**   | Changes the rate.                                                                          |
+| **Delete** | Removes the plan, after you confirm. To delete several, select them and click **Delete**.  |
+
+<Callout type="warning">
+  Every billable service needs a credit plan. If you delete the plan for a service, Avintra stops recording that
+  service's usage, so it no longer comes off tenants' balances. Edit the rate instead.
+</Callout>
+
+## Good practice
+
+- Price each model's input, output and cached tokens separately, in line with what the provider charges.
+- Keep **One unit** large for token-based services, such as `1000000`, so rates stay readable.
+- Tell tenants before you raise rates, with a [notification](/workspace/multi-tenant/notifications).
+
+## Troubleshooting
+
+| Problem                                                       | Likely cause                                              | What to do                                                    |
+| ------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------- |
+| "A credit plan with the service type … already exists."       | Each service type has one plan.                           | Edit the existing plan.                                       |
+| A tenant's jobs are canceled with **Insufficient credits**.    | The tenant is down to its last 10 credits.               | The tenant needs more credits: a top-up or a plan renewal.    |
+| A tenant says they got no low credit warning.                 | The check runs once a day, against the tenant's threshold. | Check the threshold in the tenant's notification settings.   |
+
+## Related
+
+- [Subscription plans](/workspace/multi-tenant/subscription-plans): the credits each plan includes.
+- [Tenants](/workspace/multi-tenant/tenants): tenants' balances, and fixed credits for agents.
+- [Usage](/workspace/admin/usage): what a tenant sees of its credit usage.
+- [Credentials](/workspace/multi-tenant/credentials): the platform keys whose usage is charged in credits.

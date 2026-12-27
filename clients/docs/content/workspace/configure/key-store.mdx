@@ -1,0 +1,146 @@
+---
+title: Key store
+description: Keep settings such as URLs, thresholds, switches and JSON in one place, use them in agents by name, and give Prod its own values.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Key store
+
+The Key store holds named settings that your agents read at run time: a text value such as a URL or an email
+address, a true or false switch, or a JSON object. Agents refer to a key by its name, so you can change a value, or
+give production a different one, without editing the agent.
+
+<PageInfo
+  where="Configure › Key store"
+  roles="Orchestrator manager, Developer"
+  editions="All editions"
+/>
+
+## How it works
+
+- **A key is a name and a value.** Its type is **Text**, **Boolean** or **JSON**.
+- **Agents use keys by name.** A node field that uses a key stores a reference such as `{{__config__crm_base_url}}`.
+  When the agent runs, Avintra replaces it with the key's current value.
+- **Each key belongs to a space and an environment.** The page shows the keys of the space you are in and the
+  environment selected with the **Dev** / **Prod** switch. Agents being built and tested read **Dev** values;
+  published agents read **Prod** values. See [Dev and Prod](/workspace/configure/environments).
+- **Two access lists protect each key.** **Share** controls which people can see or change it; **Assign agents**
+  controls which agents can use it. A new key can't be used by any agent until you assign it. See
+  [Sharing and agent access](/workspace/configure/sharing-and-access).
+
+The Key store isn't meant for secrets. Keep passwords, API keys and tokens in the [Vault](/workspace/configure/vault).
+
+## Create a key
+
+<Steps>
+
+### Open the Key store
+
+Go to **Configure › Key store** and make sure **Dev** is selected. You can't create keys in **Prod**.
+
+### Name the key
+
+Click **Create**. Enter a **Unique name**, such as `crm_base_url`. Agents refer to the key by this name.
+
+### Pick the type and enter the value
+
+Under **Key type**, pick **Text** (a plain text value), **Boolean** (true or false) or **JSON** (a structured JSON
+object), then enter the **Value**: type the text, choose **True** or **False**, or write the JSON.
+
+### Describe it and save
+
+Add a **Description** that says what the key is for, then click **Create key**.
+
+### Give agents access
+
+Open the key's **⋮** menu, choose **Assign agents** and pick the agents that read it. Until you do, the key doesn't
+appear in those agents and publishing them fails.
+
+</Steps>
+
+## Fields
+
+| Field              | Description                                                                                                                                                              | Required |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| **Unique name**    | Up to 255 characters: letters, numbers and underscores (`_`), starting with a letter or underscore. No spaces. Can't contain `__config__`. Can't be changed after creation. | Yes      |
+| **Key type**       | **Text**, **Boolean** or **JSON**.                                                                                                                                       | Yes      |
+| **Value**          | The key's value. For **JSON**, it must be valid JSON.                                                                                                                    | Yes      |
+| **Description**    | A short summary of what the key is used for.                                                                                                                             | No       |
+| **Disable record** | Shown when you edit a key. Turn it on when the key is outdated or no longer needed.                                                                                     | No       |
+
+When you open an existing key, its **Key ID** is also shown.
+
+## Use a key in an agent
+
+In Agent Builder, open a node field that accepts variables and open the variable picker. Switch to the **Key store**
+tab and pick the key. The field then holds the key's reference, for example:
+
+```text
+{{__config__crm_base_url}}/api/v2/customers
+```
+
+You can also type the reference yourself. Only keys assigned to the agent, or open to any agent, appear in the
+**Key store** tab. See the [Agent Builder reference](/agent-builder).
+
+<Callout type="info">
+  When you publish, Avintra checks the keys named in the agent's own nodes. Keys used only inside an agent that this
+  agent calls aren't checked until that run starts.
+</Callout>
+
+## Keys in Prod
+
+When you publish an agent, Avintra copies the keys it uses from **Dev** into **Prod**, with their value, agent
+assignments and sharing. Published agents always read the **Prod** copy.
+
+In **Prod**, nobody can create or delete keys, and only Orchestrator managers can edit them. This lets you keep test
+values in **Dev**, such as a sandbox URL, while an Orchestrator manager sets the production value on the **Prod**
+copy after the first publish. Publishing again doesn't overwrite a **Prod** key that already exists.
+
+## The list
+
+The Key store shows your own keys and the keys shared with you.
+
+| Column           | What it shows                                           |
+| ---------------- | ------------------------------------------------------- |
+| **Name**         | The key's name.                                         |
+| **Type**         | **Text**, **Boolean** or **JSON**.                      |
+| **Access level** | Your access: **Owner**, **Can edit** or **Can view**.   |
+| **Created by**   | Who created the key.                                    |
+| **Created on**   | When it was created.                                    |
+
+Each row has a **⋮** menu. The actions you see depend on your access:
+
+| Action            | What it does                                                            |
+| ----------------- | ----------------------------------------------------------------------- |
+| **View**          | Opens the key's details.                                                |
+| **Edit**          | Changes the key's value or description.                                 |
+| **Assign agents** | Chooses which agents can use the key. Not available in **Prod**.        |
+| **Share**         | Gives people access to the key.                                         |
+| **Delete**        | Removes the key. Agents that use it stop working.                       |
+| **Remove access** | For a key shared with you: removes it from your list.                   |
+
+## Good practice
+
+- Name keys after what they hold, such as `invoice_approval_limit` or `erp_base_url`.
+- Use a **Boolean** key as a switch you can flip without republishing, for example to turn off a step during an
+  outage.
+- Keep one JSON key for a group of related settings instead of many small keys.
+- Never store passwords or tokens here; use the [Vault](/workspace/configure/vault).
+
+## Troubleshooting
+
+| Problem                                                     | Likely cause                                                         | What to do                                                             |
+| ----------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| A key doesn't appear in the **Key store** tab in Agent Builder. | The key isn't assigned to the agent, or it is in another space.  | Use **Assign agents** on the key, and check the space you are in.      |
+| Publishing fails with an access error that names the key.   | The agent isn't assigned to the key.                                 | In **Dev**, use **Assign agents** on the key, then publish again.      |
+| The published agent uses an old value.                      | You changed the **Dev** key; published agents read **Prod**.         | Ask an Orchestrator manager to edit the key in **Prod**.               |
+| "Invalid JSON format"                                       | The **JSON** value doesn't parse.                                    | Fix the JSON, for example missing quotes or a trailing comma.          |
+| "Key name should not contain '__config__'."                 | The name includes the reserved prefix.                               | Choose another name.                                                   |
+
+## Related
+
+- [Vault](/workspace/configure/vault): where secrets belong.
+- [Sharing and agent access](/workspace/configure/sharing-and-access): who can use a key, and which agents.
+- [Dev and Prod](/workspace/configure/environments): how keys move to production.
+- [Agent Builder reference](/agent-builder): node fields that accept variables.

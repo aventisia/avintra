@@ -1,0 +1,231 @@
+---
+title: Jobs
+description: Track every run of your published agents, start a run by hand, close a stuck job with remarks, open step logs and export job history as CSV.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Jobs
+
+A job is one run of an agent. The **Jobs** page lists the jobs in your space: the ones running now, the ones
+waiting to start and the ones that have finished. Use it to check that your automations ran, find out why a run
+failed, start a run by hand, or close a job that is stuck.
+
+<PageInfo where="Orchestrator › Jobs" roles="Orchestrator manager" editions="All editions" />
+
+## How it works
+
+- **Every run is a job.** Triggers, webhooks, queues, other agents and people all create jobs. The **Trigger type**
+  column shows where each job came from: **Manual**, **Api**, **Webhook**, **Queue**, **Event**, **Time**,
+  **Email**, **Message** or **Flow** (another agent started it).
+- **Jobs run in the cloud or on a machine.** **Execution location** shows **Cloud** for runs on Avintra servers, or
+  the name of the [machine](/workspace/orchestrator/machines) that ran the job.
+- **Runs have a time limit.** Each run of a published agent may last 30 minutes by default, or 5 minutes for a chat
+  agent. Avintra checks running jobs every five minutes and stops any job that has gone past its limit. The job
+  ends as **Killed** with the remark "Job killed: execution exceeded _N_ minute(s) timeout."
+- **History is kept for a limited time.** Avintra deletes jobs older than your plan's history retention once a day.
+  See [How long history is kept](#how-long-history-is-kept).
+
+## The tabs
+
+The page opens on **History**. Use the tabs next to the heading to switch between:
+
+| Tab           | Shows                                                                             |
+| ------------- | --------------------------------------------------------------------------------- |
+| **Current**   | Jobs that are **Running**.                                                        |
+| **Scheduled** | Jobs that are **Created** and waiting for a machine or the cloud to pick them up. |
+| **History**   | Jobs that ended as **Completed**, **Failed**, **Aborted** or **Killed**.          |
+
+On **History**, a summary above the table shows the total jobs with how many completed, failed, were aborted or
+were killed, the number of distinct agents that ran, and the total and average execution time.
+
+## Job statuses
+
+| Status        | Meaning                                                                                                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Created**   | The job exists but hasn't started yet.                                                                                                                                  |
+| **Running**   | The job is running.                                                                                                                                                     |
+| **Completed** | The run finished successfully.                                                                                                                                          |
+| **Failed**    | The run stopped with an error. Open the job to see the remarks and the last step that ran.                                                                              |
+| **Aborted**   | Someone stopped the run while it was running.                                                                                                                           |
+| **Canceled**  | The job was stopped before it finished, for example because its agent was archived or, on Avintra Cloud, because the tenant ran out of credits (remark "Insufficient credits"). |
+| **Killed**    | Avintra stopped the run because it went past the agent's maximum run time.                                                                                              |
+
+## Start a job by hand
+
+Use **Create job** to run a published automation agent now, for example to test it in production or to rerun a
+failed job.
+
+<Steps>
+
+### Open the form
+
+Go to **Orchestrator › Jobs** and click **Create job**.
+
+### Choose the agent
+
+In **Agent**, search for the published automation agent to run. The list shows published automation agents you
+created or that are shared with you.
+
+### Choose where it runs
+
+**Run on cloud** is on when the agent can run in the cloud (its platform is **Cloud & Windows**). Turn it off to run
+the job on a machine instead, then pick the **Machine**. Only machines the agent is assigned to are listed. Agents
+whose platform is **Windows** can't run in the cloud, so for them you must pick a machine.
+
+### Add input and priority
+
+Set the **Priority** and, if the agent expects input, enter it as JSON in **Input data**. To count this run as a
+retry of an earlier job, paste that job's ID in **Existing job ID**.
+
+### Create the job
+
+Click **Create job**. The job appears on **Scheduled** until it starts, then on **Current**.
+
+</Steps>
+
+You can also start a run on a particular machine from **Orchestrator › Published**: open an automation agent's
+**Machines** and click **Execute** next to the machine. See
+[Published agents](/workspace/orchestrator/published-agents#run-an-agent-by-hand).
+
+### Fields
+
+| Field               | Description                                                                                | Required |
+| ------------------- | ------------------------------------------------------------------------------------------ | -------- |
+| **Agent**           | The published automation agent to run.                                                     | Yes      |
+| **Trigger type**    | Always **Manual** for jobs created here. You can't change it.                              | Yes      |
+| **Priority**        | **Low**, **Normal**, **High** or **Critical**. The default is **Normal**.                  | Yes      |
+| **Run on cloud**    | Runs the job on Avintra servers. Turn it off to choose a machine.                          | No       |
+| **Machine**         | The machine that runs the job. Shown when **Run on cloud** is off.                         | Depends  |
+| **Input data**      | A JSON object passed to the agent as input. Leave the example as it is to send no input.   | No       |
+| **Existing job ID** | The ID of an earlier job. The new run reuses it and counts as a retry.                     | No       |
+
+## Close a job by hand
+
+A job can stay **Running** or **Created** when a machine goes offline in the middle of a run or never picks the job
+up. Close it by hand so it stops showing as active.
+
+<Steps>
+
+### Open the job for editing
+
+Find the job on **Current** or **Scheduled**, open its **⋮** menu and choose **Edit**.
+
+### Turn on Close job
+
+Turn on **Close job**, then choose a **Closing status**: **Completed**, **Failed**, **Aborted**, **Canceled** or
+**Killed**.
+
+### Explain why
+
+Enter **Remarks**, for example "Canceled after the source file was replaced". Remarks are required and appear on
+the job.
+
+### Save
+
+Click **Save changes**.
+
+</Steps>
+
+**Edit** also lets you change a job's **Priority**. It isn't offered for jobs that have already ended.
+
+<Callout type="info">
+  Closing a job changes its status in Avintra only. It doesn't stop anything on the machine, so check that nothing is
+  still running there.
+</Callout>
+
+## See what happened in a run
+
+Click a job's name in the **Job** column, or choose **View** from its **⋮** menu. The job panel shows:
+
+- The status, when the job started and ended, and its trigger, priority, duration, credits used, execution
+  location, retries, who created it and when.
+- The **Job ID** and **Agent ID**, which you can copy.
+- The agent and version that ran. Click the agent's name to open the run's execution log in the Agent Builder.
+- **Remarks**, such as the error message of a failed run or the reason a job was closed by hand.
+- **Input data** and **Output data** as JSON.
+- **Last node log**: the log of the last step that ran. Click **Full log** to open the step-by-step execution log of
+  the whole run in the Agent Builder.
+
+## The list
+
+Each job is named `agent name_version_job ID`. Use the search box to find jobs by agent name, version or status, and
+the date range button to limit the list to a period: **Today**, **Week to date**, **Month to date**, **Last 7
+days**, **Last 15 days**, **Last 30 days** or a custom range. The list shows the last 7 days by default. The date
+range doesn't apply on **Current**.
+
+| Column                 | What it shows                                              |
+| ---------------------- | ---------------------------------------------------------- |
+| **Job**                | The job's name. Click it to open the job.                  |
+| **Status**             | The job's status.                                          |
+| **Started at**         | When the run started.                                      |
+| **Ended at**           | When the run ended.                                        |
+| **Duration**           | How long the run took.                                     |
+| **Credits**            | The credits the run used.                                  |
+| **Remarks**            | Error messages and closing remarks.                        |
+| **Trigger type**       | What started the job.                                      |
+| **Created by**         | The person or system that created the job.                 |
+| **Created at**         | When the job was created.                                  |
+| **Execution location** | **Cloud** or the machine's name.                           |
+| **Is published**       | Whether the version that ran is published.                 |
+| **Retry #**            | How many times the job was retried.                        |
+| **Priority**           | The job's priority.                                        |
+| **Agent ID**           | The ID of the agent version that ran.                      |
+| **Job ID**             | The job's ID. Hidden by default; turn it on from **View**. |
+
+Each row has a **⋮** menu:
+
+| Action     | What it does                                                                      |
+| ---------- | --------------------------------------------------------------------------------- |
+| **View**   | Opens the job panel.                                                              |
+| **Edit**   | Changes the priority or closes the job by hand. Only for jobs that haven't ended. |
+| **Delete** | Removes the job and its history.                                                  |
+
+On **Scheduled**, select several jobs to delete them together.
+
+## Export job history
+
+On **History**, click **Export** to download the jobs in the table as a CSV file. The file has the table's visible
+columns, so set the date range, search and columns first.
+
+## How long history is kept
+
+Every night, Avintra deletes jobs older than your plan's history retention, together with voice conversations and
+their recordings. The default retention is:
+
+| Plan or edition   | History kept |
+| ----------------- | ------------ |
+| Starter           | 1 day        |
+| Pro               | 30 days      |
+| Enterprise        | 365 days     |
+| Community Edition | 1 day        |
+
+On Starter and Community Edition, the date range covers today only; choosing a longer range offers an upgrade.
+Export the jobs you need to keep before they age out.
+
+## Good practice
+
+- Check **History** after you publish or change an agent, and search for **Failed** and **Killed** jobs to spot
+  problems early.
+- Read the **Remarks** and **Last node log** of a failed job before you rerun it.
+- Close stuck jobs with clear remarks, so others know why the status was changed by hand.
+- Export history regularly if you need records for longer than your plan keeps them.
+
+## Troubleshooting
+
+| Problem                                                    | Likely cause                                                             | What to do                                                                                      |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| A job stays on **Scheduled**.                              | No assigned machine is online, or the machine is disabled.               | Check [Machines](/workspace/orchestrator/machines). Start the runner, or assign another machine. |
+| A job ended as **Killed**.                                 | It ran longer than the agent's maximum run time.                         | Make the agent faster, or split the work into smaller runs.                                     |
+| A job ended as **Canceled** with "Insufficient credits".   | The tenant ran out of credits on Avintra Cloud.                          | Ask a Tenant administrator to add credits. See [Usage](/workspace/admin/usage).                 |
+| **Run on cloud** is off and can't be turned on.            | The agent's platform is **Windows**, so it needs a machine.              | Pick a **Machine** the agent is assigned to.                                                     |
+| The agent you want isn't in **Agent**.                     | It isn't published, isn't an automation agent, or isn't shared with you. | Publish it, or ask its owner to share it. Chat and voice agents don't run as manual jobs.       |
+| A job you closed as **Canceled** is no longer listed.      | **History** lists only Completed, Failed, Aborted and Killed jobs.       | Close stuck jobs as **Aborted** or **Failed** if you want to keep seeing them in **History**.   |
+| Older jobs are missing.                                    | They are older than your plan's history retention.                       | Export history regularly.                                                                       |
+
+## Related
+
+- [Published agents](/workspace/orchestrator/published-agents): the agents jobs run, and running one on a machine.
+- [Machines](/workspace/orchestrator/machines): the computers that run desktop jobs.
+- [Triggers](/workspace/configure/triggers): start jobs on a schedule or on events.
+- [Conversations](/workspace/orchestrator/conversations): chat and voice sessions, which aren't jobs.

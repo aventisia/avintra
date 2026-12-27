@@ -1,0 +1,91 @@
+---
+title: My account
+description: Change your name, sign-in email and password, and sign out of other browsers and computers from the My account dialog.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# My account
+
+**My account** holds your personal details and sign-in settings: the name colleagues see, the email you sign in
+with, your password and the devices where you are signed in. Changes here affect only you.
+
+<PageInfo
+  where="Your name at the bottom of the sidebar › My account"
+  roles="Everyone"
+  editions="All editions"
+/>
+
+## Open My account
+
+Click your name at the bottom of the sidebar and choose **My account**. You can also type "My account" in the search
+box at the top of the page. The dialog has four tabs: **Profile**, **Email**, **Password** and **Devices**.
+
+## Profile
+
+Change your **First name** and **Last name**, then click **Save changes**. Your name is shown to people in your
+workspace, for example in sharing lists and in the **Created by** column.
+
+| Field          | Description                  | Required |
+| -------------- | ---------------------------- | -------- |
+| **First name** | 3 to 50 characters.          | Yes      |
+| **Last name**  | 3 to 50 characters.          | Yes      |
+
+## Change your sign-in email
+
+<Steps>
+
+### Enter the new email
+
+On the **Email** tab, your **Current email** is shown. Enter the **New email** and click **Send code**. Avintra checks
+that no other account uses it.
+
+### Verify it
+
+Avintra emails a 6-digit code to the new address. Enter it and click **Verify email**. If the code doesn't arrive,
+click the resend link under **Didn't get it?**, or **Change email** to correct the address.
+
+</Steps>
+
+From then on, sign in with the new email. See [Sign in](/get-started/sign-in).
+
+## Change or set your password
+
+On the **Password** tab, enter your **Current password**, then a **New password** and **Confirm new password**, and
+click **Update password**. Turn on **Sign out other devices** to end your sessions on every other browser and
+computer at the same time.
+
+If you sign in with single sign-on, Google or GitHub, your account may have no Avintra password yet. The tab then
+asks only for a **Password** and its confirmation, and the button reads **Set password**.
+
+New passwords must be 8 to 16 characters and follow the [password rules](/get-started/sign-in#password-rules).
+
+<Callout type="warning">
+  Wrong current passwords count toward the account lockout, just like failed sign-ins. See
+  [Account lockout](/get-started/sign-in#account-lockout).
+</Callout>
+
+## Sign out other devices
+
+The **Devices** tab lists the browsers and computers where you are signed in, with the browser, the operating
+system, whether the session is **Active** or **Ended**, and when you signed in. Your current session is marked
+**This device**.
+
+To end a session, for example on a shared or lost computer, click the sign-out button on its row. That device has to
+sign in again. To end all other sessions at once, change your password with **Sign out other devices** turned on.
+
+## Troubleshooting
+
+| Problem                                       | Likely cause                                            | What to do                                                        |
+| --------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------- |
+| **Save changes** stays disabled on **Profile**. | Nothing has changed, or a name is shorter than 3 characters. | Check both names.                                         |
+| The new email is rejected.                    | Another account already uses it.                        | Use a different address, or ask your administrator.               |
+| The email code doesn't arrive.                | It went to spam, or the address has a typo.             | Check your spam folder, or click **Change email** and correct it. |
+| "The passwords did not match"                 | **New password** and **Confirm new password** differ.   | Type the same password in both fields.                            |
+| You were signed out unexpectedly.             | Someone ended your session from **Devices**, or changed your password with **Sign out other devices** on. | Sign in again, and change your password if you didn't do it. |
+
+## Related
+
+- [Sign in](/get-started/sign-in): sign-in methods, password rules and lockout.
+- [Home](/workspace/home): chat preferences such as custom instructions and memory.
+- [Workspace overview](/workspace): the account menu and the rest of the workspace.

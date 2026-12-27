@@ -1,0 +1,175 @@
+---
+title: Skills
+description: Package instructions, reference files and scripts as a skill that agents load when a task calls for it, with versions you can revert.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Skills
+
+A skill is a package of know-how that an agent loads when a task calls for it: a `SKILL.md` file with instructions,
+plus any reference files, templates or scripts it needs. You write the behavior once, for example how to draft a
+quarterly report, and attach the skill to every agent that needs it.
+
+<PageInfo
+  where="Configure › Skills"
+  roles="Orchestrator manager, Developer"
+  editions="All editions"
+/>
+
+## How it works
+
+- **`SKILL.md` describes the skill.** Its front matter holds the skill's `name` and `description`; the rest of the
+  file holds the instructions. Other files sit next to it, in folders if you like.
+- **Agents use skills by name.** AI agent nodes in Agent Builder have a **Skills** section where you attach skills.
+  When the agent runs, the skill's description and file contents are added to its instructions.
+- **There are two kinds.** Your own skills, under the **All** tab, and library skills, under the **Library** tab.
+  See [Library skills](#library-skills).
+- **Every change is a version.** Creating, importing, adding, editing, renaming or deleting files records a version.
+  The latest 50 versions are kept, and you can revert to any of them.
+- **Each skill belongs to a space and an environment.** Agents being built and tested use the **Dev** copy; published
+  agents use the **Prod** copy. See [Dev and Prod](/workspace/configure/environments).
+- **Two access lists protect it.** **Share** controls which people can see or change it; **Assign agents** controls
+  which agents can use it. See [Sharing and agent access](/workspace/configure/sharing-and-access).
+
+## Create a skill
+
+<Steps>
+
+### Start in Dev
+
+Go to **Configure › Skills**, make sure **Dev** is selected, and click **Create skill**.
+
+### Choose the source
+
+Pick **Custom** to start with an empty skill, or **GitHub** to import `SKILL.md` and its files from a public
+repository.
+
+### Name it
+
+Enter a **Unique name** in lowercase with hyphens, such as `pdf-report-generator`, and a **Description**. For
+**GitHub**, paste the **GitHub URL** of a repository, a folder or a raw `SKILL.md` file; the name and description are
+filled in from `SKILL.md`.
+
+### Save
+
+Click **Create skill** (or **Import skill**). Turn on **Tenant-wide access** first if everyone should be able to find
+and use it without being added one by one.
+
+### Add files and assign agents
+
+Open the skill, add a `SKILL.md` and any other files, then use **Assign agents** from the skill's **⋮** menu.
+
+</Steps>
+
+## Fields
+
+| Field                  | Description                                                                                                                                   | Required |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **Unique name**        | Up to 255 characters: lowercase letters, numbers and single hyphens, such as `pdf-report-generator`. To rename later, change `name` in `SKILL.md`. | Yes      |
+| **Description**        | A short summary of what the skill does. Agents see it, so say when to use the skill.                                                          | No       |
+| **GitHub URL**         | For **GitHub** imports: a public `github.com` or `raw.githubusercontent.com` address. Private repositories are rejected.                        | Yes, for GitHub |
+| **Tenant-wide access** | Shown when you create a skill. Lets everyone find and use the skill without sharing it one by one.                                             | No       |
+| **Disable record**     | Shown when you edit a skill. Turns the skill off everywhere, including the lists in Agent Builder.                                            | No       |
+
+## Files
+
+Open a skill to see its files under **Contents**, with `SKILL.md` first. Select a file to preview it; if you can edit
+the skill, click **Edit**, make your changes and click **Save changes**. Right-click a file or folder and choose
+**Rename** to rename it. **Download** saves all files as a zip.
+
+To add files, click **Add file** and choose **New file** (enter a **File path** such as `references/guide.md`;
+folders are created automatically) or **Upload files** (drop files or whole folders).
+
+| Limit            | Value                                                                                                     |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| File types       | Markdown (`.md`, `.markdown`), Python, JavaScript, TypeScript, JSON, YAML, Shell (`.sh`), PowerShell (`.ps1`), CSV and text |
+| File size        | 1 MB per file                                                                                             |
+| Skill size       | 100 files and 5 MB in total                                                                               |
+| Path length      | 255 characters                                                                                            |
+
+When you save `SKILL.md`, a valid `name` and `description` in its front matter update the skill's name and
+description. Agents that use the skill keep working after a rename.
+
+```markdown
+---
+name: pdf-report-generator
+description: Use when the user asks for a formatted PDF report from tabular data.
+---
+
+# PDF report generator
+
+1. Ask which columns to include...
+```
+
+## Scripts
+
+A Python file can be marked runnable so the assistant on Home can run it in a sandbox when it loads the skill. Open
+the file, click the script settings icon next to **Save changes**, turn on **Runnable in chat**, and set:
+
+- **Packages**: optional, comma-separated packages to install first, such as `openpyxl, python-docx`.
+- **Timeout (seconds)**: how long the script may run, from 1 to 120. Default 60.
+
+Runnable files show a **Runnable** label. Only Super administrators, Tenant administrators and Orchestrator managers
+can change script settings. Scripts don't run inside agents, and they aren't available on Community Edition.
+
+## Versions
+
+Click **Version history** to see the saved versions, newest first, with who made each one and a short summary such
+as "Edited SKILL.md". Select a version to preview its files, then click **Revert to this version** (or **Make this
+the current version** for a newer one) and confirm. Reverting doesn't delete any version, so you can move back again.
+
+## Library skills
+
+The **Library** tab lists ready-made skills: some provided by Avintra, others added for your organization in
+[Admin › Skills library](/workspace/admin/skills-library). They are read-only here; each card shows whether the skill
+is **Enabled** or **Disabled** for your organization. Agents can use enabled library skills without being assigned,
+and library skills aren't copied when you publish.
+
+## Skills in Prod
+
+When you publish an agent, Avintra copies your skills it uses into **Prod**, with their files, agent assignments and
+sharing. Publishing again adds files that are new in **Dev** and updates script settings, but doesn't change the
+content of files already in **Prod**.
+
+<Callout type="warning">
+  In **Prod**, nobody can create or delete a skill or change its files, and only Orchestrator managers can edit its
+  details. Get a skill right in **Dev** before you first publish an agent that uses it.
+</Callout>
+
+## The list
+
+Skills appear as cards with their name and description. Each card has a **⋮** menu:
+
+| Action            | What it does                                                         |
+| ----------------- | -------------------------------------------------------------------- |
+| **Open**          | Opens the skill's files and versions. The only action on library skills. |
+| **Edit**          | Changes the description, or turns on **Disable record**.             |
+| **Assign agents** | Chooses which agents can use the skill. Not available in **Prod**.   |
+| **Share**         | Gives people access to it.                                           |
+| **Delete**        | Removes the skill.                                                   |
+| **Remove access** | For a skill shared with you: removes it from your list.              |
+
+## Good practice
+
+- Write the `description` as a rule for when to use the skill; the agent reads it to decide.
+- Keep each skill to one job, and keep files short: everything in the skill is added to the agent's instructions.
+- Import from GitHub only from repositories you trust, and read the files before you assign the skill.
+
+## Troubleshooting
+
+| Problem                                                     | Likely cause                                                              | What to do                                                                        |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| "Skill name must contain lowercase letters, numbers and single hyphens only" | The name has capitals, spaces, underscores or double hyphens. | Use a name such as `invoice-checker`.                                             |
+| "SKILL.md was not found at this GitHub location"            | The URL doesn't point to a folder with `SKILL.md`.                         | Use the URL of the folder that holds `SKILL.md`, or of the file itself.          |
+| "SKILL.md is missing valid front-matter and cannot be imported" | `SKILL.md` has no `name` and `description` block at the top.          | Fix the front matter in the repository, or create a **Custom** skill.            |
+| An upload is rejected.                                      | Unsupported file type, file over 1 MB, or the skill would pass 100 files or 5 MB. | Remove or shrink files.                                                    |
+| The skill doesn't appear in the agent's node.               | It isn't assigned to the agent, is disabled, or is in another space.       | Use **Assign agents**, check **Disable record**, and check the space you are in. |
+| The published agent ignores a change to a file.             | Publishing doesn't change files that already exist in **Prod**.            | Put the change in a new file, or create a skill under a new name and attach it.   |
+
+## Related
+
+- [Admin › Skills library](/workspace/admin/skills-library): library skills for your organization.
+- [Sharing and agent access](/workspace/configure/sharing-and-access): who can use a skill, and which agents.
+- [Dev and Prod](/workspace/configure/environments): how skills move to production.
+- [Agent Builder reference](/agent-builder): AI agent nodes.
