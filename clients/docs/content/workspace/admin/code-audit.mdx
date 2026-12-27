@@ -1,0 +1,136 @@
+---
+title: Code audit
+description: Review the code the Avintra assistant ran in the sandbox for people in your tenant, export the trail as CSV, and set how long entries are kept.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Code audit
+
+When people ask the Avintra assistant in Home chat to analyze a file, calculate something or produce a chart, the
+assistant can write Python and run it in a code sandbox. Code audit keeps a record of every one of those runs: who
+asked, in which conversation, what code ran and how it ended. Use it to answer questions about what was run on your
+data, and to export the trail for your own records.
+
+<PageInfo where="Admin console › Code audit" roles="Tenant administrator" editions="Avintra Cloud, Enterprise" />
+
+## How it works
+
+- **It covers the assistant's sandbox only.** Entries come from Home chat. Code inside agents, such as a custom
+  code step, isn't recorded here; see [Jobs](/workspace/orchestrator/jobs) for agent runs.
+- **One entry per run.** Each entry records the person, the conversation, the outcome, how long it took, the files
+  it produced and the exact code that ran.
+- **Entries are kept for a period you choose.** A daily cleanup removes entries older than the retention you set,
+  1 to 3,650 days, 90 by default. This is separate from the history retention of your plan.
+
+## The code sandbox
+
+The sandbox is an isolated, short-lived container where the assistant runs Python for one person:
+
+- Each person gets their own sandbox. Running code in a different chat clears the working files of the previous
+  chat; files already saved to a chat are kept.
+- The container is locked down: a read-only system, no extra privileges, limited memory, CPU and processes, and no
+  network access. On self-hosted installations, an administrator can allow package installs through a proxy.
+- The credentials of people's connected apps are never passed into the sandbox.
+- On Enterprise, the sandbox is optional and is turned on by whoever runs your installation. Until then, no runs
+  appear here. Community Edition has no sandbox and no Code audit page.
+
+## Find a run
+
+<Steps>
+
+### Open Code audit
+
+Go to **Admin console › Code audit**.
+
+### Filter the trail
+
+Narrow the list with any combination of filters:
+
+- **Search people...**: runs for one person.
+- **Search conversations...**: runs in one Home chat conversation.
+- **From date** and **To date**: runs in a date range. The From date must be on or before the To date.
+- **Outcome**: **All outcomes**, or one of the outcomes below.
+
+### Open the run
+
+Click a row, or **View code**, to open **Run details**.
+
+</Steps>
+
+## Outcomes
+
+| Outcome           | What it means                                                         |
+| ----------------- | --------------------------------------------------------------------- |
+| **Success**       | The code finished without an error.                                   |
+| **Error**         | The code stopped with an error. **Run details** shows the error text. |
+| **Timeout**       | The code ran longer than the sandbox allows and was stopped.          |
+| **Out of memory** | The code used more memory than the sandbox allows and was stopped.    |
+| **Output limit**  | The code printed more output than the sandbox accepts.                |
+
+## Run details
+
+**Run details** shows the outcome, the person, the time, the exit code and the duration, followed by:
+
+| Detail                  | What it shows                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------- |
+| **Conversation**        | The Home chat conversation the run belongs to.                                                    |
+| **Sandbox id**          | The sandbox that ran the code.                                                                    |
+| **Stored code SHA-256** | A fingerprint of the stored code, to show it hasn't changed since it was recorded.               |
+| **Files produced**      | The files the run created, when there are any.                                                   |
+| **Workspace**           | "Reset during the run" when the sandbox's working files were cleared while it ran.                |
+| **Run error**           | The error message, for runs that failed.                                                          |
+| **Code**                | The code that ran. **Code (truncated)** means the code was too long to store in full.             |
+
+## The list
+
+| Column           | What it shows                                    |
+| ---------------- | ------------------------------------------------ |
+| **When**         | When the run happened.                           |
+| **Person**       | Who was chatting with the assistant.             |
+| **Conversation** | The conversation's title.                        |
+| **Outcome**      | How the run ended.                               |
+| **Duration**     | How long it took.                                |
+| **Files**        | How many files it produced.                      |
+
+The list shows 25 runs per page, newest first.
+
+## Export the trail
+
+Set the filters you want, then click **Export CSV**. The file holds up to the newest 10,000 runs that match the
+filters, with the full code, error, outcome flags and code fingerprint of each. For a longer period, export in
+several date ranges.
+
+<Callout type="warning">
+  The export contains the code that ran, which can include data people pasted into chat. Store it as carefully as the
+  data itself.
+</Callout>
+
+## Set retention
+
+In **Keep entries for (days)**, enter a whole number from 1 to 3,650 and click **Save retention**. A daily cleanup
+then removes entries older than that. Shortening the period removes older entries at the next cleanup, and they
+can't be recovered.
+
+## Good practice
+
+- Set retention to match your organization's audit policy, and export before you shorten it.
+- Use the **Error**, **Timeout** and **Out of memory** filters to find people who need help with large files.
+- Search by conversation when someone questions a result the assistant gave them.
+
+## Troubleshooting
+
+| Problem                                         | Likely cause                                                         | What to do                                                                        |
+| ----------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| "No code runs found."                           | Nobody has run code in Home chat yet, or the filters exclude it.      | Clear the filters. On Enterprise, check that the sandbox is turned on.            |
+| "Invalid date range."                           | **From date** is after **To date**.                                  | Correct the dates.                                                                |
+| **Save retention** is disabled.                 | The value isn't a whole number from 1 to 3,650.                      | Enter a valid number of days.                                                     |
+| An older run is missing.                        | It was older than the retention period and was removed.              | Increase the retention to keep future runs longer.                                |
+| The export stops at 10,000 runs.                | Exports hold the newest 10,000 matching runs.                        | Export in smaller date ranges.                                                    |
+
+## Related
+
+- [Home](/workspace/home): Home chat and the Avintra assistant.
+- [Archive](/workspace/admin/archive): how history retention works.
+- [Jobs](/workspace/orchestrator/jobs): runs of published agents.
+- [Editions](/get-started/editions): what each edition includes.

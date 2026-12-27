@@ -1,0 +1,122 @@
+---
+title: Artifacts
+description: Find, preview, edit, share and rerun the files the Avintra assistant creates in your Home chats, and the files you upload to them.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Artifacts
+
+**Artifacts** collects every file from your Home chats in one place: the pages, tables, charts, diagrams, documents
+and slide decks the Avintra assistant made for you, and the files you attached. Use it to find a file again without
+remembering which chat it came from, to edit or compare versions, to share a read-only link, or to rerun a saved
+dashboard on fresh data.
+
+<PageInfo where="Sidebar › Artifacts" roles="User" editions="All editions" />
+
+## How it works
+
+- **Files come from Home chats.** When you ask the assistant on the [Home](/workspace/home) page to build a page,
+  table, chart or document, the file is saved with the chat and listed here. Files you attach to a chat are listed
+  too, marked **Uploaded**.
+- **Only you see your artifacts.** The page lists the files of your own chats.
+- **Files have versions.** Each time the assistant or you change a file, a new version is saved. The page shows the
+  latest version; open the file to see the others.
+- **Some files can be rebuilt.** When the assistant has saved a file as an automation, **Run again** rebuilds it on
+  today's data without asking the assistant. See [Run a saved dashboard again](#run-a-saved-dashboard-again).
+
+## Find a file
+
+Search by file name or chat title with **Search files or chats**. Narrow the list by type (**All types**,
+**Pages**, **Images**, **Tables**, **Documents** or **Presentations**) and sort it by **Newest first**,
+**Oldest first**, **Name** or **Largest first**.
+
+Each card shows the file's name, size and date, the chat it came from, and a **Shared** mark while a link is on.
+Click the chat icon on a card to open the chat that made the file.
+
+## Preview and edit a file
+
+Click a file to open it in the preview panel beside the list. From the panel's toolbar you can:
+
+| Action                     | What it does                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------ |
+| **Artifact version**       | Switches between the file's versions.                                                |
+| **Show code**              | Shows the file's source, such as the HTML or CSV. **Copy code** copies it.            |
+| **Edit file**              | Opens the file for editing. **Save as new version** keeps your change as the latest version. |
+| **Compare**                | Shows two versions side by side.                                                     |
+| **Restore**                | Saves an older version again as the latest.                                          |
+| **Full screen**            | Fills the screen with the preview.                                                   |
+| **Download**               | Downloads the file. HTML slide decks can also be downloaded as PowerPoint, and SVG images as PNG. |
+| **Open in new tab**        | Opens the file in its own browser tab.                                               |
+| **Print or save as PDF**   | Prints the file or saves it as a PDF.                                                |
+
+Each file can be up to 10 MB.
+
+## Run a saved dashboard again
+
+On Avintra Cloud and Enterprise, the assistant can save the script behind a dashboard or report as an automation,
+when you ask it to or when you are likely to want the file again. It saves the automation only after a trial run
+succeeds. The automation reads its data again from your connectors on every run, using read-only actions.
+
+<Steps>
+
+### Open the file
+
+Click the file to preview it. Files with a saved automation show **Run again** under the file's name.
+
+### Run it
+
+Click **Run again**. The file is rebuilt on current data, without a new message to the assistant. The status shows
+when the latest run finished and how long it took.
+
+### Compare with the saved file
+
+Switch between **Saved file** and **Latest run** to see the result next to the version saved in the chat. Open
+**Data sources** to see which connector reads feed the file, and **Printed output** to see what the script printed.
+
+</Steps>
+
+A run doesn't add a version to the file. Only the latest successful run is kept; a failed run keeps the previous
+result and shows the error. To change what the automation does, ask the assistant in the chat that made the file.
+
+## Share a file
+
+Open the file's **⋮** menu and choose **Share**, then click **Create link** and **Copy** the **Read-only link**.
+Anyone signed in to this workspace who has the link can read the file, but not edit it. To turn the link off, open
+**Share** again and click **Stop sharing**.
+
+You can also see and turn off every link you have shared from **Shared links** on the Home page.
+
+## The list
+
+Each card has a **⋮** menu:
+
+| Action             | What it does                                                         |
+| ------------------ | -------------------------------------------------------------------- |
+| **Use in new chat** | Starts a new Home chat that mentions the file, so the assistant can work with it. |
+| **Rename**         | Changes the file's name. The extension is kept.                      |
+| **Share**          | Creates or stops a read-only link.                                   |
+| **Delete**         | Deletes the file. You can undo this for a few seconds.               |
+
+Select several cards to **Select all**, **Clear** the selection or **Delete** them together.
+
+<Callout type="warning">
+  Deleting a file removes it from its chat as well. Use **Undo** in the message that appears if you deleted the
+  wrong file.
+</Callout>
+
+## Troubleshooting
+
+| Problem                             | Likely cause                                                  | What to do                                                    |
+| ----------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------- |
+| "No generated files yet"            | You haven't asked the assistant for a file yet.               | Ask for a page, table or document on the Home page.           |
+| **Run again** isn't shown.          | The file has no saved automation.                             | Ask the assistant in that chat to save it as an automation.   |
+| The assistant says it can't save an automation. | The file uses data that can't be fetched again, such as web search results or figures from the conversation. | Ask for a version that reads its data from a connector. |
+| "File too large"                    | An edited file is over 10 MB.                                 | Make the file smaller and save it again.                      |
+| A colleague can't open your link.   | Sharing was stopped, or they aren't signed in to this workspace. | Create the link again and check they sign in to the same workspace. |
+
+## Related
+
+- [Home](/workspace/home): chat with the Avintra assistant and create files.
+- [Tools](/workspace/configure/tools): connect the apps the assistant reads from.
+- [Code audit](/workspace/admin/code-audit): the code the assistant ran in the sandbox.

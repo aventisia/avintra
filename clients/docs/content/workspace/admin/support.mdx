@@ -1,0 +1,149 @@
+---
+title: Support
+description: Raise support tickets with Aventisia from Avintra Cloud, follow their status, and add comments and attachments until a ticket is closed.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Support
+
+Support is where you ask Aventisia for help. You raise a ticket, Aventisia picks it up, and you follow it through
+comments and attachments until it is closed. If your account has change requests turned on, you can also ask
+Aventisia to change one of your published agents.
+
+<PageInfo where="Admin console › Support" roles="Tenant administrator" editions="Avintra Cloud" />
+
+## How it works
+
+- **Tickets belong to the tenant.** Every Tenant administrator sees every ticket raised in your tenant, not only
+  their own.
+- **There are two kinds of request.** A **Service request** is a question, a problem or a request for help. A
+  **Change request** asks Aventisia to change a published agent; it appears only if change requests are turned on
+  for your account. Ask Aventisia if you need them.
+- **Aventisia moves the status.** A new ticket is **New**. Aventisia marks it **In progress** when they start work
+  and **Closed** when it is done. You can't change the status yourself.
+- **Closed tickets are read-only.** Once a ticket is closed, nobody can add comments or attachments, and existing
+  comments can't be edited or deleted. Raise a new ticket if the problem comes back.
+- **Replies arrive on the ticket.** Aventisia answers in the ticket's comments, so open your tickets to check for
+  replies and status changes.
+
+Each ticket gets a number when it is created: **SR-** for service requests and **CR-** for change requests, followed by
+the date and time.
+
+## Raise a ticket
+
+<Steps>
+
+### Open Support
+
+Go to **Admin console › Support**. The **Support Tickets** list opens.
+
+### Create the ticket
+
+Click **Create**. Enter a **Title** and a **Description** of what you need. Say what you expected, what happened
+instead and when it started.
+
+### Choose the request type
+
+Leave **Request type** as **Service request** and, if you have a deadline, set **Required by**. For a change
+request, choose **Change request**, pick the **Agent** and fill in the change details described below.
+
+### Send it
+
+Click **Create ticket**. The ticket appears at the top of the list with the status **New**.
+
+</Steps>
+
+## Fields
+
+| Field                  | Description                                                                                           | Required                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------- |
+| **Title**              | A short summary. Letters and spaces only, up to 255 characters.                                       | Yes                       |
+| **Description**        | What you need, in 20 to 500 characters.                                                               | Yes                       |
+| **Request type**       | **Service request** or **Change request**. **Change request** appears only when it is turned on.      | Yes                       |
+| **Required by**        | Service requests only. The date you need an answer by; today or later.                                | No                        |
+| **Requested timeline** | Change requests only. The date you would like the change by; today or later.                          | No                        |
+| **Agent**              | Change requests only. The published agent to change.                                                  | Yes, for change requests  |
+| **Change summary**     | Change requests only. What should change. Up to 500 characters.                                       | No                        |
+| **Change reason**      | Change requests only. Why the change is needed. Up to 500 characters.                                 | No                        |
+| **Expected behavior**  | Change requests only. How the agent should behave afterwards. Up to 500 characters.                   | No                        |
+| **Disable ticket**     | Shown when you edit a ticket. Turn it on when the ticket is no longer relevant.                       | No                        |
+
+## Follow a ticket
+
+Click a ticket's title, or use **Open** in its row menu, to open the ticket page. It shows the ticket number,
+request type, status, dates and who created and last changed it, followed by the description and, for a change
+request, the **Change request details**.
+
+<Steps>
+
+### Add a comment
+
+Under **Comments**, write in **Add a comment** and click **Post Comment**. Comments can be up to 500 characters.
+You can **Edit** or **Delete** your own comments while the ticket is open.
+
+### Add attachments
+
+Under **Attachments**, click **Add attachment**, drag files into the **Add attachments** window or browse for them,
+and click **Upload**. You can attach PDF, Word, Excel, PNG, JPEG, GIF, text and CSV files. Use the buttons next to an
+attachment to download or delete it.
+
+</Steps>
+
+<Callout type="info">
+  Don't attach files that contain passwords, API keys or personal data you don't need to share. If Aventisia needs
+  access to something, they will tell you how to provide it.
+</Callout>
+
+## Edit or delete a ticket
+
+- **Edit:** in the row menu, click **Edit** to change the title, description, dates or change details, or to turn on
+  **Disable ticket**. Click **Save changes**.
+- **Delete:** in the row menu, click **Delete** and confirm. To delete several tickets, select their rows and click
+  **Delete** in the bar that appears. Deleting a ticket removes it, with its comments and attachments, for
+  Aventisia too, and can't be undone. If you no longer need help, say so in a comment so Aventisia can close it.
+
+## The list
+
+The list shows the newest tickets first, 50 to a page. Search by title or ticket number with **Search tickets...**.
+
+| Column         | What it shows                                                       |
+| -------------- | ------------------------------------------------------------------- |
+| **Ticket**     | The title, with the ticket number, how long ago it was opened and who opened it. |
+| **Type**       | Service request or change request.                                  |
+| **Status**     | New, In progress or Closed.                                         |
+| **Created by** | Who raised the ticket.                                              |
+| **Created on** | When it was raised.                                                 |
+
+You can also show **Ticket number**, **Total comments** and **Total attachments** from the column options.
+
+| Action     | What it does                                            |
+| ---------- | ------------------------------------------------------- |
+| **Open**   | Opens the ticket page with its comments and attachments. |
+| **Edit**   | Changes the ticket's details.                           |
+| **Delete** | Deletes the ticket.                                     |
+
+## Good practice
+
+- Raise one ticket per problem, so each one can be closed on its own.
+- Include the agent name, the job or conversation you saw the problem in, and the time it happened.
+- Attach screenshots or sample files rather than describing them.
+- Use comments for follow-ups instead of raising a new ticket for the same problem.
+- Check your open tickets regularly for replies from Aventisia.
+
+## Troubleshooting
+
+| Problem                                    | Likely cause                                                     | What to do                                                        |
+| ------------------------------------------ | ---------------------------------------------------------------- | ----------------------------------------------------------------- |
+| **Change request** isn't offered.          | Change requests aren't turned on for your account.               | Raise a service request, or ask Aventisia to turn them on.        |
+| The agent you want isn't in **Agent**.     | Only published agents are listed.                                | Publish the agent first, or describe it in a service request.     |
+| The title is rejected.                     | It contains numbers or symbols.                                  | Use letters and spaces only, and put details in the description.  |
+| You can't comment or add attachments.      | The ticket is closed.                                            | Raise a new ticket and mention the old ticket number.             |
+| A file won't upload.                       | Its type isn't supported.                                        | Save it in a supported format, such as PDF or PNG.                |
+
+## Related
+
+- [Admin console](/workspace/admin): the other pages Tenant administrators use.
+- [Published agents](/workspace/orchestrator/published-agents): the agents you can raise change requests for.
+- [Jobs](/workspace/orchestrator/jobs): find the run to mention in a ticket.
+- [Tenant](/workspace/admin/tenant): your plan and billing.

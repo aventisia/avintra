@@ -1,0 +1,200 @@
+---
+title: Sign in
+description: Sign in to Avintra with email and password, Microsoft Entra ID single sign-on, or Google and GitHub, and fix locked or forgotten passwords.
+---
+
+import { Steps } from "nextra/components";
+
+# Sign in
+
+One sign-in page gives you access to the Avintra workspace, the Studio and the Desktop App. You start with your
+email address, and Avintra works out how your account signs in: with a password, with your organization's single
+sign-on, or with Google or GitHub. On Avintra Cloud, sign in at
+[avintra.aventisia.com](https://avintra.aventisia.com/accounts/login). On a self-hosted installation, use the address
+your administrator gives you.
+
+## How it works
+
+| Way to sign in                        | Available in                                                       |
+| ------------------------------------- | ------------------------------------------------------------------ |
+| **Email and password**                | All editions                                                       |
+| **Microsoft Entra ID single sign-on** | Avintra Cloud and Enterprise, when your organization has set it up |
+| **Continue with Google / GitHub**     | Avintra Cloud                                                      |
+
+- **Your email decides the next step.** When you enter your email and click **Continue**, Avintra sends you to
+  Microsoft if your organization uses single sign-on, to Google or GitHub if your account signs in that way, and
+  otherwise asks for your password.
+- **Codes come by email.** Avintra emails a 6-digit code to verify a new account, to reset a password, to link Google
+  or GitHub to an existing account, and for two-factor authentication.
+- **You stay signed in.** Your session renews while you use Avintra. By default, a browser you haven't used for 30
+  days has to sign in again.
+
+## Sign in with email and password
+
+<Steps>
+
+### Enter your email
+
+On the **Sign in** page, click **Continue with email**, enter your **Email** and click **Continue**.
+
+### Enter your password
+
+On **Welcome back**, enter your **Password** and click **Sign in**.
+
+### Enter the code, if asked
+
+If two-factor authentication is on for you, **Two-step verification** opens and Avintra emails you a 6-digit code.
+Enter it to finish signing in.
+
+</Steps>
+
+Two-factor authentication is turned on by an administrator, either for everyone in your organization or for you
+alone. You can't turn it on or off yourself.
+
+## Sign in with single sign-on
+
+If your organization signs in with Microsoft Entra ID, enter your work email and click **Continue**. Avintra sends you
+to Microsoft. Sign in there and you return to Avintra signed in. If you don't have an Avintra account yet, one is
+created the first time you sign in this way.
+
+Single sign-on accounts have no Avintra password. If your organization turns single sign-on off, use
+**Forgot password?** to set one (see [Reset a forgotten password](#reset-a-forgotten-password)).
+
+## Sign in with Google or GitHub
+
+On Avintra Cloud, click **Continue with Google** or **Continue with GitHub** on the **Sign in** page. The button you
+used last in this browser is marked **Last used**.
+
+If your email already has an Avintra account that isn't linked to that provider, Avintra asks you to confirm it first:
+**Link your Google account** (or GitHub) opens and a 6-digit code is emailed to you. Enter it and click
+**Link account**. From then on you can sign in with that provider as well.
+
+## Sign in for the first time
+
+When a Tenant administrator adds you to an organization, your account has no password yet.
+
+<Steps>
+
+### Enter your email
+
+Open the sign-in page, click **Continue with email**, enter the email your administrator used and click
+**Continue**. If your organization uses single sign-on, you go to Microsoft instead and can skip the rest.
+
+### Request a code
+
+On **Set your password**, click **Send code**. Avintra emails you a 6-digit code.
+
+### Choose your password
+
+Enter the code, choose a password that meets the [password rules](#password-rules) and click **Update password**.
+Then sign in with it.
+
+</Steps>
+
+## Create an account
+
+On Avintra Cloud, anyone can create an account for a new organization. On the **Sign in** page, click **Create an
+account**. Continue with Google or GitHub, or enter your email, choose a password and enter the 6-digit code emailed
+to you. Avintra then asks you to **Choose your plan**. You become the organization's Tenant administrator and also
+get the Orchestrator manager, Developer and User roles, so you can build, publish and run agents straight away. See
+[Editions and plans](/get-started/editions) and [Roles and permissions](/get-started/roles-and-permissions).
+
+To join an organization that already uses Avintra, don't create an account: ask its Tenant administrator to add you
+in **Admin console › Users**.
+
+## Reset a forgotten password
+
+<Steps>
+
+### Ask for a code
+
+Enter your email on the **Sign in** page and click **Continue**. On **Welcome back**, click **Forgot password?**.
+Avintra emails you a 6-digit code.
+
+### Enter the code
+
+On **Check your email**, enter the code and click **Continue**. If it hasn't arrived, click **Resend code**, which
+becomes available two minutes after each code is sent.
+
+### Choose a new password
+
+Enter a **New password**. Turn on **Sign out of other devices** to end your sessions everywhere else, then click
+**Update password** and sign in with the new password.
+
+</Steps>
+
+Codes are valid for 5 minutes by default. Resetting your password also unlocks a locked account.
+
+## Password rules
+
+| Rule     | Detail                                                                   |
+| -------- | ------------------------------------------------------------------------ |
+| Length   | 8 to 16 characters.                                                      |
+| Letters  | At least one uppercase and one lowercase letter.                         |
+| Number   | At least one number.                                                     |
+| Symbol   | At least one of `#` `?` `!` `@` `$` `%` `^` `&` `*` `-`.                 |
+| No reuse | It can't be one of your last five passwords.                             |
+| Expiry   | Your organization can make passwords expire after a set number of days.  |
+
+When your password has expired, signing in shows **Password expired**. Use **Forgot password?** to choose a new one.
+
+## Account lockout
+
+After three wrong passwords, your account locks for 10 minutes and signing in shows "Your account is locked. Please
+unlock it first". These are the defaults; the administrator of a self-hosted installation can change them. Wrong
+current passwords entered in [My account](/workspace/my-account) count too. To get back in:
+
+- Wait for the lock to end, then sign in again.
+- Reset your password with **Forgot password?**, which also unlocks the account.
+- Ask a Tenant administrator to open your user in **Admin console › Users** and turn on **Unlock account**.
+
+## Sign in to the Desktop App
+
+The Desktop App signs in through your browser, so you use the same sign-in methods as on the web.
+
+<Steps>
+
+### Start in the app
+
+In the Desktop App, click **Sign in with your browser**. Your default browser opens the Avintra sign-in page and the
+app shows **Waiting for your browser**. Click **Open browser again** if the page didn't open.
+
+### Sign in and confirm
+
+Sign in in the browser. On **Confirm desktop sign-in**, check the account and computer name and click **Continue**.
+Click **Use a different account** to sign in as someone else.
+
+### Return to the app
+
+The browser shows **You can return to the desktop app**. Close the tab; the app finishes signing in on its own.
+
+</Steps>
+
+The Desktop App signs in to existing accounts only, so create your account on the web first. See
+[Desktop App](/desktop-app).
+
+## Log out
+
+Click your name at the bottom of the sidebar and choose **Log out**. To end your sessions on other browsers and
+computers, use **Devices** in [My account](/workspace/my-account).
+
+## Troubleshooting
+
+| Problem                                          | Likely cause                                                                   | What to do                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| "Invalid credentials"                            | The email or password is wrong.                                                | Check both, or use **Forgot password?**. Repeated failures lock the account. |
+| "Your account is locked. Please unlock it first" | Too many wrong passwords.                                                      | See [Account lockout](#account-lockout).                                 |
+| **Single sign-on disabled**                      | Your organization turned single sign-on off, and your account has no password. | Use **Forgot password?** to set a password.                              |
+| "Your account is disabled" or "deleted"          | An administrator disabled or removed your account.                             | Contact your Tenant administrator.                                       |
+| The code is rejected                             | It expired, or a newer code replaced it.                                       | Click **Resend code** and use the newest email.                          |
+| No code arrives                                  | The email went to spam, or a self-hosted installation has no email set up.     | Check your spam folder, then ask your administrator.                     |
+
+## Related
+
+- [My account](/workspace/my-account): change your name, email and password, and sign out devices.
+- [Users](/workspace/admin/users): how administrators add people, require two-factor authentication and unlock
+  accounts.
+- [Preferences](/workspace/admin/preferences): single sign-on, required two-factor authentication and password expiry
+  for the organization.
+- [Desktop App](/desktop-app): install and use the Windows app.
+- [Quickstart](/get-started): build your first agent after signing in.

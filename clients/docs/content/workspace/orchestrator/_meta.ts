@@ -4,23 +4,39 @@ const meta: MetaRecord = {
   index: {
     title: "Overview",
   },
+  "published-agents": {
+    title: "Published agents",
+  },
+  "agent-risk-registry": {
+    title: "Agent risk registry",
+  },
   machines: {
     title: "Machines",
   },
-  queues: {
-    title: "Queues",
+  jobs: {
+    title: "Jobs",
+  },
+  conversations: {
+    title: "Conversations",
+  },
+  "api-keys": {
+    title: "API keys",
   },
   triggers: {
-    title: "Triggers",
+    display: "hidden",
+  },
+  queues: {
+    display: "hidden",
   },
   executions: {
-    title: "Executions",
+    display: "hidden",
   },
   "config-store": {
-    title: "Key Store",
+    display: "hidden",
   },
   vault: {
-    title: "Vault",
+    display: "hidden",
   },
 };
+
 export default meta;

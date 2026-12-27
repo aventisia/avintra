@@ -1,0 +1,213 @@
+---
+title: Telephony
+description: Connect your Twilio account, give voice agents phone numbers with one agent or a keypad menu, and set up call transfer to a person.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Telephony
+
+**Telephony** connects your organization's Twilio account to Avintra so that people can call your voice agents on
+a phone number, and so that a voice agent can transfer a caller to a person. It is also where you find the snippet
+for the website [voice widget](/workspace/admin/voice-widget).
+
+<PageInfo
+  where="Admin console › Telephony"
+  roles="Tenant administrator"
+  editions="All editions"
+/>
+
+## How it works
+
+- **One Twilio account serves the whole tenant.** You connect it once, and every voice agent in the tenant can use
+  its numbers. Phone numbers are set up here, never inside an agent.
+- **Twilio is the provider you can set up today.** The page also lists Telnyx, Plivo and Exotel, marked **Coming
+  soon**.
+- **Your Twilio secrets stay in the Vault.** Telephony refers to a Vault credential that holds your Twilio Account
+  SID and Auth Token. See [Vault](/workspace/configure/vault).
+- **Each number answers for one agent or a menu.** With **One agent**, a call goes straight to that voice agent.
+  With **Menu**, the caller hears a welcome message and presses a key from 1 to 9 to pick an agent.
+- **Calls go to the latest published version.** A number points at an agent, not a version. When you publish a new
+  version, the number uses it without any change here.
+- **Phone calls are conversations.** Every call appears in
+  [Conversations](/workspace/orchestrator/conversations) with its transcript and, if the agent records calls, its
+  recording.
+
+## Set up Twilio
+
+You need a Twilio account with at least one phone number, and its Account SID and Auth Token.
+
+<Steps>
+
+### Open the Twilio settings
+
+Go to **Admin console › Telephony** and click **Set up** on the **Twilio** card. If Twilio is already set up, the
+card shows **Configured** and the button reads **Configure**.
+
+### Choose the Twilio credential
+
+Under **Telephony settings**, pick the **Twilio credential**. If you don't have one yet, click **Add a Twilio
+credential** to create a Vault credential of type **Twilio** with your Account SID and Auth Token.
+
+### Enter the caller ID
+
+Enter the **Caller ID (outbound & phone escalation number)**: a number you own in Twilio, in E.164 format such as
+`+14155550123`. People see it when an agent transfers a call to a person, and when Avintra places a call for an
+agent that has no phone number of its own.
+
+### Add SIP details if you transfer to a phone system
+
+If your voice agents transfer callers to a phone system (PBX) over SIP, enter the **SIP domain**, for example
+`example.pstn.twilio.com`, and the **SIP from number**. Otherwise leave both empty.
+
+### Save
+
+Click **Save settings**.
+
+</Steps>
+
+## Telephony settings
+
+| Field                                              | Description                                                                                                                 | Required |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **Twilio credential**                              | A Twilio Vault credential from the current space or the tenant that holds the Account SID and Auth Token.                   | Yes      |
+| **Caller ID (outbound & phone escalation number)** | The Twilio number people see on calls Avintra places and when an agent transfers a call to a person. Needed for transfers to a phone number. | No       |
+| **SIP domain**                                     | The default Twilio SIP domain for transfers to a phone system.                                                              | No       |
+| **SIP from number**                                | The E.164 number shown as the caller on SIP calls.                                                                          | No       |
+
+The transfer rules themselves, such as when to hand a caller to a person and which number or SIP address to call,
+are part of each voice agent and are set in [Agent Builder](/agent-builder).
+
+## Add a phone number
+
+The number must already belong to your Twilio account, and the voice agents you route to must be published.
+
+<Steps>
+
+### Enter the number
+
+Under **Phone numbers**, enter the **Twilio number** in E.164 format, for example `+14155550123`.
+
+### Choose the routing
+
+Set **Routing** to **One agent** or **Menu**.
+
+- For **One agent**, pick the **Voice agent** that answers.
+- For **Menu**, enter an optional **Welcome message**, then pick a voice agent for **Press 1** and **Press 2**. Use
+  **Add option** for more keys, up to **Press 9**, and **Remove** to drop one.
+
+### Add the number
+
+Click **Add number**. Avintra checks with Twilio that the number belongs to your account and saves it. The number
+appears in the table with the webhook **Not connected**.
+
+### Connect the number
+
+Click **Connect** on the number's row. Avintra tells Twilio to send incoming calls for that number to Avintra, and
+the webhook changes to **Connected**. Until you connect it, calls to the number don't reach your agents.
+
+### Test the number
+
+Call the number. For a menu, press each key and check that the right agent answers.
+
+</Steps>
+
+<Callout type="warning">
+  **Connect** replaces whatever Twilio currently does with calls to that number. Don't connect a number that is in
+  use for something else.
+</Callout>
+
+## What callers hear
+
+- **One agent:** the agent answers straight away.
+- **Menu:** the caller hears the welcome message (or "Welcome." if you left it empty) and the list of options.
+  Options whose agent is no longer published are skipped. If the caller presses a wrong key, they are asked once
+  more. After a second wrong key, or if they press nothing, the caller hears a goodbye and the call ends.
+- **When the call can't start**, for example because the agent has no published version or a limit is reached,
+  the caller hears "The assistant is not available right now. Please try again later."
+- **A number that isn't set up here** but still sends calls to Avintra plays "This number is not connected to an
+  assistant."
+
+## Change or remove a number
+
+Each row in the table has these actions:
+
+| Action      | What it does                                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------- |
+| **Edit**    | Changes the number, its routing or its agents. Click **Save changes** to keep them, or **Cancel**.                |
+| **Connect** | Shown while the webhook is **Not connected**. Sends the number's incoming calls to Avintra.                        |
+| **Delete**  | Removes the number from Avintra after you confirm.                                                               |
+
+Changing only the routing keeps the number connected. Changing the number itself means you need to connect it
+again.
+
+<Callout type="info">
+  Deleting a number doesn't change its settings in Twilio: Twilio keeps sending calls to Avintra, and callers hear
+  "This number is not connected to an assistant." To use the number elsewhere, change its voice settings in your
+  Twilio console.
+</Callout>
+
+## The phone numbers table
+
+| Column      | What it shows                                                                    |
+| ----------- | -------------------------------------------------------------------------------- |
+| **Number**  | The phone number.                                                                |
+| **Agent**   | The agent that answers, or **Menu:** followed by each key and its agent.         |
+| **Webhook** | **Connected** when Twilio sends the number's calls to Avintra, else **Not connected**. |
+| **Actions** | **Edit**, **Connect** and **Delete**.                                            |
+
+An agent shown as **Unavailable agent** has been archived or deleted, or has no published version.
+
+## Call limits
+
+Avintra limits how many calls can start in an hour and how many can run at the same time. The default limits
+are:
+
+| Limit                                        | Default |
+| -------------------------------------------- | ------- |
+| Phone calls started per tenant per hour      | 60      |
+| Phone calls from one caller number per hour  | 10      |
+| Voice calls running at the same time per tenant | 25   |
+| Voice calls running at the same time per person in the workspace | 5 |
+
+The tenant limit on calls running at the same time counts phone, widget and workspace calls together. When a limit
+is reached, new calls are refused until the count drops. On Avintra Cloud, contact
+[Support](/workspace/admin/support) if your organization needs higher limits. On a self-hosted installation,
+whoever runs it can change them.
+
+## Voice widget
+
+The **Voice widget** section at the bottom of **Admin console › Telephony** shows your tenant ID and the snippet to
+paste into a website, with a copy button. The widget doesn't need Twilio. See
+[Voice widget](/workspace/admin/voice-widget) for the full setup.
+
+## Good practice
+
+- Create a separate Twilio credential for Avintra so you can rotate it without affecting other systems.
+- Give each important agent its own number, and use a menu only when callers really need to choose.
+- Test every number after you connect it and after you publish a new version of its agent.
+- Keep the welcome message short. Callers hear it before the options on every call.
+- If you use a Twilio trial account, expect Twilio's own "Press any key to continue" announcement before your
+  agent answers. It stops only when you upgrade the Twilio account.
+
+## Troubleshooting
+
+| Problem                                                       | Likely cause                                                                  | What to do                                                                                                          |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| "Twilio telephony is not configured."                         | The Twilio settings haven't been saved.                                       | Choose a **Twilio credential** and click **Save settings** first.                                                   |
+| "Phone number is not owned by the tenant's Twilio account."   | The number belongs to another Twilio account, or the credential is wrong.     | Check the number in your Twilio console and the Account SID in the credential.                                      |
+| "Phone number is already connected."                          | The number is already set up in Avintra.                                      | Edit the existing row instead.                                                                                      |
+| "Twilio rejected the webhook update."                         | Twilio refused the change to the number.                                      | Check that the credential's Auth Token is current and the number is active in Twilio, then click **Connect** again. |
+| "The telephony public URL is not configured."                 | On a self-hosted installation, the public address Twilio calls back to isn't set. | Ask whoever runs your Avintra installation to set the telephony public URL.                                      |
+| Callers hear "The assistant is not available right now."      | The agent has no published version, or a call limit is reached.               | Check the agent in [Published agents](/workspace/orchestrator/published-agents) and the limits above.               |
+| Callers hear "This number is not connected to an assistant."  | The number was deleted here, or was never added.                              | Add the number again and click **Connect**, or change its settings in Twilio.                                       |
+| The menu doesn't offer an agent you added.                    | That agent is no longer published.                                            | Publish the agent again, or pick another agent for that key.                                                        |
+| A transfer to a person fails.                                 | No **Caller ID** is set, or the SIP domain is missing for a SIP transfer.      | Enter the **Caller ID**, and the **SIP domain** if you transfer over SIP.                                           |
+
+## Related
+
+- [Voice widget](/workspace/admin/voice-widget): put a voice agent on a website.
+- [Conversations](/workspace/orchestrator/conversations): transcripts and recordings of phone calls.
+- [Vault](/workspace/configure/vault): store the Twilio credential.
+- [Voice](/workspace/admin/voice): speech settings for Home chat.
+- [Agent Builder](/agent-builder): build voice agents and their transfer rules.

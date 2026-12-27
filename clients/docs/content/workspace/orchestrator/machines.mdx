@@ -1,103 +1,175 @@
-## Machines
-
-Machines are Orchestrator entities that allow administrators to configure settings for unattended automation infrastructure.
-
-In this context:
-
-- A **machine** refers to the machine object defined in Orchestrator.
-- A **host machine** represents the physical or virtual workstation where the UiPath® Robot is installed.
-
-### Main Functions of a Machine Object
-
-- **Authorize Robot-Orchestrator Connections**  
-  Ensures secure communication between the UiPath Robot and Orchestrator. This is done using either:
-
-  - A **machine key**, or
-  - A **client ID–client secret pair**,  
-    depending on the robot authentication method configured on the tenant.  
-    _[Learn more about robot authentication.]_
-
-- **Manage Execution Capacity**  
-  Controls how many processes can run concurrently on the host machine.
-
-- **Specialize Host Machines**  
-  Designates specific host machines to run certain types of automation processes.
-
-> **Note:** Machine objects are **global resources**, which means they are accessible across all folders in Orchestrator.
-
-# Agents Dashboard
-
-The **Agents** section provides a summary and management interface for all automation agents and their related infrastructure.
-
+---
+title: Machines
+description: See the Windows computers that run your desktop and UI automation jobs, choose which agents each one may run, and disable or remove machines.
 ---
 
-## Overview Cards
+import { Callout, Steps } from "nextra/components";
 
-| Metric   | Value | Description                        |
-| -------- | ----- | ---------------------------------- |
-| Agents   | 0     | Total number of agents configured. |
-| Machines | 0     | Machines associated with agents.   |
-| Statuses | 0     | All agents are currently inactive. |
+# Machines
 
----
+A machine is a Windows computer that runs the Avintra runner, either inside the [Avintra Desktop App](/desktop-app) or
+as a Windows service. Automation agents that work with desktop applications, such as Excel, Word or other Windows
+programs, run their jobs on a machine. The **Machines** page lists every machine registered in your tenant, shows
+whether it is online, and lets you choose which agents it may run.
 
-## Table Columns
+<PageInfo where="Orchestrator › Machines" roles="Orchestrator manager" editions="All editions" />
 
-| Column Name    | Description                                   |
-| -------------- | --------------------------------------------- |
-| **Name**       | The name of the agent.                        |
-| **Machines**   | Machines linked to the agent.                 |
-| **Locked**     | Indicates if the agent is locked for editing. |
-| **Version**    | The version of the agent installed or used.   |
-| **Created By** | User who created the agent configuration.     |
-| **Created On** | Date and time when the agent was created.     |
+## How it works
 
----
+- **Machines register themselves.** You don't add machines on this page. A computer appears here the first time the
+  runner on it connects to Avintra. See [Register a machine](#register-a-machine).
+- **Each machine is linked to a person.** The **Linked user account** is the workspace user the runner signed in as,
+  or the user named when the runner was installed. Jobs on the machine run as that user, and that user sees the
+  automation agents assigned to their machines under **Agents** in the sidebar.
+- **A machine runs only the agents assigned to it.** Assign agents from the machine's **Edit** form or from the
+  agent's **Machines** action in [Published agents](/workspace/orchestrator/published-agents). An agent assigned to
+  several machines runs on whichever of them is free.
+- **A machine runs one job at a time.** It takes new jobs only when it is **Online** or **Idle**. Other jobs for it
+  wait on the **Scheduled** tab of [Jobs](/workspace/orchestrator/jobs).
+- **Not every agent needs a machine.** Chat agents, voice agents and automation agents that run in the cloud run on
+  Avintra servers. Only agents that need a Windows desktop need a machine.
 
-## Controls
+## Register a machine
 
-- **Search Bar**: Filter agents by name.
-- **View Filter Icon**: Customize the table view.
-- **Pagination**: Navigate through available pages of agents.
-- **Tab Switcher**: Toggle between "Machines" and "Agents" views.
+Choose one of two ways. Either way, the machine appears on this page as soon as the runner connects.
 
----
+### With the Desktop App
 
-## Status
+Install the [Avintra Desktop App](/desktop-app/installation) on the Windows computer and sign in. The app installs
+the runner and registers the computer as a machine linked to your account. Use this for a computer you work on
+yourself.
 
-- **No results**: No agent configurations are currently present.
+### As a Windows service
 
----
+Use this for a dedicated computer that runs jobs without anyone signed in. You need:
 
-# Add Machine
+<Steps>
 
-Use this form to register a new machine in the automation environment.
+### Create an API key
 
-## Machine Configuration
+Go to **Orchestrator › API keys** and create a key with only the **Machine authentication** permission. See
+[API keys](/workspace/orchestrator/api-keys). Create one key per machine or group of machines, so you can revoke it
+on its own.
 
-| Field                | Type     | Required | Example                   | Notes                            |
-| -------------------- | -------- | -------- | ------------------------- | -------------------------------- |
-| **Name**             | Text     | ✅       | `exampleMachine`          | Unique machine identifier.       |
-| **OS Type**          | Dropdown | ✅       | `Select OS Type`          | E.g., Windows, Linux.            |
-| **IP Address**       | Text     | ✅       | `123.2.12.123`            | Machine's static IP address.     |
-| **Host Name**        | Text     | ✅       | `example.com`             | FQDN or local host.              |
-| **Environment Type** | Dropdown | ✅       | `Select Environment Type` | E.g., Dev, Test, Prod.           |
-| **License Type**     | Dropdown | ✅       | `Select License Type`     | Depends on license availability. |
+### Collect the connection details
 
----
+You need your Avintra address, the API key, your tenant ID (shown in the **Voice widget** section of
+**Admin console › Telephony**) and the workspace username of the person the machine runs as.
 
-## Licensing Info
+### Install the runner service
 
-- **Available Licenses**: `0`
+Download the runner from the **Download** page in the workspace and install it as a Windows service with those
+details. See [Runner App](/desktop-app/runner) and [Installation](/desktop-app/installation).
 
----
+</Steps>
 
-## Select Agents
+<Callout type="info">
+  The computer's name, user and operating system come from the computer itself. The machine's **Name** is built from
+  them and can't be changed here.
+</Callout>
 
-| Selection | Name             | Version      |
-| --------- | ---------------- | ------------ |
-| ☑️        | _None Available_ | _No results_ |
+## Choose which agents a machine runs
 
-_Search agents by name._
+<Steps>
 
----
+### Open the machine
+
+Go to **Orchestrator › Machines**, open the machine's **⋮** menu and choose **Edit**.
+
+### Pick the agents
+
+In **Machine agents**, search for and select the automation agents this machine should run. Each option shows
+whether it is **Published** or a **Draft**. Remove an agent to stop the machine from running it.
+
+### Save
+
+Click **Save changes**.
+
+</Steps>
+
+You can do the same from the other side: in **Orchestrator › Published**, open an automation agent's **Machines**
+action and add or remove machines.
+
+## Disable a machine
+
+Disable a machine to stop it from receiving jobs, for example while the computer is being repaired. Open its **⋮**
+menu, choose **Edit**, turn on **Disable machine** and click **Save changes**. Turn it off again to put the machine
+back to work. A disabled machine keeps its agent assignments.
+
+<Callout type="warning">
+  If the runner on a disabled machine registers again, for example after it is reinstalled, the machine is enabled
+  again. To keep a computer out for good, also revoke the API key it uses or remove the runner from it.
+</Callout>
+
+## Machine status
+
+| Status      | Meaning                                                         |
+| ----------- | --------------------------------------------------------------- |
+| **Online**  | The runner is connected and ready for jobs.                     |
+| **Idle**    | The runner is connected and not running a job.                  |
+| **Running** | The machine is running a job.                                   |
+| **Offline** | The runner isn't connected. The machine can't take jobs.        |
+| **Stopped** | The runner has stopped. The machine can't take jobs.            |
+
+The summary above the table shows how many machines there are, how many agent assignments they have in total, and
+how many machines are in each status.
+
+## The list
+
+Use the search box to find machines by name, status, user or operating system.
+
+| Column                  | What it shows                                                      |
+| ----------------------- | ------------------------------------------------------------------ |
+| **Name**                | The machine's name, built from its user, operating system and ID.  |
+| **Status**              | The machine's current status.                                      |
+| **Agents**              | How many agents are assigned to the machine.                       |
+| **Last checked in**     | When the runner last contacted Avintra.                            |
+| **OS type**             | The operating system.                                              |
+| **OS unique ID**        | The ID the operating system reports for the computer.              |
+| **Username**            | The computer's signed-in user.                                     |
+| **Hostname**            | The computer's network name.                                       |
+| **Disabled**            | Whether the machine is disabled.                                   |
+| **Linked user account** | The workspace user the machine runs as.                            |
+| **Registered at**       | When the machine first registered.                                 |
+| **Machine ID**          | The machine's ID in Avintra.                                       |
+
+Each row has a **⋮** menu:
+
+| Action     | What it does                                                                                                   |
+| ---------- | -------------------------------------------------------------------------------------------------------------- |
+| **View**   | Shows the machine's status, details and assigned agents. Click an agent to open it in the Agent Builder.       |
+| **Edit**   | Chooses the **Machine agents** and turns **Disable machine** on or off. **Machine ID**, **Host name** and **Machine name** are read-only. |
+| **Delete** | Removes the machine and unassigns every agent from it.                                                         |
+
+Select several machines to delete them together.
+
+<Callout type="warning">
+  Deleting a machine unassigns its agents. Jobs for those agents can't run until you assign another machine. If the
+  runner on that computer connects again, it registers as a new machine with no agents.
+</Callout>
+
+## Good practice
+
+- Use dedicated computers, installed as a Windows service, for agents that must run on a schedule.
+- Assign each important agent to at least two machines, so its jobs still run when one machine is offline.
+- Use a separate **Machine authentication** key for each machine or group, and revoke it when you retire the
+  computer.
+- Check **Last checked in** and **Status** regularly to spot machines that have gone offline.
+- Keep the Desktop App and runner up to date. See [Updates](/desktop-app/updates).
+
+## Troubleshooting
+
+| Problem                                         | Likely cause                                                                  | What to do                                                                                          |
+| ----------------------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| A computer doesn't appear in the list.          | The runner hasn't connected, or its API key lacks **Machine authentication**. | Check that the runner is running, and that its key is active and has **Machine authentication**.     |
+| A machine shows **Offline**.                    | The computer is off, asleep or disconnected, or the runner has stopped.       | Start the computer and the Desktop App or runner service.                                           |
+| Jobs stay on **Scheduled**.                     | No machine assigned to the agent is **Online** or **Idle**.                   | Bring a machine online, or assign another machine to the agent.                                     |
+| The runner reports "Machine is disabled."       | The machine is disabled.                                                      | Edit the machine and turn off **Disable machine**.                                                  |
+| An agent is missing from **Machine agents**.    | It isn't an automation agent, or you don't have access to it.                 | Only automation agents run on machines. Ask the agent's owner to share it with you.                 |
+
+## Related
+
+- [Desktop App](/desktop-app): install the app and the runner.
+- [Published agents](/workspace/orchestrator/published-agents): assign machines to an agent and run it.
+- [Jobs](/workspace/orchestrator/jobs): see the jobs machines run.
+- [API keys](/workspace/orchestrator/api-keys): create the **Machine authentication** key for a runner service.

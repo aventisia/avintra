@@ -1,0 +1,105 @@
+---
+title: Preferences
+description: Set the sign-in rules for a self-hosted Avintra tenant, including two-factor authentication, password expiry and Microsoft Entra ID single sign-on.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Preferences
+
+Preferences holds the sign-in rules for everyone in your tenant on a self-hosted installation: whether people must
+enter a one-time code when they sign in, whether passwords expire, and, on Enterprise, single sign-on with
+Microsoft Entra ID. On Avintra Cloud, the same settings are on the **Preferences** tab of
+[Tenant](/workspace/admin/tenant).
+
+<PageInfo where="Admin console › Preferences" roles="Tenant administrator" editions="Enterprise, Community Edition" />
+
+## How it works
+
+- **The settings apply to everyone.** A rule set here applies to every person in the tenant. To require
+  two-factor authentication for some people only, use the switch on their account in
+  [Users](/workspace/admin/users).
+- **Codes are sent by email.** Two-factor authentication emails a 6-digit code that expires after a few minutes.
+  Your installation must be able to send email for it to work.
+- **Single sign-on is Enterprise only.** Community Edition doesn't offer single sign-on, and the **Single sign-on**
+  card doesn't appear there.
+
+## Sign-in security
+
+| Setting                                      | What it does                                                                                                                       |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Required two factor authentication (2FA)** | Everyone must enter a one-time code, sent to their email, after their password.                                                    |
+| **Password never expires**                   | On by default. Turn it off to make passwords expire.                                                                               |
+| **Days before password expires**             | Shown when **Password never expires** is off. When a password is older than this, the person must reset it at their next sign-in.   |
+
+Make your changes and click **Save changes**. The footer says "Applies to everyone in this tenant." until you change
+something.
+
+These rules are fixed and aren't set on this page:
+
+- **Password strength.** At least 8 characters, with an uppercase letter, a lowercase letter, a digit and a symbol.
+- **Lockout.** After three wrong passwords in a row, the account is locked for 10 minutes. Whoever runs your
+  installation can change both numbers. See [Users](/workspace/admin/users) for how locked accounts are handled.
+
+## Set up single sign-on
+
+The **Single sign-on** card lets people with your organization's email domain sign in with their Microsoft work
+account. Microsoft Entra ID is the only identity provider supported; there is no SAML or LDAP sign-in. The card
+appears only on Enterprise installations licensed for single sign-on and set up for it by whoever runs the
+installation.
+
+<Steps>
+
+### Connect Microsoft Entra ID
+
+Sign in with an account whose email domain matches your organization's domain, then click **Connect** on the
+**Single sign-on** card. You are sent to Microsoft to grant access to your organization's directory, which needs
+someone who can grant admin consent in your Microsoft Entra tenant. When you return, the card shows **Connected**
+and the **Email domain** it applies to.
+
+### Turn it on
+
+Turn on **Enable SSO** and confirm with **Yes, enable**. From now on, when someone enters an email address with your
+domain on the sign-in page, they are sent straight to Microsoft to sign in, even if they also have a password.
+
+</Steps>
+
+- People who sign in with Microsoft for the first time get an account in your tenant with the Developer and User
+  roles. Adjust their roles and spaces in [Users](/workspace/admin/users).
+- The administrator account created when Avintra was installed can't use Microsoft sign-in and always signs in with
+  its password, even when single sign-on is on. Keep its password safe as a way back in.
+- Use **Reconnect** if the connection to your Microsoft tenant needs to be granted again.
+- Only Tenant administrators can change single sign-on. Other people who open the card see a notice saying so.
+
+<Callout type="warning">
+  When you turn single sign-on off, people who only ever signed in with Microsoft have no password, so they can't
+  sign in until they set one with **Forgot password** on the sign-in page. After you turn it off, the card shows
+  how many people this affects and names any Tenant administrators among them, until they have all set a password.
+</Callout>
+
+## Good practice
+
+- Turn on **Required two factor authentication (2FA)** once you have confirmed your installation sends email
+  reliably.
+- If you make passwords expire, choose a long period, such as 180 days or more, so people don't fall into weak
+  patterns.
+- Before turning single sign-on on, make sure you know the password of the administrator account created at
+  installation, since it is the only account that keeps password sign-in.
+
+## Troubleshooting
+
+| Problem                                         | Likely cause                                                           | What to do                                                                       |
+| ----------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| The **Single sign-on** card is missing.         | You are on Community Edition, or single sign-on isn't licensed or set up for your installation. | On Enterprise, ask whoever runs your installation, or Aventisia.      |
+| **Enable SSO** is disabled.                     | Microsoft Entra ID isn't connected yet.                                | Click **Connect** first.                                                         |
+| Connecting fails with a domain message.         | Your sign-in email domain doesn't match your organization's domain.    | Connect while signed in with an account on your organization's domain.           |
+| People don't receive their sign-in code.        | Your installation can't send email.                                    | Ask whoever runs your installation to check its email settings.                  |
+| Someone must reset their password at sign-in.   | Their password is older than **Days before password expires**.         | They reset it from the sign-in page, or you turn on **Password never expires**.  |
+| **Save changes** is disabled.                   | Nothing has changed.                                                   | Change a setting first.                                                          |
+
+## Related
+
+- [Users](/workspace/admin/users): two-factor authentication per person, and locked accounts.
+- [Sign in](/get-started/sign-in): what people see when they sign in.
+- [Editions](/get-started/editions): what Enterprise and Community Edition include.
+- [Tenant](/workspace/admin/tenant): the same settings on Avintra Cloud.

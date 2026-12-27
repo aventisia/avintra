@@ -1,0 +1,175 @@
+---
+title: Quickstart
+description: Build, test and publish your first Avintra agent in about 15 minutes, then chat with it or run it as a job.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Quickstart
+
+This guide takes you from an empty workspace to a published agent that people can use. You build a chat agent,
+test it, publish it, share it and chat with it. A short section at the end shows how the same steps work for an
+automation agent. It takes about 15 minutes.
+
+<PageInfo
+  where="Sidebar › Agents, Agent Builder and Orchestrator › Published"
+  roles="Developer to build, Orchestrator manager to share, User to chat"
+  editions="All editions"
+/>
+
+## Before you begin
+
+- **Sign in.** See [Sign in](/get-started/sign-in). If you created your organization's account on Avintra Cloud, you
+  already have every role this guide needs. Otherwise ask your Tenant administrator for the Developer, Orchestrator
+  manager and User roles, or for someone with the missing role to do that step. See
+  [Roles and permissions](/get-started/roles-and-permissions).
+- **Make sure a model is available.** On Avintra Cloud, models are connected using Aventisia keys and each run uses
+  credits. On Enterprise and Community Edition, a Tenant administrator first connects a model provider in
+  **Admin console › Models**. See [Models](/workspace/admin/models).
+- **Check the space.** Agents belong to the space you are in, shown at the top of the workspace. If you aren't sure,
+  stay in **Central**. See [Workspace](/workspace).
+
+## Build and publish a chat agent
+
+<Steps>
+
+### Create the agent
+
+Go to **Agents** in the sidebar and click **Create**. Enter a **Name**, for example "Leave policy helper", choose the type
+**Chat agent**, add a short **Description** and click **Create agent**. You can't change the type later.
+
+### Open it in Agent Builder
+
+Click the agent's name, or open its **⋮** menu and choose **Open**. Agent Builder opens. A chat agent has no canvas:
+you see its setup form on the left and a **Test your agent** panel on the right. When you have unsaved changes, a
+**Save changes** button appears at the top. Click it, or press **Ctrl+S**, as you go.
+
+### Describe who the agent is
+
+On the **Prompt** tab, fill in:
+
+- **Role**: who the agent is and how it presents itself, for example "You are the HR assistant for Contoso."
+- **Goal**: what it should achieve in the conversation, for example "Answer questions about leave and time off."
+- **Instructions**: rules it follows in every reply, for example "Answer in three sentences or fewer. If you don't
+  know, say so and suggest contacting HR."
+
+To get a first draft of all three fields, click **Generate**. Once any field has text, the button becomes **Improve
+with AI** and rewrites the three fields from what you wrote. Review the result before you go on. Neither is available
+in Community Edition.
+
+### Choose the model
+
+On the **Engine** tab, check the **Language model** the agent uses to write its replies. You can leave the speech
+settings empty for a text chat.
+
+### Add knowledge and tools (optional)
+
+On the **Context** tab you can attach knowledge bases and skills, and on the **Tools** tab, tools the agent can use
+during a chat. Skip these for your first agent and come back later. See
+[Knowledge bases](/workspace/configure/knowledge-bases), [Skills](/workspace/configure/skills) and
+[Tools](/workspace/configure/tools).
+
+### Test it
+
+Save your changes, then type a question in the **Test your agent** panel ("Message your agent…") and check the answer. Change the prompt and
+ask again until you are happy with the replies. Click **New session** to start a fresh conversation. Test history is
+not saved.
+
+### Publish it
+
+Click **Publish** at the top right, read the summary and click **Publish**. A timeline shows each check as it runs:
+Avintra collects the resources the agent uses, checks your access to them in Dev, copies them to Prod, checks access
+in Prod and marks the agent published. Nothing is published unless every step passes. See
+[Dev and Prod](/workspace/configure/environments).
+
+</Steps>
+
+Publishing locks the version: you can no longer edit it or test it in Agent Builder. To change the agent later, open
+**Agent details and versions** (the button next to the agent's name), choose **Use as draft** on the published version,
+edit the new draft and publish again.
+
+## Share it and start chatting
+
+<Steps>
+
+### Share the published agent
+
+Go to **Orchestrator › Published**. Find your agent, open its **⋮** menu and choose **Share**. Choose **Specific
+people** and add the people who should use the agent, or choose **Everyone**, then click **Save changes**. Only
+people with the User role can be added. See [Published agents](/workspace/orchestrator/published-agents).
+
+### Open the chat
+
+Anyone you shared the agent with, including you if you added yourself, now sees it in the **Assigned** list on
+**Agents** in the sidebar. Click **Open chat** in the agent's row. The agent opens on [Home](/workspace/home), ready for a
+question.
+
+### Review the conversations
+
+Orchestrator managers can review the chats people have with published agents in **Orchestrator › Conversations**.
+See [Conversations](/workspace/orchestrator/conversations).
+
+</Steps>
+
+## Build an automation agent instead
+
+An automation agent runs a workflow of steps without a person chatting to it, for example reading a file, calling a
+model and writing the result to a queue. The path is the same, with a few differences.
+
+<Steps>
+
+### Create it
+
+In **Agents** in the sidebar, click **Create** and choose **Automation agent**. Open it in Agent Builder.
+
+### Build the workflow
+
+Add nodes to the canvas, connect them and fill in each node's settings. See [Agent Builder](/agent-builder) for the
+nodes you can use.
+
+### Run it
+
+Click **Run** at the top right to run the draft. Each node shows its result, and you can stop a run with **Stop**. A
+test run uses your Dev resources. Past runs of the version are listed on the **Conversations** tab at the top of Agent
+Builder. Nodes that need the Desktop App can't run from the browser. See [Desktop App](/desktop-app).
+
+### Publish it
+
+Click **Publish**, as for a chat agent.
+
+### Start a job
+
+Go to **Orchestrator › Jobs** and click **Create job**. Choose the **Agent**, leave **Run on cloud** on, or turn it
+off and pick a **Machine** for agents that run on Windows, add any **Input data** and click **Create job**. See
+[Jobs](/workspace/orchestrator/jobs) and [Machines](/workspace/orchestrator/machines).
+
+### Check the result
+
+The job appears on the **Jobs** page with its status, such as **Running**, **Completed** or **Failed**. Click it to see
+the details. To run the agent automatically, add a trigger. See [Triggers](/workspace/configure/triggers).
+
+</Steps>
+
+<Callout type="info">
+  On Avintra Cloud, runs use credits: 500 credits buy one execution hour. If you run out, Agent Builder shows
+  "Insufficient credits. Please top up to continue." See [Editions and plans](/get-started/editions).
+</Callout>
+
+## Troubleshooting
+
+| Problem                                                       | Likely cause                                                    | What to do                                                                                    |
+| ------------------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| You can't see **Agents** in the sidebar or **Create**.               | You don't have the Developer role.                              | Ask a Tenant administrator to add it in **Admin console › Users**.                            |
+| The test panel says "Testing is unavailable while this agent is published." | The version you have open is published and locked. | Choose **Use as draft** on the published version and test the new draft.                      |
+| Publishing stops at a "Check Dev access" or "Check Production access" step. | You can't use one of the resources the agent refers to, such as a credential or a queue. | Ask the resource's owner to share it with you, or remove it from the agent, then publish again. |
+| **Run** shows "Published agents can only be executed via the Orchestrator." | The open version is published.                     | Start a job from **Orchestrator › Jobs**, or create a draft to test changes.                  |
+| The agent isn't in your **Assigned** list.                    | It isn't shared with you, or you don't have the User role.      | Share it in **Orchestrator › Published** and check your roles.                                |
+| You can't open **Orchestrator › Published**.                  | You don't have the Orchestrator manager role.                   | Ask an Orchestrator manager to share the agent, or ask for the role.                          |
+
+## Related
+
+- [Key concepts](/get-started/key-concepts): the terms used across Avintra.
+- [Agents](/workspace/build/agents): everything you can do with agents in the workspace.
+- [Dev and Prod](/workspace/configure/environments): what publishing copies and why.
+- [Published agents](/workspace/orchestrator/published-agents): machines, sharing and enabling published agents.
+- [Jobs](/workspace/orchestrator/jobs): starting and tracking runs.

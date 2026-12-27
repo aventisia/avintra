@@ -1,0 +1,92 @@
+---
+title: Archive
+description: See every archived agent version in your tenant, who archived it and when, and learn how Avintra keeps and deletes job and conversation history.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Archive
+
+The Archive page lists the agent versions that have been archived across your tenant, with who archived them and
+when. It is read-only: you use it to see what has been retired and to open an archived version to look at it.
+This page also explains how long Avintra keeps job history and voice conversations, which is set by your plan.
+
+<PageInfo where="Admin console › Archive" roles="Tenant administrator" editions="All editions" />
+
+## How it works
+
+- **Archiving hides an agent without deleting it.** An archived agent disappears from everyday lists but keeps its
+  versions, so it can be brought back.
+- **Builders archive agents.** People who own an agent or can edit it choose **Archive** from the agent's **⋮** menu
+  in [Agents](/workspace/build/agents), or from the agent builder's menu. All its unarchived versions are archived
+  together.
+- **Published agents are archived from Orchestrator.** An agent with a published version can't be archived from
+  Agents. An Orchestrator manager first disables the published agent in
+  [Published agents](/workspace/orchestrator/published-agents) and ticks **Also archive this agent**.
+- **Bringing an agent back happens in Agents.** Turn on the **Archived** toggle in Agents and choose **Unarchive**
+  from the agent's **⋮** menu. This page has no unarchive action.
+
+## Look at an archived version
+
+<Steps>
+
+### Open the Archive
+
+Go to **Admin console › Archive**. Use **Search agents...** to find an agent by name.
+
+### Open the version
+
+Open the row's **⋮** menu and choose **Open**. The archived version opens in the agent builder in a new tab.
+
+</Steps>
+
+## The list
+
+| Column             | What it shows                                  |
+| ------------------ | ---------------------------------------------- |
+| **Name**           | The agent's name.                              |
+| **Type**           | The kind of agent.                             |
+| **Version number** | The archived version.                          |
+| **Archived by**    | Who archived it.                               |
+| **Archived on**    | When it was archived.                          |
+
+| Action   | What it does                                                    |
+| -------- | --------------------------------------------------------------- |
+| **Open** | Opens the archived version in the agent builder, in a new tab.  |
+
+## History retention
+
+Avintra deletes old run history automatically, so you don't set retention on this page or anywhere else.
+
+- **What is deleted.** Jobs older than the retention period, and voice conversations with their messages and
+  recordings.
+- **How long it is kept.** The period comes from your plan. On Avintra Cloud, it is listed as **History retention**
+  under **Included in your plan** on the [Tenant](/workspace/admin/tenant) page. On Enterprise, it is set by your
+  installation's plan. A plan with unlimited retention keeps everything.
+- **When it runs.** A cleanup runs once a day, at 2:00 UTC, and removes what has passed the retention period.
+- **Community Edition** shows only the last day of job history, execution logs and agent version history.
+
+<Callout type="warning">
+  Deleted history can't be recovered. If you need records of runs for longer than your plan keeps them, have your
+  agents write what you need to your own systems as they run.
+</Callout>
+
+Archiving an agent doesn't change how long its history is kept, and the retention of
+[Code audit](/workspace/admin/code-audit) entries is set separately on that page.
+
+## Troubleshooting
+
+| Problem                                              | Likely cause                                                           | What to do                                                                                   |
+| ---------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| "Agent cannot be archived because it has published versions." | The agent is still published.                                 | Ask an Orchestrator manager to disable it in **Published** with **Also archive this agent**. |
+| You can't bring an agent back from this page.        | The Archive page is read-only.                                         | Use **Unarchive** in **Agents** in the sidebar with the **Archived** toggle on.                     |
+| Old jobs or voice conversations are gone.            | They passed your plan's history retention.                             | Check **History retention** on the Tenant page.                                              |
+| Job history only goes back one day.                  | You are on Community Edition.                                          | Move to Enterprise or Avintra Cloud for longer history.                                     |
+
+## Related
+
+- [Agents](/workspace/build/agents): archive and unarchive agents.
+- [Published agents](/workspace/orchestrator/published-agents): disable and archive published agents.
+- [Jobs](/workspace/orchestrator/jobs): run history.
+- [Conversations](/workspace/orchestrator/conversations): chat and voice conversation history.
+- [Tenant](/workspace/admin/tenant): your plan's history retention on Avintra Cloud.

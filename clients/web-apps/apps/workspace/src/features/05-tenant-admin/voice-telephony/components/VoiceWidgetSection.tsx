@@ -3,7 +3,7 @@ import { useCopyToClipboard } from "@avplatform/ui/hooks";
 import { useUserSessionStore } from "@avplatform/ui/stores";
 import { Link } from "react-router-dom";
 
-const VOICE_WIDGET_DOCS_URL = "https://docs.aventisia.com/workspace/voice-widget";
+const VOICE_WIDGET_DOCS_URL = "https://docs.aventisia.com/workspace/admin/voice-widget";
 
 /**
  * Explains the embedded voice widget and shows its install snippet.

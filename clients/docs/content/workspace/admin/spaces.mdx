@@ -1,0 +1,127 @@
+---
+title: Spaces
+description: Use spaces to give each team or business unit its own area in Avintra, and choose which people can work in each one.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Spaces
+
+A space is a separate working area inside your tenant, usually one per team or business unit, such as Finance or
+Customer Service. Each space keeps its own agents and resources, so teams don't see or change each other's work.
+On this page you create spaces, decide who can work in them, and see how much each one is used.
+
+<PageInfo where="Admin console › Spaces" roles="Tenant administrator" editions="All editions" />
+
+## How it works
+
+- **Everyone starts in Central.** Every tenant has a **Central** space. Every person in the tenant can use it, and it
+  can't be renamed or deleted.
+- **People switch spaces from the sidebar.** The **Space** menu at the top of the sidebar lists Central and the
+  spaces the person belongs to. What they see under **Build**, **Configure** and **Orchestrator** follows the space
+  they pick.
+- **Work belongs to a space.** Agents, and the resources under **Configure** such as queues, triggers, Key store
+  entries, Vault credentials, knowledge bases, skills and tools, belong to the space they were created in.
+- **Membership isn't access to everything.** Being in a space lets a person work there. Inside the space, each agent
+  and resource is still visible only to its owner and the people it is shared with. See
+  [Sharing and agent access](/workspace/configure/sharing-and-access).
+- **Plans and editions limit spaces.** On Community Edition and on the Starter plan of Avintra Cloud, the tenant has
+  only the Central space. Pro and Enterprise have no limit on the number of spaces.
+
+## Create a space
+
+<Steps>
+
+### Open Spaces
+
+Go to **Admin console › Spaces** and click **Create space**.
+
+### Name it
+
+Enter a **Name** that is unique in the tenant, up to 20 characters, for example `Finance`. Add a **Description**
+that says who works in the space.
+
+### Create it
+
+Click **Create space**. You are added to the new space automatically, as its owner.
+
+### Add people
+
+Open the space's **⋮** menu, choose **Share** and add the people who should work in it. You can also add people to
+spaces one at a time from [Users](/workspace/admin/users), in the **Spaces** field.
+
+</Steps>
+
+<Callout type="info">
+  On the Starter plan and on Community Edition, **Create space** opens an upgrade prompt instead of the form.
+</Callout>
+
+## Fields
+
+| Field           | Description                                                              | Required |
+| --------------- | ------------------------------------------------------------------------ | -------- |
+| **Name**        | A unique name for the space, up to 20 characters. You can change it later. | Yes      |
+| **Description** | Who works in the space, up to 500 characters.                            | No       |
+
+## Add or remove members
+
+Open the space's **⋮** menu and choose **Share**. Add people to make them members, or remove them to take them out
+of the space. Click **Save changes**. Spaces don't have access levels: a person is either a member or not.
+
+Removing someone from a space doesn't delete what they built there. Their agents and resources stay in the space,
+but they can no longer switch to it.
+
+## Delete a space
+
+Open the space's **⋮** menu and choose **Delete**. **Delete** is disabled for **Central** and for any space that
+still has published agents. Unpublish those agents first from
+[Published agents](/workspace/orchestrator/published-agents).
+
+<Callout type="warning">
+  Deleting a space can't be undone. Move or recreate anything you still need before you delete it.
+</Callout>
+
+## The list
+
+| Column                                  | What it shows                                                                             |
+| --------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Space name**                          | The space's name. Use the search box to find a space by name.                             |
+| **Total users**                         | How many people belong to the space. For **Central**, this is everyone in the tenant.     |
+| **Total published agents**              | How many agents are published in the space.                                               |
+| **Total execution time (last 30 days)** | How long the space's agents ran in the last 30 days.                                      |
+| **Total machines attached**             | How many machines are attached to the space.                                              |
+| **Created on**                          | When the space was created.                                                               |
+
+| Action     | What it does                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------ |
+| **View**   | Shows the space's users, published agents, machines, execution time, description and history.    |
+| **Edit**   | Changes the name or description. Not available for **Central**.                                 |
+| **Share**  | Adds or removes members.                                                                         |
+| **Delete** | Deletes the space. Not available for **Central** or a space with published agents.               |
+
+On Community Edition, the Central space has no row actions.
+
+## Good practice
+
+- Create one space per team or business unit that owns its own agents, rather than one per project.
+- Keep shared, low-risk agents in Central, where everyone can reach them.
+- Use the execution time column to see which teams use Avintra most, and the space filter on
+  [Usage](/workspace/admin/usage) to see their credit consumption on Avintra Cloud.
+- Review members when people change teams.
+
+## Troubleshooting
+
+| Problem                                                    | Likely cause                                              | What to do                                                              |
+| ---------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------- |
+| **Create space** opens an upgrade prompt.                  | Your plan or edition allows only the Central space.       | Upgrade to Pro on Avintra Cloud, or move to Enterprise.                 |
+| "A space with the name … already exists."                  | Space names are unique in the tenant, ignoring case.      | Choose another name.                                                    |
+| **Delete** is disabled.                                    | The space is Central, or it has published agents.         | Unpublish the space's agents first. Central can't be deleted.           |
+| A person can't find a space in the **Space** menu.         | They aren't a member.                                     | Add them with **Share**, or in **Spaces** on their user.                |
+| A member can't see an agent or credential in the space.    | It hasn't been shared with them.                          | Ask its owner to share it.                                              |
+
+## Related
+
+- [Users](/workspace/admin/users): add people to spaces one at a time.
+- [Sharing and agent access](/workspace/configure/sharing-and-access): who can use each resource inside a space.
+- [Key concepts](/get-started/key-concepts): tenants, spaces and environments.
+- [Usage](/workspace/admin/usage): credit consumption per space on Avintra Cloud.

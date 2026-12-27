@@ -1,0 +1,169 @@
+---
+title: Sharing and agent access
+description: Control which people can view, edit or own each resource, and which agents may use it, with the Share and Assign agents lists.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Sharing and agent access
+
+Every resource under **Configure** has two separate access lists. **Share** decides which _people_ can see, use or
+change it. **Assign agents** decides which _agents_ can use it. Together they let you hand a colleague a credential
+without letting every agent in the tenant act with it, or let one agent read a queue that nobody else's agents can
+touch.
+
+<PageInfo
+  where="⋮ menu › Share and ⋮ menu › Assign agents, on each resource"
+  roles="Share: the resource's owner. Assign agents: anyone who can edit the resource"
+  editions="All editions"
+/>
+
+## Which resources have them
+
+| Resource                                                   | Share | Assign agents |
+| ---------------------------------------------------------- | ----- | ------------- |
+| [Queue](/workspace/configure/queues)                       | Yes   | Yes           |
+| [Key store](/workspace/configure/key-store) key            | Yes   | Yes           |
+| [Vault](/workspace/configure/vault) credential             | Yes   | Yes           |
+| [Knowledge base](/workspace/configure/knowledge-bases)     | Yes   | Yes           |
+| [Skill](/workspace/configure/skills)                       | Yes   | Yes           |
+| [Tool](/workspace/configure/tools)                         | Yes   | Yes           |
+| [Trigger](/workspace/configure/triggers)                   | Yes   | No: the agents a trigger runs are part of the trigger. |
+| [Agent](/workspace/build/agents)                           | Yes   | No            |
+
+## Share with people
+
+By default, only the person who created a resource can see it. Sharing adds other people.
+
+<Steps>
+
+### Open the share dialog
+
+Open the resource's **⋮** menu and choose **Share**. Only owners see this action.
+
+### Choose who has access
+
+Pick **Specific people** ("Only people you add can open it.") or **Everyone** ("Anyone in the space can view it.").
+
+### Add people and pick their access
+
+With **Specific people**, type a name or email in **Add people by name or email**. Only people in the current space
+are listed. Each person starts with **Can view**; change it in their row.
+
+### Save
+
+Click **Save changes**. Avintra applies all your changes together. If some can't be saved, the dialog stays open with
+only those changes, so you can fix them and try again.
+
+</Steps>
+
+| Access       | What the person can do        |
+| ------------ | ----------------------------- |
+| **Can view** | Open and run it, or use it in their own work. |
+| **Can edit** | Also change it.               |
+| **Owner**    | Also delete and share it.     |
+
+- **Everyone** gives view access to everyone in the space, named in the dialog (for example "Everyone in Central can
+  view"). It can't grant edit or owner access. Your edits to the people list aren't saved when you choose
+  **Everyone**.
+- Switching from **Everyone** back to **Specific people** removes access from everyone who isn't on the list: "Others
+  in … lose access once you save."
+- Your own row is locked: you can't remove yourself or change your own access.
+- People who have a resource through sharing can choose **Remove access** from its **⋮** menu to drop it from their
+  list.
+- Spaces themselves can be shared with people, but they don't offer **Everyone** or access levels.
+
+<Callout type="warning">
+  Anyone with **Can view** on a credential can use it in their own agents. Share credentials only with people who
+  should be able to act with them.
+</Callout>
+
+### Share an agent and what it uses
+
+An agent is only useful to a colleague if they can also use the credentials, queues, keys, tools, knowledge bases and
+skills it relies on. When you add people while sharing an agent, the dialog lists those items, including the items of
+any agent it calls, under **Also share these items**: "The agent can't run without them. Each one is shared at Can
+view."
+
+- The option is on by default. Turn it off to share only the agent.
+- Credentials are listed first, because **Can view** lets people use them.
+- An item you can't share shows "Ask the owner to share" with the owner's name, and is skipped; the agent is still
+  shared.
+- Sharing linked items only adds access. Nobody's existing **Can edit** or **Owner** access is lowered, and
+  unsharing the agent later doesn't remove access to the items.
+- Choosing **Everyone** for the agent doesn't open its items to everyone; the dialog lists the items that aren't.
+
+## Assign agents
+
+**Assign agents** limits which agents may use a resource. It is checked when an agent is published and every time it
+runs, so a credential or queue can't be used by an agent you didn't choose, even by someone who can see the resource.
+
+<Steps>
+
+### Open the dialog
+
+Open the resource's **⋮** menu and choose **Assign agents**. You need edit access, and **Dev** must be selected.
+
+### Choose the mode
+
+Pick **Selected agents** ("Limited to the agents you pick.") or **Any agent** ("Open to every agent in this
+workspace.").
+
+### Pick the agents
+
+With **Selected agents**, use **Search agents to allow…** to find agents by name; before you type, the most recently
+created agents are shown. Only agents in the current space that you created or are a member of are offered. Add at
+least one agent.
+
+### Save
+
+Click **Save changes**. If published agents that use this resource aren't on the list, a warning names them: they
+will fail when they are republished.
+
+</Steps>
+
+- **New resources start restricted to no agents.** Until you assign agents, no agent can use a new resource.
+- **Access is granted per agent.** Every version of an assigned agent can use the resource.
+- **Any agent** opens the resource to every agent. People sharing still applies: an agent's builder must also have
+  access to the resource to pick it.
+- Anyone who can edit the resource can keep or remove agents already on the list, but you can add only agents you own
+  or are a member of.
+- In Agent Builder, pickers for credentials, keys, tools, knowledge bases and skills list only resources the agent is
+  assigned to or that are open to any agent.
+
+### When it is checked
+
+| When                     | What is checked                                                      | If the agent isn't assigned                                     |
+| ------------------------ | -------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Publish, in **Dev**      | Every restricted resource the agent uses, in **Dev**.                | Publishing stops with an access error that names the resource.  |
+| Publish, in **Prod**     | The same resources again, on their **Prod** copies.                  | Publishing stops and nothing is published.                      |
+| Every run                | Every resource the agent and the agents it calls use, in the run's environment: **Dev** for versions being built, **Prod** for published ones. | The run doesn't start. A triggered job is marked failed with a message naming the resources; a chat shows the message. |
+
+Publishing copies each resource's agent list to its **Prod** copy, adding what is missing. It never removes agents
+from a **Prod** copy. See [Dev and Prod](/workspace/configure/environments).
+
+## Good practice
+
+- Share with **Specific people** and keep **Everyone** for resources that really are for the whole space.
+- Give most people **Can view**; keep **Can edit** and **Owner** to the people who maintain the resource.
+- Keep credentials on **Selected agents**. Use **Any agent** only for harmless resources, such as a shared key with a
+  public URL.
+- When you hand an agent to a colleague, leave **Also share these items** on so the agent runs for them.
+
+## Troubleshooting
+
+| Problem                                                       | Likely cause                                                    | What to do                                                                    |
+| ------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **Share** isn't in the menu.                                  | You aren't an owner of the resource.                            | Ask an owner to share it or to make you an owner.                             |
+| **Assign agents** is greyed out.                              | **Prod** is selected.                                           | Switch to **Dev**.                                                            |
+| An agent isn't offered in **Assign agents**.                  | It is in another space, or you aren't its owner or a member.    | Switch space, or ask the agent's owner to add it.                             |
+| A colleague can open the agent but runs fail.                 | They lack access to an item the agent uses.                     | Share the item with them, or reshare the agent with **Also share these items** on. |
+| Publishing or a run fails with an access error naming a resource. | The agent isn't assigned to that resource.                   | Use **Assign agents** on the resource in **Dev**, then publish again.         |
+| A person can't be found in the share dialog.                  | They aren't in the current space.                               | Ask a tenant administrator to add them to the space.                          |
+
+## Related
+
+- [Dev and Prod](/workspace/configure/environments): how access lists are copied to production.
+- [Vault](/workspace/configure/vault): share credentials with care.
+- [Spaces](/workspace/admin/spaces): who is in each space.
+- [Roles and permissions](/get-started/roles-and-permissions): what each role can open.

@@ -1,0 +1,135 @@
+---
+title: Models
+description: Connect AI model providers with your own keys and choose which of their models Home chat, agents and voice can use across your tenant.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Models
+
+The Models page is your tenant's list of approved AI models. For each provider, such as OpenAI, Anthropic or
+Google, you connect your organization's key and tick the models people may use. Home chat, agents and voice
+settings then offer only the models you enabled, called with that key.
+
+<PageInfo where="Admin console › Models" roles="Tenant administrator" editions="Enterprise, Community Edition" />
+
+<Callout type="info">
+  On Avintra Cloud, agents are connected using Aventisia keys, and model use is charged in credits. Connecting your
+  own provider keys is an Enterprise and Community Edition feature. See [Usage](/workspace/admin/usage).
+</Callout>
+
+## How it works
+
+- **One configuration per provider.** Each provider has its own page with three settings: whether it is
+  **Enabled**, the **Credential** that holds its key, and the models you allow.
+- **Keys live in Credentials.** The key is a tenant credential, kept in **Admin console › Credentials**, not in a
+  space's Vault. One key serves the whole tenant. See [Credentials](/workspace/admin/credentials).
+- **The model list is an allowlist.** The provider's catalog is read with your key. Only the models you tick appear
+  in model pickers across the tenant: in Home chat, in agents' model settings that use your own key, and in
+  [Voice](/workspace/admin/voice).
+- **Turning a provider off keeps its setup.** While a provider is off, nothing can use its models, but its
+  credential and model choices are kept for when you turn it back on.
+- **Per-agent settings stay in the agent.** Choices such as reasoning effort and maximum output tokens are made on
+  each agent's model setting in the [agent builder](/agent-builder), from the models allowed here.
+
+## Set up a provider
+
+<Steps>
+
+### Add the provider's key
+
+Create a tenant credential that holds the provider's API key in **Admin console › Credentials**, or create it from
+the **Credential** picker in the next step.
+
+### Open the provider
+
+Go to **Admin console › Models**. Use **Search providers...** to find the provider, or pick it from **Popular
+providers**. Click its card.
+
+### Choose the credential
+
+In **Credential**, pick the tenant credential with the provider's key. If there is none, choose the create option
+in the picker: the new credential form opens in a new browser tab with the provider already selected. Save it,
+come back, and refresh the picker to load it.
+
+### Enable models
+
+The provider's models appear under **Models** as soon as a credential is chosen. Tick each model you want to allow,
+or click a row to toggle it. Use the checkbox in the header to enable or clear every model shown.
+
+### Save
+
+Check that **Enabled** is on and click **Save changes** in the bar at the bottom. You return to the providers list,
+where the provider now appears under **Configured providers**.
+
+</Steps>
+
+<Callout type="warning">
+  Clearing a model or turning a provider off takes it out of model pickers across the tenant, including Home chat.
+  Check which agents use it, and move them to another model, before you save.
+</Callout>
+
+## The providers list
+
+Providers are shown as cards in up to three groups: **Configured providers** (the ones you have set up), **Popular
+providers** and **Other providers**. Each card shows:
+
+- The provider's status: **Enabled**, **Disabled** or **Not set up**.
+- For a configured provider, how many models are enabled, the first two of them, and **+N** to see the rest.
+- **Set up** for a new provider, or **Configure** for one you have set up. Clicking anywhere on the card opens the
+  provider's page.
+
+## Provider page fields
+
+| Field          | Description                                                                                                        | Required |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ | -------- |
+| **Enabled**    | Whether Home chat, agents and voice can use this provider's models. Off keeps the credential and model choices.    | No       |
+| **Credential** | The tenant credential with the provider's key. It is used both to list the provider's models and to call them. **Manage credentials** opens the Credentials page. | Yes      |
+| **Models**     | The models people may use. Shown once a credential is chosen.                                                      | No       |
+
+## The models table
+
+| Column                         | What it shows                                                                                         |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| **Status**                     | A checkbox per model. Ticked means allowed.                                                           |
+| **Model**                      | The model's ID. **Not listed** marks a model you enabled that the provider no longer offers; clear it to stop using it. |
+| **Price per 1M tokens**        | The provider's input and output price per million tokens, when known.                                 |
+| **Cached price per 1M tokens** | The price for cached input, when the provider offers it.                                              |
+| **Type**                       | What the model does, such as text, embedding, speech or image generation.                             |
+| **Modalities**                 | The kinds of input and output it accepts, such as text, image or audio.                               |
+| **Context**                    | How many input tokens it accepts.                                                                     |
+| **Max output**                 | The most tokens it can return in one answer.                                                          |
+
+Use **Search models, types or modalities...** and the **Status**, **Type** and **Modalities** filters to narrow
+the list. The toolbar shows how many models are enabled out of the total. Models that were enabled when you opened
+the page are listed first.
+
+If you leave the page with unsaved changes, Avintra asks you to confirm. Use the **Models** link above the page
+title to go back to the list.
+
+## Good practice
+
+- Allow a small set of models per provider: one capable model and one fast, low-cost model usually cover most
+  agents.
+- Use a key created for Avintra alone, with spending limits set at the provider, so you can rotate it without
+  affecting other systems.
+- Before clearing a model, check which agents use it and move them to another model.
+- Review **Not listed** models after providers retire models.
+
+## Troubleshooting
+
+| Problem                                                     | Likely cause                                               | What to do                                                                                   |
+| ----------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| "Add a … credential to see its models."                     | The tenant has no credential for this provider.            | Create one from the **Credential** picker or in **Admin console › Credentials**.             |
+| "This credential returned no models."                       | The key is wrong, expired or has no access to models.      | Check the key at the provider and update the credential.                                     |
+| A model is missing from an agent's or Home chat's model list. | It isn't enabled here, or the provider is turned off.     | Tick the model, make sure **Enabled** is on, and save.                                       |
+| **Save changes** stays disabled.                            | No credential is chosen, or nothing has changed.           | Pick a credential.                                                                           |
+| A model shows **Not listed**.                               | The provider no longer offers it.                          | Clear it and move agents to another model.                                                   |
+
+## Related
+
+- [Credentials](/workspace/admin/credentials): tenant credentials that hold provider keys.
+- [Voice](/workspace/admin/voice): speech models for voice agents.
+- [Home](/workspace/home): Home chat and its model picker.
+- [Usage](/workspace/admin/usage): credit use on Avintra Cloud.
+- [Editions](/get-started/editions): what each edition includes.
