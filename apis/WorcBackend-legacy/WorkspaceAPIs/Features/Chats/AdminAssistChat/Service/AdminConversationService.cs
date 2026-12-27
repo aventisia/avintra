@@ -122,7 +122,9 @@ public class AdminConversationService : IAdminConversationService
             var dto = conversationMessage.Adapt<AdminConversationMessageDto>();
             dto.RedactionAudit = AdminConversationHelpers.BuildRedactionAudit(conversationMessage.Messages);
             dto.VoiceHistory = BuildVoiceHistory(conversationMessage);
-            dto.VoiceEnd = VoiceHistoryConfigMapper.ReadEnd(FindVoiceHistoryCarrier(conversationMessage)?.Metadata);
+            var voiceCarrier = FindVoiceHistoryCarrier(conversationMessage)?.Metadata;
+            dto.VoiceEnd = VoiceHistoryConfigMapper.ReadEnd(voiceCarrier);
+            dto.VoiceAnalysis = VoiceHistoryConfigMapper.ReadAnalysis(voiceCarrier);
             // IMPORTANT NOTE: recording metadata is best-effort; a storage failure must not
             // fail the whole transcript fetch.
             try

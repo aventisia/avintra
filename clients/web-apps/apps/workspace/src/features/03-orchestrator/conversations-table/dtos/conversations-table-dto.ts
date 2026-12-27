@@ -1,4 +1,4 @@
-import type { VoiceHistoryEnd } from "@avplatform/assistant-chat";
+import type { VoiceHistoryAnalysis, VoiceHistoryEnd } from "@avplatform/assistant-chat";
 
 import { ConversationChannelEnum } from "../enums/conversation-channel.enum";
 import { ConversationStatusEnum } from "../enums/conversation-status-enum";
@@ -89,6 +89,9 @@ export interface AdminConversationDto {
 
   /** How a voice call ended; null when it was not recorded. */
   voiceEnd?: VoiceHistoryEnd | null;
+
+  /** What the AI reported about a voice call; null when it was not analyzed. */
+  voiceAnalysis?: VoiceHistoryAnalysis | null;
 
   /** Voice recording redaction status: not_required, processing, redacted, failed, or null. */
   recordingStatus?: string | null;

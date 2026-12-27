@@ -1,4 +1,5 @@
 import type {
+  VoiceHistoryAnalysis,
   VoiceHistoryConversation,
   VoiceHistoryEnd,
   VoiceHistoryMessageRow,
@@ -23,6 +24,7 @@ export type VoiceHistoryConversationInput = {
   createdOn: string | Date;
   lastModifiedOn?: string | Date | null;
   end?: VoiceHistoryEnd | null;
+  analysis?: VoiceHistoryAnalysis | null;
 };
 
 export type VoiceHistorySessionInput =
@@ -65,6 +67,7 @@ export const toVoiceHistoryConversation = (
   lastModifiedOn:
     conversation.lastModifiedOn == null ? null : toIsoString(conversation.lastModifiedOn),
   end: conversation.end ?? null,
+  analysis: conversation.analysis ?? null,
 });
 
 export const toVoiceHistoryRows = (

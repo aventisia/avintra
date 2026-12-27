@@ -116,6 +116,70 @@ public sealed class VoiceAgentSettingsDto
     /// <summary>The personal-data policy applied to voice transcripts and webhook payloads.</summary>
     [JsonPropertyName("redaction")]
     public VoiceRedactionSettings Redaction { get; init; } = new();
+
+    /// <summary>What the AI reports about the call after it ends.</summary>
+    [JsonPropertyName("analysis")]
+    public VoiceAnalysisSettingsDto Analysis { get; init; } = new();
+}
+
+/// <summary>What the AI reports about a finished call, and the model that reads the transcript.</summary>
+public sealed class VoiceAnalysisSettingsDto
+{
+    /// <summary>Whether finished calls are analyzed.</summary>
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; init; }
+
+    /// <summary>The model provider name.</summary>
+    [JsonPropertyName("provider")]
+    public string? Provider { get; init; }
+
+    /// <summary>The model name.</summary>
+    [JsonPropertyName("model")]
+    public string? Model { get; init; }
+
+    /// <summary>The credential reference name; empty uses platform credentials.</summary>
+    [JsonPropertyName("credentialName")]
+    public string? CredentialName { get; init; }
+
+    /// <summary>The selected standard results.</summary>
+    [JsonPropertyName("results")]
+    public List<string> Results { get; init; } = [];
+
+    /// <summary>The statements each call is judged against.</summary>
+    [JsonPropertyName("criteria")]
+    public List<VoiceAnalysisCriterionDto> Criteria { get; init; } = [];
+
+    /// <summary>The values to pick out of each call.</summary>
+    [JsonPropertyName("fields")]
+    public List<VoiceAnalysisFieldDto> Fields { get; init; } = [];
+}
+
+/// <summary>One statement a call is judged against.</summary>
+public sealed class VoiceAnalysisCriterionDto
+{
+    /// <summary>The statement, such as "The caller's order was found".</summary>
+    [JsonPropertyName("statement")]
+    public string Statement { get; init; } = string.Empty;
+}
+
+/// <summary>One value to pick out of a call.</summary>
+public sealed class VoiceAnalysisFieldDto
+{
+    /// <summary>The name shown with the value.</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>The value type: text, number, boolean, or list.</summary>
+    [JsonPropertyName("type")]
+    public string Type { get; init; } = string.Empty;
+
+    /// <summary>What to look for in the call.</summary>
+    [JsonPropertyName("description")]
+    public string Description { get; init; } = string.Empty;
+
+    /// <summary>The allowed values of a list field.</summary>
+    [JsonPropertyName("options")]
+    public List<string> Options { get; init; } = [];
 }
 
 /// <summary>The identity of the agent that produced one voice response.</summary>

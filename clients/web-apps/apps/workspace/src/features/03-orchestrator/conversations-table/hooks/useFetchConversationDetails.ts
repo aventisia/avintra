@@ -23,7 +23,10 @@ export const useFetchConversationDetails = (id?: string) => {
     refetchInterval: (query) =>
       isActiveVoiceConversationResponse(query.state.data) ||
       (query.state.data?.data?.channel === ConversationChannelEnum.Voice &&
-        isVoiceCallSettling(query.state.data.data.lastModifiedOn))
+        isVoiceCallSettling(
+          query.state.data.data.lastModifiedOn,
+          query.state.data.data.voiceAnalysis,
+        ))
         ? CONVERSATION_LIVE_POLL_MS
         : false,
   });

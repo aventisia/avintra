@@ -76,6 +76,8 @@ describe("voice history overview", () => {
     expect(isVoiceCallSettling(at(0))).toBe(false);
     expect(isVoiceCallSettling(at(3600))).toBe(false);
     expect(isVoiceCallSettling(undefined)).toBe(false);
+    expect(isVoiceCallSettling(at(0), { status: "pending" })).toBe(true);
+    expect(isVoiceCallSettling(at(0), { status: "completed" })).toBe(false);
     vi.useRealTimers();
   });
 

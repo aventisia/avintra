@@ -17,6 +17,7 @@ from app.features.langgraph.checkpoint.persistence import (
     save_transcript as _save_transcript,
     touch_conversation as _touch_conversation,
     truncate_messages,
+    attach_voice_call_analysis as _attach_voice_call_analysis,
     attach_voice_call_end as _attach_voice_call_end,
     update_conversation_status as _update_conversation_status,
 )
@@ -387,6 +388,21 @@ class ConversationService:
             session=db_session,
             conversation_id=conversation_id,
             end=end,
+        )
+        await db_session.flush()
+
+    async def save_voice_call_analysis(
+        self,
+        db_session: AsyncSession,
+        conversation_id: str,
+        analysis: dict[str, Any],
+    ) -> None:
+        """Merge the status or results of a finished voice call's AI analysis."""
+
+        await _attach_voice_call_analysis(
+            session=db_session,
+            conversation_id=conversation_id,
+            analysis=analysis,
         )
         await db_session.flush()
 

@@ -91,6 +91,7 @@ export {
   isVoiceCallSettling,
 } from "./voice-history/voice-history-overview.util";
 export type {
+  VoiceHistoryAnalysis,
   VoiceHistoryConversation,
   VoiceHistoryEnd,
   VoiceHistoryEvent,
