@@ -93,7 +93,7 @@ these sections:
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | **Call**        | When the call started, how long it lasted, why it ended, its channel, the agent, the user and the number of redactions of each kind. |
 | **Performance** | Typical and slowest reply time, the number of messages from each side, and interruptions.                                            |
-| **Usage**       | Input, output and total tokens. **Usage (partial)** means some replies didn't report their tokens.                                   |
+| **Token usage** | The tokens each model used: input, output and total. **Token usage (partial)** means some replies didn't report theirs.              |
 | **Handovers**   | Handovers between agents, and whether a person took over the call.                                                                   |
 | **Tools**       | Each tool the agent used, how often it ran and failed, and its average time.                                                         |
 
@@ -144,7 +144,8 @@ analysis failed, there wasn't enough conversation, or personal data couldn't be 
 was turned on have no **Analysis** section, and changing the settings doesn't change earlier results.
 
 The model reads the saved transcript, so data hidden by [redaction](#redaction) stays hidden. Each analysis is
-charged like the agent's other AI requests, and its tokens are shown apart from the call's **Usage**.
+charged like the agent's other AI requests, and the model and its tokens are shown under the results, apart from
+the call's **Token usage**.
 
 <Callout type="info">
   The AI can be wrong, and satisfaction is judged only from the caller's words. Check the transcript before you act
