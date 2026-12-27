@@ -86,7 +86,8 @@ stacked. The details have three tabs:
 - **Events** lists what happened during the call, in order.
 - **Config** shows the agent settings recorded for the call.
 
-**Overview** has these sections:
+If the agent [analyzes its calls](#call-analysis), **Overview** starts with an **Analysis** section. It also has
+these sections:
 
 | Section         | What it shows                                                                                                                        |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -120,6 +121,35 @@ Voice builder and, when the agent asks for consent, the caller agreed. See
 The recording can take a moment to appear after a call ends. While it is being prepared, the page shows **The
 recording is being processed…**. If it shows **The recording could not be loaded.** or **The recording could not
 be played.**, click **Reload** to try again.
+
+## Call analysis
+
+A voice agent can have an AI model read each call after it ends and report on it. It is off until someone turns on
+**Analyze calls when they end** under **Analysis** in the Voice builder and picks a model. The agent's settings
+decide what the **Analysis** section shows:
+
+| Result                     | What it shows                                                                    |
+| -------------------------- | -------------------------------------------------------------------------------- |
+| **Summary**                | What happened, in a few sentences.                                               |
+| **Caller intent**          | Why the person called.                                                           |
+| **Resolution**             | **Resolved**, **Partly resolved**, **Not resolved** or **Unclear**.              |
+| **Customer satisfaction**  | **Satisfied**, **Neutral**, **Dissatisfied** or **Unclear**, with a reason.      |
+| **Follow-ups**             | What was promised or still has to be done.                                       |
+| **Unanswered questions**   | What the caller asked and the agent couldn't answer.                             |
+| Your success criteria      | **Met**, **Not met** or **Unclear** for each statement, with a reason.           |
+| Your custom fields         | The value found in the call, or **Not mentioned**.                               |
+
+The section shows **Analyzing…** until the results arrive. **Not analyzed** gives the reason there are none: the
+analysis failed, there wasn't enough conversation, or personal data couldn't be hidden. Calls made before analysis
+was turned on have no **Analysis** section, and changing the settings doesn't change earlier results.
+
+The model reads the saved transcript, so data hidden by [redaction](#redaction) stays hidden. Each analysis is
+charged like the agent's other AI requests, and its tokens are shown apart from the call's **Usage**.
+
+<Callout type="info">
+  The AI can be wrong, and satisfaction is judged only from the caller's words. Check the transcript before you act
+  on a result.
+</Callout>
 
 ## Redaction
 
