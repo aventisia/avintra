@@ -4,12 +4,17 @@ const meta: MetaRecord = {
   index: {
     title: "Introduction to Avintra",
   },
-  "signing-in": {
-    title: "Sign In",
+  "get-started": {
+    title: "Get started",
+    theme: {
+      collapsed: false,
+    },
   },
   workspace: {
-    title: "Avintra",
-    display: "hidden",
+    title: "Workspace",
+    theme: {
+      collapsed: false,
+    },
   },
   "desktop-app": {
     title: "Desktop App",
@@ -19,6 +24,9 @@ const meta: MetaRecord = {
     theme: {
       collapsed: false,
     },
+  },
+  "signing-in": {
+    display: "hidden",
   },
   documentation: {
     title: "Documentation",

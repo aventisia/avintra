@@ -1,0 +1,207 @@
+---
+title: Webhook triggers
+description: Start an agent from another system over HTTPS, with an API key or a signed-in user, and check the payload against an optional JSON schema.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Webhook triggers
+
+A webhook trigger lets another system start an agent with an HTTPS request, for example when an order is created in
+your shop or a ticket is opened in your help desk. The request can carry a JSON payload that the agent receives as
+its input arguments.
+
+<PageInfo
+  where="Configure › Triggers › Webhook"
+  roles="Orchestrator manager, Developer"
+  editions="All editions"
+/>
+
+## How it works
+
+There are two ways to call an agent over HTTPS. Pick the one that fits the caller.
+
+| Way                                     | Who calls                                                         | Uses the trigger's settings                                     | Where the agent runs                                   |
+| --------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------ |
+| [Execute endpoint with an API key](#call-the-execute-endpoint-with-an-api-key) | An external system, with an API key from **Orchestrator › API keys**. | No. You name the agent version in the request.                  | On Avintra servers.                                    |
+| [Trigger URL as a signed-in user](#call-the-trigger-url-as-a-signed-in-user)   | A script or app acting as an Avintra user, with that user's access token. | Yes: the agent, the **Input arguments schema** and **Disable trigger**. | On a machine assigned to the agent in **Orchestrator › Published**. |
+
+Most integrations use the execute endpoint with an API key. Avintra doesn't sign webhook requests or responses.
+
+## Create a webhook trigger
+
+<Steps>
+
+### Open webhook triggers
+
+Go to **Configure › Triggers › Webhook** and make sure **Dev** is selected next to the **Configure** heading. You
+can't create triggers in **Prod**.
+
+### Fill in the trigger
+
+Click **Create** and enter a **Unique name**, such as `Order created hook`. Optionally paste an **Input arguments
+schema**: a JSON Schema object that payloads sent to the trigger URL must match. Pick the **Agent** to run.
+
+### Save and copy the details
+
+Click **Create trigger**. The dialog stays open and shows the **Webhook URL**. Open the trigger with **View** at any
+time to copy the **Webhook URL** and the **Trigger ID**.
+
+</Steps>
+
+## Fields
+
+| Field                      | Description                                                                                                                                       | Required |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **Unique name**            | Up to 255 characters: letters, numbers, spaces, underscores (`_`) and hyphens (`-`). Can't be changed after creation.                            | Yes      |
+| **Webhook URL**            | Read-only. The execute endpoint external systems call. Shown after the trigger is created.                                                       | No       |
+| **Callback URL**           | A URL to notify after the agent finishes. Saved with the trigger, but Avintra doesn't call it yet; poll for the result instead.                 | No       |
+| **Input arguments schema** | A JSON Schema object. Payloads sent to the trigger URL that don't match it are rejected with `422`. Must be empty or a valid JSON object.        | No       |
+| **Agent**                  | The agent version the trigger runs. One agent per trigger.                                                                                        | Yes      |
+| **Disable trigger**        | Shown when you edit a trigger. Calls to the trigger URL are rejected while it is on.                                                              | No       |
+
+## Call the execute endpoint with an API key
+
+This is the endpoint the trigger's **Webhook URL** points to:
+
+```text
+POST https://<your-avintra-host>/workspace/api/execute-flow/webhook
+```
+
+For example, on Avintra Cloud the host is the one you sign in to. The request names the agent version itself, so the
+trigger's schema, callback URL and **Disable trigger** switch don't apply to it.
+
+### Before you call
+
+- **An API key with the Webhook trigger permission.** An Orchestrator manager creates it in
+  [API keys](/workspace/orchestrator/api-keys). The key is shown only once.
+- **Your tenant ID.** A super administrator can copy it from **Multi-tenant console › Tenants**. On Avintra Cloud,
+  ask Aventisia support.
+- **The ID of a published agent version.** Open the agent version in Agent Builder: the value after `v=` in the
+  address is its ID. The **Agent ID** of any job of that version in [Jobs](/workspace/orchestrator/jobs) is the same
+  value. Versions that aren't published can't be called with an API key.
+- **The published agent shared with Everyone.** A call with an API key isn't made by any person, so it passes the
+  agent's access check only when the published agent is open to everyone. Share it with **Everyone** in
+  **Orchestrator › Published**.
+
+### Headers
+
+| Header         | Value                                                  |
+| -------------- | ------------------------------------------------------ |
+| `X-API-KEY`    | The API key.                                           |
+| `X-TENANT-ID`  | Your tenant ID.                                        |
+| `Content-Type` | `application/json`                                     |
+
+### Body
+
+| Property             | Description                                                                                              | Required |
+| -------------------- | -------------------------------------------------------------------------------------------------------- | -------- |
+| `flowVersionId`      | The ID of the published agent version to run.                                                            | Yes      |
+| `inputArgumentsJson` | Any JSON value. The agent receives it as its input arguments.                                            | No       |
+| `waitForCompletion`  | `true` to wait for the run to finish and get its output in the response. `false` (the default) to return as soon as the job starts. | No       |
+
+### Example
+
+```bash
+curl -X POST "https://<your-avintra-host>/workspace/api/execute-flow/webhook" \
+  -H "X-API-KEY: <api-key>" \
+  -H "X-TENANT-ID: <tenant-id>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "flowVersionId": "<agent-version-id>",
+    "inputArgumentsJson": { "orderId": "SO-10045", "amount": 249.90 },
+    "waitForCompletion": false
+  }'
+```
+
+A successful call returns `200` with the job:
+
+```json
+{
+  "data": {
+    "jobId": "<job-id>",
+    "flowVersionId": "<agent-version-id>",
+    "outputDataJson": null,
+    "jobStatus": "Created"
+  },
+  "statusCode": 200,
+  "message": "Flow execution initiated successfully."
+}
+```
+
+With `"waitForCompletion": true`, the response comes when the run ends: `jobStatus` is the final status and
+`outputDataJson` holds the agent's output as a JSON string. The run is listed in [Jobs](/workspace/orchestrator/jobs)
+either way.
+
+### Errors
+
+Errors come back as plain text with an HTTP status:
+
+| Status | Message                                                     | What to do                                                                                     |
+| ------ | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `401`  | API key is missing. / API key is invalid.                   | Send a current, unrevoked key in `X-API-KEY`, for the tenant in `X-TENANT-ID`.                 |
+| `401`  | API key does not have the required permission.              | Edit the key in **Orchestrator › API keys** and turn on **Webhook trigger**.                   |
+| `401`  | You must be logged in to execute this flow.                 | The version isn't published. Publish it, or call a published version.                          |
+| `400`  | Flow was not found. / Flow is archived and cannot be executed. | Check `flowVersionId`.                                                                      |
+| `403`  | You do not have permission to execute this flow.            | Share the published agent with **Everyone**.                                                   |
+| `403`  | A message that names one or more resources.                 | The agent isn't assigned to a resource it uses. See [Sharing and agent access](/workspace/configure/sharing-and-access). |
+| `402`  | Insufficient credits to execute this flow.                  | Add credits, or ask your tenant administrator.                                                 |
+
+## Call the trigger URL as a signed-in user
+
+Use this way when the caller acts as an Avintra user who has access to the trigger. It uses the trigger's agent,
+checks the payload against the **Input arguments schema** and respects **Disable trigger**.
+
+```bash
+curl -X POST "https://<your-avintra-host>/workspace/api/webhook/<trigger-id>" \
+  -H "Authorization: Bearer <user-access-token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "payload": { "orderId": "SO-10045" } }'
+```
+
+The **Trigger ID** is shown in the trigger's **View** panel. The `payload` property is optional; its value becomes
+the agent's input arguments. A successful call returns `200` with `jobId`, `status` and `pollingUrl`. Poll
+`GET https://<your-avintra-host>/workspace/api/webhook/job/<job-id>` with the same token to get `status`,
+`startTime`, `endTime`, `inputArgumentsJson` and, when the run has finished, `outputDataJson`.
+
+| Status | Message                                              | Cause                                                                 |
+| ------ | ---------------------------------------------------- | --------------------------------------------------------------------- |
+| `404`  | Trigger not found.                                   | The ID is wrong, it isn't a webhook trigger, or the user has no access to it. |
+| `403`  | This webhook trigger is disabled.                    | **Disable trigger** is on.                                            |
+| `422`  | Payload does not match the expected schema. …        | The payload fails the **Input arguments schema**. The message lists the errors. |
+| `400`  | No agent is linked to this webhook trigger.          | Edit the trigger and pick an agent.                                   |
+
+<Callout type="warning">
+  A job started from the trigger URL runs on a machine assigned to the agent in **Orchestrator › Published**. If no
+  assigned machine is online and free, the job waits and may not start.
+</Callout>
+
+## The list
+
+The page lists your own webhook triggers and the ones shared with you, with the **Name**, **Agent**, **Created by**
+and **Created on** columns. **Last modified by** and **Last modified on** are hidden by default; turn them on from
+**View**. Each row's **⋮** menu offers **View**, **Edit**, **Share**, **Delete** and **Remove access**, depending on
+your access.
+
+## Good practice
+
+- Create one API key per calling system, with only the **Webhook trigger** permission, so you can revoke it alone.
+- Keep the API key in the calling system's secret store, never in code or URLs.
+- Use `waitForCompletion` only for short runs; for longer ones, start the job and check its result later.
+- Describe the payload in the agent's documentation and, for the trigger URL, in the **Input arguments schema**.
+
+## Troubleshooting
+
+| Problem                                                    | Likely cause                                                                   | What to do                                                                                   |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| The **Webhook URL** shown doesn't start with `https://` or lacks `/workspace/api/`. | The displayed address is incomplete.                       | Use `https://<your-avintra-host>/workspace/api/execute-flow/webhook`.                        |
+| The schema isn't applied to API key calls.                 | The execute endpoint doesn't read the trigger.                                 | Validate the payload in the agent, or call the trigger URL.                                  |
+| The callback URL is never called.                          | Callbacks aren't sent yet.                                                      | Use `waitForCompletion`, or poll the job.                                                    |
+| Calls still run the old version after you publish a new one. | `flowVersionId` names one exact version.                                     | Send the new version's ID.                                                                   |
+
+## Related
+
+- [API keys](/workspace/orchestrator/api-keys): create the key external systems use.
+- [Triggers](/workspace/configure/triggers): how triggers start agents, sharing, and Dev and Prod.
+- [Published agents](/workspace/orchestrator/published-agents): share a published agent and assign machines.
+- [Jobs](/workspace/orchestrator/jobs): follow runs started by webhooks.

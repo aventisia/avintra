@@ -52,7 +52,7 @@ const guides: HelpGuideContent[] = [
     summary:
       "The five-step setup for new tenants: users, spaces, vault, models, and your first agent.",
     section: "tenant-admin",
-    docsSiteUrl: "https://docs.aventisia.com/workspace",
+    docsSiteUrl: "https://docs.aventisia.com/get-started",
     related: ["users", "spaces", "vault", "models", "agents"],
     content: getStarted,
   },
@@ -62,7 +62,7 @@ const guides: HelpGuideContent[] = [
     title: "Agents",
     summary: "Build, edit, and manage your AI agents.",
     section: "build",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/main-menu/agents",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/build/agents",
     related: ["get-started"],
     content: agents,
   },
@@ -72,7 +72,7 @@ const guides: HelpGuideContent[] = [
     title: "Queues",
     summary: "Process the work items assigned to you.",
     section: "build",
-    docsSiteUrl: "https://docs.aventisia.com/workspace",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/build/queues",
     content: assistQueues,
   },
   {
@@ -81,7 +81,7 @@ const guides: HelpGuideContent[] = [
     title: "Library",
     summary: "Start agents quickly from reusable templates.",
     section: "build",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/main-menu",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/build/library",
     content: library,
   },
   // Configure
@@ -91,7 +91,7 @@ const guides: HelpGuideContent[] = [
     title: "Queues",
     summary: "Create and manage queues that hold work items for your agents.",
     section: "configure",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/queues",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/configure/queues",
     content: queues,
   },
   {
@@ -100,7 +100,7 @@ const guides: HelpGuideContent[] = [
     title: "Triggers",
     summary: "Start agents automatically on time, email, message, or webhook events.",
     section: "configure",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/triggers",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/configure/triggers",
     content: triggers,
   },
   {
@@ -109,7 +109,7 @@ const guides: HelpGuideContent[] = [
     title: "Time triggers",
     summary: "Run an agent on a schedule.",
     section: "configure",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/triggers",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/configure/triggers/time",
     content: timeTriggers,
   },
   {
@@ -118,7 +118,7 @@ const guides: HelpGuideContent[] = [
     title: "Email triggers",
     summary: "Start an agent when an email is received.",
     section: "configure",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/triggers",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/configure/triggers/email",
     content: emailTriggers,
   },
   {
@@ -127,7 +127,7 @@ const guides: HelpGuideContent[] = [
     title: "Message triggers",
     summary: "Start an agent when a message arrives in a channel.",
     section: "configure",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/triggers",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/configure/triggers/message",
     content: messageTriggers,
   },
   {
@@ -136,7 +136,7 @@ const guides: HelpGuideContent[] = [
     title: "Webhook triggers",
     summary: "Start an agent when an external system calls a webhook URL.",
     section: "configure",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/triggers",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/configure/triggers/webhook",
     content: webhookTriggers,
   },
   {
@@ -145,7 +145,7 @@ const guides: HelpGuideContent[] = [
     title: "Key store",
     summary: "Manage API keys and configuration values referenced by agents.",
     section: "configure",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/config-store",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/configure/key-store",
     content: configstore,
   },
   {
@@ -154,7 +154,7 @@ const guides: HelpGuideContent[] = [
     title: "Vault",
     summary: "Store and manage encrypted secrets that are protected and audited.",
     section: "configure",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/vault",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/configure/vault",
     related: ["get-started"],
     content: vault,
   },
@@ -164,7 +164,7 @@ const guides: HelpGuideContent[] = [
     title: "Knowledge bases",
     summary: "Create corpora of documents your agents can search and retrieve from.",
     section: "configure",
-    docsSiteUrl: "https://docs.aventisia.com/workspace",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/configure/knowledge-bases",
     content: knowledgeBases,
   },
   {
@@ -173,7 +173,7 @@ const guides: HelpGuideContent[] = [
     title: "Skills",
     summary: "Create reusable units of capability that agents can call.",
     section: "configure",
-    docsSiteUrl: "https://docs.aventisia.com/workspace",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/configure/skills",
     content: skills,
   },
   {
@@ -182,7 +182,7 @@ const guides: HelpGuideContent[] = [
     title: "Tools",
     summary: "Connect agents to external systems and APIs.",
     section: "configure",
-    docsSiteUrl: "https://docs.aventisia.com/workspace",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/configure/tools",
     content: tools,
   },
   // Orchestrator
@@ -192,7 +192,7 @@ const guides: HelpGuideContent[] = [
     title: "Agent risk registry",
     summary: "Assess, review, and govern the AI agents published in your workspace.",
     section: "orchestrator",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/agent-risk-registry",
     content: agentRiskRegistry,
   },
   {
@@ -201,7 +201,7 @@ const guides: HelpGuideContent[] = [
     title: "Published agents",
     summary: "Manage the agents that are live in production.",
     section: "orchestrator",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/published-agents",
     content: publishedAgents,
   },
   {
@@ -219,7 +219,7 @@ const guides: HelpGuideContent[] = [
     title: "Jobs",
     summary: "Track agent executions, their status, and retry or cancel them.",
     section: "orchestrator",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/executions",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/jobs",
     content: jobs,
   },
   {
@@ -228,7 +228,7 @@ const guides: HelpGuideContent[] = [
     title: "Conversations",
     summary: "Review the interactions your agents have with end users.",
     section: "orchestrator",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/conversations",
     content: conversations,
   },
   {
@@ -237,7 +237,7 @@ const guides: HelpGuideContent[] = [
     title: "API keys",
     summary: "Generate and manage API keys used to call agent endpoints.",
     section: "orchestrator",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/orchestrator/api-keys",
     content: apiKeys,
   },
   // Tenant Admin
@@ -266,7 +266,7 @@ const guides: HelpGuideContent[] = [
     title: "Spaces",
     summary: "Organize users and resources into spaces.",
     section: "tenant-admin",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/admin",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/admin/spaces",
     related: ["get-started"],
     content: spaces,
   },
@@ -276,7 +276,7 @@ const guides: HelpGuideContent[] = [
     title: "Models",
     summary: "Configure the model providers used by your agents.",
     section: "tenant-admin",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/admin",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/admin/models",
     related: ["get-started"],
     content: models,
   },
@@ -286,7 +286,7 @@ const guides: HelpGuideContent[] = [
     title: "Usage",
     summary: "Monitor your tenant's consumption and credits.",
     section: "tenant-admin",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/admin/licenses-credits",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/admin/usage",
     content: usage,
   },
   {
@@ -295,7 +295,7 @@ const guides: HelpGuideContent[] = [
     title: "Support",
     summary: "Raise and track support tickets.",
     section: "tenant-admin",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/main-menu/support",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/admin/support",
     content: support,
   },
   {
@@ -305,7 +305,7 @@ const guides: HelpGuideContent[] = [
     summary:
       "Broadcast manual notifications and configure automatic notifications for your tenant.",
     section: "tenant-admin",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/admin",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/admin/notifications",
     content: tenantNotifications,
   },
   // Super Admin
@@ -315,7 +315,7 @@ const guides: HelpGuideContent[] = [
     title: "Tenants",
     summary: "View and manage all tenants in the deployment.",
     section: "super-admin",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/admin",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/multi-tenant/tenants",
     content: tenants,
   },
   {
@@ -324,7 +324,7 @@ const guides: HelpGuideContent[] = [
     title: "Subscription plans",
     summary: "Define the plans available to tenants.",
     section: "super-admin",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/admin",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/multi-tenant/subscription-plans",
     content: subscriptionPlans,
   },
   {
@@ -333,7 +333,7 @@ const guides: HelpGuideContent[] = [
     title: "Credit plans",
     summary: "Manage credit plans and pricing.",
     section: "super-admin",
-    docsSiteUrl: "https://docs.aventisia.com/workspace/admin",
+    docsSiteUrl: "https://docs.aventisia.com/workspace/multi-tenant/credit-plans",
     content: creditPlans,
   },
 ];

@@ -1,0 +1,171 @@
+---
+title: Users
+description: Add people to your Avintra tenant, give them roles and spaces, require two-factor authentication, and unlock, disable or remove accounts.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Users
+
+The Users page controls who can sign in to your tenant and what they can do there. You add people, give each one
+or more roles, choose the spaces they work in, and disable or remove accounts when people leave.
+
+<PageInfo where="Admin console › Users" roles="Tenant administrator" editions="All editions" />
+
+## How it works
+
+- **Roles decide what people see.** The roles are Tenant administrator, Orchestrator manager, Developer and User.
+  A person can hold several, and sees every menu item any of their roles allows. See
+  [Roles and permissions](/get-started/roles-and-permissions).
+- **Spaces decide where people work.** Everyone can use the **Central** space. Add a person to other spaces to let
+  them switch to those spaces. See [Spaces](/workspace/admin/spaces).
+- **You manage roles up to your own.** A Tenant administrator can give the Tenant administrator, Orchestrator
+  manager, Developer and User roles. The **Roles** list only offers roles you are allowed to give.
+- **Some accounts aren't listed.** The list never shows your own account, the account created when Avintra was
+  first set up, or people who hold a role you can't manage, such as a Super administrator.
+- **An email address belongs to one account.** You can't add someone whose email is already used by an Avintra
+  account, in this tenant or any other.
+
+## Invite a user
+
+<Steps>
+
+### Open the form
+
+Go to **Admin console › Users** and click **Invite**.
+
+### Enter the person's details
+
+Fill in **First name**, **Last name** and **Email**. Avintra checks that the email isn't already in use while you
+type.
+
+### Choose roles and spaces
+
+Pick one or more **Roles**. In **Spaces**, add the spaces the person should work in. **Central** is always included
+and can't be removed.
+
+### Decide on two-factor authentication
+
+Turn on **Two-factor authentication** to make this person enter a one-time code, sent to their email, each time they
+sign in.
+
+### Create the user
+
+Click **Create user**.
+
+### Tell the person how to sign in
+
+Creating the user doesn't send an invitation email. Let the person know their account is ready. To sign in the
+first time, they open the sign-in page and enter their email; Avintra sees the account has no password and offers
+**Send code**, which emails a 6-digit code they use to set one. If your tenant uses single sign-on, people with your
+company's email domain sign in with Microsoft instead.
+
+</Steps>
+
+<Callout type="info">
+  On the Starter plan of Avintra Cloud, **Invite** opens an upgrade prompt instead of the form. Upgrade to Pro on the
+  [Tenant](/workspace/admin/tenant) page to add people. The **Users** limit of your plan is listed there under
+  **Included in your plan**.
+</Callout>
+
+## Fields
+
+| Field                         | Description                                                                                                                      | Required |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **First name**                | Up to 50 characters, letters only, with single spaces between words.                                                             | Yes      |
+| **Last name**                 | Up to 50 characters, letters only, with single spaces between words.                                                             | Yes      |
+| **Email**                     | The address the person signs in with. Must not belong to another Avintra account.                                               | Yes      |
+| **Roles**                     | One or more roles. They decide what the person can see and change.                                                               | Yes      |
+| **Spaces**                    | The spaces the person can work in. **Central** is always included.                                                               | Yes      |
+| **Two-factor authentication** | Asks this person for a one-time code, sent by email, at every sign-in.                                                            | No       |
+| **Unlock account**            | Appears when you edit a locked account.                                                                                           | No       |
+| **Disable user**              | Shown when you edit a user. While on, the person can't sign in.                                                                   | No       |
+
+## Change roles or spaces
+
+Open the user's **⋮** menu, choose **Edit**, change **Roles** or **Spaces**, and click **Save changes**.
+
+You can also add people to a space from the space itself, with **Share** on the [Spaces](/workspace/admin/spaces)
+page.
+
+## Require two-factor authentication
+
+Two-factor authentication adds a one-time code, sent to the person's email, after their password. Codes are 6 digits
+and expire after a few minutes.
+
+- **For one person:** edit the user and turn on **Two-factor authentication**.
+- **For everyone:** turn on **Required two factor authentication (2FA)** in the tenant's preferences. On Avintra
+  Cloud that is the **Preferences** tab of [Tenant](/workspace/admin/tenant); on Enterprise and Community Edition it is
+  [Preferences](/workspace/admin/preferences). The tenant setting applies to everyone, whatever their own switch says.
+
+## Locked accounts
+
+After three wrong passwords in a row, an account is locked for 10 minutes. (Self-hosted installations can change
+both numbers.) While it is locked, the person sees "Your account is locked" when they try to sign in, and the
+user's details show the time under **Lockout ends**.
+
+A locked account unlocks by itself when that time passes. The person can also unlock it straight away by resetting
+their password with **Forgot password** on the sign-in page.
+
+<Callout type="warning">
+  Repeated lockouts can mean someone is guessing a password. Check with the person before you help them back in,
+  and consider turning on **Two-factor authentication** for their account.
+</Callout>
+
+## Disable a user
+
+Disabling stops a person from signing in but keeps their account, roles and spaces, so you can bring them back.
+
+- **One person:** open their **⋮** menu, choose **Edit**, turn on **Disable user** and click **Save changes**. Turn it
+  off again to let them back in.
+- **Several people:** show the **Select row** column from the table's view options, select the people, and click
+  **Disable** in the bar that appears.
+
+## Delete a user
+
+Open the user's **⋮** menu, choose **Delete** and confirm. The person's account is removed and they can no longer
+sign in. Deleting can't be undone.
+
+## The list
+
+| Column         | What it shows                                    |
+| -------------- | ------------------------------------------------ |
+| **First name** | The person's first name. The search box searches this column. |
+| **Last name**  | The person's last name.                          |
+| **Email**      | The address they sign in with.                   |
+| **Top role**   | Their highest role.                              |
+| **Spaces**     | The spaces they belong to.                       |
+| **Created on** | When the account was added.                      |
+
+| Action     | What it does                                                                                                                                                 |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **View**   | Shows the account's status (**Enabled**, **Disabled** or **Locked**), whether two-factor authentication is on, whether the email is confirmed, when the password was set, when a lockout ends, and the person's roles and spaces. |
+| **Edit**   | Changes the person's details, roles, spaces and switches.                                                                                                    |
+| **Delete** | Removes the account.                                                                                                                                         |
+
+## Good practice
+
+- Give each person the fewest roles they need. Most people only need **User**; builders need **Developer**.
+- Keep at least two Tenant administrators, so one can help if the other is locked out.
+- Disable rather than delete people who are away for a while.
+- Review the list when people change teams, and remove spaces they no longer need.
+
+## Troubleshooting
+
+| Problem                                                      | Likely cause                                                        | What to do                                                                                   |
+| ------------------------------------------------------------ | ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| "A user with same email already exists."                     | The email is used by another Avintra account, possibly in another tenant. | Use a different address, or ask the account's owner to free it.                              |
+| **Invite** opens an upgrade prompt.                          | Your tenant is on the Starter plan.                                 | Upgrade to Pro on [Tenant](/workspace/admin/tenant).                                          |
+| "User limit reached."                                        | Your plan's user limit is reached.                                  | Disable or delete accounts you no longer need, or upgrade.                                   |
+| A role is missing from **Roles**.                            | You can only give roles up to your own.                             | Ask a Super administrator.                                                                    |
+| A colleague isn't in the list.                               | It is your own account, the setup account, or they hold a role you can't manage. | Ask a Super administrator to manage that account.                                             |
+| A new person says they never got an email.                   | Creating a user doesn't send one.                                   | Ask them to enter their email on the sign-in page and choose **Send code** to set a password. |
+| A person can't sign in after single sign-on was turned off.  | They never had a password.                                          | They set one with **Forgot password** on the sign-in page.                                    |
+
+## Related
+
+- [Roles and permissions](/get-started/roles-and-permissions): what each role can do.
+- [Spaces](/workspace/admin/spaces): group people and resources by team.
+- [Tenant](/workspace/admin/tenant): plan limits and sign-in security on Avintra Cloud.
+- [Preferences](/workspace/admin/preferences): sign-in security on Enterprise and Community Edition.
+- [Sign in](/get-started/sign-in): what people see when they sign in.

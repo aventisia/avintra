@@ -1,0 +1,222 @@
+---
+title: Agents
+description: Create, organize, share and archive your agents, open them in Agent Builder, and run the agents assigned to you.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Agents
+
+**Agents** is where you start every automation. Builders create agents here, sort them into folders, open them in
+Agent Builder and share them with colleagues. People who only run agents see the agents assigned to them and start
+them from the same page.
+
+<PageInfo where="Sidebar › Agents" roles="Developer, User" editions="All editions" />
+
+## How it works
+
+- **An agent is a workflow of nodes.** Each node does one step, such as calling a model, reading a queue item,
+  using a tool or making a decision. You build the workflow in Agent Builder. See [Agent Builder](/agent-builder).
+- **There are three types of agent.** You choose the type when you create the agent and can't change it later.
+
+  | Type                 | Use it for                                                                                          |
+  | -------------------- | --------------------------------------------------------------------------------------------------- |
+  | **Automation agent** | Automating tasks and processes with rules and logic, started by a person, a trigger or an API call. |
+  | **Chat agent**       | Holding context-aware conversations with people.                                                    |
+  | **Voice agent**      | Spoken, real-time conversations, for example on the phone.                                          |
+
+- **Agents belong to a space.** The list shows the agents in the space you are in: the ones you created and the ones
+  shared with you.
+- **Your role decides what you see.** Developers see the **Build** list, with folders and every action below. Users
+  see the **Assigned** list of agents they can run. If you have both roles, you see both lists, one under the other.
+- **Agents have versions.** Under each name you see the agent's version, a **Published** mark if it has been
+  published, when it was last updated and the queues it uses. When an agent has more than one version, hover over the
+  version number to see each version and whether it is **Published**, **Draft** or **Disabled**.
+
+## Create an agent
+
+<Steps>
+
+### Open Agents
+
+Go to **Agents** in the sidebar. To create the agent inside a folder, open the folder first.
+
+### Start the agent
+
+Click **Create**, or press **Ctrl+Alt+N**.
+
+### Name it and choose the type
+
+Enter a **Name**, choose the **Type** and, if you like, add a **Description** that says what the agent does. Click
+**Create agent**.
+
+### Build it
+
+Open the agent's **⋮** menu and choose **Open**, or click its name. The agent opens in Agent Builder, where you add
+nodes, test runs and publish. The [Quickstart](/get-started) walks you through a first agent end to end.
+
+</Steps>
+
+| Field           | Description                                                                                  | Required |
+| --------------- | -------------------------------------------------------------------------------------------- | -------- |
+| **Name**        | Up to 255 characters. Avintra checks as you type that no other agent uses it.                | Yes      |
+| **Type**        | **Automation agent**, **Chat agent** or **Voice Agent**. It can't be changed after creation. | Yes      |
+| **Description** | Up to 500 characters.                                                                        | No       |
+
+To start from a ready-made agent instead, clone a template from the [Library](/workspace/build/library) (Avintra
+Cloud).
+
+### Import an agent
+
+To bring in an agent exported earlier, open the menu next to **Create**, choose **Import** and pick the JSON file.
+The agent is created straight away in the current folder, with the name, type and description stored in the file. If
+the name is taken, Avintra adds a number, such as `(1)`. **Call Agent** nodes arrive with no agent selected, so open
+the agent and choose the agents to call again.
+
+## Organize agents in folders
+
+Folders group related agents. Everyone in the space sees the same folders, but a folder only lists the agents each
+person can already see. Folders hold agents only, not other folders.
+
+- **Create a folder:** click **New folder** at the end of the folders, or choose **Create folder** from the menu next
+  to **Create**. Enter a name (up to 50 characters, unique in the space), an optional description (up to 250
+  characters) and pick a color.
+- **Move an agent into a folder:** drag the agent onto the folder, or choose **Move to folder** from its **⋮** menu.
+  Dropping an agent on **New folder** creates a folder with the agent in it.
+- **Move an agent out of a folder:** choose **Remove from folder** from its **⋮** menu, or drag it onto the
+  **Agents** link at the top of the folder page.
+- **Move several agents:** in the table view, turn on **Select row** from **View**, select the agents and use the
+  action bar.
+- **Edit or delete a folder:** use the folder's **⋯** menu. Deleting a folder moves its agents back to the top level;
+  no agent is deleted.
+
+You can move an agent only if you own it or have **Can edit** access to it.
+
+## Share an agent
+
+By default, only you can see an agent you create. To let colleagues open, run or change it, open its **⋮** menu and
+choose **Share**. Choose **Specific people** and add people, or **Everyone** to give everyone in the tenant view
+access, then click **Save changes**.
+
+| Access       | What the person can do    |
+| ------------ | ------------------------- |
+| **Can view** | Open and run the agent.   |
+| **Can edit** | Also change it.           |
+| **Owner**    | Also delete and share it. |
+
+When you add people, the dialog also lists the items the agent uses, including those of any agent it calls:
+credentials first, then queues, key stores, tools, knowledge bases and skills. **Also share these items** is on by
+default and gives the same people **Can view** access to each item in the same save. Items you aren't allowed to share
+show who owns them, so you can ask that person. Unsharing the agent later doesn't remove access to these items.
+
+<Callout type="warning">
+  **Can view** on a credential lets a person use it in their own agents. Check the list of credentials before you
+  save. See [Sharing and agent access](/workspace/configure/sharing-and-access).
+</Callout>
+
+## Save an agent as a template
+
+On Avintra Cloud, you can offer an agent to others as a template. In Agent Builder, open the menu at the top right and
+choose **Save as template**. Enter a **Template name**, choose who can use it (**Organization** or **Public**), add
+**Instructions** on how to set it up (or click **Generate with AI**), optional **Tags** and files, and click
+**Submit for approval**. Agents it calls and AI nodes it uses must already be approved templates. Once approved, the
+template appears in the [Library](/workspace/build/library).
+
+## Archive or delete an agent
+
+- **Archive** hides an agent you no longer use but want to keep. Archiving detaches the agent's queues, triggers,
+  machines and shared resources, and they are not reattached when you choose **Unarchive**. An agent with a published
+  version that isn't archived can't be archived: an Orchestrator manager first disables that version in
+  [Published](/workspace/orchestrator/published-agents) with **Also archive this agent** turned on.
+- **Delete** removes the agent permanently. Only owners can delete.
+
+To see archived agents, turn on **Archived** next to the search box. It shows how many there are.
+
+<Callout type="warning">
+  Deleting an agent can't be undone. Archive it instead if you might need it again.
+</Callout>
+
+## Run an agent assigned to you
+
+The **Assigned** list shows the automation agents assigned to your machines and the chat and voice agents shared with
+you. Each row has a **Run** action:
+
+| Agent type       | Run action                                                                                                                                                      |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Automation agent | **Execute** opens the form to start a job. **Abort** stops a job that is running. **Status** shows the machine's live status, for example **Running** or **Offline**. |
+| Chat agent       | **Open chat** opens the agent on the [Home](/workspace/home) page so you can chat with it.                                                                      |
+| Voice agent      | **Start call** opens a call with the agent in your browser.                                                                                                     |
+
+Assigning agents to machines is done in Orchestrator. See [Machines](/workspace/orchestrator/machines) and
+[Published](/workspace/orchestrator/published-agents).
+
+<Callout type="info">
+  Links saved from earlier versions of the workspace still work. An old **Assist › Agents** link opens
+  **Agents** in the sidebar. An old **Assist › Voice** link (`/assist/voice`) opens a page that lists the published voice
+  agents shared with you, with who speaks first; pick one to start a hands-free call. That page isn't in Community
+  Edition.
+</Callout>
+
+## The list
+
+Switch between cards and a table with the toggle next to **Create**. In the table, these columns are available.
+**Select row**, **Access** and **Created on** are hidden at first; turn them on from **View**.
+
+| Column         | What it shows                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------ |
+| **Agent**      | The name, version, **Published** mark, last update and queues. Click it to open the agent. |
+| **Type**       | **Automation agent**, **Chat agent** or **Voice agent**.                                   |
+| **Platform**   | Where the agent can run: **Cloud & Windows**, or **Windows** when it uses desktop nodes.   |
+| **Access**     | Your access: **Owner**, **Can edit** or **Can view**.                                      |
+| **Created by** | Who created the agent.                                                                     |
+| **Created on** | When it was created.                                                                       |
+| **Status**     | Assigned list only: the live status of the machine an automation agent runs on.            |
+| **Run**        | Assigned list only: the run action.                                                        |
+
+Search matches agent and folder names, and includes agents inside folders, with a link to their folder. Filter by
+**Type**, **Platform** and **Access**, and sort from the sort menu.
+
+Each agent in the Build list has a **⋮** menu. The actions you see depend on your access:
+
+| Action                 | What it does                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **Open**               | Opens the agent in Agent Builder.                                                                            |
+| **Export**             | Downloads the agent as a JSON file you can import later.                                                     |
+| **View**               | Shows the agent's name, type and description.                                                                |
+| **Edit**               | Changes the name and description. **Disable agent** turns off an agent that is outdated or no longer needed. |
+| **Archive**            | Hides the agent. **Unarchive** brings it back.                                                               |
+| **Move to folder**     | Puts the agent in a folder, or in a new one.                                                                 |
+| **Remove from folder** | Returns the agent to the top level.                                                                          |
+| **Share**              | Gives people access to the agent.                                                                            |
+| **Delete**             | Removes the agent permanently.                                                                               |
+| **Remove access**      | For an agent shared with you: removes it from your list.                                                     |
+
+When you select several agents, the action bar offers **Move to**, **Export CSV** (the selected rows' visible
+columns) and **Delete**.
+
+## Good practice
+
+- Give agents names that say what they do, such as `Invoice intake`, and fill in the description.
+- Use one folder per process or team so colleagues find agents quickly.
+- Export an agent before a large change if you want a copy you can import again.
+- Share with **Can view** unless the person needs to change the agent.
+- Archive agents you no longer use instead of deleting them.
+
+## Troubleshooting
+
+| Problem                                           | Likely cause                                              | What to do                                                                        |
+| ------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| **Create** is missing.                            | You don't have the Developer role, or **Archived** is on. | Turn off **Archived**, or ask a Tenant administrator for the Developer role.      |
+| You can't find an agent a colleague built.        | It isn't shared with you, or it is in another space.      | Ask the owner to share it, and check the space you are in.                        |
+| "Cannot archive this agent"                       | The agent has a published version that isn't archived.   | Ask an Orchestrator manager to disable and archive that version in **Published**. |
+| You can't move an agent into a folder.            | You have **Can view** access only.                        | Ask the owner for **Can edit** access.                                            |
+| An imported agent's **Call Agent** node is empty. | Imports never relink called agents.                       | Open the node and choose the agent to call.                                       |
+| An assigned automation agent shows **Offline**.   | The machine it is assigned to isn't connected.            | Start the Desktop App on that machine. See [Desktop App](/desktop-app).           |
+
+## Related
+
+- [Quickstart](/get-started): build, test and publish a first agent.
+- [Agent Builder](/agent-builder): the nodes you build agents from.
+- [Library](/workspace/build/library): start from a template.
+- [Published](/workspace/orchestrator/published-agents): run and manage published agents.
+- [Sharing and agent access](/workspace/configure/sharing-and-access): how sharing works across items.

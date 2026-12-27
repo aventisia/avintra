@@ -1,0 +1,74 @@
+---
+title: Multi-tenant console
+description: The Multi-tenant console is where super administrators run the platform for every tenant, from tenants and plans to shared credentials, skills and tools.
+---
+
+import { Callout } from "nextra/components";
+
+# Multi-tenant console
+
+The Multi-tenant console is where super administrators manage what every tenant on the platform shares. The
+[Admin console](/workspace/admin) runs one tenant; the Multi-tenant console runs all of them.
+
+- **On Avintra Cloud**, it's how the Aventisia team operates the platform: creating tenants for customers, selling
+  plans, setting credit prices, approving public templates, sending announcements and answering support tickets.
+- **On Enterprise**, your organization's super administrator uses it to look after what all your tenants share:
+  announcements, the platform's model provider keys, and the skills and tools libraries.
+
+Community Edition has no Multi-tenant console.
+
+## Open the console
+
+Open the account menu at the bottom of the sidebar. Under **Administration**, choose **Multi-tenant console**. The
+console's pages then appear in the sidebar. You see this entry only if you have the Super administrator role.
+
+If the entry is missing although you are a super administrator, open **Roles** in the same menu and make sure
+**Super administrator** is selected. **Roles** chooses which of your roles' menus the sidebar shows; it doesn't
+change what you're allowed to do.
+
+## Pages in this section
+
+| Page                                                          | What you do there                                                                   | Available in              |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------- |
+| [Tenants](/workspace/multi-tenant/tenants)                    | Create, change, disable and delete tenants, switch into one, set fixed credits.     | Avintra Cloud             |
+| [Approvals](/workspace/multi-tenant/approvals)                | Approve or reject templates submitted for every tenant's Library.                   | Avintra Cloud             |
+| [Notifications](/workspace/multi-tenant/notifications)        | Send announcements to users across tenants, now or on a schedule.                   | Avintra Cloud, Enterprise |
+| [Credentials](/workspace/multi-tenant/credentials)            | Store the platform's model provider keys, used when a tenant has no key of its own. | Avintra Cloud, Enterprise |
+| [Skills library](/workspace/multi-tenant/skills-library)      | Curate the global skills every tenant gets, and switch one off for everyone.        | Avintra Cloud, Enterprise |
+| [Tool library](/workspace/multi-tenant/tool-library)          | Decide which library tools tenants can switch on, and switch one off for everyone.  | Avintra Cloud, Enterprise |
+| [Subscription plans](/workspace/multi-tenant/subscription-plans) | Define the plans tenants buy: price, included credits and limits.                | Avintra Cloud             |
+| [Credit plans](/workspace/multi-tenant/credit-plans)          | Set what each billable service costs in credits.                                    | Avintra Cloud             |
+| [Support](/workspace/multi-tenant/support)                    | Handle the support tickets tenants raise.                                           | Avintra Cloud             |
+
+Every page is for super administrators only.
+
+## How the pages fit together
+
+1. **A customer becomes a tenant** on the [Tenants](/workspace/multi-tenant/tenants) page. The tenant's
+   administrator then sets it up in the [Admin console](/workspace/admin).
+2. **The tenant buys a plan** from those defined in [Subscription plans](/workspace/multi-tenant/subscription-plans).
+   The plan sets its credits and limits.
+3. **The tenant uses credits** as its agents run. [Credit plans](/workspace/multi-tenant/credit-plans) set the price
+   of each service, and agents' model calls run on the platform keys stored in
+   [Credentials](/workspace/multi-tenant/credentials).
+4. **Every tenant shares the libraries.** The [Skills library](/workspace/multi-tenant/skills-library) and
+   [Tool library](/workspace/multi-tenant/tool-library) decide what tenants can offer their agents, and
+   [Approvals](/workspace/multi-tenant/approvals) decides which public templates reach every tenant's Library.
+5. **You stay in touch** with [Notifications](/workspace/multi-tenant/notifications) and answer requests in
+   [Support](/workspace/multi-tenant/support).
+
+## Viewing another tenant
+
+On Avintra Cloud, **Switch tenant** on the [Tenants](/workspace/multi-tenant/tenants#switch-into-a-tenant) page opens
+a tenant's workspace so you can see what its users see. While you're in another tenant, the header shows a
+**Viewing • tenant name** badge with that tenant's name. To return to your own tenant, log out and sign in again.
+
+<Callout type="warning">
+  The badge doesn't mean the tenant is read-only. Anything you change while it's showing is changed for that tenant.
+</Callout>
+
+## Related
+
+- [Admin console](/workspace/admin): the settings of a single tenant.
+- [Roles and permissions](/get-started/roles-and-permissions): what the Super administrator role can do.
+- [Editions](/get-started/editions): what Avintra Cloud, Enterprise and Community Edition include.

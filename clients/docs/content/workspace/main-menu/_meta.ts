@@ -2,13 +2,13 @@ import type { MetaRecord } from "nextra";
 
 const meta: MetaRecord = {
   index: {
-    title: "Overview",
+    display: "hidden",
   },
   agents: {
-    title: "Agents",
+    display: "hidden",
   },
   support: {
-    title: "Support",
+    display: "hidden",
   },
 };
 

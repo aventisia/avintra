@@ -1,0 +1,118 @@
+---
+title: Voice
+description: Turn Dictation and Read aloud on or off in Home chat for your whole workspace, and choose the speech models they use.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Voice
+
+**Voice** controls two speech features of Home chat for everyone in your workspace: **Dictation**, which turns
+what a person says into a typed message, and **Read aloud**, which speaks the agent's replies. You decide whether
+each feature is available and which model it uses.
+
+<PageInfo
+  where="Admin console › Voice"
+  roles="Tenant administrator"
+  editions="All editions"
+/>
+
+## How it works
+
+- **The settings apply to Home chat.** People see a **Dictate** button for Dictation and a **Read aloud** button
+  for replies. Turning a feature off removes it for everyone in the workspace.
+- **They don't change voice agents.** A voice agent's speech settings are part of the agent and are set in Agent
+  Builder. Phone numbers and the website voice widget are set up in [Telephony](/workspace/admin/telephony).
+- **Each feature has a built-in choice that always works.** Dictation can use the **Platform model**, which runs
+  on Aventisia platform credits. Read aloud can use the **Browser voice**, the speech built into the person's
+  device. Neither needs a model provider.
+- **Other models come from Models.** To use a model from a provider such as OpenAI or ElevenLabs, the provider
+  must be connected in [Models](/workspace/admin/models) with a working credential, and the model must be enabled
+  there for speech-to-text or text-to-speech.
+- **Both features are on by default.** Until you save a choice, Dictation uses the first speech-to-text model
+  enabled on **Models**, or the **Platform model** if there is none, and Read aloud uses the **Browser voice**.
+
+## Change the voice settings
+
+<Steps>
+
+### Open Voice
+
+Go to **Admin console › Voice**.
+
+### Set up Dictation
+
+Under **Dictation**, turn **Enabled** on or off. If it is on, pick a **Speech-to-text model**: the **Platform
+model** or one of the models enabled on **Models**.
+
+### Set up Read aloud
+
+Under **Read aloud**, turn **Enabled** on or off. If it is on, pick a **Text-to-speech model**: the **Browser
+voice** or one of the models enabled on **Models**.
+
+### Save
+
+Click **Save changes**. Avintra confirms with "Voice settings saved."
+
+</Steps>
+
+## Fields
+
+| Field                    | Description                                                                                                       |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| **Enabled** (Dictation)  | Lets people dictate messages in Home chat with the **Dictate** button.                                            |
+| **Speech-to-text model** | The model Home chat transcribes with. **Platform model** or a speech-to-text model enabled on **Models**.         |
+| **Enabled** (Read aloud) | Lets people hear replies in Home chat with the **Read aloud** button.                                             |
+| **Text-to-speech model** | The model Home chat reads replies with. **Browser voice** or a text-to-speech model enabled on **Models**.        |
+
+Models that work well for these features have a **Recommended** badge in the list, for example
+`gpt-4o-mini-transcribe` and `scribe_v2` for Dictation, and `gpt-4o-mini-tts` and `eleven_multilingual_v2` for
+Read aloud.
+
+## When a saved model stops working
+
+If the model you saved can no longer be used, the page shows **Saved Dictation model is not in effect** or
+**Saved Read aloud model is not in effect**, with the reason. Home chat keeps working in the meantime:
+
+- Dictation falls back to the default: the first speech-to-text model enabled on **Models**, or the **Platform
+  model**.
+- Read aloud falls back to the **Browser voice**.
+
+The reasons are:
+
+| Reason in the warning                                  | What to do                                                                       |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Its provider is missing.                               | Choose another model and save.                                                   |
+| Its provider is disabled or removed on **Models**.     | Turn the provider back on in **Models**, or choose another model.                |
+| It is no longer enabled for speech-to-text or text-to-speech on **Models**. | Enable the model again on **Models**, or choose another model.  |
+| Its credential is disabled or missing.                 | Fix the provider's credential in **Models**, or choose another model.            |
+
+<Callout type="info">
+  The warning stays until you save a new choice or fix the model on **Models**. Avintra keeps your saved choice, so
+  once the model works again, Home chat uses it without another save.
+</Callout>
+
+## Good practice
+
+- Start with the **Platform model** and the **Browser voice** to try the features, then move to a recommended
+  model if you need better accuracy or a more natural voice.
+- Check this page after you change providers or credentials on **Models**, so a fallback doesn't go unnoticed.
+- Turn Dictation off if people in your organization must not send speech to an outside service.
+
+## Troubleshooting
+
+| Problem                                                      | Likely cause                                                                     | What to do                                                                                  |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| The model you want isn't in the list.                        | The model isn't enabled on **Models**, or its provider has no working credential. | Enable the model for speech-to-text or text-to-speech in [Models](/workspace/admin/models). |
+| "No speech-to-text models are enabled on Models yet."        | No provider on **Models** has a speech-to-text model enabled.                    | Use the **Platform model**, or enable a model on **Models**.                                |
+| "No text-to-speech models are enabled on Models yet."        | No provider on **Models** has a text-to-speech model enabled.                    | Use the **Browser voice**, or enable a model on **Models**.                                 |
+| Saving fails with "The chosen Dictation provider is disabled or not set up on Models." or a similar message for Read aloud. | The provider or model changed on **Models** after the page loaded. | Refresh the page and choose a model that is available.                                      |
+| People don't see the **Dictate** or **Read aloud** button.   | The feature is turned off here.                                                  | Turn **Enabled** on for the feature and save.                                               |
+| "Couldn't load voice settings"                               | The settings couldn't be read.                                                   | Refresh the page to try again.                                                              |
+
+## Related
+
+- [Models](/workspace/admin/models): connect providers and enable speech models.
+- [Credentials](/workspace/admin/credentials): the keys model providers use.
+- [Telephony](/workspace/admin/telephony): phone numbers and the website voice widget.
+- [Home](/workspace/home): where people use Dictation and Read aloud.

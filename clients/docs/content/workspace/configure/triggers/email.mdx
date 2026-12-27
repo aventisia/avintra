@@ -1,0 +1,158 @@
+---
+title: Email triggers
+description: Start agents when a new email arrives in a Microsoft 365 mailbox or folder, through a Microsoft Graph subscription that you renew.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Email triggers
+
+An email trigger watches a Microsoft 365 mailbox and starts one or more agents each time a new email arrives. Use it
+for mailbox-driven work, such as reading invoices sent to `invoices@company.com` or sorting support requests.
+
+<PageInfo
+  where="Configure › Triggers › Email"
+  roles="Orchestrator manager, Developer"
+  editions="All editions"
+/>
+
+## How it works
+
+- **Microsoft tells Avintra about new mail.** When you save the trigger, Avintra creates a Microsoft Graph
+  subscription for new messages in the mailbox (or in one folder of it). Each time Microsoft reports a new message,
+  Avintra creates a job for every agent the trigger runs.
+- **The subscription expires.** Microsoft 365 subscriptions last at most three days (4,320 minutes). After **Expires
+  on**, Microsoft stops sending notifications and the trigger stops starting agents until you renew it. See
+  [Keep the trigger running](#keep-the-trigger-running).
+- **The trigger uses a Vault credential.** Avintra connects to the mailbox with an **Outlook** credential from the
+  [Vault](/workspace/configure/vault) that holds a Microsoft Entra app registration.
+- **The agent gets the message's ID, not the message.** The trigger passes identifiers the agent uses to fetch the
+  email. See [Data the agent receives](#data-the-agent-receives).
+- **Every new email counts.** The trigger can't filter by sender, subject or attachment. To act only on some emails,
+  check the message in the agent and end the run early, or point the trigger at a folder that a mailbox rule fills.
+
+Microsoft 365 is the only provider.
+
+## Before you start
+
+You need an **Outlook** credential in the Vault with the **Client Id**, **Client Secret** and **Directory (tenant)
+ID** of a Microsoft Entra app registration. The app needs the Microsoft Graph **application** permission to read
+mail (such as `Mail.Read`), with admin consent, because the trigger signs in as the app, not as a person. Ask your
+Microsoft 365 administrator to set this up.
+
+The agent also needs a machine: jobs started by an email trigger run on a machine assigned to the agent in
+**Orchestrator › Published**.
+
+## Create an email trigger
+
+<Steps>
+
+### Open email triggers
+
+Go to **Configure › Triggers › Email** and make sure **Dev** is selected next to the **Configure** heading. You
+can't create triggers in **Prod**.
+
+### Name the trigger and connect the mailbox
+
+Click **Create** and enter a **Unique name**. Leave **Provider** on **Microsoft 365** and pick the **Credential**.
+Enter the **Mailbox** to watch, such as `invoices@company.com`, and the **Folder**: **Inbox** by default.
+
+### Set the subscription
+
+Pick the **Timezone** used to show the expiry, and enter the **Subscription period (minutes)**, up to `4320`.
+**Expires on** is worked out for you.
+
+### Choose the agents
+
+In **Agents**, search for an agent by name and pick the version to run.
+
+### Save
+
+Click **Create trigger**. Avintra creates the Graph subscription straight away. If Microsoft rejects it, the error
+message from Microsoft is shown and nothing is saved.
+
+</Steps>
+
+## Fields
+
+| Field                             | Description                                                                                                                                                  | Required |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| **Unique name**                   | Up to 255 characters: letters, numbers, spaces, underscores (`_`) and hyphens (`-`). Can't be changed after creation.                                       | Yes      |
+| **Provider**                      | **Microsoft 365**. Can't be changed after creation.                                                                                                          | Yes      |
+| **Credential**                    | The Outlook credential used to connect. Can't be changed after creation.                                                                                    | Yes      |
+| **Mailbox**                       | The email address of the mailbox to watch. Can't be changed after creation.                                                                                 | Yes      |
+| **Folder**                        | The folder to watch, **Inbox** by default. Use a standard folder name such as `Inbox`, or a folder ID. Leave it empty to watch the whole mailbox. Can't be changed after creation. | No       |
+| **Timezone**                      | The time zone used to show **Expires on**.                                                                                                                   | Yes      |
+| **Subscription period (minutes)** | How long the subscription lasts, from 1 to 4,320 minutes (three days).                                                                                       | Yes      |
+| **Expires on**                    | When the subscription ends. Read-only: worked out from the subscription period.                                                                             | Yes      |
+| **Agents**                        | The agent versions to run for each new email.                                                                                                                | Yes      |
+| **Resubscribe**                   | Records that the subscription should be renewed. See the note in [Keep the trigger running](#keep-the-trigger-running).                                     | No       |
+| **Disable trigger**               | Shown when you edit a trigger. See the note in [Keep the trigger running](#keep-the-trigger-running).                                                       | No       |
+
+## Data the agent receives
+
+Each job gets these input arguments:
+
+```json
+{
+  "triggeredBy": "email-trigger",
+  "resource": "Users/<user-id>/Messages/<message-id>",
+  "userId": "<user-id>",
+  "messageId": "<message-id>"
+}
+```
+
+Use `messageId` with an Outlook node in the agent to read the email, its sender and its attachments. See the
+[Agent Builder reference](/agent-builder).
+
+<Callout type="info">
+  Microsoft can report several new emails in one notification. In that case only the first email starts a job.
+</Callout>
+
+## Keep the trigger running
+
+The **View** panel shows the subscription's status: **Active**, **Expired** or **Disabled**.
+
+To renew, open **Edit**, change the **Subscription period (minutes)** so that **Expires on** moves forward from now,
+and click **Save changes**. An expired subscription is created again when you save. You can't move **Expires on**
+earlier than it already is.
+
+<Callout type="warning">
+  Avintra doesn't yet renew subscriptions on its own, even with **Resubscribe** turned on, and **Disable trigger**
+  doesn't yet stop new emails from starting agents. To keep a trigger working, renew it before **Expires on**. To
+  stop it, remove its agents or delete the trigger.
+</Callout>
+
+## The list
+
+The page lists your own email triggers and the ones shared with you.
+
+| Column       | What it shows                  |
+| ------------ | ------------------------------ |
+| **Name**     | The trigger's name.            |
+| **Account**  | The mailbox being watched.     |
+| **Provider** | The email provider.            |
+| **Agent(s)** | The agents the trigger starts. |
+
+**Folder**, **Timezone**, **Expiry date**, **Created by**, **Created on**, **Last modified by** and **Last modified
+on** are hidden by default; turn them on from **View**.
+
+Each row's **⋮** menu offers **View**, **Edit**, **Share**, **Delete** and **Remove access**, depending on your
+access. Deleting a trigger also removes its Graph subscription.
+
+## Troubleshooting
+
+| Problem                                         | Likely cause                                                                                      | What to do                                                                                                        |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Saving fails with a Microsoft error.            | The app registration lacks the mail permission or admin consent, or the credential's values are wrong. | Check the app's Graph application permissions and the credential's **Client Id**, **Client Secret** and **Directory (tenant) ID**. |
+| The trigger worked, then stopped.               | The subscription expired.                                                                         | Renew it as described in [Keep the trigger running](#keep-the-trigger-running).                                   |
+| Emails arrive but no job runs.                  | No machine assigned to the agent was online and free.                                             | Check **Orchestrator › Machines** and the agent's machines in **Orchestrator › Published**.                       |
+| The agent runs for emails you don't care about. | Email triggers can't filter.                                                                      | Filter in the agent, or watch a folder that a mailbox rule fills.                                                 |
+| The **Credential** list is empty.               | No Outlook credential exists, or none is shared with you.                                         | Create one in the [Vault](/workspace/configure/vault), or ask its owner to share it.                              |
+
+## Related
+
+- [Triggers](/workspace/configure/triggers): how triggers start agents, sharing, and Dev and Prod.
+- [Vault](/workspace/configure/vault): the Outlook credential the trigger uses.
+- [Message triggers](/workspace/configure/triggers/message): start agents from Microsoft Teams messages.
+- [Jobs](/workspace/orchestrator/jobs): follow the jobs a trigger creates.

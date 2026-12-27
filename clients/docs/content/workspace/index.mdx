@@ -1,39 +1,121 @@
-# Overview
+---
+title: Workspace overview
+description: A tour of the Avintra workspace, from the sidebar and space switcher to Dev and Prod, the help panel and the account menu.
+---
 
-**Avintra** is your centralized command center for managing everything related to AI and automation.
-From building and deploying AI Agents and Models to monitoring support tickets and orchestrating services like machines, queues, and executions Avintra puts it all in one place.
+import { Callout } from "nextra/components";
 
-It also enables centralized governance by allowing you to manage licenses and credits across the organization, ensuring visibility, control, and scalability as your AI footprint grows.
+# Workspace overview
 
-## Main Menu
+The workspace is the web app where you do almost everything in Avintra: chat with the assistant, build agents, set
+up the resources they use, run them in production and administer your organization. Builders open agents from here
+in Agent Builder, and Windows machines connect through the [Desktop App](/desktop-app).
 
-The **Main Menu** in the Avintra interface provides quick access to the platform's core features:
+What you see depends on your [roles](/get-started/roles-and-permissions) and your
+[edition](/get-started/editions). This page walks through the parts every screen shares.
 
-- **Agents**  
-  Navigate to and manage virtual agents within the workspace. This section typically includes tools to create, configure, and monitor agent activities.
+## The sidebar
 
-- **Support**  
-  Get help and assistance, access documentation, or contact support services for troubleshooting and guidance.
+The sidebar on the left has, from top to bottom:
 
-This menu is designed for easy navigation and efficient workflow management.
+| Part                 | What it is for                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Space switcher**   | The space you are working in. See [Spaces](#spaces).                                                    |
+| **New**              | Starts a new chat with the Avintra assistant on [Home](/workspace/home).                               |
+| Build pages          | **Agents**, **Queues**, **Library** and **Artifacts**, the pages where work starts. See [Build](/workspace/build). |
+| **Configure**        | The resources agents use. Opens the Configure pages with their own menu. See [Configure](/workspace/configure). |
+| **Orchestrator**     | Running agents in production. Opens the Orchestrator pages. See [Orchestrator](/workspace/orchestrator). |
+| Chats                | Your recent Home chats, with search, projects and archived chats.                                      |
+| **Credits left**     | Avintra Cloud only: your organization's credit balance. See [Editions and plans](/get-started/editions#credits). |
+| Your name            | Opens the account menu. See [The account menu](#the-account-menu).                                     |
 
-## Orchestrator
+Click the arrow on the sidebar's edge to collapse it to icons, or to expand it again.
 
-- **Orchestrator tools:** Quick access to:
-  The Orchestrator is the command center of Avintra it allows you to manage, schedule, and monitor all live automations and AI agents in production. From assigning tasks to machines, managing queues and triggers, to tracking executions and accessing secure resources like keys and secrets, Orchestrator ensures your operations run smoothly, reliably, and at scale.
-  It provides complete visibility and control over how your agents perform across the organization.
+When you open **Configure**, **Orchestrator**, **Admin console** or **Multi-tenant console**, a second menu appears
+next to the sidebar with that section's pages, grouped under the section's heading.
 
-      - Machines
-      - Queues
-      - Triggers
-      - Executions
-      - Key Store
-      - Vault
+## The top bar
 
-## Admin
+- **Search** (**Search pages, actions and chats…**) finds pages you can open, your chats and quick actions such as
+  **My account**, **Notifications** and **Download desktop app**. Tenant administrators also find the
+  **Get started guide** here.
+- **Help** (the **?** button, or press **?**) opens the help panel. See [Help in the app](#help-in-the-app).
+- The trail next to the space switcher shows where you are.
 
-- **Admin:** Quick access to:
-  - Tenant
-  - Licenses & credits
-  - Billing
-  - Users
+## Spaces
+
+A space groups people and their work, for example one space per team or project. Agents, folders, credentials,
+queues and other resources belong to a space, so switching space changes what you see on every page.
+
+- Every organization has a **Central** space, which everyone can use. It is the default and can't be removed.
+- The switcher lists **Central** and the spaces you have been added to. Avintra remembers your choice.
+- Switching space while a chat is open starts a new chat.
+- Tenant administrators create spaces and add people to them. See [Spaces](/workspace/admin/spaces).
+
+Community Edition and the Starter plan have only the Central space.
+
+## Dev and Prod
+
+The Configure pages have a **Dev** / **Prod** switch next to the **Configure** heading. It chooses which copy of
+your resources you see and change.
+
+- **Dev** is where you build and test. When you test a draft agent in Agent Builder, it uses **Dev** resources.
+- **Prod** holds the copies that published agents use. Publishing an agent copies the resources it uses from **Dev**
+  to **Prod**.
+- In **Prod**, a banner says "You're in PROD mode. Some actions are restricted." Nobody can create or delete
+  resources there, and only Orchestrator managers can edit them.
+
+Avintra remembers your choice. See [Dev and Prod](/workspace/configure/environments).
+
+<Callout type="warning">
+  Check the switch before you change a credential or key store value. Changing **Dev** doesn't affect published
+  agents, and changing **Prod** affects them immediately.
+</Callout>
+
+## The account menu
+
+Click your name at the bottom of the sidebar to open the account menu. It shows your email and organization, and
+offers:
+
+| Item                       | What it does                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------------ |
+| **My account**             | Your profile, email, password and signed-in devices. See [My account](/workspace/my-account).    |
+| **Notifications**          | Announcements from your administrators and updates on tickets, credits and agents. A count shows unread ones. |
+| **Download desktop app**   | Downloads the Desktop App for Windows. See [Desktop App](/desktop-app).                          |
+| **Admin console**          | Tenant administrators: manage the organization. See [Admin console](/workspace/admin).           |
+| **Multi-tenant console**   | Super administrators: manage tenants and platform-wide settings. See [Multi-tenant console](/workspace/multi-tenant). |
+| **Roles**                  | Super administrators only: choose which of your roles are active.                               |
+| Theme                      | **System**, **Light** or **Dark**.                                                               |
+| **Log out**                | Signs you out of this browser.                                                                   |
+
+## Help in the app
+
+Click **?** at the top right, or press **?**, to open the help panel beside the page. It shows the guide for the page
+you are on. **All guides** lists every guide, and **View full docs** opens the matching page of these docs. Press
+**Esc** to close it.
+
+Tenant administrators of a new organization also see the **Get started** checklist each time they sign in: invite
+users, define spaces, save credentials, enable models and create a first agent. **Remind me later** hides it for a
+week and **Don't show again** hides it for good. Reopen it by searching for **Get started guide**.
+
+## Sections of the workspace
+
+| Section                                         | What it is for                                                                       | Who sees it                               |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------- |
+| [Home](/workspace/home)                         | Chat with the Avintra assistant and with chat agents shared with you.               | Everyone except Super administrators only |
+| [Build](/workspace/build)                       | Create agents, handle work items, start from templates, find your chat files.       | Developers, Users                         |
+| [Configure](/workspace/configure)               | Queues, triggers, key store, vault, knowledge bases, skills and tools for agents.   | Developers, Orchestrator managers; Tenant administrators and Users see some pages |
+| [Orchestrator](/workspace/orchestrator)         | Published agents, risk registry, machines, jobs, conversations and API keys.        | Orchestrator managers                     |
+| [Admin console](/workspace/admin)               | Users, spaces, models, voice, credentials, usage, approvals and settings.           | Tenant administrators                     |
+| [Multi-tenant console](/workspace/multi-tenant) | Tenants, plans, public templates and platform libraries.                            | Super administrators                      |
+| [My account](/workspace/my-account)             | Your own profile and sign-in settings.                                              | Everyone                                  |
+
+People can hold several roles, and they see every section any of their roles allows. The full matrix is in
+[Roles and permissions](/get-started/roles-and-permissions).
+
+## Related
+
+- [Quickstart](/get-started): build, test and publish a first agent.
+- [Key concepts](/get-started/key-concepts): the terms used across the workspace.
+- [Roles and permissions](/get-started/roles-and-permissions): who sees what.
+- [Sign in](/get-started/sign-in): sign-in methods and account security.

@@ -1,0 +1,168 @@
+---
+title: Message triggers
+description: Start agents when a new Microsoft Teams message is posted in a channel or chat, through a Microsoft Graph subscription that you renew.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Message triggers
+
+A message trigger watches Microsoft Teams and starts one or more agents each time a new message is posted in the
+channel or chat you choose. Use it to react to requests in a support channel, or to messages sent to a chat.
+
+<PageInfo
+  where="Configure › Triggers › Message"
+  roles="Orchestrator manager, Developer"
+  editions="All editions"
+/>
+
+## How it works
+
+- **The trigger listens to Microsoft Teams.** When you save it, Avintra creates a Microsoft Graph subscription for
+  new messages on the **Resource** you pick: one channel, one chat, or all chats or channels the app can read. Each
+  time Microsoft reports a new message, Avintra creates a job for every agent the trigger runs.
+- **The subscription expires.** Microsoft 365 subscriptions last at most three days (4,320 minutes). After **Expires
+  on**, the trigger stops starting agents until you renew it. See [Keep the trigger running](#keep-the-trigger-running).
+- **The trigger uses a Vault credential.** Avintra connects with a Microsoft 365 credential (an **Outlook** credential
+  in the [Vault](/workspace/configure/vault)) that holds a Microsoft Entra app registration.
+- **The agent gets the message's ID, not the message.** See [Data the agent receives](#data-the-agent-receives).
+- **Every new message counts.** The trigger can't filter by sender or text. Check the message in the agent and end
+  the run early when it isn't relevant.
+
+Microsoft 365 is the only provider.
+
+## Before you start
+
+You need an **Outlook** credential in the Vault with the **Client Id**, **Client Secret** and **Directory (tenant)
+ID** of a Microsoft Entra app registration. The trigger signs in as the app, so the app needs Microsoft Graph
+**application** permissions for the resource you watch, with admin consent: for example `ChannelMessage.Read.All` for
+channel messages or `Chat.Read.All` for chats. Microsoft treats the tenant-wide **getAllMessages** resources as
+protected APIs that can need extra approval from Microsoft; check with your Microsoft 365 administrator.
+
+The agent also needs a machine: jobs started by a message trigger run on a machine assigned to the agent in
+**Orchestrator › Published**.
+
+## Create a message trigger
+
+<Steps>
+
+### Open message triggers
+
+Go to **Configure › Triggers › Message** and make sure **Dev** is selected next to the **Configure** heading. You
+can't create triggers in **Prod**.
+
+### Name the trigger and pick the credential
+
+Click **Create** and enter a **Unique name**. Leave **Provider** on **Microsoft 365** and pick the **Credential**.
+
+### Choose what to watch
+
+Pick a **Resource** from the list in [Resources](#resources). If it contains IDs in braces, such as
+`{team-id}`, enter them in **Resource ID(s)**, separated by `/` in the same order, for example
+`19ab…-team/19:4c…@thread.tacv2`.
+
+### Set the subscription
+
+Pick the **Timezone** used to show the expiry, and enter the **Subscription period (minutes)**, up to `4320`.
+**Expires on** is worked out for you.
+
+### Choose the agents and save
+
+In **Agents**, search for an agent by name and pick the version to run. Click **Create trigger**. If Microsoft
+rejects the subscription, its error message is shown and nothing is saved.
+
+</Steps>
+
+## Resources
+
+| Resource                                                          | What it watches                                       | Resource ID(s)         |
+| ----------------------------------------------------------------- | ----------------------------------------------------- | ---------------------- |
+| `/teams/{team-id}/channels/{channel-id}/messages`                 | New messages in one channel.                          | `team-id/channel-id`   |
+| `/teams/getAllMessages`                                           | New messages in every channel the app can read.       | None                   |
+| `/chats/{chat-id}/messages`                                       | New messages in one chat.                             | `chat-id`              |
+| `/chats/getAllMessages`                                           | New messages in every chat the app can read. The default. | None               |
+| `/users/{user-id}/chats/getAllMessages`                           | New messages in every chat one person takes part in.  | `user-id`              |
+| `/appCatalogs/teamsApps/{app-id}/installedToChats/getAllMessages` | New messages in chats where a given Teams app is installed. | `app-id`         |
+
+## Fields
+
+| Field                             | Description                                                                                                              | Required |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------- |
+| **Unique name**                   | Up to 255 characters: letters, numbers, spaces, underscores (`_`) and hyphens (`-`). Can't be changed after creation.   | Yes      |
+| **Provider**                      | **Microsoft 365**. Can't be changed after creation.                                                                      | Yes      |
+| **Credential**                    | The Microsoft 365 credential used to connect. Can't be changed after creation.                                          | Yes      |
+| **Resource**                      | What to watch. See [Resources](#resources). Can't be changed after creation.                                            | Yes      |
+| **Resource ID(s)**                | The IDs the resource needs, separated by `/`. Required when the resource contains IDs. Can't be changed after creation. | Depends  |
+| **Timezone**                      | The time zone used to show **Expires on**.                                                                               | Yes      |
+| **Subscription period (minutes)** | How long the subscription lasts, from 1 to 4,320 minutes (three days).                                                   | Yes      |
+| **Expires on**                    | When the subscription ends. Read-only: worked out from the subscription period.                                         | Yes      |
+| **Agents**                        | The agent versions to run for each new message.                                                                          | Yes      |
+| **Resubscribe**                   | Records that the subscription should be renewed. See [Keep the trigger running](#keep-the-trigger-running).             | No       |
+| **Disable trigger**               | Shown when you edit a trigger. See [Keep the trigger running](#keep-the-trigger-running).                               | No       |
+
+## Data the agent receives
+
+Each job gets these input arguments:
+
+```json
+{
+  "triggeredBy": "message-trigger",
+  "resource": "chats('<chat-id>')/messages('<message-id>')",
+  "chatId": "<chat-id>",
+  "messageId": "<message-id>"
+}
+```
+
+`chatId` is filled for chat messages and empty for channel messages; `resource` always holds Microsoft's full path
+to the message. Use these values with a Teams node in the agent to read the message. See the
+[Agent Builder reference](/agent-builder).
+
+<Callout type="info">
+  Microsoft can report several new messages in one notification. In that case only the first message starts a job.
+</Callout>
+
+## Keep the trigger running
+
+The **View** panel shows the subscription's status: **Active**, **Expired** or **Disabled**.
+
+To renew, open **Edit**, change the **Subscription period (minutes)** so that **Expires on** moves forward from now,
+and click **Save changes**. An expired subscription is created again when you save.
+
+<Callout type="warning">
+  Avintra doesn't yet renew subscriptions on its own, even with **Resubscribe** turned on, and **Disable trigger**
+  doesn't yet stop new messages from starting agents. Renew the trigger before **Expires on** to keep it working;
+  remove its agents or delete it to stop it.
+</Callout>
+
+## The list
+
+The page lists your own message triggers and the ones shared with you.
+
+| Column       | What it shows                  |
+| ------------ | ------------------------------ |
+| **Name**     | The trigger's name.            |
+| **Resource** | What the trigger watches.      |
+| **Provider** | The message provider.          |
+| **Agent(s)** | The agents the trigger starts. |
+
+**Resource ID(s)**, **Timezone**, **Expiry date**, **Created by**, **Created on**, **Last modified by** and **Last
+modified on** are hidden by default; turn them on from **View**.
+
+Each row's **⋮** menu offers **View**, **Edit**, **Share**, **Delete** and **Remove access**, depending on your
+access. Deleting a trigger also removes its Graph subscription.
+
+## Troubleshooting
+
+| Problem                                | Likely cause                                                                    | What to do                                                                                    |
+| -------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| "Expected 2 ID(s) separated by '/'"    | **Resource ID(s)** doesn't match the number of IDs in the resource.            | Enter one ID per `{…}` in the resource, in the same order.                                    |
+| Saving fails with a Microsoft error.   | The app lacks the Graph permission for the resource, or the IDs are wrong.     | Check the app's application permissions and admin consent, and the team, channel or chat IDs. |
+| The trigger worked, then stopped.      | The subscription expired.                                                       | Renew it as described in [Keep the trigger running](#keep-the-trigger-running).               |
+| Messages arrive but no job runs.       | No machine assigned to the agent was online and free.                           | Check **Orchestrator › Machines** and the agent's machines in **Orchestrator › Published**.   |
+
+## Related
+
+- [Triggers](/workspace/configure/triggers): how triggers start agents, sharing, and Dev and Prod.
+- [Email triggers](/workspace/configure/triggers/email): start agents from new emails.
+- [Vault](/workspace/configure/vault): the credential the trigger uses.
+- [Jobs](/workspace/orchestrator/jobs): follow the jobs a trigger creates.
