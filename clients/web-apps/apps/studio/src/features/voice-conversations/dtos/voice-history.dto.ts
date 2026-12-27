@@ -112,6 +112,7 @@ export interface VoiceHistoryUsageDto {
   inputTokens: number;
   outputTokens: number;
   isPartial: boolean;
+  models?: string[];
 }
 
 export interface VoiceHistoryEndDto {

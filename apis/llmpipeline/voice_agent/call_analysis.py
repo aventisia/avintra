@@ -141,6 +141,7 @@ class CallAnalysis:
         await self._save(
             {
                 **outcome,
+                "model": str(self._settings.get("model") or ""),
                 "inputTokens": self._input_tokens,
                 "outputTokens": self._output_tokens,
             }

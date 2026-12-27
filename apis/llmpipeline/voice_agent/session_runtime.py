@@ -1712,7 +1712,9 @@ class VoiceSession:
         return marks
 
     def on_metrics_collected(self, event) -> None:
-        self.realtime_tokens.add(event)
+        self.realtime_tokens.add(
+            event, self.realtime_usage.model if self.realtime_usage is not None else ""
+        )
         if self.realtime_usage is not None:
             self.realtime_usage.on_metrics_collected(event)
         if self.stt_usage is not None:

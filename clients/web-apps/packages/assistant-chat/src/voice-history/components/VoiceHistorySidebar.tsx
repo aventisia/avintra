@@ -6,10 +6,7 @@ import {
   formatVoiceHistoryDateTime,
   formatVoiceHistoryElapsed,
 } from "../voice-history-adapter.util";
-import {
-  type VoiceHistoryConfigSection,
-  formatVoiceHistoryConfig,
-} from "../voice-history-config.util";
+import { formatVoiceHistoryConfig } from "../voice-history-config.util";
 import {
   formatVoiceHistoryOverview,
   formatVoiceHistorySeconds,
@@ -22,6 +19,8 @@ import type {
   VoiceHistoryToolSummary,
 } from "../voice-history.type";
 import { VoiceCallAnalysis } from "./VoiceCallAnalysis";
+import { VoiceCallUsage } from "./VoiceCallUsage";
+import { VoiceHistoryFacts, VoiceHistorySection } from "./VoiceHistorySection";
 
 const TABS = { overview: "Overview", events: "Events", config: "Config" } as const;
 
@@ -39,20 +38,6 @@ type Props = {
   onCloseInspect?: () => void;
 };
 
-const DetailSection = ({ title, rows }: VoiceHistoryConfigSection) => (
-  <section className="flex flex-col gap-1">
-    <h4 className="text-label font-medium uppercase text-muted-foreground">{title}</h4>
-    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-      {rows.map((row) => (
-        <div key={row.label} className="contents">
-          <dt className="text-2xs text-muted-foreground">{row.label}</dt>
-          <dd className="break-words text-2xs text-ink">{row.value}</dd>
-        </div>
-      ))}
-    </dl>
-  </section>
-);
-
 const ToolSummaries = ({
   tools,
   onSelectTool,
@@ -60,19 +45,18 @@ const ToolSummaries = ({
   tools: VoiceHistoryToolSummary[];
   onSelectTool?: (tool: VoiceHistoryToolSummary) => void;
 }) => (
-  <section className="flex flex-col gap-1">
-    <h4 className="text-label font-medium uppercase text-muted-foreground">Tools</h4>
-    {tools.length === 0 ? <p className="text-2xs text-ink">None used</p> : null}
-    <ul className="flex flex-col gap-px">
+  <VoiceHistorySection title="Tools">
+    {tools.length === 0 ? <p className="px-4 py-3 text-body-sm text-ink">None used</p> : null}
+    <ul className="divide-y divide-line">
       {tools.map((tool) => (
         <li key={tool.name}>
           <button
             type="button"
             onClick={() => onSelectTool?.(tool)}
-            className="-mx-2 flex w-[calc(100%+1rem)] flex-col rounded-sm px-2 py-1 text-left hover:bg-hover"
+            className="flex w-full flex-col gap-0.5 px-4 py-2.5 text-left hover:bg-hover"
           >
             <span className="w-full truncate text-body-sm font-medium text-ink">{tool.name}</span>
-            <span className="text-2xs tabular-nums text-muted-foreground">
+            <span className="text-xs tabular-nums text-muted-foreground">
               {tool.runs} {tool.runs === 1 ? "run" : "runs"} ·{" "}
               <span className={cn(tool.failures > 0 && "text-bad")}>{tool.failures} failed</span> ·
               average time {formatVoiceHistorySeconds(tool.averageMs).toLowerCase()}
@@ -81,7 +65,7 @@ const ToolSummaries = ({
         </li>
       ))}
     </ul>
-  </section>
+  </VoiceHistorySection>
 );
 
 export const VoiceHistorySidebar = ({
@@ -190,11 +174,12 @@ export const VoiceHistorySidebar = ({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {tab === "overview" ? (
-          <div className="flex flex-col gap-4 p-2">
+          <div className="flex flex-col gap-3 p-2">
             {overview.analysis ? <VoiceCallAnalysis analysis={overview.analysis} /> : null}
             {formatVoiceHistoryOverview(overview, callRows).map((section) => (
-              <DetailSection key={section.title} {...section} />
+              <VoiceHistoryFacts key={section.title} {...section} />
             ))}
+            <VoiceCallUsage tokens={overview.tokens} />
             <ToolSummaries tools={overview.tools} onSelectTool={onSelectTool} />
           </div>
         ) : tab === "events" ? (
@@ -231,7 +216,7 @@ export const VoiceHistorySidebar = ({
             ))}
           </ol>
         ) : (
-          <div className="flex flex-col gap-4 p-2">
+          <div className="flex flex-col gap-3 p-2">
             {session === null ? (
               <p className="text-body-sm text-muted-foreground">
                 Configuration was not recorded for this conversation
@@ -243,7 +228,7 @@ export const VoiceHistorySidebar = ({
                 </p>
                 {formatVoiceHistoryConfig(session.config as Record<string, unknown> | null).map(
                   (section) => (
-                    <DetailSection key={section.title} {...section} />
+                    <VoiceHistoryFacts key={section.title} {...section} />
                   ),
                 )}
               </>

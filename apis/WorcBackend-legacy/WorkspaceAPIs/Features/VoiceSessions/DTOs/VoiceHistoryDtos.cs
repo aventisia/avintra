@@ -316,6 +316,10 @@ public sealed class VoiceHistoryUsageDto
     /// <summary>Whether some replies reported no tokens.</summary>
     [JsonPropertyName("isPartial")]
     public bool IsPartial { get; init; }
+
+    /// <summary>The realtime models that used the tokens.</summary>
+    [JsonPropertyName("models")]
+    public List<string> Models { get; init; } = [];
 }
 
 /// <summary>What the AI reported about a finished call; unselected results are null.</summary>
@@ -374,6 +378,10 @@ public sealed class VoiceHistoryAnalysisDto
     /// <summary>The custom fields with their values.</summary>
     [JsonPropertyName("fields")]
     public List<VoiceHistoryAnalysisFieldDto> Fields { get; init; } = [];
+
+    /// <summary>The model that read the transcript, or null when it was not recorded.</summary>
+    [JsonPropertyName("model")]
+    public string? Model { get; init; }
 
     /// <summary>The input tokens the analysis used.</summary>
     [JsonPropertyName("inputTokens")]

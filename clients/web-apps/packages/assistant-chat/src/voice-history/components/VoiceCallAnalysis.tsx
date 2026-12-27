@@ -1,7 +1,7 @@
-import { cn } from "@avplatform/ui/lib";
-import type { ReactNode } from "react";
+import { Badge } from "@avplatform/ui/badge";
 
 import type { VoiceHistoryAnalysis } from "../voice-history.type";
+import { VoiceHistoryFact, VoiceHistorySection } from "./VoiceHistorySection";
 
 const FAILURE_LABELS: Record<string, string> = {
   no_conversation: "Not analyzed: there was not enough conversation.",
@@ -9,32 +9,30 @@ const FAILURE_LABELS: Record<string, string> = {
 };
 const DEFAULT_FAILURE_LABEL = "Not analyzed: the analysis failed.";
 
-const RESULT_LABELS: Record<string, { label: string; className?: string }> = {
-  resolved: { label: "Resolved", className: "text-ok" },
-  partly_resolved: { label: "Partly resolved", className: "text-warn" },
-  not_resolved: { label: "Not resolved", className: "text-bad" },
-  satisfied: { label: "Satisfied", className: "text-ok" },
-  neutral: { label: "Neutral" },
-  dissatisfied: { label: "Dissatisfied", className: "text-bad" },
-  met: { label: "Met", className: "text-ok" },
-  not_met: { label: "Not met", className: "text-bad" },
+const VERDICTS: Record<string, { label: string; variant: "completed" | "review" | "failed" }> = {
+  resolved: { label: "Resolved", variant: "completed" },
+  partly_resolved: { label: "Partly resolved", variant: "review" },
+  not_resolved: { label: "Not resolved", variant: "failed" },
+  satisfied: { label: "Satisfied", variant: "completed" },
+  dissatisfied: { label: "Dissatisfied", variant: "failed" },
+  met: { label: "Met", variant: "completed" },
+  not_met: { label: "Not met", variant: "failed" },
 };
 
-const Result = ({ value }: { value: string }) => {
-  const { label, className } = RESULT_LABELS[value] ?? { label: "Unclear" };
-  return <span className={cn("font-medium", className)}>{label}</span>;
+const Verdict = ({ value }: { value: string }) => {
+  const { label, variant } = VERDICTS[value] ?? {
+    label: value === "neutral" ? "Neutral" : "Unclear",
+    variant: "queued" as const,
+  };
+  return <Badge variant={variant}>{label}</Badge>;
 };
 
-const Entry = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div>
-    <dt className="break-words text-2xs text-muted-foreground">{label}</dt>
-    <dd className="whitespace-pre-line break-words text-body-sm text-ink">{children}</dd>
-  </div>
-);
+const Reason = ({ text }: { text?: string | null }) =>
+  text ? <p className="pt-1 text-body-sm text-muted-foreground">{text}</p> : null;
 
 const TextList = ({ items }: { items: string[] }) =>
   items.length ? (
-    <ul className="list-disc pl-4">
+    <ul className="list-disc space-y-1 pl-4">
       {items.map((item, index) => (
         <li key={index}>{item}</li>
       ))}
@@ -43,45 +41,39 @@ const TextList = ({ items }: { items: string[] }) =>
     "None"
   );
 
-const Reason = ({ text }: { text?: string | null }) =>
-  text ? <span className="block text-2xs text-muted-foreground">{text}</span> : null;
-
 const AnalysisResults = ({ analysis }: { analysis: VoiceHistoryAnalysis }) => (
-  <dl className="flex flex-col gap-2.5">
-    {analysis.summary != null && <Entry label="Summary">{analysis.summary}</Entry>}
-    {analysis.intent != null && <Entry label="Caller intent">{analysis.intent}</Entry>}
-    {analysis.resolution != null && (
-      <Entry label="Resolution">
-        <Result value={analysis.resolution} />
-      </Entry>
+  <dl className="flex flex-col gap-4 px-4 py-3 empty:hidden">
+    {analysis.summary != null && (
+      <VoiceHistoryFact label="Summary">{analysis.summary}</VoiceHistoryFact>
     )}
-    {analysis.satisfaction != null && (
-      <Entry label="Customer satisfaction">
-        <Result value={analysis.satisfaction} />
-        <Reason text={analysis.satisfactionReason} />
-      </Entry>
+    {analysis.intent != null && (
+      <VoiceHistoryFact label="Caller intent">{analysis.intent}</VoiceHistoryFact>
+    )}
+    {(analysis.resolution != null || analysis.satisfaction != null) && (
+      <div className="grid grid-cols-2 gap-6">
+        {analysis.resolution != null && (
+          <VoiceHistoryFact label="Resolution">
+            <Verdict value={analysis.resolution} />
+          </VoiceHistoryFact>
+        )}
+        {analysis.satisfaction != null && (
+          <VoiceHistoryFact label="Customer satisfaction">
+            <Verdict value={analysis.satisfaction} />
+            <Reason text={analysis.satisfactionReason} />
+          </VoiceHistoryFact>
+        )}
+      </div>
     )}
     {analysis.followUps != null && (
-      <Entry label="Follow-ups">
+      <VoiceHistoryFact label="Follow-ups">
         <TextList items={analysis.followUps} />
-      </Entry>
+      </VoiceHistoryFact>
     )}
     {analysis.unansweredQuestions != null && (
-      <Entry label="Unanswered questions">
+      <VoiceHistoryFact label="Unanswered questions">
         <TextList items={analysis.unansweredQuestions} />
-      </Entry>
+      </VoiceHistoryFact>
     )}
-    {analysis.criteria?.map(({ name, result, reason }, index) => (
-      <Entry key={`criterion-${index}`} label={name}>
-        <Result value={result} />
-        <Reason text={reason} />
-      </Entry>
-    ))}
-    {analysis.fields?.map(({ name, value }, index) => (
-      <Entry key={`field-${index}`} label={name}>
-        {value ?? <span className="text-muted-foreground">Not mentioned</span>}
-      </Entry>
-    ))}
   </dl>
 );
 
@@ -89,24 +81,56 @@ const AnalysisResults = ({ analysis }: { analysis: VoiceHistoryAnalysis }) => (
 export const VoiceCallAnalysis = ({ analysis }: { analysis: VoiceHistoryAnalysis }) => {
   const inputTokens = analysis.inputTokens ?? 0;
   const outputTokens = analysis.outputTokens ?? 0;
+  const isCompleted = analysis.status === "completed";
 
   return (
-    <section className="flex flex-col gap-1" aria-live="polite">
-      <h4 className="text-label font-medium uppercase text-muted-foreground">Analysis</h4>
-      {analysis.status === "pending" ? (
-        <p className="text-body-sm text-muted-foreground">Analyzing…</p>
-      ) : analysis.status === "completed" ? (
-        <AnalysisResults analysis={analysis} />
-      ) : (
-        <p className="text-body-sm text-ink">
-          {FAILURE_LABELS[analysis.reason ?? ""] ?? DEFAULT_FAILURE_LABEL}
-        </p>
-      )}
-      {inputTokens + outputTokens > 0 && (
-        <p className="pt-1 text-2xs tabular-nums text-muted-foreground">
-          Analysis tokens: {inputTokens.toLocaleString()} in · {outputTokens.toLocaleString()} out
-        </p>
-      )}
-    </section>
+    <div className="flex flex-col gap-3" aria-live="polite">
+      <VoiceHistorySection title="Analysis">
+        {isCompleted ? (
+          <AnalysisResults analysis={analysis} />
+        ) : (
+          <p className="px-4 py-3 text-body-sm text-ink">
+            {analysis.status === "pending"
+              ? "Analyzing…"
+              : (FAILURE_LABELS[analysis.reason ?? ""] ?? DEFAULT_FAILURE_LABEL)}
+          </p>
+        )}
+        {inputTokens + outputTokens > 0 && (
+          <p className="border-t border-line px-4 py-2 text-xs tabular-nums text-muted-foreground">
+            Analyzed by {analysis.model || "a model that was not recorded"} ·{" "}
+            {inputTokens.toLocaleString()} input tokens · {outputTokens.toLocaleString()} output
+            tokens
+          </p>
+        )}
+      </VoiceHistorySection>
+      {isCompleted && analysis.criteria?.length ? (
+        <VoiceHistorySection title="Success criteria">
+          <ul className="divide-y divide-line px-4">
+            {analysis.criteria.map(({ name, result, reason }, index) => (
+              <li key={index} className="py-3">
+                <div className="flex items-start justify-between gap-4">
+                  <span className="min-w-0 break-words text-body-sm font-medium text-ink">
+                    {name}
+                  </span>
+                  <Verdict value={result} />
+                </div>
+                <Reason text={reason} />
+              </li>
+            ))}
+          </ul>
+        </VoiceHistorySection>
+      ) : null}
+      {isCompleted && analysis.fields?.length ? (
+        <VoiceHistorySection title="Custom fields">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 px-4 py-3">
+            {analysis.fields.map(({ name, value }, index) => (
+              <VoiceHistoryFact key={index} label={name}>
+                {value ?? <span className="text-muted-foreground">Not mentioned</span>}
+              </VoiceHistoryFact>
+            ))}
+          </dl>
+        </VoiceHistorySection>
+      ) : null}
+    </div>
   );
 };
