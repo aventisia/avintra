@@ -28,6 +28,7 @@ public partial class LoginWithExternalAuthService
                 t.IsSSOEnabled &&
                 t.Type == TenantTypesEnum.Organization &&
                 t.Domain.ToLower() == emailDomain)
+            .OrderBy(t => t.IsArchived)
             .AsNoTracking()
             .FirstOrDefaultAsync();
     }

@@ -12,8 +12,14 @@ post {
 
 body:json {
   {
-    "email": "{{MY_EMAIL}}",
-    "pwd": "{{MY_PWD}}"
+    "email": "{{ARCHIVED_TENANT_EMAIL}}",
+    "pwd": "{{ARCHIVED_TENANT_PWD}}"
+  }
+}
+
+script:pre-request {
+  if (!bru.getProcessEnv("ARCHIVED_TENANT_EMAIL") || !bru.getProcessEnv("ARCHIVED_TENANT_PWD")) {
+    bru.runner.skipRequest();
   }
 }
 
@@ -28,10 +34,7 @@ tests {
 }
 
 docs {
-  > Precondition: `MY_EMAIL`/`MY_PWD` belong to a user of a non-disabled archived tenant. Archive the
-  > tenant first as a Super Admin (see the `tenants-table` archive request) and restore it after this run.
-  > A 200 here means the fixture tenant is not archived; a 401 means wrong credentials. Both are fixture
-  > gaps, and the assertions stay unconditional.
-  >
-  > Requires: `MY_EMAIL`, `MY_PWD`, and an archived non-default tenant owning that user.
+  > Skipped unless `ARCHIVED_TENANT_EMAIL` and `ARCHIVED_TENANT_PWD` are set. They belong to a user of
+  > a dedicated non-default tenant that stays archived (archive it once on the Tenants page), so the
+  > shared `MY_EMAIL` user is never touched.
 }
