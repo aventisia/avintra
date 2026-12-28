@@ -23,6 +23,7 @@ from app.features.langgraph.checkpoint.persistence import (
     update_conversation_status,
 )
 from app.features.langgraph.services.conversation_service import ConversationService
+from app.features.llm_providers.llm_kb_retrieval import kb_lookup_failed_context
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 
@@ -77,6 +78,15 @@ def test_persisted_user_message_drops_a_kb_only_turn():
     content = "[Knowledge Base Context]\nrefunds take 30 days\n[/Knowledge Base Context]"
 
     assert _message_content(HumanMessage(content=content)) == ""
+
+
+def test_persisted_user_message_drops_the_kb_lookup_failure_note():
+    content = f"{kb_lookup_failed_context()}\n\nwhat is the refund policy?"
+
+    assert (
+        _message_content(HumanMessage(content=content))
+        == "what is the refund policy?"
+    )
 
 
 def test_persisted_user_message_drops_kb_context_from_list_content():
