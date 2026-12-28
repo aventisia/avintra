@@ -1,5 +1,5 @@
 import { FlowTypesEnum } from "@avplatform/ui/enums";
-import { buildFlowExportFileName } from "@avplatform/ui/utils";
+import { blankVoiceWebhookSecret, buildFlowExportFileName } from "@avplatform/ui/utils";
 import { Node } from "@xyflow/react";
 import { useShallow } from "zustand/react/shallow";
 
@@ -51,7 +51,7 @@ export const useExportFlow = () => {
 
   const exportFlow = () => {
     const reactFlowObject = {
-      nodes: nodes,
+      nodes: blankVoiceWebhookSecret(nodes),
       edges: edges,
       viewport: viewport,
       flowVariablesObject,

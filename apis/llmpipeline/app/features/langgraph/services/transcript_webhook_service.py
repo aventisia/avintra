@@ -1,9 +1,9 @@
 """Compose and deliver a VoiceAgent transcript-ready notification to a webhook.
 
-Each request is a single best-effort HTTP attempt made after the call ends. The
-event carries call metadata only; transcript content is never loaded or sent.
-Failures are ignored; there is no retry, backoff, delivery record, or status
-persistence.
+Delivery is best-effort and made after the call ends. Temporary failures are
+retried a bounded number of times with the same idempotency key. The event
+carries call metadata only; transcript content is never loaded or sent. There is
+no delivery record or status persistence.
 
 Signing contract when a secret is set::
 
@@ -15,15 +15,15 @@ Signing contract when a secret is set::
     ).hexdigest()
     header = f"t={timestamp},v1={expected}"
 
-Receivers parse ``t`` and ``v1`` from the ``X-Lyzr-Signature`` header and
+Receivers parse ``t`` and ``v1`` from the ``X-Avintra-Signature`` header and
 recompute HMAC-SHA256 over ``f"{timestamp}.".encode("utf-8") + raw_body`` with
-the shared secret. Headers on every delivery:
+the shared secret. Headers on every request:
 
-- ``X-Lyzr-Event``: ``transcript.ready``
-- ``X-Lyzr-Delivery-Id``: one unique delivery identifier
+- ``X-Avintra-Event``: ``transcript.ready``
+- ``X-Avintra-Delivery-Id``: unique for each request, retries included
 - ``X-Avintra-Idempotency-Key``: ``voice-transcript-<conversationId>``, stable for
   one conversation
-- ``X-Lyzr-Signature``: ``t=<Unix seconds>,v1=<hex>`` when a signing secret is
+- ``X-Avintra-Signature``: ``t=<Unix seconds>,v1=<hex>`` when a signing secret is
   set; absent when the flow has no signing secret (unsigned delivery)
 
 The notification body carries ``event`` (``transcript.ready``), ``phase``
@@ -33,19 +33,21 @@ calls), ``created_at``, and ``ended_at``. Receivers verify the raw request body
 bytes before parsing JSON, reject stale timestamps parsed from ``t`` (a small
 tolerance such as 5 minutes), and deduplicate on the idempotency key. Redirects
 are never followed; a 3xx response is a terminal ``redirect_blocked`` failure,
-and private/internal targets are rejected on every call. Every failure is logged
-with the target host only and returned as a structured outcome, never raised.
+and non-HTTPS or private/internal targets are rejected on every call. Every
+failure is logged with the target host only and returned as a structured
+outcome, never raised.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Mapping, Optional
+from typing import Any, Awaitable, Callable, Mapping, Optional
 from urllib.parse import urlsplit
 import uuid as _uuid
 
@@ -63,9 +65,11 @@ from app.features.custom_tools.url_guard import (
 from app.features.langgraph.checkpoint.models import Conversation
 
 WEBHOOK_TIMEOUT_SECONDS = 15.0
-WEBHOOK_SIGNATURE_HEADER = "X-Lyzr-Signature"
-WEBHOOK_EVENT_HEADER = "X-Lyzr-Event"
-WEBHOOK_DELIVERY_ID_HEADER = "X-Lyzr-Delivery-Id"
+WEBHOOK_MAX_ATTEMPTS = 3
+WEBHOOK_RETRY_BACKOFF_SECONDS = (0.5, 1.5)
+WEBHOOK_SIGNATURE_HEADER = "X-Avintra-Signature"
+WEBHOOK_EVENT_HEADER = "X-Avintra-Event"
+WEBHOOK_DELIVERY_ID_HEADER = "X-Avintra-Delivery-Id"
 WEBHOOK_IDEMPOTENCY_HEADER = "X-Avintra-Idempotency-Key"
 TRANSCRIPT_READY_EVENT = "transcript.ready"
 TRANSCRIPT_FINAL_PHASE = "final"
@@ -84,20 +88,13 @@ _CALL_TYPE_BY_VOICE_SOURCE = {
 
 @dataclass(frozen=True)
 class WebhookDeliveryOutcome:
-    """Structured single-attempt delivery result."""
+    """Structured delivery result of the last attempt."""
 
     delivered: bool
     outcome: str
     http_status: int | None = None
     error_code: str | None = None
 
-    def as_dict(self) -> dict[str, Any]:
-        body: dict[str, Any] = {"delivered": self.delivered, "outcome": self.outcome}
-        if self.http_status is not None:
-            body["http_status"] = self.http_status
-        if self.error_code is not None:
-            body["error_code"] = self.error_code
-        return body
 
 
 async def validate_webhook_url(webhook_url: str) -> str:
@@ -111,21 +108,20 @@ async def validate_webhook_url(webhook_url: str) -> str:
 
     host = (parts.hostname or "").lower()
     if (
-        parts.scheme not in ("http", "https")
+        parts.scheme != "https"
         or not parts.netloc
         or not host
         or parts.username
         or parts.password
     ):
-        raise UnsafeUrlError("Webhook URL must be an absolute http or https URL.")
+        raise UnsafeUrlError("Webhook URL must be an absolute https URL.")
 
     await resolve_public_addresses_async(host)
 
-    scheme = "https" if parts.scheme == "https" else "http"
     host_part = f"[{host}]" if ":" in host else host
     port_part = f":{port}" if port is not None else ""
     query = f"?{parts.query}" if parts.query else ""
-    return f"{scheme}://{host_part}{port_part}{parts.path or '/'}{query}"
+    return f"https://{host_part}{port_part}{parts.path or '/'}{query}"
 
 
 def _redacted_host(url: str) -> str:
@@ -143,8 +139,8 @@ def _normalize_mode(mode: str | None) -> str:
 
 def _normalize_timestamp(value: Any) -> str | None:
     if isinstance(value, datetime):
-        effects = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-        return effects.astimezone(timezone.utc).isoformat()
+        moment = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return moment.astimezone(timezone.utc).isoformat()
     if isinstance(value, str) and value.strip():
         return value.strip()
     return None
@@ -267,7 +263,7 @@ def verify_transcript_webhook_signature(
     max_age_seconds: int | None = None,
     now: float | None = None,
 ) -> bool:
-    """Verify an ``X-Lyzr-Signature`` header in constant time, optionally rejecting a stale timestamp."""
+    """Verify an ``X-Avintra-Signature`` header in constant time, optionally rejecting a stale timestamp."""
 
     if not secret or not signature:
         return False
@@ -310,32 +306,61 @@ async def deliver_transcript_webhook(
     *,
     secret: str | None = None,
     idempotency_key: str | None = None,
+    sleep: Callable[[float], Awaitable[Any]] | None = None,
 ) -> WebhookDeliveryOutcome:
-    """POST one notification ``payload``, signed when a secret is set, never following redirects or raising.
+    """POST ``payload``, retrying temporary failures, never following redirects or raising.
 
     Without a signing secret the delivery is sent unsigned; a configured secret
     is used exactly as provided (no trimming) and adds
-    ``X-Lyzr-Signature: t=<timestamp>,v1=<hex>`` with HMAC-SHA256 over
+    ``X-Avintra-Signature: t=<timestamp>,v1=<hex>`` with HMAC-SHA256 over
     ``<timestamp>.<raw body>``.
     """
 
-    host = _redacted_host(webhook_url)
-    normalized_secret = secret or ""
     body = _webhook_body(payload)
     key = idempotency_key or _default_idempotency_key(payload, body)
+    sleep_fn = sleep or asyncio.sleep
+
+    for attempt in range(1, WEBHOOK_MAX_ATTEMPTS + 1):
+        headers = _delivery_headers(body, key, secret)
+        outcome = await _attempt_delivery(webhook_url, body, headers, client)
+        if outcome.outcome != "retryable" or attempt == WEBHOOK_MAX_ATTEMPTS:
+            break
+        await sleep_fn(WEBHOOK_RETRY_BACKOFF_SECONDS[attempt - 1])
+
+    if not outcome.delivered:
+        logger.warning(
+            "Transcript webhook delivery failed | conversation_id=%s host=%s attempts=%s status=%s error_code=%s",
+            payload.get("conversation_id"),
+            _redacted_host(webhook_url),
+            attempt,
+            outcome.http_status,
+            outcome.error_code,
+        )
+    return outcome
+
+
+def _delivery_headers(body: bytes, idempotency_key: str, secret: str | None) -> dict[str, str]:
     headers = {
         "Content-Type": "application/json",
         WEBHOOK_EVENT_HEADER: TRANSCRIPT_READY_EVENT,
         WEBHOOK_DELIVERY_ID_HEADER: _uuid.uuid4().hex,
-        WEBHOOK_IDEMPOTENCY_HEADER: key,
+        WEBHOOK_IDEMPOTENCY_HEADER: idempotency_key,
     }
-    if normalized_secret:
+    if secret:
         timestamp = str(int(time.time()))
         headers[WEBHOOK_SIGNATURE_HEADER] = _signature_header(
             timestamp,
-            sign_transcript_webhook(normalized_secret, timestamp, body),
+            sign_transcript_webhook(secret, timestamp, body),
         )
+    return headers
 
+
+async def _attempt_delivery(
+    webhook_url: str,
+    body: bytes,
+    headers: dict[str, str],
+    client: Optional[httpx.AsyncClient],
+) -> WebhookDeliveryOutcome:
     try:
         if client is not None:
             response = await client.post(
@@ -356,21 +381,13 @@ async def deliver_transcript_webhook(
                     follow_redirects=False,
                 )
     except UnsafeUrlError:
-        logger.warning(
-            "Transcript webhook blocked unsafe target | host=%s",
-            host,
-        )
         return WebhookDeliveryOutcome(False, "terminal", error_code="blocked_target")
     except httpx.TimeoutException:
-        logger.warning(
-            "Transcript webhook timed out | host=%s",
-            host,
-        )
         return WebhookDeliveryOutcome(False, "retryable", error_code="timeout")
     except Exception as exc:
         logger.warning(
             "Transcript webhook transport failed | host=%s error=%s",
-            host,
+            _redacted_host(webhook_url),
             type(exc).__name__,
         )
         return WebhookDeliveryOutcome(False, "retryable", error_code="transport_error")
@@ -379,46 +396,28 @@ async def deliver_transcript_webhook(
     if response.is_success:
         return WebhookDeliveryOutcome(True, "delivered", http_status=status)
     if 300 <= status < 400:
-        logger.warning(
-            "Transcript webhook redirected; redirects are not followed | host=%s status=%s",
-            host,
-            status,
-        )
         return WebhookDeliveryOutcome(
             False, "terminal", http_status=status, error_code="redirect_blocked"
         )
     if _is_retryable_status(status):
-        logger.warning(
-            "Transcript webhook returned a temporary status | host=%s status=%s",
-            host,
-            status,
-        )
         return WebhookDeliveryOutcome(
             False, "retryable", http_status=status, error_code="http_retryable"
         )
-    logger.warning(
-        "Transcript webhook returned a terminal rejection | host=%s status=%s",
-        host,
-        status,
-    )
     return WebhookDeliveryOutcome(
         False, "terminal", http_status=status, error_code="http_client_error"
     )
 
 
-async def send_transcript_webhook(
+async def load_transcript_ready_payload(
     db_session: AsyncSession,
     conversation_id: str,
-    webhook_url: str,
     user: User,
-    webhook_secret: str | None = None,
     *,
     ended_at: Any = None,
     agent_identity: Mapping[str, Any] | None = None,
     mode: str | None = None,
-    idempotency_key: str | None = None,
-) -> WebhookDeliveryOutcome:
-    """Load an owned conversation's call metadata and send one transcript-ready notification."""
+) -> dict[str, Any] | None:
+    """Compose the notification for an owned conversation, or None when there is none."""
 
     try:
         conversation_uuid = _uuid.UUID(conversation_id)
@@ -427,7 +426,7 @@ async def send_transcript_webhook(
             "Transcript webhook skipped; invalid conversation id | conversation_id=%s",
             conversation_id,
         )
-        return WebhookDeliveryOutcome(False, "terminal", error_code="invalid_conversation")
+        return None
 
     result = await db_session.execute(
         select(Conversation).where(
@@ -444,17 +443,11 @@ async def send_transcript_webhook(
             user.tenant_id,
             user.user_id,
         )
-        return WebhookDeliveryOutcome(False, "terminal", error_code="conversation_not_found")
+        return None
 
-    payload = compose_transcript_ready_payload(
+    return compose_transcript_ready_payload(
         conversation,
         ended_at=ended_at,
         agent_identity=agent_identity,
         mode=mode,
-    )
-    return await deliver_transcript_webhook(
-        webhook_url,
-        payload,
-        secret=webhook_secret,
-        idempotency_key=idempotency_key or f"voice-transcript-{conversation_uuid}",
     )

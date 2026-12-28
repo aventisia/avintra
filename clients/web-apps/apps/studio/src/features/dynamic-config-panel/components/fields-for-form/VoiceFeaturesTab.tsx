@@ -189,9 +189,10 @@ export const VoiceFeaturesTab = () => {
           secretDescription={fieldByName.get("__TranscriptWebhookSecret__Voice")?.description}
         />
         <p className="text-2xs text-muted-foreground">
-          Requests are sent once after each call ends, carry call metadata only (never transcript
-          content), are signed with X-Lyzr-Signature when a signing secret is set, and block
-          redirects and private targets. Failures are logged and never interrupt the call.
+          Requests are sent after each call ends, carry call metadata only (never transcript
+          content), are signed with X-Avintra-Signature when a signing secret is set, and block
+          redirects and private targets. Temporary failures are retried. Failures are logged and
+          never interrupt the call.
         </p>
       </VoiceFeatureCard>
 

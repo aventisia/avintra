@@ -16,6 +16,8 @@ import {
   VOICE_WEBHOOK_SECRET_DESCRIPTION,
   VOICE_WEBHOOK_SECRET_LABEL,
   VOICE_WEBHOOK_SECRET_PLACEHOLDER,
+  VOICE_WEBHOOK_SECRET_REFERENCE_MESSAGE,
+  isVoiceWebhookSecretReference,
 } from "@/utils/voice-webhook/voice-webhook.util";
 
 const VOICE_WEBHOOK_URL_NAME = "__TranscriptWebhookUrl__Voice";
@@ -75,6 +77,11 @@ export const VoiceWebhookSecretField = ({
               )}
             </Button>
           </div>
+          {isVoiceWebhookSecretReference(field.value) && (
+            <p className="text-hint text-warn-foreground">
+              {VOICE_WEBHOOK_SECRET_REFERENCE_MESSAGE}
+            </p>
+          )}
           <FormMessage size={size} />
         </FormItem>
       )}

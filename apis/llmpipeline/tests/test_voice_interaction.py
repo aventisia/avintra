@@ -18,13 +18,16 @@ import hmac
 import socket
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID
 
 import httpx
 import pytest
+from fastapi import BackgroundTasks
 
 from app.features.custom_tools.url_guard import UnsafeUrlError
+from app.features.langgraph.graphs import langraph_routes
+from app.features.langgraph.services import transcript_webhook_service
 from app.features.langgraph.services.transcript_webhook_service import (
     WEBHOOK_DELIVERY_ID_HEADER,
     WEBHOOK_EVENT_HEADER,
@@ -67,10 +70,10 @@ def test_apply_pronunciations_applies_longest_term_first():
 
 def test_validate_webhook_url_rejects_non_public_hosts():
     for url in (
-        "http://127.0.0.1/hook",
-        "http://10.0.0.5/hook",
-        "http://169.254.169.254/latest/meta-data",
-        "http://[::1]/hook",
+        "https://127.0.0.1/hook",
+        "https://10.0.0.5/hook",
+        "https://169.254.169.254/latest/meta-data",
+        "https://[::1]/hook",
     ):
         with pytest.raises(UnsafeUrlError):
             asyncio.run(validate_webhook_url(url))
@@ -80,6 +83,7 @@ def test_validate_webhook_url_rejects_malformed_and_credential_urls():
     for url in (
         "/relative/path",
         "ftp://example.com",
+        "http://93.184.216.34/hook",
         "https://user:secret@example.com/hook",
     ):
         with pytest.raises(UnsafeUrlError):
@@ -227,7 +231,7 @@ class _RecordingClient:
         return httpx.Response(outcome)
 
 
-def test_deliver_transcript_webhook_signs_with_lyzr_signature_and_idempotency_key():
+def test_deliver_transcript_webhook_signs_with_avintra_signature_and_idempotency_key():
     client = _RecordingClient(200)
     payload = {"conversation_id": "conv-1", "message_count": 1}
     result = asyncio.run(
@@ -258,7 +262,6 @@ def test_deliver_transcript_webhook_signs_with_lyzr_signature_and_idempotency_ke
     assert headers[WEBHOOK_IDEMPOTENCY_HEADER.lower()] == "voice-transcript-conv-1"
     assert "x-avintra-timestamp" not in headers
     assert "x-avintra-nonce" not in headers
-    assert "x-avintra-signature" not in headers
     assert verify_transcript_webhook_signature(
         "super-secret-signing-key", call["content"], signature
     )
@@ -367,14 +370,29 @@ def test_deliver_transcript_webhook_preserves_the_signing_secret_exactly():
     )
 
 
-def test_deliver_transcript_webhook_makes_one_attempt_and_returns_retryable():
+async def _no_sleep(_seconds: float) -> None:
+    return None
+
+
+@pytest.fixture(autouse=True)
+def skip_retry_backoff(monkeypatch):
+    monkeypatch.setattr(transcript_webhook_service.asyncio, "sleep", _no_sleep)
+
+
+def test_deliver_transcript_webhook_stops_after_three_temporary_failures():
     client = _RecordingClient(503)
+    delays: list[float] = []
+
+    async def record_delay(seconds: float) -> None:
+        delays.append(seconds)
+
     result = asyncio.run(
         deliver_transcript_webhook(
             "https://example.com/hook",
             {"conversation_id": "conv-2"},
             client=client,
             secret="super-secret-signing-key",
+            sleep=record_delay,
         )
     )
 
@@ -382,11 +400,10 @@ def test_deliver_transcript_webhook_makes_one_attempt_and_returns_retryable():
     assert result.outcome == "retryable"
     assert result.http_status == 503
     assert result.error_code == "http_retryable"
-    assert len(client.calls) == 1
-    key = {
-        k.lower(): v for k, v in client.calls[0]["headers"].items()
-    }[WEBHOOK_IDEMPOTENCY_HEADER.lower()]
-    assert key == "voice-transcript-conv-2"
+    assert len(client.calls) == 3
+    assert delays == [0.5, 1.5]
+    keys = {call["headers"][WEBHOOK_IDEMPOTENCY_HEADER] for call in client.calls}
+    assert keys == {"voice-transcript-conv-2"}
 
 
 def test_deliver_transcript_webhook_returns_retryable_on_transport_error():
@@ -402,7 +419,7 @@ def test_deliver_transcript_webhook_returns_retryable_on_transport_error():
     assert result.delivered is False
     assert result.outcome == "retryable"
     assert result.error_code == "transport_error"
-    assert len(client.calls) == 1
+    assert len(client.calls) == 3
 
 
 def test_deliver_transcript_webhook_returns_retryable_on_timeout():
@@ -485,55 +502,71 @@ def test_deliver_transcript_webhook_marks_temporary_statuses_retryable(status):
     assert result.error_code == "http_retryable"
 
 
-def test_deliver_transcript_webhook_reuses_stable_key_and_body_across_calls():
+def test_deliver_transcript_webhook_retries_with_stable_key_and_body_and_fresh_delivery_id():
     client = _RecordingClient(503, 200)
-    payload = {"conversation_id": "conv-retry", "message_count": 1}
-    first = asyncio.run(
+    result = asyncio.run(
         deliver_transcript_webhook(
             "https://example.com/hook",
-            payload,
-            client=client,
-            secret="super-secret-signing-key",
-        )
-    )
-    second = asyncio.run(
-        deliver_transcript_webhook(
-            "https://example.com/hook",
-            payload,
+            {"conversation_id": "conv-retry", "message_count": 1},
             client=client,
             secret="super-secret-signing-key",
         )
     )
 
-    assert first.outcome == "retryable"
-    assert second.outcome == "delivered"
-    headers = [
-        {key.lower(): value for key, value in call["headers"].items()}
-        for call in client.calls
-    ]
-    assert (
-        headers[0][WEBHOOK_IDEMPOTENCY_HEADER.lower()]
-        == headers[1][WEBHOOK_IDEMPOTENCY_HEADER.lower()]
-        == "voice-transcript-conv-retry"
-    )
-    assert (
-        headers[0][WEBHOOK_EVENT_HEADER.lower()]
-        == headers[1][WEBHOOK_EVENT_HEADER.lower()]
-        == "transcript.ready"
-    )
-    assert (
-        headers[0][WEBHOOK_DELIVERY_ID_HEADER.lower()]
-        != headers[1][WEBHOOK_DELIVERY_ID_HEADER.lower()]
-    )
+    assert result.outcome == "delivered"
+    headers = [call["headers"] for call in client.calls]
+    assert [h[WEBHOOK_IDEMPOTENCY_HEADER] for h in headers] == ["voice-transcript-conv-retry"] * 2
+    assert [h[WEBHOOK_EVENT_HEADER] for h in headers] == ["transcript.ready"] * 2
+    assert headers[0][WEBHOOK_DELIVERY_ID_HEADER] != headers[1][WEBHOOK_DELIVERY_ID_HEADER]
     assert all(
         verify_transcript_webhook_signature(
             "super-secret-signing-key",
             call["content"],
-            header[WEBHOOK_SIGNATURE_HEADER.lower()],
+            call["headers"][WEBHOOK_SIGNATURE_HEADER],
         )
-        for call, header in zip(client.calls, headers)
+        for call in client.calls
     )
     assert client.calls[0]["content"] == client.calls[1]["content"]
+
+
+def test_transcript_webhook_route_answers_before_delivering(monkeypatch):
+    payload = {"conversation_id": "conv-route"}
+    session_context = MagicMock()
+    session_context.__aenter__ = AsyncMock()
+    session_context.__aexit__ = AsyncMock(return_value=False)
+    deliver = AsyncMock()
+    monkeypatch.setattr(
+        langraph_routes, "validate_webhook_url", AsyncMock(return_value="https://example.com/hook")
+    )
+    monkeypatch.setattr(langraph_routes, "get_db_session_context", lambda _name: session_context)
+    monkeypatch.setattr(
+        langraph_routes, "load_transcript_ready_payload", AsyncMock(return_value=payload)
+    )
+    monkeypatch.setattr(langraph_routes, "deliver_transcript_webhook", deliver)
+    background_tasks = BackgroundTasks()
+
+    response = asyncio.run(
+        langraph_routes.deliver_transcript_webhook_route(
+            "conv-route",
+            langraph_routes.TranscriptWebhookRequest(
+                webhook_url="https://example.com/hook",
+                webhook_secret="super-secret-signing-key",
+                idempotency_key="voice-transcript-conv-route",
+            ),
+            background_tasks,
+            user=SimpleNamespace(),
+        )
+    )
+
+    assert response == {"accepted": True}
+    deliver.assert_not_awaited()
+    asyncio.run(background_tasks())
+    deliver.assert_awaited_once_with(
+        "https://example.com/hook",
+        payload,
+        secret="super-secret-signing-key",
+        idempotency_key="voice-transcript-conv-route",
+    )
 
 
 def test_notify_transcript_webhook_ready_signals_the_worker_conversation():

@@ -11,7 +11,7 @@ import asyncio
 import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
 from langchain_core.messages import AIMessage, HumanMessage
@@ -19,8 +19,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.checkpoint.persistence import save_message, save_transcript
 from app.features.langgraph.services.transcript_webhook_service import (
-    WebhookDeliveryOutcome,
-    send_transcript_webhook,
+    load_transcript_ready_payload,
 )
 from app.features.redaction import (
     RedactionPolicy,
@@ -382,39 +381,24 @@ def test_send_webhook_delivers_notification_without_loading_messages():
         conversation_result.scalar_one_or_none.return_value = conversation
         session = AsyncMock()
         session.execute.return_value = conversation_result
-        deliver = AsyncMock(
-            return_value=WebhookDeliveryOutcome(True, "delivered", http_status=200)
+        payload = await load_transcript_ready_payload(
+            session,
+            CONVERSATION_ID,
+            _user(),
+            ended_at="2026-01-02T03:04:05+00:00",
+            agent_identity={
+                "id": "33333333-3333-3333-3333-333333333333",
+                "name": "Support Agent",
+                "versionId": FLOW_VERSION_ID,
+            },
+            mode="test",
         )
 
-        with patch(
-            "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
-            new=deliver,
-        ):
-            result = await send_transcript_webhook(
-                session,
-                CONVERSATION_ID,
-                "https://example.com/hook",
-                _user(),
-                "super-secret-signing-key",
-                ended_at="2026-01-02T03:04:05+00:00",
-                agent_identity={
-                    "id": "33333333-3333-3333-3333-333333333333",
-                    "name": "Support Agent",
-                    "versionId": FLOW_VERSION_ID,
-                },
-                mode="test",
-                idempotency_key="voice-transcript-custom",
-            )
-
-        assert result.delivered is True
-        assert result.outcome == "delivered"
         assert session.execute.await_count == 1
         sql = str(session.execute.call_args_list[0].args[0])
         assert '"run_Conversations"."TenantId"' in sql
         assert '"run_Conversations"."UserId"' in sql
-        assert deliver.call_args.kwargs["secret"] == "super-secret-signing-key"
-        assert deliver.call_args.kwargs["idempotency_key"] == "voice-transcript-custom"
-        assert deliver.call_args.args[1] == {
+        assert payload == {
             "event": "transcript.ready",
             "phase": "final",
             "final": True,
@@ -443,24 +427,9 @@ def test_send_webhook_returns_terminal_for_an_unowned_conversation():
         conversation_result.scalar_one_or_none.return_value = None
         session = AsyncMock()
         session.execute.return_value = conversation_result
-        deliver = AsyncMock()
+        payload = await load_transcript_ready_payload(session, CONVERSATION_ID, _user())
 
-        with patch(
-            "app.features.langgraph.services.transcript_webhook_service.deliver_transcript_webhook",
-            new=deliver,
-        ):
-            result = await send_transcript_webhook(
-                session,
-                CONVERSATION_ID,
-                "https://example.com/hook",
-                _user(),
-                "super-secret-signing-key",
-            )
-
-        assert result.delivered is False
-        assert result.outcome == "terminal"
-        assert result.error_code == "conversation_not_found"
-        deliver.assert_not_awaited()
+        assert payload is None
 
     asyncio.run(run())
 

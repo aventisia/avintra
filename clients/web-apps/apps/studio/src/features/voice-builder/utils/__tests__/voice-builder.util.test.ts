@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { VOICE_WEBHOOK_SECRET_REFERENCE_MESSAGE } from "@/utils/voice-webhook/voice-webhook.util";
+
 import { VOICE_FIELDS } from "../../constants/voice-builder.constant";
 import type { VoiceEscalationRule, VoiceReadinessCheck } from "../../types/voice-builder.type";
 import {
@@ -420,7 +422,7 @@ describe("getVoiceReadiness", () => {
       })[2],
     ).toMatchObject({
       isReady: false,
-      hint: "Signing secret must be at least 16 characters.",
+      hint: VOICE_WEBHOOK_SECRET_REFERENCE_MESSAGE,
     });
   });
 

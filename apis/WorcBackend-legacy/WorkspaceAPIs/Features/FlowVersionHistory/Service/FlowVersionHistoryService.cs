@@ -5,19 +5,22 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
     private readonly ILogger<FlowVersionHistoryService> _logger;
     private readonly IUnitOfWork _unitOfWork;
     private readonly EnvironmentConfig _environmentConfig;
+    private readonly IResourceUserAccessService _resourceUserAccessService;
     private readonly Guid _userId;
 
     public FlowVersionHistoryService(
         ILogger<FlowVersionHistoryService> logger,
         IUnitOfWork unitOfWork,
         IHttpContextAccessor httpContextAccessor,
-        EnvironmentConfig environmentConfig)
+        EnvironmentConfig environmentConfig,
+        IResourceUserAccessService resourceUserAccessService)
     {
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
 
         _logger = logger;
         _unitOfWork = unitOfWork;
         _environmentConfig = environmentConfig;
+        _resourceUserAccessService = resourceUserAccessService;
     }
 
     // Retrieves all flow version history records for a specific flow version, ordered by last modified date in descending order (latest first).
@@ -92,8 +95,9 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
 
             // Map the entity to a DTO to return
             serviceResponse.Data = flowVersionHistory.Adapt<FlowVersionHistoryDetailDto>();
-            serviceResponse.Data.ReactFlowObject = VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(
-                serviceResponse.Data.ReactFlowObject);
+            serviceResponse.Data.ReactFlowObject = await RedactUnlessEditorAsync(
+                serviceResponse.Data.ReactFlowObject,
+                flowVersionHistory.FlowVersion.Flow);
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Flow version history detail retrieved successfully.";
         }
@@ -509,7 +513,9 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
             var flowVersion = new FlowVersion
             {
                 FlowId = flow.Id,
-                ReactFlowObject = flowVersionHistory.ReactFlowObject,
+                ReactFlowObject = await RedactUnlessEditorAsync(
+                    flowVersionHistory.ReactFlowObject,
+                    flowVersionHistory.FlowVersion.Flow),
                 InputOutputObject = flowVersionHistory.InputOutputObject,
                 FlowVariablesObject = flowVersionHistory.FlowVariablesObject,
                 VersionNumber = 1, // Starting version number
@@ -618,5 +624,20 @@ public class FlowVersionHistoryService : IFlowVersionHistoryService
         }
 
         return serviceResponse;
+    }
+
+    private async Task<string?> RedactUnlessEditorAsync(string? reactFlowObject, Flow flow)
+    {
+        var (canEdit, _) = await _resourceUserAccessService.GetResourceAccessAsync(
+            _userId,
+            flow.Id,
+            ResourceTypeEnum.Flow,
+            flow.CreatedByUserId,
+            false,
+            ResourceAccessTypeEnum.Owner,
+            ResourceAccessTypeEnum.Edit);
+        return canEdit
+            ? reactFlowObject
+            : VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(reactFlowObject);
     }
 }

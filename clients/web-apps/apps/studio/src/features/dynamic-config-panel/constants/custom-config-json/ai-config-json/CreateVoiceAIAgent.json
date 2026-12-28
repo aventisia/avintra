@@ -530,7 +530,7 @@
       "type": "password",
       "name": "__TranscriptWebhookSecret__Voice",
       "label": "Signing secret(optional, min 16 chars)",
-      "description": "When set, each delivery is HMAC-SHA256 signed. Verify the X-Lyzr-Signature header (t=…,v1=…) by recomputing the digest over `${timestamp}.${rawBody}` with this secret.",
+      "description": "When set, each delivery is HMAC-SHA256 signed. Verify the X-Avintra-Signature header (t=…,v1=…) by recomputing the digest over `${timestamp}.${rawBody}` with this secret.",
       "defaultValue": "",
       "required": false,
       "category": "Features"
