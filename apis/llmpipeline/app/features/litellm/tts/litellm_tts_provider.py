@@ -23,6 +23,7 @@ from app.core.config import settings
 from app.core.http_clients import async_httpx_client
 from app.core.logger import log_exception, logger
 from app.features.auth.authenticated_user import User
+from app.features.elevenlabs_provider import sdk as elevenlabs_sdk
 from app.utils.errors import friendly_error
 
 from ..core import openai_media
@@ -76,25 +77,6 @@ class _StreamCall(NamedTuple):
     sse: bool = False
 
 
-def _elevenlabs_stream_call(tts_request: TTSRequest, kwargs: dict, api_key: str) -> _StreamCall:
-    base = (kwargs.get("api_base") or settings.ELEVENLABS_API_URL).rstrip("/")
-    # IMPORTANT NOTE: a vault URL may omit /v1, which ElevenLabs would reject.
-    if not base.endswith("/v1"):
-        base = f"{base}/v1"
-    return _StreamCall(
-        url=f"{base}/text-to-speech/{tts_request.voice_id}/stream",
-        headers={"xi-api-key": api_key},
-        params={"output_format": STREAM_OUTPUT_FORMAT},
-        payload={
-            "text": apply_pronunciations(tts_request.input, tts_request.pronunciations),
-            "model_id": tts_request.model,
-            "voice_settings": {
-                "speed": tts_request.speed if tts_request.speed is not None else 1.0,
-            },
-        },
-    )
-
-
 def _gemini_stream_call(tts_request: TTSRequest, kwargs: dict, api_key: str) -> _StreamCall:
     base = (kwargs.get("api_base") or settings.GEMINI_API_URL).rstrip("/")
     # IMPORTANT NOTE: a vault URL may omit the API version, and the v1 endpoint
@@ -140,7 +122,6 @@ def _gemini_stream_call(tts_request: TTSRequest, kwargs: dict, api_key: str) -> 
 
 
 _STREAM_CALLS = {
-    "elevenlabs": _elevenlabs_stream_call,
     "gemini": _gemini_stream_call,
 }
 
@@ -193,7 +174,7 @@ async def _http_audio(call: _StreamCall) -> AsyncGenerator[bytes, None]:
             yield chunk
 
 
-def _stream_audio(tts_request: TTSRequest, kwargs: dict, api_key: str) -> AsyncGenerator[bytes, None]:
+def _stream_audio(tts_request: TTSRequest, kwargs: dict) -> AsyncGenerator[bytes, None]:
     if tts_request.provider == "openai":
         return openai_media.stream_speech(
             kwargs,
@@ -204,7 +185,18 @@ def _stream_audio(tts_request: TTSRequest, kwargs: dict, api_key: str) -> AsyncG
             http_client=async_httpx_client(),
             timeout=STREAM_TIMEOUT,
         )
-    return _http_audio(_STREAM_CALLS[tts_request.provider](tts_request, kwargs, api_key))
+    if tts_request.provider == "elevenlabs":
+        return elevenlabs_sdk.stream_speech(
+            kwargs,
+            strip_catalog_prefix(tts_request.model, tts_request.provider),
+            text=apply_pronunciations(tts_request.input, tts_request.pronunciations),
+            voice=tts_request.voice_id or "",
+            speed=tts_request.speed if tts_request.speed is not None else 1.0,
+            http_client=async_httpx_client(),
+            timeout=STREAM_TIMEOUT,
+            output_format=STREAM_OUTPUT_FORMAT,
+        )
+    return _http_audio(_STREAM_CALLS[tts_request.provider](tts_request, kwargs, kwargs.get("api_key") or ""))
 
 
 def canonical_voice(provider: str, voice: str) -> str:
@@ -367,7 +359,7 @@ class LiteLLMTTSProvider(BaseTextToSpeechProvider):
         api_key = credentials.kwargs.get("api_key")
         if not api_key:
             raise HTTPException(status_code=400, detail="No valid credentials found.")
-        audio = _stream_audio(tts_request, credentials.kwargs, api_key)
+        audio = _stream_audio(tts_request, credentials.kwargs)
 
         billed = False
         try:

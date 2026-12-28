@@ -1,7 +1,7 @@
 # stt_provider_factory.py
 
 from typing import Type, Dict
-from app.features.stt_providers.stt_providers_elevenlabs import ElevenLabsSTTProvider
+from app.features.elevenlabs_provider.stt import ElevenLabsSTTProvider
 from app.features.stt_providers.stt_providers_base import BaseSpeechToTextProvider
 
 
