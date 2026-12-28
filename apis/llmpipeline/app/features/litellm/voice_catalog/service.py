@@ -1,8 +1,10 @@
 """Voice and language catalogs for the LiteLLM TTS and realtime paths."""
 from __future__ import annotations
 
-from typing import cast
-from urllib.parse import quote
+import asyncio
+import json
+from typing import Any, cast
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import httpx
 from fastapi import HTTPException
@@ -10,6 +12,12 @@ from fastapi import HTTPException
 from app.core.config import settings
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
+from app.features.custom_tools.custom_tool_executor import (
+    ResponseTooLargeError,
+    create_client,
+    send_capped_request,
+)
+from app.features.custom_tools.url_guard import UnsafeUrlError, validate_public_http_url_async
 from app.features.litellm.core.credentials import resolve_credentials
 from app.features.litellm.core.provider_registry import (
     capability_for_model,
@@ -26,7 +34,8 @@ from .schemas import (
 )
 
 _VOICE_CAPABILITIES = frozenset({"tts", "realtime"})
-_ELEVENLABS_TIMEOUT_SECONDS = 10
+_PROVIDER_TIMEOUT_SECONDS = 10
+_MAX_CATALOG_PAGES = 200
 
 
 class VoiceCatalogService:
@@ -38,11 +47,27 @@ class VoiceCatalogService:
         model: str,
         capability: str | None,
         credential_name: str | None,
+        language: str | None,
         user: User,
     ) -> VoicesResponse:
-        """Return the voices for a provider/model and voice capability."""
+        """Return the voices for a provider/model, capability, and language."""
         provider, model, capability = self._resolve(provider, model, capability)
-        voices = await self._voices(provider, model, capability, credential_name, user)
+        selected_language = (language or "").strip()
+        if not selected_language:
+            raise HTTPException(status_code=400, detail="Language is required.")
+
+        credentials = self._elevenlabs_credentials(provider, model, capability, credential_name, user)
+        languages = await self._languages(provider, model, capability, credentials)
+        if not any(entry.id == selected_language for entry in languages):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Language '{selected_language}' is not supported by provider "
+                    f"'{provider}' for model '{model}'."
+                ),
+            )
+
+        voices = await self._voices(provider, model, capability, selected_language, credentials)
         return VoicesResponse(
             provider=provider,
             model=model,
@@ -61,7 +86,8 @@ class VoiceCatalogService:
     ) -> LanguagesResponse:
         """Return the languages supported by a provider/model voice."""
         provider, model, capability = self._resolve(provider, model, capability)
-        languages = await self._languages(provider, model, capability, credential_name, user)
+        credentials = self._elevenlabs_credentials(provider, model, capability, credential_name, user)
+        languages = await self._languages(provider, model, capability, credentials)
         return LanguagesResponse(
             provider=provider,
             model=model,
@@ -128,91 +154,48 @@ class VoiceCatalogService:
 
         return "realtime" if _model_capability(model) == "realtime" else "tts"
 
-    async def _voices(
+    def _elevenlabs_credentials(
         self,
         provider: str,
         model: str,
         capability: VoiceCapability,
         credential_name: str | None,
         user: User,
-    ) -> list[VoiceInfo]:
-        if provider == "elevenlabs":
-            live = await self._elevenlabs_voices(model, capability, credential_name, user)
-            if live:
-                return live
-        return static_voices(provider, capability)
+    ) -> tuple[str, str] | None:
+        if provider != "elevenlabs":
+            return None
+        return self._credentials(model, capability, credential_name, user)
 
     async def _languages(
         self,
         provider: str,
         model: str,
         capability: VoiceCapability,
-        credential_name: str | None,
-        user: User,
+        credentials: tuple[str, str] | None,
     ) -> list[LanguageInfo]:
         if provider == "elevenlabs":
-            live = await self._elevenlabs_languages(model, capability, credential_name, user)
-            if live:
-                return live
+            return await self._elevenlabs_languages(model, credentials)
         return static_languages(provider, model, capability)
 
-    async def _elevenlabs_voices(
+    async def _voices(
         self,
+        provider: str,
         model: str,
         capability: VoiceCapability,
-        credential_name: str | None,
-        user: User,
+        language: str,
+        credentials: tuple[str, str] | None,
     ) -> list[VoiceInfo]:
-        credentials = self._elevenlabs_credentials(model, capability, credential_name, user)
-        if credentials is None:
-            return []
+        if provider == "elevenlabs":
+            return await self._elevenlabs_voices(model, language, credentials)
+        return static_voices(provider, capability)
 
-        api_base, api_key = credentials
-        voices: list[VoiceInfo] = []
-        token: str | None = None
-        try:
-            for _ in range(20):
-                path = "/voices?page_size=100"
-                if token:
-                    path += f"&next_page_token={quote(str(token), safe='')}"
-                payload = await _fetch_elevenlabs(path, api_base, api_key)
-                voices.extend(_parse_elevenlabs_voices(payload))
-                token = payload.get("next_page_token") if isinstance(payload, dict) else None
-                if not token or not payload.get("has_more"):
-                    break
-        except Exception as error:
-            logger.warning("[LLM-V2] ElevenLabs voice catalog unavailable: %s", _error_summary(error))
-            return voices
-
-        return voices
-
-    async def _elevenlabs_languages(
+    def _credentials(
         self,
         model: str,
         capability: VoiceCapability,
         credential_name: str | None,
         user: User,
-    ) -> list[LanguageInfo]:
-        credentials = self._elevenlabs_credentials(model, capability, credential_name, user)
-        if credentials is None:
-            return []
-
-        api_base, api_key = credentials
-        try:
-            payload = await _fetch_elevenlabs("/models", api_base, api_key)
-        except Exception as error:
-            logger.warning("[LLM-V2] ElevenLabs language catalog unavailable: %s", _error_summary(error))
-            return []
-
-        return _parse_elevenlabs_languages(payload, model)
-
-    def _elevenlabs_credentials(
-        self,
-        model: str,
-        capability: VoiceCapability,
-        credential_name: str | None,
-        user: User,
-    ) -> tuple[str, str] | None:
+    ) -> tuple[str, str]:
         cleaned = str(credential_name).strip() if credential_name else ""
         try:
             resolution = resolve_credentials(
@@ -225,14 +208,143 @@ class VoiceCatalogService:
         except HTTPException:
             raise
         except Exception as error:
-            logger.warning("[LLM-V2] ElevenLabs credentials unavailable: %s", _error_summary(error))
-            return None
+            logger.warning(
+                "[LLM-V2] ElevenLabs credentials unavailable: %s",
+                _error_summary(error),
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="The selected credential could not be loaded. Try again later.",
+            ) from error
 
-        api_key = str(resolution.kwargs.get("api_key") or "").strip()
+        kwargs = getattr(resolution, "kwargs", None)
+        if not isinstance(kwargs, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="No valid credentials found.",
+            )
+        api_key = str(kwargs.get("api_key") or "").strip()
         if not api_key:
-            return None
-        api_base = resolution.kwargs.get("api_base") or settings.ELEVENLABS_API_URL
+            raise HTTPException(status_code=400, detail="No valid credentials found.")
+        api_base = str(kwargs.get("api_base") or "").strip()
+        if not api_base:
+            api_base = settings.ELEVENLABS_API_URL
         return api_base, api_key
+
+    async def _elevenlabs_languages(
+        self,
+        model: str,
+        credentials: tuple[str, str] | None,
+    ) -> list[LanguageInfo]:
+        if credentials is None:
+            raise HTTPException(status_code=400, detail="No valid credentials found.")
+        api_base, api_key = credentials
+        payload = await self._elevenlabs_get(
+            "/v1/models", "language catalog", api_base, api_key
+        )
+        languages = _parse_elevenlabs_languages(payload, model)
+        if languages is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported voice model '{model}' for provider 'elevenlabs'.",
+            )
+        return languages
+
+    async def _elevenlabs_voices(
+        self,
+        model: str,
+        language: str,
+        credentials: tuple[str, str] | None,
+    ) -> list[VoiceInfo]:
+        if credentials is None:
+            raise HTTPException(status_code=400, detail="No valid credentials found.")
+        api_base, api_key = credentials
+        voices: list[VoiceInfo] = []
+        token: str | None = None
+        seen_tokens: set[str] = set()
+        for _ in range(_MAX_CATALOG_PAGES):
+            params = {"page_size": "100", "language": language}
+            if token:
+                params["next_page_token"] = token
+            path = f"/v2/voices?{urlencode(params)}"
+            payload = await self._elevenlabs_get(
+                path, "voice catalog", api_base, api_key
+            )
+            if not isinstance(payload, dict) or not isinstance(
+                payload.get("voices"), list
+            ):
+                raise HTTPException(
+                    status_code=502,
+                    detail="The ElevenLabs voice catalog returned an invalid response.",
+                )
+            voices.extend(_parse_elevenlabs_voices(payload))
+            if payload.get("has_more") is not True:
+                return voices
+            next_token = payload.get("next_page_token")
+            if not isinstance(next_token, str) or not next_token.strip():
+                raise HTTPException(
+                    status_code=502,
+                    detail="The ElevenLabs voice catalog returned an incomplete page.",
+                )
+            if next_token in seen_tokens:
+                raise HTTPException(
+                    status_code=502,
+                    detail="The ElevenLabs voice catalog returned a repeated page.",
+                )
+            seen_tokens.add(next_token)
+            token = next_token
+        raise HTTPException(
+            status_code=502,
+            detail="The ElevenLabs voice catalog returned too many pages.",
+        )
+
+    async def _elevenlabs_get(
+        self, path: str, catalog: str, api_base: str, api_key: str
+    ):
+        try:
+            return await _fetch_elevenlabs(path, api_base, api_key)
+        except Exception as error:
+            _raise_provider_error("elevenlabs", catalog, error)
+
+
+def _raise_provider_error(provider: str, catalog: str, error: Exception) -> None:
+    label = "ElevenLabs" if provider == "elevenlabs" else provider
+    logger.warning(
+        "[LLM-V2] %s %s unavailable: %s", label, catalog, _error_summary(error)
+    )
+    if isinstance(error, HTTPException):
+        raise error
+    if isinstance(error, httpx.HTTPStatusError):
+        status = error.response.status_code
+        if status in {401, 403}:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"The {label} credential was rejected. "
+                    "Check the selected credential."
+                ),
+            ) from error
+        if status == 429:
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    f"The {label} voice catalog rate limit was reached. "
+                    "Try again later."
+                ),
+            ) from error
+        if 400 <= status < 500:
+            raise HTTPException(
+                status_code=400,
+                detail=f"The {label} voice catalog request was rejected by the provider.",
+            ) from error
+        raise HTTPException(
+            status_code=502,
+            detail=f"The {label} voice catalog is unavailable. Try again later.",
+        ) from error
+    raise HTTPException(
+        status_code=502,
+        detail=f"The {label} voice catalog is unavailable. Try again later.",
+    ) from error
 
 
 def _error_summary(error: Exception) -> str:
@@ -271,20 +383,101 @@ def _realtime_chat_model(
     )
 
 
-def _elevenlabs_base(api_base: str) -> str:
-    # IMPORTANT NOTE: a vault URL may omit /v1, which ElevenLabs answers with 404.
+def _elevenlabs_root(api_base: str) -> str:
     base = api_base.rstrip("/")
-    return base if base.endswith("/v1") else f"{base}/v1"
+    for suffix in ("/v1", "/v2"):
+        if base.endswith(suffix):
+            return base[: -len(suffix)]
+    return base
+
+
+def _validated_catalog_base(api_base: str, label: str) -> str:
+    base = api_base.strip()
+    try:
+        parsed = urlparse(base)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError
+        _ = parsed.port
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=f"The {label} credential address is not a valid provider base URL.",
+        ) from error
+    return base
+
+
+async def _require_public_catalog_url(url: str, label: str) -> None:
+    try:
+        await validate_public_http_url_async(url)
+    except UnsafeUrlError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=f"The {label} credential address must be a public http(s) address.",
+        ) from error
+
+
+async def _fetch_provider_json(
+    url: str, headers: dict[str, str], label: str
+) -> Any:
+    parsed = urlparse(url)
+    request_url = urlunparse(parsed._replace(query=""))
+    query_params = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    try:
+        async with asyncio.timeout(_PROVIDER_TIMEOUT_SECONDS):
+            async with create_client() as client:
+                status_code, content = await send_capped_request(
+                    client,
+                    method="GET",
+                    url=request_url,
+                    headers=headers,
+                    params=query_params,
+                    json_body=None,
+                )
+    except UnsafeUrlError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=f"The {label} credential address must be a public http(s) address.",
+        ) from error
+    except httpx.InvalidURL as error:
+        raise HTTPException(
+            status_code=400,
+            detail=f"The {label} credential address is not a valid provider base URL.",
+        ) from error
+    except ResponseTooLargeError as error:
+        raise HTTPException(
+            status_code=502,
+            detail=f"The {label} voice catalog returned a response that is too large.",
+        ) from error
+
+    if not 200 <= status_code < 300:
+        request = httpx.Request("GET", url)
+        response = httpx.Response(status_code, request=request, content=content)
+        raise httpx.HTTPStatusError(
+            f"The {label} voice catalog returned status {status_code}.",
+            request=request,
+            response=response,
+        )
+    try:
+        return json.loads(content)
+    except (ValueError, UnicodeDecodeError) as error:
+        raise HTTPException(
+            status_code=502,
+            detail=f"The {label} voice catalog returned an invalid response.",
+        ) from error
 
 
 async def _fetch_elevenlabs(path: str, api_base: str, api_key: str):
-    async with httpx.AsyncClient(timeout=_ELEVENLABS_TIMEOUT_SECONDS) as client:
-        response = await client.get(
-            f"{_elevenlabs_base(api_base)}{path}",
-            headers={"xi-api-key": api_key},
-        )
-        response.raise_for_status()
-        return response.json()
+    root = _elevenlabs_root(_validated_catalog_base(api_base, "ElevenLabs"))
+    url = f"{root}{path}"
+    await _require_public_catalog_url(url, "ElevenLabs")
+    return await _fetch_provider_json(url, {"xi-api-key": api_key}, "ElevenLabs")
 
 
 def _parse_elevenlabs_voices(payload) -> list[VoiceInfo]:
@@ -311,9 +504,12 @@ def _parse_elevenlabs_voices(payload) -> list[VoiceInfo]:
     return voices
 
 
-def _parse_elevenlabs_languages(payload, model: str) -> list[LanguageInfo]:
+def _parse_elevenlabs_languages(payload, model: str) -> list[LanguageInfo] | None:
     if not isinstance(payload, list):
-        return []
+        raise HTTPException(
+            status_code=502,
+            detail="The ElevenLabs language catalog returned an invalid response.",
+        )
 
     model_id = model.split("/")[-1].lower()
     for item in payload:
@@ -323,10 +519,16 @@ def _parse_elevenlabs_languages(payload, model: str) -> list[LanguageInfo]:
             continue
 
         items = item.get("languages")
-        if not isinstance(items, list):
+        if items is None:
             return []
+        if not isinstance(items, list):
+            raise HTTPException(
+                status_code=502,
+                detail="The ElevenLabs language catalog returned an invalid response.",
+            )
 
         languages: list[LanguageInfo] = []
+        seen: set[str] = set()
         for language in items:
             if not isinstance(language, dict):
                 continue
@@ -334,10 +536,14 @@ def _parse_elevenlabs_languages(payload, model: str) -> list[LanguageInfo]:
             name = language.get("name")
             if not language_id or not name:
                 continue
-            languages.append(LanguageInfo(id=str(language_id), name=str(name)))
+            key = str(language_id)
+            if key in seen:
+                continue
+            seen.add(key)
+            languages.append(LanguageInfo(id=key, name=str(name)))
         return languages
 
-    return []
+    return None
 
 
 voice_catalog_service = VoiceCatalogService()

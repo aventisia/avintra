@@ -74,8 +74,8 @@ describe("normalizeVoiceAgentGraph voice config migration", () => {
   it("keeps the defaults when the shared setting is empty", () => {
     const voiceNode = normalize([{ key: SHARED_KEY, value: {} }]);
 
-    expect(readValue(voiceNode, PIPELINE_KEY)).toEqual({ language: "en", voice: "", speed: 1 });
-    expect(readValue(voiceNode, REALTIME_KEY)).toEqual({ language: "en", voice: "", speed: 1 });
+    expect(readValue(voiceNode, PIPELINE_KEY)).toEqual({ language: "", voice: "", speed: 1 });
+    expect(readValue(voiceNode, REALTIME_KEY)).toEqual({ language: "", voice: "", speed: 1 });
   });
 });
 
