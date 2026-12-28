@@ -64,6 +64,9 @@ openai==3.74.0
 # ElevenLabs speech and voice catalog calls use the official library; exact pin for repeatable builds.
 # Speech calls pass max_retries=0 because the SDK defaults to retrying 408/409/429/5xx, which would repeat billed calls.
 elevenlabs==2.86.0
+# Exact pin for repeatable builds. To bump: pick the newest release that `pip check` accepts with litellm and langchain-anthropic,
+# then rerun `pytest tests/`, the Anthropic Bruno requests and the Docker build, and recheck `build_client` in app/features/llm_providers/anthropic_sdk.py.
+anthropic==2.25.0
 langchain-openai>=0.2,<2.0
 langchain-anthropic>=0.2,<2.0
 langchain-google-genai>=2.0,<4.0
