@@ -1,5 +1,21 @@
+import re
 from typing import Any
 from urllib.parse import urlparse
+
+_CITATION_TYPES = ("web_search_result_location", "url_citation", "web_search_citation")
+_GOOGLE_REDIRECT_HOST = "vertexaisearch.cloud.google.com"
+_DOMAIN_PATTERN = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+
+
+def _normalize_domain(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip().lower()
+    if not candidate:
+        return None
+    parsed = urlparse(candidate if "://" in candidate else f"//{candidate}")
+    host = (parsed.hostname or "").removeprefix("www.")
+    return host if _DOMAIN_PATTERN.match(host) else None
 
 
 class SourceCollector:
@@ -10,32 +26,62 @@ class SourceCollector:
         """Records the chunk's sources and returns the numbers its Anthropic citations point at, in order."""
         numbers: list[int] = []
         content = getattr(chunk, "content", None)
-        if not isinstance(content, list):
-            return numbers
-        for block in content:
-            if not isinstance(block, dict):
-                continue
-            for key in ("citations", "annotations"):
-                citations = block.get(key)
-                if not isinstance(citations, list):
+        if isinstance(content, list):
+            for block in content:
+                if not isinstance(block, dict):
                     continue
-                for citation in citations:
-                    number = self._add_citation(citation)
-                    # IMPORTANT NOTE: OpenAI streams annotations on the one block that holds the whole reply,
-                    # so they give no place for a marker; they only add to the Sources row.
-                    if key == "citations" and number and number not in numbers:
-                        numbers.append(number)
+                for key in ("citations", "annotations"):
+                    citations = block.get(key)
+                    if not isinstance(citations, list):
+                        continue
+                    for citation in citations:
+                        number = self._add_citation(citation)
+                        # IMPORTANT NOTE: OpenAI streams annotations on the one block that holds the whole reply,
+                        # so they give no place for a marker; they only add to the Sources row.
+                        if key == "citations" and number and number not in numbers:
+                            numbers.append(number)
+        self._add_grounding(chunk)
         return numbers
 
     def sources(self) -> list[dict[str, str]]:
         return list(self._sources.values())
 
+    def _add_grounding(self, chunk: Any) -> None:
+        metadata = getattr(chunk, "response_metadata", None)
+        if not isinstance(metadata, dict):
+            return
+        grounding = metadata.get("grounding_metadata")
+        if not isinstance(grounding, dict):
+            return
+        chunks = grounding.get("grounding_chunks")
+        if not isinstance(chunks, list):
+            return
+        for item in chunks:
+            if not isinstance(item, dict):
+                continue
+            web = item.get("web")
+            if isinstance(web, dict):
+                self._add_url(web.get("uri"), web.get("title"), web.get("domain"))
+
     def _add_citation(self, citation: Any) -> int | None:
         if not isinstance(citation, dict):
             return None
-        if citation.get("type") not in ("web_search_result_location", "url_citation"):
+        citation_type = citation.get("type")
+        if citation_type not in _CITATION_TYPES:
             return None
-        url = citation.get("url")
+        payload = citation
+        nested = citation.get(citation_type)
+        if isinstance(nested, dict):
+            payload = nested
+        url = payload.get("url")
+        if not isinstance(url, str):
+            url = citation.get("url")
+        title = payload.get("title")
+        if not isinstance(title, str):
+            title = citation.get("title")
+        return self._add_url(url, title)
+
+    def _add_url(self, url: Any, title: Any, source_domain: Any = None) -> int | None:
         if not isinstance(url, str):
             return None
         if url in self._sources:
@@ -47,11 +93,21 @@ class SourceCollector:
         host = (parsed.hostname or "").removeprefix("www.")
         if parsed.scheme not in ("http", "https") or not host:
             return None
-        title = citation.get("title")
+        clean_title = title.strip() if isinstance(title, str) else ""
+        # IMPORTANT NOTE: xAI uses the citation number as the annotation title, not a page title.
+        if not clean_title or clean_title.isdigit():
+            clean_title = host
+        # IMPORTANT NOTE: Gemini grounding URIs are Google redirects; prefer the
+        # grounding domain, then a domain-shaped title, before the redirect host.
+        domain = _normalize_domain(source_domain)
+        if domain is None and host == _GOOGLE_REDIRECT_HOST:
+            domain = _normalize_domain(title)
+        if domain is None:
+            domain = host
         self._sources[url] = {
-            "title": title if isinstance(title, str) and title.strip() else host,
+            "title": clean_title,
             "url": url,
-            "domain": host,
+            "domain": domain,
         }
         return len(self._sources)
 

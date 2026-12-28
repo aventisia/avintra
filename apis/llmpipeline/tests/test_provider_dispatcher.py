@@ -39,6 +39,12 @@ def test_gemini_embedding_models_have_platform_credit_services():
     assert get_credit_service_type("gemini", "gemini-embedding-2-preview", "service") == "GeminiEmbeddingV2Preview"
 
 
+def test_provider_without_a_legacy_adapter_is_rejected_as_bad_request():
+    with pytest.raises(HTTPException) as error:
+        get_provider_for_request("xai", "key")
+    assert error.value.status_code == 400
+
+
 class _FakeUser:
     access_token = "jwt"
     space_id = "space-1"

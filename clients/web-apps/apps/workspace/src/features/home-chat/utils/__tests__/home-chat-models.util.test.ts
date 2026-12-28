@@ -1,6 +1,8 @@
 import { ModelProviderEnum } from "@avplatform/ui/enums";
 import { describe, expect, it, vi } from "vitest";
 
+import { getProviderIconByType } from "@/features/05-tenant-admin/model-providers/constants/model-provider-definitions";
+
 import { type HomeChatModelDto } from "../../dtos/home-chat-model.dto";
 
 // IMPORTANT NOTE: the chat barrel pulls browser-only UI modules; this test only needs its pure model helpers.
@@ -41,6 +43,50 @@ describe("building Home chat models", () => {
 
     expect(models.map((model) => model.provider)).toEqual(["googlegemini", "anthropic", "ollama"]);
     expect(models[1]?.supportsEffort).toBe(true);
+  });
+
+  it("offers effort and web search for a Grok model on the workspace's xAI credential", () => {
+    const [model] = buildHomeChatModels([row(ModelProviderEnum.Xai, "grok-4.7")], () => "xai.svg");
+
+    expect(model).toMatchObject({
+      key: "xai::grok-4.7",
+      provider: "xai",
+      providerLabel: "xAI",
+      providerIcon: "xai.svg",
+      supportsEffort: true,
+      supportsWebSearch: true,
+    });
+  });
+
+  it("shows the xAI icon for the backend's serialized provider type", () => {
+    const [model] = buildHomeChatModels(
+      [row("Xai" as ModelProviderEnum, "grok-4.7")],
+      getProviderIconByType,
+    );
+
+    expect(model).toMatchObject({
+      provider: "xai",
+      providerIcon: "/brand-img/xai.svg",
+    });
+  });
+
+  it("hides effort where a Grok model does not accept it but keeps search", () => {
+    const [model] = buildHomeChatModels([row(ModelProviderEnum.Xai, "grok-4")]);
+
+    expect(model).toMatchObject({
+      supportsEffort: false,
+      supportsWebSearch: true,
+    });
+  });
+
+  it("hides platform-credit web search for a Gemini thinking model", () => {
+    const [model] = buildHomeChatModels([row(ModelProviderEnum.Google, "gemini-3.8-flash", true)]);
+
+    expect(model).toMatchObject({
+      supportsEffort: true,
+      supportsWebSearch: false,
+      usesPlatformCredits: true,
+    });
   });
 
   it("marks the platform model as platform-paid and hides web search on it", () => {

@@ -40,6 +40,7 @@ export const PIPELINE_PROVIDERS: Record<string, string> = {
   googlegemini: "googlegemini",
   anthropic: "anthropic",
   openrouter: "openrouter",
+  xai: "xai",
 };
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -49,6 +50,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   googlegemini: "Google Gemini",
   anthropic: "Anthropic",
   openrouter: "OpenRouter",
+  xai: "xAI",
 };
 
 const PLATFORM_GROUP_PROVIDER = "aventisia-platform";

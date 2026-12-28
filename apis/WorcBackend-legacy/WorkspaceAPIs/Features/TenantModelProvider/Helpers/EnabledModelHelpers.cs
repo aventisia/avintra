@@ -125,6 +125,7 @@ public static class EnabledModelHelpers
         LLMProviderTypesEnum.Gemini => "googlegemini",
         LLMProviderTypesEnum.OpenRouter => "openrouter",
         LLMProviderTypesEnum.Anthropic => "anthropic",
+        LLMProviderTypesEnum.Xai => "xai",
         _ => null,
     };
 

@@ -16,6 +16,15 @@ export const modelDisplayName = (modelId: string) => {
   return modelId;
 };
 
+const GEMINI_VERSION = /(?:^|\/)(?:models\/)?gemini-(\d+)(?:\.(\d+))?/i;
+
+/** Major and minor version of a Gemini model ID, or null when it is not one. */
+export const geminiVersion = (id: string) => {
+  const match = GEMINI_VERSION.exec(id);
+  if (!match) return null;
+  return { major: Number(match[1]), minor: Number(match[2] ?? 0) };
+};
+
 const CLAUDE_FAMILY_FIRST =
   /^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/;
 const CLAUDE_VERSION_FIRST =

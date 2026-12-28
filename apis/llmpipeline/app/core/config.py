@@ -99,6 +99,7 @@ class Settings(BaseSettings):
     GEMINI_API_URL: str = "https://generativelanguage.googleapis.com/v1beta"
     OPENROUTER_API_URL: str = "https://openrouter.ai/api/v1"
     CLAUDE_API_URL: str = "https://api.anthropic.com/v1"
+    XAI_API_URL: str = "https://api.x.ai/v1"
 
     CLAUDE_VERSION: str = "2023-06-01"
 
