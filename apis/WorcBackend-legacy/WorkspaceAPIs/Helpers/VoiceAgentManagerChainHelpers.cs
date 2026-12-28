@@ -353,6 +353,6 @@ public static class VoiceAgentManagerChainHelpers
     private static string DescribeManagerError(VoiceManagerLevel level, string error)
     {
         var name = level.Version?.Flow?.Name;
-        return $"Manager voice agent '{name ?? level.Version?.FlowId.ToString() ?? "unknown"}': {error}";
+        return $"Agent2Agent handover agent '{name ?? level.Version?.FlowId.ToString() ?? "unknown"}': {error}";
     }
 }

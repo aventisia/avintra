@@ -33,7 +33,7 @@ const BUBBLE_STYLES = {
 
 const VoiceHandoverDivider = ({ handover }: { handover: VoiceHandoverState }) => {
   const from = handover.from.name || "the previous agent";
-  const to = handover.to.name || "the manager";
+  const to = handover.to.name || "the other agent";
   const attempt = handover.attempt ?? 0;
   const text =
     handover.phase === "started"

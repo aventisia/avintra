@@ -1,5 +1,6 @@
 import { Input, Switch, Textarea } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
+import { FieldHelpPopover } from "@avplatform/ui/form";
 import { cn } from "@avplatform/ui/lib";
 import {
   Select,
@@ -15,10 +16,8 @@ import {
   PlusIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
-import { useId, useMemo } from "react";
+import { type ReactNode, useId, useMemo } from "react";
 import { useController, useFormContext, useWatch } from "react-hook-form";
-
-import { ConfigFieldCard, ConfigFieldCount } from "@/features/dynamic-config-panel";
 
 import {
   VOICE_ESCALATION_LIMITS,
@@ -39,10 +38,12 @@ import {
   getEscalationRuleErrors,
   getLastFallbackEmailErrors,
   hasUnreadableEscalationRules,
+  isValidEscalationEmail,
   readEscalationRules,
   resolveSipCallTo,
 } from "../utils/voice-builder.util";
 import { VoiceField } from "./VoiceField";
+import { VoiceStage } from "./VoiceStage";
 
 const EMPTY_SIP: VoiceSipDestination = {
   targetType: "queue",
@@ -77,20 +78,23 @@ const withFallbackType = (
   sip: fallback.sip ?? { ...EMPTY_SIP },
 });
 
-/** Handover tab card: the ordered escalation destinations a caller can be transferred to. */
-export const VoiceEscalationCard = () => {
+/** Handover tab stage: the ordered escalation destinations a caller can be transferred to. */
+export const VoiceEscalationStage = () => {
   const { setValue } = useFormContext();
   const { field: enabledField } = useController({ name: VOICE_FIELDS.escalationEnabled });
   const { field: rulesField } = useController({ name: VOICE_FIELDS.escalationRules });
   const enabled = enabledField.value === true;
 
-  const [storedRules, legacyDestination, legacyCondition] = useWatch({
-    name: [
-      VOICE_FIELDS.escalationRules,
-      VOICE_FIELDS.escalationDestination,
-      VOICE_FIELDS.escalationCondition,
-    ],
-  });
+  const [storedRules, legacyDestination, legacyCondition, lastFallbackEnabled, lastFallbackEmail] =
+    useWatch({
+      name: [
+        VOICE_FIELDS.escalationRules,
+        VOICE_FIELDS.escalationDestination,
+        VOICE_FIELDS.escalationCondition,
+        VOICE_FIELDS.escalationLastFallbackEnabled,
+        VOICE_FIELDS.escalationLastFallbackEmail,
+      ],
+    });
   const rules = useMemo(
     () =>
       readEscalationRules({
@@ -127,22 +131,35 @@ export const VoiceEscalationCard = () => {
   };
 
   const canAddRule = rules.length < VOICE_ESCALATION_LIMITS.maxRules;
+  const isReady =
+    rules.length > 0 &&
+    rules.every((rule) => Object.keys(getEscalationRuleErrors(rule)).length === 0) &&
+    (lastFallbackEnabled !== true || isValidEscalationEmail(String(lastFallbackEmail ?? "")));
+
+  const addButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={!canAddRule}
+      onClick={() => writeRules([...rules, createEscalationRule(rules)])}
+    >
+      {canAddRule && <PlusIcon aria-hidden="true" className="mr-1.5 size-3.5" />}
+      {canAddRule ? "Add rule" : `Up to ${VOICE_ESCALATION_LIMITS.maxRules} rules`}
+    </Button>
+  );
 
   return (
-    <ConfigFieldCard
+    <VoiceStage
       Icon={PhoneCallIcon}
       tone="magenta"
-      label="Escalates"
+      role="Transfers"
       title="Escalation to a person"
-      description="Rules are tried in order when the caller asks for a person or matches a condition. Each rule can name one fallback destination."
+      description="Transfer the caller by phone or SIP."
+      mark={!enabled ? "idle" : isReady ? "ready" : "todo"}
       aside={
-        <span className="flex shrink-0 items-center gap-2.5">
-          <ConfigFieldCount
-            count={rules.length}
-            noun={rules.length === 1 ? "rule" : "rules"}
-            max={VOICE_ESCALATION_LIMITS.maxRules}
-            ariaLabel={`${rules.length} of ${VOICE_ESCALATION_LIMITS.maxRules} escalation rules configured`}
-          />
+        <span className="flex shrink-0 items-center gap-1.5">
+          <FieldHelpPopover content="The agent picks the rule whose condition matches the call, or the first rule when none does. A tenant admin sets up Twilio once in Workspace settings; SIP destinations without a domain use the tenant's." />
           <Switch
             size="sm"
             checked={enabled}
@@ -153,67 +170,80 @@ export const VoiceEscalationCard = () => {
       }
     >
       <div className={cn("space-y-3", !enabled && "hidden")}>
-        <TelephonyNote />
         {hasUnreadableEscalationRules(storedRules) && (
           <p role="alert" className="rounded-md border border-bad/40 px-3 py-2 text-hint text-bad">
-            Saved escalation rules could not be read. Add a destination to replace them.
+            Saved escalation rules could not be read. Add a rule to replace them.
           </p>
         )}
         {rules.length === 0 ? (
-          <p className="rounded-md border border-dashed border-line px-3 py-4 text-center text-hint text-muted-foreground">
-            No destinations yet. Add a phone number or SIP target to hand the call to a person.
-          </p>
+          <div className="flex items-center gap-3 rounded-md border border-dashed border-line-strong/60 px-3 py-2.5">
+            <p className="min-w-0 flex-1 text-hint text-muted-foreground">No rules yet.</p>
+            {addButton}
+          </div>
         ) : (
-          <ol aria-label="Escalation rules" className="space-y-3">
-            {rules.map((rule, index) => (
-              <VoiceEscalationRuleEditor
-                key={rule.id}
-                rule={rule}
-                index={index}
-                count={rules.length}
-                onChange={(next) => updateRule(index, next)}
-                onMove={(offset) => moveRule(index, offset)}
-                onRemove={() => writeRules(rules.filter((_, position) => position !== index))}
-              />
-            ))}
-          </ol>
-        )}
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={!canAddRule}
-          onClick={() => writeRules([...rules, createEscalationRule(rules)])}
-        >
-          <PlusIcon aria-hidden="true" className="size-4" />
-          Add destination
-        </Button>
-        {!canAddRule && (
-          <p className="text-hint text-muted-foreground">
-            Up to {VOICE_ESCALATION_LIMITS.maxRules} destinations per agent.
-          </p>
+          <>
+            <ol aria-label="Escalation rules" className="space-y-3">
+              {rules.map((rule, index) => (
+                <VoiceEscalationRuleEditor
+                  key={rule.id}
+                  rule={rule}
+                  index={index}
+                  count={rules.length}
+                  onChange={(next) => updateRule(index, next)}
+                  onMove={(offset) => moveRule(index, offset)}
+                  onRemove={() => writeRules(rules.filter((_, position) => position !== index))}
+                />
+              ))}
+            </ol>
+            {addButton}
+          </>
         )}
 
         <EscalationFallbackFields />
         <LastFallbackFields />
       </div>
-
-      {!enabled && rules.length > 0 && (
-        <p className="text-hint text-muted-foreground">
-          {rules.length} destination{rules.length === 1 ? "" : "s"} saved. Turn escalation on to use
-          them.
-        </p>
-      )}
-    </ConfigFieldCard>
+    </VoiceStage>
   );
 };
 
-const TelephonyNote = () => (
-  <p className="text-hint text-muted-foreground">
-    Twilio is configured once by a tenant admin in Workspace settings. SIP rules without their own
-    domain use the tenant SIP domain at call time.
-  </p>
+type EscalationSwitchRowProps = {
+  label: string;
+  /** Explanation shown in the info popover instead of under the label. */
+  help: string;
+  /** Short inline note naming what the switch depends on. */
+  hint?: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  switchLabel: string;
+  /** Fields shown under the row while the switch is on. */
+  children?: ReactNode;
+};
+
+const EscalationSwitchRow = ({
+  label,
+  help,
+  hint,
+  checked,
+  onCheckedChange,
+  switchLabel,
+  children,
+}: EscalationSwitchRowProps) => (
+  <div className="space-y-2 rounded-md border border-line bg-surface px-3 py-2">
+    <div className="flex items-center justify-between gap-4">
+      <span className="flex min-w-0 items-center gap-0.5 text-[13px]/[18px] font-medium text-ink">
+        <span className="truncate">{label}</span>
+        <FieldHelpPopover content={help} />
+        {hint && <span className="ml-2 text-hint font-normal text-muted-foreground">{hint}</span>}
+      </span>
+      <Switch
+        size="sm"
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+        aria-label={switchLabel}
+      />
+    </div>
+    {checked && children}
+  </div>
 );
 
 type RuleEditorProps = {
@@ -337,7 +367,6 @@ const VoiceEscalationRuleEditor = ({
       <FallbackDestination
         idPrefix={id}
         rule={rule}
-        error={errors.fallback}
         onChange={(destination) => onChange({ ...rule, fallbackDestination: destination })}
       />
     </li>
@@ -440,15 +469,16 @@ const DestinationFields = ({ idPrefix, destination, errors, onChange }: Destinat
           )}
         </div>
 
-        <p className="text-hint text-muted-foreground">
-          Dials{" "}
-          <span className="font-mono text-ink-2">
-            {preview ||
-              (isUri
-                ? "a resolved sip: URI once the fields are complete"
-                : "a sip: URI using the tenant SIP domain at call time")}
-          </span>
-        </p>
+        {preview ? (
+          <p className="text-hint text-muted-foreground">
+            Dials <span className="font-mono text-ink-2">{preview}</span>
+          </p>
+        ) : (
+          !isUri &&
+          !sip.sipDomain.trim() && (
+            <p className="text-hint text-muted-foreground">Uses the tenant SIP domain.</p>
+          )
+        )}
       </div>
     );
   }
@@ -472,12 +502,10 @@ const DestinationFields = ({ idPrefix, destination, errors, onChange }: Destinat
 const FallbackDestination = ({
   idPrefix,
   rule,
-  error,
   onChange,
 }: {
   idPrefix: string;
   rule: VoiceEscalationRule;
-  error?: string;
   onChange: (destination: VoiceEscalationDestination | undefined) => void;
 }) => {
   const fallback = rule.fallbackDestination;
@@ -486,22 +514,18 @@ const FallbackDestination = ({
   const fallbackErrors = fallback ? getDestinationErrors(fallback) : {};
 
   return (
-    <div className="space-y-2 rounded-md border border-dashed border-line p-2.5">
-      <label className="flex items-center justify-between gap-3 text-hint text-ink-2">
-        Fallback destination
-        <Switch
-          size="sm"
-          checked={Boolean(fallback)}
-          onCheckedChange={(checked) =>
-            onChange(checked ? emptyDestination(defaultFallbackType) : undefined)
-          }
-          aria-label="Add a fallback destination"
-        />
-      </label>
-
+    <EscalationSwitchRow
+      label="Fallback destination"
+      help="Dialed when the destination above does not answer."
+      checked={Boolean(fallback)}
+      onCheckedChange={(checked) =>
+        onChange(checked ? emptyDestination(defaultFallbackType) : undefined)
+      }
+      switchLabel="Add a fallback destination"
+    >
       {fallback && (
         <div className="space-y-2">
-          <VoiceField id={`${idPrefix}-fallback-type`} label="Fallback type">
+          <VoiceField id={`${idPrefix}-fallback-type`} label="Type">
             <Select
               value={fallback.type}
               onValueChange={(value) =>
@@ -527,14 +551,9 @@ const FallbackDestination = ({
             errors={fallbackErrors}
             onChange={onChange}
           />
-          {error && (
-            <p role="alert" className="text-hint text-bad">
-              {error}
-            </p>
-          )}
         </div>
       )}
-    </div>
+    </EscalationSwitchRow>
   );
 };
 
@@ -585,40 +604,26 @@ const LastFallbackFields = () => {
   const id = useId();
 
   return (
-    <div className="space-y-2 rounded-md border border-dashed border-line p-2.5">
-      <div className="flex items-center justify-between gap-3 text-hint text-ink-2">
-        <span>Last Fallback</span>
-        <Switch
-          size="sm"
-          checked={enabled}
-          onCheckedChange={enabledField.onChange}
-          aria-label="Enable last fallback"
+    <EscalationSwitchRow
+      label="Last fallback"
+      help="When every destination fails, the agent emails a support case to this address. Select the Send Email tool on the Tools tab so it can send."
+      hint="Needs the Send Email tool"
+      checked={enabled}
+      onCheckedChange={enabledField.onChange}
+      switchLabel="Enable last fallback"
+    >
+      <VoiceField id={`${id}-last-fallback-email`} label="Support team email" error={errors.email}>
+        <Input
+          id={`${id}-last-fallback-email`}
+          type="email"
+          fieldSize="sm"
+          value={email}
+          maxLength={VOICE_ESCALATION_LIMITS.maxLastFallbackEmailLength}
+          placeholder="example@company.com"
+          aria-invalid={Boolean(errors.email)}
+          onChange={(event) => emailField.onChange(event.target.value)}
         />
-      </div>
-      {enabled && (
-        <div className="space-y-2">
-          <VoiceField
-            id={`${id}-last-fallback-email`}
-            label="Support team email"
-            error={errors.email}
-          >
-            <Input
-              id={`${id}-last-fallback-email`}
-              type="email"
-              fieldSize="sm"
-              value={email}
-              maxLength={VOICE_ESCALATION_LIMITS.maxLastFallbackEmailLength}
-              placeholder="example@company.com"
-              aria-invalid={Boolean(errors.email)}
-              onChange={(event) => emailField.onChange(event.target.value)}
-            />
-          </VoiceField>
-          <p className="text-hint text-muted-foreground">
-            When every escalation destination fails, the agent emails a support case to this
-            address. Select the Send Email tool on the Tools tab so the agent can send it.
-          </p>
-        </div>
-      )}
-    </div>
+      </VoiceField>
+    </EscalationSwitchRow>
   );
 };
