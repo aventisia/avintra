@@ -18,7 +18,7 @@ from app.utils.file_converter_utils import (
 
 from app.features.llm_providers.openrouter import text as openrouter_text
 from app.features.llm_providers.provider_dispatcher import decide
-from . import anthropic_text, openai_text
+from . import anthropic_text, gemini_text, openai_text
 from .kb_integration import augment_with_kb_context
 from .skill_integration import augment_with_skill_context
 from ..core.credit_utils import (
@@ -451,8 +451,12 @@ class GenerationService:
         start = time.perf_counter()
         cached_tokens = 0
         try:
-            if req.provider in ("openai", "openrouter"):
-                adapter = openai_text if req.provider == "openai" else openrouter_text
+            if req.provider in ("openai", "gemini", "openrouter"):
+                adapter = {
+                    "openai": openai_text,
+                    "gemini": gemini_text,
+                    "openrouter": openrouter_text,
+                }[req.provider]
                 served = await adapter.generate(req, messages, response_format, user)
                 output, finish_reason = served.output, served.finish_reason
                 usage = {"prompt_tokens": served.input_tokens, "completion_tokens": served.output_tokens}
@@ -538,9 +542,10 @@ class GenerationService:
             output_tokens = 0
             start = time.perf_counter()
             try:
-                if req.provider in ("openai", "openrouter", "anthropic"):
+                if req.provider in ("openai", "gemini", "openrouter", "anthropic"):
                     adapter = {
                         "openai": openai_text,
+                        "gemini": gemini_text,
                         "openrouter": openrouter_text,
                         "anthropic": anthropic_text,
                     }[req.provider]

@@ -52,16 +52,22 @@ class _FakeUser:
 
 def test_embedding_route_serves_a_googlegemini_knowledge_base_on_platform_credentials(monkeypatch):
     import asyncio
-    from types import SimpleNamespace
 
     import app.features.litellm.embeddings.embedding_service as embedding_module
     from app.features.litellm.core.schemas import EmbeddingRequest
     from app.features.litellm.embeddings.routes import generate_embeddings_route
 
-    async def fake_embed(_req, *, input_texts, user):
-        return SimpleNamespace(data=[{"embedding": [0.1, 0.2]}], usage={"prompt_tokens": 3})
+    calls = []
 
-    monkeypatch.setattr(embedding_module.embedding_service._litellm, "embed", fake_embed)
+    async def fake_embed(req, input_texts, user):
+        calls.append((req.provider, req.model, input_texts))
+        return [[0.1, 0.2]], 3
+
+    async def litellm_must_not_run(*_a, **_k):
+        raise AssertionError("Gemini embeddings must not go through LiteLLM")
+
+    monkeypatch.setattr(embedding_module.gemini_embeddings, "embed", fake_embed)
+    monkeypatch.setattr(embedding_module.embedding_service._litellm, "embed", litellm_must_not_run)
     monkeypatch.setattr(embedding_module, "check_sufficient_credits", lambda *_a, **_k: None)
     monkeypatch.setattr(embedding_module.embedding_service, "_post_credit_usage", lambda *_a: None)
     monkeypatch.setattr(embedding_module.embedding_service, "_post_byok_usage", lambda *_a: None)
@@ -69,6 +75,7 @@ def test_embedding_route_serves_a_googlegemini_knowledge_base_on_platform_creden
     request = EmbeddingRequest(provider="googlegemini", model="gemini-embedding-001", input="hi")
     response = asyncio.run(generate_embeddings_route(request, _FakeUser()))
 
+    assert calls == [("gemini", "gemini-embedding-001", ["hi"])]
     assert response.provider == "gemini"
     assert response.embeddings == [[0.1, 0.2]]
     assert response.input_tokens == 3
