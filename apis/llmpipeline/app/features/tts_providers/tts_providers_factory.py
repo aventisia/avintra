@@ -1,7 +1,7 @@
 # tts_provider_factory.py
 
 from typing import Type, Dict
-from app.features.tts_providers.tts_providers_elevenlabs import ElevenLabsTTSProvider
+from app.features.elevenlabs_provider.tts import ElevenLabsTTSProvider
 from app.features.tts_providers.tts_providers_base import BaseTextToSpeechProvider
 
 

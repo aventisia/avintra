@@ -21,6 +21,8 @@ import pytest
 from fastapi import HTTPException
 
 from app.features.auth.authenticated_user import User
+from app.features.elevenlabs_provider import sdk as elevenlabs_sdk
+from app.features.elevenlabs_provider.sdk import ElevenLabsCallError
 from app.features.litellm.core import litellm_service as litellm_service_module
 from app.features.litellm.core.litellm_service import litellm_service
 from app.features.litellm.core.schemas import STTRequest
@@ -161,20 +163,19 @@ def test_provider_reason_is_short_and_free_of_key_text():
     assert "sk_short1" not in short_provider_reason(Exception("bad key sk_short1"))
 
 
-def _litellm_failure(monkeypatch, status_code: int):
-    class _ProviderError(Exception):
-        pass
+def _elevenlabs_failure(monkeypatch, status_code: int):
+    async def _fail(*args, **kwargs):
+        raise ElevenLabsCallError("invalid key sk-secret-value-123", status_code)
 
-    async def _fail(**kwargs):
-        error = _ProviderError("invalid key sk-secret-value-123")
-        error.status_code = status_code
-        raise error
+    async def _must_not_call_litellm(**kwargs):
+        raise AssertionError("LiteLLM must not serve ElevenLabs speech")
 
-    monkeypatch.setattr(litellm_service_module.litellm, "atranscription", _fail)
+    monkeypatch.setattr(elevenlabs_sdk, "transcribe", _fail)
+    monkeypatch.setattr(litellm_service_module.litellm, "atranscription", _must_not_call_litellm)
     monkeypatch.setattr(
         litellm_service_module,
         "resolve_credentials",
-        lambda *args, **kwargs: SimpleNamespace(kwargs={}),
+        lambda *args, **kwargs: SimpleNamespace(kwargs={"api_key": "sk-secret-value-123"}),
     )
 
 
@@ -195,21 +196,110 @@ def _transcribe_failure(credential_name):
 
 
 def test_rejected_platform_key_reports_the_platform_model_unavailable(monkeypatch):
-    _litellm_failure(monkeypatch, 401)
+    _elevenlabs_failure(monkeypatch, 401)
 
     error = _transcribe_failure(credential_name=None)
 
     assert error.status_code == 503
-    assert "sk-secret" not in error.detail
+    assert error.detail == "The platform speech model is unavailable."
 
 
 def test_rejected_customer_key_reports_a_clean_provider_reason(monkeypatch):
-    _litellm_failure(monkeypatch, 401)
+    _elevenlabs_failure(monkeypatch, 401)
 
     error = _transcribe_failure(credential_name="customer-key")
 
     assert error.status_code == 502
+    assert "invalid key [hidden]" in error.detail
     assert "sk-secret" not in error.detail
+
+
+def test_elevenlabs_transcribe_uses_the_sdk_not_litellm(monkeypatch):
+    captured: dict = {}
+
+    class _Transcript:
+        text = "hello there"
+
+    async def _transcribe(credentials, model, file, language):
+        captured.update(
+            {
+                "credentials": credentials,
+                "model": model,
+                "file": file,
+                "language": language,
+            }
+        )
+        return _Transcript()
+
+    async def _must_not_call_litellm(**kwargs):
+        raise AssertionError("LiteLLM must not serve ElevenLabs speech")
+
+    monkeypatch.setattr(elevenlabs_sdk, "transcribe", _transcribe)
+    monkeypatch.setattr(litellm_service_module.litellm, "atranscription", _must_not_call_litellm)
+    monkeypatch.setattr(
+        litellm_service_module,
+        "resolve_credentials",
+        lambda *args, **kwargs: SimpleNamespace(
+            kwargs={"api_key": "el-key", "api_base": "https://api.elevenlabs.io/v1"}
+        ),
+    )
+
+    result = asyncio.run(
+        litellm_service.transcribe(
+            "elevenlabs",
+            "scribe_v2",
+            file=b"wav",
+            filename="recording.wav",
+            content_type="audio/wav",
+            language="en",
+            credential_name="my-key",
+            user=_user(),
+        )
+    )
+
+    assert result.text == "hello there"
+    assert captured == {
+        "credentials": {"api_key": "el-key", "api_base": "https://api.elevenlabs.io/v1"},
+        "model": "scribe_v2",
+        "file": ("recording.wav", b"wav", "audio/wav"),
+        "language": "en",
+    }
+
+
+def test_elevenlabs_transcribe_strips_the_catalog_prefix(monkeypatch):
+    captured: dict = {}
+
+    class _Transcript:
+        text = "hello there"
+
+    async def _transcribe(credentials, model, file, language):
+        captured["model"] = model
+        return _Transcript()
+
+    monkeypatch.setattr(elevenlabs_sdk, "transcribe", _transcribe)
+    monkeypatch.setattr(
+        litellm_service_module,
+        "resolve_credentials",
+        lambda *args, **kwargs: SimpleNamespace(
+            kwargs={"api_key": "el-key", "api_base": "https://api.elevenlabs.io/v1"}
+        ),
+    )
+
+    result = asyncio.run(
+        litellm_service.transcribe(
+            "elevenlabs",
+            "elevenlabs/scribe_v2",
+            file=b"wav",
+            filename="recording.wav",
+            content_type="audio/wav",
+            language="en",
+            credential_name="my-key",
+            user=_user(),
+        )
+    )
+
+    assert result.text == "hello there"
+    assert captured["model"] == "scribe_v2"
 
 
 def test_input_is_fetched_once_so_the_billed_audio_is_the_transcribed_audio(monkeypatch):
