@@ -13,6 +13,9 @@ import time
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
+import pytest
+from fastapi import HTTPException
+
 from app.core.config import settings
 from app.features.auth.authenticated_user import User
 from app.features.redaction import (
@@ -1032,3 +1035,54 @@ def test_a_non_openai_detector_model_still_goes_through_litellm(monkeypatch):
     asyncio.run(detector.redact(["Jane Doe"]))
 
     assert seen["provider"] == "gemini"
+
+
+def test_openrouter_detector_model_uses_the_openrouter_adapter(monkeypatch):
+    seen = {}
+
+    async def generate(request, messages, response_format, user):
+        seen["provider"] = request.provider
+        seen["model"] = request.model
+        return SimpleNamespace(output=json.dumps({"items": []}))
+
+    async def refuse(*_args, **_kwargs):
+        raise AssertionError("OpenRouter must not go through LiteLLM")
+
+    monkeypatch.setattr(ai_detector.openrouter_text, "generate", generate)
+    monkeypatch.setattr(ai_detector.litellm_service, "chat_completion", refuse)
+    detector = AiPiiDetector(
+        RedactionAiConfig("openrouter", "openai/gpt-4o-mini"),
+        _user(),
+        categories=("person",),
+        mode="mask",
+        ref_id=str(FLOW_ID),
+        ref_name="Test agent",
+    )
+
+    asyncio.run(detector.redact(["Jane Doe"]))
+
+    assert seen == {"provider": "openrouter", "model": "openai/gpt-4o-mini"}
+
+
+@pytest.mark.parametrize("provider", ["openrouter/foo", "openai/foo"])
+def test_detector_rejects_prefixed_provider_aliases_before_calling_a_provider(monkeypatch, provider):
+    async def refuse(*_args, **_kwargs):
+        raise AssertionError("an invalid provider must not reach any model call")
+
+    monkeypatch.setattr(ai_detector.litellm_service, "chat_completion", refuse)
+    monkeypatch.setattr(ai_detector.openai_text, "generate", refuse)
+    monkeypatch.setattr(ai_detector.openrouter_text, "generate", refuse)
+    detector = AiPiiDetector(
+        RedactionAiConfig(provider, "openai/gpt-4o-mini", "attacker-cred"),
+        _user(),
+        categories=("person",),
+        mode="mask",
+        ref_id=str(FLOW_ID),
+        ref_name="Test agent",
+    )
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(detector.redact(["Jane Doe"]))
+
+    assert error.value.status_code == 400
+    assert "Unsupported provider" in error.value.detail

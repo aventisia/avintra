@@ -16,9 +16,10 @@ from app.core.config import settings
 from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.litellm.core.litellm_service import litellm_service
-from app.features.litellm.core.provider_registry import normalize_provider
 from app.features.litellm.core.schemas import LLMGenerationRequest
 from app.features.litellm.text_generation import openai_text
+from app.features.llm_providers.openrouter import text as openrouter_text
+from app.features.llm_providers.provider_dispatcher import decide
 
 from .state import DECLINED, GRANTED, PURPOSE_AUDIO, UNCLEAR
 
@@ -308,10 +309,12 @@ class ConsentClassifier:
             "json_schema": {"name": "consent", "schema": CONSENT_JSON_SCHEMA},
         }
         try:
-            if normalize_provider(request.provider) == "openai":
-                request.provider = "openai"
+            provider = decide(request.provider, request.credential_name)
+            request.provider = provider
+            if provider in ("openai", "openrouter"):
+                adapter = openai_text if provider == "openai" else openrouter_text
                 served = await asyncio.wait_for(
-                    openai_text.generate(request, messages, response_format, self._user),
+                    adapter.generate(request, messages, response_format, self._user),
                     timeout=CLASSIFIER_TIMEOUT_SECONDS,
                 )
                 payload = _parse_json_object(served.output)
