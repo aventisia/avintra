@@ -1,0 +1,64 @@
+meta {
+  name: Create and share an agent in another space
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_OWNER_TOKEN}}
+}
+
+headers {
+  X-Space-Id: {{SG_SPACE_ID}}
+}
+
+body:json {
+  {
+    "type": "Agent",
+    "name": "{{SG_RUN}} cross space",
+    "description": "Shared agent picker fixture"
+  }
+}
+
+script:post-response {
+  const id = res.getBody()?.data?.id;
+  test("the other-space agent is created", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(id).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && id) {
+    bru.setGlobalEnvVar("SG_FLOW_CROSS_SPACE", id);
+    const axios = require("axios");
+    const base = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+    const shared = await axios.post(
+      `${base}/resource-user-access/bulk`,
+      {
+        resourceType: "Flow",
+        resourceId: id,
+        users: [{ accessLevel: "Owner", userId: bru.getGlobalEnvVar("SG_RECIPIENT_ID") }]
+      },
+      {
+        headers: {
+          Authorization: "Bearer " + bru.getGlobalEnvVar("SG_OWNER_TOKEN"),
+          "X-Space-Id": bru.getGlobalEnvVar("SG_SPACE_ID")
+        },
+        validateStatus: () => true
+      }
+    );
+    test("the other-space agent is shared as Owner", function() {
+      expect(shared.status).to.equal(200);
+    });
+  }
+}
+
+docs {
+  > AC5 setup: an agent in another space, shared with the recipient as Owner.
+  > It must stay out of the current-space picker and be rejected as outside the
+  > current space on save.
+}

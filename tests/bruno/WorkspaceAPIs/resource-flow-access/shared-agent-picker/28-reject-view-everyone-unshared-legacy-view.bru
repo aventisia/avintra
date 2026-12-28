@@ -1,0 +1,51 @@
+meta {
+  name: View, Everyone-only, unshared and legacy View agents are rejected (AC2, AC5)
+  type: http
+  seq: 28
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-flows/assign
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  {
+    "resourceType": "Tool",
+    "resourceId": "{{SG_TOOL_ID}}",
+    "flowIds": [
+      "{{SG_FLOW_VIEW_SHARED}}",
+      "{{SG_FLOW_EVERYONE}}",
+      "{{SG_FLOW_UNSHARED}}",
+      "{{SG_FLOW_LEGACY_VIEW}}"
+    ]
+  }
+}
+
+script:post-response {
+  const raw = res.getBody();
+  const text = typeof raw === "string" ? raw : JSON.stringify(raw ?? "");
+  const value = (name) => bru.getGlobalEnvVar(name);
+
+  test("the rejected picks are refused with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("the refusal uses the existing invalid flow message", function() {
+    expect(text.toLowerCase()).to.include("invalid");
+    expect(text).to.include(value("SG_FLOW_VIEW_SHARED"));
+    expect(text).to.include(value("SG_FLOW_EVERYONE"));
+    expect(text).to.include(value("SG_FLOW_UNSHARED"));
+    expect(text).to.include(value("SG_FLOW_LEGACY_VIEW"));
+  });
+}
+
+docs {
+  > AC2/AC5 save gate: direct Can view, Everyone-only, unshared and legacy View
+  > agents are refused by the same rule the picker applies.
+}

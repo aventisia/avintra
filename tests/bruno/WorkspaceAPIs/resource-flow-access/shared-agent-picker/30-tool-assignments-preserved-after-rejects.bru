@@ -1,0 +1,42 @@
+meta {
+  name: Rejected saves leave existing tool assignments intact (AC2, AC5)
+  type: http
+  seq: 30
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-flows/Tool/{{SG_TOOL_ID}}/assigned-flows
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const data = Array.isArray(res.getBody()?.data) ? res.getBody().data : [];
+  const ids = data.map((flow) => flow.id);
+  const value = (name) => bru.getGlobalEnvVar(name);
+  const rejected = [
+    value("SG_FLOW_VIEW_SHARED"),
+    value("SG_FLOW_EVERYONE"),
+    value("SG_FLOW_UNSHARED"),
+    value("SG_FLOW_LEGACY_VIEW"),
+    value("SG_FLOW_CROSS_SPACE")
+  ];
+
+  test("the assigned-flows list returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("the earlier Owner-shared assignment survives the rejected saves", function() {
+    expect(ids).to.deep.equal([value("SG_FLOW_OWNER_SHARED")]);
+    rejected.forEach((id) => expect(ids).to.not.include(id));
+  });
+}
+
+docs {
+  > Read-back after 28-/29-: a rejected save must not partially apply any of the
+  > hidden or other-space agents.
+}

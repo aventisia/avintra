@@ -12,6 +12,26 @@ public static class ResourceFlowAccessHelpers
     private const string CredentialsReferenceKey = "credentials";
 
     /// <summary>
+    /// Matches flows the user owns or can edit, including direct Owner/Can edit shares and legacy Studio Owner/Edit membership.
+    /// </summary>
+    public static Expression<Func<Flow, bool>> IsOwnedOrEditableBy(IUnitOfWork unitOfWork, Guid userId, Guid tenantId)
+    {
+        var sharedFlowIds = unitOfWork.ResourceUserAccessRepo
+            .GetByConditionAsync(w =>
+                w.UserId == userId &&
+                w.TenantId == tenantId &&
+                w.ResourceType == ResourceTypeEnum.Flow &&
+                (w.AccessLevel == ResourceAccessTypeEnum.Owner || w.AccessLevel == ResourceAccessTypeEnum.Edit))
+            .Select(w => w.ResourceId);
+
+        return w => w.CreatedByUserId == userId ||
+            sharedFlowIds.Contains(w.Id) ||
+            (w.FlowUsers != null && w.FlowUsers.Any(a =>
+                a.UserId == userId &&
+                (a.Type == ProjectUserAccessEnum.Owner || a.Type == ProjectUserAccessEnum.Edit)));
+    }
+
+    /// <summary>
     /// Collects the resource names a flow graph references, keyed by resource type.
     /// All supported types are always present; unreferenced types hold an empty list.
     /// </summary>

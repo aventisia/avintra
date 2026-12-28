@@ -1,0 +1,38 @@
+meta {
+  name: Assign the shared agent to a skill (AC4)
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-flows/assign
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  {
+    "resourceType": "Skill",
+    "resourceId": "{{SG_SKILL_ID}}",
+    "flowIds": [
+      "{{SG_FLOW_OWNER_SHARED}}"
+    ]
+  }
+}
+
+script:post-response {
+  test("the shared agent saves on the skill", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data?.assignedCount).to.equal(1);
+    expect(res.getBody()?.data?.removedCount).to.equal(0);
+    expect(res.getBody()?.data?.unassignedPublishedFlows).to.be.an("array");
+  });
+}
+
+docs {
+  > AC4: the recipient owns the shared skill and assigns an agent shared as Owner.
+}
