@@ -58,8 +58,9 @@ langgraph-sdk>=0.4.6,<1.0.0
 # IMPORTANT NOTE: langchain-core 1.9 gives every message a generated `lc_` id, which the checkpoint persistence would store as `message_id`; stay below 1.9 until that is handled.
 langchain>=1.3.9,<1.7.0
 langchain-core<1.9.0
-# Exact pin for repeatable builds. To bump: pick the newest release that `pip check` accepts with litellm, langchain-openai and livekit-plugins-openai,
-# then rerun `pytest tests/`, the OpenAI Bruno requests and the Docker build, and recheck `build_client` in app/features/llm_providers/openai_sdk.py.
+# Exact pins for repeatable builds. To bump: pick the newest release that `pip check` accepts with litellm, langchain-openai, langchain-google-genai, livekit-plugins-openai and livekit-plugins-google,
+# then rerun `pytest tests/`, the OpenAI and Gemini Bruno requests and the Docker build, and recheck `build_client` in app/features/llm_providers/openai_sdk.py and gemini_sdk.py.
+google-genai==3.6.1
 openai==3.74.0
 langchain-openai>=0.2,<2.0
 langchain-anthropic>=0.2,<2.0

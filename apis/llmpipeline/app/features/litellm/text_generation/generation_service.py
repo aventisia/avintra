@@ -17,7 +17,7 @@ from app.utils.file_converter_utils import (
 )
 
 from app.features.llm_providers.provider_dispatcher import decide
-from . import openai_text
+from . import gemini_text, openai_text
 from .kb_integration import augment_with_kb_context
 from .skill_integration import augment_with_skill_context
 from ..core.credit_utils import (
@@ -300,8 +300,9 @@ class GenerationService:
         start = time.perf_counter()
         cached_tokens = 0
         try:
-            if req.provider == "openai":
-                served = await openai_text.generate(req, messages, response_format, user)
+            if req.provider in ("openai", "gemini"):
+                adapter = openai_text if req.provider == "openai" else gemini_text
+                served = await adapter.generate(req, messages, response_format, user)
                 output, finish_reason = served.output, served.finish_reason
                 usage = {"prompt_tokens": served.input_tokens, "completion_tokens": served.output_tokens}
                 cached_tokens = served.input_cached_tokens
@@ -380,9 +381,10 @@ class GenerationService:
             output_tokens = 0
             start = time.perf_counter()
             try:
-                if req.provider == "openai":
-                    # IMPORTANT NOTE: aclosing closes the OpenAI stream at the cancel break, so generation stops being billed at once.
-                    async with aclosing(openai_text.stream(req, messages, response_format, user)) as pieces:
+                if req.provider in ("openai", "gemini"):
+                    # IMPORTANT NOTE: aclosing closes the provider stream at the cancel break, so generation stops being billed at once.
+                    adapter = openai_text if req.provider == "openai" else gemini_text
+                    async with aclosing(adapter.stream(req, messages, response_format, user)) as pieces:
                         async for piece in pieces:
                             if not v2_job_manager.is_active(job_id):
                                 cancelled = True
