@@ -14,6 +14,7 @@ import {
   SlidersHorizontalIcon,
   SpeakerHighIcon,
   TextAaIcon,
+  WrenchIcon,
 } from "@phosphor-icons/react";
 
 export type AiNodeTabCard = {
@@ -82,6 +83,14 @@ export const AI_NODE_TABS: Record<string, Record<string, AiNodeTab>> = {
       label: "Context",
       title: "What the model can draw on",
       description: "Attach the knowledge and skills the model uses while it answers.",
+      cards: [],
+    },
+    Tools: {
+      Icon: WrenchIcon,
+      label: "Tools",
+      title: "Actions the model can take",
+      description:
+        "Give the model tools to read or change data in other apps while it answers. Actions run automatically. Works with OpenAI, Anthropic, Google Gemini and OpenRouter models.",
       cards: [],
     },
     Schema: {

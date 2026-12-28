@@ -1,5 +1,9 @@
 # Text generation
 
+## Text AI tools
+
+`POST /v2/llm/generate` accepts an optional `tool_config` list. A non-streaming Text AI request (`is_chat_agent` false) on OpenAI, Anthropic, Google Gemini or OpenRouter runs the configured automatic tools through the shared Chat AI tool stack, feeds their results back to the model for up to five model rounds, and returns the final answer in `output` with each executed call and result in `tools`. Human-approved actions are dropped on the server, tool failures come back to the model as tool output, structured or JSON output applies to the final answer, and all model calls in the run are summed for usage billing. Requests without tools, unsupported providers and Chat AI requests keep their existing path and response shape.
+
 `POST /v2/llm/prompts/generate` (through the gateway: `POST /api/v2/llm/prompts/generate`) writes or refines a Studio prompt for you. Studio calls it for the Chat Agent (`ChatAgentPersona` fills the chat agent's Goal, Role and Instructions), Voice Agent and Image AI "Generate" / "Improve with AI" buttons and for the save-as-template dialog's "Generate". The service picks the prompt template, asks the model, cleans the answer, and bills the call; nothing else is needed from the caller.
 
 ## Request

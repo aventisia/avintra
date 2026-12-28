@@ -26,7 +26,7 @@ from app.features.auth.authenticated_user import User
 from app.features.custom_tools.custom_tool_executor import PublicHostTransport
 from app.features.custom_tools.url_guard import UnsafeUrlError, resolve_public_addresses_async
 from app.features.elevenlabs_provider import sdk as elevenlabs_sdk
-from app.utils.errors import friendly_error, short_provider_reason
+from app.utils.errors import friendly_error, redact_secrets, short_provider_reason
 
 from . import openai_media
 from .credentials import is_byok, resolve_credentials
@@ -348,7 +348,7 @@ class LiteLLMService:
                 status_code=502,
                 detail=(
                     f"Provider '{request.provider}' failed to complete the request "
-                    f"for model '{request.model}'. {friendly_error(e)}"
+                    f"for model '{request.model}'. {redact_secrets(friendly_error(e))}"
                 ),
             )
 

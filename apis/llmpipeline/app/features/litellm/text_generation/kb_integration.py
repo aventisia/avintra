@@ -20,8 +20,9 @@ from ..core.schemas import LLMGenerationRequest, V2ChatMessage
 
 def _to_legacy_request(req: LLMGenerationRequest) -> LegacyLLMRequest:
     """Build a minimal legacy LLMRequest carrying the fields KB retrieval needs."""
+    provider = "googlegemini" if req.provider == "gemini" else req.provider
     return LegacyLLMRequest(
-        provider=req.provider,
+        provider=provider,
         model=req.model,
         input=_as_legacy_input(req.input),
         kb_names=req.kb_names,

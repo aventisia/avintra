@@ -28,7 +28,7 @@ public interface IResourceFlowAccessService
     /// <param name="resourceType">The agent type: <see cref="ResourceTypeEnum.Flow"/> or <see cref="ResourceTypeEnum.FlowVersion"/>.</param>
     /// <param name="resourceId">The agent identifier.</param>
     /// <param name="userIds">The recipients the agent is being shared with.</param>
-    /// <returns>A service response containing the linked resources, or 400 for another resource type, 404 for an unknown agent, or 403 when the caller cannot read its shares.</returns>
+    /// <returns>A service response containing the linked resources, or 400 for another resource type or invalid resource configuration, 404 for an unknown agent, or 403 when the caller cannot read its shares.</returns>
     Task<ServiceResponse<IEnumerable<LinkedShareCandidateDto>>> GetLinkedShareCandidatesAsync(ResourceTypeEnum resourceType, Guid resourceId, IEnumerable<Guid> userIds);
 
     /// <summary>
@@ -48,7 +48,7 @@ public interface IResourceFlowAccessService
     /// <param name="spaceId">The space the run resolves resources in; null or <see cref="Guid.Empty"/> means Central.</param>
     /// <param name="flowId">The flow (agent) that owns the root graph.</param>
     /// <param name="reactFlowObject">The saved React Flow graph of the root flow version.</param>
-    /// <returns>A service response that is 200 when every reference is allowed, or 403 with a message naming each blocking resource.</returns>
+    /// <returns>A service response that is 200 when every reference is allowed, 400 for invalid resource configuration, or 403 with a message naming each blocking resource.</returns>
     Task<ServiceResponse<bool>> ValidateRunResourceAccessAsync(Guid tenantId, ConfigureEnvironmentType envType, Guid? spaceId, Guid flowId, string? reactFlowObject);
 
     /// <summary>

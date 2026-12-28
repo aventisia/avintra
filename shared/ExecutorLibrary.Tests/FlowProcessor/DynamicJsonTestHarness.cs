@@ -41,6 +41,8 @@ public static class DynamicJsonTestHarness
 
         failures += CloudConnectorAuthErrorsTestHarness.Run();
 
+        failures += ProcessLLMRequestNodeHarness.Run();
+
         failures += ChatAgent.ChatAgentHomeHarness.Run();
         failures += ChatAgent.ChatAgentTitleSelectionHarness.Run();
         failures += ChatAgent.LandingSkillSelectionHarness.Run();
