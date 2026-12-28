@@ -12,8 +12,9 @@ Run from ``apis/llmpipeline``:
 from __future__ import annotations
 
 import asyncio
+import traceback
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -30,6 +31,7 @@ from app.features.langgraph.tools.tool_resolver import resolve_configured_tools
 from app.features.langgraph.tools.voice.voice_tools import END_CALL_TOOL_NAME
 from app.features.llm_providers import llm_kb_retrieval
 from app.features.llm_providers.llm_kb_retrieval import (
+    KnowledgeBaseLookupError,
     retrieve_and_inject_kb_context,
     search_knowledge,
 )
@@ -43,6 +45,8 @@ from voice_agent.chat_bridge import KnowledgePrefetcher
 from voice_agent.metadata import VoiceJobClaims
 from voice_agent.stt_adapter import build_user
 from voice_agent.tool_bridge import (
+    KNOWLEDGE_EMPTY_RESULT,
+    KNOWLEDGE_FAILED_RESULT,
     KNOWLEDGE_REPEAT_RESULT,
     KNOWLEDGE_TOOL_NAME,
     RealtimeToolBridge,
@@ -406,6 +410,115 @@ class TestRealtimeToolBridge:
         assert event["name"] == KNOWLEDGE_TOOL_NAME
         assert event["args"] == {"query": "return policy"}
 
+    def test_a_knowledge_lookup_failure_records_an_error_result(self, monkeypatch):
+        _patch_tool_context(monkeypatch)
+        fake_logger = MagicMock()
+        monkeypatch.setattr(tool_bridge, "logger", fake_logger)
+        search = AsyncMock(side_effect=KnowledgeBaseLookupError("credential refused"))
+        monkeypatch.setattr(tool_bridge, "search_knowledge", search)
+        settings = _agent_settings(knowledge_base={"names": ["kb-one"], "topK": 3})
+        events = _Events()
+        bridge = RealtimeToolBridge(_claims(), settings, events)
+
+        [function_tool] = asyncio.run(_built_tools(bridge))
+        ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-14"))
+        content = asyncio.run(function_tool({"query": "return policy"}, ctx))
+
+        assert content == KNOWLEDGE_FAILED_RESULT
+        fake_logger.exception.assert_not_called()
+        assert fake_logger.warning.called
+        [event] = events.tool_calls
+        assert event["content"] == KNOWLEDGE_FAILED_RESULT
+        assert event["status"] == "error"
+
+    def test_a_genuine_knowledge_no_match_records_success(self, monkeypatch):
+        _patch_tool_context(monkeypatch)
+        search = AsyncMock(return_value="")
+        monkeypatch.setattr(tool_bridge, "search_knowledge", search)
+        settings = _agent_settings(knowledge_base={"names": ["kb-one"], "topK": 3})
+        events = _Events()
+        bridge = RealtimeToolBridge(_claims(), settings, events)
+
+        [function_tool] = asyncio.run(_built_tools(bridge))
+        ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-15"))
+        content = asyncio.run(function_tool({"query": "unknown topic"}, ctx))
+
+        assert content == KNOWLEDGE_EMPTY_RESULT
+        [event] = events.tool_calls
+        assert event["content"] == KNOWLEDGE_EMPTY_RESULT
+        assert event["status"] == "success"
+
+    def test_a_failed_prefetch_reports_the_lookup_failure_without_a_live_search(
+        self, monkeypatch
+    ):
+        _patch_tool_context(monkeypatch)
+        search = AsyncMock(return_value="unused")
+        monkeypatch.setattr(tool_bridge, "search_knowledge", search)
+        settings = _agent_settings(knowledge_base={"names": ["kb-one"], "topK": 3})
+
+        async def retrieve(request, user):
+            raise KnowledgeBaseLookupError("credential refused")
+
+        knowledge = KnowledgePrefetcher(_claims(), settings, retrieve_kb=retrieve)
+        events = _Events()
+        bridge = RealtimeToolBridge(
+            _claims(), settings, events, knowledge=knowledge
+        )
+
+        async def scenario():
+            [function_tool] = await _built_tools(bridge)
+            knowledge.prefetch("what is the return policy")
+            await asyncio.sleep(0.05)
+            knowledge.start_turn()
+            ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-16"))
+            return await function_tool(
+                {"query": "what is the return policy"}, ctx
+            )
+
+        content = asyncio.run(scenario())
+
+        assert content == KNOWLEDGE_FAILED_RESULT
+        search.assert_not_awaited()
+        [event] = events.tool_calls
+        assert event["status"] == "error"
+
+    def test_an_unexpected_prefetch_error_falls_back_to_the_live_search(
+        self, monkeypatch
+    ):
+        _patch_tool_context(monkeypatch)
+        search = AsyncMock(
+            return_value="[Knowledge Base Context]\nLive answer."
+        )
+        monkeypatch.setattr(tool_bridge, "search_knowledge", search)
+        settings = _agent_settings(knowledge_base={"names": ["kb-one"], "topK": 3})
+
+        async def retrieve(request, user):
+            if request.input == "what is the return policy":
+                raise RuntimeError("transient prefetch failure")
+
+        knowledge = KnowledgePrefetcher(_claims(), settings, retrieve_kb=retrieve)
+        events = _Events()
+        bridge = RealtimeToolBridge(
+            _claims(), settings, events, knowledge=knowledge
+        )
+
+        async def scenario():
+            [function_tool] = await _built_tools(bridge)
+            knowledge.prefetch("what is the return policy")
+            await asyncio.sleep(0.05)
+            knowledge.start_turn()
+            ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-17"))
+            return await function_tool(
+                {"query": "what is the return policy"}, ctx
+            )
+
+        content = asyncio.run(scenario())
+
+        assert "Live answer." in content
+        search.assert_awaited_once()
+        [event] = events.tool_calls
+        assert event["status"] == "success"
+
     def test_a_warm_prefetch_answers_the_knowledge_tool_without_a_search(
         self, monkeypatch
     ):
@@ -692,7 +805,104 @@ class TestSearchKnowledge:
         assert "Refunds are accepted within 30 days." in request.input
         assert request.input.endswith("hello")
 
-    def test_retrieval_failure_returns_no_context(self, monkeypatch):
+    def test_no_matching_chunks_returns_empty_without_a_failure(self, monkeypatch):
+        class _EmptyStore:
+            async def query_document(self, request, user):
+                return SimpleNamespace(error=None, chunks=[])
+
+        _patch_kb(monkeypatch, _EmptyStore())
+        request = _request(kb_names=["kb-one"])
+
+        context = asyncio.run(
+            search_knowledge("return policy", request, build_user(_claims()))
+        )
+
+        assert context == ""
+
+    def test_kb_error_names_the_kb_and_cause_in_the_log(self, monkeypatch):
+        class _FailingStore:
+            async def query_document(self, request, user):
+                return SimpleNamespace(
+                    error="invalid embedding credential\napi_key=sk-secret123",
+                    chunks=[],
+                )
+
+        _patch_kb(monkeypatch, _FailingStore())
+        warning = MagicMock()
+        monkeypatch.setattr(llm_kb_retrieval.logger, "warning", warning)
+        request = _request(kb_names=["kb-one"])
+
+        with pytest.raises(KnowledgeBaseLookupError):
+            asyncio.run(
+                search_knowledge("return policy", request, build_user(_claims()))
+            )
+
+        rendered = "\n".join(
+            call.args[0] % call.args[1:] for call in warning.call_args_list
+        )
+        assert "[KB-RETRIEVAL] Knowledge base lookup failed" in rendered
+        assert "kb-one" in rendered
+        assert "invalid embedding credential" in rendered
+        assert "sk-secret123" not in rendered
+        assert "\n" not in rendered
+
+    def test_kb_error_does_not_chain_the_raw_cause(self, monkeypatch):
+        secret = "sk-abcdefghijklmnopqrstuvwxyz123456"
+
+        async def fail(**_kwargs):
+            raise RuntimeError(f"Illegal header value b'{secret}'")
+
+        monkeypatch.setattr(llm_kb_retrieval, "_resolve_kb_embedding_configs", fail)
+        warning = MagicMock()
+        monkeypatch.setattr(llm_kb_retrieval.logger, "warning", warning)
+        request = _request(kb_names=["kb-one"])
+
+        with pytest.raises(KnowledgeBaseLookupError) as excinfo:
+            asyncio.run(
+                search_knowledge("return policy", request, build_user(_claims()))
+            )
+
+        formatted = "".join(
+            traceback.format_exception(
+                type(excinfo.value),
+                excinfo.value,
+                excinfo.value.__traceback__,
+            )
+        )
+        assert secret not in formatted
+        assert excinfo.value.__cause__ is None
+        assert excinfo.value.__suppress_context__ is True
+        rendered = "\n".join(
+            call.args[0] % call.args[1:] for call in warning.call_args_list
+        )
+        assert secret not in rendered
+
+    def test_kb_log_strips_control_chars_from_names_and_cause(self, monkeypatch):
+        async def fail(**_kwargs):
+            raise RuntimeError("bad\x1b[31mcause\x00")
+
+        monkeypatch.setattr(llm_kb_retrieval, "_resolve_kb_embedding_configs", fail)
+        warning = MagicMock()
+        monkeypatch.setattr(llm_kb_retrieval.logger, "warning", warning)
+        request = _request(kb_names=["kb\x1b[31mone"])
+
+        with pytest.raises(KnowledgeBaseLookupError):
+            asyncio.run(
+                search_knowledge("return policy", request, build_user(_claims()))
+            )
+
+        rendered = "\n".join(
+            call.args[0] % call.args[1:] for call in warning.call_args_list
+        )
+        assert "\x1b" not in rendered
+        assert "\x00" not in rendered
+        assert "kb" in rendered and "one" in rendered
+        assert "bad" in rendered and "cause" in rendered
+
+    def test_retrieval_failure_raises_and_injects_failed_context(self, monkeypatch):
+        warning = MagicMock()
+        monkeypatch.setattr(llm_kb_retrieval.logger, "warning", warning)
+
         async def fail(**_kwargs):
             raise RuntimeError("vector store down")
 
@@ -700,11 +910,19 @@ class TestSearchKnowledge:
             llm_kb_retrieval, "_resolve_kb_embedding_configs", fail
         )
         request = _request(kb_names=["kb-one"])
+        user = build_user(_claims())
 
-        context = asyncio.run(
-            search_knowledge("return policy", request, build_user(_claims()))
+        with pytest.raises(KnowledgeBaseLookupError):
+            asyncio.run(search_knowledge("return policy", request, user))
+
+        asyncio.run(retrieve_and_inject_kb_context(request, user))
+
+        assert request.input.startswith("[Knowledge Base Context]")
+        assert "Knowledge base lookup failed" in request.input
+        assert request.input.endswith("hello")
+        rendered = "\n".join(
+            call.args[0] % call.args[1:] for call in warning.call_args_list
         )
-        asyncio.run(retrieve_and_inject_kb_context(request, build_user(_claims())))
-
-        assert context == ""
-        assert request.input == "hello"
+        assert "[KB-RETRIEVAL] Knowledge base lookup failed" in rendered
+        assert "kb-one" in rendered
+        assert "vector store down" in rendered

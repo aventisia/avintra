@@ -35,7 +35,9 @@ from app.features.langgraph.skills.skill_loader import (
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from app.features.llm_providers.llm_kb_retrieval import (
+    KnowledgeBaseLookupError,
     inject_kb_context,
+    kb_lookup_failed_context,
     retrieve_kb_context,
 )
 from app.features.llm_providers.llm_providers_schemas import (
@@ -516,6 +518,10 @@ class KnowledgePrefetcher:
         except (asyncio.TimeoutError, TimeoutError):
             _cancel_prefetch(task)
             return None
+        if isinstance(context, asyncio.CancelledError):
+            return None
+        if isinstance(context, KnowledgeBaseLookupError):
+            raise context
         if not isinstance(context, str):
             return None
         # IMPORTANT NOTE: a hit spends the turn's one search, so a repeat tool
@@ -700,9 +706,12 @@ class VoiceChatBridge:
             self._agent_settings.pop("handoverRowMetadata", None)
             self._context_block_sent = True
             if request.kb_names:
-                context = await self._prefetched_context(transcript)
-                if context is None:
-                    context = await self._retrieve_kb(request, self._user)
+                try:
+                    context = await self._prefetched_context(transcript)
+                    if context is None:
+                        context = await self._retrieve_kb(request, self._user)
+                except KnowledgeBaseLookupError:
+                    context = kb_lookup_failed_context()
                 inject_kb_context(request, context)
             mark_turn_stage("request_built")
 

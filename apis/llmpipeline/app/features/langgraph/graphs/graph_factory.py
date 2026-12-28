@@ -737,9 +737,11 @@ def _build_kb_directive(llm_request: LLMRequest) -> str | None:
         "A [Knowledge Base Context] block may be present in the conversation. "
         "Use it as the authoritative source of company-specific facts and policy "
         "information. When the user asks a factual or policy question, base your "
-        "answer on the retrieved context. If the context does not contain the "
-        "answer, say so rather than inventing information. Keep answers helpful "
-        "and concise."
+        "answer on the retrieved context. If the context says the knowledge base "
+        "lookup failed, tell the user you could not check the knowledge base "
+        "instead of saying no information was found. If the context does not "
+        "contain the answer, say so rather than inventing information. Keep "
+        "answers helpful and concise."
     )
 
 
