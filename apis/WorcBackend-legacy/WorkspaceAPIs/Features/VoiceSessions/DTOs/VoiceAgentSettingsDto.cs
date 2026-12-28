@@ -37,7 +37,7 @@ public sealed class VoiceAgentSettingsDto
     [JsonPropertyName("tenantContainer")]
     public string TenantContainer { get; init; } = string.Empty;
 
-    /// <summary>The resolved noise-cancellation mode: none or auto.</summary>
+    /// <summary>The resolved noise-cancellation mode: none, auto, or standard.</summary>
     [JsonPropertyName("noiseCancellation")]
     public string NoiseCancellation { get; init; } = "none";
 

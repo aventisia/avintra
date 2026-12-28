@@ -149,6 +149,11 @@ const toVoiceConnectionTiming = (value: unknown): VoiceConnectionTiming | undefi
   };
 };
 
+const toNoiseFilterActive = (value: unknown): boolean | undefined => {
+  const mode = toString(value);
+  return mode === undefined ? undefined : mode === "standard";
+};
+
 const toStringList = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
@@ -440,6 +445,7 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
         interrupted: payload.interrupted === true,
         voiceTurnTiming: toVoiceTurnTiming(payload.voice_turn_timing),
         voiceConnectionTiming: toVoiceConnectionTiming(payload.voice_connection_timing),
+        ...optionalField("isNoiseFilterActive", toNoiseFilterActive(payload.noiseCancellation)),
         timestamp,
       };
     }
@@ -1049,6 +1055,7 @@ export const applyVoiceEvent = (
         return {
           ...snapshot,
           connectionTiming: event.voiceConnectionTiming ?? snapshot.connectionTiming,
+          isNoiseFilterActive: event.isNoiseFilterActive ?? snapshot.isNoiseFilterActive,
         };
       }
       if (event.stage === "session") {

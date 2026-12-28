@@ -1,10 +1,18 @@
 import { Switch } from "@avplatform/ui";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@avplatform/ui/select";
+import {
   BrainIcon,
   EarIcon,
   LightningIcon,
   SpeakerHighIcon,
   TimerIcon,
+  WaveformIcon,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { useController, useFormContext } from "react-hook-form";
@@ -23,6 +31,13 @@ import { VoiceEngineModePicker } from "./VoiceEngineModePicker";
 import { VoiceOutputFields } from "./VoiceOutputFields";
 import { VoiceStage } from "./VoiceStage";
 import { VoiceTtsSection } from "./VoiceTtsSection";
+
+const NOISE_CANCELLATION_HINTS: Record<string, string> = {
+  none: "Send the caller's microphone as it is.",
+  auto: "The caller's browser reduces background noise.",
+  standard:
+    "The server keeps only the caller's voice, starting a few seconds into the call. Phone calls are not filtered.",
+};
 
 type VoiceEngineSectionProps = {
   /** Renders a model picker without its group frame, with its pickers side by side. */
@@ -116,8 +131,36 @@ export const VoiceEngineSection = ({ renderModelField }: VoiceEngineSectionProps
         )}
       </ol>
       <VoicePronunciationTab />
+      <NoiseCancellationCard />
       {engineMode === "realtime" ? null : <PreemptiveGenerationCard />}
     </VoiceBuilderSection>
+  );
+};
+
+const NoiseCancellationCard = () => {
+  const { field } = useController({ name: VOICE_FIELDS.noiseCancellation });
+  const mode = NOISE_CANCELLATION_HINTS[field.value as string] ? (field.value as string) : "none";
+
+  return (
+    <ConfigFieldCard
+      Icon={WaveformIcon}
+      tone="teal"
+      label="Filters"
+      title="Noise cancellation"
+      description={NOISE_CANCELLATION_HINTS[mode]}
+      aside={
+        <Select value={mode} onValueChange={field.onChange}>
+          <SelectTrigger size="sm" className="w-32" aria-label="Noise cancellation">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">None</SelectItem>
+            <SelectItem value="auto">Auto</SelectItem>
+            <SelectItem value="standard">Standard</SelectItem>
+          </SelectContent>
+        </Select>
+      }
+    />
   );
 };
 

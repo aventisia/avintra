@@ -26,6 +26,16 @@ describe("captureOptionsFor", () => {
   });
 });
 
+describe("captureOptionsFor standard", () => {
+  it("leaves suppression to the server and keeps the caller's level steady", () => {
+    expect(captureOptionsFor("standard")).toEqual({
+      noiseSuppression: false,
+      echoCancellation: true,
+      autoGainControl: true,
+    });
+  });
+});
+
 describe("toMicrophoneError", () => {
   it("tells a blocked, missing, and busy microphone apart", () => {
     const blocked = toMicrophoneError(domError("NotAllowedError"));

@@ -37,7 +37,8 @@ microphone once before `createSession`, so a blocked, missing, or busy mic fails
 with its own `microphone_*` error code and message and no session is created. It
 then joins the room, enables the default microphone with the capture constraints
 of the resolved `noiseCancellation` mode (echo cancellation is always on; `auto`
-adds noise suppression and auto gain control), and piles up remote audio in
+adds noise suppression and auto gain control; `standard` adds only gain control,
+because the worker filters the audio), and piles up remote audio in
 hidden `<audio>` elements. Snapshot `state` is one of `idle`, `connecting`,
 `listening`, `thinking`, `speaking`, `ended`, `error`; `needsAudioResume` is set
 when the browser blocks playback, and `isReconnecting` while LiveKit rejoins
