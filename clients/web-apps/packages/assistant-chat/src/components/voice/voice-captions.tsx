@@ -196,7 +196,7 @@ export const VoiceCaptions = memo(function VoiceCaptions({
                   {turn.skillCalls?.length ? (
                     <div className="flex flex-wrap gap-1.5">
                       {turn.skillCalls.map((skill, index) => (
-                        <VoiceSkillChip key={`${turn.id}-skill-${index}`} name={skill.name} />
+                        <VoiceSkillChip key={`${turn.id}-skill-${index}`} name={skill} />
                       ))}
                     </div>
                   ) : null}
@@ -233,7 +233,9 @@ export const VoiceCaptions = memo(function VoiceCaptions({
                     </div>
                   ) : null}
 
-                  {showLatency && turn.latency ? <VoiceLatencyStrip latency={turn.latency} /> : null}
+                  {showLatency && turn.latency ? (
+                    <VoiceLatencyStrip latency={turn.latency} />
+                  ) : null}
                 </div>
               </>
             )}
