@@ -90,46 +90,4 @@ public static class VoiceTranscriptWebhookHelpers
             request.Headers.Add("X-Space-Id", spaceHeader);
         return request;
     }
-
-    /// <summary>Parses a llmpipeline transcript webhook response, or null when the body is not a valid route result.</summary>
-    public static (bool Delivered, string? Outcome, string? ErrorCode)? ParseWebhookResult(string? responseBody)
-    {
-        if (string.IsNullOrWhiteSpace(responseBody))
-            return null;
-
-        try
-        {
-            var result = System.Text.Json.JsonSerializer.Deserialize<RouteResultResponse>(
-                responseBody,
-                RouteResultJsonOptions);
-            return result is null ? null : (result.Delivered, result.Outcome, result.ErrorCode);
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            return null;
-        }
-    }
-
-    /// <summary>Returns the safe failure code to log when a transcript webhook delivery is not accepted.</summary>
-    public static string GetDeliveryFailureCode(bool isSuccessStatusCode, int statusCode, string? errorCode) =>
-        errorCode ?? (isSuccessStatusCode
-            ? "invalid_response"
-            : statusCode == 400 ? "blocked_target" : "delivery_rejected");
-
-    private static readonly System.Text.Json.JsonSerializerOptions RouteResultJsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-    };
-
-    private sealed class RouteResultResponse
-    {
-        [JsonPropertyName("delivered")]
-        public bool Delivered { get; init; }
-
-        [JsonPropertyName("outcome")]
-        public string? Outcome { get; init; }
-
-        [JsonPropertyName("error_code")]
-        public string? ErrorCode { get; init; }
-    }
 }

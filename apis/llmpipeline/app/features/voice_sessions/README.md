@@ -416,21 +416,23 @@ events because the worker never joins.
 
 ## Transcript webhook
 
-When a VoiceAgent enables its transcript webhook, delivery is one best-effort
-`transcript.ready` notification event at session end. After the worker flushes
-the transcript and redaction, it sends a best-effort worker-authenticated
+When a VoiceAgent enables its transcript webhook, one best-effort
+`transcript.ready` notification is delivered at session end. After the worker
+flushes the transcript and redaction, it sends a worker-authenticated
 `POST /assist/voice/conversations/{conversationId}/transcript-webhook`
 (5 s timeout, errors swallowed so teardown is never interrupted; the trigger is
 guarded to run at most once and the outer teardown `finally` also covers a
-timed-out `_finish`). There is no delivery table, retry schedule, or diagnostics
-endpoint; failures are logged with the target host only and ignored.
+timed-out `_finish`). There is no delivery table or diagnostics endpoint;
+failures are logged with the conversation id and target host only.
 
 WorkspaceAPIs owns the single dispatch; llmpipeline composes the deterministic
-metadata event and sends it once:
+metadata event and delivers it:
 
 - `POST /api/chat/conversations/{conversationId}/transcript-webhook` receives a
-  machine JWT from WorkspaceAPIs plus the URL, optional plain-text signing
-  secret, agent identity, `mode`, `ended_at`, and stable idempotency key.
+  machine JWT from WorkspaceAPIs plus the URL, optional signing secret, agent
+  identity, `mode`, `ended_at`, and stable idempotency key. It answers
+  `{"accepted": true}` and delivers in the background, so call teardown never
+  waits for the receiver.
 - The event carries call metadata only, never transcript content:
   `event: "transcript.ready"`, `phase: "final"`, `final: true`,
   `conversation_id`, derived `room_name` (`voice-<conversationId>`), `call_type`
@@ -438,25 +440,24 @@ metadata event and sends it once:
   (`id`, `name`, `versionId`), `mode` (`test` for test calls, `live` for live
   calls), `created_at`, and `ended_at`. Only the owned conversation row is read;
   messages and redaction are not loaded, and there is no transcript URL.
-- The sender sends once with redirects disabled and validates that the URL
-  resolves only to public addresses on every call. Private targets and 3xx
-  responses are blocked (`blocked_target` / `redirect_blocked`).
-- Temporary failures (408, 429, 5xx, timeout, transport) are classified
-  `retryable` in the structured log outcome but are not retried. Other 4xx
-  responses, redirects, blocked/invalid URLs, and missing conversations fail
-  (`conversation_not_found`).
-- WorkspaceAPIs reads the flow's optional plain-text signing secret (minimum 16
-  characters when set) and passes it with the delivery request. When no secret
-  is configured the delivery is sent unsigned.
+- The URL must be `https`. Every request disables redirects and validates that
+  the URL resolves only to public addresses. Private targets and 3xx responses
+  are blocked (`blocked_target` / `redirect_blocked`).
+- Temporary failures (408, 429, 5xx, timeout, transport) are attempted up to
+  three times, 0.5 s and 1.5 s apart, with the same idempotency key and body.
+  Other 4xx responses, redirects, and blocked URLs are not retried.
+- WorkspaceAPIs reads the flow's optional signing secret (minimum 16 characters
+  when set) and passes it with the delivery request. When no secret is
+  configured the delivery is sent unsigned.
 
 Delivery headers (the idempotency key is stable per conversation):
 
 | Header | Value |
 | --- | --- |
-| `X-Lyzr-Event` | `transcript.ready` |
-| `X-Lyzr-Delivery-Id` | One unique hex delivery identifier per request |
+| `X-Avintra-Event` | `transcript.ready` |
+| `X-Avintra-Delivery-Id` | One unique hex delivery identifier per request |
 | `X-Avintra-Idempotency-Key` | `voice-transcript-<conversationId>` |
-| `X-Lyzr-Signature` | `t=<unix seconds>,v1=<hex>` HMAC-SHA256 over `<timestamp>.<raw body>`; absent unsigned |
+| `X-Avintra-Signature` | `t=<unix seconds>,v1=<hex>` HMAC-SHA256 over `<timestamp>.<raw body>`; absent unsigned |
 
 A configured signing secret is used exactly as supplied, including surrounding
 whitespace; an empty secret sends no signature header. Receivers must verify the

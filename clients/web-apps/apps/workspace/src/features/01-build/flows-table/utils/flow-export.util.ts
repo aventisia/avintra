@@ -1,5 +1,10 @@
 import { FlowTypesEnum } from "@avplatform/ui/enums/flow-types-enum";
-import { FlowVariablesEntry, applyFlowInputsToVariables, deepParse } from "@avplatform/ui/utils";
+import {
+  FlowVariablesEntry,
+  applyFlowInputsToVariables,
+  blankVoiceWebhookSecret,
+  deepParse,
+} from "@avplatform/ui/utils";
 
 import { LoadFlowDto } from "@/features/01-build/flow-builder";
 
@@ -106,6 +111,7 @@ export const buildFlowExportPayload = (loadFlow: LoadFlowDto) => {
     },
     reactFlowObject: {
       ...canvasObject,
+      ...(Array.isArray(canvasObject.nodes) && { nodes: blankVoiceWebhookSecret(canvasNodes) }),
       flowVariablesObject,
       inputOutputObject,
       ...(loadFlow.supportedPlatform ? { supportedPlatform: loadFlow.supportedPlatform } : {}),

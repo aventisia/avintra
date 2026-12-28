@@ -9,11 +9,15 @@ export const VOICE_WEBHOOK_SECRET_PLACEHOLDER = "At least 16 characters";
 
 /** Receiver-facing description of the transcript webhook signing contract. */
 export const VOICE_WEBHOOK_SECRET_DESCRIPTION =
-  "When set, each delivery is HMAC-SHA256 signed. Verify the X-Lyzr-Signature header (t=…,v1=…) by recomputing the digest over `${timestamp}.${rawBody}` with this secret.";
+  "When set, each delivery is HMAC-SHA256 signed. Verify the X-Avintra-Signature header (t=…,v1=…) by recomputing the digest over `${timestamp}.${rawBody}` with this secret.";
 
-/** Returns the signing secret exactly as entered, or "" when unset. */
-export const getVoiceWebhookSecret = (value: unknown): string =>
-  typeof value === "string" ? value : "";
+/** Shown when a flow still holds a vault reference in place of a plain-text signing secret. */
+export const VOICE_WEBHOOK_SECRET_REFERENCE_MESSAGE =
+  "The saved vault reference is no longer supported. No webhook is sent until you enter the secret again.";
+
+/** Whether the value is a legacy vault reference rather than a plain-text signing secret. */
+export const isVoiceWebhookSecretReference = (value: unknown): boolean =>
+  typeof value === "object" && value !== null;
 
 /** Whether an optional signing secret is unset, or a plain string of at least 16 characters. */
 export const isVoiceWebhookSecretValid = (value: unknown): boolean => {
