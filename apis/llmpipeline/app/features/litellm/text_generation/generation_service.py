@@ -18,7 +18,7 @@ from app.utils.file_converter_utils import (
 
 from app.features.llm_providers.openrouter import text as openrouter_text
 from app.features.llm_providers.provider_dispatcher import decide
-from . import gemini_text, openai_text
+from . import anthropic_text, gemini_text, openai_text
 from .kb_integration import augment_with_kb_context
 from .skill_integration import augment_with_skill_context
 from ..core.credit_utils import (
@@ -465,6 +465,11 @@ class GenerationService:
                 output, finish_reason = served.output, served.finish_reason
                 usage = {"prompt_tokens": served.input_tokens, "completion_tokens": served.output_tokens}
                 cached_tokens = served.input_cached_tokens
+            elif req.provider == "anthropic":
+                served = await anthropic_text.generate(req, messages, response_format, user)
+                output, finish_reason = served.output, served.finish_reason
+                usage = {"prompt_tokens": served.input_tokens, "completion_tokens": served.output_tokens}
+                cached_tokens = served.input_cached_tokens
             else:
                 result = await self._litellm.chat_completion(
                     req,
@@ -541,15 +546,15 @@ class GenerationService:
             output_tokens = 0
             start = time.perf_counter()
             try:
-                if req.provider in ("openai", "gemini", "openrouter"):
+                native_text = {
+                    "openai": openai_text,
+                    "gemini": gemini_text,
+                    "anthropic": anthropic_text,
+                    "openrouter": openrouter_text,
+                }.get(req.provider)
+                if native_text is not None:
                     # IMPORTANT NOTE: aclosing closes the provider stream at the cancel break, so generation stops being billed at once.
-                    if req.provider == "openai":
-                        adapter = openai_text
-                    elif req.provider == "gemini":
-                        adapter = gemini_text
-                    else:
-                        adapter = openrouter_text
-                    async with aclosing(adapter.stream(req, messages, response_format, user)) as pieces:
+                    async with aclosing(native_text.stream(req, messages, response_format, user)) as pieces:
                         async for piece in pieces:
                             if not v2_job_manager.is_active(job_id):
                                 cancelled = True

@@ -1959,8 +1959,8 @@ def test_v2_non_openai_generation_failure_redacts_secret_in_502_detail(monkeypat
     monkeypatch.setattr(gen, "_post_credit_usage", lambda *args: None)
     monkeypatch.setattr(gen, "_post_byok_usage", lambda *args: None)
     req = LLMGenerationRequest(
-        provider="anthropic",
-        model="claude-4.5-haiku-20251001",
+        provider="ollama",
+        model="llama3",
         input="hi",
     )
 
@@ -1995,8 +1995,8 @@ def test_v2_streaming_errors_redact_secrets(monkeypatch, error):
     service = gen.GenerationService()
     service._litellm = FailingLitellm()
     req = LLMGenerationRequest(
-        provider="anthropic",
-        model="claude-4.5-haiku-20251001",
+        provider="ollama",
+        model="llama3",
         input="hi",
         stream=True,
     )

@@ -288,6 +288,52 @@ def test_mistral_maps_url_to_api_base():
     assert result.uses_platform_credentials is False
 
 
+def test_anthropic_byok_url_strips_v1_for_litellm():
+    for url in ("https://proxy.example.com/v1", "https://proxy.example.com/v1/"):
+        with patch(
+            "app.features.litellm.core.credentials.VaultCredentialManager"
+        ) as mock_vault_cls:
+            mock_vault_cls.return_value.get_vault_credential_secret_by_name.return_value = _credential_data(
+                {"ApiKey": "sk-ant-test", "Url": url}
+            )
+            result = resolve_credentials("anthropic", "my-cred", _FakeUser())
+        assert result.kwargs == {
+            "api_key": "sk-ant-test",
+            "api_base": "https://proxy.example.com",
+        }
+
+
+def test_platform_anthropic_credentials_strip_v1_for_litellm(_no_platform_credential, monkeypatch):
+    monkeypatch.setattr(settings, "CLAUDE_API_URL", "https://api.anthropic.com/v1")
+    result = resolve_credentials("anthropic", None, _FakeUser())
+    assert result.kwargs["api_base"] == "https://api.anthropic.com"
+
+    _no_platform_credential.return_value = {
+        "data": {"ApiKey": "platform-key", "Url": "https://platform.example.com/anthropic/v1/"}
+    }
+    result = resolve_credentials("anthropic", None, _FakeUser())
+
+    assert result.kwargs == {
+        "api_key": "platform-key",
+        "api_base": "https://platform.example.com/anthropic",
+    }
+
+
+def test_anthropic_litellm_base_url_has_no_duplicate_v1():
+    from litellm.litellm_core_utils.url_utils import ensure_api_route
+
+    with patch(
+        "app.features.litellm.core.credentials.VaultCredentialManager"
+    ) as mock_vault_cls:
+        mock_vault_cls.return_value.get_vault_credential_secret_by_name.return_value = _credential_data(
+            {"ApiKey": "sk-ant-test", "Url": "https://proxy.example.com/v1"}
+        )
+        result = resolve_credentials("anthropic", "my-cred", _FakeUser())
+
+    complete_url = ensure_api_route(result.kwargs["api_base"], "v1/messages")
+    assert complete_url == "https://proxy.example.com/v1/messages"
+
+
 def test_bedrock_maps_aws_fields_and_no_api_key():
     """Bedrock must map AWS fields and must NOT set api_key."""
     payload = {
