@@ -924,15 +924,17 @@ export const getVaultCredentialTypeForProvider = (providerType: ModelProviderEnu
       VaultCredentialAppsEnum.GeneralCredentials
   ];
 
-const providerIcons = new Map(
+const providerIcons = new Map<string, string>(
   modelProviderDefinitions.map((provider) => [provider.value, getProviderIconPath(provider)]),
 );
-
-export const getProviderIconByType = (providerType: ModelProviderEnum): string | undefined =>
-  providerIcons.get(providerType);
 
 /** Finds the provider definition for an address segment, ignoring case. */
 export const findModelProviderDefinition = (segment?: string) =>
   segment
     ? modelProviderDefinitions.find((p) => p.value.toLowerCase() === segment.toLowerCase())
     : undefined;
+
+export const getProviderIconByType = (
+  providerType: ModelProviderEnum | string,
+): string | undefined =>
+  providerIcons.get(findModelProviderDefinition(providerType)?.value ?? providerType);

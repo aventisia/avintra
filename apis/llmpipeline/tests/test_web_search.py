@@ -2,7 +2,7 @@
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -11,6 +11,7 @@ from app.features.langgraph.providers.web_search import (
     WEB_SEARCH_INSTRUCTION,
     supports_web_search,
     web_search_enabled,
+    web_search_replaces_function_tools,
     web_search_tool,
 )
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
@@ -30,7 +31,13 @@ from app.features.llm_providers.llm_providers_schemas import LLMRequest
         ("openai", "gpt-4.1-nano", False),
         ("openai", "gpt-5-chat-latest", False),
         ("googlegemini", "gemini-2.5-pro", False),
-        ("openrouter", "anthropic/claude-sonnet-4-6", False),
+        ("googlegemini", "gemini-3-pro-preview", True),
+        ("googlegemini", "gemini-3.8-flash", True),
+        ("xai", "grok-4.7", True),
+        ("xai", "grok-4", True),
+        ("xai", "not-a-grok", False),
+        ("openrouter", "anthropic/claude-sonnet-4-6", True),
+        ("openrouter", "meta-llama/llama-3.3-70b-instruct", True),
     ],
 )
 def test_supports_web_search(provider, model, expected):
@@ -65,6 +72,310 @@ def test_tool_dicts_per_provider():
         "max_uses": 5,
     }
     assert web_search_tool("openai") == {"type": "web_search"}
+    assert web_search_tool("googlegemini") == {"google_search": {}}
+    assert web_search_tool("xai") == {"type": "web_search"}
+    assert web_search_tool("openrouter") == {"type": "openrouter:web_search"}
+
+
+def test_gemini_search_binds_only_google_search_when_function_tools_are_selected():
+    function_tool = SimpleNamespace(name="navigate")
+    bound, prompt = asyncio.run(
+        _run_node(_request(provider="googlegemini", model="gemini-3.8-flash"), [function_tool])
+    )
+
+    assert bound == [{"google_search": {}}]
+    assert WEB_SEARCH_INSTRUCTION in prompt
+    assert "You have access to the following tools" not in prompt
+
+
+@pytest.mark.parametrize(
+    ("provider", "expected"),
+    [
+        ("googlegemini", True),
+        ("gemini", True),
+        (" Gemini ", True),
+        ("anthropic", False),
+        ("openai", False),
+        ("xai", False),
+        ("openrouter", False),
+    ],
+)
+def test_gemini_search_replaces_function_tools(provider, expected):
+    assert web_search_replaces_function_tools(provider) is expected
+
+
+def test_gemini_search_payload_has_no_mixed_function_tools():
+    from langchain_core.messages import HumanMessage
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    model = ChatGoogleGenerativeAI(model="gemini-3.8-flash", google_api_key="test")
+    bound = model.bind_tools([web_search_tool("googlegemini")])
+    request = model._prepare_request([HumanMessage("hi")], **bound.kwargs)
+    config = request["config"]
+
+    assert [tool.google_search is not None for tool in config.tools] == [True]
+    assert all(tool.function_declarations is None for tool in config.tools)
+    assert config.tool_config is None
+
+
+def test_openrouter_search_binds_server_tool_without_conversion_error():
+    from langchain_core.messages import HumanMessage
+
+    from app.features.langgraph.providers.openrouter_provider import OpenRouterChatModel
+
+    model = OpenRouterChatModel(
+        model="deepseek/deepseek-r1",
+        api_key="sk-or-test",
+        base_url="https://openrouter.ai/api/v1",
+    )
+    function_tool = {
+        "type": "function",
+        "function": {
+            "name": "navigate",
+            "description": "Go to a route.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    }
+    bound = model.bind_tools([function_tool, web_search_tool("openrouter")])
+
+    assert bound.kwargs["tools"] == [function_tool, {"type": "openrouter:web_search"}]
+
+
+def test_openrouter_bool_tool_choice_ignores_server_tool():
+    from app.features.langgraph.providers.openrouter_provider import OpenRouterChatModel
+
+    model = OpenRouterChatModel(
+        model="deepseek/deepseek-r1",
+        api_key="sk-or-test",
+        base_url="https://openrouter.ai/api/v1",
+    )
+    function_tool = {
+        "type": "function",
+        "function": {
+            "name": "navigate",
+            "description": "Go to a route.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    }
+
+    bound = model.bind_tools(
+        [function_tool, web_search_tool("openrouter")], tool_choice=True
+    )
+
+    assert bound.kwargs["tool_choice"] == {
+        "type": "function",
+        "function": {"name": "navigate"},
+    }
+    with pytest.raises(ValueError):
+        model.bind_tools([web_search_tool("openrouter")], tool_choice=True)
+
+
+def _openrouter_annotation_events():
+    return [
+        {
+            "id": "c1",
+            "choices": [
+                {"index": 0, "delta": {"role": "assistant", "content": "Hi"}, "finish_reason": None}
+            ],
+            "created": 1,
+            "model": "m",
+            "object": "chat.completion.chunk",
+        },
+        {
+            "id": "c1",
+            "choices": [
+                {
+                    "index": 0,
+                    "delta": {
+                        "content": "",
+                        "annotations": [
+                            {
+                                "type": "url_citation",
+                                "url_citation": {
+                                    "url": "https://a.com",
+                                    "title": "A",
+                                    "start_index": 0,
+                                    "end_index": 1,
+                                },
+                            }
+                        ],
+                    },
+                    "finish_reason": "stop",
+                }
+            ],
+            "created": 1,
+            "model": "m",
+            "object": "chat.completion.chunk",
+        },
+    ]
+
+
+def test_openrouter_sync_stream_preserves_annotations_for_sources():
+    import json
+
+    import httpx
+    from langchain_core.messages import HumanMessage
+
+    from app.features.langgraph.providers.openrouter_provider import OpenRouterChatModel
+    from app.features.langgraph.services.web_sources import SourceCollector
+
+    body = "\n\n".join(
+        f"data: {json.dumps(event)}" for event in _openrouter_annotation_events()
+    )
+    body += "\n\ndata: [DONE]\n\n"
+    response = httpx.Response(
+        200, content=body.encode(), headers={"content-type": "text/event-stream"}
+    )
+    event_stream = SimpleNamespace(response=response, close=Mock())
+    model = OpenRouterChatModel(
+        model="deepseek/deepseek-r1",
+        api_key="sk-or-test",
+        base_url="https://openrouter.ai/api/v1",
+        stream_usage=True,
+    )
+
+    with patch("openrouter.chat.Chat.send", Mock(return_value=event_stream)):
+        chunks = list(model._stream([HumanMessage("hi")]))
+
+    collector = SourceCollector()
+    for chunk in chunks:
+        collector.add(chunk.message)
+    assert [chunk.message.text for chunk in chunks if chunk.message.text] == ["Hi"]
+    assert collector.sources() == [
+        {"title": "A", "url": "https://a.com", "domain": "a.com"}
+    ]
+    event_stream.close.assert_called_once()
+
+
+def test_openrouter_stream_preserves_annotations_for_sources():
+    import json
+
+    import httpx
+    from langchain_core.messages import HumanMessage
+
+    from app.features.langgraph.providers.openrouter_provider import OpenRouterChatModel
+    from app.features.langgraph.services.web_sources import SourceCollector
+
+    body = "\n\n".join(
+        f"data: {json.dumps(event)}" for event in _openrouter_annotation_events()
+    )
+    body += "\n\ndata: [DONE]\n\n"
+    response = httpx.Response(
+        200, content=body.encode(), headers={"content-type": "text/event-stream"}
+    )
+    event_stream = SimpleNamespace(response=response, close=AsyncMock())
+    model = OpenRouterChatModel(
+        model="deepseek/deepseek-r1",
+        api_key="sk-or-test",
+        base_url="https://openrouter.ai/api/v1",
+        stream_usage=True,
+    )
+
+    async def collect():
+        return [chunk async for chunk in model._astream([HumanMessage("hi")])]
+
+    with patch("openrouter.chat.Chat.send_async", AsyncMock(return_value=event_stream)):
+        chunks = asyncio.run(collect())
+
+    collector = SourceCollector()
+    for chunk in chunks:
+        collector.add(chunk.message)
+    assert [chunk.message.text for chunk in chunks if chunk.message.text] == ["Hi"]
+    assert collector.sources() == [
+        {"title": "A", "url": "https://a.com", "domain": "a.com"}
+    ]
+    event_stream.close.assert_awaited_once()
+
+
+def test_xai_search_requires_its_own_key_and_home_chat():
+    assert web_search_enabled(_request(provider="xai", model="grok-4.7")) is True
+    assert web_search_enabled(_request(provider="xai", model="grok-4.7", credential_name=None)) is False
+    assert web_search_enabled(_request(provider="xai", model="grok-4.7", action="AgentExecution")) is False
+    assert web_search_enabled(_request(provider="xai", model="not-a-grok")) is False
+
+
+def test_gemini_and_openrouter_search_keep_the_byok_and_home_gates():
+    assert web_search_enabled(_request(provider="googlegemini", model="gemini-3.8-flash")) is True
+    assert web_search_enabled(_request(provider="googlegemini", model="gemini-2.5-pro")) is False
+    assert web_search_enabled(_request(provider="googlegemini", model="gemini-3.8-flash", credential_name=None)) is False
+    assert web_search_enabled(_request(provider="openrouter", model="meta-llama/llama-3.3-70b-instruct")) is True
+    assert web_search_enabled(_request(provider="openrouter", model="meta-llama/llama-3.3-70b-instruct", credential_name=None)) is False
+    assert web_search_enabled(_request(provider="openrouter", model="meta-llama/llama-3.3-70b-instruct", action="AgentExecution")) is False
+
+
+def _xai_model(
+    model: str,
+    *,
+    web_search: bool,
+    effort: str | None = "high",
+    action: str = "LandingChat",
+):
+    from app.features.langgraph.providers.xai_provider import create_xai_model
+
+    user = SimpleNamespace(access_token="jwt", env_type=None, tenant_id=None, space_id=None)
+    credential = {"data": {"ApiKey": "xai-test-key"}}
+    request = _request(
+        provider="xai",
+        model=model,
+        credential_name="cred",
+        web_search=web_search,
+        reasoning_effort=effort,
+        action=action,
+    )
+    with patch(
+        "app.features.langgraph.providers.xai_provider.VaultCredentialManager"
+    ) as manager:
+        manager.return_value.get_vault_credential_secret_by_name.return_value = credential
+        return create_xai_model(request, user)
+
+
+def test_xai_search_uses_responses_web_search_and_no_inline_citations():
+    from langchain_core.messages import HumanMessage
+
+    model = _xai_model("grok-4.7", web_search=True)
+    bound = model.bind_tools([web_search_tool("xai")])
+    payload = model._get_request_payload([HumanMessage("hi")], **bound.kwargs)
+
+    assert model.use_responses_api is True
+    assert str(model.root_async_client.base_url) == "https://api.x.ai/v1/"
+    assert payload["tools"] == [{"type": "web_search"}]
+    assert payload["reasoning"] == {"effort": "high"}
+    assert payload["include"] == ["no_inline_citations"]
+    assert payload.get("extra_body") is None
+
+
+def test_xai_effort_is_sent_only_to_supported_models():
+    from langchain_core.messages import HumanMessage
+
+    model = _xai_model("grok-4.7", web_search=False)
+    payload = model._get_request_payload([HumanMessage("hi")])
+    assert payload["extra_body"] == {"reasoning_effort": "high"}
+
+    unsupported = _xai_model("grok-4", web_search=False)
+    payload = unsupported._get_request_payload([HumanMessage("hi")])
+    assert "reasoning_effort" not in (payload.get("extra_body") or {})
+
+    agent_model = _xai_model("grok-4.7", web_search=False, action="AgentExecution")
+    payload = agent_model._get_request_payload([HumanMessage("hi")])
+    assert "reasoning_effort" not in (payload.get("extra_body") or {})
+
+
+def test_xai_requires_a_workspace_credential():
+    from fastapi import HTTPException
+
+    from app.features.langgraph.providers.xai_provider import create_xai_model
+
+    user = SimpleNamespace(access_token="jwt", env_type=None, tenant_id=None, space_id=None)
+    request = _request(provider="xai", model="grok-4.7", credential_name=None)
+
+    with pytest.raises(HTTPException) as error:
+        create_xai_model(request, user)
+    assert error.value.status_code == 400
+
+
+def test_xai_provider_accepts_the_request_schema():
+    request = _request(provider="xai", model="grok-4.7")
+    assert request.provider == "xai"
 
 
 class _RecordingModel:
@@ -286,3 +597,22 @@ def test_the_current_turns_search_blocks_are_kept_and_plain_turns_untouched():
     messages = [HumanMessage("a"), plain, HumanMessage("b"), current]
 
     assert without_search_blocks(messages) == messages
+
+
+def test_earlier_annotation_only_search_turns_are_sent_as_plain_text():
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    from app.features.langgraph.providers.web_search import without_search_blocks
+
+    searched = AIMessage(
+        content=[
+            {
+                "type": "text",
+                "text": "Answer",
+                "annotations": [{"type": "url_citation", "url": "https://a.com"}],
+            }
+        ]
+    )
+    messages = without_search_blocks([HumanMessage("q"), searched, HumanMessage("and then?")])
+
+    assert messages[1].content == [{"type": "text", "text": "Answer"}]
