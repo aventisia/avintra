@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 
 from app.core.logger import log_exception, logger
 from app.features.auth.authenticated_user import User
-from app.utils.errors import friendly_error
+from app.utils.errors import friendly_error, redact_secrets
 from app.utils.file_converter_utils import (
     data_uri_mime,
     file_input_filename,
@@ -225,6 +225,13 @@ def _post_credit_usage(req: LLMGenerationRequest, resp: LLMGenerationResponse, u
                     service, resp.input_cached_tokens, req.ref_type, req.ref_id, req.ref_name,
                     req.action, triggered_by_agent=req.ref_name, space_id=user.space_id,
                 ))
+        if (resp.cache_write_tokens or 0) > 0:
+            service = get_credit_service_type(req.provider, req.model, "cache_write")
+            if service:
+                entries.append(build_credit_entry(
+                    service, resp.cache_write_tokens, req.ref_type, req.ref_id, req.ref_name,
+                    req.action, triggered_by_agent=req.ref_name, space_id=user.space_id,
+                ))
         if (resp.output_tokens or 0) > 0:
             service = get_credit_service_type(req.provider, req.model, "output")
             if service:
@@ -268,6 +275,15 @@ def _post_byok_usage(req: LLMGenerationRequest, resp: LLMGenerationResponse, use
                     req.ref_type, req.ref_id, req.ref_name, req.action, triggered_by_agent=req.ref_name, space_id=user.space_id,
                     display_name=display_name,
                 ))
+        if (resp.cache_write_tokens or 0) > 0:
+            service = get_credit_service_type(req.provider, req.model, "cache_write")
+            if service:
+                entries.append(build_byok_entry(
+                    service, req.provider, req.model, resp.cache_write_tokens, "Tokens",
+                    req.credential_name,
+                    req.ref_type, req.ref_id, req.ref_name, req.action, triggered_by_agent=req.ref_name, space_id=user.space_id,
+                    display_name=display_name,
+                ))
         if (resp.output_tokens or 0) > 0:
             service = get_credit_service_type(req.provider, req.model, "output")
             if service:
@@ -282,9 +298,135 @@ def _post_byok_usage(req: LLMGenerationRequest, resp: LLMGenerationResponse, use
         logger.warning(f"[LLM-V2] Failed to post BYOK usage: {e}")
 
 
+def _to_legacy_tool_request(req: LLMGenerationRequest):
+    from app.features.llm_providers.llm_providers_schemas import (
+        LLMMessage as LegacyLLMMessage,
+        LLMRequest as LegacyLLMRequest,
+    )
+
+    if isinstance(req.input, str):
+        input_value = req.input
+    else:
+        input_value = [
+            LegacyLLMMessage(role=message.role, content=message.content)
+            for message in req.input
+        ]
+    provider = "googlegemini" if req.provider == "gemini" else req.provider
+    return LegacyLLMRequest(
+        provider=provider,
+        model=req.model,
+        input=input_value,
+        files=req.files,
+        tool_config=[config.model_dump() for config in (req.tool_config or [])],
+        is_json_output=req.is_json_output,
+        json_schema=req.json_schema,
+        max_output_tokens=req.max_output_tokens,
+        credential_name=req.credential_name,
+        reasoning_effort=req.reasoning_effort,
+        stream=False,
+        is_chat_agent=False,
+        ref_type=req.ref_type,
+        ref_id=req.ref_id,
+        ref_name=req.ref_name,
+        action=req.action,
+        kb_names=req.kb_names,
+        top_k=req.top_k,
+        skill_names=req.skill_names,
+        conversation_id=req.conversation_id,
+        is_temp_chat=req.is_temp_chat,
+    )
+
+
 class GenerationService:
     def __init__(self) -> None:
         self._litellm = litellm_service
+
+    async def _generate_with_tools(
+        self,
+        req: LLMGenerationRequest,
+        user: User,
+    ) -> LLMGenerationResponse:
+        from app.features.langgraph.services.text_ai_tool_runner import (
+            TextAIToolRunError,
+            run_text_ai_tools,
+        )
+
+        start = time.perf_counter()
+        legacy_request = _to_legacy_tool_request(req)
+        try:
+            result = await run_text_ai_tools(legacy_request, user)
+        except TextAIToolRunError as e:
+            partial = e.partial_result
+            if partial.has_usage:
+                partial_response = LLMGenerationResponse(
+                    provider=req.provider,
+                    model=req.model,
+                    output="",
+                    tools=partial.tools or None,
+                    status="failed",
+                    finish_reason="error",
+                    max_output_tokens=req.max_output_tokens,
+                    stream=False,
+                    time_taken=partial.time_taken,
+                    input_tokens=partial.input_tokens,
+                    input_cached_tokens=partial.input_cached_tokens,
+                    cache_write_tokens=partial.cache_write_tokens,
+                    output_tokens=partial.output_tokens,
+                    output_reasoning_tokens=partial.output_reasoning_tokens,
+                    is_json_output=req.is_json_output,
+                    credential_name=req.credential_name,
+                    conversation_id=req.conversation_id,
+                    is_temp_chat=req.is_temp_chat,
+                )
+                _post_credit_usage(req, partial_response, user)
+                _post_byok_usage(req, partial_response, user)
+            if isinstance(e.cause, HTTPException):
+                raise e.cause
+            log_exception(logger, e.cause, "[LLM-V2] tool generation error: ")
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    f"The request could not be processed by provider "
+                    f"'{req.provider}' for model '{req.model}'. "
+                    f"{redact_secrets(friendly_error(e.cause))}"
+                ),
+            )
+        except HTTPException:
+            raise
+        except Exception as e:
+            log_exception(logger, e, "[LLM-V2] tool generation error: ")
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    f"The request could not be processed by provider "
+                    f"'{req.provider}' for model '{req.model}'. "
+                    f"{redact_secrets(friendly_error(e))}"
+                ),
+            )
+
+        response = LLMGenerationResponse(
+            provider=req.provider,
+            model=req.model,
+            output=result.output,
+            tools=result.tools,
+            status=result.status,
+            finish_reason=result.finish_reason,
+            max_output_tokens=req.max_output_tokens,
+            stream=False,
+            time_taken=round(time.perf_counter() - start, 2),
+            input_tokens=result.input_tokens,
+            input_cached_tokens=result.input_cached_tokens,
+            cache_write_tokens=result.cache_write_tokens,
+            output_tokens=result.output_tokens,
+            output_reasoning_tokens=result.output_reasoning_tokens,
+            is_json_output=req.is_json_output,
+            credential_name=req.credential_name,
+            conversation_id=req.conversation_id,
+            is_temp_chat=req.is_temp_chat,
+        )
+        _post_credit_usage(req, response, user)
+        _post_byok_usage(req, response, user)
+        return response
 
     async def generate(self, req: LLMGenerationRequest, user: User) -> LLMGenerationResponse:
         # Normalize legacy provider aliases (e.g. "googlegemini" -> "gemini")
@@ -294,6 +436,14 @@ class GenerationService:
         check_sufficient_credits(req.credential_name, req.provider, user.access_token)
         await augment_with_kb_context(req, user)
         await augment_with_skill_context(req, user)
+
+        if req.tool_config and not req.is_chat_agent:
+            from app.features.langgraph.services.text_ai_tool_runner import (
+                supports_text_ai_tools,
+            )
+
+            if supports_text_ai_tools(req.provider):
+                return await self._generate_with_tools(req, user)
 
         messages = _messages_from_request(req)
         response_format = _build_response_format(req)
@@ -324,7 +474,8 @@ class GenerationService:
                 status_code=502,
                 detail=(
                     f"The request could not be processed by provider "
-                    f"'{req.provider}' for model '{req.model}'. {friendly_error(e)}"
+                    f"'{req.provider}' for model '{req.model}'. "
+                    f"{redact_secrets(friendly_error(e))}"
                 ),
             )
 
@@ -439,11 +590,11 @@ class GenerationService:
                 # Emit a clear, final error frame so the client is not silently
                 # truncated mid-stream.
                 log_exception(logger, exc, "[LLM-V2] stream error: ")
-                yield self._error_chunk(req, str(exc.detail)).model_dump_json() + "\n"
+                yield self._error_chunk(req, redact_secrets(str(exc.detail))).model_dump_json() + "\n"
                 return
             except Exception as e:
                 log_exception(logger, e, "[LLM-V2] stream error: ")
-                yield self._error_chunk(req, friendly_error(e)).model_dump_json() + "\n"
+                yield self._error_chunk(req, redact_secrets(friendly_error(e))).model_dump_json() + "\n"
                 return
             finally:
                 v2_job_manager.cleanup(job_id)

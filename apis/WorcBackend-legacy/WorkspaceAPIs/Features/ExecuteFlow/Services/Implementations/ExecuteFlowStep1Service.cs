@@ -131,9 +131,7 @@ public class ExecuteFlowStep1Service : IExecuteFlowStep1Service
             // Attribute the job (and the credit usage derived from it) to the space
             // the flow belongs to, since a flow unambiguously lives in one space.
             // Guid.Empty (CurrentSpaceId) maps to Central (SpaceId == null).
-            var currentSpaceId = _currentTenantService.CurrentSpaceId;
-            var flowSpaceId = flowVersion.Flow?.SpaceId;
-            var resolvedSpaceId = flowSpaceId ?? (currentSpaceId == Guid.Empty ? (Guid?)null : currentSpaceId);
+            var resolvedSpaceId = flowVersion.Flow?.SpaceId;
             var newJob = new Job
             {
                 TenantId = _currentTenantService.CurrentTenantId,

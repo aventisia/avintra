@@ -13,7 +13,9 @@ import {
   withVoiceAgentEngineRefinement,
 } from "..";
 import { onErrorFieldsJson } from "../constants/OnErrorFields";
+import { TEXT_AI_NODE_NAME } from "../constants/ai-node-names.constant";
 import { NodeConfigSchemaType } from "../types/node-config-schema-type";
+import { migrateToolApprovalsToAuto } from "../utils/migrate-tool-approvals.util";
 import { resetNodeConfigForm } from "../utils/node-config-validation.util";
 import { useFlushNodeConfig } from "./useFlushNodeConfig";
 import { useNodeConfigValidation } from "./useNodeConfigValidation.hook";
@@ -120,11 +122,20 @@ export const useDefineDCPForm = (args?: {
   // Reset form values when nodeConfig or inputs/outputs change
   useEffect(() => {
     if (nodeConfig.fields.length > 0 && Object.keys(nodeConfigZodSchema.shape).length > 0) {
-      resetNodeConfigForm(
-        form as unknown as UseFormReturn<FieldValues>,
-        getDefaultValuesForForm(nodeConfig.fields, nodeData?.inputs ?? [], nodeData?.outputs ?? []),
-        nodeUniqueName,
+      const loadedValues = getDefaultValuesForForm(
+        nodeConfig.fields,
+        nodeData?.inputs ?? [],
+        nodeData?.outputs ?? [],
       );
+      const migration = migrateToolApprovalsToAuto(loadedValues, nodeConfig.fields, nodeUniqueName);
+      const formValues = form as unknown as UseFormReturn<FieldValues>;
+      resetNodeConfigForm(formValues, loadedValues, nodeUniqueName);
+      for (const fieldName of migration.migratedFieldNames) {
+        formValues.setValue(fieldName, migration.values[fieldName], {
+          shouldDirty: nodeUniqueName === TEXT_AI_NODE_NAME,
+          shouldValidate: true,
+        });
+      }
       setIsFormReady(true); // Set form ready to true after resetting the form
     }
 

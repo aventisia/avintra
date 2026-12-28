@@ -24,3 +24,4 @@ global using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("ExecutorLibrary")]
+[assembly: InternalsVisibleTo("ExecutorLibrary.Tests")]

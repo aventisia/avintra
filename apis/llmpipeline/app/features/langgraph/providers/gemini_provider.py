@@ -62,6 +62,8 @@ def gemini_thinking_kwargs(model: str, reasoning_effort: str | None) -> dict[str
 def create_gemini_model(
     llm_request: LLMRequest,
     user: User,
+    *,
+    apply_reasoning_effort: bool = False,
 ) -> ChatGoogleGenerativeAI:
     """
     Create Gemini chat model using BYOK or platform credentials.
@@ -178,7 +180,9 @@ def create_gemini_model(
         base_url=_to_genai_endpoint(resolved_base_url),
         **gemini_thinking_kwargs(
             llm_request.model,
-            llm_request.reasoning_effort if llm_request.is_voice_agent else None,
+            llm_request.reasoning_effort
+            if llm_request.is_voice_agent or apply_reasoning_effort
+            else None,
         ),
     )
     # IMPORTANT NOTE: the SDK assigns a default sampling value when none is passed, so clear it here to send nothing.
