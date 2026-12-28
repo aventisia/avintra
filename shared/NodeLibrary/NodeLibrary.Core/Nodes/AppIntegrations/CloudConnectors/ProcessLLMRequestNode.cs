@@ -71,7 +71,6 @@ public class ProcessLLMRequestNode : BaseNode
             var topK = hasKbNames ? (GetIntProperty(kbConfig, "numberOfChunks") ?? 5) : (int?)null;
 
             var skillNames = GetStringArrayProperty(skillsConfig, "skills");
-            var hasSkillNames = skillNames is { Count: > 0 };
 
             // Get agent configuration values for dynamic actions and follow-up message generation.
             var enableDynamicActions = GetBoolProperty(recommendedActionsConfig, "enableDynamicActions");
@@ -86,37 +85,24 @@ public class ProcessLLMRequestNode : BaseNode
             object inputPayload = BuildInputPayload(inputPrompt, threadMessages, userInput, followUpMessagePrompt);
 
             var resolvedJsonSchema = FormatJsonSchema(jsonSchema, modelConfig);
+            var toolConfigPayload = BuildToolConfigPayload(toolsConfig);
 
-            var requestObj = new
-            {
-                provider = GetStringProperty(modelConfig, "provider"),
-                model = GetStringProperty(modelConfig, "model"),
-                input = inputPayload,
-                files = formattedFilesList,
-                is_json_output = GetBoolProperty(modelConfig, "is_json_output") ?? false,
-                json_schema = resolvedJsonSchema,
-                max_output_tokens = GetLongProperty(modelConfig, "max_output_tokens") ?? 0L,
-                credential_name = CredentialReferenceHelper.Read(modelConfig),
-                stream = false,
-                ref_type = "Agent",
-                ref_id = flowMetadata.Id,
-                ref_name = flowMetadata.Name,
-                action = "AgentExecution",
-                kb_names = hasKbNames ? kbNames : null,
-                top_k = topK,
-                skill_names = hasSkillNames ? skillNames : null,
-                tool_config = toolsConfig.ValueKind == JsonValueKind.Object ? toolsConfig.Deserialize<Dictionary<string, object>>() : null,
-                is_chat_agent = enableDynamicActions == null ? false : true,
-                generate_followup_messages = enableDynamicActions ?? false,
-            };
+            var requestObj = BuildRequestPayload(
+                modelConfig,
+                inputPayload,
+                formattedFilesList,
+                resolvedJsonSchema,
+                toolConfigPayload,
+                flowMetadata.Id,
+                flowMetadata.Name,
+                kbNames,
+                topK,
+                skillNames,
+                enableDynamicActions);
 
             var requestJson = JsonSerializer.Serialize(requestObj);
 
-            using var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
-            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", callerContext.AccessToken);
-            NodeHttpHeaders.ApplyEnvHeader(request, callerContext);
-            request.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
+            using var request = BuildHttpRequest(apiUrl, requestJson, callerContext);
 
             var response = await _httpClient.SendAsync(request);
             response.EnsureSuccessStatusCode();
@@ -132,6 +118,75 @@ public class ProcessLLMRequestNode : BaseNode
             StatusMessage.Set(context, $"Error: {ex.GetBaseException().Message}");
             IsSuccess.Set(context, false);
         }
+    }
+
+    internal static HttpRequestMessage BuildHttpRequest(
+        string apiUrl,
+        string requestJson,
+        CallerContext callerContext)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, apiUrl);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", callerContext.AccessToken);
+        NodeHttpHeaders.ApplyEnvHeader(request, callerContext);
+        NodeHttpHeaders.ApplySpaceHeader(request, callerContext.SpaceId);
+        request.Content = new StringContent(requestJson, Encoding.UTF8, "application/json");
+        return request;
+    }
+
+    internal static Dictionary<string, object?> BuildRequestPayload(
+        JsonElement modelConfig,
+        object inputPayload,
+        List<string>? formattedFilesList,
+        string? resolvedJsonSchema,
+        object? toolConfigPayload,
+        Guid refId,
+        string refName,
+        List<string>? kbNames,
+        int? topK,
+        List<string>? skillNames,
+        bool? enableDynamicActions)
+    {
+        var hasKbNames = kbNames is { Count: > 0 };
+        var hasSkillNames = skillNames is { Count: > 0 };
+        var payload = new Dictionary<string, object?>
+        {
+            ["provider"] = GetStringProperty(modelConfig, "provider"),
+            ["model"] = GetStringProperty(modelConfig, "model"),
+            ["input"] = inputPayload,
+            ["files"] = formattedFilesList,
+            ["is_json_output"] = GetBoolProperty(modelConfig, "is_json_output") ?? false,
+            ["json_schema"] = resolvedJsonSchema,
+            ["max_output_tokens"] = GetLongProperty(modelConfig, "max_output_tokens") ?? 0L,
+            ["credential_name"] = CredentialReferenceHelper.Read(modelConfig),
+            ["stream"] = false,
+            ["ref_type"] = "Agent",
+            ["ref_id"] = refId,
+            ["ref_name"] = refName,
+            ["action"] = "AgentExecution",
+            ["kb_names"] = hasKbNames ? kbNames : null,
+            ["top_k"] = hasKbNames ? topK : null,
+            ["skill_names"] = hasSkillNames ? skillNames : null,
+            ["tool_config"] = toolConfigPayload,
+            ["is_chat_agent"] = enableDynamicActions != null,
+            ["generate_followup_messages"] = enableDynamicActions ?? false,
+        };
+        // IMPORTANT NOTE: Chat AI stores a default reasoning_effort that its chat
+        // providers ignore, so omit the field on Chat AI requests to keep them unchanged.
+        if (enableDynamicActions is null)
+        {
+            payload["reasoning_effort"] = GetStringProperty(modelConfig, "reasoning_effort");
+        }
+        return payload;
+    }
+
+    internal static object? BuildToolConfigPayload(JsonElement toolsConfig)
+    {
+        // IMPORTANT NOTE: v2 validates tool_config as an array; omit legacy
+        // object-shaped configs so the Text AI node still runs without tools.
+        return toolsConfig.ValueKind == JsonValueKind.Array && toolsConfig.GetArrayLength() > 0
+            ? toolsConfig.Deserialize<List<object>>()
+            : null;
     }
 
     private static string? GetStringProperty(JsonElement element, string propertyName)

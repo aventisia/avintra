@@ -13,6 +13,8 @@ from app.features.llm_providers.llm_providers_schemas import LLMRequest
 def create_openrouter_model(
     llm_request: LLMRequest,
     user: User,
+    *,
+    apply_reasoning_effort: bool = False,
 ) -> ChatOpenRouter:
     """
     Create OpenRouter chat model using BYOK or platform credentials.
@@ -129,6 +131,6 @@ def create_openrouter_model(
         api_key=resolved_api_key,
         base_url=resolved_base_url,
         reasoning={"effort": llm_request.reasoning_effort}
-        if llm_request.is_voice_agent and llm_request.reasoning_effort
+        if (llm_request.is_voice_agent or apply_reasoning_effort) and llm_request.reasoning_effort
         else None,
     )

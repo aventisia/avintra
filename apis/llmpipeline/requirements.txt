@@ -74,6 +74,9 @@ langchain-openrouter>=0.2,<2.0
 # gpt-4o-mini-tts spend accounting.
 litellm>=1.113.2,<2.0.0
 
+# JSON Schema validation for structured-output requests before tool execution.
+jsonschema>=4.0.0,<5.0.0
+
 # LiveKit voice sessions: server SDK (rooms, dispatch, tokens) and the agent worker.
 livekit-api==1.2.2
 livekit-agents==1.8.11

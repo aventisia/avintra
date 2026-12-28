@@ -14,6 +14,7 @@ import {
 import { hasAiNodeTabs } from "../constants/ai-node-tabs.constant";
 import { CHAT_AGENT_FIELDS } from "../constants/chat-agent-fields.constant";
 import { useDynamicConfigPanelStore } from "../stores/dcp-store";
+import { shouldLockToolApprovalToAuto } from "../utils/tool-approval-lock.util";
 import { CardSelectField } from "./fields-for-form/CardSelectField";
 import { CloudExecutionSwitchField } from "./fields-for-form/CloudExecutionSwitchField";
 import { ConfigPanelModelOutputField } from "./fields-for-form/ConfigPanelModelOutputField";
@@ -110,15 +111,15 @@ export const RenderField = ({ force, ...field }: DCPFieldSchemaType & { force?: 
           hideGroup={hasAiNodeTabs(useDynamicConfigPanelStore.getState().nodeData?.name)}
         />
       );
-    case "tools-config-select":
+    case "tools-config-select": {
+      const nodeName = useDynamicConfigPanelStore.getState().nodeData?.name;
       return (
         <ToolsConfigField
           name={field.name}
-          lockApprovalToAuto={
-            useDynamicConfigPanelStore.getState().nodeData?.name === VOICE_AGENT_NODE_NAME
-          }
+          lockApprovalToAuto={shouldLockToolApprovalToAuto(nodeName)}
         />
       );
+    }
     case "voice-config-select":
       // IMPORTANT NOTE: this schema entry stays load-bearing for form defaults and Zod
       // generation; its UI renders inline inside ModelConfigField for TTS-capable nodes.

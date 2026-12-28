@@ -552,6 +552,10 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
 
             return serviceResponse.Update(null, 200, candidates);
         }
+        catch (FlowValidationException ex)
+        {
+            return serviceResponse.Update(ex.Message, 400);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to retrieve linked share candidates for {ResourceType} {ResourceId}.", resourceType, resourceId);
@@ -854,6 +858,10 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
                 + string.Join(", ", blocking)
                 + ". Ask each resource owner to add the agent under Agent access → Selected agents.";
             return serviceResponse.Update(message, 403, false);
+        }
+        catch (FlowValidationException ex)
+        {
+            return serviceResponse.Update(ex.Message, 400, false);
         }
         catch (Exception ex)
         {

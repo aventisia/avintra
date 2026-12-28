@@ -31,7 +31,7 @@ import { VaultCredentialSelectField } from "./VaultCredentialSelectField";
 
 type ToolsConfigFieldProps = {
   name: string;
-  /** Locks the approval picker to auto; voice calls cannot pause for approval. */
+  /** Locks the approval picker to auto; Text AI and Voice AI runs cannot pause for approval. */
   lockApprovalToAuto?: boolean;
   /** Renders the body without its card, for a host that frames it. */
   hideGroup?: boolean;
@@ -42,7 +42,7 @@ export function ToolsConfigField({
   lockApprovalToAuto = false,
   hideGroup = false,
 }: ToolsConfigFieldProps) {
-  const { control, setValue, getValues } = useFormContext();
+  const { control, setValue } = useFormContext();
 
   const defaultApproval = lockApprovalToAuto ? "auto" : "human";
   const approvalOptions = lockApprovalToAuto
@@ -140,28 +140,6 @@ export function ToolsConfigField({
       prevToolRef.current = currentTool;
     }
   }, [currentTool, editingIndex, initialEditTool, selectedUsableTool, setValue, fieldNames]);
-
-  // IMPORTANT NOTE: voice calls cannot pause for approval, so previously saved human
-  // approvals are migrated to auto without dirtying the form until the user saves.
-  useEffect(() => {
-    if (!lockApprovalToAuto) return;
-
-    const stored = getValues(name);
-    if (!Array.isArray(stored)) return;
-
-    let changed = false;
-    const migrated = stored.map((entry: any) => {
-      if (!entry || !Array.isArray(entry.actions)) return entry;
-      if (entry.actions.every((action: any) => action?.approval === "auto")) return entry;
-      changed = true;
-      return {
-        ...entry,
-        actions: entry.actions.map((action: any) => ({ ...action, approval: "auto" })),
-      };
-    });
-
-    if (changed) setValue(name, migrated, { shouldValidate: true, shouldDirty: false });
-  }, [lockApprovalToAuto, fields, name, getValues, setValue]);
 
   useEffect(() => {
     setDuplicateAttempted(false);

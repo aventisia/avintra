@@ -87,7 +87,7 @@ public class ExecutionGraphService : IExecutionGraphService
             {
                 JobId = job.Id,
                 TenantId = job.TenantId,
-                SpaceId = job.SpaceId,
+                SpaceId = flowVersion.Flow?.SpaceId,
                 FlowVersionId = flowVersion.Id,
                 FlowName = flowVersion.Flow?.Name ?? string.Empty,
                 InputArgumentsJson = job.InputArgumentsJson,

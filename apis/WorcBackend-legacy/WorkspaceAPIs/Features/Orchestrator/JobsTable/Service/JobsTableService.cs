@@ -246,7 +246,8 @@ public class JobsTableService : IJobsTableService
                                     FlowType = s.Flow != null ? s.Flow.Type : FlowTypesEnum.Agent,
                                     FlowVersionNumber = s.VersionNumber,
                                     IsFlowVersionPublished = s.IsPublished,
-                                    SupportedPlatform = s.SupportedPlatform
+                                    SupportedPlatform = s.SupportedPlatform,
+                                    FlowSpaceId = s.Flow != null ? s.Flow.SpaceId : (Guid?)null
                                 })
                                 .AsNoTracking()
                                 .FirstOrDefaultAsync();
@@ -302,6 +303,7 @@ public class JobsTableService : IJobsTableService
             newJob.Id = Guid.NewGuid();
             newJob.SourceJobId = newJob.Id;
             newJob.TenantId = tenantId; // Set the TenantId to the current or providedTenantId
+            newJob.SpaceId = flowVersion.FlowSpaceId;
             newJob.RetryCount = 0; // Default retry count to 0, will be updated below if JobId is provided
 
             if (resolvedMachineId.HasValue)

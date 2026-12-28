@@ -42,7 +42,7 @@ public static class ResourceFlowAccessHelpers
             var configObj = new JsonObject();
             foreach (var input in node.Data.Inputs)
             {
-                if (string.IsNullOrWhiteSpace(input.Key) || input.Value is null)
+                if (string.IsNullOrWhiteSpace(input.Key) || IsEmptyInputValue(input.Value))
                 {
                     continue;
                 }
@@ -79,7 +79,16 @@ public static class ResourceFlowAccessHelpers
 
             foreach (var kvp in configObj)
             {
-                if (!kvp.Key.Contains("__ToolsConfig__") || kvp.Value is not JsonArray toolsArr)
+                if (!IsToolsConfigKey(kvp.Key))
+                {
+                    continue;
+                }
+                if (IsUnresolvedToolsConfigValue(kvp.Value))
+                {
+                    throw new FlowValidationException(
+                        $"Tools config '{kvp.Key}' cannot use dynamic template values during flow validation.");
+                }
+                if (!TryGetToolsArray(kvp.Value, out var toolsArr) || toolsArr is null)
                 {
                     continue;
                 }
@@ -141,6 +150,74 @@ public static class ResourceFlowAccessHelpers
         }
 
         return references;
+    }
+
+    public static bool IsToolsConfigKey(string key)
+        => key.Contains("__ToolsConfig__", StringComparison.Ordinal)
+           || key.Equals("ToolsConfig", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Mirrors the runtime's empty-input skip so validation does not let a later
+    /// empty duplicate hide an earlier applied ToolsConfig value.
+    /// </summary>
+    public static bool IsEmptyInputValue(object? value)
+    {
+        if (value is null)
+        {
+            return true;
+        }
+        if (value is JsonElement element)
+        {
+            return element.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+                || (element.ValueKind == JsonValueKind.String
+                    && string.IsNullOrEmpty(element.GetString()));
+        }
+        return string.IsNullOrEmpty(value.ToString());
+    }
+
+    public static bool IsUnresolvedToolsConfigValue(JsonNode? value)
+        => value is JsonValue jsonValue
+           && jsonValue.TryGetValue<string>(out var text)
+           && text.Contains("{{", StringComparison.Ordinal)
+           && text.Contains("}}", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Mirrors the runtime conversion of the ToolsConfig argument: accepts a JSON array
+    /// or a JSON string that deserializes to one.
+    /// </summary>
+    public static bool TryGetToolsArray(JsonNode? value, out JsonArray? tools)
+    {
+        tools = null;
+        if (value is JsonArray direct)
+        {
+            tools = direct;
+            return true;
+        }
+
+        if (value is not JsonValue jsonValue || !jsonValue.TryGetValue<string>(out var raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        if (!trimmed.StartsWith("[", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (JsonNode.Parse(trimmed) is JsonArray parsed)
+            {
+                tools = parsed;
+                return true;
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+
+        return false;
     }
 
     /// <summary>

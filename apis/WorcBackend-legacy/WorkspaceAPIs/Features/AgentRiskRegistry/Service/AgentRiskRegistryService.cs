@@ -402,7 +402,7 @@ public class AgentRiskRegistryService : IAgentRiskRegistryService
     /// Each model is enriched with its node name and the KBs/skills/tools linked
     /// to the same node.
     /// </summary>
-    private (List<AiModelDto>, List<ThirdPartyToolDto>, List<string>, List<string>) ResolveDependencies(string? reactFlowObject)
+    internal static (List<AiModelDto>, List<ThirdPartyToolDto>, List<string>, List<string>) ResolveDependencies(string? reactFlowObject)
     {
         var aiModels = new List<AiModelDto>();
         var tools = new List<ThirdPartyToolDto>();
@@ -419,7 +419,8 @@ public class AgentRiskRegistryService : IAgentRiskRegistryService
             var configObj = new JsonObject();
             foreach (var input in node.Data.Inputs)
             {
-                if (string.IsNullOrWhiteSpace(input.Key) || input.Value is null) continue;
+                if (string.IsNullOrWhiteSpace(input.Key)
+                    || ResourceFlowAccessHelpers.IsEmptyInputValue(input.Value)) continue;
                 configObj[input.Key] = input.Value is JsonElement je
                     ? JsonNode.Parse(je.GetRawText())
                     : JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(input.Value));
@@ -430,10 +431,12 @@ public class AgentRiskRegistryService : IAgentRiskRegistryService
             var nodeSkills = new List<string>();
             var nodeTools = new List<string>();
 
-            // Tools: __ToolsConfig__* -> array of { tool, credential_name, actions }
+            // Tools: canonical __ToolsConfig__* keys and the runtime-bound ToolsConfig property
             foreach (var kvp in configObj)
             {
-                if (!kvp.Key.Contains("__ToolsConfig__") || kvp.Value is not JsonArray toolsArr) continue;
+                if (!ResourceFlowAccessHelpers.IsToolsConfigKey(kvp.Key)
+                    || !ResourceFlowAccessHelpers.TryGetToolsArray(kvp.Value, out var toolsArr)
+                    || toolsArr is null) continue;
                 foreach (var item in toolsArr)
                 {
                     if (item is not JsonObject toolObj) continue;

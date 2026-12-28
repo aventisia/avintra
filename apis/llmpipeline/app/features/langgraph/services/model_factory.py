@@ -10,6 +10,8 @@ from app.features.langgraph.providers.openrouter_provider import create_openrout
 def create_chat_model(
     llm_request: LLMRequest,
     user: User,
+    *,
+    apply_reasoning_effort: bool = False,
 ):
     """
     Create a chat model based on the requested provider.
@@ -30,6 +32,7 @@ def create_chat_model(
         return create_anthropic_model(
             user=user,
             llm_request=llm_request,
+            apply_reasoning_effort=apply_reasoning_effort,
         )
 
     # Create Gemini model
@@ -40,6 +43,7 @@ def create_chat_model(
         return create_gemini_model(
             user=user,
             llm_request=llm_request,
+            apply_reasoning_effort=apply_reasoning_effort,
         )
 
     # Create OpenRouter model
@@ -47,6 +51,7 @@ def create_chat_model(
         return create_openrouter_model(
             user=user,
             llm_request=llm_request,
+            apply_reasoning_effort=apply_reasoning_effort,
         )
 
     # Reject unsupported providers
