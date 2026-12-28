@@ -11,7 +11,7 @@ import { DATA_QUERY_KEY } from "../constants";
 import { ConversationChannelEnum } from "../enums/conversation-channel.enum";
 import { useDateRangePickerStore } from "../stores/date-range-store";
 import {
-  CONVERSATION_LIVE_POLL_MS,
+  CONVERSATION_LIST_POLL_MS,
   hasActiveVoiceConversation,
 } from "../utils/conversation-live.util";
 
@@ -39,7 +39,7 @@ export const useFetchConversationsList = (channel?: ConversationChannelEnum) => 
     queryKey: [...DATA_QUERY_KEY, from, to, channel, currentSpace?.id],
     queryFn: () => getConversations(from, to, channel),
     refetchInterval: (query) =>
-      hasActiveVoiceConversation(query.state.data) ? CONVERSATION_LIVE_POLL_MS : false,
+      hasActiveVoiceConversation(query.state.data) ? CONVERSATION_LIST_POLL_MS : false,
   });
 
   // Show toast on fetch error

@@ -1,0 +1,179 @@
+---
+title: Home
+description: Chat with the Avintra assistant, let it act in your connected apps with your approval, create files, and share chats by link.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Home
+
+**Home** is the chat page you see when you open the workspace. Ask the Avintra assistant a question, have it draft
+an email, build a page, table or chart, or work in the apps you have connected, such as reading your mail. You can
+also chat with a chat agent that has been shared with you.
+
+<PageInfo
+  where="Home (the first page after you sign in), or New at the top of the sidebar"
+  roles="Everyone except people who are only Super administrators"
+  editions="All editions"
+/>
+
+## How it works
+
+- **The assistant needs a model.** It answers with the models your organization has enabled. If none is enabled,
+  the message box says "No model available. Ask an admin to enable one." Tenant administrators see a
+  **Configure models** link instead. See [Models](/workspace/admin/models).
+- **Chats are private.** Your chats and their files are yours. Others can read a chat only if you share a link to it.
+- **Connectors let the assistant act in your apps.** Each app action runs straight away, waits for your approval, or
+  is blocked, depending on how you set it in **Configure › Tools**. See
+  [Approve the assistant's actions](#approve-the-assistants-actions).
+- **Files are saved with the chat.** Pages, tables, charts, diagrams, documents and slide decks the assistant makes
+  open in a preview beside the chat and are listed in [Artifacts](/workspace/build/artifacts).
+- **Chats belong to a space.** Switching space starts a new chat.
+
+## Chat with the assistant
+
+<Steps>
+
+### Start a chat
+
+Click **New** at the top of the sidebar, or press **Ctrl+Shift+O** (**⌘⇧O** on a Mac). Pick one of the suggested
+prompts under **Ask**, **Build** or **Find**, or type your own.
+
+### Add what the assistant needs
+
+Click **+** to attach images, PDFs, documents or spreadsheets (10 MB each) or to switch connectors on for this chat.
+Type **@** to mention one of your files, and **/** to pick a command such as **/table**, **/chart**, **/page**,
+**/diagram** or **/doc**, or one of your skills.
+
+### Choose how it answers
+
+Pick a model, set the **Effort** (**Default**, **Low**, **Medium** or **High**) and turn **Search the web** on when
+the answer needs current information. Avintra remembers your choices for the next chat.
+
+### Send and follow up
+
+Send the message. The reply streams in; when the assistant makes a file, it opens in the preview. When the
+assistant suggests a workspace page, click the button in its reply to go there. Keep asking to refine the answer
+or the file.
+
+</Steps>
+
+To chat with a chat agent instead, open it from **Agents** in the sidebar with **Open chat**. The message box then says
+**Ask** followed by the agent's name, and the agent answers with its own instructions, model and tools. See
+[Agents](/workspace/build/agents).
+
+### Temporary chats
+
+To ask something without keeping it, click **Start a temporary chat** (the eye icon) before you send the first
+message. A temporary chat is never saved. Click the icon again to turn it off.
+
+## Approve the assistant's actions
+
+When a connector is on, the assistant can use its actions, such as reading or sending email. Each action has one of
+three modes, which you set per action on the app's page in **Configure › Tools**:
+
+| Mode          | What happens                                          |
+| ------------- | ----------------------------------------------------- |
+| **Auto**      | Runs immediately without asking.                      |
+| **Ask first** | Pauses for your approval before running.              |
+| **Block**     | Home chat can't use the action.                       |
+
+Actions that only read data start as **Auto**; actions that change something start as **Ask first**.
+
+When the assistant wants to run an **Ask first** action, the reply shows **Approval needed** with the action's name
+and details. Click **Approve** to run it or **Deny** to refuse. When several actions wait, **Approve all** and
+**Deny all** answer them together. If you send another message instead, the request is left unanswered.
+
+<Callout type="warning">
+  Approving an action lets the assistant act in the app as you, for example send an email from your account. Read
+  the details before you approve.
+</Callout>
+
+### Connect an app
+
+Click **+** in the message box. Under **Connectors**, click **Connect** next to the app and sign in, then switch it
+on for the chat. **Manage** opens your connectors in **Configure › Tools**. If you see **Ask your admin to set up**,
+a Tenant administrator has to set the app up first. See [Tools](/workspace/configure/tools).
+
+## Files and saved dashboards
+
+The assistant writes files when you ask for them, for example "Make a spreadsheet that tracks monthly expenses by
+category". The file opens in the preview, where you can switch versions, edit, compare, download or share it. All
+files are also in [Artifacts](/workspace/build/artifacts).
+
+On Avintra Cloud and Enterprise, the assistant can also run code in a secure sandbox to analyze data or build files,
+and can save the script behind a dashboard or report as an automation. The file then shows **Run again**, which
+rebuilds it on today's data from your connectors without asking the assistant again. Ask for it, for example "Save
+this as an automation so I can run it again". Tenant administrators can review the code the assistant ran in
+[Code audit](/workspace/admin/code-audit).
+
+## Share a chat
+
+<Steps>
+
+### Open the share dialog
+
+Open the chat, then choose **Share** from the menu next to its title, or from the chat's menu in the history.
+
+### Create the link
+
+Click **Create link**, then **Copy** the **Read-only link** and send it. Anyone signed in to this workspace who has
+the link can read the chat, but not edit it or continue it.
+
+### Turn the link off
+
+Open **Share** again and click **Stop sharing**. The link stops working.
+
+</Steps>
+
+**Shared links** (the share icon at the top of Home) lists every chat and file you have shared, on the **Chats** and
+**Files** tabs, so you can copy a link again or stop sharing it.
+
+## Manage your chats
+
+Your chats are listed under the menu in the sidebar, newest first. Open a chat's **⋮** menu to:
+
+| Action                       | What it does                                                    |
+| ---------------------------- | --------------------------------------------------------------- |
+| **Rename**                   | Changes the chat's title.                                       |
+| **Pin** / **Unpin**          | Keeps the chat at the top of the list.                          |
+| **Share**                    | Creates or stops a read-only link.                              |
+| **Archive** / **Unarchive**  | Hides the chat from the list. Find it again in **Archived chats**. |
+| **Move to project**          | Files the chat under a project, or **No project**.              |
+| **Delete**                   | Deletes the chat, its messages and its files. You can undo this for a few seconds. |
+
+The menu next to an open chat's title also offers **Export as Markdown** and **Export as PDF**.
+
+**Projects** group related chats and give them shared context. Create one with **New project** from the chats
+filter. In **Project settings**, set a **Name**, **Instructions** that apply to every chat in the project, and files
+the assistant can use.
+
+## Chat preferences
+
+Click **Chat preferences** at the top of Home to set two things that apply to every chat:
+
+| Field                   | Description                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------- |
+| **Custom instructions** | How you want answers written, such as tone, length or format.                |
+| **Memory**              | Facts the assistant should remember, one per line, such as your team or time zone. |
+
+Press **Ctrl+/** (**⌘/** on a Mac) to see all keyboard shortcuts.
+
+## Troubleshooting
+
+| Problem                                         | Likely cause                                                        | What to do                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| "No model available. Ask an admin to enable one." | No model is enabled for your organization.                        | Ask a Tenant administrator to enable one in **Admin console › Models**. |
+| The assistant can't reach an app.               | The connector isn't connected or isn't switched on for this chat.   | Click **+**, connect the app and switch it on.                   |
+| "Ask your admin to set up …"                    | The app needs setting up by an administrator first.                 | Ask a Tenant administrator.                                      |
+| The assistant says it can't use an action.      | The action is set to **Block**.                                     | Change it to **Ask first** or **Auto** in **Configure › Tools**. |
+| An approval shows **Expired** or **Not answered**. | You sent another message or waited too long.                     | Ask the assistant to try again.                                  |
+| A chat you shared can't be opened.              | Sharing was stopped.                                                | Share it again and send the new link.                            |
+
+## Related
+
+- [Artifacts](/workspace/build/artifacts): every file from your chats.
+- [Tools](/workspace/configure/tools): connect apps and set action approvals.
+- [Agents](/workspace/build/agents): chat agents shared with you.
+- [Models](/workspace/admin/models): the models the assistant can use.
+- [My account](/workspace/my-account): your profile and sign-in settings.

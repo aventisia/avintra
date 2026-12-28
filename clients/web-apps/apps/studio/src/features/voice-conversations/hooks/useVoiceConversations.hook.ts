@@ -1,4 +1,8 @@
-import { normalizeVoiceHistory, toVoiceHistoryInput } from "@avplatform/assistant-chat";
+import {
+  isVoiceCallSettling,
+  normalizeVoiceHistory,
+  toVoiceHistoryInput,
+} from "@avplatform/assistant-chat";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
@@ -30,7 +34,13 @@ export const useVoiceConversationHistory = (conversationId: string | undefined) 
     queryFn: () => getHistory(conversationId as string),
     enabled: Boolean(conversationId),
     refetchInterval: (query) =>
-      isActiveVoiceHistory(query.state.data) ? VOICE_LIVE_POLL_MS : false,
+      isActiveVoiceHistory(query.state.data) ||
+      isVoiceCallSettling(
+        query.state.data?.data?.conversation.lastModifiedOn,
+        query.state.data?.data?.analysis,
+      )
+        ? VOICE_LIVE_POLL_MS
+        : false,
     select: (response) => {
       const history = response.data;
       const input = toVoiceHistoryInput(
@@ -42,6 +52,8 @@ export const useVoiceConversationHistory = (conversationId: string | undefined) 
           status: history.conversation.status,
           createdOn: history.conversation.createdOn,
           lastModifiedOn: history.conversation.lastModifiedOn,
+          end: history.end,
+          analysis: history.analysis,
         },
         history.session
           ? {

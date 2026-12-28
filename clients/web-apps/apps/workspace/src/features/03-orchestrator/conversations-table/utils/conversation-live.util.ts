@@ -5,6 +5,7 @@ import { ConversationChannelEnum } from "../enums/conversation-channel.enum";
 import { ConversationStatusEnum } from "../enums/conversation-status-enum";
 
 export const CONVERSATION_LIVE_POLL_MS = 2_000;
+export const CONVERSATION_LIST_POLL_MS = 15_000;
 
 const isActiveStatus = (status: unknown): boolean =>
   typeof status === "string" &&

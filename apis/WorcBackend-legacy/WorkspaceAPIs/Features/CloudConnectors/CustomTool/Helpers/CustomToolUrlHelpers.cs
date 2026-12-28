@@ -30,6 +30,9 @@ public static class CustomToolUrlHelpers
         (new byte[] { 240, 0, 0, 0 }, 4),
     ];
 
+    private static readonly (byte[] Network, int PrefixLength) Nat64WellKnownPrefix =
+        (new byte[] { 0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, 96);
+
     private static readonly (byte[] Network, int PrefixLength)[] BlockedIPv6Networks =
     [
         (new byte[] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, 128),
@@ -103,6 +106,14 @@ public static class CustomToolUrlHelpers
         if (address.IsIPv4MappedToIPv6)
         {
             address = address.MapToIPv4();
+        }
+        else if (address.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            var bytes = address.GetAddressBytes();
+            if (IsInNetwork(bytes, Nat64WellKnownPrefix.Network, Nat64WellKnownPrefix.PrefixLength))
+            {
+                address = new IPAddress([bytes[12], bytes[13], bytes[14], bytes[15]]);
+            }
         }
 
         if (address.AddressFamily == AddressFamily.InterNetwork)

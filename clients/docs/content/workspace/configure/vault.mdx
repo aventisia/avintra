@@ -1,0 +1,176 @@
+---
+title: Vault
+description: Store API keys, passwords, tokens and app connections securely, and control which people and agents can use each credential.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Vault
+
+The Vault is where you keep the secrets your agents need to reach other systems: API keys, usernames and passwords,
+tokens, connection strings and app connections such as Outlook or Google Drive. Agents, triggers, knowledge bases,
+queues and tools refer to a credential by its name, so the secret itself never appears in an agent's logic.
+
+<PageInfo
+  where="Configure › Vault"
+  roles="Tenant administrator, Orchestrator manager, Developer"
+  editions="All editions"
+/>
+
+## How it works
+
+- **Credentials are encrypted.** Secret values are stored encrypted. Once saved, they are never shown in agents,
+  prompts or run logs.
+- **Each credential belongs to a space and an environment.** The Vault shows the credentials of the space you are
+  in and the environment selected with the **Dev** / **Prod** switch next to the **Configure** heading. See
+  [Dev and Prod](/workspace/configure/environments).
+- **Agents use credentials by name.** When you pick a credential in an agent, the agent stores its name. Change the
+  secret in the Vault and every agent that uses it picks up the new value without being edited.
+- **Two separate access lists protect each credential.** **Share** controls which _people_ can see, use or change
+  it. **Assign agents** controls which _agents_ can use it. A new credential can't be used by any agent until you
+  assign it. See [Sharing and agent access](/workspace/configure/sharing-and-access).
+
+Model provider keys for the whole tenant are kept in **Admin console › Credentials**, not in the Vault. See
+[Credentials](/workspace/admin/credentials). Personal app connections that only you can use are made from
+**Configure › Tools**. See [Tools](/workspace/configure/tools).
+
+## Create a credential
+
+<Steps>
+
+### Open the Vault
+
+Go to **Configure › Vault** and make sure the **Dev** environment is selected. You can't create credentials in
+**Prod**.
+
+### Choose the app or service
+
+Click **Add credential** and pick the **App or service** the credential is for, for example **OpenAI**,
+**AWS**, **M365**, **Google Workspace**, **Custom API tool** or **General credentials** for a username and password.
+
+### Fill in the details
+
+Enter a **Name** that is unique in this space. Agents refer to the credential by this name, so choose one that
+says what it is for, such as `crm-readonly`. Then fill in the fields for the app you picked. They are listed in
+[Fields](#fields).
+
+### Save and connect
+
+Click **Create credential**. For apps that connect with OAuth (such as Outlook, Gmail or Google Drive), a sign-in
+window opens. Sign in and grant access to finish the connection.
+
+### Give agents access
+
+Open the credential's **⋮** menu, choose **Assign agents** and pick the agents that need it. Until you do, no
+agent can use the credential, and publishing an agent that refers to it fails.
+
+</Steps>
+
+<Callout type="info">
+  If your browser blocks the OAuth sign-in window, allow pop-ups for the Avintra workspace and use **Reconnect** from
+  the credential's **⋮** menu.
+</Callout>
+
+## Fields
+
+The form changes with the app you choose. These fields are common:
+
+| Field                   | Description                                                                                   | Required |
+| ----------------------- | --------------------------------------------------------------------------------------------- | -------- |
+| **App or service**      | The system the credential is for. It decides which other fields the form asks for.            | Yes      |
+| **Name**                | A name that is unique in the space. Agents, triggers and tools refer to the credential by it. | Yes      |
+| **Description**         | A short summary of what the credential is used for.                                           | No       |
+| **User name**           | For username and password credentials.                                                        | Depends  |
+| **Password**            | The password. Enter it again in **Confirm password**.                                         | Depends  |
+| **Authentication type** | For a **Custom API tool**: **API key (header)**, **API key (query)**, **Bearer token** or **Basic authentication**. | Depends  |
+| **Disable credentials** | Shown when you edit a credential. Turn it on when a credential is outdated or no longer used. | No       |
+
+App-specific fields, such as an API key, a secret key and region, or a connection string, appear after you pick the
+app.
+
+## Share a credential with people
+
+By default, only you can see a credential you create. To let colleagues use or manage it, open its **⋮** menu and
+choose **Share**.
+
+| Access       | What the person can do                     |
+| ------------ | ------------------------------------------ |
+| **Can view** | Open and use the credential in their work. |
+| **Can edit** | Also change it.                            |
+| **Owner**    | Also delete and share it.                  |
+
+Choose **Everyone** to give everyone in the space view access; the dialog names the space, for example "Everyone in
+Central can view". You can't change your own access.
+
+<Callout type="warning">
+  Anyone with **Can view** access can use the credential in their own agents. Share credentials only with people
+  who should be able to act with them.
+</Callout>
+
+When you share an agent, Avintra offers to share the credentials it uses with the same people. See
+[Sharing and agent access](/workspace/configure/sharing-and-access).
+
+## The list
+
+The Vault shows your own credentials and the credentials shared with you as cards. Use the search box to find one
+by name. Each card shows:
+
+- the app's icon and the credential's **name**;
+- for app connections, whether the connection is connected, pending, expired or failed (hover over the icon for
+  the reason);
+- your access level, such as **Owner**;
+- the app or service it is for, and the date it was created.
+
+Select cards with their checkboxes to act on several at once. Each card has a **⋮** menu. The actions you see
+depend on your access:
+
+| Action              | What it does                                                                                 |
+| ------------------- | -------------------------------------------------------------------------------------------- |
+| **View**            | Opens the credential's details. Secret values stay hidden.                                   |
+| **Edit**            | Changes the credential's name, description or values.                                        |
+| **Assign agents**   | Chooses which agents can use the credential. Not available in **Prod**.                      |
+| **Share**           | Gives people access to the credential.                                                       |
+| **Reconnect**       | Signs in again for an app connected with OAuth, for example after a password change.         |
+| **Test connection** | Checks that the credential still works, for apps that support a test.                        |
+| **Delete**          | Removes the credential. Agents that use it stop working.                                     |
+| **Remove access**   | For a credential shared with you: removes it from your list.                                 |
+
+## Credentials in Prod
+
+When you publish an agent, Avintra copies the credentials it uses from **Dev** into **Prod**, with their agent
+assignments and sharing. Published agents always use the **Prod** copy.
+
+In **Prod**, nobody can create or delete credentials, and only Orchestrator managers can edit them. Use this to
+keep production secrets separate from test accounts: after the first publish, an Orchestrator manager edits the
+**Prod** copy and enters the production values, such as a live CRM account, while builders keep test values in
+**Dev**. Publishing again doesn't overwrite a **Prod** copy that already exists.
+
+## Good practice
+
+- Create credentials with the narrowest access the target system allows, for example a read-only database user for
+  an agent that only reads.
+- Assign each credential to the fewest agents that need it.
+- Use clear names that say what the credential reaches, such as `sap-invoices-readonly`.
+- Rotate secrets on a schedule. Edit the credential in the Vault; agents pick up the new value automatically.
+- Keep non-secret settings, such as URLs and thresholds, in the [Key store](/workspace/configure/key-store), and keep
+  secrets out of prompts and node fields.
+- Turn on **Disable credentials** instead of deleting a credential you might need again.
+
+## Troubleshooting
+
+| Problem                                                          | Likely cause                                                      | What to do                                                                                     |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Publishing fails with an access error that names the credential. | The agent isn't assigned to the credential in **Dev** or **Prod**. | Use **Assign agents** on the credential and add the agent, then publish again.                 |
+| A run fails after you changed the secret.                        | You edited the **Dev** credential; published agents use **Prod**. | Ask an Orchestrator manager to update the credential in **Prod**.                              |
+| **Add credential** is missing or disabled.                       | You are in **Prod**, or your role can't create credentials.       | Switch to **Dev**. Creating needs the Tenant administrator, Orchestrator manager or Developer role. |
+| An app connection shows as disconnected.                         | The OAuth token expired or the account's password changed.       | Choose **Reconnect** and sign in again.                                                         |
+| "A credential named … already exists."                           | Names must be unique in the space and environment.                | Choose another name, or edit the existing credential.                                          |
+| You can't find a credential a colleague created.                 | It hasn't been shared with you, or it is in another space.        | Ask the owner to share it, and check the space you are in.                                     |
+
+## Related
+
+- [Sharing and agent access](/workspace/configure/sharing-and-access): who can use a credential, and which agents.
+- [Key store](/workspace/configure/key-store): settings that aren't secret.
+- [Dev and Prod](/workspace/configure/environments): how resources move to production.
+- [Credentials](/workspace/admin/credentials): tenant-wide model provider keys.
+- [Tools](/workspace/configure/tools): connect apps, including personal connections.

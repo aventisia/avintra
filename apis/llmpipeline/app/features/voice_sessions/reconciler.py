@@ -18,6 +18,7 @@ from app.core.config import settings
 from app.core.database import get_db_session_context
 from app.core.logger import logger
 from app.features.langgraph.checkpoint.models import Conversation
+from app.features.langgraph.checkpoint.persistence import attach_voice_call_end
 
 from .transcript_recovery import redact_pending_transcript_rows
 
@@ -42,9 +43,12 @@ async def close_stale_voice_conversations() -> int:
             settings.POSTGRESQL_WORKSPACE_DB_NAME
         ) as session:
             result = await session.execute(
-                select(Conversation.id).where(*stale_conditions)
+                select(Conversation.id, Conversation.last_modified_on).where(
+                    *stale_conditions
+                )
             )
-            stale_ids = list(result.scalars().all())
+            last_seen = {row.id: row.last_modified_on for row in result.all()}
+            stale_ids = list(last_seen)
     except Exception:
         logger.exception("[voice-reconciler] stale conversation sweep failed")
         return 0
@@ -67,18 +71,37 @@ async def close_stale_voice_conversations() -> int:
                 update(Conversation)
                 .where(*stale_conditions, Conversation.id.in_(stale_ids))
                 .values(status="Failed", last_modified_on=now)
+                .returning(Conversation.id)
             )
+            closed_ids = list(result.scalars().all())
             await session.commit()
     except Exception:
         logger.exception("[voice-reconciler] stale conversation sweep failed")
         return 0
 
-    if result.rowcount:
+    try:
+        async with get_db_session_context(
+            settings.POSTGRESQL_WORKSPACE_DB_NAME
+        ) as session:
+            for conversation_id in closed_ids:
+                await attach_voice_call_end(
+                    session,
+                    str(conversation_id),
+                    {
+                        "reason": "connection_lost",
+                        "endedAt": last_seen[conversation_id].isoformat(),
+                    },
+                )
+            await session.commit()
+    except Exception:
+        logger.exception("[voice-reconciler] call end persistence failed")
+
+    if closed_ids:
         logger.warning(
             "[voice-reconciler] closed %d stale voice conversation(s)",
-            result.rowcount,
+            len(closed_ids),
         )
-    return result.rowcount
+    return len(closed_ids)
 
 
 async def redact_leftover_voice_transcripts() -> int:

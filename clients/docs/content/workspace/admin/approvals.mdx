@@ -1,0 +1,93 @@
+---
+title: Approvals
+description: Review agents that builders saved as templates for your organization, and approve or reject them before they appear in the Library.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Approvals
+
+Builders can save an agent as a template so others in the organization can start from it. Before a template
+appears in the [Library](/workspace/build/library), a Tenant administrator reviews it here and approves or rejects
+it. Approvals is about templates only: it doesn't approve agents for publishing or running.
+
+<PageInfo where="Admin console › Approvals" roles="Tenant administrator" editions="Avintra Cloud" />
+
+## How it works
+
+- **A builder submits a template.** In the agent builder, a builder chooses **Save as template**, fills in the
+  template's details, picks who can use it, and clicks **Submit for approval**.
+- **Organization templates come here.** A template with the **Organization** access level ("Only people in your
+  organization can use it") waits on this page with the status Pending. **Public** templates, listed for every
+  organization, are reviewed by Aventisia on the Multi-tenant console instead.
+- **Approval puts it in the Library.** Once approved, the template appears in your tenant's Library, where people can
+  clone it into a new agent. The agent it came from is unchanged.
+- **The builder hears back.** Approving or rejecting sends the builder a notification. A rejection includes your
+  remark, which the builder also sees on the template and can act on before submitting again.
+
+## Review a template
+
+<Steps>
+
+### Open Approvals
+
+Go to **Admin console › Approvals**. The **Template Approvals** list shows every template waiting for review in your
+tenant, newest first.
+
+### Look at the template
+
+Open the template's **⋮** menu and choose **View**. The template opens in the Library in a new tab, where you can
+read what it does, its details and its files.
+
+### Decide
+
+Back on Approvals, open the template's **⋮** menu again:
+
+- Choose **Approve** to add it to the Library straight away.
+- Choose **Reject**, write a **Remark** that tells the builder why, and click **Reject template**. A remark is
+  required.
+
+</Steps>
+
+<Callout type="info">
+  Anyone in your organization can clone an approved template. Check that it doesn't depend on credentials or other
+  resources that only its builder can use, or people who clone it will have to replace them.
+</Callout>
+
+## The list
+
+| Column         | What it shows                                                        |
+| -------------- | -------------------------------------------------------------------- |
+| **Name**       | The template's name. Use the search box to find a template by name.  |
+| **Type**       | The kind of template, such as an automation, chat or voice agent.    |
+| **Version**    | The template's version.                                              |
+| **Created by** | The builder who submitted it.                                        |
+| **Created on** | When it was submitted.                                               |
+
+| Action      | What it does                                                    |
+| ----------- | --------------------------------------------------------------- |
+| **View**    | Opens the template in the Library in a new tab.                 |
+| **Approve** | Approves it. It leaves the list and appears in the Library.     |
+| **Reject**  | Rejects it with a remark. It leaves the list.                   |
+
+## What to check before approving
+
+- The template does what its name and description say, and the description is clear enough for others to use it.
+- It doesn't contain secrets, personal data or customer data in prompts or node settings.
+- It is generally useful, not a one-off for a single person.
+- It doesn't duplicate a template already in the Library.
+
+## Troubleshooting
+
+| Problem                                         | Likely cause                                                      | What to do                                                            |
+| ----------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------- |
+| A builder's template isn't in the list.         | It was submitted as **Public**, or it was already reviewed.      | Public templates are reviewed by Aventisia. Check the Library for approved ones. |
+| **Reject template** stays disabled.             | The remark is empty.                                              | Write a remark.                                                       |
+| An approved template doesn't show in the Library. | The Library filters hide it, or the page needs refreshing.      | Clear the **Type** and **Access** filters and refresh.               |
+
+## Related
+
+- [Library](/workspace/build/library): where approved templates appear.
+- [Agents](/workspace/build/agents): build the agents templates come from.
+- [Notifications](/workspace/admin/notifications): how people are notified in the app.
+- [Multi-tenant console approvals](/workspace/multi-tenant/approvals): review of public templates.

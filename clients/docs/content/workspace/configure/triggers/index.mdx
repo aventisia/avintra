@@ -1,0 +1,96 @@
+---
+title: Triggers
+description: Start agents automatically on a schedule, when an email or Teams message arrives, or when another system calls a webhook.
+---
+
+import { Callout } from "nextra/components";
+
+# Triggers
+
+A trigger starts agents without anyone clicking **Run**: on a schedule, when an email or a Microsoft Teams message
+arrives, or when another system calls a webhook. Each trigger type has its own page under **Configure › Triggers**.
+
+<PageInfo
+  where="Configure › Triggers"
+  roles="Orchestrator manager, Developer"
+  editions="All editions"
+/>
+
+## Trigger types
+
+| Type                                                  | Starts agents when                                                    |
+| ----------------------------------------------------- | --------------------------------------------------------------------- |
+| [Time](/workspace/configure/triggers/time)            | A schedule comes due: every few minutes, hours or days, or on set weekdays or dates. |
+| [Email](/workspace/configure/triggers/email)          | A new email arrives in a Microsoft 365 mailbox or folder.             |
+| [Message](/workspace/configure/triggers/message)      | A new message is posted in a Microsoft Teams channel or chat.         |
+| [Webhook](/workspace/configure/triggers/webhook)      | Another system sends an HTTPS request.                                |
+
+## How a trigger starts an agent
+
+- **A trigger runs agent versions.** When you choose agents for a trigger, you search by name and pick a version. The
+  trigger always runs the versions you picked. When you publish a new version, edit the trigger and pick it.
+- **Each event creates one job per agent.** A time trigger that runs three agents creates three jobs at each run. Jobs
+  appear in [Jobs](/workspace/orchestrator/jobs).
+- **The version decides the environment.** A published version runs with **Prod** resources, such as the Prod copy
+  of a credential or key. A version that isn't published runs with **Dev** resources. Pick a published version for
+  real work.
+- **Time, email and message triggers run on machines.** Their jobs, and jobs started from a webhook trigger's own
+  URL, run on a machine assigned to the agent in **Orchestrator › Published**. A webhook call with an API key runs on
+  Avintra servers instead. See [Machines](/workspace/orchestrator/machines).
+- **Resource access is checked when the job starts.** If the agent isn't assigned to a queue, credential, key or other
+  resource it uses, the job fails with a message naming the resource. See
+  [Sharing and agent access](/workspace/configure/sharing-and-access).
+- **Credits are checked too.** On Avintra Cloud, jobs don't start when your tenant has run out of credits.
+
+## Triggers and Dev and Prod
+
+Like every Configure page, the trigger pages follow the **Dev** / **Prod** switch next to the **Configure** heading.
+
+- Create triggers in **Dev**. Nobody can create triggers in **Prod**.
+- Publishing an agent doesn't copy triggers to **Prod**: a trigger created in **Dev** stays in **Dev** and keeps
+  working from there. Whether the agent uses Dev or Prod resources depends only on the version the trigger runs.
+- In **Prod**, only Orchestrator managers can edit, and nobody can delete.
+
+See [Dev and Prod](/workspace/configure/environments).
+
+## Enable and disable a trigger
+
+A new trigger is active as soon as you save it. To pause it, open **Edit**, turn on **Disable trigger** and click
+**Save changes**; turn it off again to resume. The **View** panel shows whether a trigger is enabled.
+
+<Callout type="warning">
+  **Disable trigger** pauses time triggers and webhook trigger URLs. It doesn't yet stop email and message triggers,
+  and it doesn't block webhook calls made with an API key. To stop those, remove the trigger's agents or delete the
+  trigger.
+</Callout>
+
+## Share a trigger
+
+By default, only you can see a trigger you create. To let colleagues see or manage it, open its **⋮** menu and choose
+**Share**, then add people with **Can view**, **Can edit** or **Owner** access, or choose **Everyone** for view
+access. A trigger has no **Assign agents** list: the agents it runs are part of the trigger itself. See
+[Sharing and agent access](/workspace/configure/sharing-and-access).
+
+## The list
+
+Each trigger page lists your own triggers and the triggers shared with you. Every list has a **Name** column and an
+**Agent** or **Agent(s)** column; other columns depend on the type. Turn more columns on from **View**.
+
+Each row has a **⋮** menu. The actions you see depend on your access:
+
+| Action            | What it does                                                                 |
+| ----------------- | ---------------------------------------------------------------------------- |
+| **View**          | Opens the trigger's details, its status and the agents it runs.              |
+| **Edit**          | Changes the trigger. The name and some connection settings can't be changed. |
+| **Share**         | Gives people access to the trigger.                                          |
+| **Delete**        | Removes the trigger. Email and message triggers also end their subscription. |
+| **Remove access** | For a trigger shared with you: removes it from your list.                    |
+
+You can't delete a trigger in **Prod**, or a **Dev** trigger that has a **Prod** trigger with the same name.
+
+## Related
+
+- [Time triggers](/workspace/configure/triggers/time): run agents on a schedule.
+- [Email triggers](/workspace/configure/triggers/email): react to new emails.
+- [Webhook triggers](/workspace/configure/triggers/webhook): let other systems start agents.
+- [Jobs](/workspace/orchestrator/jobs): see the runs triggers start.

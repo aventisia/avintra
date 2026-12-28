@@ -1,15 +1,11 @@
-import {
-  VoiceHistorySidebar,
-  VoiceHistoryTranscript,
-  useVoiceHistorySelection,
-} from "@avplatform/assistant-chat";
+import { VoiceCallDetail, formatVoiceHistoryDuration } from "@avplatform/assistant-chat";
 import { EmptyState } from "@avplatform/ui";
 import { Badge } from "@avplatform/ui/badge";
 import { Button } from "@avplatform/ui/buttons";
 import { cn } from "@avplatform/ui/lib";
 import { ScrollArea } from "@avplatform/ui/scroll";
 import { PhoneCallIcon, WarningIcon } from "@phosphor-icons/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   DayTimeline,
@@ -20,10 +16,7 @@ import {
   DayTimelineSkeleton,
 } from "@/components/day-timeline";
 import { DetailPaneHeader } from "@/components/panel/components/DetailPaneHeader";
-import {
-  LEFT_DOCK_PANEL_WIDTH,
-  LEFT_DOCK_TITLE_CLASS,
-} from "@/components/panel/left-dock-panel.constant";
+import { LEFT_DOCK_TITLE_CLASS } from "@/components/panel/left-dock-panel.constant";
 import { useFetchFlowToLoad } from "@/features/react-flow/hooks/useFetchFlowToLoad";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
@@ -62,11 +55,6 @@ const OUTCOMES: Record<
     text: "text-bad",
     marker: "rounded-[1px] bg-current",
   },
-};
-
-const formatDuration = (ms: number) => {
-  const totalSeconds = Math.round(ms / 1000);
-  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
 };
 
 const formatTime = (iso: string) => {
@@ -123,7 +111,7 @@ const CallLog = ({
                     onSelect={() => onSelect(conversation.id)}
                     markerClassName={cn(outcome.marker, outcome.text)}
                     title={formatTime(conversation.startedAt)}
-                    aside={formatDuration(conversation.durationMs)}
+                    aside={formatVoiceHistoryDuration(conversation.durationMs)}
                     subtitle={
                       <>
                         <span className={cn("shrink-0 font-medium", outcome.text)}>
@@ -150,47 +138,18 @@ const CallLog = ({
 
 const ConversationDetail = ({ conversation }: { conversation: VoiceConversationSummary }) => {
   const outcome = OUTCOMES[conversation.outcome];
-  const recording = useVoiceConversationRecording(conversation.id);
+  const { data: history, isLoading: isLoadingHistory } = useVoiceConversationHistory(
+    conversation.id,
+  );
+  const recording = useVoiceConversationRecording(
+    conversation.id,
+    history && !history.view.overview.isInProgress
+      ? history.conversation.lastModifiedOn
+      : undefined,
+  );
   const [audioSeconds, setAudioSeconds] = useState(0);
-  const recordingState = recording.data;
-  const {
-    data: history,
-    isLoading: isLoadingHistory,
-    isError: isHistoryError,
-  } = useVoiceConversationHistory(conversation.id);
-
-  const view = history?.view;
-  const session = history?.session ?? null;
-  const {
-    selectedItemId,
-    selectedEventId,
-    selectedItem,
-    selectedEvent,
-    handleSelectItem,
-    handleSelectEvent,
-    clearSelection,
-  } = useVoiceHistorySelection(view, conversation.id);
-  const recordingStartedAt =
-    recordingState?.kind === "playable" ? recordingState.startedAt : undefined;
-  const activeId = useMemo(() => {
-    if (!recordingStartedAt || audioSeconds <= 0 || !view) return undefined;
-    const startedAt = new Date(recordingStartedAt).getTime();
-    if (Number.isNaN(startedAt)) return undefined;
-    let active: string | undefined;
-    for (const item of view.items) {
-      const offset = (new Date(item.createdAt).getTime() - startedAt) / 1000;
-      if (!Number.isFinite(offset) || offset < 0 || offset > audioSeconds) continue;
-      active = item.id;
-    }
-    return active;
-  }, [recordingStartedAt, audioSeconds, view]);
-
-  const stats = [
-    { label: "Duration", value: formatDuration(conversation.durationMs) },
-    { label: "Messages", value: String(view?.stats.messages ?? 0) },
-    { label: "User turns", value: String(view?.stats.userTurns ?? 0) },
-    { label: "Tool calls", value: String(view?.stats.toolCalls ?? 0) },
-  ];
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const flow = useCurrentFlowStore((state) => state.currentFlow);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -201,72 +160,42 @@ const ConversationDetail = ({ conversation }: { conversation: VoiceConversationS
         aside={<Badge variant={outcome.variant}>{outcome.label}</Badge>}
       />
 
-      <dl className="grid shrink-0 grid-cols-2 border-b border-line md:grid-cols-4">
-        {stats.map((stat) => (
-          <div key={stat.label} className="border-line px-6 py-3 [&:not(:last-child)]:md:border-r">
-            <dt className="font-mono text-label uppercase text-muted-foreground">{stat.label}</dt>
-            <dd className="font-mono text-body-sm tabular-nums text-ink">{stat.value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <VoiceConversationRecording
-        recording={recordingState}
-        isLoading={recording.isLoading}
-        isError={recording.isError}
-        isFetching={recording.isFetching}
-        onReload={() => recording.refetch()}
-        onTimeUpdate={setAudioSeconds}
-      />
-
-      <div className="flex min-h-0 flex-1">
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="px-6 py-5">
-            {isLoadingHistory ? (
-              <p className="text-body-sm text-muted-foreground">Loading transcript…</p>
-            ) : isHistoryError ? (
-              <p className="text-body-sm text-bad">The transcript could not be loaded.</p>
-            ) : !view || view.isEmpty ? (
-              <p className="text-body-sm text-muted-foreground">No messages recorded</p>
-            ) : (
-              <>
-                {view.isReconstructed ? (
-                  <p className="mx-auto mb-3 w-full max-w-xl rounded bg-warn/10 px-3 py-2 text-2xs text-warn">
-                    Reconstructed from stored messages
-                  </p>
-                ) : null}
-                <VoiceHistoryTranscript
-                  items={view.items}
-                  selectedId={selectedItemId}
-                  activeId={activeId}
-                  onSelect={handleSelectItem}
-                />
-              </>
-            )}
-          </div>
-        </ScrollArea>
-        <aside
-          className="hidden w-[21rem] min-h-0 shrink-0 flex-col overflow-hidden border-l border-line md:flex"
-          aria-label="History details"
-        >
-          {view ? (
-            <VoiceHistorySidebar
-              events={view.events}
-              session={session}
-              selectedEventId={selectedEventId}
-              selectedEvent={selectedEvent}
-              selectedItem={selectedItem}
-              onSelectEvent={handleSelectEvent}
-              onCloseInspect={clearSelection}
+      {isLoadingHistory ? (
+        <p className="px-6 py-5 text-body-sm text-muted-foreground">Loading transcript…</p>
+      ) : !history ? (
+        <p className="px-6 py-5 text-body-sm text-bad">The transcript could not be loaded.</p>
+      ) : (
+        <VoiceCallDetail
+          conversationId={conversation.id}
+          view={history.view}
+          session={history.session}
+          callRows={[
+            { label: "Agent", value: flow.name },
+            { label: "Version", value: String(flow.versionNumber) },
+          ]}
+          audioRef={audioRef}
+          audioSeconds={audioSeconds}
+          recordingStartedAt={
+            recording.data?.kind === "playable" ? recording.data.startedAt : undefined
+          }
+          recording={
+            <VoiceConversationRecording
+              audioRef={audioRef}
+              recording={recording.data}
+              isLoading={recording.isLoading}
+              isError={recording.isError}
+              isFetching={recording.isFetching}
+              onReload={() => recording.refetch()}
+              onTimeUpdate={setAudioSeconds}
             />
-          ) : null}
-        </aside>
-      </div>
+          }
+        />
+      )}
     </div>
   );
 };
 
-/** Voice agent call log: calls grouped by day on the left, the selected call's transcript on the right. */
+/** Voice agent call log: calls grouped by day on the left, then the selected call's details and transcript. */
 export const VoiceConversations = () => {
   useFetchFlowToLoad();
   const flowVersionId = useCurrentFlowStore((state) => state.currentFlow.versionId);
@@ -281,12 +210,17 @@ export const VoiceConversations = () => {
 
   const selected =
     conversations.find((conversation) => conversation.id === selectedId) ?? days[0]?.entries[0];
+  const shownId = selected?.id;
+
+  useEffect(() => {
+    if (shownId) setSelectedId(shownId);
+  }, [shownId]);
 
   return (
-    <div className="flex h-full bg-surface">
+    <div className="flex h-full flex-col bg-surface md:flex-row">
       <aside
         aria-label="Call log"
-        className={cn("flex shrink-0 flex-col border-r border-line", LEFT_DOCK_PANEL_WIDTH)}
+        className="flex h-52 shrink-0 flex-col border-b border-line md:h-auto md:w-[21rem] md:border-b-0 md:border-r"
       >
         <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line pl-4 pr-2">
           <h1 className={cn("text-ink", LEFT_DOCK_TITLE_CLASS)}>Call log</h1>
@@ -297,7 +231,7 @@ export const VoiceConversations = () => {
         <ScrollArea className="min-h-0 flex-1">
           {isLoading ? (
             <DayTimelineSkeleton label="Loading calls" />
-          ) : isError ? (
+          ) : isError && !conversations.length ? (
             <EmptyState
               Icon={WarningIcon}
               primaryMessage="Could not load calls"
@@ -322,7 +256,7 @@ export const VoiceConversations = () => {
         </ScrollArea>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         {selected ? (
           <ConversationDetail key={selected.id} conversation={selected} />
         ) : (

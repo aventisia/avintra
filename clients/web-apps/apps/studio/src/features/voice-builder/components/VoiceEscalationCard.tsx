@@ -15,7 +15,7 @@ import {
   PlusIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
-import { type ReactNode, useId, useMemo } from "react";
+import { useId, useMemo } from "react";
 import { useController, useFormContext, useWatch } from "react-hook-form";
 
 import { ConfigFieldCard, ConfigFieldCount } from "@/features/dynamic-config-panel";
@@ -42,6 +42,7 @@ import {
   readEscalationRules,
   resolveSipCallTo,
 } from "../utils/voice-builder.util";
+import { VoiceField } from "./VoiceField";
 
 const EMPTY_SIP: VoiceSipDestination = {
   targetType: "queue",
@@ -621,27 +622,3 @@ const LastFallbackFields = () => {
     </div>
   );
 };
-
-const VoiceField = ({
-  id,
-  label,
-  error,
-  children,
-}: {
-  id: string;
-  label: string;
-  error?: string;
-  children: ReactNode;
-}) => (
-  <div className="space-y-1">
-    <label htmlFor={id} className="block text-hint font-medium text-ink-2">
-      {label}
-    </label>
-    {children}
-    {error && (
-      <p role="alert" className="text-hint text-bad">
-        {error}
-      </p>
-    )}
-  </div>
-);

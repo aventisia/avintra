@@ -3,18 +3,22 @@ import { SelectField } from "@avplatform/ui/form";
 import { cn } from "@avplatform/ui/lib";
 import { Popover, PopoverContent, PopoverTrigger } from "@avplatform/ui/popover";
 import { PlayIcon, SlidersHorizontalIcon, StopIcon } from "@phosphor-icons/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import { Controller, useController, useFormContext } from "react-hook-form";
 
 import { SliderField } from "@/components/Slider/SliderField";
 import { VOICE_AGENT_NODE_NAME } from "@/features/react-flow/utils/voice-agent-graph.util";
 import { SearchableSelectField } from "@/react-toolkit/ui/searchable-select/SearchableSelectField";
 
+import {
+  VoiceCatalogErrorAlert,
+  VoiceCatalogStatusMessage,
+} from "../../components/fields-for-form/VoiceCatalogFeedback";
 import type { VoiceCatalogCapability } from "../../dtos/voice-catalog.dto";
 import { useVoiceCatalog } from "../../hooks/useVoiceCatalog.hook";
 import { useVoicePreview } from "../../hooks/useVoicePreview.hook";
+import { useVoiceSelectionReset } from "../../hooks/useVoiceSelectionReset.hook";
 import { useDynamicConfigPanelStore } from "../../stores/dcp-store";
-import { getVoiceClearedNote } from "../../utils/voice-reset-note.util";
 
 const LEGACY_TTS_NODE_NAME = "CreateTTSAIAgent";
 
@@ -38,7 +42,7 @@ const VoiceConfigField = ({
   credentialPath,
   capability = "tts",
 }: VoiceConfigFieldProps) => {
-  const { control, setValue, watch, formState } = useFormContext();
+  const { control, watch, formState } = useFormContext();
   const nodeName = useDynamicConfigPanelStore((state) => state.nodeData?.name);
   const isVoiceNode = nodeName === VOICE_AGENT_NODE_NAME || nodeName === LEGACY_TTS_NODE_NAME;
 
@@ -55,11 +59,14 @@ const VoiceConfigField = ({
     [name, providerPath, modelPath, credentialPath],
   );
 
-  const providerValue = watch(fieldNames.provider);
-  const modelValue = watch(fieldNames.model);
-  const credentialValue = fieldNames.credential ? watch(fieldNames.credential) : undefined;
-  const voiceValue = watch(fieldNames.voice);
-  const speedValue = watch(fieldNames.speed);
+  const providerValue = watch(fieldNames.provider) as string | undefined;
+  const modelValue = watch(fieldNames.model) as string | undefined;
+  const credentialValue = fieldNames.credential
+    ? (watch(fieldNames.credential) as string | undefined)
+    : undefined;
+  const languageValue = watch(fieldNames.language) as string | undefined;
+  const voiceValue = watch(fieldNames.voice) as string | undefined;
+  const speedValue = watch(fieldNames.speed) as number | undefined;
   const pronunciationValue = watch("__Pronunciation__Voice");
   const pronunciationEnabled = watch("__PronunciationEnabled__Voice");
   // IMPORTANT NOTE: the attached credential alone decides BYOK, so a blank or whitespace name is the platform path.
@@ -68,30 +75,21 @@ const VoiceConfigField = ({
       ? credentialValue.trim()
       : undefined;
 
-  const { field: languageField } = useController({
-    name: fieldNames.language,
-    control,
-  });
   const { field: speedField } = useController({
     name: fieldNames.speed,
     control,
   });
 
-  const languageValue = languageField.value;
-  const prevLanguage = useRef(languageValue);
-  const prevProvider = useRef(providerValue);
-  const prevVoice = useRef(voiceValue);
-  const [clearedNote, setClearedNote] = useState<string | null>(null);
-
-  const { providerData, isLoading, isError } = useVoiceCatalog({
+  const catalog = useVoiceCatalog({
     provider: providerValue,
     model: modelValue,
     capability,
     credentialName: activeCredential,
+    language: languageValue,
     enabled: isVoiceNode,
   });
 
-  const voices = providerData.voices;
+  const voices = catalog.voices;
   const sample = voices.find((voice) => voice.value === voiceValue)?.sample ?? null;
 
   const voicePreview = useVoicePreview({
@@ -109,75 +107,99 @@ const VoiceConfigField = ({
           : [],
   });
 
-  useEffect(() => {
-    const providerChanged = prevProvider.current !== providerValue;
-    const languageChanged = prevLanguage.current !== languageValue;
-    const voiceChanged = prevVoice.current !== voiceValue;
-
-    prevProvider.current = providerValue;
-    prevLanguage.current = languageValue;
-    prevVoice.current = voiceValue;
-
-    // IMPORTANT NOTE: the form is reset to the saved node values on load and on
-    // node switch. Only a dirty form means the user changed provider/language.
-    if (!formState.isDirty) return;
-
-    if (providerChanged || languageChanged) {
-      setClearedNote(
-        getVoiceClearedNote({
-          providerChanged,
-          languageChanged,
-          language: languageValue,
-          voice: voiceValue,
-        }),
-      );
-    } else if (voiceChanged) {
-      setClearedNote(null);
-    }
-
-    if (providerChanged) {
-      setValue(fieldNames.language, "", { shouldDirty: true });
-      setValue(fieldNames.voice, "", { shouldDirty: true });
-      prevLanguage.current = "";
-      prevVoice.current = "";
-    } else if (languageChanged) {
-      setValue(fieldNames.voice, "", { shouldDirty: true });
-      prevVoice.current = "";
-    }
-  }, [providerValue, languageValue, voiceValue, formState.isDirty, setValue, fieldNames]);
+  const clearedNote = useVoiceSelectionReset({
+    fields: { language: fieldNames.language, voice: fieldNames.voice },
+    provider: providerValue,
+    model: modelValue,
+    credential: activeCredential,
+    language: languageValue ?? "",
+    voice: voiceValue ?? "",
+    languages: catalog.languages,
+    voices,
+    languagesReady: catalog.languagesReady,
+    voicesReady: catalog.voicesReady,
+    isDirty: formState.isDirty,
+  });
 
   if (!isVoiceNode) {
     return null;
   }
 
-  if (isLoading) {
+  const note = clearedNote ? (
+    <p className="text-hint text-muted-foreground">{clearedNote}</p>
+  ) : null;
+
+  if (!providerValue || !modelValue) {
+    return note;
+  }
+
+  if (catalog.needsCredential) {
     return (
-      <p role="status" className="text-hint text-muted-foreground">
-        Loading voices…
-      </p>
+      <div className="w-full space-y-2">
+        <VoiceCatalogStatusMessage>
+          Pick the credential this model uses to load its account voices.
+        </VoiceCatalogStatusMessage>
+        {note}
+      </div>
     );
   }
 
-  if (isError && providerData.languages.length === 0 && providerData.voices.length === 0) {
+  if (catalog.tenantMissing) {
     return (
-      <p role="alert" className="text-hint text-bad">
-        Voices could not be loaded. Try again later.
-      </p>
+      <div className="w-full space-y-2">
+        <VoiceCatalogStatusMessage tone="bad">
+          Tenant context is unavailable, so voices cannot be loaded.
+        </VoiceCatalogStatusMessage>
+        {note}
+      </div>
     );
   }
 
-  if (providerData.languages.length === 0 && providerData.voices.length === 0) {
-    return null;
+  if (catalog.languagesError) {
+    return (
+      <div className="w-full space-y-2">
+        <VoiceCatalogErrorAlert error={catalog.languagesError} onRetry={catalog.retryLanguages} />
+        {note}
+      </div>
+    );
   }
+
+  if (!catalog.languagesReady) {
+    return (
+      <div className="w-full space-y-2">
+        <VoiceCatalogStatusMessage>Loading languages…</VoiceCatalogStatusMessage>
+        {note}
+      </div>
+    );
+  }
+
+  if (catalog.languages.length === 0) {
+    return (
+      <div className="w-full space-y-2">
+        <VoiceCatalogStatusMessage>
+          No languages are offered for this model.
+        </VoiceCatalogStatusMessage>
+        {note}
+      </div>
+    );
+  }
+
+  const voicePickerDisabled = !catalog.voicesReady || voices.length === 0;
+  const hasNoVoices = catalog.voicesReady && voices.length === 0;
+  const voicePlaceholder = !catalog.selectedLanguage
+    ? "Pick a language first"
+    : hasNoVoices
+      ? "No voices available"
+      : "Select voice";
 
   return (
     <div className="w-full space-y-3.5">
       <SelectField
         size="sm"
         name={fieldNames.language}
-        selectOptions={providerData.languages}
+        selectOptions={catalog.languages}
         label="Language"
-        disabled={providerData.languages.length === 0}
+        placeholder="Select a language"
       />
 
       <div className="flex items-end gap-1">
@@ -188,7 +210,9 @@ const VoiceConfigField = ({
             selectOptions={voices}
             label="Voice"
             primaryText="Voices"
-            disabled={voices.length === 0}
+            placeholder={voicePlaceholder}
+            isLoading={catalog.isVoicesLoading}
+            disabled={voicePickerDisabled}
           />
         </div>
 
@@ -234,6 +258,18 @@ const VoiceConfigField = ({
         </button>
       </div>
 
+      {!catalog.selectedLanguage || !catalog.isLanguageOffered ? (
+        <p className="text-hint text-muted-foreground">Pick a language to load its voices.</p>
+      ) : catalog.voicesError ? (
+        <VoiceCatalogErrorAlert error={catalog.voicesError} onRetry={catalog.retryVoices} />
+      ) : catalog.isVoicesLoading ? (
+        <VoiceCatalogStatusMessage>Loading voices…</VoiceCatalogStatusMessage>
+      ) : catalog.voicesReady && voices.length === 0 ? (
+        <VoiceCatalogStatusMessage>
+          No voices are offered for this language.
+        </VoiceCatalogStatusMessage>
+      ) : null}
+
       {!voicePreview.isSupported ? (
         <p className="text-hint text-muted-foreground">Preview not supported for this provider.</p>
       ) : null}
@@ -244,7 +280,7 @@ const VoiceConfigField = ({
         </p>
       ) : null}
 
-      {clearedNote ? <p className="text-hint text-muted-foreground">{clearedNote}</p> : null}
+      {note}
     </div>
   );
 };

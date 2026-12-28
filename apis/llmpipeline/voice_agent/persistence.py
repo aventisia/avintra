@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from datetime import datetime, timezone
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
@@ -19,6 +20,8 @@ from .handover import agent_identity
 from .metadata import VoiceJobClaims
 from .realtime_adapters import normalize_realtime_provider
 from .stt_adapter import build_user
+
+RECORD_END_TIMEOUT_SECONDS = 5.0
 
 
 def _voice_message_request(
@@ -196,6 +199,44 @@ class VoiceConversationLifecycle:
                 self._claims.conversation_id,
             )
 
+    async def record_end(
+        self,
+        *,
+        reason: str | None = None,
+        usage: dict[str, Any] | None = None,
+    ) -> None:
+        """Save why and when the call ended, or its token totals; never raise."""
+
+        end: dict[str, Any] = {}
+        if reason:
+            end["reason"] = reason
+            end["endedAt"] = datetime.now(timezone.utc).isoformat()
+        if usage:
+            end["usage"] = usage
+        if not end:
+            return
+
+        try:
+            await asyncio.wait_for(
+                self._save_end(end), timeout=RECORD_END_TIMEOUT_SECONDS
+            )
+        except Exception:
+            logger.exception(
+                "[voice-agent] call end persistence failed conversation=%s",
+                self._claims.conversation_id,
+            )
+
+    async def _save_end(self, end: dict[str, Any]) -> None:
+        async with get_db_session_context(
+            settings.POSTGRESQL_WORKSPACE_DB_NAME
+        ) as session:
+            await conversation_service.save_voice_call_end(
+                db_session=session,
+                conversation_id=self._claims.conversation_id,
+                end=end,
+            )
+            await session.commit()
+
 
 class VoiceRealtimeTranscriptWriter:
     """Persist one live realtime call's finalized items in arrival order.
@@ -300,6 +341,8 @@ class VoiceRealtimeTranscriptWriter:
         metadata: dict = {}
         if role in ("assistant", "tool"):
             metadata["agent"] = agent_identity(self._agent_settings)
+        if role == "assistant":
+            metadata["voice_engine"] = "realtime"
         if turn_id is not None:
             metadata["voice_turn_id"] = turn_id
         if timing:

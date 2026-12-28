@@ -1,0 +1,137 @@
+---
+title: Subscription plans
+description: Define the Avintra Cloud plans tenants can buy, with their price, included credits and limits on users, spaces and history retention.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Subscription plans
+
+Subscription plans are what tenants buy on Avintra Cloud, such as Starter and Pro. Each plan sets a price and
+billing period, the credits the tenant receives, and limits such as how many users and spaces it can have and how
+long its run history is kept. Use this page to create plans, change what they offer and retire old ones.
+
+<PageInfo where="Multi-tenant console › Subscription plans" roles="Super administrator" editions="Avintra Cloud" />
+
+## How it works
+
+- **Tenants choose from current plans.** When a tenant administrator upgrades or changes plan from
+  [Admin console › Tenant](/workspace/admin/tenant), they see the plans whose **Status** is **Current** (and every
+  **Starter** plan) that aren't disabled, in their billing period and currency. Tenants in India see plans priced in
+  INR.
+- **A plan's values are copied when a tenant buys it.** Changing a plan doesn't change subscriptions tenants
+  already have. The new values apply to tenants who buy the plan afterwards.
+- **Credits come with the plan.** The tenant receives the plan's **Credits** when it subscribes, and uses them as
+  its agents run. How usage turns into credits is set in [Credit plans](/workspace/multi-tenant/credit-plans).
+- **Limits are enforced as follows:**
+  - **Users** and **Spaces**: on **Starter** plans, the tenant can't add users or spaces beyond the limit.
+  - **History retention (days)**: Avintra deletes agent run history and recordings older than this automatically,
+    on every plan.
+  - **Published agents** and **Storage (MB)**: shown to the tenant on its plan overview.
+
+## Create a plan
+
+<Steps>
+
+### Open Subscription plans
+
+Open the account menu, choose **Multi-tenant console**, then **Subscription plans**, and click **Create plan**.
+
+### Name and classify the plan
+
+Enter a unique **Name**, such as `Pro monthly`, and choose its **Type** and **Status**. Choose **Current** for a plan
+tenants should be able to buy now.
+
+### Set the price
+
+Enter the **Price**, and choose the **Currency** and **Billing** period. Create one plan for each currency and period
+you sell in, for example Pro monthly in USD and Pro yearly in INR.
+
+### Set credits and limits
+
+Enter the **Credits** included and the limits. Use `-1` for unlimited where the field allows it.
+
+### Save
+
+Click **Create subscription plan**.
+
+</Steps>
+
+## Fields
+
+| Field                        | Description                                                                                                                                            | Required |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| **Name**                     | A unique name, up to 255 characters: letters, numbers, spaces, parentheses, underscores and hyphens. You can change it later.                         | Yes      |
+| **Type**                     | **Starter**, **Pro** (the default), **Enterprise** or **Commercial**. **Starter** plans enforce the user and space limits.                            | Yes      |
+| **Status**                   | **Current** (the default), **Custom**, **Legacy** or **Archived**. Only **Current** plans, and **Starter** plans, are offered to tenants.               | Yes      |
+| **Price**                    | The price per billing period, 0 or more.                                                                                                               | Yes      |
+| **Currency**                 | **INR**, **USD** (the default), **EUR** or **GBP**.                                                                                                     | Yes      |
+| **Billing**                  | **Monthly** (the default) or **Yearly**.                                                                                                               | Yes      |
+| **Credits**                  | Credits included in the plan. `-1` for unlimited.                                                                                                      | Yes      |
+| **Published agents**         | The number of published agents the plan includes, 0 or more.                                                                                          | Yes      |
+| **Users**                    | The maximum number of users. `-1` for unlimited.                                                                                                       | Yes      |
+| **Spaces**                   | The maximum number of spaces. `-1` for unlimited.                                                                                                      | Yes      |
+| **Storage (MB)**             | The storage included, in megabytes. `-1` for unlimited.                                                                                                | Yes      |
+| **History retention (days)** | How many days of insights and agent run history to keep.                                                                                              | Yes      |
+| **Disable plan**             | Shown when you edit a plan. Turn it on to stop offering the plan to tenants.                                                                          | No       |
+
+## Retire a plan
+
+To stop selling a plan without affecting tenants who have it, edit it and either change its **Status** to **Legacy**
+or **Archived**, or turn on **Disable plan**. Tenants already on the plan keep it.
+
+A plan can be deleted only when no tenant has an active subscription to it. The plans Avintra provides by default
+can't be deleted.
+
+## The list
+
+| Column                        | What it shows                                   |
+| ----------------------------- | ----------------------------------------------- |
+| **Plan name**                 | The plan's name.                                |
+| **Price**                     | The price per billing period.                   |
+| **Currency**                  | The billing currency.                           |
+| **Billing frequency**         | **Monthly** or **Yearly**.                      |
+| **No of credits**             | The credits included.                           |
+| **Publish agents**            | The published agents included.                  |
+| **Insights & history (days)** | How long run history is kept.                   |
+| **Spaces**                    | The space limit.                                |
+| **Storage (MB)**              | The storage included.                           |
+| **Users**                     | The user limit.                                 |
+
+From the column options you can also show **Unique name**, **Type**, **Disable plan** and who created or last
+changed the plan and when.
+
+| Action     | What it does                                                         |
+| ---------- | -------------------------------------------------------------------- |
+| **View**   | Shows the plan's details.                                            |
+| **Edit**   | Changes the plan. Existing subscriptions keep their values.          |
+| **Delete** | Removes the plan, if no tenant has an active subscription to it.     |
+
+<Callout type="warning">
+  Run history removed because of **History retention (days)** is deleted permanently. Choose the value carefully for
+  plans that customers rely on for audits.
+</Callout>
+
+## Good practice
+
+- Create a new plan when prices change, and mark the old one **Legacy**, so you can tell which tenants are on which
+  terms.
+- Keep names that say the period and currency, such as `Pro yearly (INR)`.
+- Use **Custom** for a plan made for one customer, so it isn't offered to everyone.
+
+## Troubleshooting
+
+| Problem                                                                | Likely cause                                                        | What to do                                                       |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| A tenant doesn't see a plan when upgrading.                            | The plan isn't **Current**, is disabled, or is in another currency or billing period. | Check **Status**, **Disable plan**, **Currency** and **Billing**. |
+| "Cannot delete subscription plan because it has active tenant subscriptions." | Tenants are on the plan.                                     | Retire it with **Status** or **Disable plan** instead.           |
+| "Default subscription plans cannot be deleted."                        | The plan was provided with Avintra.                                 | Retire it instead.                                               |
+| A tenant still has the old limits after you edited a plan.             | Subscriptions keep the values from when they were bought.           | The new values apply when the tenant next buys the plan.         |
+
+## Related
+
+- [Credit plans](/workspace/multi-tenant/credit-plans): how usage is converted to credits, and what happens when
+  credits run low.
+- [Tenants](/workspace/multi-tenant/tenants): each tenant's plan and credit balance.
+- [Tenant](/workspace/admin/tenant): where tenant administrators buy and change plans.
+- [Usage](/workspace/admin/usage): a tenant's credit usage.

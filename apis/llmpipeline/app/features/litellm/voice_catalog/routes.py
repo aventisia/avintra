@@ -19,6 +19,7 @@ async def list_voices_route(
     model: str,
     capability: ProviderCapability | None = None,
     credential_name: str | None = None,
+    language: str | None = None,
     _user: User = Depends(authorize()),
 ):
     return await voice_catalog_service.list_voices(
@@ -26,6 +27,7 @@ async def list_voices_route(
         model,
         capability.value if capability else None,
         credential_name,
+        language,
         _user,
     )
 

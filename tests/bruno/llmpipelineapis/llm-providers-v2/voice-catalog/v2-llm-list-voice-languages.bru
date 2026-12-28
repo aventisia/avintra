@@ -1,0 +1,40 @@
+meta {
+  name: v2 llm list voice languages
+  type: http
+  seq: 23
+}
+
+get {
+  url: {{LLMPIPELINE_API_BASE_URL}}/v2/llm/languages?provider=openai&model=gpt-4o-mini-tts&capability=tts
+  body: none
+  auth: bearer
+}
+
+params:query {
+  provider: openai
+  model: gpt-4o-mini-tts
+  capability: tts
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("status is 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("returns the model's language catalog", function() {
+    const body = res.getBody();
+    expect(body.provider).to.equal("openai");
+    expect(body.model).to.equal("gpt-4o-mini-tts");
+    expect(body.capability).to.equal("tts");
+    expect(body.count).to.equal(body.languages.length);
+    expect(body.languages.some((language) => language.id === "en")).to.equal(true);
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

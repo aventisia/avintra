@@ -6,8 +6,8 @@ the saved graph is the only source of runtime settings.
 ## Layout and gating
 
 `VoiceBuilderForm` binds the node config form to the voice node and shows its
-settings in tabs: Prompt, Engine, Context, Tools, Pronunciation, Handover, and
-Privacy (`VOICE_BUILDER_SECTION_META`). A tab that fails a required readiness
+settings in tabs: Prompt, Engine, Context, Tools, Pronunciation, Handover,
+Privacy, and Analysis (`VOICE_BUILDER_SECTION_META`). A tab that fails a required readiness
 check carries a dot.
 
 Publish (`PublishFlow`) and the test console (`VoiceTestConsole`) both read
@@ -42,14 +42,18 @@ saved before this split seed both engines from that shared value on load. The
 builder is the only writer of the per-engine copies: the generic node panel
 still reads and writes the shared setting alone.
 Both engines show the credential picker; only realtime asks for one, since
-pipeline TTS runs on platform credentials when none is set. Languages and voices
-load from the selected model's platform catalog, and from the attached
-credential's account catalog once a credential is picked. The "Voice language"
-field only helps pick a voice: the preview and the call never send it. Speed is
+pipeline TTS runs on platform credentials when none is set. Once a provider,
+model, and any required realtime credential are selected, Studio loads the
+languages for that combination from the platform catalog. The voice picker
+stays disabled until a language is selected; picking a language loads only the
+voices offered for it. ElevenLabs loads model languages and account voices
+live for the selected credential; OpenAI, Azure, and Gemini return the server's
+saved provider tables without resolving credentials or calling the provider.
+The "Voice language" field only helps pick a voice: the preview and the call never send it. Speed is
 hidden for Gemini realtime, which ignores it. When no model is enabled for the
 tenant, only the model field's "No … models are enabled" hint shows.
 Realtime preview is hidden because the preview route synthesizes through a TTS
-model, not a realtime model.
+model, not a realtime model. New agents start with no language selected.
 
 Realtime readiness requires a provider, a model, a credential name, and a voice.
 The provider allowlist is mirrored in three places: `EXECUTABLE_REALTIME_PROVIDERS`
@@ -69,19 +73,24 @@ The test console reads the saved engine mode and model label through
   a template is a draft edit like any other.
 - A `{{placeholder}}` with no variable or an empty value blocks the Prompt check,
   so the test call and Publish stay disabled and name the placeholder to fill.
-- Changing the provider or language clears the voice (and sometimes the
-  language) that belonged to it. Changing the model or credential clears the
-  voice only when the new catalog doesn't offer it, so an invalid voice can't be
-  saved. A note under the voice pickers says what was cleared until a new voice
-  is picked. Picking a voice for the first time in a saved agent stays silent —
-  those values are corrected, not discarded.
+- A provider, model, credential, or language change behaves the same in
+  Pipeline and Realtime and in the inline voice field. Changing the provider or
+  credential clears the language and voice; changing the language clears the
+  voice. Changing the model keeps saved values while the new catalog loads and
+  clears only what the loaded catalog no longer offers. A saved language or
+  voice the loaded catalog no longer offers is cleared with a visible "no longer
+  offered" note instead of being replaced silently. A note under the voice
+  pickers says what was cleared until a new voice is picked. A catalog failure
+  keeps the saved selection untouched and shows an error with Retry.
 - Starting a test call saves the draft only when something changed. The call view
   shows "Saving draft…" while that save runs, and a failed save shows its error
   without starting a call.
-- Loading failures are shown, not hidden: settings that cannot be loaded, a
-  voice list that cannot be fetched, and enabled models that cannot be loaded
-  each say what failed and offer Retry. A voice list served from the built-in
-  fallback is labelled as possibly out of date. The Pronunciation tab says its
+- Loading, credential, empty, and error states are distinct, and failures are
+  never replaced with a saved fallback list: languages and voices each show a
+  status while loading, a "no languages/voices offered" empty state, an error
+  with its own Retry, and a credential prompt for realtime when no credential is
+  selected. Settings that cannot be loaded and enabled models that cannot be
+  loaded also say what failed and offer Retry. The Pronunciation tab says its
   settings could not be loaded, and a preview button that cannot play says why;
   that message clears once another voice is picked. Spinners expose an
   accessible name, "Loading voices…" is a status region, and a failed preview is
@@ -124,6 +133,19 @@ The redaction mode and the recording replacement are no longer configurable:
 every agent masks detected values and silences the matching recording audio.
 Values saved earlier for either setting are ignored and fall back to those
 defaults.
+
+## Call analysis
+
+The Analysis tab edits `__AnalysisEnabled__Voice` (off by default),
+`__ModelConfig__Analysis`, `__AnalysisResults__Voice` (ticked standard results),
+`__AnalysisCriteria__Voice` (`{ id, statement }`), and `__AnalysisFields__Voice`
+(`{ id, name, type, description, options }`, type `text`, `number`, `boolean`, or
+`list`). After a test or live call the voice worker reads the saved transcript with
+that model and stores what it found with the call; Conversations shows it. While
+analysis is on, the tab blocks Publish and test calls until it has a model, at least
+one result, criterion, or field, and no incomplete one. Limits live in
+`VOICE_ANALYSIS_LIMITS` and mirror `VoiceAgentAnalysisHelpers` in WorkspaceAPIs,
+which also rejects a model the tenant has not enabled.
 
 ## Handover
 

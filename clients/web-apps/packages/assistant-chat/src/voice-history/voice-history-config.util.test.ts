@@ -43,4 +43,16 @@ describe("formatVoiceHistoryConfig", () => {
     const emptySession = empty.find((entry) => entry.title === "Session")?.rows ?? [];
     expect(emptySession.length).toBeGreaterThan(0);
   });
+
+  it("shows analysis only for calls whose settings recorded it", () => {
+    const find = (config: Record<string, unknown>) =>
+      formatVoiceHistoryConfig(config).find((entry) => entry.title === "Analysis")?.rows;
+    expect(find({ agentName: "Agent" })).toBeUndefined();
+    expect(
+      find({ analysis: { enabled: true, model: { provider: "openai", model: "gpt-4o-mini" } } }),
+    ).toEqual([
+      { label: "Enabled", value: "Yes" },
+      { label: "Model", value: "openai / gpt-4o-mini" },
+    ]);
+  });
 });

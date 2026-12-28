@@ -1,10 +1,11 @@
 import { Button } from "@avplatform/ui/buttons";
 import { ArrowClockwiseIcon } from "@phosphor-icons/react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useState } from "react";
 
 import type { VoiceRecordingState } from "../hooks/useVoiceConversationRecording.hook";
 
 type VoiceConversationRecordingProps = {
+  audioRef: RefObject<HTMLAudioElement>;
   recording: VoiceRecordingState | undefined;
   isLoading: boolean;
   isError: boolean;
@@ -28,6 +29,7 @@ const RecordingNotice = ({ children }: { children: ReactNode }) => (
 
 /** Plays the selected call's redacted recording; nothing renders when the call has none. */
 export const VoiceConversationRecording = ({
+  audioRef,
   recording,
   isLoading,
   isError,
@@ -74,6 +76,7 @@ export const VoiceConversationRecording = ({
   return (
     <div className="border-b border-line px-6 py-3">
       <audio
+        ref={audioRef}
         aria-label="Call recording"
         className="h-9 w-full"
         controls

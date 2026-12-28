@@ -1,0 +1,207 @@
+---
+title: Published agents
+description: Manage the agents live in production, assign automation agents to machines, share chat and voice agents with people, and disable or archive agents.
+---
+
+import { Callout, Steps } from "nextra/components";
+
+# Published agents
+
+When a builder publishes an agent in the Agent Builder, the published version appears on the **Published** page. This
+is where Orchestrator managers put published agents to work: they choose the machines automation agents run on,
+decide who may use chat and voice agents, start runs by hand, and take agents out of service.
+
+<PageInfo where="Orchestrator › Published" roles="Orchestrator manager" editions="All editions" />
+
+## How it works
+
+- **Each published version is its own row.** The version number appears next to the agent's name. Publishing a new
+  version adds a row; the earlier version stays published until you disable or archive it.
+- **Machines, people and triggers belong to a version.** A newly published version starts with no machines, no
+  people and no triggers. Assign them to the new version, then retire the old one.
+- **Published agents use Prod resources.** Publishing copies the credentials, queues, key store entries and other
+  resources the agent uses from **Dev** to **Prod**. See [Dev and Prod](/workspace/configure/environments).
+- **Orchestrator managers are told.** Avintra notifies the tenant's Orchestrator managers when an agent is published.
+- **Runs have a time limit.** Each run may last 30 minutes by default, or 5 minutes for a chat agent. A run still
+  going after that is stopped and ends as **Killed** on the [Jobs](/workspace/orchestrator/jobs) page.
+
+## Agent types and what they need
+
+| Type                 | Where it runs                                                                              | What you set up here                                     |
+| -------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
+| **Automation agent** | In the cloud when its platform is **Cloud & Windows**, or on a [machine](/workspace/orchestrator/machines). | **Machines** it may run on. Triggers start it.           |
+| **Chat agent**       | On Avintra servers.                                                                        | **Share** it with the people who may chat with it.       |
+| **Voice agent**      | On Avintra servers.                                                                        | **Share** it with the people who may call it. Phone numbers and the website widget are set up in the Admin console. |
+
+## Assign an automation agent to machines
+
+An automation agent that needs a Windows desktop runs only on the machines assigned to it.
+
+<Steps>
+
+### Open the agent's machines
+
+Go to **Orchestrator › Published**, open the agent's **⋮** menu and choose **Machines**.
+
+### Add machines
+
+Search for machines in **Search machines to assign…** and pick the ones that should run this agent. New machines are
+marked **New**.
+
+### Remove machines
+
+Hover over an assigned machine and click the bin icon, or click **Remove all**. Removed machines are marked
+**Removing** until you save; click **Undo** to keep one.
+
+### Save
+
+Click **Save changes**. Removed machines can no longer run this agent.
+
+</Steps>
+
+The agent's **Status** changes to **Deployed** once at least one machine is assigned. You can also assign agents from
+the machine's side, in [Machines](/workspace/orchestrator/machines).
+
+## Share a chat or voice agent
+
+People can use a published chat or voice agent only after you share it with them. They then find it under
+**Agents** in the sidebar, where they can open a chat or start a voice call.
+
+<Steps>
+
+### Open sharing
+
+Open the agent's **⋮** menu and choose **Share**.
+
+### Choose who can use it
+
+Choose **Specific people** and add people by name or email, or choose **Everyone** to let anyone in the space use
+it. Only people with the User role can be added.
+
+### Share what the agent uses
+
+**Also share these items** is on by default. It gives the same people view access to the credentials, queues, key
+store entries, tools, knowledge bases and skills the agent uses. Items you aren't allowed to share are listed with
+their owner, and the agent is shared without them.
+
+### Save
+
+Click **Save changes**.
+
+</Steps>
+
+For the access levels and how sharing works, see [Sharing and agent access](/workspace/configure/sharing-and-access).
+
+<Callout type="info">
+  Phone numbers and the website voice widget answer with a voice agent's latest published version and don't depend
+  on sharing. See [Telephony](/workspace/admin/telephony) and [Voice widget](/workspace/admin/voice-widget).
+</Callout>
+
+## Run an agent by hand
+
+- **Automation agents:** open the agent's **Machines** and click **Execute** (the play button) next to a machine.
+  The **Create job** form opens with the agent and machine filled in. While the machine runs the agent, the button
+  changes to **Abort**, which stops the run. You can also start any published automation agent from
+  **Orchestrator › Jobs › Create job**, including in the cloud. See [Jobs](/workspace/orchestrator/jobs).
+- **Chat and voice agents:** people they are shared with open them from **Agents** in the sidebar.
+
+## Disable or archive an agent
+
+**Disable** takes a version out of service while keeping it on the list. **Archive** removes it from the list and
+detaches it from everything it was connected to.
+
+<Steps>
+
+### Disable the agent
+
+Open the agent's **⋮** menu and choose **Disable**.
+
+### Choose whether to archive it
+
+To also archive the version, tick **Also archive this agent**. Leave it unticked to keep the agent on this page.
+
+### Confirm
+
+Click **Disable agent**.
+
+</Steps>
+
+To disable several agents at once, select them and click **Disable** in the bar that appears. Choose **Enable** from a
+disabled agent's **⋮** menu to put it back in service.
+
+| | Disable | Disable and archive |
+| --- | --- | --- |
+| Stays on the **Published** page | Yes, marked **Disabled** | No. It is listed under **Admin console › Archive**. |
+| Machines, sharing and triggers | Kept. **Machines** and **Share** are unavailable while it is disabled. | Removed. Pending and running jobs are canceled. |
+| Risk assessment | Kept. | Deleted from the [Agent risk registry](/workspace/orchestrator/agent-risk-registry). |
+| Can be undone | Yes, with **Enable**. | Only partly. Unarchiving the agent in **Agents** in the sidebar brings its versions back, but not their machines, sharing, triggers or deleted resources. |
+
+<Callout type="warning">
+  Disabling doesn't switch off the triggers linked to the version. To stop scheduled or event-driven runs, also
+  disable those triggers in [Triggers](/workspace/configure/triggers), or archive the version.
+</Callout>
+
+<Callout type="warning">
+  Archiving also deletes the **Prod** copies of credentials, queues, key store entries, tools, knowledge bases,
+  skills and triggers that only this version used, unless they are shared with everyone. Resources other agents
+  still use are kept.
+</Callout>
+
+## What happens to triggers
+
+- A trigger runs the agent versions selected in it. Publishing a new version doesn't move triggers to it: edit each
+  trigger in [Triggers](/workspace/configure/triggers) and select the new version.
+- Disabling a version leaves its triggers in place.
+- Archiving a version unlinks it from every trigger, and deletes **Prod** triggers that no other agent uses.
+
+## The list
+
+The summary above the table shows the number of published versions and the number of machine assignments. Use the
+search box to find agents by name, the column filters to show only some **Type** or **Platform** values, and **Sort**
+to order the list.
+
+| Column           | What it shows                                                                                         |
+| ---------------- | ----------------------------------------------------------------------------------------------------- |
+| **Name**         | The agent's name and version. Click it to open that version in the Agent Builder.                    |
+| **Type**         | **Automation agent**, **Chat agent** or **Voice agent**.                                              |
+| **Platform**     | **Cloud & Windows** or **Windows**: where an automation agent can run.                                |
+| **Machines**     | How many machines the version is assigned to.                                                         |
+| **Status**       | **Published**, **Deployed** (assigned to at least one machine) or **Disabled**.                       |
+| **Published by** | Who published the version.                                                                            |
+| **Published on** | When it was published.                                                                                |
+
+Each row has a **⋮** menu:
+
+| Action       | What it does                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------- |
+| **Machines** | Automation agents: chooses the machines that run the version, and runs or aborts it on one.  |
+| **Share**    | Chat and voice agents: chooses the people who may use the version.                           |
+| **Disable**  | Takes the version out of service, and optionally archives it.                                |
+| **Enable**   | Shown for a disabled version. Puts it back in service.                                       |
+
+## Good practice
+
+- When you publish a new version, assign its machines, people and triggers, check a few runs on
+  [Jobs](/workspace/orchestrator/jobs), then disable or archive the old version.
+- Assign important automation agents to at least two machines.
+- Share chat and voice agents with specific people first, and open them to **Everyone** once they work well.
+- Record each agent's risk assessment in the [Agent risk registry](/workspace/orchestrator/agent-risk-registry) before
+  you share it widely.
+
+## Troubleshooting
+
+| Problem                                                     | Likely cause                                                        | What to do                                                                          |
+| ----------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| An agent is missing from the list.                          | It isn't published yet, it is archived, or it is in another space.  | Publish it in the Agent Builder, and check the space you are in.                    |
+| **Machines** or **Share** is greyed out.                    | The version is disabled.                                            | Choose **Enable** first.                                                            |
+| A trigger still runs the old version.                       | Triggers are linked to a specific version.                          | Edit the trigger and select the new version.                                        |
+| A person can't find a shared chat agent.                    | It was shared on an older version, or the person lacks the User role. | Share the version they should use, and check their roles in [Users](/workspace/admin/users). |
+| Runs end as **Killed**.                                     | They run longer than the time limit.                                | Make the agent faster or split the work.                                            |
+
+## Related
+
+- [Jobs](/workspace/orchestrator/jobs): every run of your published agents.
+- [Machines](/workspace/orchestrator/machines): the computers automation agents run on.
+- [Agent risk registry](/workspace/orchestrator/agent-risk-registry): assess and approve each agent's risk.
+- [Sharing and agent access](/workspace/configure/sharing-and-access): access levels and what sharing gives.
+- [Archive](/workspace/admin/archive): archived agents.

@@ -1,3 +1,4 @@
+import { toVoiceHistoryOverview } from "./voice-history-overview.util";
 import type {
   VoiceHistoryConversation,
   VoiceHistoryItem,
@@ -485,7 +486,7 @@ export const normalizeVoiceHistory = (
     createdAt: startAt,
     correlationId: "session-started",
   };
-  const endAt = conversation.lastModifiedOn ?? startAt;
+  const endAt = conversation.end?.endedAt ?? conversation.lastModifiedOn ?? startAt;
   const durationMs = toElapsedMs(endAt, startAt);
   const statusLabel =
     (conversation.status ?? "").toLowerCase() === "completed"
@@ -513,6 +514,7 @@ export const normalizeVoiceHistory = (
   return {
     items,
     events: allEvents,
+    overview: toVoiceHistoryOverview(conversation, session, sorted, items, durationMs),
     stats: {
       messages: items.filter((item) => item.kind === "message").length,
       userTurns,

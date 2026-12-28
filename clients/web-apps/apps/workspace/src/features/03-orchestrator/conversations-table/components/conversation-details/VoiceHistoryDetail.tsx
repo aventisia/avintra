@@ -1,93 +1,80 @@
 import {
-  VoiceHistorySidebar,
-  VoiceHistoryTranscript,
+  VoiceCallDetail,
   normalizeVoiceHistory,
   toVoiceHistoryInput,
-  useVoiceHistorySelection,
 } from "@avplatform/assistant-chat";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 
 import type { AdminConversationDto } from "../../dtos/conversations-table-dto";
+import { useFetchConversationRecording } from "../../hooks/useFetchConversationRecording.hook";
+import { isActiveVoiceConversation } from "../../utils/conversation-live.util";
+import ConversationRecording from "./ConversationRecording";
+
+const toCallRows = (data: AdminConversationDto) => [
+  { label: "Agent", value: data.flowName ?? "Not recorded" },
+  { label: "Version", value: data.versionNumber ? String(data.versionNumber) : "Not recorded" },
+  { label: "User", value: `${data.firstName} ${data.lastName}`.trim() || "Not recorded" },
+  { label: "Username", value: data.username || "Not recorded" },
+  { label: "Conversation ID", value: data.id },
+  { label: "Redactions", value: String(data.redactionAudit?.total ?? 0) },
+  ...Object.entries(data.redactionAudit?.categories ?? {}).map(([name, count]) => ({
+    label: `Redacted ${name}`,
+    value: String(count),
+  })),
+];
 
 export default function VoiceHistoryDetail({ data }: { data: AdminConversationDto }) {
-  const input = useMemo(
-    () =>
-      toVoiceHistoryInput(
-        {
-          id: data.id,
-          flowVersionId: data.flowVersionId,
-          channel: data.channel,
-          status: String(data.status),
-          createdOn: new Date(data.timestamp).toISOString(),
-          lastModifiedOn: new Date(data.timestamp).toISOString(),
-        },
-        data.voiceHistory ?? null,
-        (data.messages ?? []).map((message) => ({
-          id: message.id ?? `${data.id}-${String(message.createdOn)}`,
-          content: message.content,
-          role: String(message.role),
-          metadata: (message.metadata ?? null) as Record<string, unknown> | null,
-          createdOn:
-            message.createdOn instanceof Date
-              ? message.createdOn.toISOString()
-              : String(message.createdOn),
-        })),
-      ),
-    [data],
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const recordingQuery = useFetchConversationRecording(
+    data.id,
+    data.channel,
+    isActiveVoiceConversation(data) ? undefined : data.lastModifiedOn,
   );
+  const { recording } = recordingQuery;
 
-  const view = useMemo(
-    () => normalizeVoiceHistory(input.conversation, input.session, input.rows),
-    [input],
-  );
-
-  const {
-    selectedItemId,
-    selectedEventId,
-    selectedItem,
-    selectedEvent,
-    handleSelectItem,
-    handleSelectEvent,
-    clearSelection,
-  } = useVoiceHistorySelection(view, data.id);
+  const { view, session } = useMemo(() => {
+    const input = toVoiceHistoryInput(
+      {
+        id: data.id,
+        flowVersionId: data.flowVersionId,
+        channel: data.channel,
+        voiceSource: data.voiceSource,
+        status: String(data.status),
+        createdOn: data.createdOn ?? data.timestamp,
+        lastModifiedOn: data.lastModifiedOn ?? data.timestamp,
+        end: data.voiceEnd,
+        analysis: data.voiceAnalysis,
+      },
+      data.voiceHistory ?? null,
+      (data.messages ?? []).map((message) => ({
+        id: message.id ?? `${data.id}-${String(message.createdOn)}`,
+        content: message.content,
+        role: String(message.role),
+        metadata: (message.metadata ?? null) as Record<string, unknown> | null,
+        createdOn: message.createdOn,
+      })),
+    );
+    return {
+      view: normalizeVoiceHistory(input.conversation, input.session, input.rows),
+      session: input.session,
+    };
+  }, [data]);
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
-        {view.isEmpty ? (
-          <p className="text-sm text-muted-foreground">No messages recorded</p>
-        ) : (
-          <>
-            {view.isReconstructed || input.session?.recorded === false ? (
-              <p className="mx-auto mb-3 w-full max-w-xl rounded bg-warn/10 px-3 py-2 text-xs text-warn">
-                Reconstructed from stored messages
-                {input.session?.mode === "not_recorded"
-                  ? " · Configuration was not recorded for this conversation"
-                  : ""}
-              </p>
-            ) : null}
-            <VoiceHistoryTranscript
-              items={view.items}
-              selectedId={selectedItemId}
-              onSelect={handleSelectItem}
-            />
-          </>
-        )}
-      </div>
-      <aside
-        className="hidden w-[21rem] min-h-0 shrink-0 flex-col overflow-hidden border-l border-line md:flex"
-        aria-label="History details"
-      >
-        <VoiceHistorySidebar
-          events={view.events}
-          session={input.session}
-          selectedEventId={selectedEventId}
-          selectedEvent={selectedEvent}
-          selectedItem={selectedItem}
-          onSelectEvent={handleSelectEvent}
-          onCloseInspect={clearSelection}
+    <VoiceCallDetail
+      conversationId={data.id}
+      view={view}
+      session={session}
+      callRows={toCallRows(data)}
+      audioRef={audioRef}
+      recordingStartedAt={recording?.kind === "playable" ? recording.startedAt : undefined}
+      recording={
+        <ConversationRecording
+          audioRef={audioRef}
+          query={recordingQuery}
+          recordingStatus={data.recordingStatus}
         />
-      </aside>
-    </div>
+      }
+    />
   );
 }

@@ -270,7 +270,7 @@ public static class InitialNodesAndEdgesUtil
                 Key = "__VoiceConfig__TextToSpeech",
                 Value = (object?)new
                 {
-                    language = "en",
+                    language = "",
                     voice = "",
                     speed = 1
                 }
@@ -339,6 +339,15 @@ public static class InitialNodesAndEdgesUtil
                 Key = "__ModelConfig__Redaction",
                 Value = (object?)new { provider = "", credential_name = "", model = "" },
             },
+            new { Key = "__AnalysisEnabled__Voice", Value = (object?)false },
+            new
+            {
+                Key = "__ModelConfig__Analysis",
+                Value = (object?)new { provider = "", credential_name = "", model = "" },
+            },
+            new { Key = "__AnalysisResults__Voice", Value = (object?)Helpers.VoiceAgentAnalysisHelpers.StandardResults },
+            new { Key = "__AnalysisCriteria__Voice", Value = (object?)Array.Empty<object>() },
+            new { Key = "__AnalysisFields__Voice", Value = (object?)Array.Empty<object>() },
             new { Key = "__SfxToolCallCueEnabled__Voice", Value = (object?)false },
             new { Key = "__SfxToolCallCueUrl__Voice", Value = (object?)"" },
             new { Key = "__SfxAmbienceEnabled__Voice", Value = (object?)false },

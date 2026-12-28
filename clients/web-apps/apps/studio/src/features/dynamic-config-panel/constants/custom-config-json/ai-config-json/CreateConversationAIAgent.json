@@ -102,7 +102,7 @@
       "type": "voice-config-select",
       "name": "__VoiceConfig__TextToSpeech",
       "defaultValue": {
-        "language": "en",
+        "language": "",
         "voice": "",
         "speed": 1
       },

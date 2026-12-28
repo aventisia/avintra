@@ -1,10 +1,12 @@
 import { cn } from "@avplatform/ui/lib";
+import { useEffect, useRef } from "react";
 
 import { ChatToolCall } from "../../components/chat-tool-call";
 import {
   formatVoiceHistoryDateTime,
   formatVoiceHistoryMessageTime,
 } from "../voice-history-adapter.util";
+import { isVoiceToolError } from "../voice-history-overview.util";
 import type { VoiceHistoryItem } from "../voice-history.type";
 
 type Props = {
@@ -16,126 +18,108 @@ type Props = {
 
 type ToolResultItem = Extract<VoiceHistoryItem, { kind: "tool_result" }>;
 
-const isToolError = (status: string | null | undefined) =>
-  typeof status === "string" && /error|fail/i.test(status);
+type MessageProps = {
+  item: Extract<VoiceHistoryItem, { kind: "message" }>;
+  isSelected: boolean;
+  isActive: boolean;
+  onSelect?: (item: VoiceHistoryItem) => void;
+};
 
-const MessageMeta = ({ createdAt }: { createdAt: string }) => (
-  <span className="flex items-center gap-1.5 px-1.5 text-xs text-muted-foreground">
+const MessageHeader = ({
+  speaker,
+  speakerClassName = "text-muted-foreground",
+  item,
+}: {
+  speaker: string;
+  speakerClassName?: string;
+  item: MessageProps["item"];
+}) => (
+  <span className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
+    <span className={cn("font-medium uppercase tracking-wide", speakerClassName)}>{speaker}</span>
     <time
-      dateTime={createdAt}
-      title={formatVoiceHistoryDateTime(createdAt)}
+      dateTime={item.createdAt}
+      title={formatVoiceHistoryDateTime(item.createdAt)}
       className="tabular-nums"
     >
-      {formatVoiceHistoryMessageTime(createdAt)}
+      {formatVoiceHistoryMessageTime(item.createdAt)}
     </time>
+    {item.interrupted ? (
+      <span className="rounded-full border border-warn/30 bg-warn/10 px-1.5 py-px font-medium text-warn">
+        interrupted
+      </span>
+    ) : null}
   </span>
 );
 
-const CallerMessage = ({
-  item,
-  isSelected,
-  isActive,
-  onSelect,
-}: {
-  item: Extract<VoiceHistoryItem, { kind: "message" }>;
-  isSelected: boolean;
-  isActive: boolean;
-  onSelect?: (item: VoiceHistoryItem) => void;
-}) => (
-  <div className="group/message flex w-full flex-col items-end gap-1 pb-2 pt-6 first:pt-2">
+const CallerMessage = ({ item, isSelected, isActive, onSelect }: MessageProps) => (
+  <div
+    data-selected={isSelected || undefined}
+    className="group/message flex w-full flex-col items-end gap-1 py-2"
+  >
+    <MessageHeader speaker="Caller" item={item} />
     <button
       type="button"
       onClick={() => onSelect?.(item)}
       title="Inspect message"
       className={cn(
-        "max-w-[85%] cursor-pointer whitespace-pre-wrap break-words rounded-xl bg-sunken px-4 py-2.5 text-left text-[14.5px] leading-7 text-ink dark:bg-fill",
-        isSelected && "ring-1 ring-live",
-        isActive && "ring-1 ring-live",
+        "max-w-[85%] cursor-pointer whitespace-pre-wrap break-words rounded-xl rounded-tr-md bg-sunken px-3.5 py-2 text-left text-body text-ink dark:bg-fill",
+        (isSelected || isActive) && "ring-1 ring-live",
       )}
     >
-      <span className="block">{item.text}</span>
+      {item.text}
     </button>
-    <MessageMeta createdAt={item.createdAt} />
   </div>
 );
 
-const HumanMessage = ({
-  item,
-  isSelected,
-  isActive,
-  onSelect,
-}: {
-  item: Extract<VoiceHistoryItem, { kind: "message" }>;
-  isSelected: boolean;
-  isActive: boolean;
-  onSelect?: (item: VoiceHistoryItem) => void;
-}) => (
-  <div className="group/message flex w-full flex-col items-start gap-1 pb-2 pt-6 first:pt-2">
-    <span className="px-1 text-xs font-medium uppercase tracking-wide text-[color-mix(in_srgb,#0d9488_75%,var(--ink))]">
-      Human executive
-    </span>
+const HumanMessage = ({ item, isSelected, isActive, onSelect }: MessageProps) => (
+  <div
+    data-selected={isSelected || undefined}
+    className="group/message flex w-full flex-col items-start gap-1 py-2"
+  >
+    <MessageHeader
+      speaker="Human executive"
+      speakerClassName="text-[color-mix(in_srgb,#0d9488_75%,var(--ink))]"
+      item={item}
+    />
     <button
       type="button"
       onClick={() => onSelect?.(item)}
       title="Inspect message"
       className={cn(
-        "max-w-[85%] cursor-pointer whitespace-pre-wrap break-words rounded-xl rounded-tl-md bg-[color-mix(in_srgb,#0d9488_7%,var(--surface))] px-4 py-2.5 text-left text-[14.5px] leading-7 text-ink",
+        "max-w-[85%] cursor-pointer whitespace-pre-wrap break-words rounded-xl rounded-tl-md bg-[color-mix(in_srgb,#0d9488_7%,var(--surface))] px-3.5 py-2 text-left text-body text-ink",
         isSelected || isActive
           ? "ring-1 ring-live"
           : "ring-1 ring-inset ring-[color-mix(in_srgb,#0d9488_20%,transparent)]",
       )}
     >
-      <span className="block">{item.text}</span>
+      {item.text}
     </button>
-    <MessageMeta createdAt={item.createdAt} />
   </div>
 );
 
-const AgentMessage = ({
-  item,
-  isSelected,
-  isActive,
-  onSelect,
-}: {
-  item: Extract<VoiceHistoryItem, { kind: "message" }>;
-  isSelected: boolean;
-  isActive: boolean;
-  onSelect?: (item: VoiceHistoryItem) => void;
-}) => {
-  const agentName =
-    item.agent && typeof item.agent.name === "string" && item.agent.name
-      ? item.agent.name
-      : "Agent";
-  return (
-    <div className="group/message w-full py-2">
-      <button
-        type="button"
-        onClick={() => onSelect?.(item)}
-        title="Inspect message"
-        className={cn(
-          "block w-full cursor-pointer rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus",
-          isSelected && "bg-live/5 ring-1 ring-live",
-          isActive && "ring-1 ring-live",
-        )}
-      >
-        <span className="block px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          {agentName}
-          {item.interrupted ? (
-            <span className="ml-2 rounded-full border border-warn/30 bg-warn/10 px-1.5 py-px font-medium normal-case text-warn">
-              interrupted
-            </span>
-          ) : null}
-        </span>
-        <span className="block whitespace-pre-wrap break-words px-1 text-[14.5px] leading-7 text-ink">
-          {item.text}
-        </span>
-        <span className="mt-1 block">
-          <MessageMeta createdAt={item.createdAt} />
-        </span>
-      </button>
-    </div>
-  );
-};
+const AgentMessage = ({ item, isSelected, isActive, onSelect }: MessageProps) => (
+  <div
+    data-selected={isSelected || undefined}
+    className="group/message flex w-full flex-col items-start gap-1 py-2"
+  >
+    <MessageHeader
+      speaker={typeof item.agent?.name === "string" && item.agent.name ? item.agent.name : "Agent"}
+      item={item}
+    />
+    <button
+      type="button"
+      onClick={() => onSelect?.(item)}
+      title="Inspect message"
+      className={cn(
+        "max-w-[85%] cursor-pointer whitespace-pre-wrap break-words rounded-xl rounded-tl-md border border-line px-3.5 py-2 text-left text-body text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus",
+        isSelected && "bg-live/5",
+        (isSelected || isActive) && "ring-1 ring-live",
+      )}
+    >
+      {item.text}
+    </button>
+  </div>
+);
 
 const HandoverDivider = ({
   item,
@@ -148,6 +132,7 @@ const HandoverDivider = ({
 }) => (
   <button
     type="button"
+    data-selected={isSelected || undefined}
     onClick={() => onSelect?.(item)}
     title={formatVoiceHistoryDateTime(item.createdAt)}
     className={cn(
@@ -180,6 +165,7 @@ const HumanHandoffDivider = ({
 }) => (
   <button
     type="button"
+    data-selected={isSelected || undefined}
     onClick={() => onSelect?.(item)}
     title={formatVoiceHistoryDateTime(item.createdAt)}
     className={cn(
@@ -214,6 +200,7 @@ const ToolRow = ({
   onSelect?: (item: VoiceHistoryItem) => void;
 }) => (
   <div
+    data-selected={isSelected || undefined}
     className={cn(
       "w-full rounded-xl py-1",
       (isSelected || isActive) && "bg-live/5 ring-1 ring-live",
@@ -223,7 +210,7 @@ const ToolRow = ({
       toolName={call.name}
       args={call.args ?? undefined}
       result={result?.output ?? ""}
-      isError={isToolError(result?.status ?? call.status)}
+      isError={isVoiceToolError(result?.status ?? call.status)}
     />
     <button
       type="button"
@@ -243,6 +230,12 @@ const ToolRow = ({
 );
 
 export const VoiceHistoryTranscript = ({ items, selectedId, activeId, onSelect }: Props) => {
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selectedId)
+      listRef.current?.querySelector("[data-selected]")?.scrollIntoView({ block: "nearest" });
+  }, [selectedId]);
+
   if (!items.length) {
     return <p className="text-body-sm text-muted-foreground">No messages recorded</p>;
   }
@@ -254,7 +247,7 @@ export const VoiceHistoryTranscript = ({ items, selectedId, activeId, onSelect }
   const renderedResultCallIds = new Set<string>();
 
   return (
-    <div className="mx-auto flex w-full max-w-[46rem] flex-col">
+    <div ref={listRef} className="mx-auto flex w-full max-w-[60rem] flex-col">
       {items.map((item) => {
         const isSelected = item.id === selectedId;
         const isActive = item.id === activeId;
@@ -353,7 +346,14 @@ export const VoiceHistoryTranscript = ({ items, selectedId, activeId, onSelect }
           );
         }
         return (
-          <p key={item.id} className="py-2 text-center text-2xs text-muted-foreground">
+          <p
+            key={item.id}
+            data-selected={isSelected || undefined}
+            className={cn(
+              "py-2 text-center text-2xs text-muted-foreground",
+              isSelected && "text-ink",
+            )}
+          >
             {item.text}
           </p>
         );
