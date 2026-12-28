@@ -318,7 +318,15 @@ public static class VoiceAgentSettingsFactoryHarness
                 "Reception",
                 Parse("""{ "__NoiseCancellation__Voice": " Standard " }"""));
 
-            AssertEqual("none", enhanced.NoiseCancellation);
+            AssertEqual("standard", enhanced.NoiseCancellation);
+
+            var telephony = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""{ "__NoiseCancellation__Voice": "telephony" }"""));
+
+            AssertEqual("none", telephony.NoiseCancellation);
         });
 
         failures += Run("Call recording defaults off and resolves the toggle", () =>

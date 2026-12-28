@@ -39,6 +39,7 @@ const createSnapshot = (patch: Partial<VoiceCallSnapshot> = {}): VoiceCallSnapsh
   activeAgent: null,
   handover: null,
   connectionTiming: null,
+  isNoiseFilterActive: null,
   sessionDurationMs: null,
   ...patch,
 });
@@ -995,6 +996,18 @@ describe("applyVoiceEvent", () => {
       agentStartMs: 900,
       totalMs: 1600,
     });
+  });
+
+  it("reports whether the requested noise filter runs", () => {
+    const connection = (extra: Record<string, unknown>) =>
+      applyVoiceEvent(
+        activeSnapshot(),
+        parse({ ...basePayload, type: "timing", stage: "connection", ...extra })!,
+      );
+
+    expect(connection({ noiseCancellation: "standard" }).isNoiseFilterActive).toBe(true);
+    expect(connection({ noiseCancellation: "none" }).isNoiseFilterActive).toBe(false);
+    expect(connection({}).isNoiseFilterActive).toBeNull();
   });
 
   it("decodes connection timing and full turn timing fields", () => {
