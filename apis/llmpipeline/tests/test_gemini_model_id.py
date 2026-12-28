@@ -44,4 +44,5 @@ def test_create_gemini_model_strips_the_catalog_provider_prefix():
         manager.return_value.get_vault_credential_secret_by_name.return_value = credential
         model = create_gemini_model(llm_request, user)
 
-    assert model.model == "models/gemini-3.8-flash"
+    assert model.model == "gemini-3.8-flash"
+    assert model.base_url == "https://generativelanguage.googleapis.com"

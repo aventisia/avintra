@@ -54,6 +54,7 @@ from app.features.langgraph.tools.voice_handover_tool import (
 from app.features.langgraph.providers.web_search import (
     WEB_SEARCH_INSTRUCTION,
     web_search_enabled,
+    web_search_replaces_function_tools,
     web_search_tool,
 )
 from app.features.llm_providers.chat_agent_response_schema import (
@@ -598,11 +599,19 @@ def _create_dynamic_model_node(
         )
 
         search_enabled = web_search_enabled(current_request)
-        bound_tools = (
-            [*tools, web_search_tool(current_request.provider)]
-            if search_enabled
-            else tools
+        # IMPORTANT NOTE: Gemini rejects google_search beside function declarations unless
+        # tool_config.include_server_side_tool_invocations is set, and langchain-google-genai
+        # 4.5.4 cannot replay the server tool-call parts that flag makes the API return.
+        search_only = search_enabled and web_search_replaces_function_tools(
+            current_request.provider
         )
+        function_tools = [] if search_only else tools
+        if search_only:
+            bound_tools = [web_search_tool(current_request.provider)]
+        elif search_enabled:
+            bound_tools = [*tools, web_search_tool(current_request.provider)]
+        else:
+            bound_tools = tools
 
         # Enable tool calling when tools are available
         if bound_tools:
@@ -642,7 +651,7 @@ def _create_dynamic_model_node(
         # When tools are bound, add a strong instruction that the model must
         # actually call them for matching requests rather than simulating the
         # action or apologizing.
-        tool_instruction = _build_tool_instruction(tools)
+        tool_instruction = _build_tool_instruction(function_tools)
         skill_prompt = _prepend_instruction(tool_instruction, skill_prompt)
 
         # A denial recorded earlier in the conversation otherwise makes the
@@ -651,7 +660,7 @@ def _create_dynamic_model_node(
         # to call it; approval is requested again at execution time.
         retry_instruction = _build_denied_retry_instruction(
             state.get("messages"),
-            tools,
+            function_tools,
         )
         skill_prompt = _prepend_instruction(retry_instruction, skill_prompt)
         if search_enabled:
@@ -660,7 +669,7 @@ def _create_dynamic_model_node(
         # Structured output cannot be combined with tool calling
         # because both control the model response format
         response_format = _get_response_format(current_request)
-        structured = response_format is not None and not tools
+        structured = response_format is not None and not function_tools
 
         if structured:
             node_model = node_model.with_structured_output(

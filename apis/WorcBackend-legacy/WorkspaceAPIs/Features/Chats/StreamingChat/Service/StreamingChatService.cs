@@ -1720,6 +1720,7 @@ public class StreamingChatService : IStreamingChatService
         "googlegemini" or "gemini" => "googlegemini",
         "openrouter" => "openrouter",
         "anthropic" => "anthropic",
+        "xai" => "xai",
         _ => null,
     };
 

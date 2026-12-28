@@ -6,6 +6,10 @@ from app.features.langgraph.providers.anthropic_provider import (
     HOME_CHAT_ACTION,
     claude_version,
 )
+from app.features.langgraph.providers.model_families import (
+    gemini_supports_web_search,
+    xai_supports_web_search,
+)
 from app.features.litellm.core.credentials import is_byok
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
@@ -30,6 +34,12 @@ def supports_web_search(provider: str, model: str) -> bool:
         return bool(_OPENAI_SEARCH_MODELS.match(model_id)) and not (
             "nano" in model_id or "chat" in model_id
         )
+    if provider_name in ("gemini", "googlegemini"):
+        return gemini_supports_web_search(model)
+    if provider_name == "xai":
+        return xai_supports_web_search(model)
+    if provider_name == "openrouter":
+        return bool((model or "").strip())
     return False
 
 
@@ -44,14 +54,24 @@ def web_search_enabled(llm_request: LLMRequest) -> bool:
     )
 
 
+def web_search_replaces_function_tools(provider: str) -> bool:
+    """Whether a search turn binds only the search tool (Gemini rejects mixed built-in and function tools)."""
+    return (provider or "").strip().lower() in ("gemini", "googlegemini")
+
+
 def web_search_tool(provider: str) -> dict:
     """The provider's built-in search tool definition."""
-    if (provider or "").strip().lower() == "anthropic":
+    provider_name = (provider or "").strip().lower()
+    if provider_name == "anthropic":
         return {
             "type": "web_search_20250305",
             "name": "web_search",
             "max_uses": MAX_SEARCHES_PER_REPLY,
         }
+    if provider_name in ("gemini", "googlegemini"):
+        return {"google_search": {}}
+    if provider_name == "openrouter":
+        return {"type": "openrouter:web_search"}
     return {"type": "web_search"}
 
 
@@ -74,13 +94,18 @@ def without_search_blocks(messages: list) -> list:
 
 
 def _has_search_blocks(message) -> bool:
-    return (
-        isinstance(message, AIMessage)
-        and isinstance(message.content, list)
-        and any(
-            isinstance(block, dict) and block.get("type") in _SEARCH_BLOCK_TYPES
-            for block in message.content
+    if not isinstance(message, AIMessage) or not isinstance(message.content, list):
+        return False
+    return any(
+        isinstance(block, dict)
+        and (
+            block.get("type") in _SEARCH_BLOCK_TYPES
+            or (
+                block.get("type") == "text"
+                and bool(block.get("citations") or block.get("annotations"))
+            )
         )
+        for block in message.content
     )
 
 

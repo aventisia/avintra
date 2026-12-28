@@ -1096,7 +1096,7 @@ def test_json_output_gemini_and_openrouter_payloads():
     gemini_request = gemini_model._prepare_request(
         [HumanMessage(content="hi")], **gemini_kwargs
     )
-    assert gemini_request.generation_config.response_mime_type == "application/json"
+    assert gemini_request["config"].response_mime_type == "application/json"
     assert (
         text_ai_json_output._json_output_bind_kwargs(
             gemini_model, "googlegemini", has_tools=True
