@@ -34,7 +34,7 @@ def load_platform_tools(
 
         - run_skill_script: Runs a runnable skill script in the same sandbox (offered per request).
 
-        - delegate_to_manager: Hands the call to the configured manager agent.
+        - delegate_to_manager: Hands the call to another agent (Agent2Agent handover).
 
     Args:
         registry:

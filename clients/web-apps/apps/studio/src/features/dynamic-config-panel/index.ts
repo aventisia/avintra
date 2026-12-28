@@ -17,6 +17,7 @@ export { MemoryConfigField } from "./components/fields-for-form/MemoryConfigFiel
 export * from "./components/fields-for-form/ModelConfigField";
 export * from "./components/fields-for-form/ConfigPanelOuputField";
 export { PromptConfigFieldV2 } from "./components/fields-for-form/prompt-field/PromptConfigFieldV2";
+export { ResourceList } from "./components/fields-for-form/ResourceListField";
 export { SkillsConfigField } from "./components/fields-for-form/SkillsConfigField";
 export { ToolsConfigField } from "./components/fields-for-form/ToolsConfigField";
 export { PersonaPromptAction } from "./components/fields-for-form/prompt-field/PersonaPromptAction";

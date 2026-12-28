@@ -59,9 +59,9 @@ export const formatVoiceEscalationStatus = (escalation: VoiceEscalationState): s
   }
 };
 
-/** One line describing the live manager handover. */
+/** One line describing the live Agent2Agent handover. */
 export const formatVoiceHandoverStatus = (handover: VoiceHandoverState): string => {
-  const to = handover.to.name || "the manager";
+  const to = handover.to.name || "the other agent";
   switch (handover.phase) {
     case "started":
       return `Handing over to ${to}…`;

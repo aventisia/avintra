@@ -1,8 +1,5 @@
 export { VoiceAgentStudio } from "./components/VoiceAgentStudio";
-export {
-  useManagerAgentCatalog,
-  useManagerAgentOptions,
-} from "./hooks/useManagerAgentOptions.hook";
+export { useManagerAgentCatalog } from "./hooks/useManagerAgentOptions.hook";
 export { useVoicePendingChecks } from "./hooks/useVoicePendingChecks.hook";
 export { formatPendingSections } from "./utils/voice-builder.util";
 export {
