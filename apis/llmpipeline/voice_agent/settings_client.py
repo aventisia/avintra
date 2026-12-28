@@ -75,3 +75,32 @@ async def fetch_settings(claims: VoiceJobClaims) -> dict:
         raise VoiceSessionRejected("Voice agent engine mode is not supported.")
 
     return data
+
+
+async def notify_transcript_webhook_ready(claims: VoiceJobClaims) -> None:
+    """Best-effort signal that the flushed transcript is ready for one webhook delivery."""
+
+    headers = {
+        "Authorization": f"Bearer {claims.worker_token}",
+        "X-Env-Type": claims.env_type,
+    }
+    if claims.space_id:
+        headers["X-Space-Id"] = claims.space_id
+    url = (
+        f"{workspace_api_url()}/assist/voice/conversations/"
+        f"{claims.conversation_id}/transcript-webhook"
+    )
+    try:
+        response = await async_httpx_client().post(url, headers=headers, timeout=5)
+        if not response.is_success:
+            logger.warning(
+                "[voice-agent] transcript webhook trigger rejected: status=%s conversation=%s",
+                response.status_code,
+                claims.conversation_id,
+            )
+    except Exception as error:
+        logger.warning(
+            "[voice-agent] transcript webhook trigger failed: %s conversation=%s",
+            type(error).__name__,
+            claims.conversation_id,
+        )

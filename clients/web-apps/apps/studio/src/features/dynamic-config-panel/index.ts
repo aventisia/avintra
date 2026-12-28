@@ -26,6 +26,7 @@ export {
   VoiceCatalogStatusMessage,
 } from "./components/fields-for-form/VoiceCatalogFeedback";
 export { VaultCredentialSelectField } from "./components/fields-for-form/VaultCredentialSelectField";
+export { VoiceWebhookSecretField } from "./components/fields-for-form/VoiceWebhookField";
 export {
   buildVariablesOnAdd,
   buildVariablesOnDelete,
