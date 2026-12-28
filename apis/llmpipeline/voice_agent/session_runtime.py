@@ -2545,6 +2545,11 @@ def _publish_connection_timing(session: VoiceSession, engine: str) -> None:
             STANDARD_MODE if session.noise_cancellation is not None else "none"
         )
     session.events.connection_timing(timing, noise_cancellation=noise_cancellation)
+    if session.noise_cancellation is not None:
+        session.noise_cancellation.watch(
+            session.events.noise_cancellation_state,
+            conversation_id=session.claims.conversation_id,
+        )
     logger.info(
         "[voice-timing] connection engine=%s room=%s dispatch_wait_ms=%s "
         "connect_ms=%s settings_ms=%s caller_join_ms=%s agent_start_ms=%s total_ms=%s",
