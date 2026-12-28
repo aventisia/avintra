@@ -304,7 +304,7 @@
       "type": "select",
       "name": "__NoiseCancellation__Voice",
       "label": "Noise Cancellation",
-      "description": "Reduces background noise in the caller audio for both engine modes. Auto uses the browser's own noise suppression; Standard removes other voices on the server, except on phone calls; None leaves the microphone unfiltered.",
+      "description": "Reduces background noise in the caller audio for both engine modes. Auto uses the browser's own noise suppression, which removes steady noise but not voices, videos, or music; Standard keeps the loudest voice near the microphone on the server, except on phone calls; None leaves the microphone unfiltered.",
       "defaultValue": "none",
       "required": false,
       "selectOptions": [
@@ -316,12 +316,12 @@
         {
           "label": "Auto",
           "value": "auto",
-          "description": "The caller's browser reduces background noise."
+          "description": "The caller's browser reduces steady noise, such as a fan. It does not remove voices, videos, or music."
         },
         {
           "label": "Standard",
           "value": "standard",
-          "description": "The server keeps only the caller's voice. Not applied to phone calls."
+          "description": "The server keeps the loudest voice near the microphone. Not applied to phone calls."
         }
       ],
       "category": "Voice Sessions"

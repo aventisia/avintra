@@ -39,7 +39,7 @@ const createSnapshot = (patch: Partial<VoiceCallSnapshot> = {}): VoiceCallSnapsh
   activeAgent: null,
   handover: null,
   connectionTiming: null,
-  isNoiseFilterActive: null,
+  noiseFilterStatus: null,
   sessionDurationMs: null,
   ...patch,
 });
@@ -998,16 +998,22 @@ describe("applyVoiceEvent", () => {
     });
   });
 
-  it("reports whether the requested noise filter runs", () => {
+  it("reports what the requested noise filter is doing", () => {
     const connection = (extra: Record<string, unknown>) =>
       applyVoiceEvent(
         activeSnapshot(),
         parse({ ...basePayload, type: "timing", stage: "connection", ...extra })!,
       );
 
-    expect(connection({ noiseCancellation: "standard" }).isNoiseFilterActive).toBe(true);
-    expect(connection({ noiseCancellation: "none" }).isNoiseFilterActive).toBe(false);
-    expect(connection({}).isNoiseFilterActive).toBeNull();
+    expect(connection({ noiseCancellation: "standard" }).noiseFilterStatus).toBe("learning");
+    expect(connection({ noiseCancellation: "none" }).noiseFilterStatus).toBe("off");
+    expect(connection({}).noiseFilterStatus).toBeNull();
+
+    const state = (value: string) =>
+      parse({ ...basePayload, type: "noise_cancellation.state", state: value });
+    expect(applyVoiceEvent(activeSnapshot(), state("on")!).noiseFilterStatus).toBe("on");
+    expect(applyVoiceEvent(activeSnapshot(), state("behind")!).noiseFilterStatus).toBe("behind");
+    expect(state("unknown")).toBeNull();
   });
 
   it("decodes connection timing and full turn timing fields", () => {

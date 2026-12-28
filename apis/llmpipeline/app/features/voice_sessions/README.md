@@ -163,7 +163,7 @@ events, and clean shutdown.
 | Mode | Behaviour |
 | --- | --- |
 | `none` | Browser capture processing is turned off. |
-| `auto` | Browser noise suppression, echo cancellation, and auto gain control. |
+| `auto` | Browser noise suppression, echo cancellation, and auto gain control. Suppression removes steady noise such as a fan, not voices, videos, or music. |
 | `standard` | The worker keeps only the caller's voice with [VoxLock](https://github.com/arbazsiddiqui/voxlock) (Apache-2.0, on the CPU) before turn detection and speech-to-text, for both engines. Browser noise suppression is off so speech is not filtered twice. |
 | `telephony` | Not implemented; rejected at publish and not offered in the Studio builder. |
 
@@ -172,6 +172,9 @@ events, and clean shutdown.
 
 - **Start-up:** audio passes unfiltered until VoxLock has heard one voice stand out,
   usually the first 4 to 6 seconds of caller speech. It then adds about 130 ms of delay.
+- **Following the caller:** the first voice may be a video playing in the room, so
+  `voice_agent/caller_voice.py` moves the lock to a voice at least 4 dB louder once it has
+  held for about 3 seconds. Audio passes unfiltered for a moment while it switches.
 - **Phone calls are never filtered.** VoxLock's own benchmark data shows a higher word
   error rate than unprocessed audio on ordinary phone calls. Compare providers on
   recorded phone calls before adding `telephony`.
@@ -179,11 +182,14 @@ events, and clean shutdown.
   `VOICE_NOISE_CANCELLATION_MAX_CALLS` run at once on a host. A call past the limit, or
   one whose model cannot load within 5 seconds, runs unfiltered with a warning in the log.
 - **Reported state:** the connection `timing` event carries `noiseCancellation` as
-  `standard` or `none` for a `standard` agent, and the Studio test call shows it. Call
-  history still shows the configured mode.
+  `standard` when the filter started or `none` when it did not. After that,
+  `noise_cancellation.state` reports `learning`, `on`, or `behind` (the host is too busy, so
+  audio is mostly unfiltered) as it changes, checked every 5 seconds. The Studio test call
+  shows it; call history still shows the configured mode.
 - **Recordings** hold the filtered caller audio, because the recorder sits after the filter.
-- **Known limits:** two similar voices are separated poorly when the other person speaks
-  first, and VoxLock is benchmarked only in English.
+- **Known limits:** a background voice about as loud as the caller cannot be told apart
+  from them, someone clearly louder at the microphone takes the lock, two similar voices
+  are separated poorly, and VoxLock is benchmarked only in English.
 
 The Docker image downloads the model at build time. A local worker downloads it (74 MB)
 on the first `standard` call, which may run unfiltered; `python -m voxlock download`

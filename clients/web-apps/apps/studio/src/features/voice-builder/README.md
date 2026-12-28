@@ -190,7 +190,7 @@ cancellation card applies to both engines:
 - `none` keeps echo cancellation on and turns browser noise suppression and auto
   gain control off.
 - `standard` keeps only the caller's voice on the server. Phone calls, and calls past the
-  server's limit, run unfiltered; the test call shows whether the filter is on.
+  server's limit, run unfiltered; the test call shows live whether audio is being filtered.
 - `telephony` is rejected at publish and not offered in the builder.
 
 A live call starts only from the latest published version of an agent. Once a
