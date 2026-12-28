@@ -24,7 +24,7 @@ from .voice_test_helpers import voice_claims
 @pytest.fixture(autouse=True)
 def _host(monkeypatch, tmp_path):
     monkeypatch.setattr(noise_cancellation, "SLOT_DIRECTORY", tmp_path / "slots")
-    monkeypatch.setattr(noise_cancellation, "preload", lambda **_: None)
+    monkeypatch.setattr(noise_cancellation, "preload", lambda **_: SimpleNamespace())
     monkeypatch.setenv(noise_cancellation.MAX_CALLS_VARIABLE, "1")
 
 
@@ -123,7 +123,7 @@ def test_a_model_that_cannot_load_frees_its_slot_and_keeps_the_call(monkeypatch)
     monkeypatch.setattr(noise_cancellation, "preload", _fail)
     assert _filter_of(_session()) is None
 
-    monkeypatch.setattr(noise_cancellation, "preload", lambda **_: None)
+    monkeypatch.setattr(noise_cancellation, "preload", lambda **_: SimpleNamespace())
     assert _filter_of(_session()) is not None
 
 
@@ -135,9 +135,56 @@ def test_the_connection_event_reports_the_filter_that_runs(monkeypatch, limit, m
     monkeypatch.setenv(noise_cancellation.MAX_CALLS_VARIABLE, limit)
     published: list[dict] = [{}]
     session = _session(mode, published=published)
-    _filter_of(session)
 
-    session_runtime._publish_connection_timing(session, "pipeline")
+    async def start():
+        await session_runtime._room_options(session)
+        session_runtime._publish_connection_timing(session, "pipeline")
+
+    asyncio.run(start())
 
     assert published[-1]["stage"] == "connection"
     assert published[-1].get("noiseCancellation") == reported
+
+
+def test_status_changes_are_published_until_release(monkeypatch):
+    monkeypatch.setattr(noise_cancellation, "STATUS_INTERVAL_SECONDS", 0.001)
+    published: list[dict] = [{}]
+    session = _session(published=published)
+    statuses = iter(["learning", "on", "on", "behind", "on"])
+
+    async def run():
+        await session_runtime._room_options(session)
+        active = session.noise_cancellation
+        active.audio_filter.check_status = lambda: next(statuses, "on")
+        session_runtime._publish_connection_timing(session, "pipeline")
+        await asyncio.sleep(0.1)
+        active.release()
+        await asyncio.gather(active.watcher, return_exceptions=True)
+        assert active.watcher.cancelled()
+
+    asyncio.run(run())
+
+    states = [event["state"] for event in published if event.get("type") == "noise_cancellation.state"]
+    assert states == ["on", "behind", "on"]
+
+
+def _caller(locked=True, seg=1, missed=0, out=0):
+    return SimpleNamespace(
+        locked=locked, seg=seg, missed=missed, out=out, close=lambda: None
+    )
+
+
+def test_status_follows_the_audio_that_was_really_filtered():
+    audio_filter = noise_cancellation.CallerFilter()
+    assert audio_filter.check_status() == "learning"
+
+    def check(**counters):
+        audio_filter._caller = _caller(**counters)
+        return audio_filter.check_status()
+
+    assert check(locked=False) == "learning"
+    assert check(missed=900, out=1000) == "on", "one late check follows every lock"
+    assert check(missed=1900, out=2000) == "behind"
+    assert check(missed=1900, out=2000) == "behind", "a muted caller keeps the last status"
+    assert check(missed=1950, out=3000) == "on"
+    assert check(seg=2, missed=10, out=1000) == "on", "a new microphone segment restarts the counts"

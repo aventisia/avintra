@@ -34,9 +34,9 @@ import { VoiceTtsSection } from "./VoiceTtsSection";
 
 const NOISE_CANCELLATION_HINTS: Record<string, string> = {
   none: "Send the caller's microphone as it is.",
-  auto: "The caller's browser reduces background noise.",
+  auto: "The caller's browser reduces steady noise, such as a fan. It does not remove voices, videos, or music.",
   standard:
-    "The server keeps only the caller's voice, starting a few seconds into the call. Phone calls are not filtered.",
+    "The server keeps the loudest voice near the microphone, after about 5 seconds of speech. Phone calls are not filtered.",
 };
 
 type VoiceEngineSectionProps = {

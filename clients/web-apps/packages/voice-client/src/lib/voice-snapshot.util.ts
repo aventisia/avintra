@@ -27,6 +27,6 @@ export const createVoiceCallSnapshot = (): VoiceCallSnapshot => ({
   activeAgent: null,
   handover: null,
   connectionTiming: null,
-  isNoiseFilterActive: null,
+  noiseFilterStatus: null,
   sessionDurationMs: null,
 });
