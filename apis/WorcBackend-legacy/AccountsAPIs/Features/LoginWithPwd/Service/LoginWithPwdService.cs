@@ -223,6 +223,14 @@ public class LoginWithPwdService : ILoginWithPwdService
                 return serviceResponse;
             }
 
+            var signInBlockMessage = _authHelperService.GetSignInBlockMessage(user);
+            if (signInBlockMessage != null)
+            {
+                serviceResponse.StatusCode = 400;
+                serviceResponse.Message = signInBlockMessage;
+                return serviceResponse;
+            }
+
             return await _twoFactorAuthService.RunWithUserLockAsync(user.Id, async () =>
             {
                 // Get VerificationCode
@@ -257,14 +265,6 @@ public class LoginWithPwdService : ILoginWithPwdService
                 // Delete-verificationCode job failed
                 if (!await _unitOfWork.SaveAsync())
                 {
-                    return serviceResponse;
-                }
-
-                var signInBlockMessage = _authHelperService.GetSignInBlockMessage(user);
-                if (signInBlockMessage != null)
-                {
-                    serviceResponse.StatusCode = 400;
-                    serviceResponse.Message = signInBlockMessage;
                     return serviceResponse;
                 }
 
