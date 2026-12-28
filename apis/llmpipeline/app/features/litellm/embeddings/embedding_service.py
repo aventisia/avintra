@@ -21,6 +21,7 @@ from ..core.credentials import resolve_credential_name
 from ..core.litellm_service import litellm_service
 from ..core.provider_registry import get_credit_service_type, should_post_usage, validate_model
 from ..core.schemas import EmbeddingRequest, EmbeddingResponse
+from app.features.llm_providers.openrouter import embeddings as openrouter_embeddings
 from app.features.llm_providers.provider_dispatcher import decide
 from . import gemini_embeddings, openai_embeddings
 
@@ -59,6 +60,8 @@ class EmbeddingService:
             if req.provider in ("openai", "gemini"):
                 adapter = openai_embeddings if req.provider == "openai" else gemini_embeddings
                 embeddings, input_tokens = await adapter.embed(req, texts, user)
+            elif req.provider == "openrouter":
+                embeddings, input_tokens = await openrouter_embeddings.embed(req, texts, user)
             else:
                 result = await self._litellm.embed(
                     req,

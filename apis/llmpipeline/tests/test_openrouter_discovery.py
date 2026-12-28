@@ -9,6 +9,7 @@ Run from ``apis/llmpipeline``:
 from __future__ import annotations
 
 import asyncio
+import threading
 import uuid
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -18,8 +19,9 @@ import pytest
 from fastapi import HTTPException
 
 from app.features.auth.authenticated_user import User
-from app.features.custom_tools.custom_tool_executor import MAX_RESPONSE_BYTES, create_client
-from app.features.litellm.core import openrouter_discovery
+from app.features.custom_tools.custom_tool_executor import MAX_RESPONSE_BYTES
+from app.features.llm_providers.openrouter import discovery as openrouter_discovery
+from app.features.llm_providers.openrouter.discovery import create_client
 from app.features.litellm.core.credentials import CredentialResolution
 from app.features.litellm.core.litellm_service import litellm_service
 
@@ -201,6 +203,16 @@ def test_unexpected_payload_shape_yields_an_empty_list():
     assert _discover(_respond(payload={"data": "nope"})) == []
 
 
+def test_production_client_caps_and_pins_connections_and_ignores_environment_proxies(monkeypatch):
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example.com:3128")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example.com:3128")
+    client = create_client()
+    assert client.follow_redirects is False
+    assert client._mounts == {}
+    assert isinstance(client._transport, openrouter_discovery._CappedTransport)
+    assert isinstance(client._transport._transport, openrouter_discovery.PublicHostTransport)
+
+
 @pytest.mark.parametrize(
     "base_url",
     ["http://169.254.169.254/latest", "http://localhost:9000", "https://10.0.0.5/api/v1"],
@@ -227,6 +239,74 @@ def test_oversized_model_list_is_a_502():
     assert error.value.status_code == 502
 
 
+class _LargeStream(httpx.AsyncByteStream):
+    def __init__(self, size: int) -> None:
+        self._size = size
+
+    async def __aiter__(self):
+        remaining = self._size
+        while remaining > 0:
+            chunk = b"x" * min(remaining, 64 * 1024)
+            remaining -= len(chunk)
+            yield chunk
+
+    async def aclose(self) -> None:
+        return None
+
+
+def _capped_client(status: int, size: int):
+    response = httpx.Response(status, stream=_LargeStream(size))
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        _Calls.requests.append(request)
+        return response
+
+    return httpx.AsyncClient(
+        transport=openrouter_discovery._CappedTransport(httpx.MockTransport(_handler)),
+        follow_redirects=False,
+    )
+
+
+def test_oversized_error_body_is_capped_and_is_a_502():
+    resolution = CredentialResolution(
+        kwargs={"api_key": "sk-or-test"},
+        uses_platform_credentials=False,
+        credential_name="my-key",
+    )
+    with (
+        patch.object(
+            openrouter_discovery,
+            "create_client",
+            lambda: _capped_client(500, MAX_RESPONSE_BYTES + 1),
+        ),
+        patch.object(openrouter_discovery, "resolve_credentials", return_value=resolution),
+        pytest.raises(HTTPException) as error,
+    ):
+        asyncio.run(openrouter_discovery.discover_openrouter_models("my-key", _FakeUser()))
+    assert error.value.status_code == 502
+    assert error.value.detail == "OpenRouter returned a model list that is too large."
+
+
+def test_oversized_model_list_through_the_capped_transport_is_a_502():
+    resolution = CredentialResolution(
+        kwargs={"api_key": "sk-or-test"},
+        uses_platform_credentials=False,
+        credential_name="my-key",
+    )
+    with (
+        patch.object(
+            openrouter_discovery,
+            "create_client",
+            lambda: _capped_client(200, MAX_RESPONSE_BYTES + 1),
+        ),
+        patch.object(openrouter_discovery, "resolve_credentials", return_value=resolution),
+        pytest.raises(HTTPException) as error,
+    ):
+        asyncio.run(openrouter_discovery.discover_openrouter_models("my-key", _FakeUser()))
+    assert error.value.status_code == 502
+    assert error.value.detail == "OpenRouter returned a model list that is too large."
+
+
 def test_redirect_is_not_followed_and_is_a_502():
     with pytest.raises(HTTPException) as error:
         _discover(httpx.Response(302, headers={"location": "http://169.254.169.254/"}))
@@ -240,7 +320,7 @@ def test_slow_openrouter_hits_the_overall_deadline_and_is_a_502():
 
     with (
         patch.object(openrouter_discovery, "_MODELS_DEADLINE_SECONDS", 0.05),
-        patch.object(openrouter_discovery, "send_capped_request", _slow),
+        patch.object(openrouter_discovery, "_read_capped_response", _slow),
         pytest.raises(HTTPException) as error,
     ):
         _discover(_respond())
@@ -283,10 +363,15 @@ def test_models_without_cache_prices_have_none():
     assert "cache_creation_input_token_cost" not in model.metadata
 
 
-def test_malformed_credential_address_is_a_400():
+@pytest.mark.parametrize(
+    "api_base",
+    ["https://example.com:abc/v1", "https://example.com:99999/v1", "https://example.com/v1\x00"],
+)
+def test_malformed_credential_address_is_a_400(api_base):
     with pytest.raises(HTTPException) as error:
-        _discover(_respond(), kwargs={"api_key": "k", "api_base": "https://example.com:abc/v1"})
+        _discover(_respond(), kwargs={"api_key": "k", "api_base": api_base})
     assert error.value.status_code == 400
+    assert error.value.detail == "The OpenRouter credential address is not a valid URL."
 
 
 def test_non_http_credential_address_is_refused():
@@ -301,6 +386,27 @@ def test_non_http_credential_address_is_refused():
     ):
         asyncio.run(openrouter_discovery.discover_openrouter_models("my-key", _FakeUser()))
     assert error.value.status_code == 400
+
+
+def test_credential_resolution_runs_off_the_event_loop():
+    worker_threads = []
+    resolution = CredentialResolution(
+        kwargs={"api_key": "sk-or-test"},
+        uses_platform_credentials=False,
+        credential_name="my-key",
+    )
+
+    def _resolve(*_args, **_kwargs):
+        worker_threads.append(threading.get_ident())
+        return resolution
+
+    with (
+        patch.object(openrouter_discovery, "create_client", lambda: _client(_respond())),
+        patch.object(openrouter_discovery, "resolve_credentials", _resolve),
+    ):
+        asyncio.run(openrouter_discovery.discover_openrouter_models("my-key", _FakeUser()))
+
+    assert worker_threads and worker_threads[0] != threading.get_ident()
 
 
 def test_service_routes_openrouter_to_live_discovery_and_never_the_catalog():
