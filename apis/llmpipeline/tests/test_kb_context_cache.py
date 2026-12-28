@@ -172,3 +172,17 @@ def test_injection_uses_the_cached_context(monkeypatch):
     assert request.input.startswith("[Knowledge Base Context]")
     assert request.input.endswith("return policy")
     assert len(store.queries) == 1
+
+
+def test_a_lookup_failure_injects_a_failed_context_note(monkeypatch):
+    async def fail(**_kwargs):
+        raise RuntimeError("vector store down")
+
+    monkeypatch.setattr(llm_kb_retrieval, "_resolve_kb_embedding_configs", fail)
+    request = _request()
+
+    asyncio.run(retrieve_and_inject_kb_context(request, _user()))
+
+    assert request.input.startswith("[Knowledge Base Context]")
+    assert "Knowledge base lookup failed" in request.input
+    assert request.input.endswith("return policy")
