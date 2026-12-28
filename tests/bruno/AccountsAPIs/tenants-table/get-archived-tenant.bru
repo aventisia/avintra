@@ -1,0 +1,25 @@
+meta {
+  name: Get archived tenant
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant/{{ARCHIVE_TEST_TENANT_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("reports the archived status on the detail view", function() {
+    expect(res.getBody().data.isArchived).to.equal(true);
+  });
+}

@@ -83,6 +83,11 @@ public class TenantAuthService : ITenantAuthService
                 return serviceResponse;
             }
 
+            if (tenant.IsArchived)
+            {
+                return serviceResponse.Update(TenantsTableHelpers.ArchivedTenantMessage, 403);
+            }
+
             // Read user-agent from request
             var userAgent = _httpContext.Request.Headers["User-Agent"].ToString();
 
@@ -249,6 +254,12 @@ public class TenantAuthService : ITenantAuthService
 
             // Mark session as read-only when accessing a different tenant
             var isReadOnly = isCrossTenantAccess;
+
+            if (tenant.IsArchived)
+            {
+                serviceResponse.Message = TenantsTableHelpers.ArchivedTenantMessage;
+                return serviceResponse;
+            }
 
             // // Tenant is null/disabled/expired
             // if (!_authHelperService.IsUserTenantValid(tenant, user.UserName))

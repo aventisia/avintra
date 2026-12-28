@@ -19,6 +19,12 @@ const TABLE_KEY = "tenants";
 /** Page sizes offered by the table, unchanged from the legacy table. */
 const TENANTS_PAGE_SIZE_OPTIONS = [10, 20, 50, 100, 200, 500, 1000];
 
+const SHOW_ARCHIVED_QUERY_PARAM = "archived";
+
+const SHOW_ARCHIVED_QUERY_VALUE = "1";
+
+const PLAN_QUERY_PARAM = "plan";
+
 /**
  * Default to sorting by Plan ascending (Pro customers at the top) unless the
  * user has previously saved an explicit sort preference.
@@ -50,4 +56,7 @@ export {
   TENANTS_INITIAL_STATE,
   TENANTS_PAGE_SIZE_OPTIONS,
   getDialogHeadingDescription,
+  SHOW_ARCHIVED_QUERY_PARAM,
+  SHOW_ARCHIVED_QUERY_VALUE,
+  PLAN_QUERY_PARAM,
 };

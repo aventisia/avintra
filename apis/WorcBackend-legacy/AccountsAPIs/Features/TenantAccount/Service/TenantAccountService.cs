@@ -332,6 +332,7 @@ public partial class TenantAccountService : ITenantAccountService
             preferencesDto.Adapt(tenant);
             tenant.IsSSOEnabled = storedIsSsoEnabled;
             tenant.LastModifiedByUserId = _userId;
+            tenant.LastModifiedOn = DateTimeOffset.UtcNow;
 
             // Mark entity as updated
             _unitOfWork.TenantRepo.Update(tenant);
@@ -413,6 +414,7 @@ public partial class TenantAccountService : ITenantAccountService
 
             tenant.IsSSOEnabled = tenantSsoStateDto.IsSSOEnabled;
             tenant.LastModifiedByUserId = _userId;
+            tenant.LastModifiedOn = DateTimeOffset.UtcNow;
             _unitOfWork.TenantRepo.Update(tenant);
 
             if (!await _unitOfWork.SaveAsync())
@@ -599,6 +601,7 @@ public partial class TenantAccountService : ITenantAccountService
 
             tenant.SSOConfigJson = SsoConfigHelpers.ToPersistedJson(config);
             tenant.LastModifiedByUserId = _userId;
+            tenant.LastModifiedOn = DateTimeOffset.UtcNow;
             _unitOfWork.TenantRepo.Update(tenant);
 
             if (!await _unitOfWork.SaveAsync())

@@ -1,0 +1,48 @@
+meta {
+  name: Insert tenant for archive checks
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Archive Check {{$guid}}",
+    "type": "Organization",
+    "currency": "USD",
+    "domain": "archive-check.example.com",
+    "isDisabled": false
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("creates an active tenant", function() {
+    const tenant = res.getBody().data;
+
+    expect(tenant.id).to.be.a("string");
+    expect(tenant.isArchived).to.equal(false);
+  });
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setVar("ARCHIVE_TEST_TENANT_ID", res.getBody().data.id);
+  }
+}
+
+docs {
+  > Creates a disposable non-default tenant for the archive/restore flow; the final request deletes it.
+}

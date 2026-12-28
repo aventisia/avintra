@@ -140,6 +140,12 @@ public class AuthService : IAuthService
                 return serviceResponse;
             }
 
+            if (user.TenantId != null && user.Tenant?.IsArchived == true)
+            {
+                serviceResponse.Message = TenantsTableHelpers.ArchivedTenantMessage;
+                return serviceResponse;
+            }
+
             // A user linked to a social provider is offered it first, whether or not a password exists
             var socialLoginProvider = await SocialAuthHelpers.GetLinkedProviderAsync(_userManager, user);
             if (socialLoginProvider != null
@@ -261,6 +267,7 @@ public class AuthService : IAuthService
                     t.IsSSOEnabled &&
                     t.Type == TenantTypesEnum.Organization &&
                     t.Domain.ToLower() == emailDomain)
+                .OrderBy(t => t.IsArchived)
                 .AsNoTracking()
                 .FirstOrDefaultAsync();
 
@@ -275,6 +282,18 @@ public class AuthService : IAuthService
                 serviceResponse.StatusCode = 200;
                 serviceResponse.Message = "Success";
                 _logger.LogInformation("SSO discovery completed without a matching tenant. EmailDomain={EmailDomain}", emailDomain);
+                return serviceResponse;
+            }
+
+            if (tenant.IsArchived)
+            {
+                // An existing account elsewhere on this domain still continues to its own sign-in
+                if (await _userManager.FindByEmailAsync(emailDto.Email) == null)
+                    return serviceResponse.Update(TenantsTableHelpers.ArchivedTenantMessage, 400);
+
+                serviceResponse.Data = noMatch;
+                serviceResponse.StatusCode = 200;
+                serviceResponse.Message = "Success";
                 return serviceResponse;
             }
 
@@ -319,6 +338,11 @@ public class AuthService : IAuthService
 
         try
         {
+            if (user.TenantId != null && user.Tenant?.IsArchived == true)
+            {
+                return serviceResponse.Update(TenantsTableHelpers.ArchivedTenantMessage, 400);
+            }
+
             // Get User-Agent
             var userAgent = _httpContext.Request.Headers["User-Agent"].ToString();
 
@@ -642,7 +666,8 @@ public class AuthService : IAuthService
             // Not yet implemented RequestTypes: UnlockAccount, AccountDeactivation
 
             // Gather required data to create verification code
-            var userAgent = _httpContext.Request.Headers["User-Agent"].ToString();
+            var rawUserAgent = _httpContext.Request.Headers["User-Agent"].ToString();
+            var userAgent = (rawUserAgent ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
             var userName = createVerificationCodeDto.Email;
             var requestType = createVerificationCodeDto.RequestType;
 
@@ -674,6 +699,14 @@ public class AuthService : IAuthService
                         "User account is disabled. While creating verification code for requestType - {RequestType}, username - {UserName} and device Id - {UserAgent}",
                         requestType, userName, userAgent);
                     return serviceResponse;
+                }
+
+                if (user.TenantId != null && user.Tenant?.IsArchived == true)
+                {
+                    _logger.LogInformation(
+                        "Tenant is archived. While creating verification code for requestType - {RequestType}, username - {UserName} and device Id - {UserAgent}",
+                        requestType, userName, userAgent);
+                    return serviceResponse.Update(TenantsTableHelpers.ArchivedTenantMessage, 400);
                 }
             }
 

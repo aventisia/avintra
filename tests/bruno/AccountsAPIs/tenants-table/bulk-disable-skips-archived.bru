@@ -1,0 +1,35 @@
+meta {
+  name: Bulk disable skips archived tenant
+  type: http
+  seq: 16
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant/disable-multiple
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+body:json {
+  [
+    "{{ARCHIVE_TEST_TENANT_ID}}"
+  ]
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("leaves the archived tenant out of the disable", function() {
+    expect(res.getBody()).to.contain("Tenants do not exist");
+  });
+}
+
+docs {
+  > The archived tenant is the only id supplied, so skipping archived rows leaves nothing to disable.
+}

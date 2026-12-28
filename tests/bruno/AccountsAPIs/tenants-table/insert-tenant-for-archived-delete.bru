@@ -1,0 +1,45 @@
+meta {
+  name: Insert tenant for archived delete check
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "Archive Delete {{$guid}}",
+    "type": "Organization",
+    "currency": "USD",
+    "domain": "archive-delete.example.com",
+    "isDisabled": false
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("creates an active tenant", function() {
+    expect(res.getBody().data.id).to.be.a("string");
+  });
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setVar("ARCHIVE_DELETE_TENANT_ID", res.getBody().data.id);
+  }
+}
+
+docs {
+  > Creates a second disposable tenant to verify an archived tenant can still be deleted.
+}

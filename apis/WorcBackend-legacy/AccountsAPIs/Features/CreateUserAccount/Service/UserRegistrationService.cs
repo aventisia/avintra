@@ -293,6 +293,7 @@ public class UserRegistrationService : IUserRegistrationService
             tenant.Currency = tenantOrganizationDto.Country == CountriesEnum.India ? CurrencyTypesEnum.INR : CurrencyTypesEnum.USD;
             tenant.Country = tenantOrganizationDto.Country;
             tenant.LastModifiedByUserId = _userId;
+            tenant.LastModifiedOn = DateTimeOffset.UtcNow;
 
             // Update the tenant in the repository
             _unitOfWork.TenantRepo.Update(tenant);

@@ -357,6 +357,7 @@ public class ManageTenantService : IManageTenantService
             }
 
             tenant.IsChangeRequestEnabled = configDto.IsChangeRequestEnabled;
+            tenant.LastModifiedOn = DateTimeOffset.UtcNow;
             _unitOfWork.TenantRepo.Update(tenant);
 
             if (!await _unitOfWork.SaveAsync())
