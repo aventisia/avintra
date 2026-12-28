@@ -2,8 +2,9 @@
 #
 # Responsibilities:
 #   - Build the LiteLLM model string via the registry.
-#   - Call `litellm.acompletion` / `litellm.aembedding` /
-#     `litellm.atranscription` / `litellm.aspeech`.
+#   - Call `litellm.acompletion` / `litellm.aembedding`; speech uses the
+#     OpenAI and ElevenLabs SDKs, and `litellm.atranscription` /
+#     `litellm.aspeech` otherwise.
 #   - Normalize LiteLLM/provider exceptions into HTTPException.
 #
 # Credential resolution (env vs BYOK) lives in `core/credentials.py` and is
@@ -24,6 +25,7 @@ from app.core.logger import log_exception, logger
 from app.features.auth.authenticated_user import User
 from app.features.custom_tools.custom_tool_executor import PublicHostTransport
 from app.features.custom_tools.url_guard import UnsafeUrlError, resolve_public_addresses_async
+from app.features.elevenlabs_provider import sdk as elevenlabs_sdk
 from app.utils.errors import friendly_error, short_provider_reason
 
 from . import openai_media
@@ -36,6 +38,7 @@ from .provider_registry import (
     capability_for_model,
     model_metadata,
     normalize_provider,
+    strip_catalog_prefix,
 )
 from .schemas import (
     IMAGE_ANALYSE_EMPTY_MESSAGE,
@@ -414,7 +417,7 @@ class LiteLLMService:
         credential_name: str | None = None,
         user: User,
     ):
-        """Audio-to-text (non-streaming): the OpenAI library for OpenAI, `litellm.atranscription` otherwise.
+        """Audio-to-text (non-streaming): OpenAI and ElevenLabs use their SDK; `litellm.atranscription` otherwise.
 
         The audio is passed as a (filename, bytes, content type) tuple because
         LiteLLM labels raw bytes as WAV; `language` is forwarded when provided.
@@ -448,6 +451,13 @@ class LiteLLMService:
                 return await openai_media.transcribe(
                     credential_resolution.kwargs, model, (filename, file, content_type), language
                 )
+            if provider == "elevenlabs":
+                return await elevenlabs_sdk.transcribe(
+                    credential_resolution.kwargs,
+                    strip_catalog_prefix(model, provider),
+                    (filename, file, content_type),
+                    language,
+                )
             return await litellm.atranscription(**kwargs)
         except HTTPException:
             raise
@@ -474,7 +484,7 @@ class LiteLLMService:
         credential_name: str | None = None,
         user: User,
     ):
-        """Text-to-speech (non-streaming): the OpenAI library for OpenAI, `litellm.aspeech` otherwise.
+        """Text-to-speech (non-streaming): OpenAI and ElevenLabs use their SDK; `litellm.aspeech` otherwise.
 
         Returns the raw audio bytes; the caller is responsible for encoding
         them (e.g. base64) into the capability response DTO.
@@ -507,6 +517,14 @@ class LiteLLMService:
         try:
             if provider == "openai":
                 return await openai_media.synthesize(credential_resolution.kwargs, model, input, voice, speed)
+            if provider == "elevenlabs":
+                return await elevenlabs_sdk.synthesize(
+                    credential_resolution.kwargs,
+                    strip_catalog_prefix(model, provider),
+                    input,
+                    voice,
+                    speed,
+                )
             resp = await litellm.aspeech(**kwargs)
             return resp.content if hasattr(resp, "content") else bytes(resp)
         except HTTPException:

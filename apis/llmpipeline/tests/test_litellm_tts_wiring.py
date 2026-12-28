@@ -26,6 +26,9 @@ from starlette.testclient import TestClient
 
 from app.core.config import settings
 from app.features.auth.authenticated_user import User
+from app.features.elevenlabs_provider import sdk as elevenlabs_sdk
+from app.features.elevenlabs_provider.sdk import ElevenLabsCallError
+from app.features.litellm.core import litellm_service as litellm_service_module
 from app.features.litellm.core.background_usage import drain_usage_posts
 from app.features.litellm.core.credentials import CredentialResolution
 from app.features.litellm.core.litellm_service import litellm_service
@@ -44,6 +47,7 @@ STREAM_PATH = "/v2/llm/tts/stream"
 # A minimal RIFF/WAVE payload; only its exact bytes are asserted, never decoded
 # or played.
 FIXED_AUDIO = b"RIFF$\x00\x00\x00WAVEfmt "
+ELEVENLABS_SECRET = "sk-test-secret-key-1234567890"  # gitleaks:allow
 
 
 def _user() -> User:
@@ -82,6 +86,116 @@ def _byok_request(**overrides) -> TTSRequest:
     }
     fields.update(overrides)
     return TTSRequest(**fields)
+
+
+def test_elevenlabs_synthesize_uses_the_sdk_not_litellm(monkeypatch):
+    captured: dict = {}
+
+    async def _synthesize(credentials, model, input, voice, speed):
+        captured.update(
+            {
+                "credentials": credentials,
+                "model": model,
+                "input": input,
+                "voice": voice,
+                "speed": speed,
+            }
+        )
+        return b"mp3-bytes"
+
+    async def _must_not_call_litellm(**kwargs):
+        raise AssertionError("LiteLLM must not serve ElevenLabs speech")
+
+    monkeypatch.setattr(elevenlabs_sdk, "synthesize", _synthesize)
+    monkeypatch.setattr(litellm_service_module.litellm, "aspeech", _must_not_call_litellm)
+    monkeypatch.setattr(
+        litellm_service_module,
+        "resolve_credentials",
+        lambda *args, **kwargs: CredentialResolution(
+            kwargs={"api_key": "el-key", "api_base": "https://api.elevenlabs.io/v1"}
+        ),
+    )
+
+    audio = asyncio.run(
+        litellm_service.synthesize(
+            "elevenlabs",
+            "eleven_multilingual_v2",
+            input="Hello there",
+            voice="voice-1",
+            speed=1.25,
+            credential_name="my-key",
+            user=_user(),
+        )
+    )
+
+    assert audio == b"mp3-bytes"
+    assert captured == {
+        "credentials": {"api_key": "el-key", "api_base": "https://api.elevenlabs.io/v1"},
+        "model": "eleven_multilingual_v2",
+        "input": "Hello there",
+        "voice": "voice-1",
+        "speed": 1.25,
+    }
+
+
+def test_elevenlabs_synthesize_strips_the_catalog_prefix(monkeypatch):
+    captured: dict = {}
+
+    async def _synthesize(credentials, model, input, voice, speed):
+        captured["model"] = model
+        return b"mp3-bytes"
+
+    monkeypatch.setattr(elevenlabs_sdk, "synthesize", _synthesize)
+    monkeypatch.setattr(
+        litellm_service_module,
+        "resolve_credentials",
+        lambda *args, **kwargs: CredentialResolution(
+            kwargs={"api_key": "el-key", "api_base": "https://api.elevenlabs.io/v1"}
+        ),
+    )
+
+    audio = asyncio.run(
+        litellm_service.synthesize(
+            "elevenlabs",
+            "elevenlabs/eleven_multilingual_v2",
+            input="Hello there",
+            voice="voice-1",
+            credential_name="my-key",
+            user=_user(),
+        )
+    )
+
+    assert audio == b"mp3-bytes"
+    assert captured["model"] == "eleven_multilingual_v2"
+
+
+def test_elevenlabs_synthesize_surfaces_a_readable_error(monkeypatch):
+    async def _synthesize(*args, **kwargs):
+        raise ElevenLabsCallError("Invalid API key [hidden]", 401)
+
+    monkeypatch.setattr(elevenlabs_sdk, "synthesize", _synthesize)
+    monkeypatch.setattr(
+        litellm_service_module,
+        "resolve_credentials",
+        lambda *args, **kwargs: CredentialResolution(
+            kwargs={"api_key": "el-key", "api_base": "https://api.elevenlabs.io/v1"}
+        ),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(
+            litellm_service.synthesize(
+                "elevenlabs",
+                "eleven_multilingual_v2",
+                input="Hello there",
+                voice="voice-1",
+                credential_name="my-key",
+                user=_user(),
+            )
+        )
+
+    assert error.value.status_code == 502
+    assert "Invalid API key [hidden]" in error.value.detail
 
 
 def test_synthesize_returns_base64_of_transport_bytes(monkeypatch):
@@ -386,7 +500,7 @@ def _elevenlabs_stream_request(**overrides) -> TTSRequest:
     return TTSRequest(**fields)
 
 
-def _collect_stream(monkeypatch, handler):
+def _collect_stream(monkeypatch, handler, request: TTSRequest | None = None):
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     monkeypatch.setattr(tts_provider, "async_httpx_client", lambda: client)
 
@@ -396,7 +510,7 @@ def _collect_stream(monkeypatch, handler):
             chunks = [
                 chunk
                 async for chunk in provider.stream_synthesize(
-                    _elevenlabs_stream_request(),
+                    request or _elevenlabs_stream_request(),
                     _user(),
                 )
             ]
@@ -414,6 +528,7 @@ def test_elevenlabs_stream_builds_the_stream_url_and_pcm_format(monkeypatch):
     def handler(request: httpx.Request) -> httpx.Response:
         captured["url"] = str(request.url)
         captured["params"] = dict(request.url.params)
+        captured["headers"] = dict(request.headers)
         captured["json"] = json.loads(request.content)
         return httpx.Response(200, content=b"\x00\x01\x02\x03")
 
@@ -430,15 +545,189 @@ def test_elevenlabs_stream_builds_the_stream_url_and_pcm_format(monkeypatch):
     chunks = _collect_stream(monkeypatch, handler)
 
     assert b"".join(chunks) == b"\x00\x01\x02\x03"
-    assert captured["url"].startswith(
+    assert captured["url"] == (
         "https://api.elevenlabs.io/v1/text-to-speech/voice-1/stream"
+        "?output_format=pcm_24000"
     )
+    assert captured["headers"]["xi-api-key"] == "el-key"
     assert captured["params"]["output_format"] == STREAM_OUTPUT_FORMAT
     assert captured["json"] == {
         "text": "Call the A P I.",
         "model_id": "eleven_multilingual_v2",
         "voice_settings": {"speed": 1.25},
     }
+
+
+def test_elevenlabs_stream_strips_the_catalog_prefix_from_a_byok_model(monkeypatch):
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["json"] = json.loads(request.content)
+        return httpx.Response(200, content=b"\x00\x01")
+
+    monkeypatch.setattr(
+        tts_provider,
+        "resolve_credential_name",
+        lambda name, user, **_kwargs: "My ElevenLabs",
+    )
+    monkeypatch.setattr(
+        tts_provider,
+        "resolve_credentials",
+        lambda *args, **kwargs: CredentialResolution(
+            kwargs={"api_key": "el-key", "api_base": "https://api.elevenlabs.io"}
+        ),
+    )
+
+    chunks = _collect_stream(
+        monkeypatch,
+        handler,
+        _elevenlabs_stream_request(
+            model="elevenlabs/eleven_multilingual_v2",
+            credential_name="my-elevenlabs",
+        ),
+    )
+
+    assert b"".join(chunks) == b"\x00\x01"
+    assert captured["json"]["model_id"] == "eleven_multilingual_v2"
+
+
+def test_elevenlabs_stream_accepts_a_vault_base_ending_in_v1(monkeypatch):
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        return httpx.Response(200, content=b"\x00\x01")
+
+    monkeypatch.setattr(tts_provider, "check_sufficient_credits", lambda *args: None)
+    monkeypatch.setattr(tts_provider, "post_credit_usage", lambda *args: None)
+    monkeypatch.setattr(
+        tts_provider,
+        "resolve_credentials",
+        lambda provider, credential_name, user, **_kwargs: _platform_credentials(
+            "https://customer.example.com/v1"
+        ),
+    )
+
+    chunks = _collect_stream(monkeypatch, handler)
+
+    assert b"".join(chunks) == b"\x00\x01"
+    assert captured["url"] == (
+        "https://customer.example.com/v1/text-to-speech/voice-1/stream"
+        "?output_format=pcm_24000"
+    )
+
+
+def test_elevenlabs_stream_yields_audio_before_the_reply_ends(monkeypatch):
+    async def scenario():
+        release = asyncio.Event()
+
+        async def body():
+            yield b"\x00\x01"
+            await release.wait()
+            yield b"\x00\x02"
+
+        client = httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda request: httpx.Response(200, content=body()))
+        )
+        monkeypatch.setattr(tts_provider, "async_httpx_client", lambda: client)
+        monkeypatch.setattr(tts_provider, "check_sufficient_credits", lambda *args: None)
+        monkeypatch.setattr(tts_provider, "post_credit_usage", lambda *args: None)
+        monkeypatch.setattr(
+            tts_provider,
+            "resolve_credentials",
+            lambda provider, credential_name, user, **_kwargs: _platform_credentials(),
+        )
+        try:
+            stream = LiteLLMTTSProvider().stream_synthesize(
+                _elevenlabs_stream_request(), _user()
+            )
+            first = await asyncio.wait_for(anext(stream), 5)
+            release.set()
+            rest = [chunk async for chunk in stream]
+            await drain_usage_posts(5)
+            return first, rest
+        finally:
+            await client.aclose()
+
+    assert asyncio.run(scenario()) == (b"\x00\x01", [b"\x00\x02"])
+
+
+def _failed_elevenlabs_stream(monkeypatch, handler):
+    key = ELEVENLABS_SECRET
+    logged: list[str] = []
+    usage: list[tuple] = []
+    requests: list[httpx.Request] = []
+
+    def count(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return handler(request)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(count))
+    monkeypatch.setattr(tts_provider, "async_httpx_client", lambda: client)
+    monkeypatch.setattr(tts_provider.logger, "error", lambda message, *_args: logged.append(str(message)))
+    monkeypatch.setattr(tts_provider, "check_sufficient_credits", lambda *args: None)
+    monkeypatch.setattr(
+        tts_provider,
+        "post_credit_usage",
+        lambda *args: usage.append(args),
+    )
+    monkeypatch.setattr(
+        tts_provider,
+        "resolve_credentials",
+        lambda provider, credential_name, user, **_kwargs: CredentialResolution(
+            kwargs={"api_key": key, "api_base": "https://api.elevenlabs.io/v1"}
+        ),
+    )
+
+    async def scenario():
+        try:
+            try:
+                async for _chunk in LiteLLMTTSProvider().stream_synthesize(
+                    _elevenlabs_stream_request(), _user()
+                ):
+                    pass
+            except HTTPException as error:
+                await drain_usage_posts(5)
+                return error
+            raise AssertionError("the failing stream must raise an HTTPException")
+        finally:
+            await client.aclose()
+
+    return asyncio.run(scenario()), logged, usage, requests, key
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "reason"),
+    [
+        (
+            401,
+            {"detail": {"message": f"Invalid API key provided: {ELEVENLABS_SECRET}"}},
+            "Invalid API key provided",
+        ),
+        (429, {"detail": "Rate limit reached"}, "Rate limit reached"),
+        (500, f"<html>internal page {ELEVENLABS_SECRET}</html>", "Error code: 500"),
+    ],
+)
+def test_elevenlabs_stream_error_is_safe_unbilled_and_not_retried(
+    monkeypatch, status, body, reason
+):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if isinstance(body, str):
+            return httpx.Response(status, text=body)
+        return httpx.Response(status, json=body)
+
+    error, logged, usage, requests, key = _failed_elevenlabs_stream(monkeypatch, handler)
+
+    assert error.status_code == 502
+    assert reason in error.detail
+    assert key not in error.detail
+    assert key not in "".join(logged)
+    assert key not in "".join(traceback.format_exception(error))
+    assert key not in "".join(traceback.format_exception(error.__context__) if error.__context__ else ())
+    assert "internal page" not in error.detail + "".join(logged)
+    assert usage == []
+    assert len(requests) == 1
+    assert requests[0].url.path == "/v1/text-to-speech/voice-1/stream"
 
 
 def _openai_stream_request(**overrides) -> TTSRequest:
