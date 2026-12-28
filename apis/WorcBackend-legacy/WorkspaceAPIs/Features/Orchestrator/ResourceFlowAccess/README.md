@@ -32,8 +32,10 @@ only; it does not carry a space.
   granted only by assigning agents.
 - Existing gates still apply. An open resource does not bypass a resource's tenant-wide flag
   or its people-sharing rows.
-- Adding a flow requires the caller to own or be a member of it. Flows already on the list
-  can be kept or removed by any editor of the resource.
+- Adding a flow requires the caller to own it or have Owner or Can edit access, including a
+  shared Owner/Can edit row or a legacy Owner/Edit membership; a view-only share (direct or
+  Everyone) is not enough. Flows already on the list can be kept or removed by any editor of
+  the resource.
 - Assignment candidates are scoped to the current space (Central sees only spaceless flows),
   but the grant itself carries no space: the resource and the flow already carry their own
   `SpaceId`, so already-assigned cross-space flows keep working and stay re-saveable.
@@ -63,7 +65,7 @@ only; it does not carry a space.
   `GET resource-flows/{resourceType}/{resourceId}/linked-share-candidates`, is described
   under Linked share candidates below.
 - `SearchByQueryController.SearchFlowAsync` (`GET search/flow`) searches non-block flows by
-  name in the current space (Central sees only spaceless flows) across the flows the caller created or is a member of; an empty query returns the 10
+  name in the current space (Central sees only spaceless flows) across the flows the caller created or has Owner or Can edit access to, including legacy Owner/Edit memberships, excluding view-only shares and Everyone-only access; an empty query returns the 10
   most recently created flows. Its sole caller is the assignment dialog, so the space rule
   lives here intentionally. An optional `types` query array narrows the result to the
   given `FlowTypesEnum` values instead of the non-block default. Flows whose every version

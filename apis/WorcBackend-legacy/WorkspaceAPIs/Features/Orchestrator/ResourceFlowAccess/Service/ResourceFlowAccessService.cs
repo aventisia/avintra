@@ -213,6 +213,15 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
                     // but new picks must come from the current space; already-assigned flows
                     // stay valid so cross-space grants survive a re-save.
                     var currentSpaceId = _currentTenantService.CurrentSpaceId;
+                    var memberIds = await _unitOfWork.FlowRepo
+                        .GetByConditionAsync(w =>
+                            flowIdList.Contains(w.Id) &&
+                            w.TenantId == _tenantId)
+                        .IgnoreQueryFilters()
+                        .Where(ResourceFlowAccessHelpers.IsOwnedOrEditableBy(_unitOfWork, _userId, _tenantId))
+                        .Select(w => w.Id)
+                        .ToListAsync();
+                    var memberIdSet = memberIds.ToHashSet();
                     var candidates = await _unitOfWork.FlowRepo
                         .GetByConditionAsync(w =>
                             flowIdList.Contains(w.Id) &&
@@ -221,8 +230,7 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
                         .Select(w => new
                         {
                             w.Id,
-                            w.SpaceId,
-                            IsMember = w.CreatedByUserId == _userId || (w.FlowUsers != null && w.FlowUsers.Any(a => a.UserId == _userId))
+                            w.SpaceId
                         })
                         .ToListAsync();
 
@@ -230,7 +238,7 @@ public class ResourceFlowAccessService : IResourceFlowAccessService
                         currentSpaceId == Guid.Empty ? spaceId == null : spaceId == currentSpaceId;
 
                     var validIds = candidates
-                        .Where(w => existingIds.Contains(w.Id) || (InCurrentSpace(w.SpaceId) && w.IsMember))
+                        .Where(w => existingIds.Contains(w.Id) || (InCurrentSpace(w.SpaceId) && memberIdSet.Contains(w.Id)))
                         .Select(w => w.Id)
                         .ToHashSet();
 

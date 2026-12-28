@@ -1,0 +1,29 @@
+meta {
+  name: Shared agent picker
+  seq: 40
+}
+
+docs {
+  > Regression coverage for issue #1090: agents shared through the current Share
+  > dialog or the legacy Studio path appear in the Assign agents picker and save
+  > for every restricted resource type, while Can view, Everyone-only, unshared,
+  > other-space and revoked agents stay hidden and rejected.
+  >
+  > The folder is self-contained and creates its own unique fixtures:
+  > - `00-`/`01-` sign in the owner (`MY_EMAIL`/`MY_PWD`) and recipient
+  >   (`TU_EMAIL`/`TU_PWD`), which must be two users in the same tenant.
+  > - `02-` creates another space; `03-`…`12-` create the Owner/Edit/View shared,
+  >   Everyone-only, unshared, legacy Owner/Edit/View, recipient-owned and
+  >   other-space agents.
+  > - `13-`…`18-` create and share one resource of each type: tool, queue,
+  >   key store, credential, knowledge base and skill.
+  > - `19-` checks the picker; `20-`…`27-` save and read back assignments across
+  >   all six resource types; `28-`…`30-` prove hidden picks are rejected and do
+  >   not disturb existing assignments.
+  > - `31-`…`38-` revoke Owner and Can edit access (leaving Can view and Everyone
+  >   view-only access in place) and prove the agents leave the picker and are
+  >   rejected on save again.
+  >
+  > Run the whole folder in order: `20-`…`38-` depend on the fixture ids and
+  > owners created by earlier requests.
+}

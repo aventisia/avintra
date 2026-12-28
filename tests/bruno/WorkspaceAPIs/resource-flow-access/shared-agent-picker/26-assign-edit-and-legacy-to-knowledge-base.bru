@@ -1,0 +1,40 @@
+meta {
+  name: Assign Can edit and legacy Edit agents to the knowledge base (AC1, AC3)
+  type: http
+  seq: 26
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-flows/assign
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  {
+    "resourceType": "KnowledgeBase",
+    "resourceId": "{{SG_KB_ID}}",
+    "flowIds": [
+      "{{SG_FLOW_OWNER_SHARED}}",
+      "{{SG_FLOW_EDIT_SHARED}}",
+      "{{SG_FLOW_LEGACY_EDIT}}"
+    ]
+  }
+}
+
+script:post-response {
+  test("the Can edit and legacy Edit agents save on the knowledge base", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data?.assignedCount).to.equal(2);
+    expect(res.getBody()?.data?.removedCount).to.equal(0);
+  });
+}
+
+docs {
+  > AC1/AC3: the knowledge base already holds the Owner-shared agent from 24-;
+  > this save adds the Can edit share and the legacy Edit membership.
+}
