@@ -206,3 +206,88 @@ def test_openai_annotations_add_sources_but_no_markers():
 
     assert collector.add(_openai("https://a.com")) == []
     assert [source["url"] for source in collector.sources()] == ["https://a.com"]
+
+
+def _gemini(
+    uri: str, title: str | None = "Example", domain: str | None = None
+) -> AIMessageChunk:
+    web = {"uri": uri}
+    if title is not None:
+        web["title"] = title
+    if domain is not None:
+        web["domain"] = domain
+    return AIMessageChunk(
+        content="Answer",
+        response_metadata={"grounding_metadata": {"grounding_chunks": [{"web": web}]}},
+    )
+
+
+def test_gemini_grounding_metadata_becomes_a_source():
+    assert _sources(_gemini("https://www.example.com/a", "Example A")) == [
+        {"title": "Example A", "url": "https://www.example.com/a", "domain": "example.com"}
+    ]
+
+
+def test_gemini_grounding_without_title_falls_back_to_the_domain():
+    assert _sources(_gemini("https://b.com/x", None))[0]["title"] == "b.com"
+
+
+def test_gemini_redirect_uri_uses_grounded_domain():
+    redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"
+    assert _sources(_gemini(redirect, "MIT", "www.mit.edu")) == [
+        {"title": "MIT", "url": redirect, "domain": "mit.edu"}
+    ]
+
+
+def test_gemini_redirect_uri_uses_domain_like_title():
+    redirect = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc"
+    assert _sources(_gemini(redirect, "mit.edu"))[0]["domain"] == "mit.edu"
+
+
+def test_xai_numeric_annotation_title_falls_back_to_the_domain():
+    annotation = {"type": "url_citation", "url": "https://x.ai/company", "title": "1"}
+    chunk = AIMessageChunk(content=[{"type": "text", "annotations": [annotation]}])
+    assert _sources(chunk) == [
+        {"title": "x.ai", "url": "https://x.ai/company", "domain": "x.ai"}
+    ]
+
+
+def test_openrouter_nested_annotations_become_sources():
+    chunk = AIMessageChunk(
+        content=[
+            {
+                "type": "text",
+                "annotations": [
+                    {
+                        "type": "url_citation",
+                        "url_citation": {
+                            "url": "https://a.com/x",
+                            "title": "A",
+                            "start_index": 0,
+                            "end_index": 1,
+                        },
+                    },
+                    {
+                        "type": "web_search_citation",
+                        "web_search_citation": {"url": "https://b.com/y", "title": "B"},
+                    },
+                ],
+            }
+        ]
+    )
+    collector = SourceCollector()
+
+    assert collector.add(chunk) == []
+    assert collector.sources() == [
+        {"title": "A", "url": "https://a.com/x", "domain": "a.com"},
+        {"title": "B", "url": "https://b.com/y", "domain": "b.com"},
+    ]
+
+
+def test_gemini_and_openrouter_sources_are_deduplicated():
+    result = _sources(
+        _gemini("https://a.com/p", "A"),
+        _openai("https://a.com/p", "A"),
+        _gemini("https://a.com/p", "A"),
+    )
+    assert [source["url"] for source in result] == ["https://a.com/p"]

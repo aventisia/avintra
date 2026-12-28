@@ -5,6 +5,7 @@ from app.features.langgraph.providers.openai_provider import create_openai_model
 from app.features.langgraph.providers.anthropic_provider import create_anthropic_model
 from app.features.langgraph.providers.gemini_provider import create_gemini_model
 from app.features.langgraph.providers.openrouter_provider import create_openrouter_model
+from app.features.langgraph.providers.xai_provider import create_xai_model
 
 
 def create_chat_model(
@@ -52,6 +53,13 @@ def create_chat_model(
             user=user,
             llm_request=llm_request,
             apply_reasoning_effort=apply_reasoning_effort,
+        )
+
+    # Create xAI model
+    if provider == "xai":
+        return create_xai_model(
+            user=user,
+            llm_request=llm_request,
         )
 
     # Reject unsupported providers
