@@ -1,0 +1,56 @@
+meta {
+  name: Create an agent with a legacy View share
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "type": "Agent",
+    "name": "{{SG_RUN}} legacy view",
+    "description": "Shared agent picker fixture"
+  }
+}
+
+script:post-response {
+  const id = res.getBody()?.data?.id;
+  test("the legacy View agent is created", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(id).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && id) {
+    bru.setGlobalEnvVar("SG_FLOW_LEGACY_VIEW", id);
+    const axios = require("axios");
+    const base = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+    const legacy = await axios.post(
+      `${base}/flow-user`,
+      {
+        flowId: id,
+        userId: bru.getGlobalEnvVar("SG_RECIPIENT_ID"),
+        type: "View"
+      },
+      {
+        headers: { Authorization: "Bearer " + bru.getGlobalEnvVar("SG_OWNER_TOKEN") },
+        validateStatus: () => true
+      }
+    );
+    test("the legacy Studio View membership is added", function() {
+      expect(legacy.status).to.equal(200);
+    });
+  }
+}
+
+docs {
+  > AC2 setup: an older Studio-path `FlowUsers` row with `Type = View`, which
+  > must stay hidden from the picker and rejected on save.
+}

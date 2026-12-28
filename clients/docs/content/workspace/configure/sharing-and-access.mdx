@@ -112,8 +112,9 @@ workspace.").
 ### Pick the agents
 
 With **Selected agents**, use **Search agents to allow…** to find agents by name; before you type, the most recently
-created agents are shown. Only agents in the current space that you created or are a member of are offered. Add at
-least one agent.
+created agents are shown. Only agents in the current space that you created or that were shared with you as
+**Owner** or **Can edit** (including older Studio shares) are offered. **Can view** shares and **Everyone** access
+don't count. Add at least one agent.
 
 ### Save
 
@@ -126,8 +127,9 @@ will fail when they are republished.
 - **Access is granted per agent.** Every version of an assigned agent can use the resource.
 - **Any agent** opens the resource to every agent. People sharing still applies: an agent's builder must also have
   access to the resource to pick it.
-- Anyone who can edit the resource can keep or remove agents already on the list, but you can add only agents you own
-  or are a member of.
+- Anyone who can edit the resource can keep or remove agents already on the list, but you can add only agents you
+  created or that were shared with you as **Owner** or **Can edit**. **Can view** shares and **Everyone** access
+  don't count.
 - In Agent Builder, pickers for credentials, keys, tools, knowledge bases and skills list only resources the agent is
   assigned to or that are open to any agent.
 
@@ -156,7 +158,7 @@ from a **Prod** copy. See [Dev and Prod](/workspace/configure/environments).
 | ------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | **Share** isn't in the menu.                                  | You aren't an owner of the resource.                            | Ask an owner to share it or to make you an owner.                             |
 | **Assign agents** is greyed out.                              | **Prod** is selected.                                           | Switch to **Dev**.                                                            |
-| An agent isn't offered in **Assign agents**.                  | It is in another space, or you aren't its owner or a member.    | Switch space, or ask the agent's owner to add it.                             |
+| An agent isn't offered in **Assign agents**.                  | It is in another space, or you don't own it and it isn't shared with you as **Owner** or **Can edit** (**Can view** and **Everyone** don't count). | Switch space, or ask the agent's owner to share it with **Can edit** access.  |
 | A colleague can open the agent but runs fail.                 | They lack access to an item the agent uses.                     | Share the item with them, or reshare the agent with **Also share these items** on. |
 | Publishing or a run fails with an access error naming a resource. | The agent isn't assigned to that resource.                   | Use **Assign agents** on the resource in **Dev**, then publish again.         |
 | A person can't be found in the share dialog.                  | They aren't in the current space.                               | Ask a tenant administrator to add them to the space.                          |

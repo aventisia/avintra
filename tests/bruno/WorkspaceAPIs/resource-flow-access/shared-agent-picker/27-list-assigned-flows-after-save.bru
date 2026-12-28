@@ -1,0 +1,45 @@
+meta {
+  name: Saved shared agents are listed on the resource (AC3)
+  type: http
+  seq: 27
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-flows/KnowledgeBase/{{SG_KB_ID}}/assigned-flows
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const data = Array.isArray(res.getBody()?.data) ? res.getBody().data : [];
+  const ids = data.map((flow) => flow.id);
+  const value = (name) => bru.getGlobalEnvVar(name);
+
+  test("the assigned-flows list returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("the shared Owner, Can edit and legacy Edit agents are still allowed (AC3)", function() {
+    expect(ids, "Owner-shared agent is missing").to.include(value("SG_FLOW_OWNER_SHARED"));
+    expect(ids, "Can edit agent is missing").to.include(value("SG_FLOW_EDIT_SHARED"));
+    expect(ids, "legacy Edit agent is missing").to.include(value("SG_FLOW_LEGACY_EDIT"));
+  });
+
+  test("saved flow rows carry the assigned-flow contract", function() {
+    expect(data.length).to.equal(3);
+    data.forEach((flow) => {
+      expect(flow.name).to.be.a("string");
+      expect(flow.type).to.be.a("string");
+      expect(flow.versionCount).to.be.a("number");
+    });
+  });
+}
+
+docs {
+  > AC3 read-back: reopening the dialog reads this list, so the shared agents are
+  > still under Allowed agents after saving. Run after 26-.
+}

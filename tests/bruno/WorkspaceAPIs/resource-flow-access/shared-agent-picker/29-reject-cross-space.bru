@@ -1,0 +1,42 @@
+meta {
+  name: Another-space agent is rejected as outside the current space (AC5)
+  type: http
+  seq: 29
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-flows/assign
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  {
+    "resourceType": "Tool",
+    "resourceId": "{{SG_TOOL_ID}}",
+    "flowIds": [
+      "{{SG_FLOW_CROSS_SPACE}}"
+    ]
+  }
+}
+
+script:post-response {
+  const raw = res.getBody();
+  const text = typeof raw === "string" ? raw : JSON.stringify(raw ?? "");
+  const crossSpaceId = bru.getGlobalEnvVar("SG_FLOW_CROSS_SPACE");
+
+  test("the other-space agent is refused with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(text).to.include("outside the current space");
+    expect(text).to.include(crossSpaceId);
+  });
+}
+
+docs {
+  > AC5 save gate: even an Owner share on an agent in another space is rejected
+  > by the picker/save current-space rule.
+}

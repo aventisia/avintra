@@ -1,0 +1,36 @@
+meta {
+  name: Clear the tool assignments before testing revoked saves (AC7)
+  type: http
+  seq: 36
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-flows/assign
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  {
+    "resourceType": "Tool",
+    "resourceId": "{{SG_TOOL_ID}}",
+    "flowIds": []
+  }
+}
+
+script:post-response {
+  test("the tool's assigned agents are cleared", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data?.assignedCount).to.equal(0);
+    expect(res.getBody()?.data?.removedCount).to.equal(1);
+  });
+}
+
+docs {
+  > AC7 prep: clears the earlier Owner-shared assignment from the tool so the
+  > revoked agents are tested as new picks instead of already-assigned rows.
+}

@@ -1,0 +1,44 @@
+meta {
+  name: Revoked Owner and Can edit agents are rejected again on save (AC7)
+  type: http
+  seq: 37
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-flows/assign
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  {
+    "resourceType": "Tool",
+    "resourceId": "{{SG_TOOL_ID}}",
+    "flowIds": [
+      "{{SG_FLOW_OWNER_SHARED}}",
+      "{{SG_FLOW_EDIT_SHARED}}"
+    ]
+  }
+}
+
+script:post-response {
+  const raw = res.getBody();
+  const text = typeof raw === "string" ? raw : JSON.stringify(raw ?? "");
+  const value = (name) => bru.getGlobalEnvVar(name);
+
+  test("the revoked agents are refused with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+    expect(text.toLowerCase()).to.include("invalid");
+    expect(text).to.include(value("SG_FLOW_OWNER_SHARED"));
+    expect(text).to.include(value("SG_FLOW_EDIT_SHARED"));
+  });
+}
+
+docs {
+  > AC7 save gate: after Owner was downgraded to Can view and Can edit was
+  > deleted (with Everyone still on), neither agent may be newly assigned.
+}

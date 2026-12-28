@@ -1,0 +1,40 @@
+meta {
+  name: Login as the fixture owner
+  type: http
+  seq: 0
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{MY_EMAIL}}",
+    "pwd": "{{MY_PWD}}"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("the fixture owner signs in", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(body?.data?.accessToken).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && body?.data?.accessToken) {
+    bru.setGlobalEnvVar("SG_OWNER_TOKEN", body.data.accessToken);
+    bru.setGlobalEnvVar(
+      "SG_RUN",
+      "sgr" + Date.now().toString(36) + Math.floor(Math.random() * 100000).toString(36)
+    );
+  }
+}
+
+docs {
+  > Signs in the owner (`MY_EMAIL`/`MY_PWD`) and creates `SG_RUN`, a unique marker
+  > embedded in every fixture name so the picker searches only this run's agents.
+  > The recipient signs in next with `TU_EMAIL`/`TU_PWD`; both users must belong to
+  > the same tenant.
+}
