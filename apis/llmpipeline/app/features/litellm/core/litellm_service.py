@@ -31,7 +31,7 @@ from app.utils.errors import friendly_error, redact_secrets, short_provider_reas
 from . import openai_media
 from .credentials import is_byok, resolve_credentials
 from .ollama_discovery import discover_ollama_models
-from .openrouter_discovery import OPENROUTER_PROVIDER, discover_openrouter_models
+from app.features.llm_providers.openrouter.discovery import OPENROUTER_PROVIDER, discover_openrouter_models
 from .provider_registry import (
     OLLAMA_PROVIDERS,
     build_litellm_model,
