@@ -128,6 +128,7 @@ export const VoicePrivacySection = ({
           role="Removes"
           title="Personal data redaction"
           description="Hide personal data in saved transcripts and recordings."
+          hasNext
           mark={!redactionEnabled ? "idle" : isRedactionReady ? "ready" : "todo"}
           aside={
             <Switch
