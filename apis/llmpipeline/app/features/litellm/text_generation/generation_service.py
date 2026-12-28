@@ -16,6 +16,7 @@ from app.utils.file_converter_utils import (
     file_to_base64,
 )
 
+from app.features.llm_providers.openrouter import text as openrouter_text
 from app.features.llm_providers.provider_dispatcher import decide
 from . import gemini_text, openai_text
 from .kb_integration import augment_with_kb_context
@@ -453,8 +454,13 @@ class GenerationService:
         start = time.perf_counter()
         cached_tokens = 0
         try:
-            if req.provider in ("openai", "gemini"):
-                adapter = openai_text if req.provider == "openai" else gemini_text
+            if req.provider in ("openai", "gemini", "openrouter"):
+                if req.provider == "openai":
+                    adapter = openai_text
+                elif req.provider == "gemini":
+                    adapter = gemini_text
+                else:
+                    adapter = openrouter_text
                 served = await adapter.generate(req, messages, response_format, user)
                 output, finish_reason = served.output, served.finish_reason
                 usage = {"prompt_tokens": served.input_tokens, "completion_tokens": served.output_tokens}
@@ -535,9 +541,14 @@ class GenerationService:
             output_tokens = 0
             start = time.perf_counter()
             try:
-                if req.provider in ("openai", "gemini"):
+                if req.provider in ("openai", "gemini", "openrouter"):
                     # IMPORTANT NOTE: aclosing closes the provider stream at the cancel break, so generation stops being billed at once.
-                    adapter = openai_text if req.provider == "openai" else gemini_text
+                    if req.provider == "openai":
+                        adapter = openai_text
+                    elif req.provider == "gemini":
+                        adapter = gemini_text
+                    else:
+                        adapter = openrouter_text
                     async with aclosing(adapter.stream(req, messages, response_format, user)) as pieces:
                         async for piece in pieces:
                             if not v2_job_manager.is_active(job_id):

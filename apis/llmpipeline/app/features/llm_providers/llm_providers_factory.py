@@ -3,7 +3,7 @@ from .llm_providers_openai import OpenAIProvider
 from .llm_providers_ollama import OllamaProvider
 from .llm_providers_deepinfra import DeepInfraProvider
 from .llm_providers_gemini import GeminiProvider
-from .llm_providers_open_router import OpenRouterProvider
+from .openrouter import OpenRouterProvider
 from .llm_providers_anthropic import AnthropicProvider
 from app.features.litellm.core.provider_registry import normalize_provider
 

@@ -331,6 +331,62 @@ def test_a_non_openai_classifier_model_still_goes_through_litellm(monkeypatch):
     assert seen["provider"] == "gemini"
 
 
+def test_openrouter_classifier_model_uses_the_openrouter_adapter(monkeypatch):
+    payload = {
+        "intent": "explicit_positive",
+        "refers_to_recording": True,
+        "purposes": {"audio_recording": {"decision": "granted", "confidence": 0.95}},
+        "conditions": [],
+        "requires_clarification": False,
+    }
+    seen = {}
+
+    async def generate(request, messages, response_format, user):
+        seen["provider"] = request.provider
+        seen["model"] = request.model
+        return OpenAIText(json.dumps(payload), "stop", 0, 0)
+
+    async def refuse(*_args, **_kwargs):
+        raise AssertionError("OpenRouter must not go through LiteLLM")
+
+    monkeypatch.setattr(classifier_module.openrouter_text, "generate", generate)
+    monkeypatch.setattr(classifier_module.litellm_service, "chat_completion", refuse)
+    classifier = ConsentClassifier(
+        user=_user(), provider="openrouter", model="openai/gpt-4o-mini", threshold=0.8
+    )
+
+    verdict = asyncio.run(classifier.classify("that would be acceptable to me"))
+
+    assert verdict.decision(PURPOSE_AUDIO).decision == GRANTED
+    assert seen == {"provider": "openrouter", "model": "openai/gpt-4o-mini"}
+
+
+@pytest.mark.parametrize("provider", ["openrouter/foo", "openai/foo"])
+def test_prefixed_classifier_provider_is_rejected_before_any_call(monkeypatch, provider):
+    calls: list[int] = []
+
+    async def record(*_args, **_kwargs):
+        calls.append(1)
+        raise AssertionError("an invalid provider must not reach any model call")
+
+    monkeypatch.setattr(classifier_module.litellm_service, "chat_completion", record)
+    monkeypatch.setattr(classifier_module.openai_text, "generate", record)
+    monkeypatch.setattr(classifier_module.openrouter_text, "generate", record)
+    classifier = ConsentClassifier(
+        user=_user(),
+        provider=provider,
+        model="small",
+        credential_name="attacker-cred",
+        threshold=0.8,
+    )
+
+    verdict = asyncio.run(classifier.classify("that would be acceptable to me"))
+
+    assert verdict.decision(PURPOSE_AUDIO).decision == UNCLEAR
+    assert verdict.source == "provider_error"
+    assert calls == []
+
+
 def test_an_openai_classifier_failure_is_unclear_not_an_error(monkeypatch):
     async def fail(*_args, **_kwargs):
         raise RuntimeError("provider down")
