@@ -1122,7 +1122,7 @@ def test_prepare_handover_reports_a_manager_build_failure_and_keeps_the_primary(
     assert started[2]["id"] == "flow-manager"
     [failed] = session.events.failed
     assert failed[3] == "manager_unavailable"
-    assert failed[4] == "The manager agent could not be reached."
+    assert failed[4] == "The other agent could not be reached."
     assert session.handover.active_index == 0
 
 

@@ -1587,7 +1587,7 @@ describe("agent identity and handover", () => {
         from: PRIMARY_AGENT,
         to: MANAGER_AGENT,
         code: "manager_unavailable",
-        message: "The manager agent could not be reached.",
+        message: "The other agent could not be reached.",
       }),
     ).toEqual({
       type: "handover.failed",
@@ -1596,7 +1596,7 @@ describe("agent identity and handover", () => {
       from: PRIMARY_AGENT,
       to: MANAGER_AGENT,
       code: "manager_unavailable",
-      message: "The manager agent could not be reached.",
+      message: "The other agent could not be reached.",
       timestamp: 1,
     });
   });
@@ -1828,7 +1828,7 @@ describe("agent identity and handover", () => {
       from: PRIMARY_AGENT,
       to: MANAGER_AGENT,
       code: "manager_unavailable",
-      message: "The manager agent could not be reached.",
+      message: "The other agent could not be reached.",
     });
 
     expect(failed.activeAgent).toEqual(PRIMARY_AGENT);

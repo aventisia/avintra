@@ -149,7 +149,7 @@ class TestManagerAgent:
 
         assert all(isinstance(frame, LLMChunkResponse) for frame in frames)
         assert [frame.type for frame in frames] == ["error", "delta", "done"]
-        assert frames[0].output == "The configured manager agent could not be reached."
+        assert frames[0].output == "The other agent could not be reached."
         assert isinstance(frames[1].output, str) and frames[1].output.strip()
         assert frames[2].output == ""
         assert {frame.conversation_id for frame in frames} == {"conv-1"}

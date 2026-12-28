@@ -616,7 +616,7 @@ class VoiceSession:
                 from_identity,
                 to_identity,
                 code="manager_unavailable",
-                message="The manager agent could not be reached.",
+                message="The other agent could not be reached.",
             )
             return None
 
@@ -1007,7 +1007,7 @@ class VoiceSession:
             self.fail_pending_handover(
                 pending,
                 code="manager_unavailable",
-                message="The manager agent could not be reached.",
+                message="The other agent could not be reached.",
             )
             await self._speak_handover_failure()
             return
@@ -1157,7 +1157,7 @@ class VoiceSession:
             self.fail_handover(
                 plan,
                 code="manager_timeout",
-                message="The manager agent could not take over in time.",
+                message="The other agent could not take over in time.",
             )
             return
 
@@ -1186,7 +1186,7 @@ class VoiceSession:
             self.fail_handover(
                 plan,
                 code="manager_unavailable",
-                message="The manager agent could not be reached.",
+                message="The other agent could not be reached.",
             )
             return
 
@@ -2317,10 +2317,10 @@ class PipelineHandoverRunner:
                 handover.active_identity,
                 target if target else {"id": target_id},
                 code="manager_unavailable",
-                message="The manager agent could not be reached.",
+                message="The other agent could not be reached.",
             )
             yield VoiceTurnFrame(
-                kind="error", text="The manager agent could not be reached."
+                kind="error", text="The other agent could not be reached."
             )
             yield VoiceTurnFrame(kind="delta", text=HANDOVER_FALLBACK_APOLOGY)
             return
@@ -2341,7 +2341,7 @@ class PipelineHandoverRunner:
             # IMPORTANT NOTE: prepare_handover already emitted handover.failed,
             # so this only speaks the fallback without a second event.
             yield VoiceTurnFrame(
-                kind="error", text="The manager agent could not be reached."
+                kind="error", text="The other agent could not be reached."
             )
             yield VoiceTurnFrame(kind="delta", text=HANDOVER_FALLBACK_APOLOGY)
             return
