@@ -78,6 +78,9 @@ litellm>=1.113.2,<2.0.0
 livekit-api==1.2.2
 livekit-agents==1.8.11
 livekit-plugins-silero==1.8.11
+# Caller voice isolation for the `standard` noise-cancellation mode; each release pins its model revision.
+voxlock==1.4.0
+filelock>=3.20,<5.0
 livekit-plugins-elevenlabs==1.8.11
 # Realtime speech-to-speech plugins wired in `voice_agent/realtime_adapters.py`.
 livekit-plugins-openai==1.8.11

@@ -21,6 +21,8 @@ RUN apt-get update \
 
 # Copy only the installed packages from the builder
 COPY --from=builder /install /usr/local
+# Fetch the voice noise-cancellation model now, so no call waits for a download.
+RUN python -m voxlock download
 COPY . .
 
 ENV PYTHONUNBUFFERED=1
