@@ -1,18 +1,18 @@
 ---
 title: Credit plans
-description: Set how many credits each billable service costs on Avintra Cloud, from agent execution time to model tokens, and what happens when credits run low.
+description: Set how many credits each billable service costs on the platform, from agent execution time to model tokens, and what happens when credits run low.
 ---
 
 import { Callout, Steps } from "nextra/components";
 
 # Credit plans
 
-Credits are how tenants pay for what their agents use on Avintra Cloud. A credit plan sets the price of one billable
+Credits are how tenants pay for what their agents use. A credit plan sets the price of one billable
 service in credits: for example, how many credits an hour of agent execution costs, or a million input tokens of a
 given model. Every time a tenant uses a service, Avintra converts the usage into credits with its credit plan and
 takes them from the tenant's balance.
 
-<PageInfo where="Multi-tenant console › Credit plans" roles="Super administrator" editions="Avintra Cloud" />
+<PageInfo where="Multi-tenant console › Credit plans" roles="Super administrator" editions="Commercial License deployments only" />
 
 ## How it works
 
@@ -20,7 +20,7 @@ takes them from the tenant's balance.
   exactly one credit plan.
 - **Credits charged = units used ÷ One unit × Credits.** With **Agent Execution Time** measured in **Seconds**,
   **One unit** set to `3600` and **Credits** set to `500`, an hour of execution costs 500 credits.
-- **Usage is execution time plus API usage through Aventisia's keys.** Tenants are charged for the time their agents
+- **Usage is execution time plus API usage through the platform keys.** Tenants are charged for the time their agents
   run, and for the model, embedding, speech-to-text and text-to-speech calls made with the platform keys in
   [Credentials](/workspace/multi-tenant/credentials).
 - **Fixed credits override the calculation.** A published agent with fixed credits is charged that amount per run
@@ -38,15 +38,15 @@ credits:
 
 - New jobs can't be created or started, and running an agent shows an "Insufficient credits" message.
 - Jobs already waiting to run are canceled, with the remark **Insufficient credits** in the job list.
-- Model calls through Aventisia's keys are refused with an "Insufficient credits" message, in agents and in Home
+- Model calls through the platform keys are refused with an "Insufficient credits" message, in agents and in Home
   chat.
 
 New jobs and model calls go ahead again as soon as the tenant has more credits, for example after it buys more or
 renews its plan. Canceled jobs don't run again by themselves.
 
 <Callout type="info">
-  The credit gate and low credit warnings apply on Avintra Cloud only. Enterprise and Community Edition don't meter
-  credits.
+  The credit gate and low credit warnings apply only to deployments that meter credits: Commercial License
+  deployments and Avintra Cloud. Enterprise and Community Edition don't meter credits.
 </Callout>
 
 ## Create or change a credit plan
