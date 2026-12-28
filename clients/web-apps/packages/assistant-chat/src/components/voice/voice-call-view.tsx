@@ -61,6 +61,7 @@ const findRunningToolKey = (turn?: VoiceCaptionTurn) => {
 const findLastFinalCaption = (turns: VoiceCaptionTurn[], agentName: string) => {
   const turn = [...turns].reverse().find((candidate) => !candidate.isInterim && candidate.text);
   if (!turn) return "";
+  if (turn.speaker === "human") return `Human executive: ${turn.text}`;
   if (turn.speaker !== "agent") return `You: ${turn.text}`;
   return `${turn.agent?.name || agentName}: ${turn.text}`;
 };

@@ -766,6 +766,12 @@ button {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vw-primary) 25%, transparent);
 }
 
+.vw-turn-avatar[data-tone="human"] {
+  background: color-mix(in srgb, var(--vw-teal) 10%, var(--vw-surface));
+  color: color-mix(in srgb, var(--vw-teal) 75%, var(--vw-ink));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vw-teal) 25%, transparent);
+}
+
 .vw-turn-avatar svg {
   width: 14px;
   height: 14px;
@@ -868,6 +874,16 @@ button {
   background: var(--vw-sunken);
   background: color-mix(in srgb, var(--vw-primary) 6%, var(--vw-surface));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vw-primary) 16%, transparent);
+}
+
+.vw-turn[data-speaker="human"] .vw-turn-name {
+  color: color-mix(in srgb, var(--vw-teal) 75%, var(--vw-ink));
+}
+
+.vw-turn[data-speaker="human"] .vw-bubble {
+  border-top-left-radius: 5px;
+  background: color-mix(in srgb, var(--vw-teal) 7%, var(--vw-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vw-teal) 20%, transparent);
 }
 
 .vw-turn[data-speaker="caller"] .vw-bubble {

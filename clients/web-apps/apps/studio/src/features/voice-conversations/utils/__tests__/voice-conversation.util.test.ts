@@ -453,4 +453,33 @@ describe("toVoiceConversationTurns latency", () => {
       text: "A person handled this call.",
     });
   });
+
+  it("attributes human-leg user rows to the human executive and other user rows to the caller", () => {
+    const turns = toVoiceConversationTurns([
+      message(
+        "m1",
+        ConversationMessageSenderEnum.User,
+        "I can take it from here.",
+        "2026-11-19T10:00:04.000Z",
+        {
+          voice_speaker: "human",
+          voice_handoff_transcript: {
+            transferId: "transfer-1",
+            speaker: "human",
+            participant: "human-transfer-1",
+          },
+        },
+      ),
+      message("m2", ConversationMessageSenderEnum.User, "Thanks.", "2026-11-19T10:00:08.000Z", {
+        voice_speaker: "caller",
+        voice_handoff_transcript: {
+          transferId: "transfer-1",
+          speaker: "caller",
+          participant: "user-1",
+        },
+      }),
+    ]);
+
+    expect(turns.map((turn) => turn.speaker)).toEqual(["human", "caller"]);
+  });
 });

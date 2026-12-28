@@ -142,6 +142,17 @@ def compose_transcript_payload(
         voice_handover = metadata.get("voice_handover")
         if isinstance(voice_handover, dict) and voice_handover:
             entry["voice_handover"] = voice_handover
+        voice_speaker = metadata.get("voice_speaker")
+        if isinstance(voice_speaker, str) and voice_speaker:
+            entry["voice_speaker"] = voice_speaker
+        voice_handoff_transcript = metadata.get("voice_handoff_transcript")
+        if isinstance(voice_handoff_transcript, dict) and voice_handoff_transcript:
+            entry["voice_handoff_transcript"] = voice_handoff_transcript
+        if metadata.get("human_handoff") is True:
+            entry["human_handoff"] = True
+        voice_handoff_transfer_id = metadata.get("voice_handoff_transfer_id")
+        if isinstance(voice_handoff_transfer_id, str) and voice_handoff_transfer_id:
+            entry["voice_handoff_transfer_id"] = voice_handoff_transfer_id
         voice_timing = metadata.get("voice_turn_timing")
         if isinstance(voice_timing, dict) and voice_timing:
             entry["voice_turn_timing"] = voice_timing

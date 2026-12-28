@@ -28,6 +28,7 @@ from voice_agent.metadata import VoiceJobClaims
 from voice_agent.stt_adapter import (
     STREAMING_STT_MODEL,
     STTConfigurationError,
+    build_human_leg_stt_request,
     build_stt,
     build_stt_request,
     build_user,
@@ -163,6 +164,121 @@ def test_a_failed_credential_lookup_is_a_credential_configuration_error(monkeypa
         build_stt(request=request, user=build_user(_claims()), vad=object())
 
     assert raised.value.code == ERROR_CODE_CREDENTIALS_UNAVAILABLE
+
+
+def test_streaming_stt_resolves_the_supplied_credential_binding(monkeypatch):
+    calls: list[tuple] = []
+
+    def resolve(provider, credential_name, user, *, model=None, capability=None):
+        calls.append((provider, credential_name, model, capability))
+        if (model, capability) != ("gpt-realtime", "realtime"):
+            raise RuntimeError(
+                "tenant credential is not authorized for an stt model call"
+            )
+        return CredentialResolution(
+            kwargs={"api_key": "realtime-key"},
+            uses_platform_credentials=False,
+            credential_name=credential_name,
+        )
+
+    monkeypatch.setattr(stt_adapter, "resolve_credentials", resolve)
+    request = build_human_leg_stt_request(
+        _claims(),
+        {
+            "engineMode": "realtime",
+            "realtime": {
+                "provider": "openai",
+                "model": "gpt-realtime",
+                "credentialName": "cred-openai",
+            },
+        },
+    )
+
+    adapter = build_stt(
+        request=request,
+        user=build_user(_claims()),
+        vad=object(),
+        credential_model="gpt-realtime",
+        credential_capability="realtime",
+    )
+
+    assert calls == [("openai", "cred-openai", "gpt-realtime", "realtime")]
+    assert isinstance(adapter, openai.STT)
+    assert adapter.model == "gpt-4o-mini-transcribe"
+
+
+def test_streaming_stt_resolves_a_gemini_realtime_credential_binding(monkeypatch):
+    calls: list[tuple] = []
+
+    def resolve(provider, credential_name, user, *, model=None, capability=None):
+        calls.append((provider, credential_name, model, capability))
+        if (model, capability) != (
+            "gemini-2.5-flash-native-audio-preview",
+            "realtime",
+        ):
+            raise RuntimeError(
+                "tenant credential is not authorized for an stt model call"
+            )
+        return CredentialResolution(
+            kwargs={"api_key": "gemini-key"},
+            uses_platform_credentials=False,
+            credential_name=credential_name,
+        )
+
+    monkeypatch.setattr(stt_adapter, "resolve_credentials", resolve)
+    request = build_human_leg_stt_request(
+        _claims(),
+        {
+            "engineMode": "realtime",
+            "realtime": {
+                "provider": "googlegemini",
+                "model": "gemini/gemini-2.5-flash-native-audio-preview",
+                "credentialName": "cred-gemini",
+            },
+        },
+    )
+
+    adapter = build_stt(
+        request=request,
+        user=build_user(_claims()),
+        vad=object(),
+        credential_model="gemini-2.5-flash-native-audio-preview",
+        credential_capability="realtime",
+    )
+
+    assert calls == [
+        (
+            "gemini",
+            "cred-gemini",
+            "gemini-2.5-flash-native-audio-preview",
+            "realtime",
+        )
+    ]
+    assert isinstance(adapter, GeminiSTT)
+    assert adapter.model == "gemini-3.5-transcribe-live"
+
+
+def test_without_a_credential_binding_stt_resolves_the_request_model_and_stt(
+    monkeypatch,
+):
+    calls: list[tuple] = []
+
+    def resolve(provider, credential_name, user, *, model=None, capability=None):
+        calls.append((provider, credential_name, model, capability))
+        return CredentialResolution(
+            kwargs={"api_key": "eleven-key"},
+            uses_platform_credentials=False,
+            credential_name=credential_name,
+        )
+
+    monkeypatch.setattr(stt_adapter, "resolve_credentials", resolve)
+    request = build_stt_request(_claims(), _settings())
+
+    build_stt(request=request, user=build_user(_claims()), vad=object())
+
+    assert calls == [
+        ("elevenlabs", "caller-stt-key", "scribe_v2_realtime", "stt")
+    ]
 
 
 def _stt_metrics(*, streamed: bool, audio_duration: float) -> metrics.STTMetrics:

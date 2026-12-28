@@ -29,6 +29,7 @@ const WidgetMessage = memo(function WidgetMessage({
   agentName: string;
 }) {
   const isAgent = turn.speaker === "agent";
+  const isHuman = turn.speaker === "human";
   const isWorking = !turn.text && Boolean(turn.toolCalls?.length || turn.skillCalls?.length);
 
   if (!turn.text && !isWorking) return <WidgetHandover turn={turn} />;
@@ -39,13 +40,15 @@ const WidgetMessage = memo(function WidgetMessage({
       <div className="vw-turn" data-speaker={turn.speaker}>
         <span
           className="vw-turn-avatar"
-          data-tone={isAgent ? "primary" : "neutral"}
+          data-tone={isAgent ? "primary" : isHuman ? "human" : "neutral"}
           aria-hidden="true"
         >
           {isAgent ? <WaveformIcon /> : <UserIcon />}
         </span>
         <div className="vw-turn-body">
-          <span className="vw-turn-name">{isAgent ? turn.agent?.name || agentName : "You"}</span>
+          <span className="vw-turn-name">
+            {isAgent ? turn.agent?.name || agentName : isHuman ? "Human executive" : "You"}
+          </span>
           {turn.skillCalls?.length ? (
             <div className="vw-chips">
               {turn.skillCalls.map((skill, index) => (
@@ -104,7 +107,13 @@ const lastFinalCaption = (turns: VoiceCaptionTurn[], agentName: string) => {
   for (let index = turns.length - 1; index >= 0; index -= 1) {
     const turn = turns[index];
     if (turn.isInterim || !turn.text) continue;
-    return `${turn.speaker === "agent" ? turn.agent?.name || agentName : "You"}: ${turn.text}`;
+    const label =
+      turn.speaker === "agent"
+        ? turn.agent?.name || agentName
+        : turn.speaker === "human"
+          ? "Human executive"
+          : "You";
+    return `${label}: ${turn.text}`;
   }
   return "";
 };

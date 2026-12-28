@@ -259,10 +259,13 @@ detection is not wired, so there is no `voicemail` outcome.
 
 Once connected, the worker switches to `PassiveAgent`: caller turns raise `StopResponse`,
 the chat bridge suppresses replies, and the human owns the rest of the call. The caller's
-audio and the human's audio flow through the gateway; post-handoff audio is not recorded
-and the human leg is not transcribed, so the transcript is partial. A
-`human_handoff` marker is persisted when the human takes over, and the UI shows
-"A person is handling this call" until the human hangs up.
+audio and the human's audio flow through the gateway; the room recorder keeps capturing
+the phone conversation throughout, and a human-leg transcriber saves both speakers'
+utterances to the same conversation (caller and human speaker metadata, with the
+`human_handoff` marker as the boundary) while the agent stays silent. A `human_handoff`
+marker is persisted when the human takes over, and the UI shows "A person is handling this
+call" until the human hangs up. When the human leaves or the handoff times out, the
+transcriber flushes first and the agent resumes.
 
 ## Call recording and consent
 
@@ -297,11 +300,17 @@ WorkspaceAPIs uses the same path for the owner's short-lived download link, and
 the tenant-retention job deletes the file, its status sidecar, and any older
 consent sidecar with the conversation.
 
-The recorder is the LiveKit Agents SDK's in-process `RecorderIO`: caller on the
-left channel, agent on the right, 48 kHz OGG/Opus. It runs on the worker's own
-encoder thread, so no Egress container, Redis, or extra server is required.
+The recorder is the LiveKit Agents SDK's in-process `RecorderIO` with a room-level
+input channel (caller and human tracks mixed on the left) and the agent output on
+the right, 48 kHz OGG/Opus. It runs on the worker's own encoder thread, so no
+Egress container, Redis, or extra server is required; escalation never detaches
+the recording, and a second human leg continues the same file and clock.
 Recording needs `AZURE_BLOB_STORAGE_CONNECTION_STRING`; the worker uploads the
 finalized file with bounded retries before the existing redaction pass runs.
+Human-leg transcription uses the configured pipeline STT, or for a realtime
+agent the provider's transcription model when derivable from its credential; when
+none is available it logs once and skips the transcript, leaving the call and
+recording untouched.
 A recorder failure never fails the call, and a worker crash before the upload
 loses that call's recording. Live speech and captions keep the actual values;
 when voice redaction is on,

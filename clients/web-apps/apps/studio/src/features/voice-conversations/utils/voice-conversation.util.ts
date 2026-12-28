@@ -18,6 +18,8 @@ import type {
 const TRANSCRIPT_KEY = "ui_transcript";
 const TIMING_KEY = "voice_turn_timing";
 const HANDOVER_KEY = "voice_handover";
+const SPEAKER_KEY = "voice_speaker";
+const HANDOFF_TRANSCRIPT_KEY = "voice_handoff_transcript";
 const AGENT_KEY = "agent";
 const KB_CONTEXT_OPEN = "[Knowledge Base Context]";
 const KB_CONTEXT_CLOSE = "[/Knowledge Base Context]";
@@ -240,7 +242,16 @@ export const toVoiceConversationTurns = (
         : message.content.trim();
     if (!text) continue;
     if (message.role === ConversationMessageSenderEnum.User) {
-      turns.push({ id: message.id, speaker: "caller", text, createdAt: message.createdOn });
+      const handoff = message.metadata?.[HANDOFF_TRANSCRIPT_KEY];
+      const isHuman =
+        message.metadata?.[SPEAKER_KEY] === "human" ||
+        (isRecord(handoff) && handoff.speaker === "human");
+      turns.push({
+        id: message.id,
+        speaker: isHuman ? "human" : "caller",
+        text,
+        createdAt: message.createdOn,
+      });
     } else if (message.role === ConversationMessageSenderEnum.Assistant) {
       const toolCalls = pendingToolCalls;
       pendingToolCalls = [];
