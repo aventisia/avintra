@@ -26,7 +26,7 @@ from livekit.agents import (
     StopResponse,
     llm,
 )
-from livekit.agents.voice.room_io import RoomOptions
+from livekit.agents.voice.room_io import AudioInputOptions, RoomOptions
 from livekit.plugins import silero
 from livekit.rtc import RemoteParticipant
 
@@ -113,6 +113,12 @@ from app.features.langgraph.services.handover_confirmation import (
 )
 from .llm_adapter import VoiceEngineLLM
 from .metadata import VoiceJobClaims
+from .noise_cancellation import (
+    STANDARD_MODE,
+    NoiseCancellation,
+    standard_requested,
+    start_noise_cancellation,
+)
 from .recording import (
     RecordingManager,
     recording_announcement,
@@ -348,6 +354,7 @@ class VoiceSession:
     agent_session: AgentSession | None = None
     handover: ManagerHandover | None = None
     vad: Any = None
+    noise_cancellation: NoiseCancellation | None = None
     handover_task: asyncio.Task[None] | None = None
     activation: AgentActivation | None = None
     realtime_items_wired: bool = False
@@ -2309,9 +2316,15 @@ async def _join(
         raise
 
 
-def _room_options(session: VoiceSession) -> RoomOptions:
+async def _room_options(session: VoiceSession) -> RoomOptions:
+    if standard_requested(session.claims, session.agent_settings):
+        session.noise_cancellation = await start_noise_cancellation(session.claims)
+    active = session.noise_cancellation
     return RoomOptions(
         participant_identity=session.caller_identity,
+        audio_input=AudioInputOptions(
+            noise_cancellation=active.audio_filter if active is not None else None
+        ),
         audio_output=True,
     )
 
@@ -2366,7 +2379,12 @@ def _publish_connection_timing(session: VoiceSession, engine: str) -> None:
         "agent_start_ms": elapsed(joined_at, ready_at),
         "total_ms": elapsed(session.started_at, ready_at),
     }
-    session.events.connection_timing(timing)
+    noise_cancellation = None
+    if session.agent_settings.get("noiseCancellation") == STANDARD_MODE:
+        noise_cancellation = (
+            STANDARD_MODE if session.noise_cancellation is not None else "none"
+        )
+    session.events.connection_timing(timing, noise_cancellation=noise_cancellation)
     logger.info(
         "[voice-timing] connection engine=%s room=%s dispatch_wait_ms=%s "
         "connect_ms=%s settings_ms=%s caller_join_ms=%s agent_start_ms=%s total_ms=%s",
@@ -2670,12 +2688,13 @@ async def run_pipeline_session(session: VoiceSession) -> None:
 
     try:
         session.opening_pending = opening_expected(session)
+        room_options = await _room_options(session)
         if not await _start_agent_session(
             session,
             session.agent_session.start(
                 agent=Agent(instructions=""),
                 room=session.ctx.room,
-                room_options=_room_options(session),
+                room_options=room_options,
                 record=False,
             ),
         ):
@@ -2790,6 +2809,7 @@ async def run_realtime_session(
 
     try:
         session.opening_pending = opening_expected(session)
+        room_options = await _room_options(session)
         if not await _start_agent_session(
             session,
             session.agent_session.start(
@@ -2799,7 +2819,7 @@ async def run_realtime_session(
                     tools=tools,
                 ),
                 room=session.ctx.room,
-                room_options=_room_options(session),
+                room_options=room_options,
                 record=False,
             ),
         ):
@@ -3050,6 +3070,9 @@ async def _finish(session: VoiceSession) -> None:
                 timeout=AGENT_SESSION_CLOSE_TIMEOUT_SECONDS,
             ),
         )
+    noise_cancellation = getattr(session, "noise_cancellation", None)
+    if noise_cancellation is not None:
+        noise_cancellation.release()
     if session.pipeline_bridge is not None:
         await _close_logged(
             session,

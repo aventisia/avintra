@@ -6,11 +6,15 @@ import type { VoiceNoiseCancellation, VoiceSessionError } from "../types/voice-s
  * Maps the resolved noise-cancellation mode to browser capture constraints.
  *
  * IMPORTANT NOTE: echo cancellation stays on in every mode; without it the
- * agent hears its own playback as caller speech.
+ * agent hears its own playback as caller speech. `standard` filters the call on
+ * the server, so browser suppression stays off: filtering twice distorts speech.
  */
 export const captureOptionsFor = (mode: VoiceNoiseCancellation): AudioCaptureOptions => {
-  const enhanced = mode === "auto";
-  return { noiseSuppression: enhanced, echoCancellation: true, autoGainControl: enhanced };
+  return {
+    noiseSuppression: mode === "auto",
+    echoCancellation: true,
+    autoGainControl: mode === "auto" || mode === "standard",
+  };
 };
 
 const microphoneError = (code: string, message: string): VoiceSessionError => ({

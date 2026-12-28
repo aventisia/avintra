@@ -182,16 +182,16 @@ switch, shown only in pipeline mode. It is the same
 setting the generic node panel lists under Voice Sessions. Only pipeline
 sessions apply it; realtime sessions use the provider's turn detection and
 ignore the saved value. A node saved before the switch existed shows it on but
-runs with it off until its next save stores the on default. Noise cancellation
-is limited to `none` and `auto`:
+runs with it off until its next save stores the on default. The Noise
+cancellation card applies to both engines:
 
 - `auto` maps to browser noise suppression, echo cancellation, and auto gain
   control in `@avplatform/voice-client`.
 - `none` keeps echo cancellation on and turns browser noise suppression and auto
   gain control off.
-- `standard` and `telephony` are rejected at publish until the self-hosted
-  server-side noise-cancellation decision lands. They are not offered in the
-  builder.
+- `standard` keeps only the caller's voice on the server. Phone calls, and calls past the
+  server's limit, run unfiltered; the test call shows whether the filter is on.
+- `telephony` is rejected at publish and not offered in the builder.
 
 A live call starts only from the latest published version of an agent. Once a
 newer version is published, the settings request for an older published version

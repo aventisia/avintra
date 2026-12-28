@@ -320,14 +320,18 @@ class VoiceSessionEvents:
             question=question,
         )
 
-    def connection_timing(self, timing: dict[str, int | None]) -> None:
-        """Publish the startup stages once the agent session is ready to talk."""
+    def connection_timing(
+        self, timing: dict[str, int | None], *, noise_cancellation: str | None = None
+    ) -> None:
+        """Publish the startup stages, and whether a requested noise filter is running."""
 
+        extra = {} if noise_cancellation is None else {"noiseCancellation": noise_cancellation}
         self._emit(
             "timing",
             stage="connection",
             durationMs=timing.get("total_ms"),
             voice_connection_timing=timing,
+            **extra,
         )
 
     def user_state(self, state: str, *, at: float | None = None) -> None:

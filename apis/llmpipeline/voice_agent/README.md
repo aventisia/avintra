@@ -381,6 +381,6 @@ runtime accept exactly the same providers.
 - Pronunciation aliases are appended to the realtime instructions, including the
   scripted introduction, because a speech-to-speech model has no TTS text path
   to rewrite.
-- Enhanced noise cancellation (`standard` / `telephony`) is not wired in the
-  worker. WorkspaceAPIs rejects both modes at publish, so only `none` and `auto`
-  reach a session; the browser capture constraints follow the resolved mode.
+- `standard` noise cancellation runs in the worker for both engines
+  (`noise_cancellation.py`); `telephony` is rejected at publish. See
+  [Noise cancellation](../app/features/voice_sessions/README.md#noise-cancellation).

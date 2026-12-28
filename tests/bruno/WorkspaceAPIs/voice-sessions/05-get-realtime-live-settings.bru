@@ -21,7 +21,7 @@ script:post-response {
     expect(settings.engineMode).to.equal("realtime");
     expect(settings.realtime.provider).to.be.a("string").and.not.equal("");
     expect(settings.realtime.model).to.be.a("string").and.not.equal("");
-    expect(["none", "auto"]).to.include(settings.noiseCancellation);
+    expect(["none", "auto", "standard"]).to.include(settings.noiseCancellation);
   });
 }
 

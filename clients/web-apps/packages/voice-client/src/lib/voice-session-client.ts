@@ -169,9 +169,7 @@ export class VoiceSessionClient {
       ambienceUrl: session.ambienceUrl || null,
       activeAgent: session.agent ?? null,
     });
-    this._captureOptions = captureOptionsFor(
-      session.noiseCancellation === "auto" ? "auto" : "none",
-    );
+    this._captureOptions = captureOptionsFor(session.noiseCancellation);
     this._latency = this._measureLatency
       ? new VoiceTurnLatencyMeter({
           conversationId: session.conversationId,
