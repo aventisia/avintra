@@ -38,7 +38,10 @@ from app.features.langgraph.tools.voice.voice_tools import (
     END_CALL_TOOL_NAME,
     end_call,
 )
-from app.features.llm_providers.llm_kb_retrieval import search_knowledge
+from app.features.llm_providers.llm_kb_retrieval import (
+    KnowledgeBaseLookupError,
+    search_knowledge,
+)
 
 from .chat_bridge import (
     KnowledgePrefetcher,
@@ -59,6 +62,10 @@ KNOWLEDGE_SYSTEM_INSTRUCTION = (
     "question. If the result does not answer it, say so instead of searching again."
 )
 KNOWLEDGE_EMPTY_RESULT = "No matching knowledge base content was found."
+KNOWLEDGE_FAILED_RESULT = (
+    "Knowledge base lookup failed. Tell the caller you could not check the "
+    "knowledge base instead of saying the topic is unknown."
+)
 KNOWLEDGE_REPEAT_RESULT = (
     "No further knowledge base results. Answer the caller with what you have."
 )
@@ -331,17 +338,28 @@ class RealtimeToolBridge:
                 content = KNOWLEDGE_REPEAT_RESULT
             else:
                 content = await search_knowledge(query, self._request, self._user)
+        except KnowledgeBaseLookupError as exc:
+            logger.warning(
+                "[voice-agent] knowledge search failed conversation=%s error=%s",
+                self._claims.conversation_id,
+                type(exc).__name__,
+            )
+            status = TOOL_STATUS_ERROR
+            content = KNOWLEDGE_FAILED_RESULT
         except Exception:
             logger.exception(
                 "[voice-agent] knowledge search failed conversation=%s",
                 self._claims.conversation_id,
             )
             status = TOOL_STATUS_ERROR
+            content = KNOWLEDGE_FAILED_RESULT
+        else:
+            content = content or KNOWLEDGE_EMPTY_RESULT
 
-        content = content or KNOWLEDGE_EMPTY_RESULT
         logger.info(
-            "[voice-agent] knowledge search source=%s took_ms=%d conversation=%s",
+            "[voice-agent] knowledge search source=%s status=%s took_ms=%d conversation=%s",
             source,
+            status,
             round((time.perf_counter() - started_at) * 1000),
             self._claims.conversation_id,
         )

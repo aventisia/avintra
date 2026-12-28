@@ -218,8 +218,14 @@ at most one live search. `retrieve_and_inject_kb_context` also caches
 the context block per tenant, environment, KB selection and normalized query
 (`KB_CONTEXT_CACHE_TTL_SECONDS`, `KB_CONTEXT_CACHE_MAX_ENTRIES`); repeated
 questions skip both the embedding call and the vector query, and a KB edit stays
-stale for at most the TTL. The TTS first segment may also cut at a clause boundary
-from 8 characters instead of 12, so audio starts on a short lead-in.
+stale for at most the TTL. A failed lookup is not cached: the log warning names
+the knowledge base and cause, the realtime tool returns an explicit lookup-failed
+result with an error tool record, and pipeline and chat requests inject a
+model-only failure note instead of silently omitting context. A successful search
+with no matching chunks still returns `No matching knowledge base content was
+found.` with a successful tool record. The TTS first segment may also cut at a
+clause boundary from 8 characters instead of 12, so audio starts on a short
+lead-in.
 
 ## Escalation to a person
 
@@ -371,7 +377,9 @@ runtime accept exactly the same providers.
 - With `knowledgeBase.names` set, `search_knowledge` is registered and the model
   is told to search once before a product answer. An interim transcript warms the
   same prefetcher the pipeline uses, so a matching search returns the warm result;
-  a second live search in the same caller turn is refused. Memory summarization
+  a second live search in the same caller turn is refused. A lookup failure
+  returns an explicit lookup-failed result and records the call as failed, while a
+  successful search with no matching chunks records success. Memory summarization
   arrives in a later phase.
 - With `skills` set, the configured skill instructions (including uploaded
   `SKILL.md` files) are resolved for the call's tenant, environment, and space

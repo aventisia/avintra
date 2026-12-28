@@ -1,4 +1,5 @@
 # KB (Knowledge Base) retrieval utilities for augmenting LLM requests with relevant context chunks
+import re
 from collections import OrderedDict
 from datetime import datetime, timezone
 from time import monotonic
@@ -18,6 +19,7 @@ from app.features.llm_providers.llm_providers_schemas import LLMMessage, LLMRequ
 from app.features.litellm.core.provider_registry import normalize_provider
 from app.features.vector_stores.vector_stores_factory import get_vector_store
 from app.features.vector_stores.vector_stores_schemas import QueryDocRequest
+from app.utils.errors import one_line, redact_secrets
 
 
 class _ContextCache:
@@ -55,6 +57,44 @@ class _ContextCache:
 
 
 _kb_context_cache = _ContextCache()
+
+
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+class KnowledgeBaseLookupError(Exception):
+    """A selected knowledge base could not be searched."""
+
+
+def _log_safe(text: object, *, redact: bool = False) -> str:
+    value = str(text)
+    if redact:
+        value = redact_secrets(value)
+    return one_line(_CONTROL_CHARS.sub(" ", value)).strip()
+
+
+def _lookup_failed(
+    kb_names: list[str], cause: str, env_type: str
+) -> KnowledgeBaseLookupError:
+    names = _log_safe(", ".join(kb_names)) or "(none)"
+    cause = _log_safe(cause, redact=True)
+    logger.warning(
+        "[KB-RETRIEVAL] Knowledge base lookup failed kb_names=%s env=%s cause=%s",
+        names,
+        normalize_env_type(env_type),
+        cause,
+    )
+    return KnowledgeBaseLookupError(f"Knowledge base lookup failed for {names}: {cause}")
+
+
+def kb_lookup_failed_context() -> str:
+    return (
+        f"{KB_CONTEXT_OPEN}\n"
+        "Knowledge base lookup failed, so the selected knowledge bases could not be "
+        "checked. Tell the user you could not check the knowledge base instead of "
+        "saying it has no matching information.\n"
+        f"{KB_CONTEXT_CLOSE}"
+    )
 
 
 def clear_kb_context_cache() -> None:
@@ -201,6 +241,7 @@ async def _resolve_kb_embedding_configs(
                  OR lower(store_cred."EnvType"::text) = :env_type
              )
             WHERE kb."TenantId" = :tenant_id
+              AND kb."IsDisabled" = false
               AND lower(kb."EnvType"::text) = :env_type
               AND kb."Name"::text IN :kb_names
             """
@@ -237,9 +278,10 @@ async def _resolve_kb_embedding_configs(
         kb_name for kb_name in unique_kb_names if kb_name not in best_by_name
     ]
     if missing_kb_names:
-        raise ValueError(
-            "One or more kb_names are missing, disabled, or not accessible "
-            f"for this tenant in the '{normalized_env}' environment."
+        raise _lookup_failed(
+            missing_kb_names,
+            "missing, disabled, or not accessible for this tenant",
+            normalized_env,
         )
 
     ordered_configs: list[dict] = []
@@ -268,10 +310,9 @@ async def search_knowledge(query: str, llm_request: LLMRequest, user: User) -> s
     ``kb_names`` and return them as a formatted context block.
 
     Defaults: vector_store=pgvector, embedding_provider=openai,
-    embedding_model=text-embedding-3-small. Uses ``llm_request.credential_name``
-    as the embedding credential (supports BYOK). Returns an empty string when
-    nothing is found or retrieval fails, so callers can continue without KB
-    context instead of failing the request.
+    embedding_model=text-embedding-3-small. Raises ``KnowledgeBaseLookupError``
+    when a selected knowledge base cannot be searched. Returns an empty string
+    only when retrieval succeeded and matched no chunks.
     """
     query_text = (query or "").strip()
     if not query_text:
@@ -284,9 +325,10 @@ async def search_knowledge(query: str, llm_request: LLMRequest, user: User) -> s
         logger.debug("[KB-RETRIEVAL] Cache hit for a repeated query.")
         return cached_context
 
+    kb_names = llm_request.kb_names or []
     try:
         kb_configs = await _resolve_kb_embedding_configs(
-            kb_names=llm_request.kb_names or [],
+            kb_names=kb_names,
             tenant_id=str(user.tenant_id),
             env_type=user.env_type,
         )
@@ -299,29 +341,24 @@ async def search_knowledge(query: str, llm_request: LLMRequest, user: User) -> s
 
             # Iterate through each KB configuration
             for kb_config in kb_configs:
+                kb_name = kb_config["kb_name"]
                 store_type = kb_config.get("vector_store")
 
-                # Guard: skip if vector store not defined
+                # Guard: fail if vector store not defined
                 if not store_type:
-                    logger.warning(
-                        "[KB-RETRIEVAL] Unsupported vector store '%s' for kb_name=%s. Skipping.",
-                        kb_config["vector_store"],
-                        kb_config["kb_name"],
+                    raise _lookup_failed(
+                        [kb_name], "vector store is not configured", user.env_type
                     )
-                    continue
 
                 try:
                     # Dynamically initialize the appropriate vector store backend
                     vector_store = get_vector_store(store_type, db)
                 except Exception as e:
-                    # Fail gracefully if store init fails (do not block other KBs)
-                    logger.warning(
-                        "[KB-RETRIEVAL] Failed to initialize vector store '%s' for kb_name=%s. Error: %s",
-                        store_type,
-                        kb_config["kb_name"],
-                        str(e),
-                    )
-                    continue
+                    raise _lookup_failed(
+                        [kb_name],
+                        f"vector store initialization failed: {str(e) or type(e).__name__}",
+                        user.env_type,
+                    ) from None
 
                 store_credential = _resolve_kb_credential(
                     kb_config, "store_credential_name", llm_request.credential_name
@@ -336,7 +373,7 @@ async def search_knowledge(query: str, llm_request: LLMRequest, user: User) -> s
                     embedding_provider=kb_config["embedding_provider"],
                     embedding_model=kb_config["embedding_model"],
                     query=query_text,
-                    kb_names=[kb_config["kb_name"]],
+                    kb_names=[kb_name],
                     top_k=llm_request.top_k or 5,
                     score_threshold=(
                         llm_request.source_threshold
@@ -352,16 +389,15 @@ async def search_knowledge(query: str, llm_request: LLMRequest, user: User) -> s
                 )
 
                 # Execute semantic search against vector store
-                result = await vector_store.query_document(query_doc_request, user)
+                try:
+                    result = await vector_store.query_document(query_doc_request, user)
+                except Exception as e:
+                    raise _lookup_failed(
+                        [kb_name], str(e) or type(e).__name__, user.env_type
+                    ) from None
 
-                # Handle query errors per KB (non-blocking)
                 if result.error:
-                    logger.warning(
-                        "[KB-RETRIEVAL] query_document returned an error for kb_name=%s: %s",
-                        kb_config["kb_name"],
-                        result.error,
-                    )
-                    continue
+                    raise _lookup_failed([kb_name], result.error, user.env_type)
 
                 # Aggregate retrieved chunks
                 all_chunks.extend(result.chunks)
@@ -380,17 +416,21 @@ async def search_knowledge(query: str, llm_request: LLMRequest, user: User) -> s
         _kb_context_cache.put(cache_key, context_str)
         return context_str
 
+    except KnowledgeBaseLookupError:
+        raise
     except Exception as exc:
-        logger.warning(f"[KB-RETRIEVAL] Failed to retrieve KB context: {exc} — continuing without KB context.")
-        return ""
+        raise _lookup_failed(
+            kb_names, str(exc) or type(exc).__name__, user.env_type
+        ) from None
 
 
 # Main: Query the knowledge base and return its context block for LLMRequest
 async def retrieve_kb_context(llm_request: LLMRequest, user: User) -> str:
     """
     Queries the knowledge base using the LLM request's input as the query and
-    returns the retrieved chunks as a formatted context block. Returns an empty
-    string on any error so callers can continue without KB context.
+    returns the retrieved chunks as a formatted context block. Raises
+    ``KnowledgeBaseLookupError`` when a selected knowledge base cannot be
+    searched, and returns an empty string only when nothing matched.
     """
     query_text = _extract_query_from_input(llm_request)
     if not query_text:
@@ -404,9 +444,12 @@ async def retrieve_kb_context(llm_request: LLMRequest, user: User) -> str:
 async def retrieve_and_inject_kb_context(llm_request: LLMRequest, user: User) -> None:
     """
     Retrieves the context block for the LLM request's input and injects it into
-    ``llm_request.input`` in-place. Silently skips on any error to avoid
-    blocking the LLM call.
+    ``llm_request.input`` in-place. On a lookup failure, injects a model-only
+    note saying the lookup failed instead of blocking the LLM call.
     """
-    context_str = await retrieve_kb_context(llm_request, user)
+    try:
+        context_str = await retrieve_kb_context(llm_request, user)
+    except KnowledgeBaseLookupError:
+        context_str = kb_lookup_failed_context()
     if context_str:
         inject_kb_context(llm_request, context_str)

@@ -39,6 +39,7 @@ from app.features.langgraph.services.chat_service import ChatService
 from app.features.langgraph.services.conversation_service import ConversationService
 from app.features.langgraph.skills.skill_registry import SkillRegistry
 from app.features.langgraph.tools.tool_registry import ToolRegistry
+from app.features.llm_providers.llm_kb_retrieval import KnowledgeBaseLookupError
 from voice_agent import chat_bridge, llm_adapter
 from voice_agent.chat_bridge import (
     VOICE_APPROVAL_APOLOGY,
@@ -758,6 +759,32 @@ class TestKnowledgeBasePrefetch:
         assert engine.requests[0].input.startswith("[Knowledge Base Context]")
         assert engine.requests[0].input.endswith("what is the refund policy?")
         assert frames[-1].kind == "done"
+
+    def test_a_failed_lookup_injects_a_failure_note_and_still_answers(
+        self, monkeypatch
+    ):
+        _patch_session(monkeypatch, _FakeSession())
+
+        async def retrieve(request, user):
+            raise KnowledgeBaseLookupError("credential refused")
+
+        engine = _FakeEngine(
+            [_Chunk("delta", "I could not check that."), _Chunk("done", "")]
+        )
+        bridge = VoiceChatBridge(
+            _claims(),
+            _agent_settings(),
+            service=engine,
+            retrieve_kb=retrieve,
+        )
+
+        frames = _collect(bridge.stream_turn("what is the refund policy?"))
+
+        assert engine.requests[0].input.startswith("[Knowledge Base Context]")
+        assert "Knowledge base lookup failed" in engine.requests[0].input
+        assert engine.requests[0].input.endswith("what is the refund policy?")
+        assert [frame.kind for frame in frames] == ["delta", "done"]
+        assert frames[0].text == "I could not check that."
 
     def test_a_changed_final_retrieves_again(self, monkeypatch):
         _patch_session(monkeypatch, _FakeSession())

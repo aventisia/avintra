@@ -11,11 +11,15 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 from uuid import UUID
+
+import pytest
 
 from app.features.auth.authenticated_user import User
 from app.features.llm_providers import llm_kb_retrieval
 from app.features.llm_providers.llm_kb_retrieval import (
+    KnowledgeBaseLookupError,
     _resolve_kb_credential,
     _resolve_kb_embedding_configs,
     _resolve_kb_embedding_credential,
@@ -246,6 +250,7 @@ class TestKbConfigSql:
         }
 
         sql = str(statement)
+        assert 'kb."IsDisabled" = false' in sql
         assert 'embed_cred."Name"::text AS embedding_credential_name' in sql
         assert 'store_cred."Name"::text AS store_credential_name' in sql
         for alias, id_column in (
@@ -258,6 +263,32 @@ class TestKbConfigSql:
             assert f'{alias}."IsDisabled" = false' in sql
             assert f'lower({alias}."Scope"::text) = \'tenant\'' in sql
             assert f'lower({alias}."EnvType"::text) = :env_type' in sql
+
+
+class TestKbConfigMissing:
+    def test_missing_kb_error_names_the_missing_kb_and_env(self, monkeypatch):
+        warning = MagicMock()
+        monkeypatch.setattr(llm_kb_retrieval.logger, "warning", warning)
+        session = _FakeSession([])
+        monkeypatch.setattr(
+            llm_kb_retrieval,
+            "get_db_session_context",
+            lambda _name: _FakeSessionContext(session),
+        )
+
+        with pytest.raises(KnowledgeBaseLookupError):
+            asyncio.run(
+                _resolve_kb_embedding_configs(
+                    ["Leave_Policy"], tenant_id="tenant-1", env_type="Prod"
+                )
+            )
+
+        rendered = "\n".join(
+            call.args[0] % call.args[1:] for call in warning.call_args_list
+        )
+        assert "[KB-RETRIEVAL] Knowledge base lookup failed" in rendered
+        assert "Leave_Policy" in rendered
+        assert "prod" in rendered
 
 
 class TestSearchKnowledgeCredentials:
