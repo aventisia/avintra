@@ -2,6 +2,12 @@ export type VoiceSessionMode = "test" | "live";
 
 export type VoiceNoiseCancellation = "none" | "auto" | "standard";
 
+/**
+ * The server filter of a `standard` call: `learning` until it knows the caller's voice,
+ * `behind` while the server is too busy to filter, `off` when it did not start.
+ */
+export type VoiceNoiseFilterStatus = "learning" | "on" | "behind" | "off";
+
 export type VoiceSessionRequest = {
   flowVersionId: string;
   mode: VoiceSessionMode;
@@ -150,8 +156,8 @@ export type VoiceCallSnapshot = {
   handover: VoiceHandoverState | null;
   /** Worker startup timing; null until the session reports ready. */
   connectionTiming: VoiceConnectionTiming | null;
-  /** Whether the server filter of a `standard` call runs; null when the agent does not ask for it. */
-  isNoiseFilterActive: boolean | null;
+  /** What the server noise filter is doing now; null when the agent does not ask for it. */
+  noiseFilterStatus: VoiceNoiseFilterStatus | null;
   /** Final session duration reported before close; null while the call runs. */
   sessionDurationMs: number | null;
 };
@@ -367,7 +373,13 @@ export type VoiceServerEvent =
       interrupted?: boolean;
       voiceTurnTiming?: VoiceTurnTiming;
       voiceConnectionTiming?: VoiceConnectionTiming;
-      isNoiseFilterActive?: boolean;
+      noiseFilterStatus?: VoiceNoiseFilterStatus;
+      timestamp?: number;
+    }
+  | {
+      type: "noise_cancellation.state";
+      conversationId: string;
+      status: VoiceNoiseFilterStatus;
       timestamp?: number;
     }
   | {
