@@ -187,8 +187,8 @@ export const PublishFlowCard = ({
           <WarningIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warn" />
           <p>
             {unpublishedManagerNames.length === 1
-              ? `Manager agent "${unpublishedManagerNames[0]}" is unpublished. Publishing this agent will still succeed, but calls cannot hand over to it until it is published.`
-              : `These manager agents are unpublished: ${unpublishedManagerNames.join(", ")}. Publishing this agent will still succeed, but calls cannot hand over to them until they are published.`}
+              ? `Agent2Agent handover: "${unpublishedManagerNames[0]}" is unpublished. You can still publish this agent, but calls cannot hand over to it until it is published.`
+              : `Agent2Agent handover: ${unpublishedManagerNames.join(", ")} are unpublished. You can still publish this agent, but calls cannot hand over to them until they are published.`}
           </p>
         </div>
       )}

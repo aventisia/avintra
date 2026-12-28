@@ -53,17 +53,6 @@ export const getVoiceAgentOptions = (
   return [...options.values()].sort((first, second) => first.name.localeCompare(second.name));
 };
 
-/** Voice agent options whose names contain the typed search text, ignoring case. */
-export const filterManagerAgentOptions = (
-  options: ManagerAgentOption[],
-  query: string,
-): ManagerAgentOption[] => {
-  const normalizedQuery = query.trim().toLowerCase();
-  return normalizedQuery
-    ? options.filter((option) => option.name.toLowerCase().includes(normalizedQuery))
-    : options;
-};
-
 /** The selected manager ids, reading the legacy single id when the array is absent. */
 export const normalizeManagerTargets = (value: unknown, legacyValue?: unknown): string[] => {
   const targets = Array.isArray(value)
@@ -86,42 +75,6 @@ export const syncManagerAgents = (values: Record<string, unknown>): void => {
   );
   values[VOICE_FIELDS.managerAgents] = targets;
   values[VOICE_FIELDS.managerAgent] = targets[0] ?? "";
-};
-
-/** Adds one manager to the selected set, ignoring duplicates and the cap. */
-export const addManagerTarget = (targets: string[], id: string): string[] =>
-  !id || targets.includes(id) || targets.length >= MAX_MANAGER_TARGETS ? targets : [...targets, id];
-
-/** Removes one manager from the selected set. */
-export const removeManagerTarget = (targets: string[], id: string): string[] =>
-  targets.filter((target) => target !== id);
-
-/** Replaces one selected manager, ignoring a duplicate or an invalid index. */
-export const replaceManagerTarget = (targets: string[], index: number, id: string): string[] => {
-  if (!id || index < 0 || index >= targets.length || targets.includes(id)) return targets;
-  const next = [...targets];
-  next[index] = id;
-  return next;
-};
-
-/** Stored manager ids that no longer resolve to a pickable option. */
-export const getStaleManagerIds = (options: ManagerAgentOption[], targets: string[]): string[] => {
-  const available = new Set(options.map((option) => option.id));
-  return targets.filter((id) => !available.has(id));
-};
-
-/** One stored manager id's display name, falling back to the id. */
-export const getManagerAgentName = (options: ManagerAgentOption[], id: string): string =>
-  options.find((option) => option.id === id)?.name ?? id;
-
-/** One manager option's display label, marking unpublished agents. */
-export const getManagerAgentOptionLabel = (option: ManagerAgentOption): string =>
-  option.isPublished ? option.name : `${option.name} (unpublished)`;
-
-/** One stored manager id's display label, marking unpublished agents and falling back to the id. */
-export const getManagerAgentLabel = (options: ManagerAgentOption[], id: string): string => {
-  const option = options.find((candidate) => candidate.id === id);
-  return option ? getManagerAgentOptionLabel(option) : id;
 };
 
 /** Selected manager ids that currently resolve to an unpublished Voice agent. */

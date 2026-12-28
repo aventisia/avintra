@@ -82,8 +82,8 @@
       "direction": "Input",
       "type": "text",
       "name": "__ManagerAgent__Voice",
-      "label": "Manager Agent",
-      "description": "Published Voice Agent flow id this agent hands work over to. Leave empty for no manager.",
+      "label": "Agent2Agent Handover (first agent)",
+      "description": "Published Voice Agent flow id this agent hands calls over to. Leave empty for no handover.",
       "defaultValue": "",
       "required": false,
       "category": "Conversation"
@@ -92,8 +92,8 @@
       "direction": "Input",
       "type": "string-array",
       "name": "__ManagerAgents__Voice",
-      "label": "Manager Agents",
-      "description": "Ordered published Voice Agent flow ids this agent can hand work over to.",
+      "label": "Agent2Agent Handover",
+      "description": "Ordered published Voice Agent flow ids this agent can hand calls over to.",
       "defaultValue": [],
       "required": false,
       "category": "Conversation"

@@ -2,19 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import type { AgentTableDto } from "../../dtos/agent-table.dto";
 import {
-  MAX_MANAGER_TARGETS,
-  addManagerTarget,
-  filterManagerAgentOptions,
-  getManagerAgentLabel,
-  getManagerAgentName,
-  getManagerAgentOptionLabel,
   getManagerTargetsFromFlowObject,
-  getStaleManagerIds,
   getUnpublishedManagerNames,
   getVoiceAgentOptions,
   normalizeManagerTargets,
-  removeManagerTarget,
-  replaceManagerTarget,
   syncManagerAgents,
 } from "../voice-handover.util";
 
@@ -81,23 +72,6 @@ describe("getVoiceAgentOptions", () => {
   });
 });
 
-describe("filterManagerAgentOptions", () => {
-  const options = [
-    { id: "voice-a", name: "Accounts", isPublished: true },
-    { id: "voice-b", name: "Billing", isPublished: true },
-  ];
-
-  it("filters names by the typed text, ignoring case", () => {
-    expect(filterManagerAgentOptions(options, " bill ")).toEqual([
-      { id: "voice-b", name: "Billing", isPublished: true },
-    ]);
-  });
-
-  it("returns every option for an empty query", () => {
-    expect(filterManagerAgentOptions(options, "  ")).toEqual(options);
-  });
-});
-
 describe("normalizeManagerTargets", () => {
   it("keeps the array, trims duplicates, and caps at ten", () => {
     expect(normalizeManagerTargets([" manager-a ", "manager-b", "manager-a"], "")).toEqual([
@@ -122,22 +96,7 @@ describe("normalizeManagerTargets", () => {
 });
 
 describe("manager target helpers", () => {
-  it("adds one manager without duplicates or beyond the cap", () => {
-    const ten = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
-    expect(addManagerTarget([], "manager-a")).toEqual(["manager-a"]);
-    expect(addManagerTarget(["manager-a"], "manager-a")).toEqual(["manager-a"]);
-    expect(addManagerTarget(ten, "k")).toHaveLength(MAX_MANAGER_TARGETS);
-    expect(addManagerTarget(ten, "k")).toEqual(ten);
-  });
-
-  it("removes and replaces selected managers", () => {
-    expect(removeManagerTarget(["a", "b"], "a")).toEqual(["b"]);
-    expect(replaceManagerTarget(["a", "b"], 0, "c")).toEqual(["c", "b"]);
-    expect(replaceManagerTarget(["a", "b"], 1, "a")).toEqual(["a", "b"]);
-    expect(replaceManagerTarget(["a", "b"], 2, "c")).toEqual(["a", "b"]);
-  });
-
-  it("resolves stored manager names, marks unpublished agents, and flags unavailable targets", () => {
+  it("names the selected agents that are unpublished", () => {
     const options = getVoiceAgentOptions(
       [
         voiceAgent({ id: "voice-a-v1", refId: "voice-a", name: "Accounts" }),
@@ -146,13 +105,7 @@ describe("manager target helpers", () => {
       CURRENT_FLOW_ID,
     );
 
-    expect(getManagerAgentName(options, "voice-a")).toBe("Accounts");
-    expect(getManagerAgentLabel(options, "voice-a")).toBe("Accounts");
-    expect(getManagerAgentLabel(options, "draft")).toBe("Draft (unpublished)");
-    expect(getManagerAgentLabel(options, "missing")).toBe("missing");
-    expect(getManagerAgentOptionLabel(options[1])).toBe("Draft (unpublished)");
     expect(getUnpublishedManagerNames(options, ["voice-a", "draft"])).toEqual(["Draft"]);
-    expect(getStaleManagerIds(options, ["voice-a", "draft", "missing"])).toEqual(["missing"]);
   });
 
   it("reads manager targets from a saved Voice AI node", () => {
