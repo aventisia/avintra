@@ -22,7 +22,7 @@ from ..core.litellm_service import litellm_service
 from ..core.provider_registry import get_credit_service_type, should_post_usage, validate_model
 from ..core.schemas import EmbeddingRequest, EmbeddingResponse
 from app.features.llm_providers.provider_dispatcher import decide
-from . import openai_embeddings
+from . import gemini_embeddings, openai_embeddings
 
 
 def _normalize_input(input_value) -> list[str]:
@@ -56,8 +56,9 @@ class EmbeddingService:
         start = time.perf_counter()
 
         try:
-            if req.provider == "openai":
-                embeddings, input_tokens = await openai_embeddings.embed(req, texts, user)
+            if req.provider in ("openai", "gemini"):
+                adapter = openai_embeddings if req.provider == "openai" else gemini_embeddings
+                embeddings, input_tokens = await adapter.embed(req, texts, user)
             else:
                 result = await self._litellm.embed(
                     req,
