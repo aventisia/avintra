@@ -102,7 +102,7 @@ public class TimeTriggerExecutionJob : IJob
                 createdJobs.Add(new Job()
                 {
                     TenantId = triggerFlowVersion.TenantId,
-                    SpaceId = triggerFlowVersion.FlowVersion?.SpaceId ?? triggerFlowVersion.FlowVersion?.Flow?.SpaceId ?? trigger.SpaceId,
+                    SpaceId = triggerFlowVersion.FlowVersion?.Flow?.SpaceId,
                     FlowVersionId = triggerFlowVersion.FlowVersionId,
                     FlowVersionHistoryId = latestFlowVersionHistoryId,
                     TriggerType = TriggerTypesEnum.Time,

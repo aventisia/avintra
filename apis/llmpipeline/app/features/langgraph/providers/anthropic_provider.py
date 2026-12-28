@@ -47,7 +47,7 @@ def normalize_anthropic_model_id(model: str) -> str:
 
 
 # IMPORTANT NOTE: agents store a "medium" effort even when no builder chose it, so Claude gets an
-# effort only from Home chat, where the user picks it per message; agent support needs an explicit opt-in.
+# effort only from Home chat, voice or callers that opt in with apply_reasoning_effort; Chat AI needs an explicit opt-in.
 HOME_CHAT_ACTION = "LandingChat"
 
 _CLAUDE_FAMILY_FIRST = re.compile(
@@ -90,6 +90,8 @@ def anthropic_effort_kwargs(model: str, reasoning_effort: str | None) -> dict[st
 def create_anthropic_model(
     llm_request: LLMRequest,
     user: User,
+    *,
+    apply_reasoning_effort: bool = False,
 ) -> ChatAnthropic:
     """
     Create Anthropic chat model using BYOK or platform credentials.
@@ -205,7 +207,9 @@ def create_anthropic_model(
         **anthropic_effort_kwargs(
             llm_request.model,
             llm_request.reasoning_effort
-            if llm_request.action == HOME_CHAT_ACTION or llm_request.is_voice_agent
+            if llm_request.action == HOME_CHAT_ACTION
+            or llm_request.is_voice_agent
+            or apply_reasoning_effort
             else None,
         ),
     )

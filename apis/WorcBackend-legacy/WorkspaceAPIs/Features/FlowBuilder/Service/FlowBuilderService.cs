@@ -568,6 +568,10 @@ public class FlowBuilderService : IFlowBuilderService
             _logger.LogWarning(ex, "Publish blocked by flow access restriction for flow version {FlowVersionId}.", publishFlowVersionDto.Id);
             serviceResponse.Update(ex.Message, 403, false);
         }
+        catch (FlowValidationException ex)
+        {
+            serviceResponse.Update(ex.Message, 400, false);
+        }
         catch (OperationCanceledException)
         {
             // The browser closed the request, so nobody receives this response; keep the log quiet.
@@ -907,11 +911,11 @@ public class FlowBuilderService : IFlowBuilderService
         }
     }
 
-    private static string GetPublishFailureDetail(Exception ex)
+    internal static string GetPublishFailureDetail(Exception ex)
     {
         // IMPORTANT NOTE: only messages written for the user may reach the browser or the progress
         // channel; an unexpected EF/JSON exception can expose internal type or column detail.
-        if (ex is ResourceFlowAccessDeniedException ||
+        if (ex is ResourceFlowAccessDeniedException or FlowValidationException ||
             ex.Message.StartsWith("Cannot publish:", StringComparison.Ordinal))
         {
             return ex.Message;

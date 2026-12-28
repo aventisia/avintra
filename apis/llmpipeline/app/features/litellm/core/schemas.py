@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .legacy_byok import LegacyByokWarningModel
 
@@ -58,6 +58,23 @@ class V2ChatMessage(BaseModel):
     content: str
 
 
+class ToolAction(BaseModel):
+    action: str
+    approval: Literal["auto", "human"]
+
+
+class ToolConfig(BaseModel):
+    tool: str
+    credential_name: Optional[str] = None
+    credential_id: Optional[str] = None
+    credential_type: Optional[str] = None
+    credential_personal: bool = False
+    user_tool_id: Optional[str] = None
+    mentioned: bool = False
+    actions: list[ToolAction]
+    source: Optional[Literal["custom", "platform"]] = None
+
+
 class LLMGenerationRequest(LegacyByokWarningModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -68,6 +85,8 @@ class LLMGenerationRequest(LegacyByokWarningModel):
     stream: Optional[bool] = False
     is_json_output: Optional[bool] = False
     json_schema: Optional[Union[str, dict]] = None
+    tool_config: Optional[list[ToolConfig]] = None
+    is_chat_agent: Optional[bool] = False
     # LiteLLM / OpenAI-compatible extras
     stop: Optional[Union[str, list[str]]] = None
     seed: Optional[int] = None
@@ -91,6 +110,15 @@ class LLMGenerationRequest(LegacyByokWarningModel):
     conversation_id: Optional[str] = None
     is_temp_chat: bool = False
 
+    @field_validator("tool_config", mode="before")
+    @classmethod
+    def _ignore_legacy_object_tool_config(cls, value):
+        # IMPORTANT NOTE: pre-tools flow runners sent an object-shaped config
+        # that v2 ignored; keep those requests on the no-tools path.
+        if isinstance(value, dict):
+            return None
+        return value
+
     @model_validator(mode="after")
     def _validate_json_output(self) -> "LLMGenerationRequest":
         # JSON output mode is valid on its own (provider JSON mode) even when no
@@ -105,6 +133,9 @@ class LLMGenerationResponse(BaseModel):
     provider: str
     model: str
     output: Union[str, dict, list, Any]
+    tools: Optional[list[dict]] = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     status: Literal[
         "completed", "failed", "in_progress", "cancelled", "queued", "incomplete"
     ] = "completed"
@@ -115,6 +146,9 @@ class LLMGenerationResponse(BaseModel):
     time_taken: Optional[float] = 0.0
     input_tokens: Optional[int] = 0
     input_cached_tokens: Optional[int] = 0
+    cache_write_tokens: Optional[int] = Field(
+        default=0, exclude_if=lambda value: not value
+    )
     output_tokens: Optional[int] = 0
     output_reasoning_tokens: Optional[int] = 0
     is_json_output: Optional[bool] = False

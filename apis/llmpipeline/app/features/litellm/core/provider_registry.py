@@ -220,8 +220,18 @@ PROVIDER_MODEL_MAP: dict[str, dict[str, dict[str, str | None]]] = {
         "text-embedding-3-small": {"service": "OpenAIEmbedding3Small"},
     },
     "anthropic": {
-        "claude-4.5-sonnet-20250929": {"input": "Claude45SonnetInput", "output": "Claude45SonnetOutput", "cache": "Claude45SonnetCached"},
-        "claude-4.5-haiku-20251001": {"input": "Claude45HaikuInput", "output": "Claude45HaikuOutput", "cache": "Claude45HaikuCached"},
+        "claude-4.5-sonnet-20250929": {
+            "input": "Claude45SonnetInput",
+            "output": "Claude45SonnetOutput",
+            "cache": "Claude45SonnetCached",
+            "cache_write": "CustomCacheWriteService",
+        },
+        "claude-4.5-haiku-20251001": {
+            "input": "Claude45HaikuInput",
+            "output": "Claude45HaikuOutput",
+            "cache": "Claude45HaikuCached",
+            "cache_write": "CustomCacheWriteService",
+        },
     },
     "gemini": {
         "gemini-2.5-flash": {"input": "Gemini25FlashInput", "output": "Gemini25FlashOutput", "cache": "Gemini25FlashCached"},
@@ -273,8 +283,9 @@ def get_models_for_provider(provider: str) -> list[str]:
 def get_credit_service_type(provider: str, model: str, kind: str) -> str | None:
     """Return the backend `CreditServicesEnum` name for a model usage kind.
 
-    `kind` is one of "input" / "output" / "cache" for chat models, or "service"
-    for embedding models. Returns None when no backend enum is defined.
+    `kind` is one of "input" / "output" / "cache" / "cache_write" for chat
+    models, or "service" for embedding models. Returns None when no backend
+    enum is defined.
     """
     provider = normalize_provider(provider)
     model_map = (PROVIDER_MODEL_MAP.get(provider) or {}).get(model)

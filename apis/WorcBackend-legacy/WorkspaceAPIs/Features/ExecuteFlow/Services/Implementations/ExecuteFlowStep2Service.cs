@@ -171,7 +171,7 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
                 {
                     UserId = flowExecutionArgs.UserId,
                     TenantId = flowExecutionArgs.TenantId,
-                    SpaceId = job.SpaceId,
+                    SpaceId = job.FlowVersion?.Flow?.SpaceId,
                     AccessToken = flowExecutionArgs.AccessToken ?? string.Empty,
                     AppBaseUrl = _environmentConfig.AppBaseUrl,
                     EnvType = flowExecutionArgs.EnvType
@@ -290,7 +290,7 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
                 {
                     UserId = flowExecutionArgs.UserId,
                     TenantId = flowExecutionArgs.TenantId,
-                    SpaceId = job.SpaceId,
+                    SpaceId = job.FlowVersion?.Flow?.SpaceId,
                     AccessToken = flowExecutionArgs.AccessToken ?? string.Empty,
                     AppBaseUrl = _environmentConfig.AppBaseUrl,
                     EnvType = flowExecutionArgs.EnvType

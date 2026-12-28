@@ -159,7 +159,7 @@ public class WebhookController : BaseApiController
         var job = new Job
         {
             TenantId = trigger.TenantId,
-            SpaceId = firstLinked?.FlowVersion?.SpaceId ?? firstLinked?.FlowVersion?.Flow?.SpaceId ?? trigger.SpaceId,
+            SpaceId = firstLinked?.FlowVersion?.Flow?.SpaceId,
             FlowVersionId = flowVersionId.Value,
             TriggerType = TriggerTypesEnum.Webhook,
             RefId = triggerId,

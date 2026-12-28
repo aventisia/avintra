@@ -1,0 +1,65 @@
+meta {
+  name: v2 llm generate - tools (gemini)
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{LLMPIPELINE_API_BASE_URL}}/v2/llm/generate
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "provider": "googlegemini",
+    "model": "gemini-2.5-flash",
+    "input": "You must call the translate_text tool exactly once with text \"Hello\" and language \"French\", then reply with the translation.",
+    "tool_config": [
+      {
+        "tool": "translate",
+        "credential_name": "",
+        "actions": [
+          {
+            "action": "text",
+            "approval": "auto"
+          }
+        ]
+      }
+    ],
+    "is_json_output": false,
+    "json_schema": null,
+    "max_output_tokens": 200,
+    "credential_name": "",
+    "stream": false,
+    "ref_type": "Agent",
+    "ref_id": "1e26b863-7998-46b1-a217-20acd74277eb",
+    "ref_name": "Test Notification",
+    "action": "AgentExecution"
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+tests {
+  test("runs the configured tool on gemini and returns its call and result", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.provider).to.equal("gemini");
+    expect(body.output).to.be.a("string").and.not.equal("");
+    expect(body.tools).to.be.an("array").and.not.be.empty;
+    const call = body.tools[0];
+    expect(call).to.have.property("tool_call_id");
+    expect(call.name).to.equal("translate_text");
+    expect(call).to.have.property("args");
+    expect(call).to.have.property("content");
+    expect(call.status).to.equal("success");
+  });
+}

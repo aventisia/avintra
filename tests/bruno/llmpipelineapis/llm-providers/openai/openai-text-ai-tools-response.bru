@@ -1,0 +1,67 @@
+meta {
+  name: openai - text ai response with auto tools
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{LLMPIPELINE_API_BASE_URL}}/llm/generate
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "provider": "openai",
+    "model": "gpt-4o-mini",
+    "input": "You must call the translate_text tool exactly once with text \"Hello\" and language \"French\", then reply with the translation.",
+    "files": null,
+    "tool_config": [
+      {
+        "tool": "translate",
+        "credential_name": "",
+        "actions": [
+          {
+            "action": "text",
+            "approval": "auto"
+          }
+        ]
+      }
+    ],
+    "is_chat_agent": false,
+    "is_voice_agent": false,
+    "is_json_output": false,
+    "json_schema": null,
+    "max_output_tokens": 200,
+    "credential_name": "",
+    "stream": false,
+    "ref_type": "Platform",
+    "ref_id": "",
+    "ref_name": "",
+    "action": "imporve_prompt"
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+tests {
+  test("runs the configured tool and returns its call and result", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.output).to.be.a("string").and.not.equal("");
+    expect(body.tools).to.be.an("array").and.not.be.empty;
+    const call = body.tools[0];
+    expect(call).to.have.property("tool_call_id");
+    expect(call.name).to.equal("translate_text");
+    expect(call).to.have.property("args");
+    expect(call).to.have.property("content");
+    expect(call.status).to.equal("success");
+  });
+}

@@ -460,7 +460,7 @@ public class OrchestratorHub : Hub
                 Status = JobStatusEnum.Created,
                 Priority = JobPriorityEnum.Normal,
                 TenantId = tenantId,
-                SpaceId = agent.SpaceId ?? agent.Flow?.SpaceId,
+                SpaceId = agent.Flow?.SpaceId,
                 TriggerType = TriggerTypesEnum.Manual,
             };
 
