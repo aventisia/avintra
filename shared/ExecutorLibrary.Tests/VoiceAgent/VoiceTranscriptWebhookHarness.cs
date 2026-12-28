@@ -246,7 +246,7 @@ public static class VoiceTranscriptWebhookHarness
             AssertEqual(null, VoiceAgentGraphHelpers.RedactTranscriptWebhookSecret(null));
         });
 
-        failures += RunCase("W7 request building and route result parsing stay bounded and safe", () =>
+        failures += RunCase("W7 request building stays bounded and safe", () =>
         {
             var conversationId = Guid.Parse("66666666-6666-6666-6666-666666666666");
             var spaceId = Guid.Parse("77777777-7777-7777-7777-777777777777");
@@ -287,29 +287,6 @@ public static class VoiceTranscriptWebhookHarness
                 AssertEqual("prod", liveRequest.Headers.GetValues("X-Env-Type").Single());
                 AssertTrue(!liveRequest.Headers.Contains("X-Space-Id"));
             }
-
-            var delivered = VoiceTranscriptWebhookHelpers.ParseWebhookResult(
-                """{"delivered":true,"outcome":"sent","error_code":null}""");
-            AssertTrue(delivered is not null);
-            AssertEqual(true, delivered!.Value.Delivered);
-            AssertEqual("sent", delivered.Value.Outcome);
-            AssertEqual(null, delivered.Value.ErrorCode);
-
-            var rejected = VoiceTranscriptWebhookHelpers.ParseWebhookResult(
-                """{"DELIVERED":false,"OUTCOME":"blocked_target","ERROR_CODE":"blocked_target"}""");
-            AssertTrue(rejected is not null);
-            AssertEqual(false, rejected!.Value.Delivered);
-            AssertEqual("blocked_target", rejected.Value.Outcome);
-            AssertEqual("blocked_target", rejected.Value.ErrorCode);
-
-            AssertTrue(VoiceTranscriptWebhookHelpers.ParseWebhookResult("not-json") is null);
-            AssertTrue(VoiceTranscriptWebhookHelpers.ParseWebhookResult("") is null);
-            AssertTrue(VoiceTranscriptWebhookHelpers.ParseWebhookResult(null) is null);
-
-            AssertEqual("invalid_response", VoiceTranscriptWebhookHelpers.GetDeliveryFailureCode(true, 200, null));
-            AssertEqual("blocked_target", VoiceTranscriptWebhookHelpers.GetDeliveryFailureCode(false, 400, null));
-            AssertEqual("delivery_rejected", VoiceTranscriptWebhookHelpers.GetDeliveryFailureCode(false, 502, null));
-            AssertEqual("receiver_error", VoiceTranscriptWebhookHelpers.GetDeliveryFailureCode(false, 400, "receiver_error"));
         });
 
         failures += RunCase("W8 dispatcher scopes ownership and skips ineligible flows", () =>
@@ -318,11 +295,14 @@ public static class VoiceTranscriptWebhookHarness
         failures += RunCase("W9 dispatcher sends one request with recorded test mode and metadata", () =>
             RunDispatcherDeliveryCase().GetAwaiter().GetResult());
 
-        failures += RunCase("W10 dispatcher swallows delivery failures with a single attempt", () =>
+        failures += RunCase("W10 dispatcher swallows hand-off failures without resending", () =>
             RunDispatcherFailureCases().GetAwaiter().GetResult());
 
         failures += RunCase("W11 flow load redacts the signing secret unless the caller can edit", () =>
             RunFlowLoadRedactionCase().GetAwaiter().GetResult());
+
+        failures += RunCase("W12 version history detail and clone redact the secret unless the caller can edit", () =>
+            RunVersionHistoryRedactionCase().GetAwaiter().GetResult());
 
         Console.WriteLine($"\nVoice transcript webhook results: {(failures == 0 ? "ALL PASSED" : $"{failures} FAILED")}");
         return failures;
@@ -439,6 +419,83 @@ public static class VoiceTranscriptWebhookHarness
         var ownerLoad = await LoadAs(creatorId, ResourceAccessTypeEnum.View);
         AssertEqual(ResourceAccessTypeEnum.Owner, ownerLoad.AccessLevel);
         AssertEqual("plain-transcript-secret-1234", VoiceAgentGraphHelpers.GetTranscriptWebhookSecret(ownerLoad.ReactFlowObject));
+    }
+
+    private static async Task RunVersionHistoryRedactionCase()
+    {
+        const string secret = "plain-transcript-secret-1234";
+        var flow = new Flow
+        {
+            Id = Guid.NewGuid(),
+            Type = FlowTypesEnum.VoiceAgent,
+            Name = "Support Agent",
+            CreatedByUserId = Guid.NewGuid(),
+        };
+        var history = new FlowVersionHistory
+        {
+            Id = Guid.NewGuid(),
+            FlowVersion = new FlowVersion { Id = Guid.NewGuid(), FlowId = flow.Id, Flow = flow },
+            ReactFlowObject = WebhookGraph(true, "https://hooks.example.com/transcript", secret),
+            CreatedOn = DateTimeOffset.UtcNow,
+            LastModifiedOn = DateTimeOffset.UtcNow,
+        };
+
+        foreach (var canEdit in new[] { false, true })
+        {
+            FlowVersion? cloned = null;
+            var historyRepo = CreateProxy<IFlowVersionHistoryRepo>((method, args) => method.Name switch
+            {
+                "GetByConditionAsync" => QueryInMemory(
+                    new[] { history },
+                    (Expression<Func<FlowVersionHistory, bool>>)args![0]!),
+                "InsertAsync" => Task.CompletedTask,
+                _ => throw new NotSupportedException(method.Name),
+            });
+            var flowRepo = CreateProxy<IFlowRepo>((method, args) => method.Name switch
+            {
+                "GetByConditionAsync" => QueryInMemory(
+                    Array.Empty<Flow>(),
+                    (Expression<Func<Flow, bool>>)args![0]!),
+                "InsertAsync" => Task.CompletedTask,
+                _ => throw new NotSupportedException(method.Name),
+            });
+            var flowVersionRepo = CreateProxy<IFlowVersionRepo>((method, args) =>
+            {
+                if (method.Name != "InsertAsync")
+                    throw new NotSupportedException(method.Name);
+                cloned = (FlowVersion)args![0]!;
+                return Task.CompletedTask;
+            });
+            var unitOfWork = CreateProxy<IUnitOfWork>((method, _) => method.Name switch
+            {
+                "get_FlowVersionHistoryRepo" => historyRepo,
+                "get_FlowRepo" => flowRepo,
+                "get_FlowVersionRepo" => flowVersionRepo,
+                "SaveAsync" => Task.FromResult(true),
+                _ => throw new NotSupportedException(method.Name),
+            });
+            var accessService = CreateProxy<IResourceUserAccessService>((method, _) => method.Name switch
+            {
+                "GetResourceAccessAsync" => Task.FromResult<(bool HasAccess, ResourceAccessTypeEnum? AccessLevel)>(
+                    (canEdit, canEdit ? ResourceAccessTypeEnum.Edit : ResourceAccessTypeEnum.View)),
+                _ => throw new NotSupportedException(method.Name),
+            });
+            var service = new FlowVersionHistoryService(
+                NullLogger<FlowVersionHistoryService>.Instance,
+                unitOfWork,
+                new HttpContextAccessor { HttpContext = new DefaultHttpContext() },
+                new EnvironmentConfig(),
+                accessService);
+            var expected = canEdit ? secret : null;
+
+            var detail = await service.GetByIdAsync(history.Id);
+            AssertEqual(200, detail.StatusCode, detail.Message);
+            AssertEqual(expected, VoiceAgentGraphHelpers.GetTranscriptWebhookSecret(detail.Data!.ReactFlowObject));
+
+            await service.CloneFlowAsync(new FlowVersionHistoryDto { Id = history.Id });
+            AssertTrue(cloned is not null);
+            AssertEqual(expected, VoiceAgentGraphHelpers.GetTranscriptWebhookSecret(cloned!.ReactFlowObject));
+        }
     }
 
     private static async Task RunDispatcherScopingAndSkipCases()
@@ -565,20 +622,8 @@ public static class VoiceTranscriptWebhookHarness
 
         var failureResponses = new (string Name, Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Respond)[]
         {
-            ("blocked target", (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
-            {
-                Content = new StringContent(
-                    """{"delivered":false,"outcome":"blocked","error_code":"blocked_target"}"""),
-            })),
+            ("blocked target", (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest))),
             ("upstream failure", (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway))),
-            ("malformed success body", (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("not-json"),
-            })),
-            ("undelivered response", (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"delivered":false,"outcome":"failed"}"""),
-            })),
             ("transport failure", (_, _) => Task.FromException<HttpResponseMessage>(
                 new HttpRequestException("boom"))),
             ("timeout", (_, _) => Task.FromException<HttpResponseMessage>(
@@ -711,7 +756,7 @@ public static class VoiceTranscriptWebhookHarness
             respond ??= (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    """{"delivered":true,"outcome":"delivered"}""",
+                    """{"accepted":true}""",
                     Encoding.UTF8,
                     "application/json"),
             });

@@ -50,7 +50,7 @@ public interface IVoiceSessionService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Triggers one best-effort transcript webhook delivery for a worker-bound voice conversation at session end.
+    /// Triggers the best-effort transcript webhook for a worker-bound voice conversation at session end.
     /// </summary>
     Task<ServiceResponse<bool>> DispatchTranscriptWebhookAsync(
         Guid conversationId,
@@ -571,7 +571,7 @@ public sealed class VoiceSessionService : IVoiceSessionService
         try
         {
             // IMPORTANT NOTE: the worker waits only a few seconds for this signal, so the
-            // single outbound attempt must not be cancelled when that request disconnects.
+            // hand-off to llmpipeline must not be cancelled when that request disconnects.
             var found = await _transcriptWebhookDispatcher.DispatchAsync(
                 tenantId,
                 _userId,

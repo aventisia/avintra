@@ -4,7 +4,9 @@ import {
 } from "@/utils/voice-redaction/voice-redaction.util";
 import {
   VOICE_WEBHOOK_SECRET_MIN_LENGTH,
+  VOICE_WEBHOOK_SECRET_REFERENCE_MESSAGE,
   isVoiceWebhookHttpsUrl,
+  isVoiceWebhookSecretReference,
   isVoiceWebhookSecretValid,
 } from "@/utils/voice-webhook/voice-webhook.util";
 
@@ -240,7 +242,10 @@ const getPrivacyReadiness = (values: FormValues) => {
       return { hint: "Enter a valid HTTPS webhook URL.", isReady: false };
   }
 
-  if (!isVoiceWebhookSecretValid(values[VOICE_FIELDS.transcriptWebhookSecret]))
+  const secret = values[VOICE_FIELDS.transcriptWebhookSecret];
+  if (isVoiceWebhookSecretReference(secret))
+    return { hint: VOICE_WEBHOOK_SECRET_REFERENCE_MESSAGE, isReady: false };
+  if (!isVoiceWebhookSecretValid(secret))
     return {
       hint: `Signing secret must be at least ${VOICE_WEBHOOK_SECRET_MIN_LENGTH} characters.`,
       isReady: false,

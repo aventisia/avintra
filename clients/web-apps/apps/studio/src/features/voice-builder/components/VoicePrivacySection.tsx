@@ -201,20 +201,22 @@ export const VoicePrivacySection = ({
             />
           }
         >
-          <div className={cn("space-y-3", !webhookEnabled && "hidden")}>
-            <WebhookUrlInput disabled={!webhookEnabled || readOnly} />
+          <div className={cn("space-y-3", !webhookEnabled && !webhookSecret && "hidden")}>
+            <div className={cn(!webhookEnabled && "hidden")}>
+              <WebhookUrlInput disabled={!webhookEnabled || readOnly} />
+            </div>
             <div className="space-y-1.5">
               <VoiceWebhookSecretField
                 name={VOICE_FIELDS.transcriptWebhookSecret}
                 label={VOICE_WEBHOOK_SECRET_LABEL}
                 description={VOICE_WEBHOOK_SECRET_DESCRIPTION}
-                disabled={!webhookEnabled || readOnly}
+                disabled={readOnly}
               />
             </div>
-            <p className="text-hint text-muted-foreground">
-              Sent once after each call ends, including test calls; carries call metadata only,
-              never transcript content. Redirects and private targets are blocked. Failures are
-              logged and never interrupt the call.
+            <p className={cn("text-hint text-muted-foreground", !webhookEnabled && "hidden")}>
+              Sent after each call ends, including test calls; carries call metadata only, never
+              transcript content. Temporary failures are retried. Redirects and private targets are
+              blocked. Failures are logged and never interrupt the call.
             </p>
           </div>
         </VoiceStage>

@@ -1,10 +1,10 @@
 namespace WorkspaceAPIs.Features.VoiceSessions.Service;
 
-/// <summary>Makes one best-effort transcript webhook delivery attempt for a finished voice call.</summary>
+/// <summary>Hands the transcript webhook notification of a finished voice call to llmpipeline.</summary>
 public interface IVoiceTranscriptWebhookDispatcher
 {
     /// <summary>
-    /// Sends one attempt with the flow's optional signing secret through llmpipeline, swallowing failures.
+    /// Sends the flow's optional signing secret to llmpipeline, which delivers in the background; failures are swallowed.
     /// Returns false only when the worker-bound voice conversation does not exist.
     /// </summary>
     Task<bool> DispatchAsync(
@@ -148,31 +148,20 @@ public sealed class VoiceTranscriptWebhookDispatcher : IVoiceTranscriptWebhookDi
         try
         {
             using var response = await httpClient.SendAsync(request, cancellationToken);
-            var status = (int)response.StatusCode;
-            var result = response.IsSuccessStatusCode
-                ? VoiceTranscriptWebhookHelpers.ParseWebhookResult(
-                    await response.Content.ReadAsStringAsync(cancellationToken))
-                : null;
-
-            if (!response.IsSuccessStatusCode || result?.Delivered != true)
+            if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning(
-                    "Transcript webhook delivery failed. ConversationId={ConversationId} TenantId={TenantId} Host={Host} Status={StatusCode} Outcome={Outcome} ErrorCode={ErrorCode}",
+                    "Transcript webhook dispatch rejected. ConversationId={ConversationId} TenantId={TenantId} Host={Host} Status={StatusCode}",
                     conversationId,
                     tenantId,
                     host,
-                    status,
-                    result?.Outcome,
-                    VoiceTranscriptWebhookHelpers.GetDeliveryFailureCode(
-                        response.IsSuccessStatusCode,
-                        status,
-                        result?.ErrorCode));
+                    (int)response.StatusCode);
             }
         }
         catch (OperationCanceledException)
         {
             _logger.LogWarning(
-                "Transcript webhook delivery timed out. ConversationId={ConversationId} TenantId={TenantId} Host={Host}",
+                "Transcript webhook dispatch timed out. ConversationId={ConversationId} TenantId={TenantId} Host={Host}",
                 conversationId,
                 tenantId,
                 host);
@@ -180,7 +169,7 @@ public sealed class VoiceTranscriptWebhookDispatcher : IVoiceTranscriptWebhookDi
         catch (Exception exception)
         {
             _logger.LogWarning(
-                "Transcript webhook delivery transport failed. ConversationId={ConversationId} TenantId={TenantId} Host={Host} Error={ErrorType}",
+                "Transcript webhook dispatch transport failed. ConversationId={ConversationId} TenantId={TenantId} Host={Host} Error={ErrorType}",
                 conversationId,
                 tenantId,
                 host,

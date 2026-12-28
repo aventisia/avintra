@@ -4,17 +4,17 @@ import {
   VOICE_WEBHOOK_SECRET_DESCRIPTION,
   VOICE_WEBHOOK_SECRET_LABEL,
   VOICE_WEBHOOK_SECRET_PLACEHOLDER,
-  getVoiceWebhookSecret,
   isVoiceWebhookHttpsUrl,
+  isVoiceWebhookSecretReference,
   isVoiceWebhookSecretValid,
 } from "../voice-webhook.util";
 
 describe("voice webhook helpers", () => {
-  it("reads optional plain-text signing secrets exactly as entered", () => {
-    expect(getVoiceWebhookSecret(" super-secret-value ")).toBe(" super-secret-value ");
-    expect(getVoiceWebhookSecret("   ")).toBe("   ");
-    expect(getVoiceWebhookSecret({ credential_name: "Billing signer" })).toBe("");
-    expect(getVoiceWebhookSecret(null)).toBe("");
+  it("tells a legacy vault reference apart from a plain-text secret", () => {
+    expect(isVoiceWebhookSecretReference({ credential_name: "Billing signer" })).toBe(true);
+    expect(isVoiceWebhookSecretReference("super-secret-value")).toBe(false);
+    expect(isVoiceWebhookSecretReference("")).toBe(false);
+    expect(isVoiceWebhookSecretReference(null)).toBe(false);
   });
 
   it("accepts empty or 16+ character secrets", () => {
@@ -46,7 +46,7 @@ describe("voice webhook helpers", () => {
     expect(VOICE_WEBHOOK_SECRET_LABEL).toBe("Signing secret(optional, min 16 chars)");
     expect(VOICE_WEBHOOK_SECRET_PLACEHOLDER).toBe("At least 16 characters");
     expect(VOICE_WEBHOOK_SECRET_DESCRIPTION).toBe(
-      "When set, each delivery is HMAC-SHA256 signed. Verify the X-Lyzr-Signature header (t=…,v1=…) by recomputing the digest over `${timestamp}.${rawBody}` with this secret.",
+      "When set, each delivery is HMAC-SHA256 signed. Verify the X-Avintra-Signature header (t=…,v1=…) by recomputing the digest over `${timestamp}.${rawBody}` with this secret.",
     );
   });
 });
