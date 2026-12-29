@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import re
 
-from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
+from anthropic import APIStatusError, AsyncAnthropic, DefaultAsyncHttpxClient
 
 from app.core.config import settings
-from app.features.llm_providers.llm_providers_utils import extract_error_message
+from app.features.llm_providers.llm_providers_utils import MAX_ERROR_MESSAGE_CHARS, extract_error_message
 from app.utils.errors import one_line, redact_secrets
 
 GENERATION_TIMEOUT_SECONDS = 600.0
@@ -18,7 +18,8 @@ _CATALOG_MODEL_ID = re.compile(
 )
 
 
-def normalize_base_url(base_url: str | None) -> str:
+def normalize_anthropic_base_url(base_url: str | None) -> str:
+    """Return the base URL without a trailing /v1, because the SDK appends /v1/messages itself."""
     raw = (base_url or "").strip() or settings.CLAUDE_API_URL.strip() or "https://api.anthropic.com"
     base = raw.rstrip("/")
     if base.endswith("/v1/messages"):
@@ -26,9 +27,6 @@ def normalize_base_url(base_url: str | None) -> str:
     elif base.endswith("/v1"):
         base = base[: -len("/v1")]
     return base.rstrip("/") or raw.rstrip("/")
-
-
-normalize_anthropic_base_url = normalize_base_url
 
 
 def normalize_anthropic_model_id(model: str) -> str:
@@ -57,12 +55,13 @@ def build_client(
     http_client=None,
     anthropic_version: str | None = None,
 ) -> AsyncAnthropic:
+    """Build the Anthropic client for one request with the caller's key."""
     # IMPORTANT NOTE: retries stay off; a retry would repeat a billed request.
     # IMPORTANT NOTE: the stored URL receives the customer's key, so a redirect must never forward it to another address.
     # IMPORTANT NOTE: explicit key and base URL keep the SDK from falling back to platform environment variables.
     return AsyncAnthropic(
         api_key=api_key or "",
-        base_url=normalize_base_url(base_url),
+        base_url=normalize_anthropic_base_url(base_url),
         timeout=timeout,
         max_retries=0,
         http_client=http_client or DefaultAsyncHttpxClient(follow_redirects=False),
@@ -70,11 +69,26 @@ def build_client(
     )
 
 
+def _stream_error_message(error: APIStatusError) -> str:
+    detail = error.body.get("error") if isinstance(error.body, dict) else None
+    message = detail.get("message") if isinstance(detail, dict) else None
+    if isinstance(message, str) and message.strip() and len(message) <= MAX_ERROR_MESSAGE_CHARS:
+        return message
+    return "The provider reported an error while answering."
+
+
 def readable_error(error: Exception, api_key: str | None) -> str:
-    return one_line(redact_secrets(extract_error_message(error), api_key))
+    """Return a one-line provider error message with the API key hidden."""
+    # IMPORTANT NOTE: an error sent mid-answer keeps HTTP status 200, and its text is only in the event body.
+    if isinstance(error, APIStatusError) and error.status_code == 200:
+        message = _stream_error_message(error)
+    else:
+        message = extract_error_message(error)
+    return one_line(redact_secrets(message, api_key))
 
 
 def split_data_uri(value: str) -> tuple[str, str]:
+    """Split a data URI or bare base64 string into MIME type and payload."""
     if value.startswith("data:"):
         header, _, payload = value.partition(",")
         mime = header[len("data:"):].split(";", 1)[0] or "application/octet-stream"
@@ -82,15 +96,12 @@ def split_data_uri(value: str) -> tuple[str, str]:
     return "application/octet-stream", value
 
 
-def _model_id(model: str) -> str:
-    return normalize_anthropic_model_id(model)
-
-
 def model_capabilities(model: str) -> dict[str, bool]:
+    """Return the thinking and message features the model supports."""
     from litellm.llms.anthropic.common_utils import AnthropicModelInfo
     from litellm.utils import supports_mid_conversation_system
 
-    model_id = _model_id(model)
+    model_id = normalize_anthropic_model_id(model)
     if not model_id:
         return {
             "adaptive_thinking": False,
@@ -119,9 +130,10 @@ def model_capabilities(model: str) -> dict[str, bool]:
 
 
 def supports_reasoning_effort(model: str) -> bool:
+    """Return whether the model accepts a reasoning effort."""
     from litellm.utils import get_supported_openai_params
 
-    model_id = _model_id(model)
+    model_id = normalize_anthropic_model_id(model)
     if not model_id:
         return False
     try:
@@ -132,9 +144,10 @@ def supports_reasoning_effort(model: str) -> bool:
 
 
 def supports_effort_level(model: str, level: str) -> bool:
+    """Return whether the model accepts this effort level."""
     from litellm.llms.anthropic.common_utils import AnthropicModelInfo
 
-    model_id = _model_id(model)
+    model_id = normalize_anthropic_model_id(model)
     if not model_id:
         return False
     return AnthropicModelInfo.supports_model_capability(
