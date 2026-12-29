@@ -9,7 +9,7 @@ import { FormField } from "@/components/card-dialog/FormField";
 import { StatusLine } from "@/components/card-dialog/StatusLine";
 
 import { getMyProfileInfo } from "../../apis/my-account-apis";
-import { useDefineProfilePasswordForm } from "../../hooks/useDefineProfilePasswordForm";
+import { useDefineProfilePasswordForm } from "../../hooks/useDefineProfilePasswordForm.hook";
 import { useProfilePasswordFormMutation } from "../../hooks/useProfilePasswordFormMutation";
 import type { AccountTabProps } from "../../types/account-tab.type";
 import type { PwdZodSchema } from "../../types/pwd-zod-schema";
@@ -51,22 +51,20 @@ export const SecurityTab = ({ footerSlot }: AccountTabProps) => {
 
   if (hasPassword === null) return null;
 
-  return (
-    <PasswordForm
-      key={hasPassword ? "change" : "set"}
-      hasPassword={hasPassword}
-      footerSlot={footerSlot}
-      onPasswordSet={() => setHasPassword(true)}
-    />
-  );
+  if (!hasPassword) {
+    return (
+      <p className="text-[13px] text-muted-foreground">
+        This account doesn't have a password yet. Sign out, then enter your email on the sign-in
+        screen and choose Set a password. We'll email you a code to confirm it.
+      </p>
+    );
+  }
+
+  return <PasswordForm footerSlot={footerSlot} />;
 };
 
-const PasswordForm = ({
-  hasPassword,
-  footerSlot,
-  onPasswordSet,
-}: AccountTabProps & { hasPassword: boolean; onPasswordSet: () => void }) => {
-  const { form, isDirty } = useDefineProfilePasswordForm(hasPassword);
+const PasswordForm = ({ footerSlot }: AccountTabProps) => {
+  const { form, isDirty } = useDefineProfilePasswordForm();
   const { mutate, isPending } = useProfilePasswordFormMutation();
   const fieldId = useId();
   const formId = `${fieldId}-form`;
@@ -75,24 +73,16 @@ const PasswordForm = ({
   const { errors } = form.formState;
   const logoffFromOtherSessions = form.watch("logoffFromOtherSessions");
 
-  const fields = hasPassword
-    ? PASSWORD_FIELDS
-    : PASSWORD_FIELDS.filter((field) => field.name !== "oldPwd");
-
-  const labelFor = (field: PasswordField) =>
-    !hasPassword && field.name === "newPwd" ? "Password" : field.label;
-
   const handleSubmit = form.handleSubmit((formData: z.infer<typeof PwdZodSchema>) =>
     mutate(
       {
-        oldPwd: formData.oldPwd ?? "",
+        oldPwd: formData.oldPwd,
         newPwd: formData.newPwd,
         logoffFromOtherSessions: formData.logoffFromOtherSessions,
       },
       {
         onSuccess: () => {
           form.reset();
-          if (!hasPassword) onPasswordSet();
         },
       },
     ),
@@ -102,14 +92,14 @@ const PasswordForm = ({
     <>
       <form id={formId} onSubmit={handleSubmit} noValidate>
         <fieldset disabled={isPending} className="grid gap-4 sm:grid-cols-2">
-          {fields.map((field) => {
+          {PASSWORD_FIELDS.map((field) => {
             const inputId = `${fieldId}-${field.name}`;
             const error = errors[field.name]?.message;
             return (
               <div key={field.name} className={field.className}>
                 <FormField
                   htmlFor={inputId}
-                  label={labelFor(field)}
+                  label={field.label}
                   error={error}
                   hint={
                     field.hint && (
@@ -173,13 +163,7 @@ const PasswordForm = ({
                 disabled={!isDirty || isPending}
                 isBusy={isPending}
               >
-                {isPending
-                  ? hasPassword
-                    ? "Updating"
-                    : "Setting"
-                  : hasPassword
-                    ? "Update password"
-                    : "Set password"}
+                {isPending ? "Updating" : "Update password"}
               </CardDialogButton>
             </div>
           </>,

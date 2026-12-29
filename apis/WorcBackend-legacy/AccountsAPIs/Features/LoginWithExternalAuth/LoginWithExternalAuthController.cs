@@ -62,9 +62,9 @@ public class LoginWithExternalAuthController : BaseApiController
     // Generates a Google or GitHub authorization URL and binds the attempt to the calling browser.
     [HttpGet("social/login-url")]
     public ActionResult<ServiceResponse<string>> GenerateSocialLoginUrl(
-        ExternalAuthProviderEnum provider, string? redirect, bool hasPlanIntent)
+        ExternalAuthProviderEnum provider, string? redirect, bool hasPlanIntent, string? currency, string? frequency)
     {
-        return ResultHelper(_loginWithExternalAuthService.GenerateSocialLoginUrl(provider, redirect, hasPlanIntent));
+        return ResultHelper(_loginWithExternalAuthService.GenerateSocialLoginUrl(provider, redirect, hasPlanIntent, currency, frequency));
     }
 
     // Completes a Google or GitHub sign-in and reports the next step to the client.
@@ -130,7 +130,9 @@ public class LoginWithExternalAuthController : BaseApiController
                         Email = socialResult.Email,
                         SsoLoginUrl = socialResult.SsoLoginUrl,
                         RedirectUrl = socialResult.ReturnUrl,
-                        HasPlanIntent = socialResult.HasPlanIntent
+                        HasPlanIntent = socialResult.HasPlanIntent,
+                        Currency = socialResult.Currency,
+                        Frequency = socialResult.Frequency
                     }));
 
             default:
@@ -169,7 +171,9 @@ public class LoginWithExternalAuthController : BaseApiController
                 Email = socialResult.Email,
                 UserSession = createUserSessionResult.Data,
                 RedirectUrl = socialResult.ReturnUrl,
-                HasPlanIntent = socialResult.HasPlanIntent
+                HasPlanIntent = socialResult.HasPlanIntent,
+                Currency = socialResult.Currency,
+                Frequency = socialResult.Frequency
             }));
     }
 
@@ -198,7 +202,9 @@ public class LoginWithExternalAuthController : BaseApiController
                 Method = challenge.Method,
                 ChallengeId = challenge.ChallengeId,
                 RedirectUrl = socialResult.ReturnUrl,
-                HasPlanIntent = socialResult.HasPlanIntent
+                HasPlanIntent = socialResult.HasPlanIntent,
+                Currency = socialResult.Currency,
+                Frequency = socialResult.Frequency
             }));
     }
 
@@ -223,6 +229,8 @@ public class LoginWithExternalAuthController : BaseApiController
                 Email = socialResult.Email,
                 ReturnUrl = socialResult.ReturnUrl,
                 HasPlanIntent = socialResult.HasPlanIntent,
+                Currency = socialResult.Currency,
+                Frequency = socialResult.Frequency,
                 FailedAttempts = socialResult.FailedAttempts
             });
 
@@ -236,7 +244,9 @@ public class LoginWithExternalAuthController : BaseApiController
                 Email = socialResult.Email,
                 VerificationCodeId = createVerificationCodeResult.Data.VerificationCodeId,
                 RedirectUrl = socialResult.ReturnUrl,
-                HasPlanIntent = socialResult.HasPlanIntent
+                HasPlanIntent = socialResult.HasPlanIntent,
+                Currency = socialResult.Currency,
+                Frequency = socialResult.Frequency
             }));
     }
 }

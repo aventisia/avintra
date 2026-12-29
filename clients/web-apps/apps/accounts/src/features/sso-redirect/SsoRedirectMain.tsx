@@ -8,7 +8,7 @@ import { SIGN_IN_CANCELLED, SOCIAL_STATE_PREFIX } from "@/constants/variables";
 import { AuthShell, AuthStepLayout } from "@/features/auth";
 
 import { useCompleteSsoAdminConsentMutation } from "./useCompleteSsoAdminConsentMutation";
-import { useValidateEntraTokenMutation } from "./useValidateEntraTokenMutation";
+import { useValidateEntraTokenMutation } from "./useValidateEntraTokenMutation.hook";
 import { useValidateSocialCallbackMutation } from "./useValidateSocialCallbackMutation.hook";
 
 const getConsentErrorMessage = (error: unknown): string => {
