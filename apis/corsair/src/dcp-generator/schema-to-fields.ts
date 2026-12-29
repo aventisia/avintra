@@ -6,6 +6,7 @@
 import type { DcpField } from "./types.js";
 import type { FieldMetadata } from "./node-field-mappings/types.js";
 import { resolveFieldMetadata } from "./node-field-mappings/resolve.js";
+import { hasChatMessages } from "../chat-messages.js";
 
 /** Map Corsair kind → DCP control type. */
 export function kindToDcpType(kind: string): string {
@@ -96,6 +97,11 @@ export function corsairSchemaToDcpFields(
       continue;
     }
 
+    if (name === "messages" && direction === "Input" && hasChatMessages(schema)) {
+      out.push(...buildChatMessageFields());
+      continue;
+    }
+
     if (kind === "array") {
       out.push({
         direction,
@@ -108,13 +114,16 @@ export function corsairSchemaToDcpFields(
       continue;
     }
 
+    // IMPORTANT NOTE: a form default is sent to the provider, and providers reject
+    // many 0/false/first-option values, so optional settings start blank.
+    const isOptional = fieldSchema?.optional === true;
     const field: DcpField = {
       direction,
       type: kindToDcpType(kind),
       name: fieldName,
       label,
       description,
-      defaultValue: kind === "boolean" ? false : kind === "number" ? 0 : "",
+      defaultValue: isOptional ? "" : kind === "boolean" ? false : kind === "number" ? 0 : "",
     };
 
     if (fieldSchema?.enum && Array.isArray(fieldSchema.enum)) {
@@ -124,7 +133,7 @@ export function corsairSchemaToDcpFields(
         value: String(v),
         description: String(v),
       }));
-      field.defaultValue = fieldSchema.enum[0] ?? "";
+      field.defaultValue = isOptional ? "" : (fieldSchema.enum[0] ?? "");
     }
 
     if (!fieldSchema?.optional) {
@@ -135,4 +144,34 @@ export function corsairSchemaToDcpFields(
   }
 
   return out;
+}
+
+function buildChatMessageFields(): DcpField[] {
+  return [
+    {
+      direction: "Input",
+      type: "text",
+      name: "systemPrompt",
+      label: "System Prompt",
+      description: "Instructions that set how the model should behave.",
+      defaultValue: "",
+    },
+    {
+      direction: "Input",
+      type: "text",
+      name: "userPrompt",
+      label: "User Prompt",
+      description: "What you want the model to answer.",
+      defaultValue: "",
+    },
+    {
+      direction: "Input",
+      type: "tag-input",
+      name: "messages",
+      label: "Message History",
+      description:
+        "Optional. A variable holding earlier { role, content } messages, sent between the system and user prompts.",
+      defaultValue: [],
+    },
+  ];
 }

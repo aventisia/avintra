@@ -11204,6 +11204,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "maxTokens",
       "temperature",
@@ -11301,6 +11303,8 @@
     "action": "threads.create",
     "authType": "api_key",
     "configKeys": [
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "toolResources",
       "metadata"
@@ -21681,6 +21685,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "provider",
       "routing",
@@ -68162,6 +68168,8 @@
     "action": "answers.create",
     "authType": "api_key",
     "configKeys": [
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "model",
       "max_completion_tokens",
@@ -68179,6 +68187,8 @@
     "action": "answers.research",
     "authType": "api_key",
     "configKeys": [
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "model",
       "max_completion_tokens",
@@ -121280,6 +121290,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "frequencyPenalty",
       "maxTokens",
@@ -211560,6 +211572,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "tools",
       "tool_choice",
@@ -211583,6 +211597,8 @@
     "action": "router.autoroute",
     "authType": "api_key",
     "configKeys": [
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "mode"
     ]
@@ -222753,6 +222769,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "temperature",
       "max_completion_tokens",
@@ -264667,6 +264685,8 @@
       "include_return_message_types",
       "input",
       "max_steps",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "override_model",
       "override_system",
@@ -264695,6 +264715,8 @@
       "include_return_message_types",
       "input",
       "max_steps",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "override_model",
       "override_system",
@@ -264753,6 +264775,8 @@
       "include_return_message_types",
       "input",
       "max_steps",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "override_model",
       "override_system",
@@ -264833,6 +264857,8 @@
     "authType": "api_key",
     "configKeys": [
       "agent_id",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "schedule",
       "callback_url",
@@ -265279,6 +265305,8 @@
       "include_return_message_types",
       "input",
       "max_steps",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "override_model",
       "override_system",
@@ -269785,6 +269813,8 @@
     "action": "copilot.chat",
     "authType": "api_key",
     "configKeys": [
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "model",
       "stream",
@@ -283208,6 +283238,8 @@
     "action": "memories.add",
     "authType": "api_key",
     "configKeys": [
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "user_id",
       "agent_id",
@@ -288353,6 +288385,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "max_completion_tokens",
       "max_tokens",
@@ -289692,6 +289726,8 @@
       "stop",
       "random_seed",
       "metadata",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "response_format",
       "tools",
@@ -289743,6 +289779,8 @@
       "stop",
       "random_seed",
       "metadata",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "response_format",
       "tools",
@@ -324629,6 +324667,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "tools",
       "format",
@@ -324696,6 +324736,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "temperature",
       "top_p",
@@ -327867,6 +327909,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "frequencyPenalty",
       "logitBias",
@@ -329508,6 +329552,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "stream",
       "temperature",
@@ -332974,6 +333020,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "stream",
       "response_format",
@@ -337914,6 +337962,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "max_tokens",
       "temperature",
@@ -339211,6 +339261,8 @@
     "action": "misc.requestAiCompletion",
     "authType": "api_key",
     "configKeys": [
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "model",
       "temperature"
@@ -411190,6 +411242,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "tools",
       "documents",
@@ -415925,6 +415979,8 @@
     "authType": "api_key",
     "configKeys": [
       "conversationId",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "containerTags",
       "metadata"
@@ -428329,6 +428385,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "max_tokens",
       "temperature",
@@ -457356,6 +457414,8 @@
     "authType": "api_key",
     "configKeys": [
       "model",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "temperature",
       "stream"
@@ -461857,6 +461917,8 @@
     "configKeys": [
       "thread_uuid",
       "ignore_roles",
+      "systemPrompt",
+      "userPrompt",
       "messages",
       "return_context",
       "strict_ontology"
