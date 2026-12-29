@@ -64,6 +64,10 @@ from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 MAX_LANDING_AUTO_SKILLS = 3
 
+_TOOLS_SEARCH_MAY_REPLACE = frozenset(
+    {RUN_PYTHON_TOOL_NAME, SAVE_AUTOMATION_TOOL_NAME, "workspace_navigate"}
+)
+
 
 def build_chat_graph(
     request: LLMRequest,
@@ -633,19 +637,21 @@ def _create_dynamic_model_node(
         )
 
         search_enabled = web_search_enabled(current_request)
+        function_tools = tools
         # IMPORTANT NOTE: Gemini rejects google_search beside function declarations unless
         # tool_config.include_server_side_tool_invocations is set, and langchain-google-genai
-        # 4.5.4 cannot replay the server tool-call parts that flag makes the API return.
-        search_only = search_enabled and web_search_replaces_function_tools(
-            current_request.provider
+        # 4.5.4 cannot replay the server tool-call parts that flag makes the API return. So a
+        # turn that needs a connector or a skill script keeps its tools and does not search.
+        if search_enabled and web_search_replaces_function_tools(current_request.provider):
+            if all(tool.name in _TOOLS_SEARCH_MAY_REPLACE for tool in tools):
+                function_tools = []
+            else:
+                search_enabled = False
+        bound_tools = (
+            [*function_tools, web_search_tool(current_request.provider)]
+            if search_enabled
+            else function_tools
         )
-        function_tools = [] if search_only else tools
-        if search_only:
-            bound_tools = [web_search_tool(current_request.provider)]
-        elif search_enabled:
-            bound_tools = [*tools, web_search_tool(current_request.provider)]
-        else:
-            bound_tools = tools
 
         # Enable tool calling when tools are available
         if bound_tools:

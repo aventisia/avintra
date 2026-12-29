@@ -7,7 +7,10 @@ from app.core.logger import logger
 from app.core.vault_credential_manager import VaultCredentialManager
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.providers.anthropic_provider import HOME_CHAT_ACTION
-from app.features.langgraph.providers.model_families import xai_supports_effort
+from app.features.langgraph.providers.model_families import (
+    bare_model_id,
+    xai_supports_effort,
+)
 from app.features.langgraph.providers.web_search import web_search_enabled
 from app.features.litellm.core.credentials import is_byok
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
@@ -24,6 +27,9 @@ def _xai_effort(llm_request: LLMRequest) -> str | None:
     effort = (llm_request.reasoning_effort or "").strip().lower()
     if effort not in XAI_HOME_CHAT_EFFORTS or not xai_supports_effort(llm_request.model):
         return None
+    # IMPORTANT NOTE: xAI documents only none, low and medium for Grok 4.3.
+    if effort == "high" and bare_model_id(llm_request.model).startswith("grok-4.3"):
+        return "medium"
     return effort
 
 
