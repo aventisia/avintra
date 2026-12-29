@@ -38,6 +38,9 @@ const apiBase = (
 ).replace(/\/$/, "");
 
 const webhookSecret = setting("RAZORPAY_WEBHOOK_SECRET");
+const trustedCaCertificate = process.env.WEBHOOK_TEST_CA_CERT
+  ? fs.readFileSync(process.env.WEBHOOK_TEST_CA_CERT)
+  : undefined;
 const dbHost = setting("POSTGRESQL_HOST", "localhost");
 const dbPort = setting("POSTGRESQL_PORT", "5432");
 const dbUser = setting("POSTGRESQL_USERNAME", "postgres");
@@ -118,31 +121,31 @@ const postJson = (url, body, headers = {}) =>
   new Promise((resolve, reject) => {
     const parsedUrl = new URL(url);
     const transport = parsedUrl.protocol === "https:" ? https : http;
-    const request = transport.request(
-      {
-        protocol: parsedUrl.protocol,
-        hostname: parsedUrl.hostname,
-        port: parsedUrl.port,
-        path: `${parsedUrl.pathname}${parsedUrl.search}`,
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "content-length": Buffer.byteLength(body),
-          ...headers,
-        },
-        rejectUnauthorized: false,
+    const requestOptions = {
+      protocol: parsedUrl.protocol,
+      hostname: parsedUrl.hostname,
+      port: parsedUrl.port,
+      path: `${parsedUrl.pathname}${parsedUrl.search}`,
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "content-length": Buffer.byteLength(body),
+        ...headers,
       },
-      (response) => {
-        let responseBody = "";
-        response.setEncoding("utf8");
-        response.on("data", (chunk) => {
-          responseBody += chunk;
-        });
-        response.on("end", () => {
-          resolve({ status: response.statusCode ?? 0, body: responseBody });
-        });
-      },
-    );
+    };
+    if (parsedUrl.protocol === "https:" && trustedCaCertificate) {
+      requestOptions.ca = trustedCaCertificate;
+    }
+    const request = transport.request(requestOptions, (response) => {
+      let responseBody = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk) => {
+        responseBody += chunk;
+      });
+      response.on("end", () => {
+        resolve({ status: response.statusCode ?? 0, body: responseBody });
+      });
+    });
     request.on("error", reject);
     request.end(body);
   });

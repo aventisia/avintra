@@ -254,7 +254,8 @@ namespace AccountsAPIs.Services
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Top-up request successfully processed.";
             _logger.LogInformation("Top-up request successfully processed. Razorpay Order ID: {RazorpayOrderId}, Amount: {Amount}",
-                                   razorpayOrderRequestDto.RazorpayId, razorpayOrderRequestDto.Amount);
+                                   razorpayOrderId.Replace("\r", " ").Replace("\n", " "),
+                                   orderRequest.Amount.ToString().Replace("\r", " ").Replace("\n", " "));
             return serviceResponse;
         }
 
@@ -291,7 +292,8 @@ namespace AccountsAPIs.Services
             // Check if the subscription is either not found or the next billing date is in the past.
             if (razorpayOrderRequestDto.Type == CreditTypesEnum.TopUp && (tenantSubscription == null || tenantSubscription.NextBillingDate.Date < DateTimeOffset.UtcNow.Date))
             {
-                _logger.LogWarning("Subscription not found or next billing date has passed for SubscriptionId: {SubscriptionId}", razorpayOrderRequestDto.SubscriptionId);
+                _logger.LogWarning("Subscription not found or next billing date has passed for SubscriptionId: {SubscriptionId}",
+                                   (razorpayOrderRequestDto.SubscriptionId?.ToString() ?? string.Empty).Replace("\r", " ").Replace("\n", " "));
                 serviceResponse.Message = "Your subscription has expired. Please renew it before attempting to top up.";
                 return serviceResponse;
             }
@@ -321,7 +323,8 @@ namespace AccountsAPIs.Services
             }
 
             // Update the top-up DTO with the Razorpay Order ID
-            razorpayOrderRequestDto.RazorpayId = orderResponse.Data.Id;
+            var razorpayOrderId = orderResponse.Data.Id;
+            razorpayOrderRequestDto.RazorpayId = razorpayOrderId;
 
             // Fetch the most recent billing details for the tenant
             var existingBilling = await _unitOfWork.BillingDetailRepo
@@ -368,7 +371,8 @@ namespace AccountsAPIs.Services
             serviceResponse.StatusCode = 200;
             serviceResponse.Message = "Top-up request successfully processed.";
             _logger.LogInformation("Top-up request successfully processed. Razorpay Order ID: {RazorpayOrderId}, Amount: {Amount}",
-                                   razorpayOrderRequestDto.RazorpayId, razorpayOrderRequestDto.Amount);
+                                   razorpayOrderId.Replace("\r", " ").Replace("\n", " "),
+                                   razorpayOrderRequestDto.Amount.ToString().Replace("\r", " ").Replace("\n", " "));
 
             // Return the service response (success or failure)
             return serviceResponse;
