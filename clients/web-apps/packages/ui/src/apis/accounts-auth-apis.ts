@@ -47,9 +47,17 @@ const checkVerificationCode = (postObj: CheckVerificationCodeDto) => {
 };
 
 /** Gets the Google or GitHub authorization URL that starts a social sign-in */
-const getSocialLoginUrl = (provider: string, redirect: string | null, hasPlanIntent: boolean) => {
+const getSocialLoginUrl = (
+  provider: string,
+  redirect: string | null,
+  hasPlanIntent: boolean,
+  currency: string | null,
+  frequency: string | null,
+) => {
   const params = new URLSearchParams({ provider, hasPlanIntent: String(hasPlanIntent) });
   if (redirect) params.set("redirect", redirect);
+  if (currency) params.set("currency", currency);
+  if (frequency) params.set("frequency", frequency);
 
   return axiosInstance
     .get<IHttpResponse<string>>(`${baseAPIURL}/social/login-url?${params.toString()}`)

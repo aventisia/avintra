@@ -2,7 +2,7 @@ import { refreshSession } from "@avplatform/ui/apis/accounts-me-apis";
 import { setUserSessionLocally } from "@avplatform/ui/utils";
 import { useEffect, useState } from "react";
 
-import { resolvePostLoginDestination } from "@/constants/post-login-destination";
+import { resolvePostLoginDestination } from "@/constants/post-login-destination.constant";
 import { ADD_TENANT, NO_ACTIVE_SUBSCRIPTION } from "@/constants/variables";
 
 type RestoreState = "restoring" | "signed-out";

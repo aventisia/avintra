@@ -21,6 +21,8 @@ type SocialLinkCodeChallenge = {
   provider: string;
   redirectUrl: string | null;
   hasPlanIntent: boolean;
+  currency: string | null;
+  frequency: string | null;
 };
 
 type TwoFactorCodeChallenge = {
@@ -40,6 +42,8 @@ type SocialTwoFactorCodeChallenge = {
   provider: string;
   redirectUrl: string | null;
   hasPlanIntent: boolean;
+  currency: string | null;
+  frequency: string | null;
 };
 
 type CodeChallenge =
@@ -99,7 +103,7 @@ const useAuthStore = create<State & Actions>((set) => ({
       email,
       step,
       socialLoginProvider,
-      isPasswordless: step === "set-password",
+      isPasswordless: step === "set-password" || step === "social-only",
       codeChallenge: null,
     }),
   setPwd: (pwd) => set({ pwd }),

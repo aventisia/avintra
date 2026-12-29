@@ -3,7 +3,7 @@ import { markFreshLogin, setUserSessionLocally } from "@avplatform/ui/utils";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
-import { buildOnboardingUrl } from "@/constants/post-login-destination";
+import { buildOnboardingUrl } from "@/constants/post-login-destination.constant";
 import {
   ADD_TENANT,
   NO_ACTIVE_SUBSCRIPTION,

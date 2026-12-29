@@ -40,8 +40,10 @@ public interface ILoginWithExternalAuthService
     /// <param name="provider">The social provider to sign in with.</param>
     /// <param name="redirectUrl">The same-origin path to return to after sign-in.</param>
     /// <param name="hasPlanIntent">Whether the person arrived with a paid plan chosen.</param>
+    /// <param name="currency">The currency chosen for onboarding, when one was supplied.</param>
+    /// <param name="frequency">The billing frequency chosen for onboarding, when one was supplied.</param>
     /// <returns>The authorization URL or an error message.</returns>
-    ServiceResponse<string> GenerateSocialLoginUrl(ExternalAuthProviderEnum provider, string? redirectUrl, bool hasPlanIntent);
+    ServiceResponse<string> GenerateSocialLoginUrl(ExternalAuthProviderEnum provider, string? redirectUrl, bool hasPlanIntent, string? currency, string? frequency);
 
     /// <summary>
     /// Resolves the social provider identity of an authorization code into the next sign-in step.

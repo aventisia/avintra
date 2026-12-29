@@ -31,6 +31,16 @@ public class SocialLinkChallengeDto
     public bool HasPlanIntent { get; set; }
 
     /// <summary>
+    /// Gets or sets the currency chosen for onboarding, when one was supplied.
+    /// </summary>
+    public string? Currency { get; set; }
+
+    /// <summary>
+    /// Gets or sets the billing frequency chosen for onboarding, when one was supplied.
+    /// </summary>
+    public string? Frequency { get; set; }
+
+    /// <summary>
     /// Gets or sets the number of rejected codes, which survives a resend.
     /// </summary>
     public int FailedAttempts { get; set; }

@@ -24,9 +24,11 @@ or for a default user.
 
 1. The login and sign-up screens always show both "Continue with Google" and
    "Continue with GitHub" buttons.
-2. Clicking a button asks `GET /auth/social/login-url?provider=...&redirect=...&hasPlanIntent=...`. The
-   answer is the provider's authorize URL: PKCE, a single-use `state`, a nonce for Google and a
-   per-attempt browser-binding cookie. The browser then leaves for the provider.
+2. Clicking a button asks `GET /auth/social/login-url?provider=...&redirect=...&hasPlanIntent=...&currency=...&frequency=...`.
+   The answer is the provider's authorize URL: PKCE, a single-use `state`, a nonce for Google and a
+   per-attempt browser-binding cookie. The state also remembers the paid-plan flag and chosen
+   currency and frequency, so the callback outcomes return them after the round trip. The browser
+   then leaves for the provider.
 3. The provider sends the user back to `https://{AppBaseUrl}/accounts/sso-redirect` with `code` and
    `state`; the `social.` state prefix is what tells the screen this is a social callback, so no extra
    redirect URI is registered.
@@ -37,8 +39,8 @@ or for a default user.
    reissues an account-link code. A `TwoFARequired` outcome also carries `method` and `challengeId`:
    authenticator challenges are completed by `POST /auth/verify-authenticator-code` (no email is
    sent), and `POST /auth/two-factor/email-fallback` switches the challenge to email or resends its
-   code. The accounts app keeps the provider, redirect and paid-plan intent in its sign-in state
-   across the fallback. The social endpoints refuse with the password-login message when
+   code. The accounts app keeps the provider, redirect, paid-plan intent, currency and frequency in
+   its sign-in state across the fallback. The social endpoints refuse with the password-login message when
    authentication is off, and with a neutral message when this installation must not offer social
    sign-in.
 
@@ -55,8 +57,8 @@ succeeded, and the session is issued in the controller after that.
   access token is exchanged server-side and only a primary, verified address from `/user/emails` is
   accepted; otherwise the answer is the "verify your email" message. No client-supplied identity is used.
 - **`state` is single use and bound to the browser.** The state entry carries the provider, nonce, PKCE
-  verifier, return path and paid-plan intent, lives 10 minutes in the same per-process store as Entra
-  state, and is read-and-deleted when the callback consumes it. Each attempt writes its own binding
+  verifier, return path, paid-plan intent and onboarding currency/frequency, lives 10 minutes in the
+  same per-process store as Entra state, and is read-and-deleted when the callback consumes it. Each attempt writes its own binding
   cookie (named after its state), so a second tab starting a sign-in never breaks the first one, and the
   binding cookie value plus the user agent must hash to the stored binding. The store is per-process, so
   the same single-replica or sticky-session topology applies.
@@ -66,9 +68,11 @@ succeeded, and the session is issued in the controller after that.
   app reduces a same-origin absolute URL to its path before calling, then the same rule applies.
 - **A linked provider is offered before the password.** `tenant-info` returns `socialLoginProvider`
   whenever the account has a Google/GitHub login and the deployment offers and configures it, even when
-  the account also has a password; `hasPassword` tells the client to keep the password form as the
-  fallback. Setting a first password is limited to linked accounts, so a single sign-on account cannot
-  gain one. A default user is never offered a provider.
+  the account also has a password. An account without a password stops at the social-only step instead
+  of starting the provider redirect, so it can continue with the provider or set a first password
+  through the emailed reset code; an account that already has a password keeps the provider redirect.
+  `POST /me/update-pwd` refuses every passwordless account, so a first password is never set from
+  Account → Security. A default user is never offered a provider.
 - **Single sign-on wins.** When the person's domain belongs to a tenant that is offered single sign-on,
   the callback returns that tenant's Entra URL and nothing is created or linked. Community deployments
   never take that branch. The exception is a default user, whom the callback refuses first (see

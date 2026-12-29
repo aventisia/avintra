@@ -5,12 +5,13 @@ import {
   getDesktopConfirmationPath,
 } from "@/constants/desktop-intent.util";
 import {
+  type OnboardingIntent,
   buildOnboardingUrl,
   getPostLoginDestination,
   resolvePostLoginDestination,
-} from "@/constants/post-login-destination";
+} from "@/constants/post-login-destination.constant";
 
-type SocialSignInIntent = { redirectUrl: string | null; hasPlanIntent: boolean };
+type SocialSignInIntent = OnboardingIntent & { redirectUrl: string | null };
 
 /** The `/redirect` screen path that shows `msg` while it sends the browser on to `destination`. */
 const buildRedirectPath = (destination: string, msg = "Logging in...") =>
@@ -25,10 +26,10 @@ const getPostLoginPath = (email: string): string =>
  * same-origin page it started from, the desktop confirmation during a hand-back, or the default app.
  */
 const getSocialSignInDestination = (
-  { redirectUrl, hasPlanIntent }: SocialSignInIntent,
+  { redirectUrl, ...intent }: SocialSignInIntent,
   email: string,
 ): string => {
-  if (hasPlanIntent) return buildOnboardingUrl(true);
+  if (intent.hasPlanIntent) return buildOnboardingUrl(intent);
 
   return (
     getSameOriginRedirectPath(redirectUrl, window.location.origin) ??

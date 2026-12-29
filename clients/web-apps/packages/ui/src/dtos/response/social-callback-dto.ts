@@ -32,6 +32,12 @@ interface SocialCallbackDto {
 
   /** Whether the person arrived with a paid plan chosen */
   hasPlanIntent: boolean;
+
+  /** Currency chosen for onboarding, when one was supplied */
+  currency: string | null;
+
+  /** Billing frequency chosen for onboarding, when one was supplied */
+  frequency: string | null;
 }
 
 export { type SocialCallbackDto };

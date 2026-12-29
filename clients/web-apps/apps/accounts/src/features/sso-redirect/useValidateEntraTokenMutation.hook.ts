@@ -5,7 +5,11 @@ import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
 import { getDesktopConfirmationAppPath } from "@/constants/desktop-intent.util";
-import { buildOnboardingUrl, getPostLoginDestination } from "@/constants/post-login-destination";
+import {
+  buildOnboardingUrl,
+  getPostLoginDestination,
+  takeSsoOnboardingIntent,
+} from "@/constants/post-login-destination.constant";
 import { ADD_TENANT, NO_ACTIVE_SUBSCRIPTION } from "@/constants/variables";
 
 import { validateEntraToken } from "./sso-redirect-apis";
@@ -16,9 +20,14 @@ export const useValidateEntraTokenMutation = () => {
   const { mutate: validateEntraTokenMutation } = useMutation({
     mutationFn: ({ code, state }: { code: string; state: string | null }) =>
       validateEntraToken(code, state),
-    onSuccess: ({ data, message }) => {
-      if (message.includes(ADD_TENANT) || message.includes(NO_ACTIVE_SUBSCRIPTION)) {
-        window.location.href = buildOnboardingUrl();
+    onSuccess: ({ data, message }, { state }) => {
+      const onboardingIntent = takeSsoOnboardingIntent(state);
+      if (
+        message.includes(ADD_TENANT) ||
+        message.includes(NO_ACTIVE_SUBSCRIPTION) ||
+        onboardingIntent?.hasPlanIntent
+      ) {
+        window.location.href = buildOnboardingUrl(onboardingIntent ?? undefined);
       } else {
         markFreshLogin();
         const userSession = setUserSessionLocally(data);

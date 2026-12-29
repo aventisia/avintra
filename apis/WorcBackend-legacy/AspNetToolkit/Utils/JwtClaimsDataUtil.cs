@@ -56,6 +56,7 @@ public static class JwtClaimsDataUtil
                         IssuedAt = claims.Where(c => c.Type == "iat").FirstOrDefault()?.Value,
                         UserId = claims.Where(c => c.Type == "uid").FirstOrDefault()?.Value,
                         UserName = claims.Where(c => c.Type == "uname").FirstOrDefault()?.Value,
+                        Purpose = claims.Where(c => c.Type == "purpose").FirstOrDefault()?.Value,
                         UserRoles = claims.Where(c => c.Type == ClaimTypes.Role).Select(s => s.Value).ToList(),
                         ValidTo = validatedToken.ValidTo
                     };

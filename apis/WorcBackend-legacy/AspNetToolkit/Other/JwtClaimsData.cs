@@ -9,5 +9,6 @@ public class JwtClaimsData
     public DateTimeOffset ValidTo { get; set; }
     public string? UserId { get; set; }
     public string? UserName { get; set; }
+    public string? Purpose { get; set; }
     public List<string>? UserRoles { get; set; }
 }

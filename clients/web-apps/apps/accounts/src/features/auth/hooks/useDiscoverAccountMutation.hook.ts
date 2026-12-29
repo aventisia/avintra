@@ -11,29 +11,14 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { getDesktopConfirmationAppPath, hasDesktopIntent } from "@/constants/desktop-intent.util";
-import { hasPlanIntent } from "@/constants/post-login-destination";
+import { getOnboardingIntent } from "@/constants/post-login-destination.constant";
 
 import { useAuthStore } from "../stores/auth-store";
-
-type AccountDiscovery =
-  | { kind: "redirect"; email: string; url: string }
-  | { kind: "password"; email: string }
-  | { kind: "no-password"; email: string }
-  | { kind: "social-only"; email: string; provider: string }
-  | { kind: "new"; email: string };
-
-const isMicrosoftLoginUrl = (url: string) => {
-  try {
-    const { protocol, hostname } = new URL(url);
-
-    return (
-      protocol === "https:" &&
-      (hostname === "login.microsoftonline.com" || hostname.endsWith(".microsoftonline.com"))
-    );
-  } catch {
-    return false;
-  }
-};
+import {
+  type AccountDiscovery,
+  isMicrosoftLoginUrl,
+  resolveExistingAccountDiscovery,
+} from "../utils/account-discovery.util";
 
 const isUnregisteredEmail = async (email: string) => {
   try {
@@ -47,10 +32,13 @@ const isUnregisteredEmail = async (email: string) => {
 const getProviderLoginUrl = async (provider: string) => {
   try {
     const redirect = new URLSearchParams(window.location.search).get("redirect");
+    const { hasPlanIntent: planIntent, currency, frequency } = getOnboardingIntent();
     const response = await getSocialLoginUrl(
       provider,
       getDesktopConfirmationAppPath() ?? redirect,
-      hasPlanIntent(),
+      planIntent,
+      currency,
+      frequency,
     );
     return response.data ?? null;
   } catch {
@@ -79,20 +67,10 @@ const discoverAccount = async ({ email }: EmailDto): Promise<AccountDiscovery> =
 
   const { userName, ssoConfigJson, socialLoginProvider, hasPassword } = tenantInfo.data;
 
-  if (ssoConfigJson && isMicrosoftLoginUrl(ssoConfigJson)) {
-    return { kind: "redirect", email: userName, url: ssoConfigJson };
-  }
-
-  if (socialLoginProvider) {
-    const providerLoginUrl = await getProviderLoginUrl(socialLoginProvider);
-    return providerLoginUrl
-      ? { kind: "redirect", email: userName, url: providerLoginUrl }
-      : { kind: "social-only", email: userName, provider: socialLoginProvider };
-  }
-
-  return hasPassword
-    ? { kind: "password", email: userName }
-    : { kind: "no-password", email: userName };
+  return resolveExistingAccountDiscovery(
+    { userName, ssoConfigJson, socialLoginProvider, hasPassword },
+    getProviderLoginUrl,
+  );
 };
 
 /** Works out what an email continues to: single sign-on, a password, its provider, or sign-up. */

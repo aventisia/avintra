@@ -15,7 +15,7 @@ import {
   buildOnboardingUrl,
   hasPlanIntent,
   resolvePostLoginDestination,
-} from "@/constants/post-login-destination";
+} from "@/constants/post-login-destination.constant";
 import { ADD_TENANT, NO_ACTIVE_SUBSCRIPTION } from "@/constants/variables";
 
 import {
@@ -70,7 +70,7 @@ const useCodeChallenge = (form: UseFormReturn<CodeFormValues>) => {
       rememberSignInMethod(codeChallenge.provider);
 
       if (message.includes(ADD_TENANT) || message.includes(NO_ACTIVE_SUBSCRIPTION)) {
-        window.location.assign(buildOnboardingUrl(codeChallenge.hasPlanIntent));
+        window.location.assign(buildOnboardingUrl(codeChallenge));
         return;
       }
 

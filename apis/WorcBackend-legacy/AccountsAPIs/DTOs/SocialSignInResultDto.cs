@@ -36,6 +36,16 @@ public class SocialSignInResultDto
     public bool HasPlanIntent { get; set; }
 
     /// <summary>
+    /// Gets or sets the currency chosen for onboarding, when one was supplied.
+    /// </summary>
+    public string? Currency { get; set; }
+
+    /// <summary>
+    /// Gets or sets the billing frequency chosen for onboarding, when one was supplied.
+    /// </summary>
+    public string? Frequency { get; set; }
+
+    /// <summary>
     /// Gets or sets the single sign-on URL the person must continue with when single sign-on takes precedence.
     /// </summary>
     public string? SsoLoginUrl { get; set; }
