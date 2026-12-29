@@ -93,10 +93,14 @@ def test_agent_turn_keeps_the_by_name_fallback(monkeypatch):
     )
 
 
-def test_landing_turn_uses_the_server_sent_credential_id():
+def test_landing_turn_uses_the_server_sent_credential_id(monkeypatch):
+    async def fake_authorize(credential_id, user):
+        return credential_id
+
+    monkeypatch.setattr(service, "_authorize_credential_id", fake_authorize)
     request = _request("LandingChat")
     request.tool_config[0].credential_name = None
-    request.tool_config[0].credential_id = "server-credential"
+    request.tool_config[0].credential_id = str(uuid4())
     request.tool_config[0].user_tool_id = "user-tool-1"
 
     assert (
@@ -105,8 +109,9 @@ def test_landing_turn_uses_the_server_sent_credential_id():
                 "github.api.issues.list", request, _user()
             )
         )
-        == "server-credential"
+        == request.tool_config[0].credential_id
     )
+
 
 
 def test_expired_connection_becomes_a_reconnect_marker(monkeypatch):
@@ -205,6 +210,11 @@ def test_provider_error_classification_is_opt_in_for_landing_connectors(monkeypa
 
     monkeypatch.setattr(service.httpx, "AsyncClient", FakeClient)
 
+    async def fake_authorize(credential_id, user):
+        return credential_id
+
+    monkeypatch.setattr(service, "_authorize_credential_id", fake_authorize)
+
     landing = _request("LandingChat")
     landing.tool_config[0].credential_name = None
     landing.tool_config[0].credential_id = "server-credential"
@@ -217,7 +227,7 @@ def test_provider_error_classification_is_opt_in_for_landing_connectors(monkeypa
 
     agent = _request()
     agent.tool_config[0].credential_name = None
-    agent.tool_config[0].credential_id = "server-credential"
+    agent.tool_config[0].credential_id = str(uuid4())
     asyncio.run(
         service.invoke_corsair_tool(
             "github.api.issues.list", {}, agent, _user()
