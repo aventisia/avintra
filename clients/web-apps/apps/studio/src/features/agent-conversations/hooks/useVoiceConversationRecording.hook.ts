@@ -2,7 +2,7 @@ import { isVoiceCallSettling } from "@avplatform/assistant-chat";
 import { useQuery } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 
-import { getRecording } from "../apis/voice-conversations.apis";
+import { getRecording } from "../apis/agent-conversations.apis";
 
 export type VoiceRecordingState =
   | { kind: "playable"; url: string; startedAt?: string; expiresIn: number }

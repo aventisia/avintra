@@ -15,6 +15,12 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { BUILD_PATH } from "@/constants/studio-routes.constant";
 import {
+  AGENT_CONVERSATIONS_PATH,
+  countAgentConversations,
+  loadAgentConversationsView,
+  useIsAgentConversationsRoute,
+} from "@/features/agent-conversations";
+import {
   EXECUTION_LOG_PATH,
   countExecutionLogs,
   loadExecutionLogsView,
@@ -28,12 +34,6 @@ import {
   useIsVersionHistoryRoute,
 } from "@/features/version-history";
 import { useCarryParams } from "@/features/version-history/hooks/useForwardQueryParams";
-import {
-  VOICE_CONVERSATIONS_PATH,
-  countVoiceConversations,
-  loadVoiceConversationsView,
-  useIsVoiceConversationsRoute,
-} from "@/features/voice-conversations";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
 const HOVER_PRELOAD_DELAY_MS = 150;
@@ -56,9 +56,9 @@ const LOADABLE_VIEWS: Record<string, LoadableView> = {
     countEntries: countAgentHistory,
     emptyMessage: "No change history present",
   },
-  [VOICE_CONVERSATIONS_PATH]: {
-    load: loadVoiceConversationsView,
-    countEntries: countVoiceConversations,
+  [AGENT_CONVERSATIONS_PATH]: {
+    load: loadAgentConversationsView,
+    countEntries: countAgentConversations,
     emptyMessage: "No conversations for this version yet",
     opensWhenEmpty: true,
   },
@@ -75,7 +75,7 @@ export const StudioViewSwitch = () => {
   const flowId = searchParams.get("f");
   const isAgentHistory = useIsVersionHistoryRoute();
   const isExecutionLog = useIsExecutionLogsRoute();
-  const isAgentConversations = useIsVoiceConversationsRoute();
+  const isAgentConversations = useIsAgentConversationsRoute();
   const currentFlow = useCurrentFlowStore((state) => state.currentFlow);
   const [pendingPath, setPendingPath] = useState<string | null>(null);
   // IMPORTANT NOTE: React state updates apply only after re-render, so a ref is the only lock that rejects a second click arriving in the same tick.
@@ -106,7 +106,7 @@ export const StudioViewSwitch = () => {
         { label: "Build", path: BUILD_PATH, isActive: !isAgentHistory && !isAgentConversations },
         {
           label: "Conversations",
-          path: VOICE_CONVERSATIONS_PATH,
+          path: AGENT_CONVERSATIONS_PATH,
           isActive: isAgentConversations,
         },
       ];

@@ -3,14 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
-import { getActiveConversations } from "../../apis/voice-conversations.apis";
+import { getActiveConversations } from "../../apis/agent-conversations.apis";
 import type { ConversationDto } from "../../dtos/conversation.dto";
 import { ConversationChannelEnum } from "../../enums/conversation-channel.enum";
 import { ConversationStatusEnum } from "../../enums/conversation-status.enum";
-import { isChatConversation, isVoiceConversation } from "../voice-conversations-query.util";
-import { countVoiceConversations } from "../voice-conversations-query.util";
+import { isChatConversation, isVoiceConversation } from "../agent-conversations-query.util";
+import { countAgentConversations } from "../agent-conversations-query.util";
 
-vi.mock("../../apis/voice-conversations.apis", () => ({
+vi.mock("../../apis/agent-conversations.apis", () => ({
   getActiveConversations: vi.fn(),
 }));
 
@@ -37,7 +37,7 @@ describe("conversation channel filters", () => {
   });
 });
 
-describe("countVoiceConversations", () => {
+describe("countAgentConversations", () => {
   afterEach(() => {
     useCurrentFlowStore.setState({ isChatAgent: false, isVoiceAgent: false });
     vi.clearAllMocks();
@@ -53,7 +53,7 @@ describe("countVoiceConversations", () => {
     } as Awaited<ReturnType<typeof getActiveConversations>>);
     useCurrentFlowStore.setState({ isChatAgent: true });
 
-    const count = await countVoiceConversations(
+    const count = await countAgentConversations(
       new QueryClient(),
       new URLSearchParams("v=version-1"),
     );
@@ -70,7 +70,7 @@ describe("countVoiceConversations", () => {
     } as Awaited<ReturnType<typeof getActiveConversations>>);
     useCurrentFlowStore.setState({ isChatAgent: false, isVoiceAgent: true });
 
-    const count = await countVoiceConversations(
+    const count = await countAgentConversations(
       new QueryClient(),
       new URLSearchParams("v=version-1"),
     );
@@ -79,7 +79,7 @@ describe("countVoiceConversations", () => {
   });
 
   it("returns null when no version is in the URL", async () => {
-    const count = await countVoiceConversations(new QueryClient(), new URLSearchParams());
+    const count = await countAgentConversations(new QueryClient(), new URLSearchParams());
 
     expect(count).toBeNull();
     expect(getActiveConversations).not.toHaveBeenCalled();
