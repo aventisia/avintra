@@ -52,7 +52,8 @@ type VoiceAnalysisSectionProps = {
 /** Analysis tab: what the AI reports about a call once it has ended. */
 export const VoiceAnalysisSection = ({ renderModelField }: VoiceAnalysisSectionProps) => {
   const id = useId();
-  const { setValue } = useFormContext();
+  const { setValue, formState } = useFormContext();
+  const readOnly = formState.disabled;
   const [enabled, model, savedResults, savedCriteria, savedFields] = useWatch({
     name: [
       VOICE_FIELDS.analysisEnabled,
@@ -73,8 +74,10 @@ export const VoiceAnalysisSection = ({ renderModelField }: VoiceAnalysisSectionP
     (field) => Object.keys(getAnalysisFieldErrors(field, fields)).length === 0,
   );
 
-  const write = (name: string, value: unknown) =>
+  const write = (name: string, value: unknown) => {
+    if (readOnly) return;
     setValue(name, value, { shouldDirty: true, shouldValidate: true });
+  };
   const writeFields = (next: VoiceAnalysisField[]) => write(VOICE_FIELDS.analysisFields, next);
 
   const toggleResult = (result: VoiceAnalysisResult, isTicked: boolean) =>
@@ -109,6 +112,7 @@ export const VoiceAnalysisSection = ({ renderModelField }: VoiceAnalysisSectionP
               size="sm"
               checked={isEnabled}
               onCheckedChange={(checked) => write(VOICE_FIELDS.analysisEnabled, checked)}
+              disabled={readOnly}
               aria-label="Analyze calls when they end"
             />
           }
@@ -135,12 +139,16 @@ export const VoiceAnalysisSection = ({ renderModelField }: VoiceAnalysisSectionP
                   return (
                     <label
                       key={result}
-                      className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line px-3 py-2 hover:bg-hover"
+                      className={cn(
+                        "flex items-start gap-2.5 rounded-md border border-line px-3 py-2",
+                        readOnly ? "cursor-default" : "cursor-pointer hover:bg-hover",
+                      )}
                     >
                       <Checkbox
                         className="mt-0.5"
                         checked={results.includes(result)}
                         onCheckedChange={(checked) => toggleResult(result, checked === true)}
+                        disabled={readOnly}
                         aria-label={label}
                         aria-describedby={`${id}-${result}`}
                       />
@@ -186,6 +194,7 @@ export const VoiceAnalysisSection = ({ renderModelField }: VoiceAnalysisSectionP
                 items={criteria}
                 onChange={(next) => write(VOICE_FIELDS.analysisCriteria, next)}
                 createItem={(itemId) => ({ id: itemId, statement: "" })}
+                disabled={readOnly}
                 renderItem={(criterion, index, update) => (
                   <VoiceField
                     id={`${id}-criterion-${criterion.id}`}
@@ -198,6 +207,7 @@ export const VoiceAnalysisSection = ({ renderModelField }: VoiceAnalysisSectionP
                       value={criterion.statement}
                       maxLength={VOICE_ANALYSIS_LIMITS.maxStatementLength}
                       placeholder="The caller's order was found"
+                      disabled={readOnly}
                       aria-invalid={!criterion.statement.trim()}
                       onChange={(event) => update({ ...criterion, statement: event.target.value })}
                     />
@@ -229,8 +239,14 @@ export const VoiceAnalysisSection = ({ renderModelField }: VoiceAnalysisSectionP
                   description: "",
                   options: [],
                 })}
+                disabled={readOnly}
                 renderItem={(field, _index, update) => (
-                  <AnalysisFieldEditor field={field} fields={fields} onChange={update} />
+                  <AnalysisFieldEditor
+                    field={field}
+                    fields={fields}
+                    onChange={update}
+                    disabled={readOnly}
+                  />
                 )}
               />
             </VoiceStage>
@@ -265,6 +281,7 @@ type ItemListProps<Item extends { id: string }> = {
   onChange: (items: Item[]) => void;
   createItem: (id: string) => Item;
   renderItem: (item: Item, index: number, update: (item: Item) => void) => ReactNode;
+  disabled?: boolean;
 };
 
 const ItemList = <Item extends { id: string }>({
@@ -274,6 +291,7 @@ const ItemList = <Item extends { id: string }>({
   onChange,
   createItem,
   renderItem,
+  disabled,
 }: ItemListProps<Item>) => {
   const isFull = items.length >= VOICE_ANALYSIS_LIMITS.maxItems;
 
@@ -296,6 +314,7 @@ const ItemList = <Item extends { id: string }>({
                 variant="ghost"
                 size="xs"
                 aria-label={`Remove ${index + 1} from ${label.toLowerCase()}`}
+                disabled={disabled}
                 onClick={() => onChange(items.filter(({ id }) => id !== item.id))}
               >
                 <TrashIcon aria-hidden="true" className="size-3.5" />
@@ -308,8 +327,11 @@ const ItemList = <Item extends { id: string }>({
         type="button"
         variant="outline"
         size="sm"
-        disabled={isFull}
-        onClick={() => onChange([...items, createItem(crypto.randomUUID())])}
+        disabled={disabled || isFull}
+        onClick={() => {
+          if (disabled) return;
+          onChange([...items, createItem(crypto.randomUUID())]);
+        }}
       >
         <PlusIcon aria-hidden="true" className="size-4" />
         {addLabel}
@@ -322,9 +344,10 @@ type AnalysisFieldEditorProps = {
   field: VoiceAnalysisField;
   fields: VoiceAnalysisField[];
   onChange: (field: VoiceAnalysisField) => void;
+  disabled?: boolean;
 };
 
-const AnalysisFieldEditor = ({ field, fields, onChange }: AnalysisFieldEditorProps) => {
+const AnalysisFieldEditor = ({ field, fields, onChange, disabled }: AnalysisFieldEditorProps) => {
   const id = useId();
   const errors = getAnalysisFieldErrors(field, fields);
 
@@ -338,6 +361,7 @@ const AnalysisFieldEditor = ({ field, fields, onChange }: AnalysisFieldEditorPro
             value={field.name}
             maxLength={VOICE_ANALYSIS_LIMITS.maxNameLength}
             placeholder="Order number"
+            disabled={disabled}
             aria-invalid={Boolean(errors.name)}
             onChange={(event) => onChange({ ...field, name: event.target.value })}
           />
@@ -345,9 +369,12 @@ const AnalysisFieldEditor = ({ field, fields, onChange }: AnalysisFieldEditorPro
         <VoiceField id={`${id}-type`} label="Type">
           <Select
             value={field.type}
-            onValueChange={(type) => onChange({ ...field, type: type as VoiceAnalysisFieldType })}
+            onValueChange={(type) => {
+              if (disabled) return;
+              onChange({ ...field, type: type as VoiceAnalysisFieldType });
+            }}
           >
-            <SelectTrigger id={`${id}-type`} size="sm" aria-label="Field type">
+            <SelectTrigger id={`${id}-type`} size="sm" aria-label="Field type" disabled={disabled}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -367,6 +394,7 @@ const AnalysisFieldEditor = ({ field, fields, onChange }: AnalysisFieldEditorPro
           value={field.description}
           maxLength={VOICE_ANALYSIS_LIMITS.maxDescriptionLength}
           placeholder="The number of the order the caller asks about"
+          disabled={disabled}
           aria-invalid={Boolean(errors.description)}
           onChange={(event) => onChange({ ...field, description: event.target.value })}
         />
@@ -378,6 +406,7 @@ const AnalysisFieldEditor = ({ field, fields, onChange }: AnalysisFieldEditorPro
             size="sm"
             value={field.options.join("\n")}
             placeholder={"Shipping\nBilling\nReturns"}
+            disabled={disabled}
             aria-invalid={Boolean(errors.options)}
             onChange={(event) => onChange({ ...field, options: event.target.value.split("\n") })}
           />

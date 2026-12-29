@@ -1,5 +1,7 @@
 import { QueryClient, queryOptions } from "@tanstack/react-query";
 
+import { useCurrentFlowStore } from "@/stores/current-flow-store";
+
 import { getActiveConversations } from "../apis/voice-conversations.apis";
 import type { ConversationDto } from "../dtos/conversation.dto";
 import { ConversationChannelEnum } from "../enums/conversation-channel.enum";
@@ -15,7 +17,10 @@ export const voiceConversationsQueryOptions = (flowVersionId: string) =>
 export const isVoiceConversation = (conversation: ConversationDto) =>
   conversation.channel === ConversationChannelEnum.Voice;
 
-/** Fetches the voice calls for the version in the URL and counts them; `null` when the URL names no version. */
+export const isChatConversation = (conversation: ConversationDto) =>
+  conversation.channel === ConversationChannelEnum.Chat;
+
+/** Fetches the conversations for the version in the URL and counts them; `null` when the URL names no version. */
 export const countVoiceConversations = async (
   queryClient: QueryClient,
   searchParams: URLSearchParams,
@@ -24,5 +29,8 @@ export const countVoiceConversations = async (
   if (!versionId) return null;
 
   const response = await queryClient.fetchQuery(voiceConversationsQueryOptions(versionId));
-  return response.data?.filter(isVoiceConversation).length ?? 0;
+  const matchesConversation = useCurrentFlowStore.getState().isChatAgent
+    ? isChatConversation
+    : isVoiceConversation;
+  return response.data?.filter(matchesConversation).length ?? 0;
 };

@@ -1,21 +1,12 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { Root, createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { useReactFlowExtStore } from "@/stores/react-flow-ext-store";
 
 import { useDynamicConfigPanelStore } from "../../stores/dcp-store";
 import { useUpdateNodeDataIO } from "../useUpdateNodeDataIO";
-
-const { updateNodeData } = vi.hoisted(() => ({
-  updateNodeData: vi.fn(),
-}));
-
-vi.mock("@xyflow/react", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@xyflow/react")>();
-  return { ...actual, useReactFlow: () => ({ updateNodeData }) };
-});
 
 const oldAgent = { id: "old-version", flowId: "old-flow", name: "Old agent" };
 const newAgent = { id: "new-version", flowId: "new-flow", name: "New agent" };
@@ -39,7 +30,6 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   hookRef = undefined;
-  updateNodeData.mockReset();
   useReactFlowExtStore.setState({
     nodes: [
       {
@@ -76,17 +66,11 @@ afterEach(() => {
 });
 
 describe("useUpdateNodeDataIO selectors", () => {
-  it("writes the picked agent to React Flow, the canvas store and the panel baseline", () => {
+  it("writes the picked agent to the canvas store and the panel baseline", () => {
     act(() => {
       hookRef?.updateNodeDataIO("node-1", inputs, outputs, "New agent", newAgent);
     });
 
-    expect(updateNodeData).toHaveBeenCalledWith("node-1", {
-      inputs,
-      outputs,
-      label: "New agent",
-      selectedAgent: newAgent,
-    });
     expect(useDynamicConfigPanelStore.getState().nodeData).toMatchObject({
       label: "New agent",
       inputs,
@@ -101,31 +85,21 @@ describe("useUpdateNodeDataIO selectors", () => {
     });
   });
 
-  it("writes a cleared agent as null across all three stores", () => {
+  it("writes a cleared agent as null across both stores", () => {
     act(() => {
       hookRef?.updateNodeDataIO("node-1", inputs, outputs, undefined, null);
     });
 
-    expect(updateNodeData).toHaveBeenCalledWith("node-1", {
-      inputs,
-      outputs,
-      selectedAgent: null,
-    });
     expect(useDynamicConfigPanelStore.getState().nodeData?.selectedAgent).toBeNull();
     expect(useReactFlowExtStore.getState().nodes[0]?.data.selectedAgent).toBeNull();
   });
 
-  it("writes selectedModel to the panel baseline and both node stores", () => {
+  it("writes selectedModel to the canvas store and the panel baseline", () => {
     const nextModel = { provider: "openai", model: "o3" };
     act(() => {
       hookRef?.updateNodeDataIO("node-1", inputs, outputs, undefined, undefined, nextModel);
     });
 
-    expect(updateNodeData).toHaveBeenCalledWith("node-1", {
-      inputs,
-      outputs,
-      selectedModel: nextModel,
-    });
     expect(useDynamicConfigPanelStore.getState().nodeData?.selectedModel).toBe(nextModel);
     expect(useReactFlowExtStore.getState().nodes[0]?.data.selectedModel).toBe(nextModel);
   });

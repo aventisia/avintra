@@ -16,14 +16,21 @@ interface KnowledgeBaseConfigFieldProps {
   name: string;
   /** Renders the body without its card, for a host that frames it. */
   hideGroup?: boolean;
+  /** Disables every control (read-only history). */
+  disabled?: boolean;
 }
 
-const KnowledgeBaseConfigField = ({ name, hideGroup = false }: KnowledgeBaseConfigFieldProps) => {
+const KnowledgeBaseConfigField = ({
+  name,
+  hideGroup = false,
+  disabled = false,
+}: KnowledgeBaseConfigFieldProps) => {
   const knowledgeBaseFieldName = `${name}.knowledgeBase` as FieldPath<FieldValues>;
   const numberOfChunksFieldName = `${name}.numberOfChunks` as FieldPath<FieldValues>;
   const sourceThresholdFieldName = `${name}.sourceThreshold` as FieldPath<FieldValues>;
 
-  const { control } = useFormContext();
+  const { control, formState } = useFormContext();
+  const readOnly = disabled || formState.disabled;
   const attached = useWatch({ control, name: knowledgeBaseFieldName });
   const attachedCount = Array.isArray(attached) ? attached.length : 0;
 
@@ -47,6 +54,7 @@ const KnowledgeBaseConfigField = ({ name, hideGroup = false }: KnowledgeBaseConf
         tone="sky"
         noun={["knowledge base", "knowledge bases"]}
         emptyHint="Nothing attached. The agent answers from its prompt alone."
+        disabled={readOnly}
       />
 
       <fieldset className="rounded-md bg-sunken/60 p-3">
@@ -60,6 +68,7 @@ const KnowledgeBaseConfigField = ({ name, hideGroup = false }: KnowledgeBaseConf
             label="Chunks per lookup"
             fieldSize="sm"
             min={1}
+            disabled={readOnly}
           />
           <SliderField
             label="Relevance threshold"
@@ -69,6 +78,7 @@ const KnowledgeBaseConfigField = ({ name, hideGroup = false }: KnowledgeBaseConf
             max={1.0}
             step={0.1}
             size="sm"
+            disabled={readOnly}
             formatValue={(value) => value.toFixed(1)}
           />
         </div>

@@ -33,7 +33,8 @@ export const VoicePrivacySection = ({
   renderField,
   renderModelField,
 }: VoicePrivacySectionProps) => {
-  const { setValue } = useFormContext();
+  const { setValue, formState } = useFormContext();
+  const readOnly = formState.disabled;
   const [
     callRecording,
     categories,
@@ -69,17 +70,20 @@ export const VoicePrivacySection = ({
   const setOptions = { shouldDirty: true, shouldValidate: true };
 
   const setRedactionEnabled = (enabled: boolean) => {
+    if (readOnly) return;
     setValue(VOICE_FIELDS.redactionTranscriptEnabled, enabled, setOptions);
     setValue(VOICE_FIELDS.redactionRecordingEnabled, enabled, setOptions);
   };
 
   const setCallRecording = (enabled: boolean) => {
+    if (readOnly) return;
     setValue(VOICE_FIELDS.callRecording, enabled, setOptions);
     if (enabled && redactionEnabled)
       setValue(VOICE_FIELDS.redactionRecordingEnabled, true, setOptions);
   };
 
   const setWebhookEnabled = (enabled: boolean) => {
+    if (readOnly) return;
     setValue(VOICE_FIELDS.transcriptWebhookEnabled, enabled, setOptions);
   };
 
@@ -109,6 +113,7 @@ export const VoicePrivacySection = ({
               size="sm"
               checked={callRecording === true}
               onCheckedChange={setCallRecording}
+              disabled={readOnly}
               aria-label="Enable call recording"
             />
           }
@@ -118,6 +123,7 @@ export const VoicePrivacySection = ({
               name={VOICE_FIELDS.callRecordingConsentRequired}
               label="Require caller consent"
               help="Ask before recording. Off: the agent announces recording and starts."
+              disabled={readOnly}
             />
           </div>
         </VoiceStage>
@@ -135,6 +141,7 @@ export const VoicePrivacySection = ({
               size="sm"
               checked={redactionEnabled}
               onCheckedChange={setRedactionEnabled}
+              disabled={readOnly}
               aria-label="Enable personal data redaction"
             />
           }
@@ -145,13 +152,14 @@ export const VoicePrivacySection = ({
                 name={VOICE_FIELDS.redactionTranscriptEnabled}
                 label="Redact saved transcripts"
                 help="Redacts AI-detected personal data in saved transcripts, chat history, and tool calls. Live captions are unchanged."
+                disabled={readOnly}
               />
               <PrivacySwitchRow
                 name={VOICE_FIELDS.redactionRecordingEnabled}
                 label="Mute saved recordings"
                 help="Mutes AI-detected personal data in saved recordings. Needs call recording on. Live audio is unchanged."
                 hint={callRecording ? undefined : "Needs call recording"}
-                disabled={!callRecording}
+                disabled={!callRecording || readOnly}
               />
             </div>
 
@@ -189,13 +197,14 @@ export const VoicePrivacySection = ({
               size="sm"
               checked={webhookEnabled === true}
               onCheckedChange={setWebhookEnabled}
+              disabled={readOnly}
               aria-label="Enable transcript webhook"
             />
           }
         >
           <div className={cn("space-y-3", !webhookEnabled && !webhookSecret && "hidden")}>
             <div className={cn(!webhookEnabled && "hidden")}>
-              <WebhookUrlInput disabled={!webhookEnabled} />
+              <WebhookUrlInput disabled={!webhookEnabled || readOnly} />
             </div>
             <div className="space-y-1.5">
               <VoiceWebhookSecretField
@@ -249,6 +258,7 @@ type PrivacySwitchRowProps = {
 
 const PrivacySwitchRow = ({ name, label, help, hint, disabled }: PrivacySwitchRowProps) => {
   const { field } = useController({ name });
+  const isDisabled = Boolean(disabled) || field.disabled;
 
   return (
     <div className="flex items-center justify-between gap-4 rounded-md border border-line px-3 py-2">
@@ -260,8 +270,11 @@ const PrivacySwitchRow = ({ name, label, help, hint, disabled }: PrivacySwitchRo
       <Switch
         size="sm"
         checked={field.value === true}
-        onCheckedChange={field.onChange}
-        disabled={disabled}
+        onCheckedChange={(checked) => {
+          if (isDisabled) return;
+          field.onChange(checked);
+        }}
+        disabled={isDisabled}
         aria-label={label}
       />
     </div>

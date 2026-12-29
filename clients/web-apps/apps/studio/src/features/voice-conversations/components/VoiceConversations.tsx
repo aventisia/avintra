@@ -17,7 +17,6 @@ import {
 } from "@/components/day-timeline";
 import { DetailPaneHeader } from "@/components/panel/components/DetailPaneHeader";
 import { LEFT_DOCK_TITLE_CLASS } from "@/components/panel/left-dock-panel.constant";
-import { useFetchFlowToLoad } from "@/features/react-flow/hooks/useFetchFlowToLoad";
 import { useCurrentFlowStore } from "@/stores/current-flow-store";
 
 import { useVoiceConversationRecording } from "../hooks/useVoiceConversationRecording.hook";
@@ -197,7 +196,6 @@ const ConversationDetail = ({ conversation }: { conversation: VoiceConversationS
 
 /** Voice agent call log: calls grouped by day on the left, then the selected call's details and transcript. */
 export const VoiceConversations = () => {
-  useFetchFlowToLoad();
   const flowVersionId = useCurrentFlowStore((state) => state.currentFlow.versionId);
   const {
     data: conversations = [],

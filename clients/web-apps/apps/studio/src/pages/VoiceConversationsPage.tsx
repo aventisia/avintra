@@ -1,10 +1,4 @@
-import { ReactFlowProvider } from "@xyflow/react";
+import { AgentConversations } from "@/features/voice-conversations";
 
-import { VoiceConversations } from "@/features/voice-conversations";
-
-/** Voice agent conversations; the provider lets the shared flow loader fill the header. */
-export const VoiceConversationsPage = () => (
-  <ReactFlowProvider>
-    <VoiceConversations />
-  </ReactFlowProvider>
-);
+/** Agent conversations; the shared flow loader fills the header. */
+export const VoiceConversationsPage = () => <AgentConversations />;

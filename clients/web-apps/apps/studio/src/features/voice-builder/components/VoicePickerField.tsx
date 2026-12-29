@@ -42,11 +42,13 @@ const VoicePreviewButton = ({
   preview,
   className,
   showReason = false,
+  disabled = false,
 }: {
   voice: VoiceOption;
   preview: VoicePreviewRequest;
   className?: string;
   showReason?: boolean;
+  disabled?: boolean;
 }) => {
   const { name } = splitVoiceLabel(voice.label);
   const player = useVoicePreview({ ...preview, voice: voice.value, sample: voice.sample });
@@ -59,6 +61,7 @@ const VoicePreviewButton = ({
         : "Preview is not supported for this provider";
 
   const toggle = (event: MouseEvent) => {
+    if (disabled) return;
     event.stopPropagation();
     if (player.isPreviewing) player.stopPreview();
     else void player.playPreview();
@@ -80,7 +83,7 @@ const VoicePreviewButton = ({
               : `Preview ${name}`
         }
         title={player.error ?? disabledReason}
-        disabled={!player.canPreview && !player.isPreviewing}
+        disabled={disabled || (!player.canPreview && !player.isPreviewing)}
         onClick={toggle}
         onKeyDown={keepKeysLocal}
         className={cn(
@@ -115,6 +118,7 @@ type VoicePickerFieldProps = {
   /** Adds play buttons when the provider can preview its voices. */
   preview?: VoicePreviewRequest;
   label?: string;
+  /** Disables picking a voice and previewing audio. */
   disabled?: boolean;
   placeholder?: string;
 };
@@ -136,17 +140,18 @@ export const VoicePickerField = ({
       name={name}
       control={control}
       render={({ field }) => {
+        const isDisabled = Boolean(disabled) || field.disabled;
         const selected = voices.find((voice) => voice.value === field.value);
         const selectedParts = selected ? splitVoiceLabel(selected.label) : undefined;
 
         return (
           <FormItem size="sm">
-            <FormLabelExt size="sm" label={label} disabled={disabled} />
+            <FormLabelExt size="sm" label={label} disabled={isDisabled} />
             <div className="flex flex-wrap items-center gap-1.5">
               <Popover
-                open={disabled ? false : open}
+                open={isDisabled ? false : open}
                 onOpenChange={(next) => {
-                  if (!disabled) setOpen(next);
+                  if (!isDisabled) setOpen(next);
                 }}
               >
                 <FormControl>
@@ -155,8 +160,8 @@ export const VoicePickerField = ({
                       variant="field"
                       role="combobox"
                       aria-label={label}
-                      aria-expanded={disabled ? false : open}
-                      disabled={disabled}
+                      aria-expanded={isDisabled ? false : open}
+                      disabled={isDisabled}
                       className="h-8 min-w-0 flex-1 justify-between gap-2 px-2.5 text-xs"
                     >
                       <span className="flex min-w-0 items-center gap-2">
@@ -202,6 +207,7 @@ export const VoicePickerField = ({
                               key={voice.value}
                               value={`${voice.label} ${voice.value}`}
                               onSelect={() => {
+                                if (isDisabled) return;
                                 field.onChange(voice.value);
                                 setOpen(false);
                               }}
@@ -226,6 +232,7 @@ export const VoicePickerField = ({
                                 <VoicePreviewButton
                                   voice={voice}
                                   preview={preview}
+                                  disabled={isDisabled}
                                   className="size-6 border-transparent bg-transparent hover:border-transparent"
                                 />
                               )}
@@ -238,7 +245,12 @@ export const VoicePickerField = ({
                 </PopoverContent>
               </Popover>
               {preview && selected && (
-                <VoicePreviewButton voice={selected} preview={preview} showReason />
+                <VoicePreviewButton
+                  voice={selected}
+                  preview={preview}
+                  showReason
+                  disabled={isDisabled}
+                />
               )}
             </div>
             <FormMessage size="sm" />

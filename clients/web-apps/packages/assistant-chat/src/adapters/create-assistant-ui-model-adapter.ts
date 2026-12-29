@@ -24,6 +24,8 @@ export type CreateAssistantUIModelAdapterParams = {
   getFlowVersionId?: () => string | undefined;
   // Accepts the lazy getter instead of a static string
   getConversationId: (allocateIfMissing: boolean) => Promise<string | undefined>;
+  /** Runs before the request is made; a rejection blocks the send and shows its error. */
+  prepare?: () => Promise<void>;
   onRequestComplete?: () => void;
   onSuggestionsUpdate?: (actions: string[]) => void;
   /** Ends the run at the done frame and delivers later follow-up suggestions through onSuggestionsUpdate. */
@@ -184,6 +186,7 @@ export const createAssistantUIModelAdapter = ({
   flowVersionId,
   getFlowVersionId,
   getConversationId,
+  prepare,
   onRequestComplete,
   onSuggestionsUpdate,
   releaseRunAtDone = false,
@@ -365,6 +368,7 @@ export const createAssistantUIModelAdapter = ({
       }
 
       try {
+        await prepare?.();
         if (isApprovalResume) {
           // Every resolved approval was already sent (a stray continuation):
           // keep the paused turn as-is instead of resuming with no decisions,

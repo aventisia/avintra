@@ -65,12 +65,13 @@ const QueueSelectorField = ({ name, selectOptions, ...props }: QueueSelectorFiel
   });
 
   // Form context
-  const { control, setValue, getValues } = useFormContext();
+  const { control, setValue, getValues, formState } = useFormContext();
 
   // Controllers
   const { field: queueSelectField } = useController({ name, control });
 
   useEffect(() => {
+    if (formState.disabled) return;
     const values = getValues();
     const fieldExists = "WorkItemData" in values;
     if (queueSelectField.value && fieldExists) {
@@ -81,12 +82,13 @@ const QueueSelectorField = ({ name, selectOptions, ...props }: QueueSelectorFiel
         setValue("WorkItemData", JSON.stringify(sampleWorkItem));
       }
     }
-  }, [queueSelectField.value]);
+  }, [formState.disabled, queueSelectField.value]);
 
   return (
     <SearchableSelectField
       name={name}
       {...props}
+      disabled={props.disabled || formState.disabled}
       isLoading={isLoading}
       primaryText="Queues"
       selectOptions={mapQueuesToSelectOptions(data ?? []) ?? selectOptions}
