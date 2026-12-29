@@ -99,6 +99,7 @@ class LLMGenerationRequest(LegacyByokWarningModel):
     # KB augmentation
     kb_names: Optional[list[str]] = None
     top_k: Optional[int] = Field(default=5, ge=1, le=100)
+    is_chat_agent: Optional[bool] = False
     # Platform or tenant custom skill names whose instructions are injected into the input
     skill_names: Optional[list[str]] = None
     # Credit / reference metadata (mirrors legacy payload expectations)

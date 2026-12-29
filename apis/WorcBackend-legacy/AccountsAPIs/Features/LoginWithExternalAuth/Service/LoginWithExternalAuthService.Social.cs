@@ -307,11 +307,18 @@ public partial class LoginWithExternalAuthService
             return BuildDefaultUserRefusal(defaultUser.Id);
 
         var ssoByDomain = await ResolveSsoTenantByDomainAsync(identity.Email);
-        if (ssoByDomain != null
-            && !ssoByDomain.IsArchived
-            && SsoConfigHelpers.IsSsoOfferedForTenant(
+        if (ssoByDomain != null && SsoConfigHelpers.IsSsoOfferedForTenant(
                 ssoByDomain, _environmentConfig.IsSsoAllowedForDeployment, _environmentConfig.MicrosoftSsoEnabled))
-            return BuildSsoRequiredResult(providerName, ssoByDomain, identity.Email, authState);
+        {
+            if (!ssoByDomain.IsArchived)
+                return BuildSsoRequiredResult(providerName, ssoByDomain, identity.Email, authState);
+
+            if (linkedUser == null && emailUser == null)
+            {
+                _logger.LogWarning("Social sign-up rejected for an archived tenant's domain. TenantId={TenantId}", ssoByDomain.Id);
+                return ServiceResponse<SocialSignInResultDto>.Create(TenantsTableHelpers.ArchivedTenantMessage, 401);
+            }
+        }
 
         if (linkedUser != null)
             return await ContinueExistingUserAsync(linkedUser, provider, identity.ProviderKey, identity.Email, authState, false);

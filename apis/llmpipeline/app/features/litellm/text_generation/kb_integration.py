@@ -59,7 +59,9 @@ async def augment_with_kb_context(req: LLMGenerationRequest, user: User) -> None
         return
     try:
         legacy_req = _to_legacy_request(req)
-        await retrieve_and_inject_kb_context(legacy_req, user)
+        await retrieve_and_inject_kb_context(
+            legacy_req, user, notify_failure=bool(req.is_chat_agent)
+        )
         # Copy the injected (mutated) input back onto the v2 request.
         req.input = _as_v2_input(legacy_req.input)
     except Exception as e:  # never block generation on KB retrieval failure

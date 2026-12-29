@@ -8,8 +8,8 @@ Run from ``apis/llmpipeline``:
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import json
+import ssl
 import threading
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -28,6 +28,9 @@ import app.features.llm_providers.openrouter.text as openrouter_text
 from app.core.config import settings
 from app.features.litellm.core.schemas import EmbeddingRequest, LLMGenerationRequest
 from app.features.llm_providers.llm_job_manager import active_llm_jobs
+from app.features.llm_providers.llm_providers_schemas import (
+    EmbeddingRequest as EmbeddingRequestLegacy,
+)
 from app.features.llm_providers.llm_providers_schemas import LLMMessage, LLMRequest
 from app.features.llm_providers.openrouter.sdk import (
     EMBEDDING_TIMEOUT_SECONDS,
@@ -172,10 +175,7 @@ def _wire_client(monkeypatch, handler):
         seen.append(request)
         return handler(request)
 
-    def factory(**kwargs):
-        return httpx.AsyncClient(transport=httpx.MockTransport(wrapped), **kwargs)
-
-    monkeypatch.setattr(openrouter_sdk, "DefaultAsyncHttpxClient", factory)
+    monkeypatch.setattr(openrouter_sdk, "PublicHostTransport", lambda **_kwargs: httpx.MockTransport(wrapped))
     return seen
 
 
@@ -244,76 +244,16 @@ def test_client_has_no_retries_and_keeps_timeout_and_openrouter_url():
     assert build_client(KEY, None, EMBEDDING_TIMEOUT_SECONDS).timeout == EMBEDDING_TIMEOUT_SECONDS
 
 
-class _StubBackend:
-    def __init__(self, failures: dict[str, Exception] | None = None):
-        self.calls: list[tuple] = []
-        self._failures = failures or {}
+@pytest.mark.parametrize("ssl_verify", [True, False])
+def test_default_client_uses_the_shared_public_host_transport_and_ssl_setting(monkeypatch, ssl_verify):
+    monkeypatch.setattr(settings, "SSL_VERIFY", ssl_verify)
 
-    async def connect_tcp(
-        self,
-        host: str,
-        port: int,
-        timeout: float | None = None,
-        local_address: str | None = None,
-        socket_options=None,
-    ):
-        self.calls.append((host, port, timeout, local_address, socket_options))
-        if host in self._failures:
-            raise self._failures[host]
-        return f"stream:{host}"
-
-
-def test_public_address_backend_pins_each_connection_to_a_resolved_public_address(monkeypatch):
-    async def resolve(host):
-        assert host == "gateway.example.com"
-        return [ipaddress.ip_address("93.184.216.34"), ipaddress.ip_address("93.184.216.35")]
-
-    monkeypatch.setattr(openrouter_sdk, "resolve_public_addresses_async", resolve)
-    backend = _StubBackend({"93.184.216.34": RuntimeError("connect failed")})
-    wrapped = openrouter_sdk._PublicAddressBackend(backend)
-
-    result = _run(wrapped.connect_tcp("gateway.example.com", 443, timeout=5.0))
-
-    assert result == "stream:93.184.216.35"
-    assert backend.calls == [
-        ("93.184.216.34", 443, 5.0, None, None),
-        ("93.184.216.35", 443, 5.0, None, None),
-    ]
-
-
-def test_public_address_backend_refuses_non_public_host_before_connecting():
-    backend = _StubBackend()
-    wrapped = openrouter_sdk._PublicAddressBackend(backend)
-
-    with pytest.raises(openrouter_sdk.UnsafeUrlError, match="non-public"):
-        _run(wrapped.connect_tcp("127.0.0.1", 443))
-
-    assert backend.calls == []
-
-
-def test_public_address_backend_reports_unreachable_when_all_addresses_fail(monkeypatch):
-    async def resolve(host):
-        return [ipaddress.ip_address("93.184.216.34"), ipaddress.ip_address("93.184.216.35")]
-
-    monkeypatch.setattr(openrouter_sdk, "resolve_public_addresses_async", resolve)
-    failures = {
-        "93.184.216.34": RuntimeError("first failed"),
-        "93.184.216.35": RuntimeError("second failed"),
-    }
-    backend = _StubBackend(failures)
-    wrapped = openrouter_sdk._PublicAddressBackend(backend)
-
-    with pytest.raises(openrouter_sdk.UnsafeUrlError, match="could not be reached") as error:
-        _run(wrapped.connect_tcp("gateway.example.com", 443))
-
-    assert isinstance(error.value.__cause__, RuntimeError)
-    assert [call[0] for call in backend.calls] == ["93.184.216.34", "93.184.216.35"]
-
-
-def test_default_client_pins_connections_to_public_addresses():
     client = build_client(KEY, "https://gateway.example.com/api/v1", GENERATION_TIMEOUT_SECONDS)
-    backend = client._client._transport._pool._network_backend
-    assert isinstance(backend, openrouter_sdk._PublicAddressBackend)
+
+    transport = client._client._transport
+    assert isinstance(transport, openrouter_sdk.PublicHostTransport)
+    assert (transport._pool._ssl_context.verify_mode == ssl.CERT_REQUIRED) is ssl_verify
+    assert client._client.follow_redirects is False
 
 
 def test_default_client_ignores_environment_proxies(monkeypatch):
@@ -326,7 +266,6 @@ def test_default_client_ignores_environment_proxies(monkeypatch):
 
 def test_redirect_is_refused_without_following(monkeypatch):
     requests = []
-    client_kwargs = []
 
     def handler(request):
         requests.append(str(request.url))
@@ -338,11 +277,7 @@ def test_redirect_is_refused_without_following(monkeypatch):
             )
         return httpx.Response(200, json={"must_not_run": True}, request=request)
 
-    def client_factory(**kwargs):
-        client_kwargs.append(kwargs)
-        return httpx.AsyncClient(transport=httpx.MockTransport(handler), **kwargs)
-
-    monkeypatch.setattr(openrouter_sdk, "DefaultAsyncHttpxClient", client_factory)
+    monkeypatch.setattr(openrouter_sdk, "PublicHostTransport", lambda **_kwargs: httpx.MockTransport(handler))
 
     async def call():
         client = build_client(KEY, "https://customer.example.com/v1", GENERATION_TIMEOUT_SECONDS)
@@ -356,7 +291,6 @@ def test_redirect_is_refused_without_following(monkeypatch):
     with pytest.raises(openai.APIStatusError) as error:
         _run(call())
 
-    assert client_kwargs == [{"follow_redirects": False, "trust_env": False}]
     assert requests == ["https://customer.example.com/v1/chat/completions"]
     assert error.value.status_code == 307
     assert readable_error(error.value, KEY) == "Error code: 307"
@@ -759,6 +693,69 @@ def test_v2_generate_failure_is_a_502_with_the_provider_message_and_no_key(monke
     assert "\n" not in error.value.detail
     assert KEY not in error.value.detail
     assert len(client.calls) == 1
+
+
+_FAILED_IN_A_200_REPLY = [
+    {"error": {"code": 429, "message": f"rate limited\nfor {KEY}"}},
+    {
+        **_chat_response(text="partial", finish_reason="error"),
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": "partial"},
+                "finish_reason": "error",
+                "error": {"code": 502, "message": f"rate limited\nfor {KEY}"},
+            }
+        ],
+    },
+    _chat_response(text="", finish_reason="error"),
+]
+
+
+@pytest.mark.parametrize("reply", _FAILED_IN_A_200_REPLY)
+def test_v2_generate_failure_inside_a_200_reply_is_a_502_and_records_no_usage(monkeypatch, reply):
+    _wire_client(monkeypatch, lambda request: httpx.Response(200, json=reply, request=request))
+    monkeypatch.setattr(openrouter_text, "resolve_credentials", lambda *_a, **_k: _resolution())
+    usage = _v2_generation_deps(monkeypatch)
+    req = LLMGenerationRequest(provider="openrouter", model="openai/gpt-4o", input="hi")
+
+    with pytest.raises(HTTPException) as error:
+        _run(generation_module.generation_service.generate(req, _user()))
+
+    assert error.value.status_code == 502
+    assert "rate limited" in error.value.detail or "could not complete" in error.value.detail
+    assert "\n" not in error.value.detail
+    assert KEY not in error.value.detail
+    assert usage == []
+
+
+@pytest.mark.parametrize("reply", _FAILED_IN_A_200_REPLY)
+def test_legacy_generate_failure_inside_a_200_reply_is_failed_and_records_no_usage(monkeypatch, reply):
+    provider, posted, _byok, _seen = _legacy_provider(
+        monkeypatch, lambda request: httpx.Response(200, json=reply, request=request)
+    )
+
+    response = _run(provider.generate_llm_response(_legacy_request(stream=False), _user()))
+
+    assert response.status == "failed"
+    assert KEY not in response.error
+    assert posted == []
+
+
+def test_legacy_embeddings_without_a_usage_block_still_return_the_vectors(monkeypatch):
+    reply = {"object": "list", "data": [{"object": "embedding", "embedding": [0.1], "index": 0}], "model": "m"}
+    provider, _posted, _byok, _seen = _legacy_provider(
+        monkeypatch, lambda request: httpx.Response(200, json=reply, request=request)
+    )
+    request = EmbeddingRequestLegacy(
+        provider="openrouter", model="openai/text-embedding-3-small", input="hi", action="AgentExecution"
+    )
+
+    response = _run(provider.generate_embeddings(request, _user()))
+
+    assert response.status == "completed"
+    assert response.embeddings == [[0.1]]
+    assert response.input_tokens == 0
 
 
 def test_v2_stream_failure_emits_a_redacted_error_frame(monkeypatch):

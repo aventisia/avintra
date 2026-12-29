@@ -52,8 +52,12 @@ public static class TenantsTableHelpers
         var sessionLogs = activeSessions.Select(session =>
         {
             var sessionLog = session.Adapt<SessionLog>();
-            sessionLog.SessionTerminatedOn = terminatedOn;
-            sessionLog.HowSessionEnded = TerminateSessionReasonsEnum.SessionTerminatedByUser;
+            // IMPORTANT NOTE: the tenant list reads SessionTerminatedOn as sign-in activity, so an expired session keeps its last refresh time.
+            var hasExpired = session.SessionExpiresOn <= terminatedOn;
+            sessionLog.SessionTerminatedOn = hasExpired ? session.LastRefreshOn : terminatedOn;
+            sessionLog.HowSessionEnded = hasExpired
+                ? TerminateSessionReasonsEnum.SessionHasExpired
+                : TerminateSessionReasonsEnum.SessionTerminatedByUser;
             return sessionLog;
         }).ToList();
 

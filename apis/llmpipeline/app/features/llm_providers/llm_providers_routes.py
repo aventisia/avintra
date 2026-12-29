@@ -146,7 +146,11 @@ async def generate_llm_response_route(llm_request: LLMRequest, _user: User = Dep
 
         # Retrieve KB context chunks and inject into input if kb_names are provided
         if llm_request.kb_names:
-            await retrieve_and_inject_kb_context(llm_request, _user)
+            await retrieve_and_inject_kb_context(
+                llm_request,
+                _user,
+                notify_failure=bool(llm_request.is_chat_agent or llm_request.is_voice_agent),
+            )
 
         # Resolve selected skills and inject skill instructions into input if skill_names are provided
         if llm_request.skill_names:

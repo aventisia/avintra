@@ -33,6 +33,8 @@ public partial class ChatArtifactsService : IChatArtifactsService
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
     }
 
+    private IChatAutomationsService Automations => _serviceProvider.GetRequiredService<IChatAutomationsService>();
+
     public async Task<ServiceResponse<IEnumerable<ChatArtifactDto>>> GetChatArtifactsAsync(Guid conversationId, bool withContent = true)
     {
         var serviceResponse = ServiceResponse<IEnumerable<ChatArtifactDto>>.Create("Failed to fetch chat artifacts", 500);
@@ -303,6 +305,7 @@ public partial class ChatArtifactsService : IChatArtifactsService
                 .GetByConditionAsync(w => w.ConversationId == artifact.ConversationId && w.Origin == artifact.Origin && w.Name.ToLower() == currentName)
                 .ToListAsync();
 
+            var previousName = artifact.Name;
             foreach (var version in versions)
             {
                 version.Name = newName;
@@ -313,6 +316,7 @@ public partial class ChatArtifactsService : IChatArtifactsService
             if (!await _unitOfWork.SaveAsync())
                 return serviceResponse.Update("An error occurred while saving changes.", 500);
 
+            await Automations.RenameFileAsync(artifact.ConversationId, previousName, newName);
             return serviceResponse.Update("Chat artifact renamed", 200, artifact.Adapt<ChatArtifactDto>());
         }
         catch (Exception ex)
@@ -354,6 +358,7 @@ public partial class ChatArtifactsService : IChatArtifactsService
                 return serviceResponse.Update("An error occurred while saving changes.", 500);
 
             await DeleteBlobsAsync([artifact]);
+            await Automations.PruneAsync([artifact.ConversationId]);
             return serviceResponse.Update("Chat artifact deleted", 200, true);
         }
         catch (Exception ex)
@@ -503,6 +508,7 @@ public partial class ChatArtifactsService : IChatArtifactsService
                 return serviceResponse.Update("An error occurred while saving changes.", 500);
 
             await DeleteBlobsAsync(artifacts);
+            await Automations.PruneAsync(conversationIds);
 
             return serviceResponse.Update($"{artifacts.Count} chat artifacts deleted", 200, artifacts.Count);
         }

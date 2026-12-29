@@ -265,9 +265,9 @@ public class AuthService : IAuthService
                 .GetByConditionAsync(t =>
                     t.Domain != string.Empty &&
                     t.IsSSOEnabled &&
-                    !t.IsArchived &&
                     t.Type == TenantTypesEnum.Organization &&
                     t.Domain.ToLower() == emailDomain)
+                .OrderBy(t => t.IsArchived)
                 .AsNoTracking()
                 .FirstOrDefaultAsync();
 
@@ -282,6 +282,18 @@ public class AuthService : IAuthService
                 serviceResponse.StatusCode = 200;
                 serviceResponse.Message = "Success";
                 _logger.LogInformation("SSO discovery completed without a matching tenant. EmailDomain={EmailDomain}", emailDomain);
+                return serviceResponse;
+            }
+
+            if (tenant.IsArchived)
+            {
+                // An existing account elsewhere on this domain still continues to its own sign-in
+                if (await _userManager.FindByEmailAsync(emailDto.Email) == null)
+                    return serviceResponse.Update(TenantsTableHelpers.ArchivedTenantMessage, 400);
+
+                serviceResponse.Data = noMatch;
+                serviceResponse.StatusCode = 200;
+                serviceResponse.Message = "Success";
                 return serviceResponse;
             }
 

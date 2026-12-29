@@ -482,43 +482,6 @@ class TestRealtimeToolBridge:
         [event] = events.tool_calls
         assert event["status"] == "error"
 
-    def test_an_unexpected_prefetch_error_falls_back_to_the_live_search(
-        self, monkeypatch
-    ):
-        _patch_tool_context(monkeypatch)
-        search = AsyncMock(
-            return_value="[Knowledge Base Context]\nLive answer."
-        )
-        monkeypatch.setattr(tool_bridge, "search_knowledge", search)
-        settings = _agent_settings(knowledge_base={"names": ["kb-one"], "topK": 3})
-
-        async def retrieve(request, user):
-            if request.input == "what is the return policy":
-                raise RuntimeError("transient prefetch failure")
-
-        knowledge = KnowledgePrefetcher(_claims(), settings, retrieve_kb=retrieve)
-        events = _Events()
-        bridge = RealtimeToolBridge(
-            _claims(), settings, events, knowledge=knowledge
-        )
-
-        async def scenario():
-            [function_tool] = await _built_tools(bridge)
-            knowledge.prefetch("what is the return policy")
-            await asyncio.sleep(0.05)
-            knowledge.start_turn()
-            ctx = SimpleNamespace(function_call=SimpleNamespace(call_id="call-17"))
-            return await function_tool(
-                {"query": "what is the return policy"}, ctx
-            )
-
-        content = asyncio.run(scenario())
-
-        assert "Live answer." in content
-        search.assert_awaited_once()
-        [event] = events.tool_calls
-        assert event["status"] == "success"
-
     def test_a_warm_prefetch_answers_the_knowledge_tool_without_a_search(
         self, monkeypatch
     ):

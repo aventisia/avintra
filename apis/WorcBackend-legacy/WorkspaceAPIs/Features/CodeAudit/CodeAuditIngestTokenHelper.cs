@@ -8,11 +8,11 @@ public static class CodeAuditIngestTokenHelper
     public const string HeaderName = "X-Code-Audit-Token";
 
     /// <summary>
-    /// Returns true when the request carries a live code-audit token the LLM Pipeline signed for this user and tenant.
+    /// Returns true when the request carries a live token the LLM Pipeline signed for this user, tenant and audience.
     /// </summary>
-    public static async Task<bool> IsValidAsync(HttpContext? httpContext, EnvironmentConfig environmentConfig, Guid userId, Guid tenantId)
+    public static async Task<bool> IsValidAsync(HttpContext? httpContext, EnvironmentConfig environmentConfig, Guid userId, Guid tenantId, string headerName = HeaderName, string audience = "code-audit")
     {
-        var token = httpContext?.Request.Headers[HeaderName].ToString();
+        var token = httpContext?.Request.Headers[headerName].ToString();
         if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(environmentConfig.JwtSecretKey))
             return false;
 
@@ -23,7 +23,7 @@ public static class CodeAuditIngestTokenHelper
                 ValidateIssuer = true,
                 ValidIssuer = $"https://{environmentConfig.AppBaseUrl}",
                 ValidateAudience = true,
-                ValidAudience = $"https://{environmentConfig.AppBaseUrl}/code-audit",
+                ValidAudience = $"https://{environmentConfig.AppBaseUrl}/{audience}",
                 ValidateIssuerSigningKey = true,
                 IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(environmentConfig.JwtSecretKey)),
                 ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha512 },

@@ -77,6 +77,30 @@ function applyFieldOptions<T extends ZodString | ZodNumber | ZodBoolean>(
   return newSchema;
 }
 
+/** A field declared with a blank default stays unset until the user fills it in. */
+const isUnsetByDefault = (field: DCPFieldSchemaType) =>
+  field.defaultValue === "" && !field.required;
+
+function getNumberSchema(field: DCPFieldSchemaType): ZodTypeAny {
+  const schema = applyFieldOptions(z.number(), field);
+  const isBlankAllowed = isUnsetByDefault(field);
+  // IMPORTANT NOTE: a number input reports what the user typed as a string.
+  return z.preprocess(
+    (value) => {
+      if (typeof value !== "string") return value;
+      if (value.trim() === "") return isBlankAllowed ? undefined : value;
+      return Number(value);
+    },
+    isBlankAllowed ? schema.optional() : schema,
+  );
+}
+
+function getBooleanSchema(field: DCPFieldSchemaType): ZodTypeAny {
+  const schema = applyFieldOptions(z.boolean(), field);
+  if (!isUnsetByDefault(field)) return schema;
+  return z.preprocess((value) => (value === "" ? undefined : value), schema.optional());
+}
+
 function getNodeOutputSchema(field: DCPFieldSchemaType): ZodTypeAny {
   const valueSchema = z.string();
   const enabledSchema = z.boolean().default(true);
@@ -488,11 +512,11 @@ function getQueueConditionalGroupSchema(field: DCPFieldSchemaType): ZodTypeAny {
 function getZodType(field: DCPFieldSchemaType): ZodTypeAny {
   switch (field.type) {
     case "number":
-      return applyFieldOptions(z.number(), field);
+      return getNumberSchema(field);
     case "checkbox":
     case "switch":
     case "cloud-execution-switch":
-      return applyFieldOptions(z.boolean(), field);
+      return getBooleanSchema(field);
     case "condition-groups":
       return getConditionSchema(field);
     case "config-panel-output":

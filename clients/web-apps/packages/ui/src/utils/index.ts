@@ -15,6 +15,7 @@ export * from "./regex-list";
 export * from "./route-match.util";
 export * from "./sleep-util";
 export * from "./user-session-utils";
+export * from "./voice-webhook-secret.util";
 export * from "./currency-formatter";
 export * from "./credits-formatter";
 export * from "./timezone-utils";

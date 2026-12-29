@@ -38,6 +38,8 @@ import { resolveSupabaseProjectRef } from "./supabase-project-ref.js";
 import { isKnownPlugin } from "./plugins.js";
 import type { CorsairTool } from "./dcp-generator/tools.js";
 import { parseAliasId } from "./alias.js";
+import { composeChatMessages } from "./chat-messages.js";
+import { KEY_CHECK_ACTIONS, testConnection } from "./connection-test.js";
 import {
   backfillIntegrationAlias,
   deleteIntegrationCredentials,
@@ -45,6 +47,7 @@ import {
 } from "./integration-keys.js";
 import {
   validatePayload,
+  isReadAction,
   normalizeInvokeError,
   describeError,
 } from "./validation.js";
@@ -543,14 +546,20 @@ app.post("/credentials/test", async (req, res) => {
     const status = await corsair.manage.connectionStatus.get({
       tenantId: String(connectionId),
     });
-    const state = String(status[pluginId] ?? "not_connected");
-    if (state === "connected") return res.json({ status: "Connected" });
-    if (state === "expired")
-      return res.json({ status: "Expired", reason: "Credential expired." });
-    return res.json({
-      status: "NotTestable",
-      reason: "No safe provider health check is configured.",
-    });
+    const keyCheckAction = KEY_CHECK_ACTIONS[pluginId];
+    return res.json(
+      await testConnection({
+        state: String(status[pluginId] ?? "not_connected"),
+        isOAuth: isOAuthPlugin(pluginId) || isOAuthTwoPlugin(pluginId),
+        checkKey: keyCheckAction
+          ? () => {
+              let call: any = (corsair.withTenant(String(connectionId)) as any)[pluginId].api;
+              for (const part of keyCheckAction.split(".")) call = call[part];
+              return call({});
+            }
+          : undefined,
+      }),
+    );
   } catch {
     return res.json({
       status: "Unknown",
@@ -601,10 +610,9 @@ app.delete("/credentials", async (req, res) => {
 });
 
 // --- Invoke a Corsair tool using a stored credential ---
-// The sidecar is backend-only and private to the deployment network. The
-// Workspace API is the authorization boundary: it authenticates the caller,
-// resolves the Vault credential, and enforces tenant/environment/resource-share
-// access before calling this endpoint.
+// IMPORTANT NOTE: this endpoint does not check who may use `connectionId`. It is
+// private to the deployment network, and both callers (Workspace API and LLM
+// Pipeline) must confirm the user's access to the credential before calling it.
 app.post("/api/corsair/invoke", async (req, res) => {
   const { connectionId, plugin, action, classifyProviderErrors } = req.body ?? {};
   let payload = req.body?.payload ?? {};
@@ -633,6 +641,16 @@ app.post("/api/corsair/invoke", async (req, res) => {
       .status(400)
       .json({ success: false, error: `Unknown action: ${pluginId}.${action}` });
 
+  if (
+    req.body?.readOnly === true &&
+    !isReadAction(plugins.find((p) => (p as any).id === resolveBasePluginId(pluginId)), parts.join("."))
+  ) {
+    return res.status(403).json({
+      success: false,
+      error: `${pluginId}.${action} is not a read action`,
+    });
+  }
+
   // Validate the payload against the plugin's declared input schema before
   // dispatching to the provider SDK. This prevents malformed/oversized input
   // (and path/URL injection via interpolated fields) from reaching the provider.
@@ -657,6 +675,7 @@ app.post("/api/corsair/invoke", async (req, res) => {
     }
     payload = { ...payload, ref: resolved.ref };
   }
+  payload = composeChatMessages(schema?.input, payload);
   const validationErrors = validatePayload(schema?.input, payload);
   if (validationErrors.length > 0) {
     console.error(

@@ -26,13 +26,14 @@ from app.features.llm_providers.anthropic_sdk import (
     GENERATION_TIMEOUT_SECONDS,
     build_client,
     model_capabilities,
-    normalize_base_url,
+    normalize_anthropic_base_url,
     readable_error,
 )
 from app.features.llm_providers.llm_job_manager import active_llm_jobs
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 KEY = "sk-ant-test-secret-key-1234567890"  # gitleaks:allow
+TOOL_ONLY_MODEL = "claude-3-haiku-20240307"
 BYOK_KEY = "sk-ant-byok-secret-0987654321"  # gitleaks:allow
 
 
@@ -183,7 +184,7 @@ def test_base_url_normalization_accepts_stored_urls_with_or_without_v1():
         "https://customer.example.com/": "https://customer.example.com",
     }
     for raw, expected in cases.items():
-        assert normalize_base_url(raw) == expected
+        assert normalize_anthropic_base_url(raw) == expected
 
 
 def test_client_ignores_the_anthropic_environment(monkeypatch):
@@ -1031,7 +1032,7 @@ def test_v2_generate_json_schema_returns_tool_input_as_json(monkeypatch):
     client = _FakeClient(response=_message_response(content=content, stop_reason="tool_use", input_tokens=4, output_tokens=2))
     _v2_setup(monkeypatch, client)
     schema = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
-    request = _v2_request(is_json_output=True, json_schema=schema)
+    request = _v2_request(model=TOOL_ONLY_MODEL, is_json_output=True, json_schema=schema)
 
     response = _run(generation_module.generation_service.generate(request, _User()))
 
@@ -1248,7 +1249,7 @@ def test_v2_stream_json_schema_drops_prose_and_streams_tool_input_json(monkeypat
 
     async def run():
         _job_id, frames = await generation_module.generation_service.start_streaming(
-            _v2_request(stream=True, is_json_output=True, json_schema={"type": "object", "properties": {"a": {"type": "integer"}}}),
+            _v2_request(model=TOOL_ONLY_MODEL, stream=True, is_json_output=True, json_schema={"type": "object", "properties": {"a": {"type": "integer"}}}),
             _User(),
         )
         return [json.loads(frame) async for frame in frames]
@@ -1292,28 +1293,27 @@ def test_v2_stream_json_schema_releases_prose_when_no_tool_is_called(monkeypatch
     assert frames[-1]["finish_reason"] == "stop"
 
 
-def test_v2_stream_flushes_held_prose_and_finalizes_when_the_provider_ends_early(monkeypatch):
+def test_v2_stream_that_ends_before_message_stop_is_an_error(monkeypatch):
     events = [
         {"type": "message_start", "message": {"usage": {"input_tokens": 2, "output_tokens": 1}}},
         {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "hel"}},
-        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "lo"}},
     ]
     client = _FakeClient(events=events)
-    _v2_setup(monkeypatch, client)
+    _built, usage, _calls = _v2_setup(monkeypatch, client)
 
     async def run():
         _job_id, frames = await generation_module.generation_service.start_streaming(
-            _v2_request(stream=True, is_json_output=True, json_schema={"type": "object"}),
+            _v2_request(stream=True),
             _User(),
         )
         return [json.loads(frame) async for frame in frames]
 
     frames = _run(run())
 
-    assert [frame["output"] for frame in frames[:-1]] == ["hello"]
-    assert frames[-1]["output"] == "hello"
-    assert (frames[-1]["status"], frames[-1]["finish_reason"]) == ("completed", "stop")
-    assert (frames[-1]["input_tokens"], frames[-1]["output_tokens"]) == (2, 1)
+    assert [frame["output"] for frame in frames[:-1]] == ["hel"]
+    assert frames[-1]["error"].endswith("The answer ended before it was complete.")
+    assert frames[-1].get("finish_reason") != "stop"
+    assert usage == []
     assert client.stream.closed
 
 
@@ -1336,6 +1336,58 @@ def test_v2_stream_stop_closes_the_anthropic_stream_at_once(monkeypatch):
     assert client.stream.closed
     assert client.exited == 1
     assert all(frame.get("output") != "a" for frame in frames[:-1])
+
+
+def test_v2_stream_stop_is_seen_while_claude_is_still_thinking(monkeypatch):
+    thinking = {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "hm"}}
+    client = _FakeClient(events=[thinking] * 5)
+    _v2_setup(monkeypatch, client)
+    monkeypatch.setattr(generation_module.v2_job_manager, "is_active", lambda _job: False)
+
+    async def run():
+        _job_id, frames = await generation_module.generation_service.start_streaming(
+            _v2_request(stream=True),
+            _User(),
+        )
+        return [json.loads(frame) async for frame in frames]
+
+    frames = _run(run())
+
+    assert frames[-1]["status"] == "cancelled"
+    assert client.stream.consumed == 1
+    assert client.stream.closed
+
+
+@pytest.mark.parametrize(
+    "data,expected",
+    [
+        (json.dumps({"type": "error", "error": {"type": "overloaded_error", "message": f"Overloaded {KEY}"}}), "Overloaded [hidden]"),
+        ("not json", "The provider reported an error while answering."),
+    ],
+)
+def test_error_sent_mid_answer_keeps_the_provider_message(data, expected):
+    async def body():
+        yield f"event: error\ndata: {data}\n\n".encode()
+
+    def handler(request):
+        return httpx2.Response(200, content=body(), headers={"content-type": "text/event-stream"}, request=request)
+
+    async def run():
+        client = build_client(KEY, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)))
+        async with client:
+            events = await client.messages.create(
+                model="claude-haiku-4-5-20251001",
+                max_tokens=16,
+                messages=[{"role": "user", "content": "hi"}],
+                stream=True,
+            )
+            async for _event in events:
+                pass
+
+    with pytest.raises(anthropic.APIStatusError) as error:
+        _run(run())
+
+    assert readable_error(error.value, KEY) == expected
 
 
 def test_v2_stream_failure_emits_an_error_chunk_without_the_key(monkeypatch):
@@ -1709,7 +1761,7 @@ def test_v2_request_params_schema_forced_or_unforced_tool():
             "schema": {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]},
         },
     }
-    forced = _params_for("claude-haiku-4-5-20251001", [{"role": "user", "content": "hi"}], schema_format)
+    forced = _params_for(TOOL_ONLY_MODEL, [{"role": "user", "content": "hi"}], schema_format)
     assert forced["tools"] == [
         {
             "name": "json_tool_call",
@@ -1719,34 +1771,16 @@ def test_v2_request_params_schema_forced_or_unforced_tool():
     assert forced["tool_choice"] == {"type": "tool", "name": "json_tool_call"}
     assert "output_format" not in forced
 
-    with_thinking = _params_for(
-        "claude-haiku-4-5-20251001",
-        [{"role": "user", "content": "hi"}],
-        schema_format,
-        reasoning_effort="low",
-    )
-    assert with_thinking["thinking"] == {"type": "enabled", "budget_tokens": 1024}
-    assert "tool_choice" not in with_thinking
-    assert with_thinking["tools"][0]["description"] == (
+    open_schema = {"type": "json_schema", "json_schema": {"name": "response", "schema": {"type": "object"}}}
+    thinking_by_default = _params_for("claude-sonnet-5", [{"role": "user", "content": "hi"}], open_schema)
+    assert "tool_choice" not in thinking_by_default
+    assert thinking_by_default["tools"][0]["description"] == (
         "When you are ready to answer, call this tool with your final answer as its input. Do not reply in plain text."
     )
 
-    thinking_by_default = _params_for("claude-sonnet-5", [{"role": "user", "content": "hi"}], schema_format)
-    assert "tool_choice" not in thinking_by_default
-    assert "description" in thinking_by_default["tools"][0]
-
-    always_on = _params_for("claude-sonnet-5-5", [{"role": "user", "content": "hi"}], schema_format)
-    assert "tool_choice" not in always_on
-    assert "description" in always_on["tools"][0]
-
-    none_effort_sonnet_5 = _params_for(
-        "claude-sonnet-5",
-        [{"role": "user", "content": "hi"}],
-        schema_format,
-        reasoning_effort="none",
-    )
-    assert none_effort_sonnet_5["thinking"] == {"type": "disabled"}
-    assert none_effort_sonnet_5["tool_choice"] == {"type": "tool", "name": "json_tool_call"}
+    open_object = _params_for("claude-haiku-4-5-20251001", [{"role": "user", "content": "hi"}], open_schema)
+    assert open_object["tool_choice"] == {"type": "tool", "name": "json_tool_call"}
+    assert "output_config" not in open_object
 
     no_schema = _params_for(
         "claude-haiku-4-5-20251001",
@@ -1762,6 +1796,66 @@ def test_v2_request_params_schema_forced_or_unforced_tool():
         {"type": "json_object"},
     )
     assert "tools" not in json_object and "tool_choice" not in json_object and "output_format" not in json_object
+
+
+@pytest.mark.parametrize(
+    "model,effort",
+    [
+        ("claude-haiku-4-5-20251001", None),
+        ("claude-sonnet-4-6", "low"),
+        ("claude-sonnet-5", None),
+        ("claude-sonnet-5-5", "high"),
+        ("claude-opus-4-7", None),
+    ],
+)
+def test_v2_request_params_schema_is_enforced_by_the_api_on_supporting_models(model, effort):
+    schema = {
+        "type": "object",
+        "properties": {"a": {"type": "integer", "minimum": 1}},
+        "required": ["a"],
+    }
+    params = _params_for(
+        model,
+        [{"role": "user", "content": "hi"}],
+        {"type": "json_schema", "json_schema": {"name": "response", "schema": schema}},
+        reasoning_effort=effort,
+    )
+
+    native = params["output_config"]["format"]
+    assert native["type"] == "json_schema"
+    assert native["schema"]["additionalProperties"] is False
+    assert native["schema"]["required"] == ["a"]
+    assert "minimum" not in native["schema"]["properties"]["a"]
+    assert "tools" not in params and "tool_choice" not in params
+    if effort:
+        assert params["output_config"]["effort"] == effort
+
+
+def test_v2_stream_native_json_schema_streams_text_as_it_arrives(monkeypatch):
+    events = [
+        {"type": "message_start", "message": {"usage": {"input_tokens": 2, "output_tokens": 1}}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": '{"a":'}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " 1}"}},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 2}},
+        {"type": "message_stop"},
+    ]
+    client = _FakeClient(events=events)
+    _v2_setup(monkeypatch, client)
+    schema = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
+
+    async def run():
+        _job_id, frames = await generation_module.generation_service.start_streaming(
+            _v2_request(stream=True, is_json_output=True, json_schema=schema),
+            _User(),
+        )
+        return [json.loads(frame) async for frame in frames]
+
+    frames = _run(run())
+
+    assert [frame["output"] for frame in frames[:-1]] == ['{"a":', " 1}"]
+    assert frames[-1]["output"] == '{"a": 1}'
+    assert client.calls[0]["output_config"]["format"]["type"] == "json_schema"
+    assert "tools" not in client.calls[0]
 
 
 def test_v2_request_params_stop_and_ignored_fields():

@@ -1,0 +1,19 @@
+meta {
+  name: Get run context from a browser is refused
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/assist/chat-automations/11111111-1111-1111-1111-111111111111/run-context
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+script:post-response {
+  test("the script and connectors are not given to a browser", function() { expect(res.getStatus()).to.equal(403); });
+}

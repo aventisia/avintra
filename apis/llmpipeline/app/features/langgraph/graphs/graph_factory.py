@@ -34,6 +34,9 @@ from app.features.langgraph.skills.skill_loader import (
     skill_matches_env,
 )
 from app.features.langgraph.skills.skill_registry import SkillRegistry
+from app.features.langgraph.tools.sandbox.automation_ee import (
+    SAVE_AUTOMATION_TOOL_NAME,
+)
 from app.features.langgraph.tools.sandbox.sandbox_tool_ee import (
     RUN_PYTHON_TOOL_NAME,
     sandbox_offered,
@@ -60,6 +63,10 @@ from app.features.llm_providers.chat_agent_response_schema import (
 from app.features.llm_providers.llm_providers_schemas import LLMRequest
 
 MAX_LANDING_AUTO_SKILLS = 3
+
+_TOOLS_SEARCH_MAY_REPLACE = frozenset(
+    {RUN_PYTHON_TOOL_NAME, SAVE_AUTOMATION_TOOL_NAME, "workspace_navigate"}
+)
 
 
 def build_chat_graph(
@@ -268,6 +275,7 @@ def _create_agent_selector_node(
         landing_always_bound_tools = {
             RUN_PYTHON_TOOL_NAME.casefold(),
             RUN_SKILL_SCRIPT_TOOL_NAME.casefold(),
+            SAVE_AUTOMATION_TOOL_NAME,
             "workspace_navigate",
         }
 
@@ -279,6 +287,8 @@ def _create_agent_selector_node(
         configured_tool_names = list(explicit_tool_names or [])
         if sandbox_offered(current_request) and RUN_PYTHON_TOOL_NAME not in configured_tool_names:
             configured_tool_names.append(RUN_PYTHON_TOOL_NAME)
+        if sandbox_offered(current_request) and SAVE_AUTOMATION_TOOL_NAME not in configured_tool_names:
+            configured_tool_names.append(SAVE_AUTOMATION_TOOL_NAME)
         if current_request.is_voice_agent and (
             current_request.manager_chain or current_request.handover_targets
         ):
@@ -627,19 +637,21 @@ def _create_dynamic_model_node(
         )
 
         search_enabled = web_search_enabled(current_request)
+        function_tools = tools
         # IMPORTANT NOTE: Gemini rejects google_search beside function declarations unless
         # tool_config.include_server_side_tool_invocations is set, and langchain-google-genai
-        # 4.5.4 cannot replay the server tool-call parts that flag makes the API return.
-        search_only = search_enabled and web_search_replaces_function_tools(
-            current_request.provider
+        # 4.5.4 cannot replay the server tool-call parts that flag makes the API return. So a
+        # turn that needs a connector or a skill script keeps its tools and does not search.
+        if search_enabled and web_search_replaces_function_tools(current_request.provider):
+            if all(tool.name in _TOOLS_SEARCH_MAY_REPLACE for tool in tools):
+                function_tools = []
+            else:
+                search_enabled = False
+        bound_tools = (
+            [*function_tools, web_search_tool(current_request.provider)]
+            if search_enabled
+            else function_tools
         )
-        function_tools = [] if search_only else tools
-        if search_only:
-            bound_tools = [web_search_tool(current_request.provider)]
-        elif search_enabled:
-            bound_tools = [*tools, web_search_tool(current_request.provider)]
-        else:
-            bound_tools = tools
 
         # Enable tool calling when tools are available
         if bound_tools:

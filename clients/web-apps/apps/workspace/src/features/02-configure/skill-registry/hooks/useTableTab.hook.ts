@@ -5,8 +5,9 @@ import { useShallow } from "zustand/react/shallow";
 import { useCurrentSpaceStore } from "@/stores/current-space-store";
 import { useEnvironmentStore } from "@/stores/environment-store";
 
-import { DATA_QUERY_KEY, TABLE_TAB_QUERY_PARAM } from "../constants";
+import { TABLE_TAB_QUERY_PARAM } from "../constants";
 import { useSkillScope } from "../contexts/skill-scope.context";
+import { getSkillLibraryQueryKey, getSkillListQueryKey } from "../utils/skill-query.util";
 
 /**
  * Returns the skill scope, the active library view, the raw tab query value,
@@ -43,9 +44,7 @@ export const useTableTab = () => {
   // in effect dependencies and as a react-query key.
   const queryKey = useMemo(
     () =>
-      isLibraryView
-        ? [...DATA_QUERY_KEY, "PLATFORM", scope, space, env]
-        : [...DATA_QUERY_KEY, space, env],
+      isLibraryView ? getSkillLibraryQueryKey(scope, space, env) : getSkillListQueryKey(space, env),
     [isLibraryView, scope, space, env],
   );
 

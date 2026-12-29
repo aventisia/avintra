@@ -632,25 +632,8 @@ def test_legacy_generate_sends_system_prompt_files_schema_and_records_thoughts_t
     assert client.closed and client.closed_sync
 
 
-def test_legacy_generate_reads_old_thought_token_name_and_hides_thought_text(monkeypatch):
-    candidate = SimpleNamespace(
-        content=SimpleNamespace(
-            parts=[
-                SimpleNamespace(text="internal thinking", thought=True),
-                SimpleNamespace(text="answer", thought=None),
-            ]
-        ),
-        finish_reason="STOP",
-    )
-    usage = SimpleNamespace(
-        prompt_token_count=5,
-        candidates_token_count=2,
-        cached_content_token_count=1,
-        thoughtTokenCount=7,
-        total_token_count=14,
-    )
-    response = SimpleNamespace(candidates=[candidate], usage_metadata=usage, prompt_feedback=None)
-    client = _FakeClient(response=response)
+def test_legacy_generate_hides_thought_text(monkeypatch):
+    client = _FakeClient(response=_response(text="answer", thought_text="internal thinking", thoughts=7))
     provider, _ = _legacy_setup(monkeypatch, client)
 
     result = _run(provider.generate_llm_response(
@@ -660,7 +643,38 @@ def test_legacy_generate_reads_old_thought_token_name_and_hides_thought_text(mon
 
     assert result.output == "answer"
     assert result.output_reasoning_tokens == 7
-    assert (result.input_tokens, result.output_tokens, result.input_cached_tokens) == (5, 2, 1)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    ("rule", "field"),
+    [
+        ("const", {"type": "string", "const": "a"}),
+        ("oneOf", {"oneOf": [{"type": "string"}, {"type": "number"}]}),
+        ("enum", {"type": "integer", "enum": [1, 2]}),
+    ],
+)
+def test_legacy_schema_rule_gemini_cannot_express_fails_before_any_call(monkeypatch, stream, rule, field):
+    client = _FakeClient(response=_response())
+    provider, posted = _legacy_setup(monkeypatch, client)
+    request = LLMRequest(
+        provider="googlegemini",
+        model="gemini-2.5-flash",
+        input="hi",
+        json_schema={"type": "object", "properties": {"a": field}, "strict": True},
+        stream=stream,
+    )
+
+    async def run():
+        if not stream:
+            return (await provider.generate_llm_response(request, _user())).model_dump()
+        return json.loads([frame async for frame in provider.stream_llm_response(request, "job-1", _user())][-1])
+
+    result = _run(run())
+
+    assert result["status"] == "failed"
+    assert result["error"] == f"Gemini does not support these JSON schema rules: {rule}"
+    assert client.generate_calls == [] and client.stream_calls == [] and posted == []
 
 
 def test_legacy_json_output_returns_parsed_json_and_sets_mime_type(monkeypatch):
@@ -1417,6 +1431,32 @@ def test_v2_generate_keeps_thoughts_out_of_output_when_candidate_count_already_i
 
     assert response.output == "hello"
     assert response.output_tokens == 4
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_v2_system_only_request_sends_a_blank_user_turn(monkeypatch, stream):
+    client = _FakeClient(response=_response(), events=[_response()])
+    _v2_setup(monkeypatch, client)
+    request = LLMGenerationRequest(
+        provider="gemini",
+        model="gemini-2.5-flash",
+        input=[{"role": "system", "content": "be brief"}],
+        stream=stream,
+    )
+
+    async def run():
+        if not stream:
+            await generation_module.generation_service.generate(request, _user())
+            return
+        _, events = await generation_module.generation_service.start_streaming(request, _user())
+        async for _frame in events:
+            pass
+
+    _run(run())
+
+    call = (client.stream_calls if stream else client.generate_calls)[0]
+    assert [(content.role, [part.text for part in content.parts]) for content in call["contents"]] == [("user", [" "])]
+    assert call["config"].system_instruction == "be brief"
 
 
 def test_v2_generate_maps_files_to_inline_parts(monkeypatch):

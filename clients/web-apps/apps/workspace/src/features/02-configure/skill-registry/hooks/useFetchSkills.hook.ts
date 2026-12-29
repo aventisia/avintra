@@ -7,8 +7,8 @@ import { useCurrentSpaceStore } from "@/stores/current-space-store";
 import { useEnvironmentStore } from "@/stores/environment-store";
 
 import { getPlatformSkills, getSkills } from "../apis/skill-registry.apis";
-import { DATA_QUERY_KEY } from "../constants";
 import { SkillTableDto } from "../dtos/skill-table.dto";
+import { getSkillLibraryQueryKey, getSkillListQueryKey } from "../utils/skill-query.util";
 import { useTableTab } from "./useTableTab.hook";
 
 /**
@@ -34,15 +34,16 @@ export const useFetchSkills = () => {
   const env = useEnvironmentStore((state) => state.env);
   const space = currentSpace?.id ?? "";
 
-  const { scope, isLibraryView, activeTab, queryKey } = useTableTab();
+  const { scope, isLibraryView, activeTab } = useTableTab();
 
   const isSpaceScope = scope === "space";
 
   // Stable, distinct keys. The list key holds the merged personal + shared payload
-  // (single endpoint); the library key (from useTableTab) holds the effective library
-  // catalog. Both include the current space and env and share the DATA_QUERY_KEY prefix
-  // so a single invalidation refetches them together.
-  const listQueryKey = [...DATA_QUERY_KEY, space, env];
+  // (single endpoint); the library key holds the effective library catalog. Both
+  // include the current space and env and share the DATA_QUERY_KEY prefix so a
+  // single invalidation refetches them together.
+  const listQueryKey = getSkillListQueryKey(space, env);
+  const platformQueryKey = getSkillLibraryQueryKey(scope, space, env);
 
   const listQuery = useQuery({
     queryKey: listQueryKey,
@@ -51,7 +52,7 @@ export const useFetchSkills = () => {
   });
 
   const platformQuery = useQuery({
-    queryKey,
+    queryKey: platformQueryKey,
     queryFn: () => getPlatformSkills(!isSpaceScope),
     enabled: !isSpaceScope || isLibraryView,
   });

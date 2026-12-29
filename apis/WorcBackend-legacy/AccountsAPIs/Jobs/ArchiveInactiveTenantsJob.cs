@@ -3,11 +3,16 @@ namespace AccountsAPIs.Jobs;
 public class ArchiveInactiveTenantsJob : IJob
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly ILogger<ArchiveInactiveTenantsJob> _logger;
 
-    public ArchiveInactiveTenantsJob(IUnitOfWork unitOfWork, ILogger<ArchiveInactiveTenantsJob> logger)
+    public ArchiveInactiveTenantsJob(
+        IUnitOfWork unitOfWork,
+        IServiceScopeFactory serviceScopeFactory,
+        ILogger<ArchiveInactiveTenantsJob> logger)
     {
         _unitOfWork = unitOfWork;
+        _serviceScopeFactory = serviceScopeFactory;
         _logger = logger;
     }
 
@@ -109,37 +114,10 @@ public class ArchiveInactiveTenantsJob : IJob
 
                 if (lastActivity > cutoff) continue;
 
-                tenant.IsArchived = true;
-                tenant.LastModifiedOn = now;
-                _unitOfWork.TenantRepo.Update(tenant);
-
-                // IMPORTANT NOTE: an admin edit or another job run can change the tenant between the scan and the write; the row Version rejects the stale update and that edit wins.
-                var saved = false;
-                try
-                {
-                    await _unitOfWork.ExecuteInTransactionAsync(async () =>
-                    {
-                        saved = await _unitOfWork.SaveAsync();
-                        if (!saved) return;
-
-                        await TenantsTableHelpers.TerminateTenantUserSessionsAsync(_unitOfWork, tenant.Id);
-                    });
-                }
-                catch (DbUpdateConcurrencyException)
-                {
-                    _unitOfWork.TenantRepo.Detach(tenant);
+                if (await TryArchiveTenantAsync(tenant, now))
+                    archivedCount++;
+                else
                     skippedCount++;
-                    continue;
-                }
-
-                if (!saved)
-                {
-                    _unitOfWork.TenantRepo.Detach(tenant);
-                    skippedCount++;
-                    continue;
-                }
-
-                archivedCount++;
             }
 
             _logger.LogInformation(
@@ -150,6 +128,41 @@ public class ArchiveInactiveTenantsJob : IJob
         catch (Exception ex)
         {
             _logger.LogError(ex, "An error occurred while archiving inactive tenants.");
+        }
+    }
+
+    private async Task<bool> TryArchiveTenantAsync(Tenant tenant, DateTimeOffset archivedOn)
+    {
+        try
+        {
+            // IMPORTANT NOTE: each tenant gets its own DbContext, so the unsaved changes of a failed tenant are never replayed with the next one.
+            await using var scope = _serviceScopeFactory.CreateAsyncScope();
+            var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+
+            tenant.IsArchived = true;
+            tenant.LastModifiedOn = archivedOn;
+            unitOfWork.TenantRepo.Update(tenant);
+
+            var saved = false;
+            await unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                saved = await unitOfWork.SaveAsync();
+                if (!saved) return;
+
+                await TenantsTableHelpers.TerminateTenantUserSessionsAsync(unitOfWork, tenant.Id);
+            });
+
+            return saved;
+        }
+        // IMPORTANT NOTE: an admin edit or another job run can change the tenant between the scan and the write; the row Version rejects the stale update and that edit wins.
+        catch (DbUpdateConcurrencyException)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to archive inactive tenant {TenantId}.", tenant.Id);
+            return false;
         }
     }
 }

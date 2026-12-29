@@ -445,6 +445,9 @@ class GenerationService:
 
             if supports_text_ai_tools(req.provider):
                 return await self._generate_with_tools(req, user)
+            # IMPORTANT NOTE: flows send reasoning_effort only for tool runs, so a
+            # provider that cannot run tools must not receive it either.
+            req.reasoning_effort = None
 
         messages = _messages_from_request(req)
         response_format = _build_response_format(req)

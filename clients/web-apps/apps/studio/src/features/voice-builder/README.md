@@ -46,9 +46,13 @@ pipeline TTS runs on platform credentials when none is set. Once a provider,
 model, and any required realtime credential are selected, Studio loads the
 languages for that combination from the platform catalog. The voice picker
 stays disabled until a language is selected; picking a language loads only the
-voices offered for it. ElevenLabs loads model languages and account voices
-live for the selected credential; OpenAI, Azure, and Gemini return the server's
-saved provider tables without resolving credentials or calling the provider.
+voices offered for it. ElevenLabs and Gemini list languages or voices live for
+the selected credential; OpenAI and Azure publish no list, so the server keeps
+their tables per model and mode. Every provider needs a usable credential.
+ElevenLabs voices match a language by their label or verified languages, and a
+voice with neither is offered for every language. Gemini's speech voices are
+offered for every language; its library and custom voices need a Gemini 3.8 TTS
+model.
 The "Voice language" field only helps pick a voice: the preview and the call never send it. Speed is
 hidden for Gemini realtime, which ignores it. When no model is enabled for the
 tenant, only the model field's "No … models are enabled" hint shows.
@@ -142,23 +146,25 @@ and an optional plain-text "Signing secret(optional, min 16 chars)" input
 (placeholder "At least 16 characters", with a Show signing secret toggle); no
 Vault credential picker is used. The helper copy explains that when the secret
 is set each delivery is HMAC-SHA256 signed and the receiver verifies the
-`X-Lyzr-Signature` header (`t=…,v1=…`) by recomputing the digest over
+`X-Avintra-Signature` header (`t=…,v1=…`) by recomputing the digest over
 `${timestamp}.${rawBody}` with that secret. Publishing blocks an enabled webhook
 without a valid HTTPS URL (userinfo is rejected), rejects a set signing secret
 shorter than 16 characters in either toggle state (the secret is preserved
 exactly, including whitespace), and rejects a legacy credential-reference
-object until its secret is re-entered as plain text.
+object until its secret is re-entered as plain text, which the tab says next to
+the input. A stored secret keeps the input visible while the webhook is off, so
+an invalid one can be fixed. Exported agent JSON never contains the secret.
 
-Delivery makes one best-effort `transcript.ready` notification POST after each
-call ends, including Studio test calls, so test calls can verify the endpoint
-without publishing. The event body carries metadata only, never transcript
+Delivery sends one best-effort `transcript.ready` notification after each call
+ends, including Studio test calls, so test calls can verify the endpoint without
+publishing. Temporary failures are retried. The event body carries metadata only, never transcript
 content: `event`, `phase`, `final`, `conversation_id`, `room_name`, `call_type`,
 `agent` identity (`id`, `name`, `versionId`), top-level `mode` (`test` for test
 calls, `live` for live calls), `created_at`, and `ended_at`. Every request also
-carries `X-Lyzr-Event: transcript.ready`, a unique `X-Lyzr-Delivery-Id`, and one
+carries `X-Avintra-Event: transcript.ready`, a unique `X-Avintra-Delivery-Id`, and one
 stable `X-Avintra-Idempotency-Key: voice-transcript-<conversationId>` per
 conversation. When a signing secret is set, requests carry
-`X-Lyzr-Signature: t=<timestamp>,v1=<hex>` where the digest is HMAC-SHA256 over
+`X-Avintra-Signature: t=<timestamp>,v1=<hex>` where the digest is HMAC-SHA256 over
 `<timestamp>.<raw body>`; without a secret the delivery is sent unsigned.
 Redirects and private targets are blocked, failures are logged and ignored, and
 delivery never interrupts call teardown. The Privacy stage mark and old Features

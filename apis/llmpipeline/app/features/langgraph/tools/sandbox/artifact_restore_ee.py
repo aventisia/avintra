@@ -14,6 +14,7 @@ from app.core.logger import logger
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.tools.sandbox.artifact_upload_ee import MAX_ARTIFACT_BYTES, OUTPUTS_DIR, artifact_name
 from app.features.langgraph.tools.sandbox.attachment_staging_ee import INPUTS_DIR
+from app.features.langgraph.tools.sandbox.audit_upload_ee import workspace_auth_headers
 from app.features.langgraph.tools.sandbox.backend_ee import FileTooLarge, PathNotAllowed, SandboxBackend, SandboxError, SandboxRef
 from app.features.langgraph.tools.sandbox.workspace_memory_ee import remember
 
@@ -186,7 +187,7 @@ def _decode_data_url(blob_path) -> bytes | None:
 async def _get(client: httpx.AsyncClient, user: User, path: str) -> httpx.Response:
     try:
         response = await client.get(
-            f"{workspace_api_url()}{path}", headers={"Authorization": f"Bearer {user.access_token}"}
+            f"{workspace_api_url()}{path}", headers=workspace_auth_headers(user)
         )
     except httpx.HTTPError as error:
         raise _ChatFilesUnreachable from error

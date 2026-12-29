@@ -1,7 +1,7 @@
 import json
 from typing import Any, Literal
 from uuid import uuid4
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -13,7 +13,8 @@ from app.features.custom_tools.url_guard import UnsafeUrlError
 from app.features.llm_providers.llm_providers_schemas import LLMChunkResponse, LLMRequest
 from app.features.langgraph.services.chat_service import chat_service
 from app.features.langgraph.services.transcript_webhook_service import (
-    send_transcript_webhook,
+    deliver_transcript_webhook,
+    load_transcript_ready_payload,
     validate_webhook_url,
 )
 from app.features.llm_providers.llm_kb_retrieval import retrieve_and_inject_kb_context
@@ -38,7 +39,7 @@ class ChatApprovalRequest(BaseModel):
 
 
 class TranscriptWebhookRequest(BaseModel):
-    """Request body for a single transcript-ready webhook notification attempt."""
+    """Request body for one transcript-ready webhook notification."""
 
     webhook_url: str
     webhook_secret: str | None = None
@@ -317,16 +318,15 @@ async def approve_langgraph_tool_calls_route(
 async def deliver_transcript_webhook_route(
     conversation_id: str,
     request: TranscriptWebhookRequest,
+    background_tasks: BackgroundTasks,
     user: User = Depends(authorize()),
 ):
-    """Deliver one transcript-ready notification to a configured webhook URL.
+    """Accept one transcript-ready notification and deliver it after responding.
 
-    Delivery is a single best-effort attempt made when the call ends; the event
-    carries call metadata only, never transcript content. It is signed with
-    ``X-Lyzr-Signature`` when the flow has an optional signing secret; the
-    structured outcome reports whether it was delivered, retryable, or terminal
-    and is only used for logging. Only an unsafe URL is rejected with a 400,
-    which the Workspace API dispatcher maps to a blocked target.
+    The event carries call metadata only, never transcript content. It is signed
+    with ``X-Avintra-Signature`` when the flow has a signing secret. Delivery
+    runs in the background so the ending call never waits for the receiver;
+    failures are logged here. Only an unsafe URL is rejected with a 400.
     """
 
     try:
@@ -334,25 +334,31 @@ async def deliver_transcript_webhook_route(
     except UnsafeUrlError:
         raise HTTPException(
             status_code=400,
-            detail="Webhook URL must be an absolute http or https URL that resolves to a public address.",
+            detail="Webhook URL must be an absolute https URL that resolves to a public address.",
         )
 
     async with get_db_session_context(
         settings.POSTGRESQL_WORKSPACE_DB_NAME,
     ) as session:
-        outcome = await send_transcript_webhook(
+        payload = await load_transcript_ready_payload(
             session,
             conversation_id,
-            webhook_url,
             user,
-            request.webhook_secret,
             ended_at=request.ended_at,
             agent_identity=request.agent_identity,
             mode=request.mode,
-            idempotency_key=request.idempotency_key,
         )
 
-    return outcome.as_dict()
+    if payload is None:
+        return {"accepted": False}
+    background_tasks.add_task(
+        deliver_transcript_webhook,
+        webhook_url,
+        payload,
+        secret=request.webhook_secret,
+        idempotency_key=request.idempotency_key,
+    )
+    return {"accepted": True}
 
 
 def _serialize_chunk(chunk: Any) -> str:

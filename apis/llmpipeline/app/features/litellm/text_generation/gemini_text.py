@@ -176,6 +176,9 @@ def _request_config(
     response_format: dict | None,
 ) -> tuple[list[types.Content], types.GenerateContentConfig]:
     contents, system_instruction = contents_from_messages(messages)
+    if not contents:
+        # IMPORTANT NOTE: Gemini rejects a request without contents, so a system-only one carries a blank user turn, as LiteLLM did.
+        contents = [types.Content(role="user", parts=[types.Part.from_text(text=" ")])]
     # IMPORTANT NOTE: the SDK follows continuation tokens in extra billed calls by default; prior code made one call.
     kwargs: dict = {"automatic_continuation": False}
     if system_instruction:

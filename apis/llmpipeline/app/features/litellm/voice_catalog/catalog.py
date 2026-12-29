@@ -1,9 +1,8 @@
-"""Static provider voice catalogs for providers without a live list API.
+"""Static voice tables for providers that publish no voice list endpoint.
 
-Only ElevenLabs exposes live model language and account voice endpoints (see
-``service.py``). OpenAI, Azure and Gemini voices and languages are
-provider-defined constants, so the catalog is keyed by provider and capability
-while the selected model decides the supported languages.
+OpenAI and Azure voices and languages are provider-defined constants, keyed by
+model and capability. ElevenLabs and Gemini are listed live by their adapters;
+Gemini also takes its speech voice ids and language names from here.
 """
 from __future__ import annotations
 
@@ -39,37 +38,20 @@ _OPENAI_REALTIME_VOICES: tuple[tuple[str, str], ...] = tuple(
     entry for entry in _OPENAI_VOICES if entry[0] not in {"fable", "onyx", "nova"}
 )
 
-_GEMINI_VOICES: tuple[tuple[str, str], ...] = (
-    ("Zephyr", "Zephyr"),
-    ("Puck", "Puck"),
-    ("Charon", "Charon"),
-    ("Kore", "Kore"),
-    ("Fenrir", "Fenrir"),
-    ("Leda", "Leda"),
-    ("Orus", "Orus"),
-    ("Aoede", "Aoede"),
-    ("Callirrhoe", "Callirrhoe"),
-    ("Autonoe", "Autonoe"),
-    ("Enceladus", "Enceladus"),
-    ("Iapetus", "Iapetus"),
-    ("Umbriel", "Umbriel"),
-    ("Algieba", "Algieba"),
-    ("Despina", "Despina"),
-    ("Erinome", "Erinome"),
-    ("Algenib", "Algenib"),
-    ("Rasalgethi", "Rasalgethi"),
-    ("Laomedeia", "Laomedeia"),
-    ("Achernar", "Achernar"),
-    ("Alnilam", "Alnilam"),
-    ("Schedar", "Schedar"),
-    ("Gacrux", "Gacrux"),
-    ("Pulcherrima", "Pulcherrima"),
-    ("Achird", "Achird"),
-    ("Zubenelgenubi", "Zubenelgenubi"),
-    ("Vindemiatrix", "Vindemiatrix"),
-    ("Sadachbia", "Sadachbia"),
-    ("Sadaltager", "Sadaltager"),
-    ("Sulafat", "Sulafat"),
+# IMPORTANT NOTE: the tts-1 models reject the newer voices.
+_OPENAI_TTS_1_VOICES: tuple[tuple[str, str], ...] = tuple(
+    entry for entry in _OPENAI_VOICES if entry[0] not in {"ballad", "verse", "marin", "cedar"}
+)
+
+# IMPORTANT NOTE: every Gemini speech model accepts these voices in any of its
+# languages, although the Voices API tags each of them `en-US` only.
+GEMINI_SPEECH_VOICE_IDS = frozenset(
+    (
+        "zephyr puck charon kore fenrir leda orus aoede callirrhoe autonoe enceladus "
+        "iapetus umbriel algieba despina erinome algenib rasalgethi laomedeia achernar "
+        "alnilam schedar gacrux pulcherrima achird zubenelgenubi vindemiatrix sadachbia "
+        "sadaltager sulafat"
+    ).split()
 )
 
 _OPENAI_TTS_LANGUAGES: tuple[tuple[str, str], ...] = (
@@ -132,38 +114,17 @@ _OPENAI_TTS_LANGUAGES: tuple[tuple[str, str], ...] = (
     ("cy", "Welsh"),
 )
 
-_GEMINI_LANGUAGES: tuple[tuple[str, str], ...] = (
-    ("ar", "Arabic"),
-    ("bn", "Bengali"),
-    ("zh", "Chinese (Mandarin)"),
-    ("nl", "Dutch"),
-    ("en", "English"),
-    ("fr", "French"),
-    ("de", "German"),
-    ("el", "Greek"),
-    ("gu", "Gujarati"),
-    ("hi", "Hindi"),
-    ("id", "Indonesian"),
-    ("it", "Italian"),
-    ("ja", "Japanese"),
-    ("kn", "Kannada"),
-    ("ko", "Korean"),
-    ("ml", "Malayalam"),
-    ("mr", "Marathi"),
-    ("pl", "Polish"),
-    ("pt", "Portuguese"),
-    ("pa", "Punjabi"),
-    ("ru", "Russian"),
-    ("es", "Spanish"),
-    ("sw", "Swahili"),
-    ("ta", "Tamil"),
-    ("te", "Telugu"),
-    ("th", "Thai"),
-    ("tr", "Turkish"),
-    ("uk", "Ukrainian"),
-    ("vi", "Vietnamese"),
-    ("ur", "Urdu"),
-)
+_LANGUAGE_NAMES: dict[str, str] = dict(_OPENAI_TTS_LANGUAGES) | {
+    "am": "Amharic",
+    "bn": "Bengali",
+    "fil": "Filipino",
+    "gu": "Gujarati",
+    "jv": "Javanese",
+    "ml": "Malayalam",
+    "pa": "Punjabi",
+    "te": "Telugu",
+    "yue": "Cantonese",
+}
 
 _ENGLISH_ONLY: tuple[tuple[str, str], ...] = (("en", "English"),)
 
@@ -176,33 +137,24 @@ def _languages(entries: tuple[tuple[str, str], ...]) -> list[LanguageInfo]:
     return [LanguageInfo(id=code, name=name) for code, name in entries]
 
 
-def static_voices(provider: str, capability: VoiceCapability) -> list[VoiceInfo]:
-    """Return the provider's known voices without an external call."""
-
-    if provider in {"openai", "azure"}:
-        return _voices(
-            _OPENAI_REALTIME_VOICES if capability == "realtime" else _OPENAI_VOICES
-        )
-    if provider == "gemini":
-        # IMPORTANT NOTE: Studio stores Gemini voice names lowercase and the
-        # runtime capitalizes them for the TTS and Live APIs.
-        return [
-            VoiceInfo(id=voice_id.lower(), name=name) for voice_id, name in _GEMINI_VOICES
-        ]
-    return []
+def static_voices(provider: str, model: str, capability: VoiceCapability) -> list[VoiceInfo]:
+    """Return the voices an OpenAI or Azure model offers."""
+    if provider not in {"openai", "azure"}:
+        return []
+    if capability == "realtime":
+        return _voices(_OPENAI_REALTIME_VOICES)
+    if model.split("/")[-1].lower().startswith("tts-1"):
+        return _voices(_OPENAI_TTS_1_VOICES)
+    return _voices(_OPENAI_VOICES)
 
 
-def static_languages(
-    provider: str,
-    model: str,
-    capability: VoiceCapability,
-) -> list[LanguageInfo]:
-    """Return the languages the provider/model supports without an external call."""
+def static_languages(provider: str, capability: VoiceCapability) -> list[LanguageInfo]:
+    """Return the languages an OpenAI or Azure voice model supports."""
+    if provider not in {"openai", "azure"}:
+        return []
+    return _languages(_OPENAI_TTS_LANGUAGES if capability == "tts" else _ENGLISH_ONLY)
 
-    if provider in {"openai", "azure"}:
-        return _languages(
-            _OPENAI_TTS_LANGUAGES if capability == "tts" else _ENGLISH_ONLY
-        )
-    if provider == "gemini":
-        return _languages(_GEMINI_LANGUAGES)
-    return []
+
+def language_name(code: str) -> str:
+    """Return the English name of a language code, or the code itself."""
+    return _LANGUAGE_NAMES.get(code, code)

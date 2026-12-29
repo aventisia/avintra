@@ -14,7 +14,7 @@ Above the table, summary cards show **Total tenants**, **Consumed credits**, and
 - **Users** — how many users the tenant has.
 - **Available credits / Consumed credits** — the tenant's credit balance and usage.
 - **Execution time** — how long the tenant's agents have run.
-- **Last login date** — when someone in the tenant last signed in; if there has been no sign-in activity, the tenant's creation or last-modified date.
+- **Last login date** — when someone in the tenant last signed in; if there has been no sign-in activity, the date the tenant was created.
 
 Use the column options to show more, such as **Type**, **Currency**, **Resource type**, **Effective date / Expires on**, **Domain, Country, Employees, Industry**, **Publish agent**, **Jobs**, and **Storage**.
 

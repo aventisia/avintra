@@ -55,7 +55,7 @@ def web_search_enabled(llm_request: LLMRequest) -> bool:
 
 
 def web_search_replaces_function_tools(provider: str) -> bool:
-    """Whether a search turn binds only the search tool (Gemini rejects mixed built-in and function tools)."""
+    """Whether this provider's search cannot be bound beside function tools."""
     return (provider or "").strip().lower() in ("gemini", "googlegemini")
 
 

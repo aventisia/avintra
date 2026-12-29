@@ -27,6 +27,7 @@ _SCHEMA_KEYS = (
     | {field.alias for field in types.Schema.model_fields.values() if field.alias}
     | {"$defs", "$ref"}
 )
+_SCHEMA_ANNOTATION_KEYS = {"$schema", "$id", "$comment", "strict", "examples"}
 
 
 def split_base_url(api_base: str | None) -> tuple[str, str]:
@@ -216,30 +217,6 @@ def contents_from_messages(messages: list[dict]) -> tuple[list[types.Content], s
     return contents, instruction
 
 
-def _get(obj: Any, name: str, default: Any = None) -> Any:
-    if obj is None:
-        return default
-    if isinstance(obj, dict):
-        return obj.get(name, default)
-    return getattr(obj, name, default)
-
-
-def _first(obj: Any, names: tuple[str, ...]) -> Any:
-    for name in names:
-        value = _get(obj, name)
-        if value is not None:
-            return value
-    return None
-
-
-def _read_int(obj: Any, names: tuple[str, ...]) -> int:
-    value = _first(obj, names)
-    try:
-        return int(value or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
 @dataclass(frozen=True)
 class GeminiUsage:
     input_tokens: int = 0
@@ -251,18 +228,17 @@ class GeminiUsage:
 
     @classmethod
     def from_metadata(cls, metadata: Any) -> "GeminiUsage":
-        if metadata is None:
-            return cls()
+        # IMPORTANT NOTE: embedding usage is a different SDK type without the candidate and thought fields.
+        def count(name: str) -> int:
+            return getattr(metadata, name, None) or 0
+
         return cls(
-            input_tokens=_read_int(metadata, ("prompt_token_count", "promptTokenCount")),
-            candidate_tokens=_read_int(metadata, ("candidates_token_count", "candidatesTokenCount")),
-            cached_tokens=_read_int(metadata, ("cached_content_token_count", "cachedContentTokenCount")),
-            thoughts_tokens=_read_int(
-                metadata,
-                ("thoughts_token_count", "thoughtsTokenCount", "thought_token_count", "thoughtTokenCount"),
-            ),
-            total_tokens=_read_int(metadata, ("total_token_count", "totalTokenCount")),
-            tool_use_tokens=_read_int(metadata, ("tool_use_prompt_token_count", "toolUsePromptTokenCount")),
+            input_tokens=count("prompt_token_count"),
+            candidate_tokens=count("candidates_token_count"),
+            cached_tokens=count("cached_content_token_count"),
+            thoughts_tokens=count("thoughts_token_count"),
+            total_tokens=count("total_token_count"),
+            tool_use_tokens=count("tool_use_prompt_token_count"),
         )
 
     @property
@@ -274,76 +250,50 @@ class GeminiUsage:
 
 
 def usage_from_response(response: Any) -> GeminiUsage | None:
-    metadata = _first(response, ("usage_metadata", "usageMetadata"))
+    metadata = getattr(response, "usage_metadata", None)
     if metadata is None:
         return None
     return GeminiUsage.from_metadata(metadata)
 
 
 def response_text(response: Any) -> str:
-    candidates = _get(response, "candidates") or []
+    candidates = getattr(response, "candidates", None) or []
     if not candidates:
         return ""
-    content = _get(candidates[0], "content")
-    parts = _get(content, "parts") or []
-    texts: list[str] = []
-    for part in parts:
-        if _get(part, "thought"):
-            continue
-        text = _get(part, "text")
-        if text:
-            texts.append(str(text))
-    return "".join(texts)
+    parts = getattr(candidates[0].content, "parts", None) or []
+    return "".join(part.text for part in parts if part.text and not part.thought)
 
 
 def finish_reason_of(response: Any) -> str:
-    candidates = _get(response, "candidates") or []
+    candidates = getattr(response, "candidates", None) or []
     if not candidates:
         return ""
-    reason = _first(candidates[0], ("finish_reason", "finishReason"))
-    if not reason:
-        return ""
-    value = getattr(reason, "value", reason)
-    return str(value) if value else ""
-
-
-def _prompt_feedback(response: Any) -> Any:
-    return _first(response, ("prompt_feedback", "promptFeedback"))
+    reason = candidates[0].finish_reason
+    return str(getattr(reason, "value", reason)) if reason else ""
 
 
 def is_blocked_prompt(response: Any) -> bool:
-    feedback = _prompt_feedback(response)
+    feedback = getattr(response, "prompt_feedback", None)
     if feedback is None:
         return False
-    reason = _first(feedback, ("block_reason", "blockReason"))
-    if reason:
-        return True
-    return bool(_first(feedback, ("block_reason_message", "blockReasonMessage")))
+    return bool(feedback.block_reason or feedback.block_reason_message)
 
 
 def blocked_prompt_message(response: Any) -> str | None:
-    feedback = _prompt_feedback(response)
+    feedback = getattr(response, "prompt_feedback", None)
     if feedback is None:
         return None
-    message = _first(feedback, ("block_reason_message", "blockReasonMessage"))
-    if isinstance(message, str) and message.strip():
+    message = feedback.block_reason_message
+    if message and message.strip():
         return one_line(message)
-    reason = _first(feedback, ("block_reason", "blockReason"))
-    if reason is None:
+    reason = feedback.block_reason
+    if not reason:
         return None
-    value = getattr(reason, "value", reason)
-    if value:
-        return f"The prompt was blocked by Gemini ({value})."
-    return None
+    return f"The prompt was blocked by Gemini ({getattr(reason, 'value', reason)})."
 
 
 def embedding_vectors(response: Any) -> list[list[float]]:
-    embeddings = _get(response, "embeddings") or []
-    vectors: list[list[float]] = []
-    for item in embeddings:
-        values = _get(item, "values") or []
-        vectors.append(list(values))
-    return vectors
+    return [list(item.values or []) for item in getattr(response, "embeddings", None) or []]
 
 
 def embedding_contents(texts: list[str]) -> list[types.Content]:
@@ -353,24 +303,29 @@ def embedding_contents(texts: list[str]) -> list[types.Content]:
     ]
 
 
-def sanitize_response_schema(schema: Any) -> Any:
+def sanitize_response_schema(schema: Any, dropped: set[str] | None = None) -> Any:
+    """Keep what Gemini's response schema can express; `dropped` collects the rules that were left out."""
     if not isinstance(schema, dict):
         return schema
     cleaned: dict = {}
     for key, value in schema.items():
         if key not in _SCHEMA_KEYS:
+            if dropped is not None and key not in _SCHEMA_ANNOTATION_KEYS:
+                dropped.add(key)
             continue
         if key == "properties" or key in ("$defs", "defs"):
             if isinstance(value, dict):
-                cleaned[key] = {name: sanitize_response_schema(child) for name, child in value.items()}
+                cleaned[key] = {name: sanitize_response_schema(child, dropped) for name, child in value.items()}
         elif key in ("items", "additionalProperties", "additional_properties"):
-            cleaned[key] = sanitize_response_schema(value) if isinstance(value, dict) else value
+            cleaned[key] = sanitize_response_schema(value, dropped) if isinstance(value, dict) else value
         elif key in ("anyOf", "any_of"):
             if isinstance(value, list):
-                cleaned[key] = [sanitize_response_schema(item) for item in value]
+                cleaned[key] = [sanitize_response_schema(item, dropped) for item in value]
         elif key == "enum":
             if isinstance(value, list) and all(isinstance(item, str) for item in value):
                 cleaned[key] = value
+            elif dropped is not None:
+                dropped.add(key)
         else:
             cleaned[key] = value
     schema_type = cleaned.get("type")

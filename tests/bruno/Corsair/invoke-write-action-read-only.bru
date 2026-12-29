@@ -1,0 +1,26 @@
+meta {
+  name: Invoke a write action as read only is refused
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{CORSAIR_API_BASE_URL}}/corsair/invoke
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "connectionId": "73bd9857-bac7-4b97-8b7f-4ab261d39b7e",
+    "plugin": "gmail",
+    "action": "messages.send",
+    "payload": {},
+    "readOnly": true
+  }
+}
+
+script:post-response {
+  test("a send is refused", function() { expect(res.getStatus()).to.equal(403); });
+  test("it says why", function() { expect(res.getBody().error).to.contain("not a read action"); });
+}

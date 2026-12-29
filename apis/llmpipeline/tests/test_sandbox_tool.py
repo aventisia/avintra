@@ -204,7 +204,7 @@ def _plan(monkeypatch, request, configured):
 def test_home_chat_binds_the_sandbox_without_the_planner_and_temp_chat_does_not(commercial, monkeypatch):
     seen, selected = _plan(monkeypatch, _request(), ["workspace_navigate"])
     assert seen == {}
-    assert selected == ["workspace_navigate", "run_python"]
+    assert selected == ["workspace_navigate", "run_python", "save_automation"]
 
     seen, selected = _plan(monkeypatch, _request(is_temp_chat=True), ["workspace_navigate"])
     assert selected == ["workspace_navigate"]
@@ -214,7 +214,7 @@ def test_home_chat_with_a_connector_runs_the_planner(commercial, monkeypatch):
     seen, selected = _plan(monkeypatch, _request(), ["workspace_navigate", "email_send"])
 
     assert seen["allowed_tool_names"] == ["email_send"]
-    assert selected == ["workspace_navigate", "email_send", "run_python"]
+    assert selected == ["workspace_navigate", "email_send", "run_python", "save_automation"]
 
 
 def _transport(handler):
@@ -1245,3 +1245,10 @@ def test_backend_asks_for_a_cleared_sandbox_only_when_told(fresh):
     backend = RemoteDockerBackend("http://s", "t", _transport(answer))
     asyncio.run(backend.create(SandboxSpec("tenant", "user", "conversation", fresh=fresh)))
     assert sent == [fresh]
+
+
+def test_workspace_calls_name_the_persons_space():
+    user = User(user_id=uuid4(), username="u", roles=["r"], tenant_id=uuid4(), access_token="jwt", space_id="space-1")
+
+    assert audit_upload_ee.workspace_auth_headers(user) == {"Authorization": "Bearer jwt", "X-Space-Id": "space-1"}
+    assert "X-Space-Id" not in audit_upload_ee.workspace_auth_headers(_user())
