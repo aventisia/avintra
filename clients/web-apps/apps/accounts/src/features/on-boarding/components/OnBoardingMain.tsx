@@ -1,4 +1,4 @@
-import { useValidateUserSession } from "@/hooks/useValidateUserSession";
+import { useValidateUserSession } from "@/hooks/useValidateUserSession.hook";
 import { RedirectPage } from "@/pages/default-pages";
 
 import { useFetchPaymentStatus } from "../hooks/useFetchPaymentStatus";

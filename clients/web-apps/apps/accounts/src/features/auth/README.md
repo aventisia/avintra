@@ -15,13 +15,15 @@ routes on purpose, so the social callback screen can hand a code challenge to `/
 | `create`       | A new email's password, with the rules ticked off as they are met.                                                                                                                                              |
 | `code`         | Every six-digit code: sign-up, password reset, two-step and linking a provider to an existing account. For a two-step challenge it shows an email code or asks for the code from an enrolled authenticator app. |
 | `new-password` | The new password after a verified reset code.                                                                                                                                                                   |
-| `social-only`  | An account without a password whose provider redirect could not start.                                                                                                                                          |
+| `social-only`  | A passwordless account with a linked provider: its provider button and "Set a password", which emails a reset code and sets the first password after the code is verified.                                      |
 | `set-password` | An account with no password and no provider: "Send code" starts the password reset instead of asking for a password.                                                                                            |
 
 Continuing with an email asks the backend what it belongs to (`useDiscoverAccountMutation`): single
-sign-on and provider-only accounts redirect straight away, an existing account goes to `password` (or `set-password` when it has none), and
-an unknown email goes to `create`. Sign-in and sign-up therefore reach the same screens; the route only
-changes the start copy and the story panel.
+sign-on and accounts with a password and a linked provider redirect straight away, a passwordless
+provider account goes to `social-only`, a passwordless account without a provider goes to
+`set-password`, an existing password account goes to `password`, and an unknown email goes to
+`create`. Sign-in and sign-up therefore reach the same screens; the route only changes the start copy
+and the story panel.
 
 A rejected password or code stays on its step with the reason under the field.
 
@@ -39,8 +41,8 @@ email method also carries the emailed `verificationCodeId`.
   expired code stays on the step with the backend message.
 - **Use email code instead:** shown only on the authenticator challenge. It calls the same
   `POST /auth/two-factor/email-fallback` endpoint for the open challenge, which sends a fresh email
-  code and switches the challenge to the `Email` method; the app keeps the provider, redirect and
-  paid-plan intent in its sign-in state.
+  code and switches the challenge to the `Email` method; the app keeps the provider, redirect,
+  paid-plan intent, currency and frequency in its sign-in state.
 
 ## Social sign-in
 
@@ -52,11 +54,19 @@ calls `GET auth/social/callback` and `useCompleteSocialSignIn` routes the answer
 
 - `SignedIn`: the session is stored and the browser goes to onboarding when the session reports a
   pending tenant setup or no active subscription, or when a paid plan was chosen; otherwise to the
-  same-origin page it started from, or the default app.
+  same-origin page it started from, or the default app. Onboarding keeps the server-confirmed plan
+  flag and the chosen currency and frequency.
 - `TwoFARequired` and `LinkCodeRequired`: the `code` step on `/login`; a verified code lands like
   `SignedIn`. A `TwoFARequired` outcome follows the same authenticator-or-email method rule as password
-  sign-in and keeps the provider, redirect and paid-plan intent through "Use email code instead".
-- `SsoRequired`: the browser goes to the tenant's single sign-on URL.
+  sign-in and keeps the provider, redirect, paid-plan intent, currency and frequency through "Use email
+  code instead".
+- `SsoRequired`: the browser goes to the tenant's single sign-on URL. The paid-plan flag, currency
+  and frequency are remembered for that Entra state, so onboarding keeps them when single sign-on
+  returns.
+
+The provider round trip remembers the paid-plan flag, currency and frequency in the backend state and
+returns them in every callback outcome; the app carries them through the two-step and link-code
+challenges and the single sign-on handoff, so onboarding is rebuilt with the same choices.
 
 A failure shows the backend's own message. A provider `error` is always reported as the neutral
 `Sign-in was cancelled.`, so no provider text reaches the page.

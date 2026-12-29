@@ -49,4 +49,14 @@ public class SsoAuthStateDto
     /// Gets or sets a value indicating whether the person arrived with a paid plan chosen.
     /// </summary>
     public bool HasPlanIntent { get; set; }
+
+    /// <summary>
+    /// Gets or sets the currency chosen for onboarding, when one was supplied.
+    /// </summary>
+    public string? Currency { get; set; }
+
+    /// <summary>
+    /// Gets or sets the billing frequency chosen for onboarding, when one was supplied.
+    /// </summary>
+    public string? Frequency { get; set; }
 }

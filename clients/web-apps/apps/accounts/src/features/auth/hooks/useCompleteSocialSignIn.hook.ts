@@ -3,7 +3,10 @@ import { toast } from "@avplatform/ui/sonner";
 import { markFreshLogin, setUserSessionLocally } from "@avplatform/ui/utils";
 import { useNavigate } from "react-router-dom";
 
-import { buildOnboardingUrl } from "@/constants/post-login-destination";
+import {
+  buildOnboardingUrl,
+  rememberSsoOnboardingIntent,
+} from "@/constants/post-login-destination.constant";
 import { ADD_TENANT, NO_ACTIVE_SUBSCRIPTION, SOCIAL_SIGN_IN_STATUS } from "@/constants/variables";
 
 import { useAuthStore } from "../stores/auth-store";
@@ -22,6 +25,7 @@ const useCompleteSocialSignIn = () => {
 
   const completeSocialSignIn = (data: SocialCallbackDto, message: string) => {
     if (data.status === SOCIAL_SIGN_IN_STATUS.SsoRequired && data.ssoLoginUrl) {
+      rememberSsoOnboardingIntent(data.ssoLoginUrl, data);
       window.location.assign(data.ssoLoginUrl);
       return;
     }
@@ -41,6 +45,8 @@ const useCompleteSocialSignIn = () => {
         provider: data.provider ?? "",
         redirectUrl: data.redirectUrl,
         hasPlanIntent: data.hasPlanIntent,
+        currency: data.currency,
+        frequency: data.frequency,
       });
       navigate("/login");
       return;
@@ -54,6 +60,8 @@ const useCompleteSocialSignIn = () => {
         provider: data.provider ?? "",
         redirectUrl: data.redirectUrl,
         hasPlanIntent: data.hasPlanIntent,
+        currency: data.currency,
+        frequency: data.frequency,
       });
       navigate("/login");
       return;
@@ -63,7 +71,7 @@ const useCompleteSocialSignIn = () => {
       if (data.provider) rememberSignInMethod(data.provider);
 
       if (message.includes(ADD_TENANT) || message.includes(NO_ACTIVE_SUBSCRIPTION)) {
-        window.location.assign(buildOnboardingUrl(data.hasPlanIntent));
+        window.location.assign(buildOnboardingUrl(data));
         return;
       }
 

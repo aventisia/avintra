@@ -2,7 +2,7 @@ import { markFreshLogin, setUserSessionLocally } from "@avplatform/ui/utils";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { resolvePostLoginDestination } from "@/constants/post-login-destination";
+import { resolvePostLoginDestination } from "@/constants/post-login-destination.constant";
 
 import { exchangeDesktopSignInCode } from "../apis/desktop-sign-in.apis";
 import { getDesktopCallbackValues, getExchangeErrorMessage } from "../utils/desktop-callback.util";

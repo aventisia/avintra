@@ -12,7 +12,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@avplatform/ui/select";
-import { toast } from "@avplatform/ui/sonner";
 import { useUserSessionStore } from "@avplatform/ui/stores";
 import { Tabs, TabsList, TabsTrigger } from "@avplatform/ui/tabs";
 import { useState } from "react";
@@ -20,8 +19,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 
 import { getDesktopConfirmationPath } from "@/constants/desktop-intent.util";
-import { resolvePostLoginDestination } from "@/constants/post-login-destination";
-import { COUNTRY_LS_KEY } from "@/constants/variables";
+import { resolvePostLoginDestination } from "@/constants/post-login-destination.constant";
 
 import { billingInfoSchema } from "../../constants/billing-info-zod-schema";
 import type { SubscriptionPlanDTO } from "../../dtos/subscription-plans-dto";
@@ -72,17 +70,12 @@ export const Checkout = ({ hasActiveSubscription }: { hasActiveSubscription: boo
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const userSession = useUserSessionStore((state) => state.userSession);
-  const isIndia = localStorage.getItem(COUNTRY_LS_KEY) === "India";
   const defaultPlanType = hasActiveSubscription ? "Pro" : "Starter";
+  const currency = "INR";
 
   const [frequency, setFrequency] = useState<PlanFrequency>(() =>
     searchParams.get("frequency")?.toLowerCase() === "yearly" ? "yearly" : "monthly",
   );
-  const [currency, setCurrency] = useState(() => {
-    const requested = searchParams.get("currency")?.toUpperCase() ?? "";
-    if (isIndia) return "INR";
-    return CURRENCIES.includes(requested) ? requested : "USD";
-  });
   const [selectedName, setSelectedName] = useState(
     () => searchParams.get("plan") || defaultPlanType,
   );
@@ -101,9 +94,6 @@ export const Checkout = ({ hasActiveSubscription }: { hasActiveSubscription: boo
     options.find((o) => planFor(o, frequency).type === defaultPlanType) ??
     options[0];
   const plan = selectedOption && planFor(selectedOption, frequency);
-  // IMPORTANT NOTE: the backend prices India-based tenants in INR whatever currency is requested.
-  const billedCurrency = plan?.currency ?? currency;
-  const isCurrencyFixed = isIndia || billedCurrency !== currency;
 
   const { form, isSubmitting, isSetupPending, isIndividualUser, disableCountryDD } =
     useDefineBillingInfoForm();
@@ -128,12 +118,6 @@ export const Checkout = ({ hasActiveSubscription }: { hasActiveSubscription: boo
     if (isSetupPending && !(await saveDeferredTenantProfile(formData))) return;
 
     setBillingDataInStorage(userSession?.tenantId, formData);
-
-    if (formData.country === "India" && billedCurrency !== "INR") {
-      setCurrency("INR");
-      toast.info("Billing in India uses INR pricing. Review your total in INR, then continue.");
-      return;
-    }
 
     insertSubscriptionMutation({
       planId: plan.id,
@@ -181,20 +165,18 @@ export const Checkout = ({ hasActiveSubscription }: { hasActiveSubscription: boo
           </div>
 
           <div className="flex items-center gap-2">
-            {!isCurrencyFixed && (
-              <Select value={currency} onValueChange={setCurrency} disabled={isBusy}>
-                <SelectTrigger className="w-28 bg-background" aria-label="Currency">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {CURRENCIES.map((code) => (
-                    <SelectItem key={code} value={code}>
-                      {CURRENCY_LABELS[code]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
+            <Select value={currency} disabled>
+              <SelectTrigger className="w-28 bg-background" aria-label="Currency">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CURRENCIES.map((code) => (
+                  <SelectItem key={code} value={code}>
+                    {CURRENCY_LABELS[code]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Tabs value={frequency} onValueChange={(value) => setFrequency(value as PlanFrequency)}>
               <TabsList className="bg-background shadow-sm">
                 <TabsTrigger value="monthly" disabled={isBusy}>
@@ -228,7 +210,6 @@ export const Checkout = ({ hasActiveSubscription }: { hasActiveSubscription: boo
             ) : options.length === 0 ? (
               <div className="rounded-2xl border border-dashed bg-background p-10 text-center">
                 <p className="font-medium">No plans are available in {currency} yet.</p>
-                <p className="mt-1 text-sm text-muted-foreground">Try another currency.</p>
               </div>
             ) : (
               <RadioGroup
