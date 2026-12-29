@@ -441,15 +441,17 @@ async def retrieve_kb_context(llm_request: LLMRequest, user: User) -> str:
 
 
 # Main: Query the knowledge base and inject retrieved chunks into LLMRequest
-async def retrieve_and_inject_kb_context(llm_request: LLMRequest, user: User) -> None:
+async def retrieve_and_inject_kb_context(
+    llm_request: LLMRequest, user: User, *, notify_failure: bool = True
+) -> None:
     """
     Retrieves the context block for the LLM request's input and injects it into
-    ``llm_request.input`` in-place. On a lookup failure, injects a model-only
-    note saying the lookup failed instead of blocking the LLM call.
+    ``llm_request.input`` in-place. A lookup failure never blocks the LLM call:
+    it injects a model-only failure note, or nothing when ``notify_failure`` is off.
     """
     try:
         context_str = await retrieve_kb_context(llm_request, user)
     except KnowledgeBaseLookupError:
-        context_str = kb_lookup_failed_context()
+        context_str = kb_lookup_failed_context() if notify_failure else ""
     if context_str:
         inject_kb_context(llm_request, context_str)

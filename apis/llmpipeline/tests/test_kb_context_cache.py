@@ -19,7 +19,9 @@ import pytest
 
 from app.core.config import settings
 from app.features.auth.authenticated_user import User
-from app.features.llm_providers import llm_kb_retrieval
+from app.features.litellm.core.schemas import LLMGenerationRequest
+from app.features.litellm.text_generation.kb_integration import augment_with_kb_context
+from app.features.llm_providers import llm_kb_retrieval, llm_providers_routes
 from app.features.llm_providers.llm_kb_retrieval import (
     _ContextCache,
     clear_kb_context_cache,
@@ -186,3 +188,51 @@ def test_a_lookup_failure_injects_a_failed_context_note(monkeypatch):
     assert request.input.startswith("[Knowledge Base Context]")
     assert "Knowledge base lookup failed" in request.input
     assert request.input.endswith("return policy")
+
+
+@pytest.mark.parametrize("is_chat_agent", [True, False])
+def test_only_a_chat_agent_generate_request_gets_the_failure_note(
+    monkeypatch, is_chat_agent
+):
+    async def fail(**_kwargs):
+        raise RuntimeError("vector store down")
+
+    monkeypatch.setattr(llm_kb_retrieval, "_resolve_kb_embedding_configs", fail)
+    request = LLMGenerationRequest(
+        provider="openai",
+        model="gpt-4o-mini",
+        input="return policy",
+        kb_names=["kb-one"],
+        is_chat_agent=is_chat_agent,
+    )
+
+    asyncio.run(augment_with_kb_context(request, _user()))
+
+    assert ("Knowledge base lookup failed" in request.input) is is_chat_agent
+    assert request.input.endswith("return policy")
+
+
+@pytest.mark.parametrize("is_chat_agent", [True, False])
+def test_only_a_chat_agent_legacy_generate_gets_the_failure_note(
+    monkeypatch, is_chat_agent
+):
+    async def fail(**_kwargs):
+        raise RuntimeError("vector store down")
+
+    class _Provider:
+        async def generate_llm_response(self, llm_request, user):
+            return llm_request.input
+
+    monkeypatch.setattr(llm_kb_retrieval, "_resolve_kb_embedding_configs", fail)
+    monkeypatch.setattr(
+        llm_providers_routes, "get_provider_for_request", lambda *_args: _Provider()
+    )
+    request = _request()
+    request.is_chat_agent = is_chat_agent
+
+    sent = asyncio.run(
+        llm_providers_routes.generate_llm_response_route(request, _user())
+    )
+
+    assert ("Knowledge base lookup failed" in sent) is is_chat_agent
+    assert sent.endswith("return policy")
