@@ -1,0 +1,36 @@
+meta {
+  name: Get machines shows refreshed runner version
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/machine/list
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{MACHINE_VERSION_ACCESS_TOKEN}}
+}
+
+tests {
+  test("list shows the validated runner version without duplicating the machine", function() {
+    expect(res.getStatus()).to.equal(200);
+    const machines = res.getBody().data;
+    const machineId = bru.getGlobalEnvVar("MACHINE_VERSION_MACHINE_ID");
+    const matching = machines.filter((machine) => machine.id === machineId);
+
+    expect(matching).to.have.length(1);
+    expect(matching[0].runnerVersion).to.equal("0.2.37");
+    expect(matching[0].name).to.equal(
+      "[bruno.runner.version]_windows_bruno-runner-version-machine",
+    );
+    expect(
+      machines.filter(
+        (machine) =>
+          machine.name === "[bruno.runner.version]_windows_bruno-runner-version-machine",
+      ),
+    ).to.have.length(1);
+  });
+}

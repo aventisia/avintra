@@ -217,7 +217,20 @@ public static class MachineIdentity
 
     private static string GetAppVersion()
     {
-        var version = Assembly.GetExecutingAssembly().GetName().Version;
+        // IMPORTANT NOTE: RunnerApp.Core has no <Version>; the published version lives on the
+        // platform executable assembly, so read the entry assembly instead of this library.
+        var entryAssembly = Assembly.GetEntryAssembly();
+        var informationalVersion = entryAssembly
+            ?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(informationalVersion))
+        {
+            var versionText = informationalVersion.Trim();
+            var buildMetadataIndex = versionText.IndexOf('+');
+            return buildMetadataIndex >= 0 ? versionText[..buildMetadataIndex] : versionText;
+        }
+
+        var version = entryAssembly?.GetName().Version ?? Assembly.GetExecutingAssembly().GetName().Version;
         if (version != null)
         {
             return $"{version.Major}.{version.Minor}.{version.Build}";

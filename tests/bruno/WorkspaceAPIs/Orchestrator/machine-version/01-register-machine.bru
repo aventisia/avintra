@@ -1,0 +1,42 @@
+meta {
+  name: Register machine with runner version
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/machine-auth/register
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{MACHINE_VERSION_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "operatingSystem": "Windows",
+    "osID": "bruno-runner-version-machine",
+    "hostname": "bruno-runner-version-host",
+    "username": "bruno.runner.version",
+    "serviceAccountUsername": "bruno.runner.version",
+    "linkedUserAccountId": "{{MACHINE_VERSION_USER_ID}}",
+    "runnerVersion": "0.2.36"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("MACHINE_VERSION_MACHINE_ID", res.getBody().data.machineId);
+    bru.setGlobalEnvVar("MACHINE_VERSION_MACHINE_JWT", res.getBody().data.jwt);
+  }
+}
+
+tests {
+  test("responds with 200 and the machine identity", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.machineId).to.be.a("string").and.not.equal("");
+    expect(res.getBody().data.jwt).to.be.a("string").and.not.equal("");
+  });
+}

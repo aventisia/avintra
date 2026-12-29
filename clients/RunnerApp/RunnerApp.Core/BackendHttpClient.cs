@@ -117,6 +117,7 @@ public class BackendHttpClient : IBackendClient
             hostname,
             serviceAccountUsername = MachineIdentity.ServiceAccountUsername,
             linkedUserAccountId = GetLinkedUserAccountId(),
+            runnerVersion = MachineIdentity.AppVersion,
         };
 
         // Registration uses the linked-user JWT it was constructed with; it is the source of
@@ -149,6 +150,7 @@ public class BackendHttpClient : IBackendClient
             hostname,
             serviceAccountUsername = MachineIdentity.ServiceAccountUsername,
             linkedUserAccountId = linkedUsername,
+            runnerVersion = MachineIdentity.AppVersion,
         };
 
         // API-key authenticated registration: the key and tenant header let the backend
@@ -184,6 +186,7 @@ public class BackendHttpClient : IBackendClient
             hostname = MachineIdentity.Hostname,
             serviceAccountUsername = MachineIdentity.ServiceAccountUsername,
             linkedUserAccountId = JwtUtils.GetClaim(machineJwt, "uname"),
+            runnerVersion = MachineIdentity.AppVersion,
         };
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "workspace/api/machine-auth/validate")

@@ -51,6 +51,7 @@ public class MachineAuthService : IMachineAuthService
                 : machineAuthReqDto.ServiceAccountUsername.Trim().ToLowerInvariant();
 
             var machineName = MachinesTableHelpers.BuildMachineName(machineAuthReqDto.OperatingSystem, osId, serviceAccountUsername);
+            var runnerVersion = NormalizeRunnerVersion(machineAuthReqDto.RunnerVersion);
 
             // Look for an existing machine by its unique stable name first. This handles the
             // common case where the same physical machine re-registers with a different
@@ -81,6 +82,7 @@ public class MachineAuthService : IMachineAuthService
                     UserId = linkedUser.Id,
                     TenantId = tenantId,
                     LastCheckedIn = DateTime.UtcNow,
+                    RunnerVersion = runnerVersion,
                     IsDisabled = false
                 };
 
@@ -96,6 +98,8 @@ public class MachineAuthService : IMachineAuthService
                 machine.Hostname = hostname;
                 machine.UserId = linkedUser.Id;
                 machine.LastCheckedIn = DateTime.UtcNow;
+                if (runnerVersion != null)
+                    machine.RunnerVersion = runnerVersion;
                 machine.IsDisabled = false;
             }
 
@@ -175,6 +179,9 @@ public class MachineAuthService : IMachineAuthService
 
             // Refresh the last checked-in timestamp
             machine.LastCheckedIn = DateTime.UtcNow;
+            var runnerVersion = NormalizeRunnerVersion(machineAuthReqDto.RunnerVersion);
+            if (runnerVersion != null)
+                machine.RunnerVersion = runnerVersion;
             await _workspaceDbContext.SaveChangesAsync();
 
             // Resolve the linked user account of the machine
@@ -202,6 +209,11 @@ public class MachineAuthService : IMachineAuthService
             _logger.LogError(ex, "Error occurred while validating machine with OS ID {OsID} and Username {Username}", machineAuthReqDto.OsID, machineAuthReqDto.Username);
             return serviceResponse;
         }
+    }
+
+    private static string? NormalizeRunnerVersion(string? runnerVersion)
+    {
+        return string.IsNullOrWhiteSpace(runnerVersion) ? null : runnerVersion.Trim();
     }
 
     // Resolves the tenant ID from the JWT claims or the X-TENANT-ID header.

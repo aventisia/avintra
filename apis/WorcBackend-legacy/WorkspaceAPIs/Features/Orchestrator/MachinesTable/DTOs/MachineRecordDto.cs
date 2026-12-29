@@ -44,6 +44,12 @@ public class MachineRecordDto
     public DateTime LastCheckedIn { get; set; }
 
     /// <summary>
+    /// Gets or sets the runner version last reported at check-in (max length 64).
+    /// </summary>
+    [StringLength(64)]
+    public string? RunnerVersion { get; set; }
+
+    /// <summary>
     /// Represents the status of the machine.
     /// </summary>
     public MachineStatusEnum Status { get; set; } = MachineStatusEnum.Offline;

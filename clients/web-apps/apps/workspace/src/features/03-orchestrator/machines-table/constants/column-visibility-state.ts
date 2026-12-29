@@ -3,6 +3,7 @@ export const columnVisibilityState = {
   select: false,
   name: true,
   status: true,
+  runnerVersion: true,
   flowVersionCount: true,
   lastCheckedIn: true,
   operatingSystem: true,

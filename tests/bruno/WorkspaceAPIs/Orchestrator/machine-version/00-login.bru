@@ -1,0 +1,42 @@
+meta {
+  name: Login as machine admin
+  type: http
+  seq: 0
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{OM_EMAIL}}",
+    "pwd": "{{OM_PWD}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200 && res.getBody()?.data?.accessToken) {
+    const token = res.getBody().data.accessToken;
+    bru.setGlobalEnvVar("MACHINE_VERSION_ACCESS_TOKEN", token);
+
+    const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64").toString("utf8"));
+    if (payload.uid) {
+      bru.setGlobalEnvVar("MACHINE_VERSION_USER_ID", payload.uid);
+    }
+  }
+}
+
+tests {
+  test("responds with 200 and an access token", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data?.accessToken).to.be.a("string").and.not.equal("");
+  });
+}
+
+docs {
+  > Logs in an OM-role user so machine list and detail endpoints are authorized.
+  > Requires `OM_EMAIL`/`OM_PWD` (a user without 2FA) in `tests/bruno/.env`.
+}

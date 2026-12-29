@@ -51,6 +51,9 @@ export interface MachineRecordDto {
   /** The timestamp of when the machine was last checked in. */
   lastCheckedIn: string;
 
+  /** The runner version last reported at check-in (max length 64). */
+  runnerVersion?: string;
+
   /** The status of the machine. */
   status: MachineStatusEnum;
 

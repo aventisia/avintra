@@ -1,0 +1,39 @@
+meta {
+  name: Register legacy machine without runner version
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/machine-auth/register
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{MACHINE_VERSION_ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "operatingSystem": "Linux",
+    "osID": "bruno-runner-version-legacy-machine",
+    "hostname": "bruno-runner-version-legacy-host",
+    "username": "bruno.runner.legacy",
+    "serviceAccountUsername": "bruno.runner.legacy",
+    "linkedUserAccountId": "{{MACHINE_VERSION_USER_ID}}"
+  }
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    bru.setGlobalEnvVar("MACHINE_VERSION_LEGACY_ID", res.getBody().data.machineId);
+  }
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.machineId).to.be.a("string").and.not.equal("");
+  });
+}
