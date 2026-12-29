@@ -38,6 +38,8 @@ import { resolveSupabaseProjectRef } from "./supabase-project-ref.js";
 import { isKnownPlugin } from "./plugins.js";
 import type { CorsairTool } from "./dcp-generator/tools.js";
 import { parseAliasId } from "./alias.js";
+import { composeChatMessages } from "./chat-messages.js";
+import { KEY_CHECK_ACTIONS, testConnection } from "./connection-test.js";
 import {
   backfillIntegrationAlias,
   deleteIntegrationCredentials,
@@ -544,14 +546,20 @@ app.post("/credentials/test", async (req, res) => {
     const status = await corsair.manage.connectionStatus.get({
       tenantId: String(connectionId),
     });
-    const state = String(status[pluginId] ?? "not_connected");
-    if (state === "connected") return res.json({ status: "Connected" });
-    if (state === "expired")
-      return res.json({ status: "Expired", reason: "Credential expired." });
-    return res.json({
-      status: "NotTestable",
-      reason: "No safe provider health check is configured.",
-    });
+    const keyCheckAction = KEY_CHECK_ACTIONS[pluginId];
+    return res.json(
+      await testConnection({
+        state: String(status[pluginId] ?? "not_connected"),
+        isOAuth: isOAuthPlugin(pluginId) || isOAuthTwoPlugin(pluginId),
+        checkKey: keyCheckAction
+          ? () => {
+              let call: any = (corsair.withTenant(String(connectionId)) as any)[pluginId].api;
+              for (const part of keyCheckAction.split(".")) call = call[part];
+              return call({});
+            }
+          : undefined,
+      }),
+    );
   } catch {
     return res.json({
       status: "Unknown",
@@ -667,6 +675,7 @@ app.post("/api/corsair/invoke", async (req, res) => {
     }
     payload = { ...payload, ref: resolved.ref };
   }
+  payload = composeChatMessages(schema?.input, payload);
   const validationErrors = validatePayload(schema?.input, payload);
   if (validationErrors.length > 0) {
     console.error(

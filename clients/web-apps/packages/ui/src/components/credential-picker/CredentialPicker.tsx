@@ -29,6 +29,8 @@ type CredentialPickerProps = {
   disabled?: boolean;
   placeholder?: string;
   searchPlaceholder?: string;
+  /** Shown when there are no options to pick from. */
+  emptyMessage?: string;
   size?: FormFieldSizeType;
   className?: string;
   ariaLabel?: string;
@@ -58,6 +60,7 @@ export const CredentialPicker = ({
   disabled,
   placeholder = "Select credential",
   searchPlaceholder = "Search credentials",
+  emptyMessage = "No credentials yet",
   size = "sm",
   className,
   ariaLabel,
@@ -149,7 +152,7 @@ export const CredentialPicker = ({
 
               {isListEmpty ? (
                 <p className="px-2 py-6 text-center text-xs text-muted-foreground">
-                  No credentials yet
+                  {emptyMessage}
                 </p>
               ) : null}
 
