@@ -203,10 +203,10 @@ def canonical_voice(provider: str, voice: str) -> str:
     """Return the provider's canonical voice spelling.
 
     Gemini matches voice names case-sensitively ("Journey"), while the Studio
-    sends them lowercase.
+    sends them lowercase. Gemini custom voice ids are kept as they are.
     """
 
-    if provider == "gemini" and voice:
+    if provider == "gemini" and voice and not voice.startswith("voice_"):
         stripped = voice.strip()
         return stripped[:1].upper() + stripped[1:]
     return voice
