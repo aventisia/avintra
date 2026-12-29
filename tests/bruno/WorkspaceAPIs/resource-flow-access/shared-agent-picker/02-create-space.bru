@@ -1,0 +1,39 @@
+meta {
+  name: Create another space for the cross-space agent
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/space
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "name": "{{SG_RUN}} space",
+    "description": "Shared agent picker test space",
+    "userIds": []
+  }
+}
+
+script:post-response {
+  const id = res.getBody()?.data?.id;
+  test("the second space is created", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(id).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && id) {
+    bru.setGlobalEnvVar("SG_SPACE_ID", id);
+  }
+}
+
+docs {
+  > Creates a second space in the same tenant so the folder can prove that an
+  > Owner-shared agent in another space stays out of the current-space picker.
+}

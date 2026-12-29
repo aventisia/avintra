@@ -1,0 +1,35 @@
+meta {
+  name: Give Everyone access to the Can edit agent before revoking its share (AC7)
+  type: http
+  seq: 34
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-user-access/tenant-access
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "resourceType": "Flow",
+    "resourceId": "{{SG_FLOW_EDIT_SHARED}}",
+    "isTenantWideAccess": true
+  }
+}
+
+script:post-response {
+  test("the agent is opened to Everyone", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data).to.equal(true);
+  });
+}
+
+docs {
+  > AC7 setup: after 35- removes the Can edit share row, the recipient still has
+  > Everyone (view-only) access to this agent; it must stay out of the picker.
+}

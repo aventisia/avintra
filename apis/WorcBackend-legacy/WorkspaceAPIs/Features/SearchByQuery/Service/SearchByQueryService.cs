@@ -108,9 +108,9 @@ public class SearchByQueryService : ISearchByQueryService
             var flowsQuery = _unitOfWork.FlowRepo
                                 .GetByConditionAsync(w =>
                                     w.TenantId == tenantId &&
-                                    (currentSpaceId == Guid.Empty ? w.SpaceId == null : w.SpaceId == currentSpaceId) &&
-                                    (w.CreatedByUserId == _userId || (w.FlowUsers != null && w.FlowUsers.Any(a => a.UserId == _userId))))
+                                    (currentSpaceId == Guid.Empty ? w.SpaceId == null : w.SpaceId == currentSpaceId))
                                 .IgnoreQueryFilters()
+                                .Where(ResourceFlowAccessHelpers.IsOwnedOrEditableBy(_unitOfWork, _userId, tenantId))
                                 .Where(w => w.FlowVersions != null && w.FlowVersions.Any(v => !v.IsArchived));
 
             flowsQuery = flowTypes.Length > 0

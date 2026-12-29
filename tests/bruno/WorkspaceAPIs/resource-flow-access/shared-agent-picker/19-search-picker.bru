@@ -1,0 +1,69 @@
+meta {
+  name: Picker lists Owner/Can edit shares and hides everything else (AC1, AC2, AC3, AC5, AC6)
+  type: http
+  seq: 19
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/search/flow?query={{SG_RUN}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const data = Array.isArray(res.getBody()?.data) ? res.getBody().data : [];
+  const ids = data.map((option) => option.value);
+  const value = (name) => bru.getGlobalEnvVar(name);
+  const run = value("SG_RUN");
+  const listed = [
+    value("SG_FLOW_OWNER_SHARED"),
+    value("SG_FLOW_EDIT_SHARED"),
+    value("SG_FLOW_LEGACY_OWNER"),
+    value("SG_FLOW_LEGACY_EDIT"),
+    value("SG_FLOW_OWN")
+  ];
+  const hidden = [
+    value("SG_FLOW_VIEW_SHARED"),
+    value("SG_FLOW_EVERYONE"),
+    value("SG_FLOW_UNSHARED"),
+    value("SG_FLOW_LEGACY_VIEW"),
+    value("SG_FLOW_CROSS_SPACE")
+  ];
+
+  test("the picker search returns 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("Owner and Can edit shares are listed (AC1)", function() {
+    expect(ids, "Owner share is missing").to.include(value("SG_FLOW_OWNER_SHARED"));
+    expect(ids, "Can edit share is missing").to.include(value("SG_FLOW_EDIT_SHARED"));
+  });
+
+  test("legacy Owner and Edit memberships stay listed (AC3)", function() {
+    expect(ids, "legacy Owner is missing").to.include(value("SG_FLOW_LEGACY_OWNER"));
+    expect(ids, "legacy Edit is missing").to.include(value("SG_FLOW_LEGACY_EDIT"));
+  });
+
+  test("the recipient's own agent still appears (AC6)", function() {
+    expect(ids, "owned agent is missing").to.include(value("SG_FLOW_OWN"));
+  });
+
+  test("view-only, Everyone-only, unshared, legacy View and other-space agents are hidden (AC2, AC5)", function() {
+    hidden.forEach((id) => expect(ids, "unexpected agent " + id).to.not.include(id));
+  });
+
+  test("only this run's expected agents are returned", function() {
+    expect(ids.slice().sort()).to.deep.equal(listed.slice().sort());
+    data.forEach((option) => expect(option.label).to.include(run));
+  });
+}
+
+docs {
+  > AC1/AC2/AC3/AC5/AC6 picker contract. The recipient searches the unique run marker:
+  > direct Owner and Can edit shares plus legacy Owner/Edit and owned agents appear;
+  > direct Can view, Everyone-only, unshared, legacy View and other-space agents stay out.
+}

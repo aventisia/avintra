@@ -1,0 +1,38 @@
+meta {
+  name: Create an unshared agent
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "type": "Agent",
+    "name": "{{SG_RUN}} unshared",
+    "description": "Shared agent picker fixture"
+  }
+}
+
+script:post-response {
+  const id = res.getBody()?.data?.id;
+  test("the unshared agent is created", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(id).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && id) {
+    bru.setGlobalEnvVar("SG_FLOW_UNSHARED", id);
+  }
+}
+
+docs {
+  > AC5 setup: an agent in the current space that the recipient cannot access.
+}

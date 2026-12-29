@@ -1,0 +1,55 @@
+meta {
+  name: Revoked agents disappear from the picker even with view-only access (AC7)
+  type: http
+  seq: 38
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/search/flow?query={{SG_RUN}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_RECIPIENT_TOKEN}}
+}
+
+script:post-response {
+  const data = Array.isArray(res.getBody()?.data) ? res.getBody().data : [];
+  const ids = data.map((option) => option.value);
+  const value = (name) => bru.getGlobalEnvVar(name);
+  const stillListed = [
+    value("SG_FLOW_OWN"),
+    value("SG_FLOW_LEGACY_OWNER"),
+    value("SG_FLOW_LEGACY_EDIT")
+  ];
+  const hidden = [
+    value("SG_FLOW_OWNER_SHARED"),
+    value("SG_FLOW_EDIT_SHARED"),
+    value("SG_FLOW_VIEW_SHARED"),
+    value("SG_FLOW_EVERYONE"),
+    value("SG_FLOW_UNSHARED"),
+    value("SG_FLOW_LEGACY_VIEW"),
+    value("SG_FLOW_CROSS_SPACE")
+  ];
+
+  test("the picker search returns 200 after revocation", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("the downgraded Owner and revoked Can edit agents are gone", function() {
+    expect(ids).to.not.include(value("SG_FLOW_OWNER_SHARED"));
+    expect(ids).to.not.include(value("SG_FLOW_EDIT_SHARED"));
+  });
+
+  test("the remaining owned and legacy Owner/Edit agents stay listed", function() {
+    expect(ids.slice().sort()).to.deep.equal(stillListed.slice().sort());
+    hidden.forEach((id) => expect(ids).to.not.include(id));
+  });
+}
+
+docs {
+  > AC7 read-back: `SG_FLOW_OWNER_SHARED` still has a Can view row and
+  > `SG_FLOW_EDIT_SHARED` is still open to Everyone, yet both are gone from the
+  > picker because neither grants Owner or Can edit. Run after 33-/35-.
+}

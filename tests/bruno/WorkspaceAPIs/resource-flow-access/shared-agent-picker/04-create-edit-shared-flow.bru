@@ -1,0 +1,56 @@
+meta {
+  name: Create an agent and share it as Can edit
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "type": "Agent",
+    "name": "{{SG_RUN}} edit shared",
+    "description": "Shared agent picker fixture"
+  }
+}
+
+script:post-response {
+  const id = res.getBody()?.data?.id;
+  test("the Can edit agent is created", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(id).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && id) {
+    bru.setGlobalEnvVar("SG_FLOW_EDIT_SHARED", id);
+    const axios = require("axios");
+    const base = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+    const shared = await axios.post(
+      `${base}/resource-user-access/bulk`,
+      {
+        resourceType: "Flow",
+        resourceId: id,
+        users: [{ accessLevel: "Edit", userId: bru.getGlobalEnvVar("SG_RECIPIENT_ID") }]
+      },
+      {
+        headers: { Authorization: "Bearer " + bru.getGlobalEnvVar("SG_OWNER_TOKEN") },
+        validateStatus: () => true
+      }
+    );
+    test("the agent is shared with the recipient as Can edit", function() {
+      expect(shared.status).to.equal(200);
+    });
+  }
+}
+
+docs {
+  > AC1 setup: an agent shared with the recipient through `ResourceUserAccess`,
+  > level Edit (Can edit).
+}

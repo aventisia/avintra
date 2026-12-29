@@ -1,0 +1,37 @@
+meta {
+  name: Revoke Owner to Can view on the shared agent (AC7)
+  type: http
+  seq: 33
+}
+
+put {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-user-access
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_OWNER_TOKEN}}
+}
+
+body:json {
+  {
+    "id": "{{SG_OWNER_SHARE_ROW_ID}}",
+    "resourceType": "Flow",
+    "resourceId": "{{SG_FLOW_OWNER_SHARED}}",
+    "accessLevel": "View",
+    "userId": "{{SG_RECIPIENT_ID}}"
+  }
+}
+
+script:post-response {
+  test("the Owner share is downgraded to Can view", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data?.accessLevel).to.equal("View");
+  });
+}
+
+docs {
+  > AC7 setup: the recipient keeps view-only access through this Can view row
+  > while losing Owner access; the agent must disappear from the picker.
+}

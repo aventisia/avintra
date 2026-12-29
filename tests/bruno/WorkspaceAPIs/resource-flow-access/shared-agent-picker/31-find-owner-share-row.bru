@@ -1,0 +1,36 @@
+meta {
+  name: Find the recipient's Owner share row
+  type: http
+  seq: 31
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-user-access/{{SG_FLOW_OWNER_SHARED}}/list?resourceType=Flow
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_OWNER_TOKEN}}
+}
+
+script:post-response {
+  const data = Array.isArray(res.getBody()?.data) ? res.getBody().data : [];
+  const recipientId = bru.getGlobalEnvVar("SG_RECIPIENT_ID");
+  const row = data.find((share) => share.userId === recipientId);
+
+  test("the Owner share row is readable", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(row, "share row for " + recipientId + " is missing").to.be.an("object");
+    expect(row?.accessLevel).to.equal("Owner");
+  });
+
+  if (row?.id) {
+    bru.setGlobalEnvVar("SG_OWNER_SHARE_ROW_ID", row.id);
+  }
+}
+
+docs {
+  > AC7 setup: reads the `ResourceUserAccess` row for the recipient so 33- can
+  > downgrade the Owner share to Can view without deleting it.
+}

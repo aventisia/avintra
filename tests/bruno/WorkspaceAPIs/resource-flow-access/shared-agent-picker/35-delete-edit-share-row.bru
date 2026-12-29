@@ -1,0 +1,27 @@
+meta {
+  name: Revoke the Can edit share on the agent (AC7)
+  type: http
+  seq: 35
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/resource-user-access/{{SG_EDIT_SHARE_ROW_ID}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_OWNER_TOKEN}}
+}
+
+script:post-response {
+  test("the Can edit share is deleted", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()?.data).to.equal(true);
+  });
+}
+
+docs {
+  > AC7 revocation: the recipient no longer holds Can edit on this agent and now
+  > only has Everyone view-only access from 34-.
+}

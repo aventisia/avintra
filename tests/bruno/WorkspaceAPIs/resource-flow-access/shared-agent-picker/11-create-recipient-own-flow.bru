@@ -1,0 +1,39 @@
+meta {
+  name: Create an agent owned by the recipient
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/flow
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{SG_RECIPIENT_TOKEN}}
+}
+
+body:json {
+  {
+    "type": "Agent",
+    "name": "{{SG_RUN}} own",
+    "description": "Shared agent picker fixture"
+  }
+}
+
+script:post-response {
+  const id = res.getBody()?.data?.id;
+  test("the recipient's own agent is created", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(id).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && id) {
+    bru.setGlobalEnvVar("SG_FLOW_OWN", id);
+  }
+}
+
+docs {
+  > AC6 setup: an agent the recipient created, which must keep appearing in the
+  > picker exactly as before.
+}

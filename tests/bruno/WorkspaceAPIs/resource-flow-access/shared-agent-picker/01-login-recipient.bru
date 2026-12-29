@@ -1,0 +1,41 @@
+meta {
+  name: Login as the fixture recipient
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{TU_EMAIL}}",
+    "pwd": "{{TU_PWD}}"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  test("the fixture recipient signs in", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(body?.data?.accessToken).to.be.a("string");
+  });
+  if (res.getStatus() === 200 && body?.data?.accessToken) {
+    const token = body.data.accessToken;
+    bru.setGlobalEnvVar("SG_RECIPIENT_TOKEN", token);
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(Buffer.from(part, "base64").toString("utf8"));
+    test("the recipient token carries the user id", function() {
+      expect(payload.uid).to.be.a("string");
+    });
+    bru.setGlobalEnvVar("SG_RECIPIENT_ID", payload.uid);
+  }
+}
+
+docs {
+  > Signs in the recipient (`TU_EMAIL`/`TU_PWD`) and stores its user id in
+  > `SG_RECIPIENT_ID` for share rows and assertions.
+}
