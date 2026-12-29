@@ -213,7 +213,9 @@ public partial class LoginWithExternalAuthService
         return await ContinueExistingUserAsync(user, provider.Value, pendingLink.ProviderKey, pendingLink.Email, authState, true);
     }
 
-    // Prepares the resend of the outstanding two-step or account-link code of a social attempt.
+    /// <summary>
+    /// Prepares the resend of the outstanding account-link code of a social attempt.
+    /// </summary>
     public async Task<ServiceResponse<SocialSignInResultDto>> PrepareSocialChallengeResendAsync(Guid verificationCodeId, string email, string provider)
     {
         if (_environmentConfig.OnPremLoginDisabled)
@@ -222,50 +224,37 @@ public partial class LoginWithExternalAuthService
         if (!SocialAuthHelpers.IsSocialOffered(_environmentConfig))
             return ServiceResponse<SocialSignInResultDto>.Create("Invalid or expired sign-in attempt.", 400);
 
-        var parsedProvider = SocialAuthHelpers.ParseProvider(provider);
-        if (parsedProvider == null)
+        if (SocialAuthHelpers.ParseProvider(provider) == null)
             return ServiceResponse<SocialSignInResultDto>.Create("Unsupported authentication provider.", 400);
 
-        var providerName = SocialAuthHelpers.GetProviderName(parsedProvider.Value)!;
-
         var verificationCode = await _unitOfWork.VerificationCodeRepo
-            .GetByConditionAsync(w => w.Id == verificationCodeId && w.Email == email)
+            .GetByConditionAsync(w =>
+                w.Id == verificationCodeId &&
+                w.Email == email &&
+                w.RequestType == VerificationCodeRequestTypesEnum.LinkSocialLogin)
             .SingleOrDefaultAsync();
 
         if (verificationCode == null)
             return ServiceResponse<SocialSignInResultDto>.Create("This sign-in attempt has expired. Please try again.", 400);
 
-        if (verificationCode.RequestType == VerificationCodeRequestTypesEnum.LinkSocialLogin)
+        var pendingLink = await GetSocialLinkChallengeAsync(verificationCodeId);
+
+        // IMPORTANT NOTE: the attempt count survives a resend, so a resend never grants fresh guesses.
+        if (pendingLink == null || pendingLink.FailedAttempts >= SocialLinkMaxFailedAttempts)
         {
-            var pendingLink = await GetSocialLinkChallengeAsync(verificationCodeId);
-
-            // IMPORTANT NOTE: the attempt count survives a resend, so a resend never grants fresh guesses.
-            if (pendingLink == null || pendingLink.FailedAttempts >= SocialLinkMaxFailedAttempts)
-            {
-                await DeleteSocialLinkChallengeAsync(verificationCode);
-                return ServiceResponse<SocialSignInResultDto>.Create("This sign-in attempt has expired. Please try again.", 400);
-            }
-
-            return ServiceResponse<SocialSignInResultDto>.Create("Link code must be reissued.", 200, new SocialSignInResultDto
-            {
-                Outcome = SocialSignInOutcomeEnum.LinkCodeRequired,
-                Provider = pendingLink.Provider,
-                Email = pendingLink.Email,
-                ProviderKey = pendingLink.ProviderKey,
-                ReturnUrl = pendingLink.ReturnUrl,
-                HasPlanIntent = pendingLink.HasPlanIntent,
-                FailedAttempts = pendingLink.FailedAttempts
-            });
+            await DeleteSocialLinkChallengeAsync(verificationCode);
+            return ServiceResponse<SocialSignInResultDto>.Create("This sign-in attempt has expired. Please try again.", 400);
         }
 
-        if (verificationCode.RequestType != VerificationCodeRequestTypesEnum.TwoFA)
-            return ServiceResponse<SocialSignInResultDto>.Create("This sign-in attempt has expired. Please try again.", 400);
-
-        return ServiceResponse<SocialSignInResultDto>.Create("Two-step code must be reissued.", 200, new SocialSignInResultDto
+        return ServiceResponse<SocialSignInResultDto>.Create("Link code must be reissued.", 200, new SocialSignInResultDto
         {
-            Outcome = SocialSignInOutcomeEnum.TwoFARequired,
-            Provider = providerName,
-            Email = email
+            Outcome = SocialSignInOutcomeEnum.LinkCodeRequired,
+            Provider = pendingLink.Provider,
+            Email = pendingLink.Email,
+            ProviderKey = pendingLink.ProviderKey,
+            ReturnUrl = pendingLink.ReturnUrl,
+            HasPlanIntent = pendingLink.HasPlanIntent,
+            FailedAttempts = pendingLink.FailedAttempts
         });
     }
 
@@ -289,6 +278,23 @@ public partial class LoginWithExternalAuthService
         var linkedUser = await _userManager.FindByLoginAsync(providerName, identity.ProviderKey);
         var emailUser = await _userManager.FindByEmailAsync(identity.Email);
 
+        var matchedTenantIds = new List<Guid>();
+        if (linkedUser?.TenantId != null) matchedTenantIds.Add(linkedUser.TenantId.Value);
+        if (emailUser?.TenantId != null) matchedTenantIds.Add(emailUser.TenantId.Value);
+
+        if (matchedTenantIds.Count > 0)
+        {
+            var archivedTenant = await _unitOfWork.TenantRepo
+                .GetByConditionAsync(t => matchedTenantIds.Contains(t.Id) && t.IsArchived)
+                .FirstOrDefaultAsync();
+
+            if (archivedTenant != null)
+            {
+                _logger.LogWarning("Social sign-in rejected for an archived tenant. TenantId={TenantId}", archivedTenant.Id);
+                return ServiceResponse<SocialSignInResultDto>.Create(TenantsTableHelpers.ArchivedTenantMessage, 401);
+            }
+        }
+
         var defaultUser = linkedUser?.IsDefault == true ? linkedUser : emailUser?.IsDefault == true ? emailUser : null;
         if (defaultUser != null)
             return BuildDefaultUserRefusal(defaultUser.Id);
@@ -296,7 +302,16 @@ public partial class LoginWithExternalAuthService
         var ssoByDomain = await ResolveSsoTenantByDomainAsync(identity.Email);
         if (ssoByDomain != null && SsoConfigHelpers.IsSsoOfferedForTenant(
                 ssoByDomain, _environmentConfig.IsSsoAllowedForDeployment, _environmentConfig.MicrosoftSsoEnabled))
-            return BuildSsoRequiredResult(providerName, ssoByDomain, identity.Email, authState);
+        {
+            if (!ssoByDomain.IsArchived)
+                return BuildSsoRequiredResult(providerName, ssoByDomain, identity.Email, authState);
+
+            if (linkedUser == null && emailUser == null)
+            {
+                _logger.LogWarning("Social sign-up rejected for an archived tenant's domain. TenantId={TenantId}", ssoByDomain.Id);
+                return ServiceResponse<SocialSignInResultDto>.Create(TenantsTableHelpers.ArchivedTenantMessage, 401);
+            }
+        }
 
         if (linkedUser != null)
             return await ContinueExistingUserAsync(linkedUser, provider, identity.ProviderKey, identity.Email, authState, false);
@@ -315,6 +330,12 @@ public partial class LoginWithExternalAuthService
         var fullUser = await LoadUserForSignInAsync(user.Id);
         if (fullUser == null)
             return ServiceResponse<SocialSignInResultDto>.Create("Failed to sign you in. Please try again.", 500);
+
+        if (fullUser.TenantId != null && fullUser.Tenant?.IsArchived == true)
+        {
+            _logger.LogWarning("Social sign-in rejected for an archived tenant. UserId={UserId}", fullUser.Id);
+            return ServiceResponse<SocialSignInResultDto>.Create(TenantsTableHelpers.ArchivedTenantMessage, 401);
+        }
 
         if (fullUser.IsDefault)
             return BuildDefaultUserRefusal(fullUser.Id);

@@ -34,7 +34,7 @@ export const useUpdateVaultCredentialMutation = () => {
         className: "sonner-toaster-sm",
       });
 
-      const isOAuth = isOAuthCredentialType(payload?.type);
+      const isOAuth = scope !== "tenant" && isOAuthCredentialType(payload?.type);
 
       const response = httpResponse as typeof httpResponse & {
         oauthConnectUrl?: string;
@@ -80,7 +80,8 @@ export const useUpdateVaultCredentialMutation = () => {
   const mutate = (payload: Parameters<typeof mutation.mutate>[0]) => {
     setIsComplete(false);
     setHasFailed(false);
-    oauthPopupRef.current = isOAuthCredentialType(payload?.type) ? openOAuthPopup() : null;
+    oauthPopupRef.current =
+      scope !== "tenant" && isOAuthCredentialType(payload?.type) ? openOAuthPopup() : null;
     mutation.mutate(payload);
   };
 

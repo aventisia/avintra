@@ -86,9 +86,14 @@ export type {
   VoiceHistoryMessageInput,
   VoiceHistorySessionInput,
 } from "./voice-history/voice-history-input.util";
-export { useVoiceHistorySelection } from "./voice-history/use-voice-history-selection.hook";
+export {
+  formatVoiceHistoryDuration,
+  isVoiceCallSettling,
+} from "./voice-history/voice-history-overview.util";
 export type {
+  VoiceHistoryAnalysis,
   VoiceHistoryConversation,
+  VoiceHistoryEnd,
   VoiceHistoryEvent,
   VoiceHistoryItem,
   VoiceHistoryMessageRow,
@@ -96,5 +101,4 @@ export type {
   VoiceHistorySession,
   VoiceHistoryViewModel,
 } from "./voice-history/voice-history.type";
-export { VoiceHistorySidebar } from "./voice-history/components/VoiceHistorySidebar";
-export { VoiceHistoryTranscript } from "./voice-history/components/VoiceHistoryTranscript";
+export { VoiceCallDetail } from "./voice-history/components/VoiceCallDetail";

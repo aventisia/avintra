@@ -1,0 +1,34 @@
+meta {
+  name: Archive tenant requires app context header
+  type: http
+  seq: 22
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant/{{ARCHIVE_DELETE_TENANT_ID}}/archive
+  body: none
+  auth: bearer
+}
+
+headers {
+  X-App-Context: invalid
+}
+
+auth:bearer {
+  token: {{ARCHIVE_SA_ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("refuses the missing or invalid app context header", function() {
+    expect(res.getBody()).to.contain("Missing or invalid X-App-Context header");
+  });
+}
+
+docs {
+  > A cross-site simple form cannot send a valid X-App-Context custom header, so archive and restore
+  > reject requests without one.
+}

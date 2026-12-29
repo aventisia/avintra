@@ -6,12 +6,16 @@ public class LoginWithPwdController : BaseApiController
 {
     private readonly ILoginWithPwdService _loginWithPwdService;
     private readonly IAuthService _authService;
+    private readonly ITwoFactorAuthService _twoFactorAuthService;
 
     public LoginWithPwdController(
-        ILoginWithPwdService loginWithPwdService, IAuthService authService)
+        ILoginWithPwdService loginWithPwdService,
+        IAuthService authService,
+        ITwoFactorAuthService twoFactorAuthService)
     {
         _loginWithPwdService = loginWithPwdService;
         _authService = authService;
+        _twoFactorAuthService = twoFactorAuthService;
     }
 
     // Authenticates an individual or tenant's user using the provided username and password.
@@ -36,23 +40,19 @@ public class LoginWithPwdController : BaseApiController
             return ResultHelper(authenticateUserResult);
         }
 
-        /*TwoFA verification code has to be created here only bcz after checking TwoFA code
-        user will be able to get Jwt to do anything so this TwoFA verification should not
-        be allowed from frontend side. Also condition has been applied in "create-code"
-        endpoint to not allow TwoFA request type*/
         // TwoFA is enabled
         if (authenticateUserResult.Message.Contains("TwoFA is enabled"))
         {
-            var createVerificationCodeResult = await _authService.CreateVerificationCodeAsync(new CreateVerificationCodeDto()
-            {
-                Email = pwdLoginDto.Email,
-                RequestType = VerificationCodeRequestTypesEnum.TwoFA
-            });
+            if (authenticateUserResult.Data == null)
+                return PlainTextError(401, "Failed to start two-factor verification");
 
-            // Replacing the message with "TwoFA is enabled" as it has to match on client side
-            createVerificationCodeResult.Message = "TwoFA is enabled";
+            var createChallengeResult = await _twoFactorAuthService.CreatePasswordChallengeAsync(authenticateUserResult.Data);
+            if (createChallengeResult.StatusCode != 200 || createChallengeResult.Data == null)
+                return PlainTextError(createChallengeResult.StatusCode, createChallengeResult.Message);
 
-            return ResultHelper(createVerificationCodeResult);
+            // IMPORTANT NOTE: Replacing the message with "TwoFA is enabled" as it has to match on client side
+            createChallengeResult.Message = "TwoFA is enabled";
+            return ResultHelper(createChallengeResult);
         }
 
         if (authenticateUserResult.StatusCode != 200 || authenticateUserResult.Data == null)
@@ -101,10 +101,47 @@ public class LoginWithPwdController : BaseApiController
         if (terminateUserExpiredSessionsResult.StatusCode != 200)
             return ResultHelper(terminateUserExpiredSessionsResult);
 
+        await _twoFactorAuthService.RemoveEmailChallengeByVerificationCodeAsync(checkVerificationCodeDto.VerificationCodeId);
+
         // Create UserSessionDto
         var userSessionDto = await _authService.CreateUserSessionAsync(authenticateUserResult.Data);
 
         // Returns UserSessionDto
         return ResultHelper(userSessionDto);
+    }
+
+    /// <summary>
+    /// Checks the six-digit code from the enrolled authenticator app for an open sign-in challenge.
+    /// </summary>
+    [HttpPost("verify-authenticator-code")]
+    public async Task<ActionResult<ServiceResponse<UserSessionDto>>> VerifyAuthenticatorCode([FromBody] VerifyAuthenticatorCodeDto verifyAuthenticatorCodeDto)
+    {
+        var authenticateUserResult = await _twoFactorAuthService.VerifyAuthenticatorChallengeAsync(
+            verifyAuthenticatorCodeDto.ChallengeId,
+            verifyAuthenticatorCodeDto.SecretCode);
+
+        if (authenticateUserResult.StatusCode != 200 || authenticateUserResult.Data == null)
+            return PlainTextError(authenticateUserResult.StatusCode, authenticateUserResult.Message);
+
+        var terminateUserExpiredSessionsResult = await _authService.TerminateUserSessionsAsync(
+            authenticateUserResult.Data.Id,
+            authenticateUserResult.Data.UserName,
+            TerminateSessionReasonsEnum.SessionHasExpired);
+
+        if (terminateUserExpiredSessionsResult.StatusCode != 200)
+            return ResultHelper(terminateUserExpiredSessionsResult);
+
+        var userSessionDto = await _authService.CreateUserSessionAsync(authenticateUserResult.Data);
+        return ResultHelper(userSessionDto);
+    }
+
+    /// <summary>
+    /// Switches an open two-factor challenge to email and sends a fresh six-digit email code.
+    /// </summary>
+    [HttpPost("two-factor/email-fallback")]
+    public async Task<ActionResult<ServiceResponse<TwoFactorChallengeDto>>> SendTwoFactorEmailFallback([FromBody] TwoFactorEmailFallbackDto twoFactorEmailFallbackDto)
+    {
+        var fallbackResult = await _twoFactorAuthService.SendEmailFallbackAsync(twoFactorEmailFallbackDto.ChallengeId);
+        return ResultHelper(fallbackResult);
     }
 }

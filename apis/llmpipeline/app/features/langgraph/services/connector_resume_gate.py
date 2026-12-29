@@ -3,7 +3,7 @@
 A pause snapshots the turn's credential id, tool config and bound tools in the
 checkpoint. Between the pause and the approval click an administrator can
 switch the platform tool off, a tenant admin can disable it, the user can
-remove the catalog row, block the action, delete or unshare the credential.
+remove the catalog row, block the action, or delete the personal credential.
 Resuming must therefore re-read the catalog and credentials before executing
 any call in the paused batch; any failed check refuses the whole resume.
 """
@@ -14,12 +14,14 @@ import json
 import uuid
 from typing import Any, Iterable, Optional
 
+import httpx
 from sqlalchemy import Boolean, DateTime, String, select
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.core.env_utils import normalize_env_type
+from app.core.config import settings, workspace_api_url
 from app.core.logger import logger
 from app.core.space_utils import normalize_space_id
 from app.features.auth.authenticated_user import User
@@ -62,6 +64,13 @@ class UserTool(ConnectorGateBase):
     )
     credential_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         "CredentialId", UUID(as_uuid=True), nullable=True
+    )
+    auth_method: Mapped[Optional[str]] = mapped_column("AuthMethod", String(32), nullable=True)
+    source_tenant_credential_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        "SourceTenantCredentialId", UUID(as_uuid=True), nullable=True
+    )
+    connection_error_code: Mapped[Optional[str]] = mapped_column(
+        "ConnectionErrorCode", String(64), nullable=True
     )
     actions: Mapped[Optional[Any]] = mapped_column("Actions", JSONB, nullable=True)
     is_active: Mapped[bool] = mapped_column("IsActive", Boolean, nullable=False, default=True)
@@ -227,6 +236,52 @@ async def _scalars(session: AsyncSession, statement: Any) -> list[Any]:
     return list(result.scalars().all())
 
 
+async def _load_current_connector_metadata(
+    user: User,
+    user_tool_ids: set[uuid.UUID],
+) -> dict[uuid.UUID, dict[str, Any]]:
+    if not user.access_token:
+        raise ValueError("The approval resume token is unavailable.")
+
+    headers = {
+        "Authorization": f"Bearer {user.access_token}",
+        "X-Env-Type": normalize_env_type(user.env_type),
+    }
+    if user.space_id is not None and str(user.space_id).strip():
+        space_id = _parse_uuid(user.space_id)
+        if space_id is None:
+            raise ValueError("The approval resume space id is invalid.")
+        headers["X-Space-Id"] = str(space_id)
+
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(10.0, connect=5.0),
+        verify=settings.SSL_VERIFY,
+    ) as client:
+        response = await client.get(
+            f"{workspace_api_url()}/tools/my-connectors",
+            params={"addedOnly": "true"},
+            headers=headers,
+        )
+        response.raise_for_status()
+        payload = response.json()
+
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+        raise ValueError("Workspace returned an invalid connector catalog.")
+
+    connectors: dict[uuid.UUID, dict[str, Any]] = {}
+    for row in payload["data"]:
+        if not isinstance(row, dict):
+            continue
+        user_tool_id = _parse_uuid(row.get("userToolId"))
+        if user_tool_id not in user_tool_ids:
+            continue
+        if user_tool_id in connectors:
+            raise ValueError("Workspace returned duplicate connector catalog entries.")
+        connectors[user_tool_id] = row
+
+    return connectors
+
+
 async def validate_resumed_connector_tools(
     tool_calls: Iterable[dict],
     request: Any,
@@ -240,8 +295,8 @@ async def validate_resumed_connector_tools(
     state: the catalog row is owned/active, exactly one target is set, the
     target is usable for this tenant/env/space (platform active + tenant toggle,
     custom active/verified access), the action is present and not blocked, and
-    the attached credential still exists, has the expected type, and is owned
-    or shared with the caller. Fails closed on any missing or malformed state.
+    the attached personal credential still exists, has the expected type, and
+    is owned by the caller. Fails closed on any missing or malformed state.
     """
 
     def fail(reason: str) -> bool:
@@ -265,6 +320,12 @@ async def validate_resumed_connector_tools(
         if parsed is None:
             return fail(f"call {call_id} has an invalid user_tool_id")
         user_tool_ids.add(parsed)
+
+    try:
+        current_connectors = await _load_current_connector_metadata(user, user_tool_ids)
+    except (httpx.HTTPError, ValueError):
+        logger.exception("Could not verify the connector catalog during approval resume")
+        return fail("current connector metadata could not be verified")
 
     entries = await _scalars(
         db_session,
@@ -320,13 +381,13 @@ async def validate_resumed_connector_tools(
         }
 
     access_rows = []
-    if tool_ids or credential_ids:
+    if tool_ids:
         access_rows = await _scalars(
             db_session,
             select(ResourceUserAccess).where(
                 ResourceUserAccess.tenant_id == tenant_id,
                 ResourceUserAccess.user_id == user_id,
-                ResourceUserAccess.resource_id.in_(tool_ids | credential_ids),
+                ResourceUserAccess.resource_id.in_(tool_ids),
             ),
         )
     tool_access_ids = {
@@ -335,13 +396,6 @@ async def validate_resumed_connector_tools(
         if str(row.resource_type or "").strip().lower() == "tool"
         and str(row.access_level or "").strip().lower() in _ACCESS_LEVELS
     }
-    credential_access_ids = {
-        row.resource_id
-        for row in access_rows
-        if str(row.resource_type or "").strip().lower() == "vaultcredential"
-        and str(row.access_level or "").strip().lower() in _ACCESS_LEVELS
-    }
-
     credential_rows: dict[uuid.UUID, VaultCredential] = {}
     if credential_ids:
         credential_rows = {
@@ -371,6 +425,11 @@ async def validate_resumed_connector_tools(
             return fail(f"call {call_id}: catalog entry {user_tool_id} is gone")
         if entry.tenant_id != tenant_id or entry.user_id != user_id or not entry.is_active:
             return fail(f"call {call_id}: catalog entry {user_tool_id} is not usable")
+        if entry.connection_error_code:
+            return fail(f"call {call_id}: connector needs reconnection")
+        current_connector = current_connectors.get(user_tool_id)
+        if current_connector is None:
+            return fail(f"call {call_id}: connector is no longer available")
 
         has_platform = entry.platform_tool_id is not None
         has_custom = entry.tool_id is not None
@@ -382,6 +441,11 @@ async def validate_resumed_connector_tools(
         paused_credential_type = _normalized_credential_type(
             config.get("credential_type") if isinstance(config, dict) else getattr(config, "credential_type", None)
         )
+        current_credential_type = _normalized_credential_type(
+            current_connector.get("credentialType")
+        )
+        if paused_credential_type != current_credential_type:
+            return fail(f"call {call_id}: connector credential type changed")
         paused_credential_id = _parse_uuid(
             config.get("credential_id") if isinstance(config, dict) else getattr(config, "credential_id", None)
         )
@@ -400,7 +464,7 @@ async def validate_resumed_connector_tools(
                 or entry.platform_tool_id not in tenant_links
             ):
                 return fail(f"call {call_id}: platform tool {entry.platform_tool_id} is switched off")
-            expected_credential_type = paused_credential_type
+            expected_credential_type = current_credential_type
         else:
             custom_tool = tool_rows.get(entry.tool_id)
             if (
@@ -439,24 +503,35 @@ async def validate_resumed_connector_tools(
             if _normalized_credential_type(credential.type) != expected_credential_type:
                 return fail(f"call {call_id}: credential {credential.id} has the wrong type")
             scope = str(credential.scope or "").strip().lower()
-            if paused_personal != (scope == "user"):
-                return fail(f"call {call_id}: credential {credential.id} ownership changed")
-            if scope == "user":
-                if credential.created_by_user_id != user_id:
-                    return fail(f"call {call_id}: personal credential {credential.id} is not owned by the caller")
-            elif scope == "space":
-                if normalize_env_type(credential.env_type) != normalized_env:
-                    return fail(f"call {call_id}: credential {credential.id} belongs to another environment")
-                if credential.space_id != user_space:
-                    return fail(f"call {call_id}: credential {credential.id} belongs to another space")
-                if not (
-                    credential.is_tenant_wide_access
-                    or credential.created_by_user_id == user_id
-                    or credential.id in credential_access_ids
+            if not paused_personal or scope != "user":
+                return fail(f"call {call_id}: Home chat requires a personal credential")
+            if credential.created_by_user_id != user_id:
+                return fail(f"call {call_id}: personal credential {credential.id} is not owned by the caller")
+            if not entry.auth_method:
+                return fail(f"call {call_id}: connection method is missing")
+            paused_auth_method = (
+                config.get("auth_method")
+                if isinstance(config, dict)
+                else getattr(config, "auth_method", None)
+            )
+            if paused_auth_method and str(paused_auth_method).casefold() != entry.auth_method.casefold():
+                return fail(f"call {call_id}: connection method changed")
+            if entry.auth_method.casefold() == "oauth_2":
+                source_app = (
+                    await db_session.get(VaultCredential, entry.source_tenant_credential_id)
+                    if entry.source_tenant_credential_id is not None
+                    else None
+                )
+                if (
+                    source_app is None
+                    or source_app.tenant_id != tenant_id
+                    or str(source_app.scope or "").casefold() != "tenant"
+                    or source_app.is_disabled
+                    or _normalized_credential_type(source_app.type) != expected_credential_type
                 ):
-                    return fail(f"call {call_id}: credential {credential.id} is no longer shared with the caller")
-            else:
-                return fail(f"call {call_id}: credential {credential.id} scope is not usable")
+                    return fail(f"call {call_id}: tenant OAuth app is missing or changed")
+            elif entry.source_tenant_credential_id is not None:
+                return fail(f"call {call_id}: non-OAuth connector has an OAuth app reference")
         elif paused_credential_id is not None:
             return fail(f"call {call_id}: tool no longer accepts a credential")
 

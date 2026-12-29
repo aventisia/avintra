@@ -99,6 +99,8 @@ public static partial class AppServicesExtension
         services.AddScoped<IEmailCampaignService, EmailCampaignService>();
         services.AddScoped<IResetPwdService, ResetPwdService>();
         services.AddScoped<ILoginWithPwdService, LoginWithPwdService>();
+        services.AddScoped<ITwoFactorAuthService, TwoFactorAuthService>();
+        services.AddStringEncryptionService();
         services.AddScoped<IBrandingService, BrandingService>();
         services.AddScoped<IMyAccountService, MyAccountService>();
         services.AddScoped<ITenantAccountService, TenantAccountService>();
@@ -196,6 +198,19 @@ public static partial class AppServicesExtension
                 .StartNow()
                 .WithCronSchedule("0 2 0 * * ? *", x => x.InTimeZone(TimeZoneInfo.Utc))
                 .WithDescription("Trigger for Pending Checkout Cleanup Job - runs daily at 12:02 AM UTC"));
+
+            // -----------------------------
+            // ArchiveInactiveTenantsJob
+            // -----------------------------
+            var archiveInactiveTenantsJobKey = new JobKey("ArchiveInactiveTenantsJob");
+
+            quartz.AddJob<ArchiveInactiveTenantsJob>(opts => opts.WithIdentity(archiveInactiveTenantsJobKey));
+
+            quartz.AddTrigger(opts => opts
+                .ForJob(archiveInactiveTenantsJobKey)
+                .WithIdentity("ArchiveInactiveTenantsJob-trigger")
+                .WithCronSchedule("0 3 0 * * ? *", x => x.InTimeZone(TimeZoneInfo.Utc))
+                .WithDescription("Trigger for Archive Inactive Tenants Job - runs daily at 12:03 AM UTC"));
         });
 
         // Register Quartz hosted service to run jobs in the background and wait for job completion on shutdown
@@ -205,5 +220,6 @@ public static partial class AppServicesExtension
         services.AddTransient<TenantCreditAllocationJob>();
         services.AddTransient<InstanceUsageJob>();
         services.AddTransient<PendingCheckoutCleanupJob>();
+        services.AddTransient<ArchiveInactiveTenantsJob>();
     }
 }

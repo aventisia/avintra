@@ -1,10 +1,4 @@
 /**
- * A constant string representing an message which user will get from backend when 2FA is enabled.
- * Any change to the backend error message should be reflected here.
- */
-const TWO_FA_ENABLED = "TwoFA is enabled";
-
-/**
  * A constant string representing an message which user will get from backend when password is expired.
  * Any change to the backend error message should be reflected here.
  */
@@ -71,7 +65,6 @@ const LAST_SIGN_IN_METHOD_LS_KEY = "lastSignInMethod";
 
 export {
   COUNTRY_LS_KEY,
-  TWO_FA_ENABLED,
   PWD_EXPIRED,
   ADD_TENANT,
   NO_ACTIVE_SUBSCRIPTION,

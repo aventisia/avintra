@@ -33,7 +33,7 @@ def delegate_to_manager(
     target_agent_id: str = "",
 ) -> str:
     """
-    Ask the caller for permission to hand over to the configured manager agent.
+    Ask the caller for permission to hand over to another agent.
     Never claim the handover already happened. The caller must answer before
     anything changes; ask the question and wait.
     """

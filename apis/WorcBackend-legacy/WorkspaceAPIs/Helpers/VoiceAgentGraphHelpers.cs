@@ -281,14 +281,18 @@ public static class VoiceAgentGraphHelpers
     public static readonly HashSet<string> AllowedNoiseCancellationModes = new(StringComparer.OrdinalIgnoreCase)
     {
         "none",
-        "auto"
+        "auto",
+        "standard"
     };
 
     /// <summary>
     /// Resolves a configured noise-cancellation mode to a publishable value.
     /// </summary>
-    public static string NormalizeNoiseCancellation(string? value) =>
-        string.Equals(value?.Trim(), "auto", StringComparison.OrdinalIgnoreCase) ? "auto" : "none";
+    public static string NormalizeNoiseCancellation(string? value)
+    {
+        var mode = value?.Trim().ToLowerInvariant();
+        return mode is not null && AllowedNoiseCancellationModes.Contains(mode) ? mode : "none";
+    }
 
     /// <summary>
     /// Escalation fallbacks accepted when publishing a VoiceAgent.
@@ -602,7 +606,7 @@ public static class VoiceAgentGraphHelpers
         return null;
     }
 
-    private static bool IsModelEnabled(
+    internal static bool IsModelEnabled(
         string? provider,
         string? model,
         string capability,

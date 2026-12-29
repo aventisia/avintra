@@ -62,6 +62,7 @@ public class UnitOfWork : IUnitOfWork
     public IPlatformToolRepo PlatformToolRepo => new PlatformToolRepo(_workspaceDbContext);
     public ITenantPlatformToolRepo TenantPlatformToolRepo => new TenantPlatformToolRepo(_workspaceDbContext);
     public IUser_ToolRepo User_ToolRepo => new User_ToolRepo(_workspaceDbContext);
+    public IConnectorConnectAttemptRepo ConnectorConnectAttemptRepo => new ConnectorConnectAttemptRepo(_workspaceDbContext);
     public ITicketRepo TicketRepo => new TicketRepo(_workspaceDbContext);
     public ITicketCommentRepo TicketCommentRepo => new TicketCommentRepo(_workspaceDbContext);
     public ITicketAttachmentRepo TicketAttachmentRepo => new TicketAttachmentRepo(_workspaceDbContext);

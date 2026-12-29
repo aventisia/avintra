@@ -9,3 +9,17 @@ get {
   body: none
   auth: none
 }
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns the two-factor status contract", function() {
+    const status = res.getBody().data;
+    expect(status).to.have.property("twoFactorEnabled");
+    expect(status).to.have.property("workspaceRequiresTwoFactor");
+    expect(status).to.have.property("authenticatorEnrolled");
+    expect(JSON.stringify(status)).to.not.contain("secret");
+  });
+}

@@ -3,7 +3,9 @@ import { isAxiosError } from "axios";
 import type { VoiceRecordingDto } from "../dtos/voice-recording.dto";
 
 export type ConversationRecordingState =
-  { kind: "playable"; url: string; expiresIn: number } | { kind: "pending" } | { kind: "none" };
+  | { kind: "playable"; url: string; expiresIn: number; startedAt?: string }
+  | { kind: "pending" }
+  | { kind: "none" };
 
 const isStillProcessing = (error: unknown): boolean =>
   isAxiosError(error) && error.response?.status === 409;
@@ -23,7 +25,14 @@ export const isTerminalRecordingError = (error: unknown): boolean => {
 export const toConversationRecording = (
   data: VoiceRecordingDto | null | undefined,
 ): ConversationRecordingState =>
-  data?.url ? { kind: "playable", url: data.url, expiresIn: data.expiresIn } : { kind: "none" };
+  data?.url
+    ? {
+        kind: "playable",
+        url: data.url,
+        expiresIn: data.expiresIn,
+        startedAt: data.startedAt ?? undefined,
+      }
+    : { kind: "none" };
 
 /** Maps one recording failure to its player state, throwing when the error is unexpected. */
 export const toConversationRecordingError = (

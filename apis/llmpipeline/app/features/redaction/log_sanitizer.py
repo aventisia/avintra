@@ -8,26 +8,33 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.utils.errors import one_line
+
 from .log_redaction import sanitize_log_text, sanitize_log_value
 
 
+def _log_value(value: Any) -> Any:
+    sanitized = sanitize_log_value(value)
+    return one_line(sanitized) if isinstance(sanitized, str) else sanitized
+
+
 class SensitiveDataFilter(logging.Filter):
-    """Redacts sensitive values from log records before emission."""
+    """Redacts sensitive values from log records before emission and keeps each message on one line."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
-            record.msg = sanitize_log_text(str(record.msg))
+            record.msg = one_line(sanitize_log_text(str(record.msg)))
             if record.args:
                 if isinstance(record.args, tuple):
-                    record.args = tuple(sanitize_log_value(arg) for arg in record.args)
+                    record.args = tuple(_log_value(arg) for arg in record.args)
                 elif isinstance(record.args, dict):
-                    record.args = {k: sanitize_log_value(v) for k, v in record.args.items()}
+                    record.args = {k: _log_value(v) for k, v in record.args.items()}
                 else:
-                    record.args = sanitize_log_value(record.args)
+                    record.args = _log_value(record.args)
             if record.exc_info and record.exc_info[1] is not None:
                 exc = record.exc_info[1]
                 try:
-                    exc.args = tuple(sanitize_log_value(arg) for arg in exc.args)
+                    exc.args = tuple(_log_value(arg) for arg in exc.args)
                 except Exception:
                     pass
             record.exc_text = None

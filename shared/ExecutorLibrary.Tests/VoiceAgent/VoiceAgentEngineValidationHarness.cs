@@ -115,7 +115,7 @@ public static class VoiceAgentEngineValidationHarness
                 VoiceAgentGraphHelpers.ValidateVoiceAgentEngine(
                     BuildVoiceFlow("realtime", "openai", OpenAiRealtimeModel, credentialName: string.Empty)),
                 VoiceAgentGraphHelpers.ValidateVoiceAgentEngine(
-                    BuildVoiceFlow("realtime", "openai", OpenAiRealtimeModel, noiseCancellation: "standard")),
+                    BuildVoiceFlow("realtime", "openai", OpenAiRealtimeModel, noiseCancellation: "telephony")),
                 VoiceAgentGraphHelpers.ValidateVoiceAgentEngine(BuildPipelineVoiceFlow(includeTextToSpeechModel: false))
             ];
 
@@ -123,9 +123,9 @@ public static class VoiceAgentEngineValidationHarness
                 AssertTrue(rejection is not null && !string.IsNullOrWhiteSpace(rejection));
         });
 
-        failures += Run("V9 enhanced noise cancellation is blocked for both engine modes", () =>
+        failures += Run("V9 telephony noise cancellation is blocked and the other modes publish for both engines", () =>
         {
-            foreach (var mode in new[] { "standard", "telephony", " Standard " })
+            foreach (var mode in new[] { "telephony", " Telephony " })
             {
                 var realtimeError = VoiceAgentGraphHelpers.ValidateVoiceAgentEngine(
                     BuildVoiceFlow("realtime", "openai", OpenAiRealtimeModel, noiseCancellation: mode));
@@ -138,10 +138,13 @@ public static class VoiceAgentEngineValidationHarness
                 AssertContains(mode.Trim(), pipelineError);
             }
 
-            AssertNull(VoiceAgentGraphHelpers.ValidateVoiceAgentEngine(
-                BuildVoiceFlow("realtime", "openai", OpenAiRealtimeModel, noiseCancellation: "auto")));
-            AssertNull(VoiceAgentGraphHelpers.ValidateVoiceAgentEngine(
-                BuildPipelineVoiceFlow(includeTextToSpeechModel: true, noiseCancellation: "none")));
+            foreach (var mode in new[] { "none", "auto", "standard", " Standard " })
+            {
+                AssertNull(VoiceAgentGraphHelpers.ValidateVoiceAgentEngine(
+                    BuildVoiceFlow("realtime", "openai", OpenAiRealtimeModel, noiseCancellation: mode)));
+                AssertNull(VoiceAgentGraphHelpers.ValidateVoiceAgentEngine(
+                    BuildPipelineVoiceFlow(includeTextToSpeechModel: true, noiseCancellation: mode)));
+            }
         });
 
         Console.WriteLine($"\nResults: {(failures == 0 ? "ALL PASSED" : $"{failures} FAILED")}");

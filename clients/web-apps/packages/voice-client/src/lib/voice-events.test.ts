@@ -39,6 +39,7 @@ const createSnapshot = (patch: Partial<VoiceCallSnapshot> = {}): VoiceCallSnapsh
   activeAgent: null,
   handover: null,
   connectionTiming: null,
+  noiseFilterStatus: null,
   sessionDurationMs: null,
   ...patch,
 });
@@ -997,6 +998,24 @@ describe("applyVoiceEvent", () => {
     });
   });
 
+  it("reports what the requested noise filter is doing", () => {
+    const connection = (extra: Record<string, unknown>) =>
+      applyVoiceEvent(
+        activeSnapshot(),
+        parse({ ...basePayload, type: "timing", stage: "connection", ...extra })!,
+      );
+
+    expect(connection({ noiseCancellation: "standard" }).noiseFilterStatus).toBe("learning");
+    expect(connection({ noiseCancellation: "none" }).noiseFilterStatus).toBe("off");
+    expect(connection({}).noiseFilterStatus).toBeNull();
+
+    const state = (value: string) =>
+      parse({ ...basePayload, type: "noise_cancellation.state", state: value });
+    expect(applyVoiceEvent(activeSnapshot(), state("on")!).noiseFilterStatus).toBe("on");
+    expect(applyVoiceEvent(activeSnapshot(), state("behind")!).noiseFilterStatus).toBe("behind");
+    expect(state("unknown")).toBeNull();
+  });
+
   it("decodes connection timing and full turn timing fields", () => {
     const connection = parse({
       ...basePayload,
@@ -1574,7 +1593,7 @@ describe("agent identity and handover", () => {
         from: PRIMARY_AGENT,
         to: MANAGER_AGENT,
         code: "manager_unavailable",
-        message: "The manager agent could not be reached.",
+        message: "The other agent could not be reached.",
       }),
     ).toEqual({
       type: "handover.failed",
@@ -1583,7 +1602,7 @@ describe("agent identity and handover", () => {
       from: PRIMARY_AGENT,
       to: MANAGER_AGENT,
       code: "manager_unavailable",
-      message: "The manager agent could not be reached.",
+      message: "The other agent could not be reached.",
       timestamp: 1,
     });
   });
@@ -1815,7 +1834,7 @@ describe("agent identity and handover", () => {
       from: PRIMARY_AGENT,
       to: MANAGER_AGENT,
       code: "manager_unavailable",
-      message: "The manager agent could not be reached.",
+      message: "The other agent could not be reached.",
     });
 
     expect(failed.activeAgent).toEqual(PRIMARY_AGENT);

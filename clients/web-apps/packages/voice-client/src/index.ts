@@ -29,6 +29,7 @@ export type {
   VoiceEscalationState,
   VoiceHandoverState,
   VoiceNoiseCancellation,
+  VoiceNoiseFilterStatus,
   VoiceServerEvent,
   VoiceSessionError,
   VoiceSessionMode,

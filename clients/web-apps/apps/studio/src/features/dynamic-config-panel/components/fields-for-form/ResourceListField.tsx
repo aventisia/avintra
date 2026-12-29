@@ -15,11 +15,16 @@ import { CheckIcon, type Icon, PlusIcon, WarningIcon, XIcon } from "@phosphor-ic
 import { useState } from "react";
 import { useController } from "react-hook-form";
 
-type ResourceListFieldProps = {
-  /** Form path holding the attached ids as a string array. */
-  name: string;
+type ResourceListProps = {
+  /** The attached ids, in the order they were attached. */
+  selected: string[];
+  onChange: (selected: string[]) => void;
   options: ISelectOption[];
   isLoading?: boolean;
+  /** Keeps attached rows from reading as removed when the options could not be loaded. */
+  isError?: boolean;
+  /** The most resources that can be attached. */
+  max?: number;
   Icon: Icon;
   tone?: IconTileTone;
   /** Singular and plural nouns, such as ["knowledge base", "knowledge bases"]. */
@@ -29,27 +34,47 @@ type ResourceListFieldProps = {
   disabled?: boolean;
 };
 
+type ResourceListFieldProps = Omit<ResourceListProps, "selected" | "onChange"> & {
+  /** Form path holding the attached ids as a string array. */
+  name: string;
+};
+
+/** A `ResourceList` bound to a form field. */
+export const ResourceListField = ({ name, ...listProps }: ResourceListFieldProps) => {
+  const { field } = useController({ name });
+
+  return (
+    <ResourceList
+      {...listProps}
+      selected={Array.isArray(field.value) ? field.value : []}
+      onChange={field.onChange}
+    />
+  );
+};
+
 /** Attached resources as a list of rows, with a searchable picker to attach or detach more. */
-export const ResourceListField = ({
-  name,
+export const ResourceList = ({
+  selected,
+  onChange,
   options,
   isLoading = false,
+  isError = false,
+  max,
   Icon,
   tone = "neutral",
   noun: [singular, plural],
   emptyHint,
   disabled,
-}: ResourceListFieldProps) => {
-  const { field } = useController({ name });
+}: ResourceListProps) => {
   const [isOpen, setIsOpen] = useState(false);
 
-  const selected: string[] = Array.isArray(field.value) ? field.value : [];
+  const isFull = max !== undefined && selected.length >= max;
   const optionByValue = new Map(options.map((option) => [option.value, option]));
 
-  const toggle = (value: string) =>
-    field.onChange(
-      selected.includes(value) ? selected.filter((id) => id !== value) : [...selected, value],
-    );
+  const toggle = (value: string) => {
+    if (selected.includes(value)) onChange(selected.filter((id) => id !== value));
+    else if (!isFull) onChange([...selected, value]);
+  };
 
   const picker = (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
@@ -58,20 +83,30 @@ export const ResourceListField = ({
           type="button"
           variant={selected.length ? "ghost" : "outline"}
           size="sm"
-          disabled={disabled}
+          disabled={disabled || (isFull && !isOpen)}
           className={cn(
             selected.length && "w-full justify-start rounded-none text-muted-foreground",
           )}
         >
-          <PlusIcon aria-hidden="true" className="mr-1.5 size-3.5" />
-          {selected.length ? `Attach another ${singular}` : `Attach ${singular}`}
+          {!isFull && <PlusIcon aria-hidden="true" className="mr-1.5 size-3.5" />}
+          {isFull
+            ? `Up to ${max} ${plural}`
+            : selected.length
+              ? `Attach another ${singular}`
+              : `Attach ${singular}`}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] min-w-72 p-0">
         <Command>
           <CommandInput placeholder={`Search ${plural}`} />
           <CommandList className="max-h-64 border-t border-line">
-            <CommandEmpty>{isLoading ? "Loading…" : `No ${plural} found.`}</CommandEmpty>
+            <CommandEmpty>
+              {isLoading
+                ? "Loading…"
+                : isError
+                  ? `Could not load ${plural}.`
+                  : `No ${plural} found.`}
+            </CommandEmpty>
             <CommandGroup>
               {options.map((option) => {
                 const isSelected = selected.includes(option.value);
@@ -79,6 +114,7 @@ export const ResourceListField = ({
                   <CommandItem
                     key={option.value}
                     value={`${option.label} ${option.value}`}
+                    disabled={isFull && !isSelected}
                     onSelect={() => toggle(option.value)}
                     className="gap-2.5"
                   >
@@ -125,7 +161,7 @@ export const ResourceListField = ({
       <ul aria-label={`Attached ${plural}`} className="divide-y divide-line">
         {selected.map((value) => {
           const option = optionByValue.get(value);
-          const isMissing = !option && !isLoading;
+          const isMissing = !option && !isLoading && !isError;
           return (
             <li
               key={value}

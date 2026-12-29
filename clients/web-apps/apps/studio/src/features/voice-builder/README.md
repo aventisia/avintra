@@ -6,8 +6,8 @@ the saved graph is the only source of runtime settings.
 ## Layout and gating
 
 `VoiceBuilderForm` binds the node config form to the voice node and shows its
-settings in tabs: Prompt, Engine, Context, Tools, Pronunciation, Handover, and
-Privacy (`VOICE_BUILDER_SECTION_META`). A tab that fails a required readiness
+settings in tabs: Prompt, Engine, Context, Tools, Pronunciation, Handover,
+Privacy, and Analysis (`VOICE_BUILDER_SECTION_META`). A tab that fails a required readiness
 check carries a dot.
 
 Publish (`PublishFlow`) and the test console (`VoiceTestConsole`) both read
@@ -125,17 +125,33 @@ every agent masks detected values and silences the matching recording audio.
 Values saved earlier for either setting are ignored and fall back to those
 defaults.
 
+## Call analysis
+
+The Analysis tab edits `__AnalysisEnabled__Voice` (off by default),
+`__ModelConfig__Analysis`, `__AnalysisResults__Voice` (ticked standard results),
+`__AnalysisCriteria__Voice` (`{ id, statement }`), and `__AnalysisFields__Voice`
+(`{ id, name, type, description, options }`, type `text`, `number`, `boolean`, or
+`list`). After a test or live call the voice worker reads the saved transcript with
+that model and stores what it found with the call; Conversations shows it. While
+analysis is on, the tab blocks Publish and test calls until it has a model, at least
+one result, criterion, or field, and no incomplete one. Limits live in
+`VOICE_ANALYSIS_LIMITS` and mirror `VoiceAgentAnalysisHelpers` in WorkspaceAPIs,
+which also rejects a model the tenant has not enabled.
+
 ## Handover
 
-The Handover tab edits `__ManagerAgents__Voice`, a list of up to 10 Voice agent
-flows. The add field and each selected row read the current space's published
-agents and accessible unpublished Voice agents from the agent `published` API
-once per space, keep the unarchived Voice agents other than the current flow,
-and filter that list by the typed name, ignoring case; a selected row can be
-changed in place or removed. Unpublished managers are labelled and warned about
-when publishing. On save the first id is mirrored into `__ManagerAgent__Voice`
+The Handover tab has two stages: Agent2Agent handover and Escalation to a person.
+Agent2Agent handover is the UI name for what the saved keys, the API, and the
+voice worker call manager agents; those names stay because saved flows use them.
+
+Agent2Agent handover edits `__ManagerAgents__Voice`, a list of up to 10 Voice
+agent flows, with the same attach list the Context tab uses (`ResourceList`). It
+reads the current space's published agents and accessible unpublished Voice agents
+from the agent `published` API once per space and keeps the unarchived Voice
+agents other than the current flow. Unpublished agents are marked in the list and
+warned about when publishing. On save the first id is mirrored into `__ManagerAgent__Voice`
 for older readers, and an older flow that only has that legacy key appears as a
-one-item list. The manager list is optional, so it adds no readiness check.
+one-item list. The list is optional, so it adds no readiness check.
 
 Every selected manager is a peer: any agent in the list can hand over to any
 other agent or back to the primary. Depth is assigned by the backend when the
@@ -146,7 +162,9 @@ before engine switching exists keeps the primary's engine. Both the live call an
 history label every assistant turn with the active agent's name and draw a
 divider at the handover.
 
-The Escalation to a person card's Last Fallback switch stores
+In Escalation to a person, the agent picks the rule whose condition matches the
+call, or the first rule when it names none, and dials only that rule's destination
+and its fallback. Its Last fallback switch stores
 `__EscalationLastFallbackEnabled__Voice` and `__EscalationLastFallbackEmail__Voice`.
 When enabled on a live call, a support team email is required and must be a single valid
 address. After the selected rule's primary and fallback destinations all fail, the
@@ -164,16 +182,16 @@ switch, shown only in pipeline mode. It is the same
 setting the generic node panel lists under Voice Sessions. Only pipeline
 sessions apply it; realtime sessions use the provider's turn detection and
 ignore the saved value. A node saved before the switch existed shows it on but
-runs with it off until its next save stores the on default. Noise cancellation
-is limited to `none` and `auto`:
+runs with it off until its next save stores the on default. The Noise
+cancellation card applies to both engines:
 
 - `auto` maps to browser noise suppression, echo cancellation, and auto gain
   control in `@avplatform/voice-client`.
 - `none` keeps echo cancellation on and turns browser noise suppression and auto
   gain control off.
-- `standard` and `telephony` are rejected at publish until the self-hosted
-  server-side noise-cancellation decision lands. They are not offered in the
-  builder.
+- `standard` keeps only the caller's voice on the server. Phone calls, and calls past the
+  server's limit, run unfiltered; the test call shows live whether audio is being filtered.
+- `telephony` is rejected at publish and not offered in the builder.
 
 A live call starts only from the latest published version of an agent. Once a
 newer version is published, the settings request for an older published version

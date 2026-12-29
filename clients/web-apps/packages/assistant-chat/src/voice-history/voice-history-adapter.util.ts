@@ -1,3 +1,4 @@
+import { toVoiceHistoryOverview } from "./voice-history-overview.util";
 import type {
   VoiceHistoryConversation,
   VoiceHistoryItem,
@@ -10,6 +11,9 @@ import type {
 const TRANSCRIPT_KEY = "ui_transcript";
 const TIMING_KEY = "voice_turn_timing";
 const HANDOVER_KEY = "voice_handover";
+const HANDOFF_KEY = "human_handoff";
+const SPEAKER_KEY = "voice_speaker";
+const HANDOFF_TRANSCRIPT_KEY = "voice_handoff_transcript";
 const AGENT_KEY = "agent";
 const TURN_ID_KEY = "voice_turn_id";
 const TOOL_CALLS_KEY = "tool_calls";
@@ -46,6 +50,12 @@ const toMode = (value: unknown): VoiceHistoryMode =>
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
+
+const isHumanUtterance = (metadata: Record<string, unknown> | null): boolean => {
+  if (metadata?.[SPEAKER_KEY] === "human") return true;
+  const handoff = metadata?.[HANDOFF_TRANSCRIPT_KEY];
+  return isRecord(handoff) && handoff.speaker === "human";
+};
 
 const toNumber = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -248,11 +258,22 @@ export const normalizeVoiceHistory = (
       items.push({
         kind: "message",
         id: message.id,
-        speaker: "caller",
+        speaker: isHumanUtterance(metadata) ? "human" : "caller",
         text,
         createdAt: message.createdOn,
         elapsedMs: toElapsedMs(message.createdOn, startAt),
         turnId: typeof turnValue === "number" ? turnValue : null,
+      });
+      continue;
+    }
+
+    if (message.role === "Assistant" && metadata?.[HANDOFF_KEY] === true) {
+      items.push({
+        kind: "human_handoff",
+        id: message.id,
+        text: message.content.trim() || "A person handled this call.",
+        createdAt: message.createdOn,
+        elapsedMs: toElapsedMs(message.createdOn, startAt),
       });
       continue;
     }
@@ -372,22 +393,30 @@ export const normalizeVoiceHistory = (
           ? 1
           : item.kind === "handover"
             ? 2
-            : item.kind === "message"
+            : item.kind === "human_handoff"
               ? 3
-              : 4;
+              : item.kind === "message"
+                ? 4
+                : 5;
     return order(a) - order(b);
   });
 
   const events = items.map((item) => {
     if (item.kind === "message") {
+      const isAgent = item.speaker === "agent";
       return {
         id: `event-${item.id}`,
         kind: "message" as const,
-        title: item.speaker === "caller" ? "Caller message" : "Agent reply",
-        description:
-          item.speaker === "caller"
-            ? "Caller spoke"
-            : `Role: assistant${item.interrupted ? " · interrupted" : ""}`,
+        title: isAgent
+          ? "Agent reply"
+          : item.speaker === "human"
+            ? "Human message"
+            : "Caller message",
+        description: isAgent
+          ? `Role: assistant${item.interrupted ? " · interrupted" : ""}`
+          : item.speaker === "human"
+            ? "Human executive spoke"
+            : "Caller spoke",
         elapsedMs: item.elapsedMs,
         createdAt: item.createdAt,
         correlationId: item.id,
@@ -426,6 +455,17 @@ export const normalizeVoiceHistory = (
         correlationId: item.id,
       };
     }
+    if (item.kind === "human_handoff") {
+      return {
+        id: `event-${item.id}`,
+        kind: "human_handoff" as const,
+        title: "Human handoff",
+        description: item.text.slice(0, 120),
+        elapsedMs: item.elapsedMs,
+        createdAt: item.createdAt,
+        correlationId: item.id,
+      };
+    }
     return {
       id: `event-${item.id}`,
       kind: "system" as const,
@@ -446,7 +486,7 @@ export const normalizeVoiceHistory = (
     createdAt: startAt,
     correlationId: "session-started",
   };
-  const endAt = conversation.lastModifiedOn ?? startAt;
+  const endAt = conversation.end?.endedAt ?? conversation.lastModifiedOn ?? startAt;
   const durationMs = toElapsedMs(endAt, startAt);
   const statusLabel =
     (conversation.status ?? "").toLowerCase() === "completed"
@@ -466,7 +506,7 @@ export const normalizeVoiceHistory = (
 
   const allEvents = [startedEvent, ...events, endedEvent];
   const userTurns = items.filter(
-    (item) => item.kind === "message" && item.speaker === "caller",
+    (item) => item.kind === "message" && (item.speaker === "caller" || item.speaker === "human"),
   ).length;
   const toolCalls = toolOrder.length;
   const handovers = items.filter((item) => item.kind === "handover").length;
@@ -474,6 +514,7 @@ export const normalizeVoiceHistory = (
   return {
     items,
     events: allEvents,
+    overview: toVoiceHistoryOverview(conversation, session, sorted, items, durationMs),
     stats: {
       messages: items.filter((item) => item.kind === "message").length,
       userTurns,

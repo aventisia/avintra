@@ -135,16 +135,18 @@ async function main() {
           "SELECT id FROM corsair_integrations WHERE name = $1",
           [aliasId],
         );
+        const accountId = randomUUID();
         await pool.query(
           "INSERT INTO corsair_accounts (id, tenant_id, integration_id) VALUES ($1, $2, $3)",
-          [randomUUID(), tenantId, rows[0].id],
+          [accountId, tenantId, rows[0].id],
         );
         await initializeAccountDEK(database, aliasId, tenantId, process.env.CORSAIR_KEK!);
+        return accountId;
       };
 
       const keysA = accountKeys(aliasA, credentialA);
       const keysB = accountKeys(aliasB, credentialB);
-      await createAccount(aliasA, credentialA);
+      const accountA = await createAccount(aliasA, credentialA);
       await createAccount(aliasB, credentialB);
       await keysA.set_refresh_token("refresh-a");
       await keysB.set_refresh_token("refresh-b");
@@ -188,16 +190,43 @@ async function main() {
         (await tenantA[aliasA].keys.get_refresh_token()) === "refresh-a",
         "instance tenant client cannot read the credential's own account",
       );
+
+      const extraAccountId = randomUUID();
+      await pool.query(
+        "INSERT INTO corsair_accounts (id, tenant_id, integration_id) VALUES ($1, $2, $3)",
+        [extraAccountId, randomUUID(), (await readRow(aliasA)).id],
+      );
+      await pool.query(
+        "INSERT INTO corsair_entities (id, account_id, entity_id, entity_type, version) VALUES ($1, $2, $3, $4, $5)",
+        [randomUUID(), extraAccountId, "entity-extra", "test", "1"],
+      );
+      await pool.query(
+        "INSERT INTO corsair_events (id, account_id, event_type) VALUES ($1, $2, $3)",
+        [randomUUID(), extraAccountId, "test"],
+      );
+      const aliasAId = (await readRow(aliasA)).id;
+      assert(
+        await deleteIntegrationCredentials(aliasA, credentialA),
+        "alias A delete was not acknowledged",
+      );
+      assert(!(await readRow(aliasA)), "alias A row was not deleted");
+      const { rows: remainingAliasRows } = await pool.query(
+        `SELECT
+           (SELECT COUNT(*) FROM corsair_accounts WHERE integration_id = $1)::int AS accounts,
+           (SELECT COUNT(*) FROM corsair_entities WHERE account_id = ANY($2::text[]))::int AS entities,
+           (SELECT COUNT(*) FROM corsair_events WHERE account_id = ANY($2::text[]))::int AS events`,
+        [aliasAId, [accountA, extraAccountId]],
+      );
+      assert(
+        remainingAliasRows[0].accounts === 0 &&
+          remainingAliasRows[0].entities === 0 &&
+          remainingAliasRows[0].events === 0,
+        "alias A delete left account or child rows behind",
+      );
+      assert(!!(await readRow(aliasB)), "deleting alias A removed alias B");
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-
-    assert(
-      await deleteIntegrationCredentials(aliasA, credentialA),
-      "alias A delete was not acknowledged",
-    );
-    assert(!(await readRow(aliasA)), "alias A row was not deleted");
-    assert(!!(await readRow(aliasB)), "deleting alias A removed alias B");
 
     // Pre-flattening credentials kept their tokens on the base plugin's account.
     // The startup backfill must copy them onto the credential's instance row.

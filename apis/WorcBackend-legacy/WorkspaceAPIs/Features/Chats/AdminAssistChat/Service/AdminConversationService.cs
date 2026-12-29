@@ -122,6 +122,9 @@ public class AdminConversationService : IAdminConversationService
             var dto = conversationMessage.Adapt<AdminConversationMessageDto>();
             dto.RedactionAudit = AdminConversationHelpers.BuildRedactionAudit(conversationMessage.Messages);
             dto.VoiceHistory = BuildVoiceHistory(conversationMessage);
+            var voiceCarrier = FindVoiceHistoryCarrier(conversationMessage)?.Metadata;
+            dto.VoiceEnd = VoiceHistoryConfigMapper.ReadEnd(voiceCarrier);
+            dto.VoiceAnalysis = VoiceHistoryConfigMapper.ReadAnalysis(voiceCarrier);
             // IMPORTANT NOTE: recording metadata is best-effort; a storage failure must not
             // fail the whole transcript fetch.
             try
@@ -158,6 +161,11 @@ public class AdminConversationService : IAdminConversationService
         return serviceResponse;
     }
 
+    private static ConversationMessage? FindVoiceHistoryCarrier(Conversation conversation) =>
+        conversation.Messages
+            .OrderBy(message => message.CreatedOn)
+            .FirstOrDefault(message => ConversationRedactionHelpers.IsVoiceHistoryInternal(message.Metadata));
+
     private static bool IsInVoiceTestScope(Conversation conversation)
     {
         if (conversation.Channel != ConversationChannelEnum.Voice)
@@ -166,9 +174,7 @@ public class AdminConversationService : IAdminConversationService
         if (conversation.VoiceSource != ConversationVoiceSourceEnum.Studio)
             return true;
 
-        var carrier = conversation.Messages
-            .OrderBy(message => message.CreatedOn)
-            .FirstOrDefault(message => ConversationRedactionHelpers.IsVoiceHistoryInternal(message.Metadata));
+        var carrier = FindVoiceHistoryCarrier(conversation);
         if (carrier?.Metadata is null)
             return true;
 
@@ -183,9 +189,7 @@ public class AdminConversationService : IAdminConversationService
         if (conversation.VoiceSource != ConversationVoiceSourceEnum.Studio)
             return null;
 
-        var carrier = conversation.Messages
-            .OrderBy(message => message.CreatedOn)
-            .FirstOrDefault(message => ConversationRedactionHelpers.IsVoiceHistoryInternal(message.Metadata));
+        var carrier = FindVoiceHistoryCarrier(conversation);
         var session = VoiceHistoryConfigMapper.FromCarrier(carrier?.Metadata);
         if (session is null)
             return new VoiceHistorySessionDto

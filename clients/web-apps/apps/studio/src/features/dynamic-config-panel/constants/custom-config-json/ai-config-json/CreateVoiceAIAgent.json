@@ -82,8 +82,8 @@
       "direction": "Input",
       "type": "text",
       "name": "__ManagerAgent__Voice",
-      "label": "Manager Agent",
-      "description": "Published Voice Agent flow id this agent hands work over to. Leave empty for no manager.",
+      "label": "Agent2Agent Handover (first agent)",
+      "description": "Published Voice Agent flow id this agent hands calls over to. Leave empty for no handover.",
       "defaultValue": "",
       "required": false,
       "category": "Conversation"
@@ -92,8 +92,8 @@
       "direction": "Input",
       "type": "string-array",
       "name": "__ManagerAgents__Voice",
-      "label": "Manager Agents",
-      "description": "Ordered published Voice Agent flow ids this agent can hand work over to.",
+      "label": "Agent2Agent Handover",
+      "description": "Ordered published Voice Agent flow ids this agent can hand calls over to.",
       "defaultValue": [],
       "required": false,
       "category": "Conversation"
@@ -304,7 +304,7 @@
       "type": "select",
       "name": "__NoiseCancellation__Voice",
       "label": "Noise Cancellation",
-      "description": "Reduces background noise in the caller audio for both engine modes. Auto applies browser noise suppression, echo cancellation, and auto gain control; None leaves the microphone unfiltered.",
+      "description": "Reduces background noise in the caller audio for both engine modes. Auto uses the browser's own noise suppression, which removes steady noise but not voices, videos, or music; Standard keeps the loudest voice near the microphone on the server, except on phone calls; None leaves the microphone unfiltered.",
       "defaultValue": "none",
       "required": false,
       "selectOptions": [
@@ -316,7 +316,12 @@
         {
           "label": "Auto",
           "value": "auto",
-          "description": "Let the platform choose the noise reduction."
+          "description": "The caller's browser reduces steady noise, such as a fan. It does not remove voices, videos, or music."
+        },
+        {
+          "label": "Standard",
+          "value": "standard",
+          "description": "The server keeps the loudest voice near the microphone. Not applied to phone calls."
         }
       ],
       "category": "Voice Sessions"
@@ -586,6 +591,77 @@
           }
         ]
       },
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "switch",
+      "name": "__AnalysisEnabled__Voice",
+      "label": "Analyze calls when they end",
+      "description": "Let an AI model read the saved transcript after each call and save what it found with the call.",
+      "defaultValue": false,
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "model-config-select",
+      "name": "__ModelConfig__Analysis",
+      "label": "Analysis model",
+      "description": "Required when analysis is on. Provider, text model, and credential used to read the saved transcript. Leave the credential empty to use platform credentials.",
+      "defaultValue": {
+        "provider": "",
+        "credential_name": "",
+        "model": ""
+      },
+      "required": false,
+      "showJsonOutput": false,
+      "hideByok": true,
+      "renderIf": {
+        "conditions": [
+          {
+            "field": "__AnalysisEnabled__Voice",
+            "equals": true
+          }
+        ]
+      },
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "json-editor",
+      "name": "__AnalysisResults__Voice",
+      "label": "Standard results",
+      "description": "Results reported for every analyzed call, selected in the Analysis tab.",
+      "defaultValue": [
+        "summary",
+        "intent",
+        "resolution",
+        "satisfaction",
+        "follow_ups",
+        "unanswered_questions"
+      ],
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "json-editor",
+      "name": "__AnalysisCriteria__Voice",
+      "label": "Success criteria",
+      "description": "Statements each call is judged against, edited in the Analysis tab.",
+      "defaultValue": [],
+      "required": false,
+      "category": "Features"
+    },
+    {
+      "direction": "Input",
+      "type": "json-editor",
+      "name": "__AnalysisFields__Voice",
+      "label": "Custom fields",
+      "description": "Values picked out of each call, edited in the Analysis tab.",
+      "defaultValue": [],
+      "required": false,
       "category": "Features"
     },
     {

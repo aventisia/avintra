@@ -1,3 +1,4 @@
+import { isVoiceCallSettling } from "@avplatform/assistant-chat";
 import { useQuery } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 
@@ -12,7 +13,7 @@ const RECORDING_QUERY_KEY = "voice-recording";
 const RECORDING_URL_MAX_STALE_MS = 4 * 60_000;
 const RECORDING_URL_STALE_MARGIN_MS = 30_000;
 const RECORDING_POLL_MS = 10_000;
-const RECORDING_MAX_POLLS = 30;
+const RECORDING_MAX_POLLS = 42;
 
 const isStillProcessing = (error: unknown): boolean =>
   isAxiosError(error) && error.response?.status === 409;
@@ -43,9 +44,12 @@ const toRecordingState = async (
 
 /**
  * The selected call's playable recording. A recording still being redacted reads as pending and is
- * polled until it is ready or the poll budget runs out.
+ * polled until it is ready or the poll budget runs out; one missing just after `endedOn` is retried.
  */
-export const useVoiceConversationRecording = (conversationId: string | undefined) =>
+export const useVoiceConversationRecording = (
+  conversationId: string | undefined,
+  endedOn?: string | null,
+) =>
   useQuery({
     queryKey: [RECORDING_QUERY_KEY, conversationId],
     queryFn: (context) => {
@@ -66,6 +70,11 @@ export const useVoiceConversationRecording = (conversationId: string | undefined
         Math.min(data.expiresIn * 1000 - RECORDING_URL_STALE_MARGIN_MS, RECORDING_URL_MAX_STALE_MS),
       );
     },
-    refetchInterval: (query) => (query.state.data?.kind === "pending" ? RECORDING_POLL_MS : false),
+    refetchInterval: (query) => {
+      const kind = query.state.data?.kind;
+      return kind === "pending" || (kind === "none" && isVoiceCallSettling(endedOn))
+        ? RECORDING_POLL_MS
+        : false;
+    },
     refetchOnWindowFocus: false,
   });

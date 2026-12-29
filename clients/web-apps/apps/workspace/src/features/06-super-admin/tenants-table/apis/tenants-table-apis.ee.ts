@@ -100,6 +100,24 @@ const updateTenant = (updatedTenant: TenantsTableDto) => {
 };
 
 /**
+ * Archives a tenant by its ID.
+ */
+const archiveTenant = (id: string) => {
+  return axiosInstance
+    .post<IHttpResponse<boolean>>(`${baseAPIURL}/${id}/archive`)
+    .then((res) => res.data);
+};
+
+/**
+ * Restores an archived tenant by its ID.
+ */
+const restoreTenant = (id: string) => {
+  return axiosInstance
+    .post<IHttpResponse<boolean>>(`${baseAPIURL}/${id}/restore`)
+    .then((res) => res.data);
+};
+
+/**
  * Switch a tenant by its ID.
  */
 const switchTenant = (id: string) => {
@@ -190,6 +208,8 @@ export {
   updateTenant,
   deleteTenant,
   disableTenants,
+  archiveTenant,
+  restoreTenant,
   tenantOptimisticMutationFn,
   switchTenant,
   getTenantPublishedAgents,

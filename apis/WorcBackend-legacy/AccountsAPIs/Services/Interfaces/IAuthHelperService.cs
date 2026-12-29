@@ -6,7 +6,7 @@ namespace AccountsAPIs.Services;
 public interface IAuthHelperService
 {
     /// <summary>
-    /// Validates the null, disabled, and expired status of a tenant.
+    /// Validates the null, archived, disabled, and expired status of a tenant.
     /// </summary>
     /// <param name="tenant">The tenant to validate.</param>
     /// <param name="userName">The username of the user.</param>
@@ -14,7 +14,7 @@ public interface IAuthHelperService
     bool IsUserTenantValid(Tenant tenant, string userName);
 
     /// <summary>
-    /// Returns the sign-in rejection message for a disabled, deactivated or tenant-invalid account, or null when the account may sign in.
+    /// Returns the sign-in rejection message for a disabled, deactivated, archived-tenant or tenant-invalid account, or null when the account may sign in.
     /// </summary>
     /// <param name="user">The user account to validate.</param>
     /// <returns>The rejection message, or null when the account may sign in.</returns>

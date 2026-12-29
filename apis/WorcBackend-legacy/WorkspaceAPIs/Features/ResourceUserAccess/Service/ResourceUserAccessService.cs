@@ -30,6 +30,38 @@ public class ResourceUserAccessService : IResourceUserAccessService
         _jwt = GetJwtOfRequestUtil.GetJwtOfRequest(httpContextAccessor.HttpContext);
     }
 
+    public async Task<bool> IsCurrentUserMemberOfSpaceAsync(Guid spaceId)
+    {
+        if (spaceId == Guid.Empty)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(_jwt) || _jwt == "jwt-not-found")
+        {
+            throw new InvalidOperationException("The current user's token is unavailable for space membership verification.");
+        }
+
+        var client = _httpClientFactory.CreateClient();
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"{_environmentConfig.AccountsApiBaseUrl.TrimEnd('/')}/api/space/{spaceId}/membership");
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _jwt);
+
+        using var response = await client.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+
+        await using var responseStream = await response.Content.ReadAsStreamAsync();
+        using var payload = await System.Text.Json.JsonDocument.ParseAsync(responseStream);
+        if (!payload.RootElement.TryGetProperty("data", out var data) ||
+            data.ValueKind is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False))
+        {
+            throw new InvalidDataException("Accounts returned an invalid space membership response.");
+        }
+
+        return data.GetBoolean();
+    }
+
     // Retrieves all resource user access records assigned to the current user, optionally filtered by resource type.
     public async Task<ServiceResponse<IEnumerable<ResourceUserAccessDto>>> GetMyResourceUserAccessesAsync(ResourceTypeEnum? resourceType)
     {

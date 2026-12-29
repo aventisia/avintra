@@ -1,0 +1,40 @@
+meta {
+  name: Archived tenant login is refused
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{ARCHIVED_TENANT_EMAIL}}",
+    "pwd": "{{ARCHIVED_TENANT_PWD}}"
+  }
+}
+
+script:pre-request {
+  if (!bru.getProcessEnv("ARCHIVED_TENANT_EMAIL") || !bru.getProcessEnv("ARCHIVED_TENANT_PWD")) {
+    bru.runner.skipRequest();
+  }
+}
+
+tests {
+  test("responds with 400", function() {
+    expect(res.getStatus()).to.equal(400);
+  });
+
+  test("shows the archived tenant message", function() {
+    expect(res.getBody()).to.contain("Your organization's account has been archived. Please contact your support administrator.");
+  });
+}
+
+docs {
+  > Skipped unless `ARCHIVED_TENANT_EMAIL` and `ARCHIVED_TENANT_PWD` are set. They belong to a user of
+  > a dedicated non-default tenant that stays archived (archive it once on the Tenants page), so the
+  > shared `MY_EMAIL` user is never touched.
+}

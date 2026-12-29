@@ -22,3 +22,21 @@ body:json {
       ]
   }
 }
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns the updated two-factor switch", function() {
+    if (res.getStatus() === 200) {
+      expect(res.getBody().data.twoFactorEnabled).to.equal(false);
+    }
+  });
+}
+
+docs {
+  > Updates a tenant user. Turning two-factor off for a user who had it on also removes their enrolled
+  > authenticator and clears any pending setup, so the old setup key cannot be used again. Turning it
+  > on for a user without an authenticator leaves email-code sign-in in place.
+}

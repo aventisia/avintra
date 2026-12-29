@@ -1,3 +1,5 @@
+import type { VoiceHistoryAnalysis } from "@avplatform/assistant-chat";
+
 import type { ConversationMessageDto } from "./conversation.dto";
 
 export interface VoiceHistoryConfigDto {
@@ -24,6 +26,7 @@ export interface VoiceHistoryConfigDto {
   managerChain: VoiceHistoryManagerDto[];
   escalation: VoiceHistoryEscalationDto;
   redaction: VoiceHistoryRedactionDto;
+  analysis?: VoiceHistoryAnalysisConfigDto | null;
 }
 
 export interface VoiceHistoryModelDto {
@@ -82,6 +85,11 @@ export interface VoiceHistoryRedactionDto {
   categories: string[];
 }
 
+export interface VoiceHistoryAnalysisConfigDto {
+  enabled: boolean;
+  model: VoiceHistoryModelDto;
+}
+
 export interface VoiceHistorySessionDto {
   schemaVersion: number;
   recorded: boolean;
@@ -100,8 +108,23 @@ export interface VoiceHistoryConversationDto {
   userId: string;
 }
 
+export interface VoiceHistoryUsageDto {
+  inputTokens: number;
+  outputTokens: number;
+  isPartial: boolean;
+  models?: string[];
+}
+
+export interface VoiceHistoryEndDto {
+  reason?: string | null;
+  endedAt?: string | null;
+  usage?: VoiceHistoryUsageDto | null;
+}
+
 export interface VoiceConversationHistoryDto {
   conversation: VoiceHistoryConversationDto;
   session?: VoiceHistorySessionDto | null;
+  end?: VoiceHistoryEndDto | null;
+  analysis?: VoiceHistoryAnalysis | null;
   messages: ConversationMessageDto[];
 }

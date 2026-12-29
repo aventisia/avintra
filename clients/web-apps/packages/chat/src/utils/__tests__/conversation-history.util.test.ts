@@ -110,7 +110,7 @@ describe("voice agent content parts", () => {
           from: PRIMARY_AGENT,
           to: MANAGER_AGENT,
           code: "manager_unavailable",
-          message: "The manager agent could not be reached.",
+          message: "The other agent could not be reached.",
         },
       },
     ]);

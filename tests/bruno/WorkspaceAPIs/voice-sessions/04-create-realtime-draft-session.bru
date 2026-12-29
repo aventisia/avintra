@@ -29,7 +29,7 @@ script:post-response {
     expect(data.serverUrl).to.be.a("string").and.not.equal("");
     expect(data.clientToken).to.be.a("string").and.not.equal("");
     expect(data.mode).to.equal("test");
-    expect(["none", "auto"]).to.include(data.noiseCancellation);
+    expect(["none", "auto", "standard"]).to.include(data.noiseCancellation);
 
     bru.setGlobalEnvVar("VOICE_REALTIME_DRAFT_ROOM_NAME", data.roomName);
     bru.setGlobalEnvVar("VOICE_REALTIME_DRAFT_SERVER_URL", data.serverUrl);

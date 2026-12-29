@@ -1,6 +1,7 @@
 import {
   ArrowsLeftRightIcon,
   BookOpenTextIcon,
+  ChartBarIcon,
   ChatTextIcon,
   CpuIcon,
   ShieldCheckIcon,
@@ -9,6 +10,8 @@ import {
 
 import type {
   VoiceAgentTemplate,
+  VoiceAnalysisFieldType,
+  VoiceAnalysisResult,
   VoiceBuilderSectionId,
   VoiceBuilderSectionMeta,
   VoiceEngineMode,
@@ -33,6 +36,7 @@ export const VOICE_FIELDS = {
   introduction: "__Introduction__Voice",
   engineMode: "__EngineMode__Voice",
   preemptiveGeneration: "__PreemptiveGeneration__Voice",
+  noiseCancellation: "__NoiseCancellation__Voice",
   callRecording: "__CallRecording__Voice",
   callRecordingConsentRequired: "__CallRecordingConsentRequired__Voice",
   languageModel: "__ModelConfig__Voice",
@@ -48,6 +52,11 @@ export const VOICE_FIELDS = {
   redactionRecordingEnabled: "__RedactionRecordingEnabled__Voice",
   redactionCategories: "__RedactionCategories__Voice",
   redactionModel: "__ModelConfig__Redaction",
+  analysisEnabled: "__AnalysisEnabled__Voice",
+  analysisModel: "__ModelConfig__Analysis",
+  analysisResults: "__AnalysisResults__Voice",
+  analysisCriteria: "__AnalysisCriteria__Voice",
+  analysisFields: "__AnalysisFields__Voice",
   knowledgeBases: "__KbConfig__Voice",
   skills: "__SkillsConfig__Voice",
   memory: "__MemoryConfig__Voice",
@@ -112,6 +121,11 @@ export const VOICE_BUILDER_SECTION_META: Record<VoiceBuilderSectionId, VoiceBuil
     label: "Privacy",
     icon: ShieldCheckIcon,
   },
+  analysis: {
+    id: "analysis",
+    label: "Analysis",
+    icon: ChartBarIcon,
+  },
 };
 
 export const VOICE_BUILDER_SECTIONS = Object.values(VOICE_BUILDER_SECTION_META);
@@ -125,6 +139,45 @@ export const VOICE_ESCALATION_LIMITS = {
   maxFallbackMessageLength: 500,
   maxLastFallbackEmailLength: 254,
 } as const;
+
+/** Backend publish-validation limits for call analysis; mirrors VoiceAgentAnalysisHelpers. */
+export const VOICE_ANALYSIS_LIMITS = {
+  maxItems: 10,
+  maxStatementLength: 200,
+  maxNameLength: 60,
+  maxDescriptionLength: 300,
+  minOptions: 2,
+  maxOptions: 20,
+} as const;
+
+/** Standard results of call analysis, in display order. */
+export const VOICE_ANALYSIS_RESULTS: Record<
+  VoiceAnalysisResult,
+  { label: string; description: string }
+> = {
+  summary: { label: "Call summary", description: "What happened, in a few sentences." },
+  intent: { label: "Caller intent", description: "Why they called, in a short phrase." },
+  resolution: {
+    label: "Resolution status",
+    description: "Resolved, partly resolved, not resolved or unclear.",
+  },
+  satisfaction: {
+    label: "Customer satisfaction",
+    description: "Satisfied, neutral, dissatisfied or unclear, with a reason.",
+  },
+  follow_ups: { label: "Follow-ups", description: "What was promised or still has to be done." },
+  unanswered_questions: {
+    label: "Unanswered questions",
+    description: "What the agent could not answer.",
+  },
+};
+
+export const VOICE_ANALYSIS_FIELD_TYPE_LABELS: Record<VoiceAnalysisFieldType, string> = {
+  text: "Text",
+  number: "Number",
+  boolean: "Yes/No",
+  list: "One of a list",
+};
 
 export const VOICE_SIP_TARGET_LABELS: Record<VoiceSipTargetType, string> = {
   queue: "Queue",

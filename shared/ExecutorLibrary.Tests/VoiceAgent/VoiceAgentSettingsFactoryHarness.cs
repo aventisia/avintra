@@ -318,7 +318,15 @@ public static class VoiceAgentSettingsFactoryHarness
                 "Reception",
                 Parse("""{ "__NoiseCancellation__Voice": " Standard " }"""));
 
-            AssertEqual("none", enhanced.NoiseCancellation);
+            AssertEqual("standard", enhanced.NoiseCancellation);
+
+            var telephony = Create(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Reception",
+                Parse("""{ "__NoiseCancellation__Voice": "telephony" }"""));
+
+            AssertEqual("none", telephony.NoiseCancellation);
         });
 
         failures += Run("Call recording defaults off and resolves the toggle", () =>
@@ -845,8 +853,101 @@ public static class VoiceAgentSettingsFactoryHarness
             AssertEqual(null, VoiceAgentGraphHelpers.GetTranscriptWebhookCredentialName(urlOnly));
         });
 
+        failures += Run("Analysis is off by default and drops incomplete items at run time", () =>
+        {
+            AssertEqual(false, VoiceAgentAnalysisHelpers.Read(Parse("{}")).Enabled);
+
+            var settings = VoiceAgentAnalysisHelpers.Read(AnalysisConfig(
+                criteria: """[{ "statement": " Order found " }, { "statement": "" }]""",
+                fields: """[{ "name": "Topic", "type": "list", "description": "Topic", "options": ["A", "a"] }]"""));
+
+            AssertEqual(true, settings.Enabled);
+            AssertEqual("openai", settings.Provider);
+            AssertEqual(6, settings.Results.Count);
+            AssertEqual("Order found", settings.Criteria.Single().Statement);
+            AssertEqual(0, settings.Fields.Count);
+        });
+
+        failures += Run("Analysis publish checks name the missing setting", () =>
+        {
+            const string field = """{ "name": "City", "type": "text", "description": "Where they live" }""";
+            (string Provider, string Model, string? Capability)[] enabled = [("OpenAI", "gpt-4o-mini", "Text")];
+            string? Check(JsonObject config) => VoiceAgentAnalysisHelpers.Validate(config, enabled);
+
+            AssertEqual(null, Check(Parse("""{ "__AnalysisCriteria__Voice": [{ "statement": "" }] }""")));
+            AssertEqual(null, Check(AnalysisConfig()));
+            AssertEqual(null, Check(AnalysisConfig(results: "[]", fields: $"[{field}]")));
+            AssertContains("needs a model", Check(AnalysisConfig(model: "")));
+            AssertContains("not enabled for this tenant", Check(AnalysisConfig(model: "gpt-other")));
+            AssertContains("nothing to report", Check(AnalysisConfig(results: "[]")));
+            AssertContains("needs a statement", Check(AnalysisConfig(criteria: """[{ "statement": " " }]""")));
+            AssertContains("needs a statement", Check(AnalysisConfig(criteria: "[5]")));
+            AssertContains("needs a description", Check(AnalysisConfig(fields: """[{ "name": "City", "type": "text" }]""")));
+            AssertContains("needs a type", Check(AnalysisConfig(fields: """[{ "name": "City", "description": "x" }]""")));
+            AssertContains("One of a list", Check(AnalysisConfig(
+                fields: """[{ "name": "Topic", "type": "list", "description": "x", "options": ["Only"] }]""")));
+            AssertContains("different name", Check(AnalysisConfig(fields: $"[{field}, {field}]")));
+            AssertContains("up to 10", Check(AnalysisConfig(
+                criteria: $"[{string.Join(',', Enumerable.Repeat("""{ "statement": "x" }""", 11))}]")));
+        });
+
+        failures += Run("A handover keeps the first agent's analysis", () =>
+        {
+            var primary = Create(Guid.NewGuid(), Guid.NewGuid(), "Support", AnalysisConfig());
+            var manager = VoiceAgentSettingsFactory.CreateManager(Guid.NewGuid(), Guid.NewGuid(), "Billing", Parse("{}"));
+
+            var effective = VoiceAgentSettingsFactory.CreateEffective(primary, manager);
+            var snapshot = VoiceHistoryConfigMapper.FromSettings(effective);
+
+            AssertEqual(true, effective.Analysis.Enabled);
+            AssertEqual(true, snapshot.Analysis!.Enabled);
+            AssertEqual("gpt-4o-mini", snapshot.Analysis.Model.Model);
+        });
+
+        failures += Run("Saved analysis is read from the session row and a stale one reads as failed", () =>
+        {
+            static JsonDocument Carrier(string analysis) => JsonDocument.Parse(
+                $$"""{ "voice_history": { "internal": true, "kind": "session"{{analysis}} } }""");
+            static JsonDocument Pending(int minutesAgo) => Carrier(
+                $$""", "analysis": { "status": "pending", "startedAt": "{{DateTimeOffset.UtcNow.AddMinutes(-minutesAgo):O}}" }""");
+
+            AssertEqual(null, VoiceHistoryConfigMapper.ReadAnalysis(Carrier("")));
+            AssertEqual(null, VoiceHistoryConfigMapper.ReadAnalysis(null));
+            AssertEqual("pending", VoiceHistoryConfigMapper.ReadAnalysis(Pending(1))!.Status);
+            AssertEqual("failed", VoiceHistoryConfigMapper.ReadAnalysis(Pending(11))!.Status);
+
+            var done = VoiceHistoryConfigMapper.ReadAnalysis(Carrier("""
+                , "analysis": { "status": "completed", "startedAt": "2020-01-01T00:00:00+00:00", "intent": "Refund", "model": "gpt-5-mini",
+                  "fields": [{ "name": "City", "value": null }], "inputTokens": 5 }
+                """))!;
+            AssertEqual("completed", done.Status);
+            AssertEqual("Refund", done.Intent);
+            AssertEqual("gpt-5-mini", done.Model);
+            AssertEqual(null, done.Summary);
+            AssertEqual(null, done.Fields.Single().Value);
+        });
+
         Console.WriteLine($"\nVoice settings results: {(failures == 0 ? "ALL PASSED" : $"{failures} FAILED")}");
         return failures;
+    }
+
+    private static JsonObject AnalysisConfig(
+        string model = "gpt-4o-mini",
+        string? results = null,
+        string criteria = "[]",
+        string fields = "[]")
+    {
+        var config = Parse($$"""
+            {
+              "__AnalysisEnabled__Voice": true,
+              "__ModelConfig__Analysis": { "provider": "openai", "model": "{{model}}", "credential_name": "" },
+              "__AnalysisCriteria__Voice": {{criteria}},
+              "__AnalysisFields__Voice": {{fields}}
+            }
+            """);
+        if (results is not null)
+            config["__AnalysisResults__Voice"] = JsonNode.Parse(results);
+        return config;
     }
 
     private static JsonObject Parse(string json) => JsonNode.Parse(json)!.AsObject();

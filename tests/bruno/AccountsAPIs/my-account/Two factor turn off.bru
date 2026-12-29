@@ -1,0 +1,77 @@
+meta {
+  name: Two factor turn off
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{ACCOUNTS_API_BASE_URL}}/me/two-factor/turn-off
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "secretCode": "000000",
+    "verificationCodeId": null
+  }
+}
+
+script:pre-request {
+  const CryptoJS = require('crypto-js');
+  const secret = bru.getGlobalEnvVar("AUTHENTICATOR_SETUP_KEY") || bru.getEnvVar("MY_AUTHENTICATOR_SECRET");
+  if (!secret) {
+    bru.runner.skipRequest();
+    return;
+  }
+
+  const decodeBase32Hex = (input) => {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    let bits = 0;
+    let value = 0;
+    let hex = '';
+    for (const character of input.replace(/=+$/, '').toUpperCase()) {
+      const index = alphabet.indexOf(character);
+      if (index < 0) throw new Error(`Invalid base32 character ${character}`);
+      value = (value << 5) | index;
+      bits += 5;
+      if (bits >= 8) {
+        bits -= 8;
+        const byte = (value >> bits) & 0xff;
+        hex += (byte < 16 ? '0' : '') + byte.toString(16);
+      }
+    }
+    return hex;
+  };
+
+  const totp = (secretKey, stepOffset = 0) => {
+    const key = CryptoJS.enc.Hex.parse(decodeBase32Hex(secretKey));
+    const counter = Math.floor(Date.now() / 1000 / 30) + stepOffset;
+    const counterHex = counter.toString(16).padStart(16, '0');
+    const digest = CryptoJS.enc.Hex.stringify(CryptoJS.HmacSHA1(CryptoJS.enc.Hex.parse(counterHex), key));
+    const offset = parseInt(digest.slice(-2), 16) & 0x0f;
+    const at = offset * 2;
+    const binary =
+      ((parseInt(digest.slice(at, at + 2), 16) & 0x7f) << 24) |
+      ((parseInt(digest.slice(at + 2, at + 4), 16) & 0xff) << 16) |
+      ((parseInt(digest.slice(at + 4, at + 6), 16) & 0xff) << 8) |
+      (parseInt(digest.slice(at + 6, at + 8), 16) & 0xff);
+    return String(binary % 1000000).padStart(6, '0');
+  };
+
+  req.setBody({ secretCode: totp(secret, 1), verificationCodeId: null });
+}
+
+tests {
+  test("turns off two-factor authentication with a current authenticator code", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data).to.equal(true);
+  });
+}
+
+docs {
+  > Turns off two-factor authentication after verifying a current authenticator code, using the
+  > replacement setup key when present or `MY_AUTHENTICATOR_SECRET` otherwise. It refuses when the
+  > workspace requires two-factor authentication, removes the enrolled authenticator and clears any
+  > pending setup. Requires an account with two-factor enabled and no workspace requirement.
+}

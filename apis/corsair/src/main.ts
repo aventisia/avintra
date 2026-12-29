@@ -37,7 +37,7 @@ import { runPluginShards } from "./plugin-shards.js";
 import { resolveSupabaseProjectRef } from "./supabase-project-ref.js";
 import { isKnownPlugin } from "./plugins.js";
 import type { CorsairTool } from "./dcp-generator/tools.js";
-import { isAliasId, parseAliasId } from "./alias.js";
+import { parseAliasId } from "./alias.js";
 import {
   backfillIntegrationAlias,
   deleteIntegrationCredentials,
@@ -572,9 +572,18 @@ app.delete("/credentials", async (req, res) => {
 
   const pluginId = String(plugin).toLowerCase();
   await ensurePluginLoaded(pluginId);
-  if (isAliasId(pluginId)) {
+  const parsedAlias = parseAliasId(pluginId);
+  if (parsedAlias) {
     if (!getPluginMeta(pluginId)) {
       return res.status(400).json({ error: `Unsupported plugin: ${plugin}` });
+    }
+    if (
+      parsedAlias.credentialId !==
+      String(connectionId).replaceAll("-", "").toLowerCase()
+    ) {
+      return res
+        .status(400)
+        .json({ error: "plugin instance does not belong to connectionId" });
     }
   } else if (!plugins.some((registered) => registered.id === pluginId)) {
     return res.status(400).json({ error: `Unsupported plugin: ${plugin}` });
@@ -597,7 +606,7 @@ app.delete("/credentials", async (req, res) => {
 // private to the deployment network, and both callers (Workspace API and LLM
 // Pipeline) must confirm the user's access to the credential before calling it.
 app.post("/api/corsair/invoke", async (req, res) => {
-  const { connectionId, plugin, action } = req.body ?? {};
+  const { connectionId, plugin, action, classifyProviderErrors } = req.body ?? {};
   let payload = req.body?.payload ?? {};
   const pluginId = String(plugin).toLowerCase();
   if (!connectionId || !pluginId || !action) {
@@ -690,7 +699,9 @@ app.post("/api/corsair/invoke", async (req, res) => {
         message: err.message,
       });
     }
-    const normalized = normalizeInvokeError(err);
+    const normalized = normalizeInvokeError(err, {
+      classifyProviderErrors: classifyProviderErrors === true,
+    });
     // Log only a sanitized summary — never the raw error object, which can carry
     // the Authorization header / request body containing the live credential.
     // `describeError` adds the error name/message + Node error code (ENOTFOUND,

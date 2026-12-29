@@ -1,0 +1,34 @@
+meta {
+  name: Connect a personal key connector before disconnect cleanup
+  type: http
+  seq: 13.1
+}
+
+post {
+  url: {{WORKSPACE_API_BASE_URL}}/tools/my-connectors/connect
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "platformToolId": "{{CONNECTOR_PLATFORM_TOOL_ID}}",
+    "method": "api_key",
+    "data": { "AccessToken": "ghp_bruno_disconnect_{{randomInt}}" }
+  }
+}
+
+script:post-response {
+  const connection = res.getBody()?.data;
+
+  test("a connected key connector is ready for disconnect cleanup", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(connection).to.have.property("userToolId");
+    expect(connection.userToolId).to.equal(bru.getVar("USER_TOOL_ID"));
+    expect(connection.state).to.equal("Connected");
+  });
+}

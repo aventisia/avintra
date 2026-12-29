@@ -120,10 +120,9 @@ cap. Both checks run under one per-tenant lock. Raise
 `MAX_ACTIVE_VOICE_SESSIONS_PER_TENANT` (default 25) in WorkspaceAPIs only for a
 load test.
 
-WorkspaceAPIs adds the resolved `noiseCancellation` mode (`none` or `auto`) to its
-session response. The browser client maps `auto` to browser noise suppression,
-echo cancellation, and auto gain control, and turns those constraints off for
-every other mode.
+WorkspaceAPIs adds the resolved `noiseCancellation` mode (`none`, `auto`, or `standard`)
+to its session response, and the browser client picks its capture constraints from it;
+see [Noise cancellation](#noise-cancellation).
 
 ## Realtime engine
 
@@ -156,34 +155,45 @@ events, and clean shutdown.
   only actions configured for automatic approval, and knowledge search is on
   demand; memory summarization lands in a later phase. The conversation status
   is written on close.
-- Noise cancellation resolves to `none` or `auto`. Enhanced modes are rejected
-  at publish; see [Noise cancellation](#noise-cancellation).
+- Noise cancellation works as in the pipeline engine; see
+  [Noise cancellation](#noise-cancellation).
 
 ## Noise cancellation
-
-Voice sessions use only the `none` and `auto` modes, so LiveKit Cloud's built-in
-BVC noise cancellation is not wired in. Phase 5 ships only the browser-side split:
 
 | Mode | Behaviour |
 | --- | --- |
 | `none` | Browser capture processing is turned off. |
-| `auto` | Browser noise suppression, echo cancellation, and auto gain control. |
-| `standard`, `telephony` | Not implemented; rejected at publish and not offered in the Studio builder. |
+| `auto` | Browser noise suppression, echo cancellation, and auto gain control. Suppression removes steady noise such as a fan, not voices, videos, or music. |
+| `standard` | The worker keeps only the caller's voice with [VoxLock](https://github.com/arbazsiddiqui/voxlock) (Apache-2.0, on the CPU) before turn detection and speech-to-text, for both engines. Browser noise suppression is off so speech is not filtered twice. |
+| `telephony` | Not implemented; rejected at publish and not offered in the Studio builder. |
 
-`VoiceAgentGraphHelpers.AllowedNoiseCancellationModes` is the publish guard. The
-resolved mode still reaches the browser so `none` and `auto` change capture
-behaviour. The server-side follow-up is decision-recorded but not implemented:
+`VoiceAgentGraphHelpers.AllowedNoiseCancellationModes` is the publish guard, and
+`voice_agent/noise_cancellation.py` owns the `standard` filter:
 
-> **Evaluate server-side noise cancellation**
->
-> - BVC is available on LiveKit Cloud but is not wired into the session; a
->   self-hosted deployment needs a plugin.
-> - Evaluate the Krisp and ai-coustics LiveKit plugins for `standard` and
->   `telephony`, including latency and CPU cost per concurrent call.
-> - Wire the chosen plugin in `voice_agent`, keep the browser capture
->   constraints for `auto`, and add a Bruno acceptance asset for each mode.
-> - Licensing and cost need approval before implementation.
-> - Remove the publish block only when a mode is wired end to end.
+- **Start-up:** audio passes unfiltered until VoxLock has heard one voice stand out,
+  usually the first 4 to 6 seconds of caller speech. It then adds about 130 ms of delay.
+- **Following the caller:** the first voice may be a video playing in the room, so
+  `voice_agent/caller_voice.py` moves the lock to a voice at least 4 dB louder once it has
+  held for about 3 seconds. Audio passes unfiltered for a moment while it switches.
+- **Phone calls are never filtered.** VoxLock's own benchmark data shows a higher word
+  error rate than unprocessed audio on ordinary phone calls. Compare providers on
+  recorded phone calls before adding `telephony`.
+- **Host limit:** a filtered call uses over half a CPU core, so at most
+  `VOICE_NOISE_CANCELLATION_MAX_CALLS` run at once on a host. A call past the limit, or
+  one whose model cannot load within 5 seconds, runs unfiltered with a warning in the log.
+- **Reported state:** the connection `timing` event carries `noiseCancellation` as
+  `standard` when the filter started or `none` when it did not. After that,
+  `noise_cancellation.state` reports `learning`, `on`, or `behind` (the host is too busy, so
+  audio is mostly unfiltered) as it changes, checked every 5 seconds. The Studio test call
+  shows it; call history still shows the configured mode.
+- **Recordings** hold the filtered caller audio, because the recorder sits after the filter.
+- **Known limits:** a background voice about as loud as the caller cannot be told apart
+  from them, someone clearly louder at the microphone takes the lock, two similar voices
+  are separated poorly, and VoxLock is benchmarked only in English.
+
+The Docker image downloads the model at build time. A local worker downloads it (74 MB)
+on the first `standard` call, which may run unfiltered; `python -m voxlock download`
+fetches it ahead of time.
 
 ## Authentication and session claims
 
@@ -277,6 +287,7 @@ in production.
 | `LIVEKIT_AGENT_NAME` | llmpipeline, worker | Dispatch/registration name; defaults to `avintra-voice-agent`. |
 | `LIVEKIT_NUM_IDLE_PROCESSES` | worker | Warm job processes kept ready; defaults to `2`. Each one holds its full RSS. |
 | `LIVEKIT_JOB_MEMORY_WARN_MB` / `LIVEKIT_JOB_MEMORY_LIMIT_MB` | worker | Per-job memory warning and hard kill threshold; the limit defaults to `0` (off). |
+| `VOICE_NOISE_CANCELLATION_MAX_CALLS` | worker | Calls per host that may run `standard` noise cancellation at once; defaults to half the host's CPUs, at least `1`. `0` turns it off. |
 | `VOICE_REALTIME_TURN_DETECTION` | worker | Realtime provider turn detection: `server_300` (default), `semantic_high`, or `default`. Roll back to `default` if the benchmark shows false end-of-turn regressions. |
 | `APP_BASE_URL` | llmpipeline, worker | Default WorkspaceAPIs host and worker-token issuer/audience. |
 | `WORKSPACE_API_URL` | worker | WorkspaceAPIs base including its `/api` path; defaults to `WORKSPACE_API_BASE_URL` + `/api`, then `https://<APP_BASE_URL>/workspace/api`. |
@@ -302,7 +313,7 @@ Every event carries `type`, `conversationId`, and `timestamp`.
 | `session.state` | `state`, `previousState` | Stable state: `connecting`, `idle`, `listening`, `processing`, `speaking`. |
 | `transcript.final` | `role`, `text`, `turnId` (pipeline assistant only) | One final caller or assistant transcript. Realtime assistant transcripts carry no `turnId` yet. |
 | `transcript.interim` | `role`, `text` | Live caller caption from a streaming STT; replaced by the final transcript. |
-| `timing` | `stage`, `durationMs`, and turn fields | `stage = "session"` at close, or `stage = "turn"` with `turnId`, `interrupted`, and `voice_turn_timing`. Realtime turn events carry no `turnId` yet. |
+| `timing` | `stage`, `durationMs`, and turn fields | `stage = "connection"` once the agent is ready, with `voice_connection_timing` and, for a `standard` agent, `noiseCancellation`; `stage = "session"` at close; or `stage = "turn"` with `turnId`, `interrupted`, and `voice_turn_timing`. Realtime turn events carry no `turnId` yet. |
 | `tool.call` | `tool`, `turnId` | One engine tool call reported for the turn. |
 | `skill.call` | `skill`, `turnId` | One configured skill active for the call; emitted when the session starts. |
 | `error` | `code`, `message`, `retryable`, `turnId` | A non-silent failure report; the session may continue. |
@@ -363,6 +374,27 @@ events because the worker never joins.
   disconnect.
 - The terminal status is written once even if several disconnect/error callbacks
   fire. Room deletion is also attempted on every failure path.
+- After the terminal status, the worker merges how the call ended into
+  `metadata.voice_history.end` on the conversation's hidden session row:
+  `reason` and `endedAt` first, then `usage` (`inputTokens`, `outputTokens`,
+  `isPartial`, `models`) for realtime replies once their usage is flushed. Standard
+  replies keep tokens in their own `usage_metadata` and the model in
+  `response_metadata`. Each write is limited to
+  `RECORD_END_TIMEOUT_SECONDS` (5 seconds) and never fails the teardown. It does
+  not depend on who wrote the status, so it also covers a browser hang-up. The
+  reconciler writes `connection_lost` with the last heartbeat as `endedAt`.
+- When the agent's `analysis` settings are on, the same row gets
+  `metadata.voice_history.analysis`: `pending` with the end reason, then `completed`
+  with the results or `failed` with `analysis_failed`, `no_conversation`, or
+  `redaction_failed` (`voice_agent/call_analysis.py`). It runs as a LiveKit shutdown
+  callback, because LiveKit cancels the entrypoint 15 seconds after the room is
+  gone, even mid-teardown. It needs only the saved transcript, so a slow recording
+  does not stop it; a teardown cut off before the transcript was written stores
+  `analysis_failed`. It reads only saved rows, sends none of them while any is
+  hidden by redaction or redaction is on without a model, makes at most two attempts
+  of 70 seconds so it fits in the worker token's 5-minute grace, and is charged as
+  `VoiceCallAnalysis`. WorkspaceAPIs reads a `pending` marker older than 10 minutes
+  as failed.
 - The browser also ends the row through
   `POST /assist/voice/sessions/{conversationId}/end` on hang-up, start timeout,
   failed join, or dispose. WorkspaceAPIs marks it `Completed` at once, so a
@@ -714,9 +746,9 @@ or barge-in regresses, even when P95 improves.
 ## Remaining manual checks
 
 1. Publish a realtime draft with `none` and then `auto`; both must succeed.
-2. Change the draft's noise cancellation to `standard`; publish must return
-   `Voice agent noise cancellation mode 'standard' is not available yet.
-   Supported modes: auto, none.`
+2. Set the draft's noise cancellation to `standard`, publish, and run a Studio test call
+   with a second person talking nearby; the call must show noise cancellation as `On` and
+   the captions must leave out the second voice after the first few seconds.
 3. Run a Studio `test` call and a Workspace `live` call against a realtime agent
    with a BYOK OpenAI or Gemini key; confirm audio, captions, `Completed`
    status, persisted messages, and one BYOK usage row per call.
@@ -753,5 +785,5 @@ or barge-in regresses, even when P95 improves.
   the caller-side gateway forwards the agent, then the escalation human after
   handoff. The caller cannot separate the speakers, and post-handoff audio is
   not recorded.
-- Enhanced noise cancellation is not implemented. `standard` and `telephony`
-  are rejected at publish; only the browser-level `none` / `auto` split exists.
+- `telephony` noise cancellation is not implemented and is rejected at publish; phone
+  calls run unfiltered in every mode.

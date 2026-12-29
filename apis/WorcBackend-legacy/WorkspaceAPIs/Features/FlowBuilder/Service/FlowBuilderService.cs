@@ -395,6 +395,11 @@ public class FlowBuilderService : IFlowBuilderService
                 if (VoiceAgentGraphHelpers.ValidateVoiceAgentModelsEnabled(parsedVoiceFlow, enabledModelOptions) is string voiceModelError)
                     return serviceResponse.Update(voiceModelError, 400);
 
+                if (VoiceAgentAnalysisHelpers.Validate(
+                        VoiceAgentGraphHelpers.GetVoiceAgentNodeConfig(parsedVoiceFlow),
+                        enabledModelOptions) is string voiceAnalysisError)
+                    return serviceResponse.Update(voiceAnalysisError, 400);
+
                 var tenantSipDomain = await _unitOfWork.TenantTelephonySettingRepo
                     .GetByConditionAsync(existing => existing.TenantId == flowVersion.Flow.TenantId)
                     .IgnoreQueryFilters()
@@ -605,18 +610,18 @@ public class FlowBuilderService : IFlowBuilderService
             VoiceManagerRegistryStatus.Ok =>
                 VoiceAgentManagerChainHelpers.ValidateManagerLevels(registry.Levels, enabledModels),
             VoiceManagerRegistryStatus.TooMany =>
-                "Voice agents support at most 10 manager agents.",
+                "Agent2Agent handover supports at most 10 agents.",
             VoiceManagerRegistryStatus.Duplicate =>
-                "The same manager voice agent is selected more than once.",
+                "The same agent is selected more than once for Agent2Agent handover.",
             VoiceManagerRegistryStatus.Self =>
-                "A voice agent cannot select itself as a manager.",
+                "A voice agent cannot hand over to itself.",
             VoiceManagerRegistryStatus.InvalidTarget =>
-                "Every manager must reference an available voice agent.",
+                "Every agent selected for Agent2Agent handover must be an available voice agent.",
             VoiceManagerRegistryStatus.NoAccess =>
-                "You do not have access to one of the selected manager voice agents.",
+                "You do not have access to one of the agents selected for Agent2Agent handover.",
             VoiceManagerRegistryStatus.NoVoiceNode =>
-                "One of the selected manager voice agents has no Voice AI node.",
-            _ => $"Voice agent manager '{registry.FailedTarget}' must be an available voice agent.",
+                "One of the agents selected for Agent2Agent handover has no Voice AI node.",
+            _ => $"Agent2Agent handover agent '{registry.FailedTarget}' must be an available voice agent.",
         };
     }
 

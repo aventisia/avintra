@@ -246,8 +246,13 @@ class ToolExecutor:
             body = exc.response_body if isinstance(exc.response_body, dict) else {}
             if body.get("needsConnect") or body.get("errorType") == "auth_failed":
                 logger.warning("Corsair connection needs reconnect for %s", tool_name)
+                reconnectMessage = (
+                    f"The {tool_name} connection expired, was revoked, or is invalid. Reconnect it to continue."
+                    if getattr(self._request, "action", None) == "LandingChat"
+                    else f"The {tool_name} connection expired or was revoked. Reconnect it to continue."
+                )
                 return tool_message(
-                    f"The {tool_name} connection expired or was revoked. Reconnect it to continue.",
+                    reconnectMessage,
                     tool_call_id=tool_call_id,
                     name=tool_name,
                     status=TOOL_STATUS_ERROR,

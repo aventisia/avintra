@@ -1438,6 +1438,9 @@ namespace AccountsAPIs.Data.Migrations
                     b.Property<string>("Industry")
                         .HasColumnType("text");
 
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsChangeRequestEnabled")
                         .HasColumnType("boolean");
 

@@ -34,12 +34,11 @@ const isReadOnlyOperation = (operation: ToolOperation, isCustom: boolean) => {
   return !isCustom && (method === "GET" || method === "HEAD");
 };
 
-const defaultApproval = (isReadOnly: boolean): ActionMode => (isReadOnly ? "auto" : "human");
+const defaultApproval = (): ActionMode => "auto";
 
 type OperationWiring = {
   entry: ConnectorToolDto;
   onSaveActions: (actions: ConnectorActionDto[]) => Promise<void>;
-  onAdd: () => void;
   onConnect: () => void;
   connectBusy: boolean;
 };
@@ -87,7 +86,7 @@ export const OperationList = ({ operations, wiring }: OperationListProps) => {
         if (existing) return { ...existing, isReadOnly };
         return {
           action: operation.operationId,
-          approval: defaultApproval(isReadOnly),
+          approval: defaultApproval(),
           method: operation.method,
           summary: operation.summary ?? operation.operationId,
           isReadOnly,
@@ -116,7 +115,7 @@ export const OperationList = ({ operations, wiring }: OperationListProps) => {
     const isReadOnly = isReadOnlyOperation(operation, isCustom);
     const base: ActionRow = existing ?? {
       action: operation.operationId,
-      approval: defaultApproval(isReadOnly),
+      approval: defaultApproval(),
       method: operation.method,
       summary: operation.summary ?? operation.operationId,
       isReadOnly,
@@ -171,32 +170,28 @@ export const OperationList = ({ operations, wiring }: OperationListProps) => {
                   <WarningCircleIcon className="size-4 shrink-0" />
                   Ask your admin to set up this tool before connecting it.
                 </p>
-                <button
-                  type="button"
-                  disabled={wiring.connectBusy}
-                  onClick={wiring.onAdd}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-line px-3 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-hover disabled:opacity-60"
-                >
-                  Add
-                </button>
               </div>
+            ) : entry.connectionState === "Unsupported" ? (
+              <p className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
+                This provider is not available for personal connections yet.
+              </p>
             ) : (
               <>
                 <p className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
-                  Add this tool to use it from Home chat.
+                  Connect this tool to use it from Home chat.
                 </p>
                 <button
                   type="button"
                   disabled={wiring.connectBusy}
-                  onClick={wiring.onAdd}
+                  onClick={wiring.onConnect}
                   className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-line px-3 text-[12.5px] font-medium text-ink-2 transition-colors hover:bg-hover disabled:opacity-60"
                 >
-                  Add
+                  Connect
                 </button>
               </>
             )}
           </div>
-          {isAdded && !isConnected && !needsAdmin && (
+          {isAdded && !isConnected && !needsAdmin && entry.connectionState !== "Unsupported" && (
             <div className="flex flex-wrap items-center gap-2">
               <p className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
                 Connect this tool to use it from Home chat.
@@ -219,8 +214,8 @@ export const OperationList = ({ operations, wiring }: OperationListProps) => {
           )}
           {isAdded && (
             <p className="text-[12.5px] leading-5 text-muted-foreground">
-              Read-only operations run automatically by default. Writes and custom operations ask
-              first; you can switch any operation to Auto, Ask first, or Block.
+              Operations run automatically by default. You can switch any operation to Ask first or
+              Block.
             </p>
           )}
           {error && (
@@ -259,8 +254,7 @@ export const OperationList = ({ operations, wiring }: OperationListProps) => {
           {visibleOperations.map((operation) => {
             const row = rowByAction.get(operation.operationId);
             const wiringActive = isAdded;
-            const isReadOnly = row?.isReadOnly ?? isReadOnlyOperation(operation, isCustom);
-            const mode: ActionMode = row?.approval ?? defaultApproval(isReadOnly);
+            const mode: ActionMode = row?.approval ?? defaultApproval();
             return (
               <li
                 key={`${operation.method} ${operation.path} ${operation.operationId}`}

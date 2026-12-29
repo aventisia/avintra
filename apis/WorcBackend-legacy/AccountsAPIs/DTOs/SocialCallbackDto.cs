@@ -21,6 +21,16 @@ public class SocialCallbackDto
     public Guid? VerificationCodeId { get; set; }
 
     /// <summary>
+    /// Gets or sets how the two-step code is delivered for a TwoFARequired outcome.
+    /// </summary>
+    public TwoFactorMethodEnum? Method { get; set; }
+
+    /// <summary>
+    /// Gets or sets the token binding the two-step challenge to the resolved sign-in.
+    /// </summary>
+    public string? ChallengeId { get; set; }
+
+    /// <summary>
     /// Gets or sets the account email the code was sent to.
     /// </summary>
     public string? Email { get; set; }

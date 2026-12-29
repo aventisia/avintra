@@ -11,6 +11,7 @@ import type {
   VoiceEscalationPhase,
   VoiceEscalationState,
   VoiceHandoverState,
+  VoiceNoiseFilterStatus,
   VoiceServerEvent,
   VoiceToolCall,
   VoiceTurnLatency,
@@ -147,6 +148,19 @@ const toVoiceConnectionTiming = (value: unknown): VoiceConnectionTiming | undefi
     agentStartMs: toNullableNumber(value.agent_start_ms),
     totalMs: toNullableNumber(value.total_ms),
   };
+};
+
+const toStartedNoiseFilter = (value: unknown): VoiceNoiseFilterStatus | undefined => {
+  const mode = toString(value);
+  if (mode === undefined) return undefined;
+  return mode === "standard" ? "learning" : "off";
+};
+
+const toNoiseFilterStatus = (value: unknown): VoiceNoiseFilterStatus | null => {
+  const status = toString(value);
+  return status === "learning" || status === "on" || status === "behind" || status === "off"
+    ? status
+    : null;
 };
 
 const toStringList = (value: unknown): string[] =>
@@ -440,8 +454,13 @@ export const parseVoiceEvent = (data: Uint8Array, topic?: string): VoiceServerEv
         interrupted: payload.interrupted === true,
         voiceTurnTiming: toVoiceTurnTiming(payload.voice_turn_timing),
         voiceConnectionTiming: toVoiceConnectionTiming(payload.voice_connection_timing),
+        ...optionalField("noiseFilterStatus", toStartedNoiseFilter(payload.noiseCancellation)),
         timestamp,
       };
+    }
+    case "noise_cancellation.state": {
+      const status = toNoiseFilterStatus(payload.state);
+      return status && { type, conversationId, status, timestamp };
     }
     case "error":
       return {
@@ -1044,11 +1063,14 @@ export const applyVoiceEvent = (
       return appendToolCall(snapshot, event.tool, event.turnId, event.timestamp);
     case "skill.call":
       return appendSkillCall(snapshot, event.skill, event.turnId, event.timestamp);
+    case "noise_cancellation.state":
+      return { ...snapshot, noiseFilterStatus: event.status };
     case "timing": {
       if (event.stage === "connection") {
         return {
           ...snapshot,
           connectionTiming: event.voiceConnectionTiming ?? snapshot.connectionTiming,
+          noiseFilterStatus: event.noiseFilterStatus ?? snapshot.noiseFilterStatus,
         };
       }
       if (event.stage === "session") {

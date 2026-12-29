@@ -3,6 +3,7 @@ import type {
   VoiceConsentDecision,
   VoiceEscalationState,
   VoiceHandoverState,
+  VoiceNoiseFilterStatus,
 } from "../types/voice-call.type";
 
 export const VOICE_CALL_STATE_LABELS: Record<VoiceCallState, string> = {
@@ -14,6 +15,13 @@ export const VOICE_CALL_STATE_LABELS: Record<VoiceCallState, string> = {
   transferred: "A person is handling this call",
   ended: "Call ended",
   error: "Call failed",
+};
+
+export const VOICE_NOISE_FILTER_LABELS: Record<VoiceNoiseFilterStatus, string> = {
+  learning: "Waiting to hear your voice",
+  on: "On",
+  behind: "Not filtering: server is busy",
+  off: "Off: server unavailable or at its limit",
 };
 
 export const VOICE_CONSENT_LABELS: Record<VoiceConsentDecision, string> = {
@@ -59,9 +67,9 @@ export const formatVoiceEscalationStatus = (escalation: VoiceEscalationState): s
   }
 };
 
-/** One line describing the live manager handover. */
+/** One line describing the live Agent2Agent handover. */
 export const formatVoiceHandoverStatus = (handover: VoiceHandoverState): string => {
-  const to = handover.to.name || "the manager";
+  const to = handover.to.name || "the other agent";
   switch (handover.phase) {
     case "started":
       return `Handing over to ${to}…`;

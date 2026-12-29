@@ -59,7 +59,7 @@ public interface ILoginWithExternalAuthService
     Task<ServiceResponse<SocialSignInResultDto>> VerifySocialLinkAsync(SocialLinkVerifyDto socialLinkVerifyDto);
 
     /// <summary>
-    /// Prepares the resend of the outstanding two-step or account-link code of a social attempt.
+    /// Prepares the resend of the outstanding account-link code of a social attempt.
     /// </summary>
     /// <param name="verificationCodeId">The outstanding code issued with the callback.</param>
     /// <param name="email">The account email the code was sent to.</param>

@@ -325,7 +325,7 @@ def test_manager_turn_uses_the_prebuilt_entry(monkeypatch):
     assert manager_request.ref_name == "Billing Manager"
     assert manager_request.flow_version_id == "version-manager"
     assert manager_request.voice_system_prompt.startswith("You are the billing manager.")
-    assert "[Manager handover]" in manager_request.voice_system_prompt
+    assert "[Agent2Agent handover]" in manager_request.voice_system_prompt
     assert "billing dispute" in manager_request.voice_system_prompt
     assert "Caller: I need a refund" in manager_request.voice_system_prompt
     assert manager_request.handover_metadata["requestId"] == handover["request_id"]

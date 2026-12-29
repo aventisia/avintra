@@ -19,6 +19,7 @@ import { useStickToBottom } from "../../hooks/useStickToBottom.hook";
 import {
   VOICE_CALL_STATE_LABELS,
   VOICE_CONSENT_LABELS,
+  VOICE_NOISE_FILTER_LABELS,
   formatVoiceEscalationStatus,
   formatVoiceHandoverStatus,
 } from "../../lib/voice-call-labels";
@@ -562,6 +563,16 @@ export const VoiceCallView = ({
                   {call.connectionTiming.totalMs !== null
                     ? `${Math.round(call.connectionTiming.totalMs)} ms`
                     : "—"}
+                </span>
+              </div>
+            )}
+            {showDiagnostics && call.noiseFilterStatus !== null && (
+              <div className="flex shrink-0 items-center justify-between gap-3 border-t border-line bg-sunken px-4 py-2.5">
+                <span className="text-label uppercase text-muted-foreground">
+                  Noise cancellation
+                </span>
+                <span className="font-mono text-[11px]/4 text-muted-foreground">
+                  {VOICE_NOISE_FILTER_LABELS[call.noiseFilterStatus]}
                 </span>
               </div>
             )}
