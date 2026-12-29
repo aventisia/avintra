@@ -10,6 +10,7 @@ from app.core.logger import logger
 from app.features.langgraph.tools.sandbox.backend_ee import (
     SandboxBackend,
     SandboxError,
+    SandboxLimitReached,
     SandboxRef,
 )
 from app.features.langgraph.tools.sandbox.workspace_memory_ee import remember
@@ -41,6 +42,8 @@ async def stage_skill_files(backend: SandboxBackend, ref: SandboxRef, files: dic
     try:
         await backend.write_file(ref, SKILLS_ARCHIVE, await asyncio.to_thread(zip_files, files))
         unpacked = await backend.exec(ref, unpack_code(SKILLS_ARCHIVE), UNPACK_TIMEOUT_S)
+    except SandboxLimitReached:
+        raise
     except SandboxError:
         logger.warning("could not copy the skill files into the sandbox")
         return

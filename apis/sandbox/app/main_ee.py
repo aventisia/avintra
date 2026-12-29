@@ -9,7 +9,7 @@ from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, Path, Query, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from app.audit_ee import AuditLog
@@ -25,6 +25,9 @@ STATUS_BY_CODE = {
     "unavailable": 503,
     "limit_reached": 429,
     "user_busy": 429,
+    "runs_per_minute": 429,
+    "workspace_runs": 429,
+    "workspace_daily_seconds": 429,
     "no_such_sandbox": 404,
     "path_not_allowed": 400,
     "file_too_large": 413,
@@ -55,6 +58,7 @@ class Context(BaseModel):
 
 class CreateBody(BaseModel):
     context: Context
+    fresh: bool = False
 
 
 class ExecBody(BaseModel):
@@ -79,7 +83,7 @@ def manager_of(request: Request) -> SandboxManager:
 
 @router.put("/{session_key}")
 async def create_sandbox(session_key: SessionKey, body: CreateBody, request: Request):
-    session, created = await manager_of(request).create(session_key, body.context.model_dump())
+    session, created = await manager_of(request).create(session_key, body.context.model_dump(), fresh=body.fresh)
     return {
         "sandbox_id": session.container_id[:12],
         "workspace_id": session.workspace_id,
@@ -154,6 +158,10 @@ def create_app(settings: Settings | None = None, runtime: DockerRuntime | None =
         if entry is not None:
             content["audit_entry"] = entry
         return JSONResponse(status_code=STATUS_BY_CODE.get(error.code, 500), content=content)
+
+    @app.get("/metrics", dependencies=[Depends(require_token)], response_class=PlainTextResponse)
+    async def metrics(request: Request):
+        return request.app.state.manager.metrics()
 
     @app.get("/healthz")
     async def healthz(request: Request):

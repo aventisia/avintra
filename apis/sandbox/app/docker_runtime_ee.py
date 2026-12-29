@@ -23,6 +23,7 @@ CODE_USER = "10001:10001"
 KEEPER_USER = "10002:10002"
 MAX_PATH_LENGTH = 512
 SIGNAL_EXIT_CODE_FLOOR = 128
+SANDBOX_MEMORY_BYTES = 1024 * 1024 * 1024
 
 # IMPORTANT NOTE: python -I ignores PYTHONPATH and the user site, and does not put the script directory on sys.path,
 # so a file planted next to the script cannot shadow a module; PACKAGE_DIR is added back for packages the code installed.
@@ -68,8 +69,8 @@ def build_container_args(settings: Settings) -> dict:
         "Runtime": settings.runtime,
         "NetworkMode": settings.network,
         "ReadonlyRootfs": True,
-        "Memory": 1024 * 1024 * 1024,
-        "MemorySwap": 1024 * 1024 * 1024,
+        "Memory": SANDBOX_MEMORY_BYTES,
+        "MemorySwap": SANDBOX_MEMORY_BYTES,
         "NanoCpus": 1_000_000_000,
         "PidsLimit": 256,
         "CapDrop": ["ALL"],

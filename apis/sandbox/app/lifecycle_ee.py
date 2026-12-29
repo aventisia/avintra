@@ -3,13 +3,24 @@ import logging
 import re
 import secrets
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from dataclasses import dataclass, field, replace
 
 from app.audit_ee import AuditLog
+from app.capacity_ee import BUSY, RunQueue, UsageLimits, host_available_memory
 from app.config import Settings
-from app.docker_runtime_ee import DockerRuntime, ExecOutput
-from app.errors_ee import NoSuchSandbox, SandboxError, SandboxLimitReached, SandboxUnavailable, UserSandboxBusy
+from app.docker_runtime_ee import SANDBOX_MEMORY_BYTES, DockerRuntime, ExecOutput
+from app.errors_ee import (
+    DailyTimeReached,
+    NoSuchSandbox,
+    RunsPerMinuteReached,
+    SandboxError,
+    SandboxLimitReached,
+    SandboxUnavailable,
+    UserSandboxBusy,
+    WorkspaceRunsReached,
+)
+from app.metrics_ee import Histogram, render
 
 logger = logging.getLogger("sandbox.lifecycle")
 
@@ -21,6 +32,19 @@ FILE_TIMEOUT_S = 60
 WIPE_TIMEOUT_S = 20
 TIMEOUT_EXIT_CODE = 137
 DEPARTED_MEMORY = 256
+ADMISSION_POLL_S = 0.5
+# IMPORTANT NOTE: between the sandbox calls of one turn LLM Pipeline downloads and uploads chat files, each with a 60 s
+# timeout; removing a sandbox to make room any sooner than that can lose the files a run just made.
+EVICT_MIN_IDLE_S = 90
+REFUSALS = (
+    "max_live",
+    "memory",
+    "max_running",
+    UserSandboxBusy.code,
+    RunsPerMinuteReached.code,
+    WorkspaceRunsReached.code,
+    DailyTimeReached.code,
+)
 RUNTIME_NOISE = re.compile(r"^waiting on pid \d+:.*\n?", re.MULTILINE)
 BOOTSTRAP_FRAME = re.compile(
     r'^  File "<frozen runpy>", line \d+, in \w+\n|(?<=^Traceback \(most recent call last\):\n)  File "<string>", line 1, in <module>\n',
@@ -74,7 +98,15 @@ def short(session_key: str) -> str:
 
 
 class SandboxManager:
-    def __init__(self, settings: Settings, runtime: DockerRuntime, audit: AuditLog, clock=time.time, monotonic=time.monotonic) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        runtime: DockerRuntime,
+        audit: AuditLog,
+        clock=time.time,
+        monotonic=time.monotonic,
+        available_memory=None,
+    ) -> None:
         self._settings = settings
         self._runtime = runtime
         self._audit = audit
@@ -83,37 +115,117 @@ class SandboxManager:
         self.sessions: dict[str, Session] = {}
         self._departed: OrderedDict[tuple[str, str | None], str] = OrderedDict()
         self._create_lock = asyncio.Lock()
+        self._admission = asyncio.Lock()
+        self._admission_waiting = 0
+        # IMPORTANT NOTE: /proc/meminfo describes this machine, so it says nothing about a Docker host reached over TCP.
+        remote_docker = settings.docker_host.startswith("tcp://")
+        self._available_memory = available_memory or ((lambda: None) if remote_docker else host_available_memory)
+        self._queue = RunQueue(settings.max_running, settings.workspace_max_running)
+        self._limits = UsageLimits(settings.runs_per_minute, settings.workspace_daily_seconds, clock)
         self.swept = False
         self.counters = dict.fromkeys(
-            ("creates", "execs", "timeouts", "oom_kills", "reaped", "orphans_removed", "errors"), 0
+            ("creates", "execs", "timeouts", "oom_kills", "reaped", "evictions", "orphans_removed", "errors"), 0
         )
+        self.refusals: Counter[str] = Counter(dict.fromkeys(REFUSALS, 0))
+        self._queue_wait = Histogram()
+        self._first_run_wait = Histogram()
 
-    async def create(self, session_key: str, context: dict) -> tuple[Session, bool]:
+    async def create(self, session_key: str, context: dict, *, fresh: bool = False) -> tuple[Session, bool]:
+        """The person's sandbox for this chat; ``fresh`` also clears the working files of one that exists."""
+        try:
+            return await self._create(session_key, context, fresh)
+        except SandboxLimitReached as refused:
+            self.refusals[refused.limit] += 1
+            raise
+
+    async def _create(self, session_key: str, context: dict, fresh: bool) -> tuple[Session, bool]:
         async with self._create_lock:
-            existing = self.sessions.get(session_key)
-            if existing is not None:
-                if existing.conversation_id == context.get("conversation_id"):
-                    existing.last_used = self._clock()
-                    return existing, False
-                if await self._hand_over(existing, context):
-                    return existing, True
-            self._make_room()
-            container_id = await self._runtime.create(session_key)
-            now = self._clock()
-            previous_end = self._departed.pop((session_key, context.get("conversation_id")), None)
-            session = Session(session_key, container_id, now, now, context, previous_end=previous_end)
-            self.sessions[session_key] = session
+            reused = await self._reuse(session_key, context, fresh)
+        if reused:
+            return reused
+        self._limits.check(session_key, context.get("tenant_id"))
+        return await self._admit(session_key, context, fresh)
+
+    async def _admit(self, session_key: str, context: dict, fresh: bool) -> tuple[Session, bool]:
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        deadline = started + self._settings.queue_wait_s
+        self._admission_waiting += 1
+        waiting = True
+        removed_for_memory = False
+        try:
+            # IMPORTANT NOTE: containers start one at a time under this lock, so the wait limit is applied only while
+            # there is no room; a limit on the lock itself would refuse people arriving together on an empty server.
+            async with self._admission:
+                while True:
+                    async with self._create_lock:
+                        reused = await self._reuse(session_key, context, fresh)
+                        if reused:
+                            return reused
+                        while len(self.sessions) >= self._settings.max_live and await self._evict_one():
+                            pass
+                        # IMPORTANT NOTE: an idle sandbox holds far less than a new one may use, so removing until the
+                        # host has enough can empty the server and still refuse; one removal for memory per request.
+                        if not self._has_memory() and not removed_for_memory:
+                            removed_for_memory = await self._evict_one()
+                        if len(self.sessions) < self._settings.max_live and self._has_memory():
+                            waiting = False
+                            self._admission_waiting -= 1
+                            session = await self._start(session_key, context)
+                            break
+                    if loop.time() >= deadline:
+                        raise self._busy()
+                    await asyncio.sleep(min(ADMISSION_POLL_S, deadline - loop.time()))
+        finally:
+            if waiting:
+                self._admission_waiting -= 1
+        self._first_run_wait.observe(loop.time() - started)
         self.counters["creates"] += 1
         self._log("created", session)
         return session, True
 
-    def _make_room(self) -> None:
-        if len(self.sessions) >= self._settings.max_live:
-            raise SandboxLimitReached(f"{self._settings.max_live} sandboxes are already running")
+    async def _reuse(self, session_key: str, context: dict, fresh: bool) -> tuple[Session, bool] | None:
+        existing = self.sessions.get(session_key)
+        if existing is None:
+            return None
+        if not fresh and existing.conversation_id == context.get("conversation_id"):
+            existing.last_used = self._clock()
+            return existing, False
+        if await self._hand_over(existing, context):
+            return existing, True
+        return None
+
+    async def _start(self, session_key: str, context: dict) -> Session:
+        container_id = await self._runtime.create(session_key)
+        now = self._clock()
+        previous_end = self._departed.pop((session_key, context.get("conversation_id")), None)
+        session = Session(session_key, container_id, now, now, context, previous_end=previous_end)
+        self.sessions[session_key] = session
+        return session
+
+    async def _evict_one(self) -> bool:
+        idle_since = self._clock() - EVICT_MIN_IDLE_S
+        idle = [s for s in self.sessions.values() if not s.lock.locked() and s.last_used <= idle_since]
+        if not idle:
+            return False
+        victim = min(idle, key=lambda session: session.last_used)
+        async with victim.lock:
+            await self._drop(victim, "evicted")
+        self.counters["evictions"] += 1
+        return True
+
+    def _busy(self) -> SandboxLimitReached:
+        return SandboxLimitReached(BUSY, "max_live" if len(self.sessions) >= self._settings.max_live else "memory")
+
+    def _has_memory(self) -> bool:
+        available = self._available_memory()
+        reserve = self._settings.memory_reserve_mb * 1024 * 1024
+        return available is None or available - reserve >= SANDBOX_MEMORY_BYTES
 
     async def _hand_over(self, session: Session, context: dict) -> bool:
         if session.lock.locked():
             raise UserSandboxBusy("this user already has a sandbox running code")
+        self._limits.check(session.session_key, context.get("tenant_id"))
         async with session.lock:
             if self.sessions.get(session.session_key) is not session:
                 return False
@@ -124,7 +236,8 @@ class SandboxManager:
                 self.counters["errors"] += 1
                 await self._drop(session, "switched")
                 return False
-            self._remember_departure(session, "switched")
+            if session.conversation_id != context.get("conversation_id"):
+                self._remember_departure(session, "switched")
             session.context = context
             session.workspace_id = new_workspace_id()
             session.run_number = 0
@@ -134,13 +247,24 @@ class SandboxManager:
         return True
 
     async def exec(self, session_key: str, workspace_id: str, code: str, timeout_s: int) -> ExecReport:
+        try:
+            return await self._exec(session_key, workspace_id, code, timeout_s)
+        except SandboxLimitReached as refused:
+            self.refusals[refused.limit] += 1
+            raise
+
+    async def _exec(self, session_key: str, workspace_id: str, code: str, timeout_s: int) -> ExecReport:
         session = self._get(session_key)
         if session.lock.locked():
             raise UserSandboxBusy("this user already has code running in the sandbox")
         async with session.lock:
             self._ensure_current(session, workspace_id)
             audited_context = session.context
-            session.last_used = self._clock()
+            workspace = audited_context.get("tenant_id")
+            self._limits.check(session_key, workspace)
+            await self._wait_for_turn(workspace)
+            self._limits.record_start(session_key)
+            session.last_used = started = self._clock()
             try:
                 report = await self._run(session, code, timeout_s)
             except SandboxError as exc:
@@ -151,6 +275,9 @@ class SandboxManager:
                 error = SandboxUnavailable("the sandbox failed while running the code")
                 error.audit_entry = self._failed_run_entry(audited_context, session, code, error)
                 raise error from exc
+            finally:
+                self._queue.release(workspace)
+                self._limits.record_seconds(workspace, self._clock() - started)
             session.last_used = self._clock()
         entry = self._audit.build_entry(
             context=audited_context,
@@ -166,13 +293,16 @@ class SandboxManager:
             self._ensure_current(session, workspace_id)
             session.last_used = self._clock()
             await self._within_file_timeout(session, self._runtime.write_file(session.container_id, path, data))
+            session.last_used = self._clock()
 
     async def read_file(self, session_key: str, workspace_id: str, path: str, max_bytes: int) -> bytes:
         session = self._get(session_key)
         async with session.lock:
             self._ensure_current(session, workspace_id)
             session.last_used = self._clock()
-            return await self._within_file_timeout(session, self._runtime.read_file(session.container_id, path, max_bytes))
+            data = await self._within_file_timeout(session, self._runtime.read_file(session.container_id, path, max_bytes))
+            session.last_used = self._clock()
+            return data
 
     async def destroy(self, session_key: str) -> bool:
         session = self.sessions.get(session_key)
@@ -193,6 +323,27 @@ class SandboxManager:
                         await self._drop(session, "reaped")
                         self.counters["reaped"] += 1
 
+    async def _wait_for_turn(self, workspace: str) -> None:
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        try:
+            await self._queue.acquire(workspace, self._settings.queue_wait_s)
+        finally:
+            self._queue_wait.observe(loop.time() - started)
+
+    def metrics(self) -> str:
+        return render(
+            gauges={
+                "live": len(self.sessions),
+                "idle": sum(not session.lock.locked() for session in self.sessions.values()),
+                "runs_running": self._queue.running,
+                "runs_waiting": self._queue.waiting + self._admission_waiting,
+            },
+            counters=self.counters,
+            refusals=self.refusals,
+            histograms={"queue_wait_seconds": self._queue_wait, "first_run_wait_seconds": self._first_run_wait},
+        )
+
     async def startup_sweep(self) -> None:
         for info in await self._runtime.list_sandboxes():
             await self._runtime.remove(info.container_id)
@@ -208,6 +359,7 @@ class SandboxManager:
                 if not self.swept:
                     await self.startup_sweep()
                 await self.reap_once()
+                self._limits.prune()
             except Exception:
                 self.counters["errors"] += 1
                 logger.exception("reap failed", extra={"event": "reap_failed"})

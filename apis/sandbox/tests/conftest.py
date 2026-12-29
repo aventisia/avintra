@@ -25,6 +25,7 @@ def make_settings(**overrides) -> Settings:
         network="none",
         proxy_url="",
         docker_host="unix:///nonexistent",
+        queue_wait_s=0,
     )
     values.update(overrides)
     return Settings(**values)
@@ -97,6 +98,11 @@ class FakeRuntime:
 
     async def close(self):
         pass
+
+
+@pytest.fixture(autouse=True)
+def unknown_host_memory(monkeypatch):
+    monkeypatch.setattr("app.lifecycle_ee.host_available_memory", lambda: None)
 
 
 @pytest.fixture

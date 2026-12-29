@@ -13,7 +13,7 @@ import pytest
 
 from app.core.config import settings
 from app.features.langgraph.tools.sandbox import automation_ee, sandbox_claim_ee, sandbox_tool_ee
-from app.features.langgraph.tools.sandbox.backend_ee import ProducedFile, SandboxUserBusy
+from app.features.langgraph.tools.sandbox.backend_ee import ProducedFile, SandboxQuotaReached, SandboxUserBusy
 from tests.test_sandbox_tool import (  # noqa: F401 - fixtures
     FakeBackend,
     _request,
@@ -185,6 +185,28 @@ def test_a_failing_trial_run_saves_nothing(commercial, reads, monkeypatch):
     )
 
     assert is_error and "boom" in content and not stored
+
+
+def test_a_run_refused_by_a_limit_names_it_in_run_again_and_in_the_trial_run(commercial, reads):
+    limit = "Limit reached: a workspace can run code 3 times at the same moment. Try again shortly."
+    outcome = _run(FakeBackend(error=SandboxQuotaReached(limit)))
+    content, is_error = asyncio.run(
+        automation_ee.save_automation_call(_home(), _user(), _definition(), FakeBackend(error=SandboxQuotaReached(limit)))
+    )
+
+    assert outcome["status"] == "failed" and outcome["error"] == limit
+    assert is_error and content == f"Not saved. {limit}"
+
+
+def test_a_run_asks_for_a_cleared_sandbox_without_destroying_it(commercial, reads):
+    class Keeps(FakeBackend):
+        async def destroy(self, ref):
+            raise AssertionError("the sandbox must be kept")
+
+    backend = _produced()
+    backend.__class__ = Keeps
+    assert _run(backend)["status"] == "succeeded"
+    assert [spec.fresh for spec in backend.specs] == [True]
 
 
 def test_sources_are_pinned_to_the_connector_and_custom_tools_are_refused(commercial):

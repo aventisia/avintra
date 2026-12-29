@@ -39,6 +39,7 @@ from app.features.langgraph.tools.sandbox.backend_ee import (
     SandboxBackend,
     SandboxError,
     SandboxLimitReached,
+    SandboxQuotaReached,
     SandboxRef,
     SandboxSpec,
     SandboxUserBusy,
@@ -295,14 +296,16 @@ async def execute_automation(
         raise AutomationError("The code sandbox is not available.")
     try:
         data = await _fetch_all(request, user, definition, datetime.now(timezone.utc))
-        spec = SandboxSpec(str(user.tenant_id), str(user.user_id), request.conversation_id)
-        await backend.destroy(await backend.create(spec))
+        spec = SandboxSpec(str(user.tenant_id), str(user.user_id), request.conversation_id, fresh=True)
         ref = await backend.create(spec)
         await restore_chat_files(backend, ref, user, request.conversation_id)
         for path, content in data.items():
             await backend.write_file(ref, path, content)
         result = await backend.exec(ref, f"{AUDIT_MARKER} {trigger}\n{definition['script']}", MAX_TIMEOUT_S)
         queue_run_audit(result.audit_entry, user=user)
+    except SandboxQuotaReached as exc:
+        queue_run_audit(getattr(exc, "audit_entry", None), user=user)
+        raise AutomationError(str(exc)) from exc
     except (SandboxUserBusy, SandboxLimitReached) as exc:
         queue_run_audit(getattr(exc, "audit_entry", None), user=user)
         raise AutomationError(BUSY_MESSAGE) from exc

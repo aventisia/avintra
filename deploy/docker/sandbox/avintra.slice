@@ -1,0 +1,7 @@
+# Parent of avintra-sandbox.slice (systemd nests a dashed slice name). CPU weight is compared between siblings, so this
+# is what ranks the sandboxes below the platform's containers in system.slice, which has the default weight of 100.
+[Unit]
+Description=Avintra
+
+[Slice]
+CPUWeight=50
