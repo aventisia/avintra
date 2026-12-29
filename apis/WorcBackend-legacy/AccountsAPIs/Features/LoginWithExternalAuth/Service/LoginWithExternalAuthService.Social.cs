@@ -24,7 +24,7 @@ public partial class LoginWithExternalAuthService
         new(GoogleDiscoveryDocument, new OpenIdConnectConfigurationRetriever(), new HttpDocumentRetriever());
 
     // Generates a Google or GitHub authorization URL and binds the attempt to the calling browser.
-    public ServiceResponse<string> GenerateSocialLoginUrl(ExternalAuthProviderEnum provider, string? redirectUrl, bool hasPlanIntent)
+    public ServiceResponse<string> GenerateSocialLoginUrl(ExternalAuthProviderEnum provider, string? redirectUrl, bool hasPlanIntent, string? currency, string? frequency)
     {
         var serviceResponse = new ServiceResponse<string>
         {
@@ -85,7 +85,9 @@ public partial class LoginWithExternalAuthService
                 CodeVerifier = codeVerifier,
                 BindingHash = SocialAuthHelpers.GenerateBindingHash(bindingValue, userAgent),
                 ReturnUrl = string.IsNullOrWhiteSpace(redirectUrl) ? null : redirectUrl,
-                HasPlanIntent = hasPlanIntent
+                HasPlanIntent = hasPlanIntent,
+                Currency = string.IsNullOrWhiteSpace(currency) ? null : currency.Trim(),
+                Frequency = string.IsNullOrWhiteSpace(frequency) ? null : frequency.Trim()
             }),
             new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = AuthStateTtl });
 
@@ -207,7 +209,9 @@ public partial class LoginWithExternalAuthService
         {
             Provider = pendingLink.Provider,
             ReturnUrl = pendingLink.ReturnUrl,
-            HasPlanIntent = pendingLink.HasPlanIntent
+            HasPlanIntent = pendingLink.HasPlanIntent,
+            Currency = pendingLink.Currency,
+            Frequency = pendingLink.Frequency
         };
 
         return await ContinueExistingUserAsync(user, provider.Value, pendingLink.ProviderKey, pendingLink.Email, authState, true);
@@ -254,6 +258,8 @@ public partial class LoginWithExternalAuthService
             ProviderKey = pendingLink.ProviderKey,
             ReturnUrl = pendingLink.ReturnUrl,
             HasPlanIntent = pendingLink.HasPlanIntent,
+            Currency = pendingLink.Currency,
+            Frequency = pendingLink.Frequency,
             FailedAttempts = pendingLink.FailedAttempts
         });
     }
@@ -457,7 +463,9 @@ public partial class LoginWithExternalAuthService
             Email = user.Email ?? string.Empty,
             User = user,
             ReturnUrl = authState.ReturnUrl,
-            HasPlanIntent = authState.HasPlanIntent
+            HasPlanIntent = authState.HasPlanIntent,
+            Currency = authState.Currency,
+            Frequency = authState.Frequency
         });
     }
 
@@ -471,7 +479,9 @@ public partial class LoginWithExternalAuthService
             Email = email,
             ProviderKey = providerKey,
             ReturnUrl = authState.ReturnUrl,
-            HasPlanIntent = authState.HasPlanIntent
+            HasPlanIntent = authState.HasPlanIntent,
+            Currency = authState.Currency,
+            Frequency = authState.Frequency
         });
     }
 
@@ -500,7 +510,9 @@ public partial class LoginWithExternalAuthService
             Email = email,
             SsoLoginUrl = loginUrlResult.Data,
             ReturnUrl = authState.ReturnUrl,
-            HasPlanIntent = authState.HasPlanIntent
+            HasPlanIntent = authState.HasPlanIntent,
+            Currency = authState.Currency,
+            Frequency = authState.Frequency
         });
     }
 

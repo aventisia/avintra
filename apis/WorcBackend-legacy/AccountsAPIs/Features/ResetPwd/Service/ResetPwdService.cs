@@ -62,9 +62,6 @@ public class ResetPwdService : IResetPwdService
                 return serviceResponse;
             }
 
-            // Delete Jwt cookie bcz its a single use token
-            _authHelperService.RemoveCookie(CookieNamesEnum.AccessToken.ToString());
-
             // Extract info from jwt
             var jwtInfo = JwtClaimsDataUtil.GetJwtClaimsData(
                 pwdResetJwt,
@@ -72,11 +69,13 @@ public class ResetPwdService : IResetPwdService
                 $"https://{_environmentConfig.AppBaseUrl}",
                 $"{_environmentConfig.JwtSecretKey}");
 
-            // JwtInfo not found
-            if (jwtInfo == null)
+            if (jwtInfo == null || jwtInfo.Purpose != AuthHelperService.PasswordResetTokenPurpose)
             {
                 return serviceResponse;
             }
+
+            // Delete Jwt cookie bcz its a single use token
+            _authHelperService.RemoveCookie(CookieNamesEnum.AccessToken.ToString());
 
             // jwtInfo.TenantId || jwtInfo.UserName not found
             if (string.IsNullOrWhiteSpace(jwtInfo.TenantId) || string.IsNullOrWhiteSpace(jwtInfo.UserName))

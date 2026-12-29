@@ -459,31 +459,28 @@ public class MyAccountService : IMyAccountService
                 return serviceResponse;
             }
 
-            // A passwordless account sets its first password only when it signs in with a social provider
-            if (user.PasswordHash != null)
+            if (user.PasswordHash == null)
             {
-                // Check if old password is correct
-                var result = await _userManager.CheckPasswordAsync(user, pwdUpdateDto.OldPwd);
-
-                // Old password is incorrect
-                if (!result)
-                {
-                    // Increase lockout count
-                    user.AccessFailedCount++;
-                    user.LockoutEnd = user.AccessFailedCount >= _environmentConfig.LockoutMaxFailedAccessAttempts
-                        ? DateTimeOffset.UtcNow.AddMinutes(_environmentConfig.DefaultLockoutTimeSpanInMinutes)
-                        : user.LockoutEnd;
-
-                    // Update user
-                    await _userManager.UpdateAsync(user);
-
-                    serviceResponse.Message = "Old password is incorrect";
-                    return serviceResponse;
-                }
+                serviceResponse.Message = "This account has no password yet. Set one from the sign-in screen with an emailed code.";
+                return serviceResponse;
             }
-            else if (await SocialAuthHelpers.GetLinkedProviderAsync(_userManager, user) == null)
+
+            // Check if old password is correct
+            var result = await _userManager.CheckPasswordAsync(user, pwdUpdateDto.OldPwd);
+
+            // Old password is incorrect
+            if (!result)
             {
-                serviceResponse.Message = "This account signs in with your organization's provider, so it cannot set a password";
+                // Increase lockout count
+                user.AccessFailedCount++;
+                user.LockoutEnd = user.AccessFailedCount >= _environmentConfig.LockoutMaxFailedAccessAttempts
+                    ? DateTimeOffset.UtcNow.AddMinutes(_environmentConfig.DefaultLockoutTimeSpanInMinutes)
+                    : user.LockoutEnd;
+
+                // Update user
+                await _userManager.UpdateAsync(user);
+
+                serviceResponse.Message = "Old password is incorrect";
                 return serviceResponse;
             }
 
@@ -508,10 +505,7 @@ public class MyAccountService : IMyAccountService
                 return serviceResponse;
             }
 
-            // A passwordless account has nothing to remove, so only add the new password
-            var pwdRemoveResult = user.PasswordHash == null
-                ? IdentityResult.Success
-                : await _userManager.RemovePasswordAsync(user);
+            var pwdRemoveResult = await _userManager.RemovePasswordAsync(user);
             var addNewPwdResult = await _userManager.AddPasswordAsync(user, pwdUpdateDto.NewPwd);
 
             // Reset-NewPwd job failed

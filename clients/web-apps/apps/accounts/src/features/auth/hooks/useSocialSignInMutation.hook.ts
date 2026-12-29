@@ -4,7 +4,7 @@ import { toast } from "@avplatform/ui/sonner";
 import { useMutation } from "@tanstack/react-query";
 
 import { getDesktopConfirmationAppPath } from "@/constants/desktop-intent.util";
-import { hasPlanIntent } from "@/constants/post-login-destination";
+import { getOnboardingIntent } from "@/constants/post-login-destination.constant";
 
 /** Starts a Google or GitHub sign-in by sending the browser to the provider. */
 const useSocialSignInMutation = () => {
@@ -15,12 +15,15 @@ const useSocialSignInMutation = () => {
   } = useMutation({
     mutationFn: (provider: string) => {
       const redirect = new URLSearchParams(window.location.search).get("redirect");
+      const { hasPlanIntent: planIntent, currency, frequency } = getOnboardingIntent();
 
       return getSocialLoginUrl(
         provider,
         getDesktopConfirmationAppPath() ??
           getSameOriginRedirectPath(redirect, window.location.origin),
-        hasPlanIntent(),
+        planIntent,
+        currency,
+        frequency,
       );
     },
     onSuccess: ({ data }) => {

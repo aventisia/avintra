@@ -34,5 +34,3 @@ export const PwdZodSchema = z
     ...newPasswordFields,
   })
   .superRefine(passwordsMatch);
-
-export const PwdSetZodSchema = z.object(newPasswordFields).superRefine(passwordsMatch);
