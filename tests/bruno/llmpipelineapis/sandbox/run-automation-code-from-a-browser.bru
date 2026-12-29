@@ -1,0 +1,25 @@
+meta {
+  name: Run automation code from a browser is refused
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{LLMPIPELINE_API_BASE_URL}}/automation-code-runs
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+body:json {
+  {
+    "code": "print(1)"
+  }
+}
+
+script:post-response {
+  test("a signed-in person cannot use automation capacity", function() { expect(res.getStatus()).to.equal(403); });
+}

@@ -74,31 +74,11 @@ public class CodeAuditService : ICodeAuditService
                 return serviceResponse.Update(refusal.Value.Reason, 429);
             }
 
-            var codeTruncated = insertCodeAuditEntryDto.CodeTruncated;
-            var code = CodeAuditHelpers.Truncate(insertCodeAuditEntryDto.Code ?? string.Empty, CodeAuditHelpers.MaxCodeChars, ref codeTruncated);
-
-            var entry = new CodeAuditEntry
-            {
-                Id = Guid.NewGuid(),
-                TenantId = _tenantId,
-                ClientEntryId = insertCodeAuditEntryDto.EntryId,
-                UserId = _userId,
-                ConversationId = await ResolveOwnedConversationIdAsync(insertCodeAuditEntryDto.ConversationId),
-                SandboxId = CodeAuditHelpers.NormalizeText(insertCodeAuditEntryDto.SandboxId, CodeAuditHelpers.MaxSandboxIdChars),
-                Timestamp = DateTimeOffset.UtcNow,
-                CodeSha256 = CodeAuditHelpers.ResolveCodeSha256(code),
-                Code = code,
-                CodeTruncated = codeTruncated,
-                Outcome = outcome,
-                ExitCode = insertCodeAuditEntryDto.ExitCode,
-                TimedOut = insertCodeAuditEntryDto.TimedOut,
-                OomKilled = insertCodeAuditEntryDto.OomKilled,
-                OutputLimitHit = insertCodeAuditEntryDto.OutputLimitHit,
-                DurationMs = insertCodeAuditEntryDto.DurationMs is >= 0 ? insertCodeAuditEntryDto.DurationMs : null,
-                WorkspaceReset = insertCodeAuditEntryDto.WorkspaceReset,
-                Error = CodeAuditHelpers.NormalizeText(insertCodeAuditEntryDto.Error, CodeAuditHelpers.MaxErrorChars),
-                Files = CodeAuditHelpers.NormalizeFiles(insertCodeAuditEntryDto.Files),
-            };
+            var entry = CodeAuditHelpers.ToEntry(insertCodeAuditEntryDto, outcome);
+            entry.TenantId = _tenantId;
+            entry.ClientEntryId = insertCodeAuditEntryDto.EntryId;
+            entry.UserId = _userId;
+            entry.ConversationId = await ResolveOwnedConversationIdAsync(insertCodeAuditEntryDto.ConversationId);
 
             await _unitOfWork.CodeAuditEntryRepo.InsertAsync(entry);
             if (!await _unitOfWork.SaveAsync())
@@ -134,7 +114,8 @@ public class CodeAuditService : ICodeAuditService
     private async Task<(string Reason, int? RetryAfterSeconds)?> FindIngestRefusalAsync()
     {
         var since = DateTimeOffset.UtcNow.AddMinutes(-1);
-        var recent = _unitOfWork.CodeAuditEntryRepo.GetByConditionAsync(e => e.TenantId == _tenantId && e.Timestamp >= since);
+        // IMPORTANT NOTE: automation runs write their own rows and must never use up what chat uploads may store.
+        var recent = _unitOfWork.CodeAuditEntryRepo.GetByConditionAsync(e => e.TenantId == _tenantId && e.JobId == null && e.Timestamp >= since);
 
         if (_ingestConfig.MaxEntriesPerUserPerMinute > 0 && await recent.CountAsync(e => e.UserId == _userId) >= _ingestConfig.MaxEntriesPerUserPerMinute)
             return ("Too many code audit entries from this user; retry in a minute", 60);
@@ -143,7 +124,7 @@ public class CodeAuditService : ICodeAuditService
             return ("Too many code audit entries for this workspace; retry in a minute", 60);
 
         if (_ingestConfig.MaxEntriesPerWorkspace > 0
-            && await _unitOfWork.CodeAuditEntryRepo.GetByConditionAsync(e => e.TenantId == _tenantId).CountAsync() >= _ingestConfig.MaxEntriesPerWorkspace)
+            && await _unitOfWork.CodeAuditEntryRepo.GetByConditionAsync(e => e.TenantId == _tenantId && e.JobId == null).CountAsync() >= _ingestConfig.MaxEntriesPerWorkspace)
             return ("The workspace's code audit storage is full", null);
 
         return null;
@@ -188,6 +169,8 @@ public class CodeAuditService : ICodeAuditService
                     e.Timestamp,
                     e.UserId,
                     e.ConversationId,
+                    e.JobId,
+                    e.AutomationName,
                     e.Outcome,
                     e.ExitCode,
                     e.TimedOut,
@@ -220,6 +203,8 @@ public class CodeAuditService : ICodeAuditService
                     LastName = user?.LastName,
                     ConversationId = row.ConversationId,
                     ConversationTitle = title,
+                    JobId = row.JobId,
+                    AutomationName = row.AutomationName,
                     Outcome = row.Outcome,
                     ExitCode = row.ExitCode,
                     TimedOut = row.TimedOut,
@@ -517,6 +502,8 @@ public class CodeAuditService : ICodeAuditService
                        LastName = user == null ? null : user.LastName,
                        UserName = user == null ? null : user.UserName,
                        entry.ConversationId,
+                       entry.AutomationName,
+                       entry.JobId,
                        ConversationTitle = conversation == null ? null : conversation.Title,
                        entry.Outcome,
                        entry.ExitCode,
@@ -542,6 +529,8 @@ public class CodeAuditService : ICodeAuditService
                 UserName = row.UserName,
                 ConversationId = row.ConversationId,
                 ConversationTitle = row.ConversationTitle,
+                AutomationName = row.AutomationName,
+                JobId = row.JobId,
                 Outcome = row.Outcome,
                 ExitCode = row.ExitCode,
                 TimedOut = row.TimedOut,

@@ -37,6 +37,18 @@ public class CodeAuditEntryExportDto
     public string? ConversationTitle { get; set; }
 
     /// <summary>
+    /// Gets or sets the automation's name for code an automation ran.
+    /// </summary>
+    [Display(Name = "Automation")]
+    public string? AutomationName { get; set; }
+
+    /// <summary>
+    /// Gets or sets the automation run identifier.
+    /// </summary>
+    [Display(Name = "Run id")]
+    public Guid? JobId { get; set; }
+
+    /// <summary>
     /// Gets or sets the run outcome.
     /// </summary>
     public required string Outcome { get; set; }

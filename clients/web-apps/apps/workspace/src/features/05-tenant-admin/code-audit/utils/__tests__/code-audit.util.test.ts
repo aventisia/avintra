@@ -10,6 +10,7 @@ import {
   formatDurationMs,
   getOutcomeLabel,
   getPersonName,
+  getSourceLabel,
   isDateRangeInvalid,
 } from "../code-audit.util.ee";
 
@@ -107,5 +108,15 @@ describe("display helpers", () => {
 
   it("builds a dated CSV file name", () => {
     expect(buildCodeAuditExportFileName(new Date(2026, 2, 9))).toBe("code-audit-2026-03-09.csv");
+  });
+});
+
+describe("getSourceLabel", () => {
+  it("names the automation, else the conversation", () => {
+    expect(getSourceLabel({ jobId: "j1", automationName: "Month end" })).toBe(
+      "Automation: Month end",
+    );
+    expect(getSourceLabel({ conversationId: "c1", conversationTitle: "Sales" })).toBe("Sales");
+    expect(getSourceLabel({})).toBe("—");
   });
 });

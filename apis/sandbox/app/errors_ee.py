@@ -14,6 +14,10 @@ class SandboxLimitReached(SandboxError):
         self.limit = limit or self.code
 
 
+class SandboxStillWaiting(SandboxLimitReached):
+    code = "still_waiting"
+
+
 class UserSandboxBusy(SandboxLimitReached):
     code = "user_busy"
 

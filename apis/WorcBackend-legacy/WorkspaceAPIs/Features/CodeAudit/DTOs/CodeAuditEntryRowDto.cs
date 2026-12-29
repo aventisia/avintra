@@ -50,6 +50,17 @@ public class CodeAuditEntryRowDto
     public string? ConversationTitle { get; set; }
 
     /// <summary>
+    /// Gets or sets the automation run that asked for the code; null for chat code.
+    /// </summary>
+    public Guid? JobId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the automation's name when the code ran.
+    /// </summary>
+    [StringLength(255)]
+    public string? AutomationName { get; set; }
+
+    /// <summary>
     /// Gets or sets the run outcome (max length 32).
     /// </summary>
     [StringLength(32)]

@@ -1,6 +1,7 @@
 """Who may run code now: the first-come run queue, the per-person and per-workspace limits, and the host's free memory."""
 
 import asyncio
+import bisect
 from collections import Counter, deque
 from datetime import datetime, timezone
 
@@ -33,10 +34,11 @@ def _duration(seconds: int) -> str:
 class UsageLimits:
     """Runs per minute for each person and computing time per UTC day for each workspace, lost on restart."""
 
-    def __init__(self, runs_per_minute: int, workspace_daily_seconds: int, clock) -> None:
+    def __init__(self, runs_per_minute: int, workspace_daily_seconds: int, clock, activity: str = "code") -> None:
         self._runs_per_minute = runs_per_minute
         self._daily_seconds = workspace_daily_seconds
         self._clock = clock
+        self._activity = activity
         self._starts: dict[str, deque[float]] = {}
         self._used: Counter[str] = Counter()
         self._day = None
@@ -46,9 +48,12 @@ class UsageLimits:
             raise RunsPerMinuteReached(
                 f"Limit reached: each person can run code {self._runs_per_minute} times a minute. Try again shortly."
             )
+        self.check_daily(workspace)
+
+    def check_daily(self, workspace: str) -> None:
         if self._today()[workspace] >= self._daily_seconds:
             raise DailyTimeReached(
-                f"Limit reached: this workspace has used its {_duration(self._daily_seconds)} of code running time "
+                f"Limit reached: this workspace has used its {_duration(self._daily_seconds)} of {self._activity} running time "
                 "for today. It resets at midnight UTC."
             )
 
@@ -84,7 +89,7 @@ class RunQueue:
         self._max_running = max_running
         self._max_per_workspace = max_per_workspace
         self._running: Counter[str] = Counter()
-        self._waiting: list[tuple[str, asyncio.Future]] = []
+        self._waiting: list[tuple[float, str, asyncio.Future]] = []
 
     @property
     def running(self) -> int:
@@ -94,10 +99,11 @@ class RunQueue:
     def waiting(self) -> int:
         return len(self._waiting)
 
-    async def acquire(self, workspace: str, wait_s: float) -> None:
-        turn = asyncio.get_running_loop().create_future()
-        entry = (workspace, turn)
-        self._waiting.append(entry)
+    async def acquire(self, workspace: str, wait_s: float, since: float | None = None) -> None:
+        loop = asyncio.get_running_loop()
+        turn = loop.create_future()
+        entry = (loop.time() if since is None else since, workspace, turn)
+        bisect.insort(self._waiting, entry, key=lambda waiting: waiting[0])
         self._grant()
         try:
             async with asyncio.timeout(wait_s):
@@ -126,7 +132,7 @@ class RunQueue:
         for entry in list(self._waiting):
             if self.running >= self._max_running:
                 return
-            workspace, turn = entry
+            _, workspace, turn = entry
             if turn.done() or self._running[workspace] >= self._max_per_workspace:
                 continue
             self._waiting.remove(entry)

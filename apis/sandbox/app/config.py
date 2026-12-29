@@ -5,6 +5,7 @@ DEFAULT_RUNTIME = "runsc"
 MIN_TOKEN_LENGTH = 24
 # IMPORTANT NOTE: LLM Pipeline allows this long on top of a run's own time before it gives up on the reply.
 MAX_QUEUE_WAIT_S = 30
+MAX_AUTOMATION_QUEUE_WAIT_S = 300
 FORBIDDEN_NETWORKS = {"host", "bridge", "default"}
 
 
@@ -37,6 +38,10 @@ class Settings:
     workspace_max_running: int = 3
     workspace_daily_seconds: int = 14400
     memory_reserve_mb: int = 1024
+    automation_max_running: int = 2
+    automation_workspace_max_running: int = 1
+    automation_workspace_daily_seconds: int = 14400
+    automation_queue_wait_s: int = 120
 
     @property
     def is_production(self) -> bool:
@@ -80,6 +85,10 @@ def load_settings(environ: dict[str, str] | None = None) -> Settings:
         workspace_max_running=int(read("SANDBOX_WORKSPACE_MAX_RUNNING", "3")),
         workspace_daily_seconds=int(read("SANDBOX_WORKSPACE_DAILY_SECONDS", "14400")),
         memory_reserve_mb=int(read("SANDBOX_MEMORY_RESERVE_MB", "1024")),
+        automation_max_running=int(read("SANDBOX_AUTOMATION_MAX_RUNNING", "2")),
+        automation_workspace_max_running=int(read("SANDBOX_AUTOMATION_WORKSPACE_MAX_RUNNING", "1")),
+        automation_workspace_daily_seconds=int(read("SANDBOX_AUTOMATION_WORKSPACE_DAILY_SECONDS", "14400")),
+        automation_queue_wait_s=int(read("SANDBOX_AUTOMATION_QUEUE_WAIT_S", "120")),
         idle_ttl_s=int(read("SANDBOX_IDLE_TTL_S", "180")),
         max_lifetime_s=int(read("SANDBOX_MAX_LIFETIME_S", "14400")),
         cgroup_parent=(source["SANDBOX_CGROUP_PARENT"] if "SANDBOX_CGROUP_PARENT" in source else "avintra-sandbox.slice").strip(),
@@ -102,12 +111,17 @@ def validate_settings(settings: Settings) -> None:
         "SANDBOX_RUNS_PER_MINUTE": settings.runs_per_minute,
         "SANDBOX_WORKSPACE_MAX_RUNNING": settings.workspace_max_running,
         "SANDBOX_WORKSPACE_DAILY_SECONDS": settings.workspace_daily_seconds,
+        "SANDBOX_AUTOMATION_MAX_RUNNING": settings.automation_max_running,
+        "SANDBOX_AUTOMATION_WORKSPACE_MAX_RUNNING": settings.automation_workspace_max_running,
+        "SANDBOX_AUTOMATION_WORKSPACE_DAILY_SECONDS": settings.automation_workspace_daily_seconds,
     }
     for name, value in at_least_one.items():
         if value < 1:
             raise ConfigError(f"{name} must be at least 1")
     if not 0 <= settings.queue_wait_s <= MAX_QUEUE_WAIT_S:
         raise ConfigError(f"SANDBOX_QUEUE_WAIT_S must be between 0 and {MAX_QUEUE_WAIT_S}")
+    if not 0 <= settings.automation_queue_wait_s <= MAX_AUTOMATION_QUEUE_WAIT_S:
+        raise ConfigError(f"SANDBOX_AUTOMATION_QUEUE_WAIT_S must be between 0 and {MAX_AUTOMATION_QUEUE_WAIT_S}")
     if settings.memory_reserve_mb < 0:
         raise ConfigError("SANDBOX_MEMORY_RESERVE_MB must not be negative")
     if settings.is_production and (settings.network in FORBIDDEN_NETWORKS or settings.network.startswith("container:")):
