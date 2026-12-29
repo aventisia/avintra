@@ -75,7 +75,7 @@ export const MachinesTable = () => {
         </div>
       ) : (
         // Show a table-shaped placeholder while fetching the machines data
-        <TableCNSkeleton columnCount={14} />
+        <TableCNSkeleton columnCount={15} />
       )}
     </>
   );

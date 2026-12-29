@@ -27,6 +27,7 @@ import {
   DesktopIcon,
   LinuxLogoIcon,
   MonitorIcon,
+  TagIcon,
   TerminalWindowIcon,
   UserCircleIcon,
   WindowsLogoIcon,
@@ -119,6 +120,7 @@ export const MachineView = ({ rowId }: MachineViewProps) => {
           <RecordFact Icon={DesktopIcon} label="Hostname" value={machine.hostname} />
           <RecordFact Icon={TerminalWindowIcon} label="Username" value={machine.username} />
           <RecordFact Icon={OsIcon} label="Operating system" value={machine.operatingSystem} />
+          <RecordFact Icon={TagIcon} label="Runner version" value={machine.runnerVersion} />
           <RecordFact
             Icon={UserCircleIcon}
             label="Linked account"

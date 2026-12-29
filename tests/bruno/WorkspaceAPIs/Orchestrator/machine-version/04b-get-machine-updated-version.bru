@@ -1,0 +1,23 @@
+meta {
+  name: Get machine detail shows re-registered runner version
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/machine/{{MACHINE_VERSION_MACHINE_ID}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{MACHINE_VERSION_ACCESS_TOKEN}}
+}
+
+tests {
+  test("detail shows the runner version reported at re-registration", function() {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.id).to.equal(bru.getGlobalEnvVar("MACHINE_VERSION_MACHINE_ID"));
+    expect(res.getBody().data.runnerVersion).to.equal("0.2.38");
+  });
+}

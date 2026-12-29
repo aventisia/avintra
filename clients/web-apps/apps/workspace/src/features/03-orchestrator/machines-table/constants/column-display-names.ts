@@ -7,6 +7,7 @@ export const columnDisplayNames: KeyValueLookupType[] = [
   { key: "select", value: "Select row" },
   { key: "name", value: "Name" },
   { key: "status", value: "Status" },
+  { key: "runnerVersion", value: "Runner version" },
   { key: "flowVersionCount", value: "Agents" },
   { key: "lastCheckedIn", value: "Last checked in" },
   { key: "operatingSystem", value: "OS type" },

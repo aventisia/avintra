@@ -44,4 +44,10 @@ public class MachineAuthReqDto
     /// </summary>
     [StringLength(254)]
     public required string LinkedUserAccountId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the runner version reported at check-in (max length 64).
+    /// </summary>
+    [StringLength(64)]
+    public string? RunnerVersion { get; set; }
 }
