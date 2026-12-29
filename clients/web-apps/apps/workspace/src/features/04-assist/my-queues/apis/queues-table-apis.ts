@@ -8,13 +8,20 @@ import { QueuesTableDto } from "../dtos/queues-table-dto";
 
 const baseAPIURL: string = `${import.meta.env.VITE_WORKSPACE_API_PATH}`;
 
+// IMPORTANT NOTE: QueueUserService pins the Queues inbox to Prod queues, while
+// TenantResolver defaults requests without X-Env-Type to Dev.
+const getProdQueueHeaders = (): Record<string, string> => ({
+  ...getSpaceHeaders(),
+  "X-Env-Type": "prod",
+});
+
 /**
  * Retrieves list of queues.
  */
 const getQueues = () => {
   return axiosInstance
     .get<IHttpResponse<QueuesTableDto[]>>(`${baseAPIURL}/queue/list`, {
-      headers: getSpaceHeaders(),
+      headers: getProdQueueHeaders(),
     })
     .then((res) => res.data);
 };
@@ -31,7 +38,7 @@ const getMyQueues = (dateRange?: { from?: Date; to?: Date }) => {
   return axiosInstance
     .get<IHttpResponse<QueuesTableDto[]>>(
       `${baseAPIURL}/queue-user/my-queues${qs ? `?${qs}` : ""}`,
-      { headers: getSpaceHeaders() },
+      { headers: getProdQueueHeaders() },
     )
     .then((res) => res.data);
 };
@@ -48,7 +55,7 @@ const getMyAgentQueues = (dateRange?: { from?: Date; to?: Date }) => {
   return axiosInstance
     .get<IHttpResponse<QueuesTableDto[]>>(
       `${baseAPIURL}/queue-user/my-agent-queues${qs ? `?${qs}` : ""}`,
-      { headers: getSpaceHeaders() },
+      { headers: getProdQueueHeaders() },
     )
     .then((res) => res.data);
 };
@@ -63,7 +70,7 @@ const getQueueByName = (queueName: string) => {
   return axiosInstance
     .get<IHttpResponse<QueuesTableDto>>(
       `${baseAPIURL}/queue/by-name/${encodeURIComponent(queueName)}`,
-      { headers: getSpaceHeaders() },
+      { headers: getProdQueueHeaders() },
     )
     .then((res) => res.data);
 };
@@ -74,7 +81,7 @@ const getQueueByName = (queueName: string) => {
 const getQueuesWorkItemsList = (id: string) => {
   return axiosInstance
     .get<IHttpResponse<QueueWorkItemDto[]>>(`${baseAPIURL}/queue/workitem/${id}/list`, {
-      headers: getSpaceHeaders(),
+      headers: getProdQueueHeaders(),
     })
     .then((res) => res.data);
 };
@@ -85,7 +92,7 @@ const getQueuesWorkItemsList = (id: string) => {
 const getQueueWorkItemById = (id: string) => {
   return axiosInstance
     .get<IHttpResponse<QueueWorkItemDto>>(`${baseAPIURL}/queue/workitem/${id}`, {
-      headers: getSpaceHeaders(),
+      headers: getProdQueueHeaders(),
     })
     .then((res) => res.data);
 };
@@ -96,7 +103,7 @@ const getQueueWorkItemById = (id: string) => {
 const updateQueuesWorkItem = (updatedQueue: QueueWorkItemDto) => {
   return axiosInstance
     .put<IHttpResponse<QueueWorkItemDto>>(`${baseAPIURL}/queue/workitem`, updatedQueue, {
-      headers: getSpaceHeaders(),
+      headers: getProdQueueHeaders(),
     })
     .then((res) => res.data);
 };
@@ -104,7 +111,7 @@ const updateQueuesWorkItem = (updatedQueue: QueueWorkItemDto) => {
 const routeQueuesWorkItem = (payload: { id: string; queueName: string }) => {
   return axiosInstance
     .put<IHttpResponse<QueueWorkItemDto>>(`${baseAPIURL}/queue/workitem/route`, payload, {
-      headers: getSpaceHeaders(),
+      headers: getProdQueueHeaders(),
     })
     .then((res) => res.data);
 };
@@ -117,7 +124,7 @@ const getNextQueuesWorkItem = (queueId: string) => {
     .put<IHttpResponse<QueueWorkItemDto>>(
       `${baseAPIURL}/queue/workitem/next`,
       { queueId },
-      { headers: getSpaceHeaders() },
+      { headers: getProdQueueHeaders() },
     )
     .then((res) => res.data);
 };
