@@ -1,3 +1,4 @@
+export { AgentConversations } from "./components/AgentConversations";
 export { VoiceConversations } from "./components/VoiceConversations";
 export {
   VOICE_CONVERSATIONS_PATH,

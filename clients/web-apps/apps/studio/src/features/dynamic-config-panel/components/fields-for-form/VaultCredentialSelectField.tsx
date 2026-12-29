@@ -128,29 +128,40 @@ const VaultCredentialSelectField = ({
   return (
     <FormField
       {...{ name, control }}
-      render={({ field }) => (
-        <FormItem {...{ size }}>
-          {label && <FormLabelExt {...{ size, label, disabled, isRequired, description }} />}
-          <FormControl>
-            <CredentialPicker
-              value={field.value}
-              onValueChange={field.onChange}
-              options={selectOptions}
-              onCreate={() => createVaultCredential(credentialType)}
-              onRefresh={loadOptions}
-              isLoading={isLoading}
-              disabled={disabled}
-              placeholder={placeholder ?? "Select credential"}
-              size={size}
-              className={className}
-              ariaLabel={label ?? "Credential"}
-              optionIcon={optionIcon}
-              triggerRef={field.ref}
-            />
-          </FormControl>
-          <FormMessage {...{ size }} />
-        </FormItem>
-      )}
+      render={({ field }) => {
+        const isDisabled = Boolean(disabled) || field.disabled;
+        return (
+          <FormItem {...{ size }}>
+            {label && (
+              <FormLabelExt {...{ size, label, disabled: isDisabled, isRequired, description }} />
+            )}
+            <FormControl>
+              <CredentialPicker
+                value={field.value}
+                onValueChange={(value) => {
+                  if (isDisabled) return;
+                  field.onChange(value);
+                }}
+                options={selectOptions}
+                onCreate={() => {
+                  if (isDisabled) return;
+                  createVaultCredential(credentialType);
+                }}
+                onRefresh={loadOptions}
+                isLoading={isLoading}
+                disabled={isDisabled}
+                placeholder={placeholder ?? "Select credential"}
+                size={size}
+                className={className}
+                ariaLabel={label ?? "Credential"}
+                optionIcon={optionIcon}
+                triggerRef={field.ref}
+              />
+            </FormControl>
+            <FormMessage {...{ size }} />
+          </FormItem>
+        );
+      }}
     />
   );
 };

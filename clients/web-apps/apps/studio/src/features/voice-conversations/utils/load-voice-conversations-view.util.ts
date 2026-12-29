@@ -1,1 +1,1 @@
-export const loadVoiceConversationsView = () => import("../components/VoiceConversations");
+export const loadVoiceConversationsView = () => import("../components/AgentConversations");

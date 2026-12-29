@@ -200,6 +200,7 @@ const VoiceConfigField = ({
         selectOptions={catalog.languages}
         label="Language"
         placeholder="Select a language"
+        disabled={formState.disabled}
       />
 
       <div className="flex items-end gap-1">
@@ -212,12 +213,15 @@ const VoiceConfigField = ({
             primaryText="Voices"
             placeholder={voicePlaceholder}
             isLoading={catalog.isVoicesLoading}
-            disabled={voicePickerDisabled}
+            disabled={formState.disabled || voicePickerDisabled}
           />
         </div>
 
         <Popover>
-          <PopoverTrigger className={cn(buttonVariants({ size: "icon8", variant: "outline" }))}>
+          <PopoverTrigger
+            disabled={formState.disabled}
+            className={cn(buttonVariants({ size: "icon8", variant: "outline" }))}
+          >
             <SlidersHorizontalIcon className="h-3 w-3" />
           </PopoverTrigger>
 
@@ -225,7 +229,14 @@ const VoiceConfigField = ({
             <Controller
               {...speedField}
               render={({ field }) => (
-                <SliderField label="Speed" name={field.name} min={0.7} max={1.2} step={0.1} />
+                <SliderField
+                  label="Speed"
+                  name={field.name}
+                  min={0.7}
+                  max={1.2}
+                  step={0.1}
+                  disabled={formState.disabled}
+                />
               )}
             />
           </PopoverContent>
@@ -244,7 +255,7 @@ const VoiceConfigField = ({
                       : "not supported for this provider"
                   }`
           }
-          disabled={!voicePreview.canPreview && !voicePreview.isPreviewing}
+          disabled={formState.disabled || (!voicePreview.canPreview && !voicePreview.isPreviewing)}
           onClick={() =>
             voicePreview.isPreviewing ? voicePreview.stopPreview() : voicePreview.playPreview()
           }

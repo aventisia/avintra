@@ -69,14 +69,14 @@ public class CollaborationStore : ICollaborationStore
         return Task.FromResult<LockDto?>(acquired);
     }
 
-    public Task<bool> RefreshLockAsync(string lockKey, string holderUserId)
+    public Task<LockDto?> RefreshLockAsync(string lockKey, string holderUserId)
     {
-        if (!_locks.TryGetValue(lockKey, out var existing)) return Task.FromResult(false);
-        if (existing.HolderUserId != holderUserId) return Task.FromResult(false);
-        if (existing.ExpiresAt <= DateTimeOffset.UtcNow) return Task.FromResult(false);
+        if (!_locks.TryGetValue(lockKey, out var existing)) return Task.FromResult<LockDto?>(null);
+        if (existing.HolderUserId != holderUserId) return Task.FromResult<LockDto?>(null);
+        if (existing.ExpiresAt <= DateTimeOffset.UtcNow) return Task.FromResult<LockDto?>(null);
 
         existing.ExpiresAt = DateTimeOffset.UtcNow.Add(DefaultLockTtl);
-        return Task.FromResult(true);
+        return Task.FromResult<LockDto?>(existing);
     }
 
     public Task<bool> ReleaseLockAsync(string lockKey, string holderUserId)

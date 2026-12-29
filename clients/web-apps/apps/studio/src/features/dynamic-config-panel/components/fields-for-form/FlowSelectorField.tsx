@@ -31,6 +31,7 @@ const FlowSelectorField = ({
 }: FlowSelectorFieldProps) => {
   const { control } = useFormContext<FieldValues>();
   const { field } = useController({ control, name });
+  const isDisabled = Boolean(disabled) || field.disabled;
   const value = field.value as string | undefined;
   const selectedFlowVersion = useSelectedFlowVersion(value);
   const currentFlowVersionId = useCurrentFlowStore((state) => state.currentFlow.versionId);
@@ -59,12 +60,13 @@ const FlowSelectorField = ({
       filters={undefined}
       selectedItem={selectedFlow}
       onSelect={(flow) => {
+        if (isDisabled) return;
         setPickedFlow(flow);
         field.onChange(flow?.id ?? "");
       }}
       getItemId={(flow) => flow.id}
       getItemLabel={getFlowLabel}
-      disabled={disabled}
+      disabled={isDisabled}
     />
   );
 };

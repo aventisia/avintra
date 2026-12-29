@@ -1,6 +1,6 @@
 import { FieldHelpPopover } from "@avplatform/ui/form";
 import { ArrowsLeftRightIcon, WaveformIcon } from "@phosphor-icons/react";
-import { useController } from "react-hook-form";
+import { useController, useFormContext } from "react-hook-form";
 
 import { ConfigFieldCount, ResourceList } from "@/features/dynamic-config-panel";
 
@@ -33,6 +33,8 @@ export const VoiceHandoverSection = () => (
 );
 
 const Agent2AgentStage = () => {
+  const { formState } = useFormContext();
+  const readOnly = formState.disabled;
   const { field } = useController({ name: VOICE_FIELDS.managerAgents });
   const { field: legacyField } = useController({ name: VOICE_FIELDS.managerAgent });
   const targets = normalizeManagerTargets(field.value, legacyField.value);
@@ -41,6 +43,7 @@ const Agent2AgentStage = () => {
   // IMPORTANT NOTE: the legacy key is updated with the array so clearing the last
   // agent cannot re-read the old value on the next save.
   const updateTargets = (next: string[]) => {
+    if (readOnly) return;
     field.onChange(next);
     legacyField.onChange(next[0] ?? "");
   };
@@ -77,6 +80,7 @@ const Agent2AgentStage = () => {
         tone="sky"
         noun={["agent", "agents"]}
         emptyHint="No agents attached yet."
+        disabled={readOnly}
       />
       {isError && (
         <p role="alert" className="text-hint text-bad">

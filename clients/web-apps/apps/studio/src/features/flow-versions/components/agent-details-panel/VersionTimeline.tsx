@@ -12,7 +12,6 @@ import { useOpenFlow } from "@/features/flows-popover/hooks/useOpenFlow";
 import { AGENT_HISTORY_PATH } from "@/features/version-history";
 import { useFetchVersionHistoryList } from "@/features/version-history/hooks/useFetchVersionHistoryList";
 import { useCarryParams } from "@/features/version-history/hooks/useForwardQueryParams";
-import { useIsAutomationAgent } from "@/hooks/useIsAutomationAgent.hook";
 
 import { AGENT_DETAILS_PANEL_ID } from "../../constants";
 import { FlowVersionDto } from "../../dtos/flow-version-dto";
@@ -55,7 +54,6 @@ const ChangeHistoryButton = () => {
  * agent's creation. The viewed version carries the canvas selection ring.
  */
 export const VersionTimeline = ({ versions, isLoading }: VersionTimelineProps) => {
-  const isAutomationAgent = useIsAutomationAgent();
   const oldest = versions?.[versions.length - 1];
 
   return (
@@ -69,7 +67,7 @@ export const VersionTimeline = ({ versions, isLoading }: VersionTimelineProps) =
             </span>
           ) : null}
         </h3>
-        {isAutomationAgent && <ChangeHistoryButton />}
+        <ChangeHistoryButton />
       </div>
       {isLoading ? (
         <div className="space-y-2 pl-9">

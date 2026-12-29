@@ -46,6 +46,7 @@ type Actions = {
   setPresence: (presence: PresenceDto[]) => void;
   upsertLock: (lock: LockDto) => void;
   removeLock: (lockKey: string) => void;
+  syncFlowLocks: (flowVersionId: string, locks: LockDto[]) => void;
   setFlowActionLock: (lock: FlowActionLockDto) => void;
   clearFlowActionLock: (flowVersionId: string, action: string) => void;
   upsertCursor: (cursor: CursorDto) => void;
@@ -90,6 +91,16 @@ export const useCollaborationStore = create<State & Actions>((set) => ({
     set((state) => {
       const locks = { ...state.locks };
       delete locks[lockKey];
+      return { locks };
+    }),
+
+  syncFlowLocks: (flowVersionId, snapshotLocks) =>
+    set((state) => {
+      const locks = { ...state.locks };
+      for (const [key, lock] of Object.entries(locks)) {
+        if (lock.flowVersionId === flowVersionId) delete locks[key];
+      }
+      for (const lock of snapshotLocks) locks[lock.lockKey] = lock;
       return { locks };
     }),
 

@@ -9,8 +9,10 @@ import { getNodeConfigValidator } from "../utils/node-config-validation.util";
 export const useNodeConfigValidation = (
   form: UseFormReturn<FieldValues>,
   nodeUniqueName: string,
+  enabled = true,
 ) => {
   useEffect(() => {
+    if (!enabled) return;
     const validate = getNodeConfigValidator(nodeUniqueName);
     if (!validate) return;
 
@@ -18,5 +20,5 @@ export const useNodeConfigValidation = (
 
     const subscription = form.watch(() => validate(form));
     return () => subscription.unsubscribe();
-  }, [form, nodeUniqueName]);
+  }, [form, nodeUniqueName, enabled]);
 };

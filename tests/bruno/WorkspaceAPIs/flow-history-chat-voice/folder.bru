@@ -1,0 +1,12 @@
+meta {
+  name: Flow history Chat/Voice per-save
+  seq: 25
+}
+
+docs {
+  # Flow history for Chat and Voice agents (#739 AC5)
+
+  Run the requests in order. Changed saves add one history entry each for
+  ChatAgent and VoiceAgent; an unchanged save adds none. Each request logs in
+  with `MY_EMAIL` and `MY_PWD` and removes the flow it creates.
+}
