@@ -36,6 +36,8 @@ _REALTIME_SAMPLE_RATE = 16000
 _REALTIME_CHUNK_BYTES = 800_000
 _REALTIME_CHUNK_DELAY_SECONDS = 0.05
 _REALTIME_EVENT_QUEUE_SIZE = 256
+_REALTIME_SETTLE_SECONDS = 5.0
+_REALTIME_REPLY_TIMEOUT_SECONDS = 20.0
 
 
 class ElevenLabsSTTProvider(BaseSpeechToTextProvider):
@@ -166,48 +168,46 @@ class ElevenLabsSTTProvider(BaseSpeechToTextProvider):
             options["language_code"] = stt_request.language
         connection = await client.speech_to_text.realtime.connect(options)
 
-        events: asyncio.Queue[tuple[str, object]] = asyncio.Queue(
-            maxsize=_REALTIME_EVENT_QUEUE_SIZE
-        )
-        terminal_queued = False
+        loop = asyncio.get_running_loop()
+        events: asyncio.Queue[tuple[str, object]] = asyncio.Queue()
+        final_commit_at: float | None = None
+        reply_seen = False
 
         def subscribe(kind: str):
             def handler(data=None):
-                nonlocal terminal_queued
-                if kind == "partial":
-                    if not events.full():
-                        events.put_nowait((kind, data))
+                nonlocal reply_seen
+                if kind == "partial" and events.qsize() >= _REALTIME_EVENT_QUEUE_SIZE:
                     return
-                if terminal_queued:
-                    return
-                while events.full():
-                    events.get_nowait()
+                if kind == "committed" and final_commit_at is not None:
+                    reply_seen = True
                 events.put_nowait((kind, data))
-                terminal_queued = True
 
             return handler
 
         async def send_audio():
+            nonlocal final_commit_at
             for offset in range(0, len(audio_bytes), _REALTIME_CHUNK_BYTES):
                 chunk = audio_bytes[offset : offset + _REALTIME_CHUNK_BYTES]
                 await connection.send(
                     {"audio_base_64": base64.b64encode(chunk).decode()}
                 )
                 await asyncio.sleep(_REALTIME_CHUNK_DELAY_SECONDS)
+            final_commit_at = loop.time()
             await connection.commit()
 
         send_task: asyncio.Task | None = None
         try:
             connection.on(RealtimeEvents.PARTIAL_TRANSCRIPT, subscribe("partial"))
             connection.on(RealtimeEvents.COMMITTED_TRANSCRIPT, subscribe("committed"))
-            connection.on(
-                RealtimeEvents.COMMITTED_TRANSCRIPT_WITH_TIMESTAMPS,
-                subscribe("committed"),
-            )
             connection.on(RealtimeEvents.ERROR, subscribe("error"))
             connection.on(RealtimeEvents.CLOSE, subscribe("close"))
 
             send_task = asyncio.create_task(send_audio())
+            # IMPORTANT NOTE: ElevenLabs also commits on its own about every 36 seconds of audio, and no commit
+            # says which request it answers, so read every commit until the session goes quiet or closes.
+            committed = False
+            refused_commit: object = None
+            last_event_at = loop.time()
             while True:
                 if send_task.done() and not send_task.cancelled():
                     send_error = send_task.exception()
@@ -218,18 +218,31 @@ class ElevenLabsSTTProvider(BaseSpeechToTextProvider):
                 try:
                     kind, data = await asyncio.wait_for(events.get(), timeout=0.25)
                 except asyncio.TimeoutError:
+                    if send_task.done():
+                        quiet = loop.time() - max(last_event_at, final_commit_at or 0.0)
+                        if quiet >= (_REALTIME_SETTLE_SECONDS if reply_seen else _REALTIME_REPLY_TIMEOUT_SECONDS):
+                            break
                     continue
+                last_event_at = loop.time()
                 if kind == "partial":
                     yield "partial", _event_text(data)
                 elif kind == "committed":
+                    committed = True
                     yield "committed", _event_text(data)
-                    break
                 elif kind == "error":
-                    raise elevenlabs_sdk.ElevenLabsCallError(
-                        elevenlabs_sdk.readable_error(data, api_key)
-                    )
+                    # IMPORTANT NOTE: ElevenLabs refuses a final commit when an automatic one has just taken the audio.
+                    if not (isinstance(data, dict) and data.get("message_type") == "commit_throttled"):
+                        raise elevenlabs_sdk.ElevenLabsCallError(
+                            elevenlabs_sdk.readable_error(data, api_key)
+                        )
+                    refused_commit = data
+                    reply_seen = True
                 elif kind == "close":
                     break
+            if refused_commit is not None and not committed:
+                raise elevenlabs_sdk.ElevenLabsCallError(
+                    elevenlabs_sdk.readable_error(refused_commit, api_key)
+                )
         finally:
             if send_task is not None:
                 if not send_task.done():

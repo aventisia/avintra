@@ -711,6 +711,8 @@ def _install_realtime(monkeypatch, calls: dict, on_commit) -> None:
         return _Client()
 
     monkeypatch.setattr(sdk, "build_client", build_client)
+    monkeypatch.setattr(stt_module, "_REALTIME_SETTLE_SECONDS", 0.3)
+    monkeypatch.setattr(stt_module, "_REALTIME_REPLY_TIMEOUT_SECONDS", 1.0)
 
 
 def test_legacy_stt_stream_uses_sdk_realtime_and_records_platform_credit(monkeypatch):
@@ -853,6 +855,95 @@ def test_legacy_stt_stream_keeps_a_committed_transcript_before_close(monkeypatch
     assert chunks[-1]["status"] == "completed"
     assert chunks[-1]["output"] == "hello "
     assert billing.posts
+
+
+def _stream_transcript(monkeypatch, on_commit) -> list[dict]:
+    _install_credit(monkeypatch, stt_module)
+    monkeypatch.setattr(
+        stt_module,
+        "settings",
+        SimpleNamespace(ELEVENLABS_API_KEY=KEY, ELEVENLABS_API_URL=BASE),
+    )
+    monkeypatch.setattr(stt_module, "_REALTIME_CHUNK_DELAY_SECONDS", 0)
+    monkeypatch.setattr(ElevenLabsSTTProvider, "get_audio_duration", lambda self, _: 1.0)
+    _install_realtime(monkeypatch, {}, on_commit)
+    job_id = "job-commits"
+
+    async def scenario():
+        stt_providers_manager.active_stt_jobs[job_id] = None
+        try:
+            return [
+                line
+                async for line in ElevenLabsSTTProvider().stream_transcription(
+                    _stt_request(), job_id, _user()
+                )
+            ]
+        finally:
+            stt_providers_manager.active_stt_jobs.pop(job_id, None)
+
+    return [json.loads(line) for line in asyncio.run(scenario())]
+
+
+def test_legacy_stt_stream_keeps_every_commit_including_a_late_one(monkeypatch):
+    def on_commit(handlers):
+        handlers[RealtimeEvents.COMMITTED_TRANSCRIPT]({"text": "first"})
+        asyncio.get_running_loop().call_later(
+            0.1, handlers[RealtimeEvents.COMMITTED_TRANSCRIPT], {"text": "second"}
+        )
+
+    chunks = _stream_transcript(monkeypatch, on_commit)
+
+    assert chunks[-1]["status"] == "completed"
+    assert chunks[-1]["output"] == "first second "
+
+
+def test_legacy_stt_stream_accepts_a_refused_final_commit_after_an_automatic_one(monkeypatch):
+    def on_commit(handlers):
+        handlers[RealtimeEvents.ERROR]({"message_type": "commit_throttled", "error": "Commit ignored"})
+        handlers[RealtimeEvents.COMMITTED_TRANSCRIPT]({"text": "all of it"})
+
+    chunks = _stream_transcript(monkeypatch, on_commit)
+
+    assert chunks[-1]["status"] == "completed"
+    assert chunks[-1]["output"] == "all of it "
+
+
+def test_legacy_stt_stream_reports_a_refused_commit_when_nothing_was_transcribed(monkeypatch):
+    def on_commit(handlers):
+        handlers[RealtimeEvents.ERROR]({"message_type": "commit_throttled", "error": "Commit ignored"})
+
+    chunks = _stream_transcript(monkeypatch, on_commit)
+
+    assert chunks == [{"error": "Commit ignored", "request_id": "job-commits"}]
+
+
+@pytest.mark.parametrize("voice", ["../user", "..", "abc?enable_logging=false", "a/b", "a#b", ""])
+def test_sdk_rejects_a_voice_id_that_would_change_the_url(voice):
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, content=b"audio")
+
+    async def scenario():
+        credentials = {"api_key": KEY, "api_base": BASE}
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            with pytest.raises(sdk.ElevenLabsCallError) as plain:
+                await sdk.synthesize(credentials, "m", "hi", voice, 1.0, http_client=client)
+            with pytest.raises(sdk.ElevenLabsCallError) as streamed:
+                async for _ in sdk.stream_speech(credentials, "m", "hi", voice, 1.0, http_client=client):
+                    pass
+        return plain.value, streamed.value
+
+    for error in asyncio.run(scenario()):
+        assert error.status_code == 400
+        assert error.message == "Invalid ElevenLabs voice ID."
+    assert requests == []
+
+
+def test_sdk_translates_short_voice_names_and_leaves_ids_alone():
+    assert sdk.voice_id_for_alias(" Alloy ") == "21m00Tcm4TlvDq8ikWAM"
+    assert sdk.voice_id_for_alias("JBFqnCBsd6RMkjVDRZzb") == "JBFqnCBsd6RMkjVDRZzb"
 
 
 def test_legacy_stt_stream_error_yields_safe_json_without_the_key(monkeypatch):
