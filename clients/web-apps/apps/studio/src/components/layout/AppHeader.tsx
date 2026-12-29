@@ -6,6 +6,7 @@ import { Tooltip } from "@avplatform/ui/tooltip";
 import { ArrowLeftIcon } from "@phosphor-icons/react";
 import { useShallow } from "zustand/react/shallow";
 
+import { useIsAgentConversationsRoute } from "@/features/agent-conversations";
 import { AvailableCredits } from "@/features/available-credits/AvailableCredits.ee";
 import { Chat } from "@/features/collaboration/components/Chat";
 import { PresenceAvatars } from "@/features/collaboration/components/PresenceAvatars";
@@ -16,7 +17,6 @@ import { FLOW_TYPE_LABELS } from "@/features/flow-versions/constants";
 import { PublishFlow } from "@/features/publish-flow/PublishFlow";
 import SaveFlow from "@/features/react-flow/components/save-flow/SaveFlow";
 import { useIsVersionHistoryRoute } from "@/features/version-history/hooks/useIsVersionHistoryRoute";
-import { useIsVoiceConversationsRoute } from "@/features/voice-conversations";
 import { useReactFlowExtStore } from "@/stores/react-flow-ext-store";
 
 import AgentName from "./AgentName";
@@ -35,8 +35,8 @@ const AppHeader: React.FC = () => {
 
   const isAgentHistory = useIsVersionHistoryRoute();
   const isExecutionLog = useIsExecutionLogsRoute();
-  const isVoiceConversations = useIsVoiceConversationsRoute();
-  const isCanvas = !isAgentHistory && !isExecutionLog && !isVoiceConversations;
+  const isAgentConversations = useIsAgentConversationsRoute();
+  const isCanvas = !isAgentHistory && !isExecutionLog && !isAgentConversations;
   const isPublished = useReactFlowExtStore((state) => state.isPublished);
   const flowType = useReactFlowExtStore((state) => state.flowType);
 

@@ -79,7 +79,6 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({
       }}
       placeholder={placeholder}
       theme={isDark ? "dark" : "light"}
-      contentEditable={disabled}
       aria-disabled={disabled}
       className={cn(
         FIELD_CONTAINER,

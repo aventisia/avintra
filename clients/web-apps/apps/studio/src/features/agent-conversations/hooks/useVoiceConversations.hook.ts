@@ -6,7 +6,12 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import { getHistory } from "../apis/voice-conversations.apis";
+import { getHistory } from "../apis/agent-conversations.apis";
+import {
+  AGENT_CONVERSATIONS_QUERY_KEY,
+  agentConversationsQueryOptions,
+  isVoiceConversation,
+} from "../utils/agent-conversations-query.util";
 import { toVoiceCallActivity } from "../utils/voice-call-activity.util";
 import {
   VOICE_LIVE_POLL_MS,
@@ -14,15 +19,10 @@ import {
   voiceConversationPollMs,
 } from "../utils/voice-conversation-live.util";
 import { toVoiceConversationSummary } from "../utils/voice-conversation.util";
-import {
-  VOICE_CONVERSATIONS_QUERY_KEY,
-  isVoiceConversation,
-  voiceConversationsQueryOptions,
-} from "../utils/voice-conversations-query.util";
 
 export const useVoiceConversations = (flowVersionId: string | undefined, pollWhenIdle = false) =>
   useQuery({
-    ...voiceConversationsQueryOptions(flowVersionId as string),
+    ...agentConversationsQueryOptions(flowVersionId as string),
     enabled: Boolean(flowVersionId),
     refetchInterval: (query) => voiceConversationPollMs(query.state.data, pollWhenIdle),
     select: (response) => response.data.filter(isVoiceConversation).map(toVoiceConversationSummary),
@@ -30,7 +30,7 @@ export const useVoiceConversations = (flowVersionId: string | undefined, pollWhe
 
 export const useVoiceConversationHistory = (conversationId: string | undefined) =>
   useQuery({
-    queryKey: [VOICE_CONVERSATIONS_QUERY_KEY, conversationId, "history"],
+    queryKey: [AGENT_CONVERSATIONS_QUERY_KEY, conversationId, "history"],
     queryFn: () => getHistory(conversationId as string),
     enabled: Boolean(conversationId),
     refetchInterval: (query) =>

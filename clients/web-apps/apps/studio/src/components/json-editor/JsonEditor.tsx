@@ -125,7 +125,6 @@ export const JsonEditor: React.FC<JsonEditorProps> = ({
       }}
       placeholder={placeholder}
       theme={isDark ? "dark" : "light"}
-      contentEditable={disabled}
       aria-disabled={disabled}
       onBlur={handleBlur}
       className={cn(

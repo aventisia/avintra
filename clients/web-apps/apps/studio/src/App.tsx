@@ -8,10 +8,10 @@ import { AppRedirectPage } from "./components/layout/AppRedirectPage";
 import { BUILD_PATH } from "./constants/studio-routes.constant";
 import { EXECUTION_LOG_PATH } from "./features/execution-logs";
 import { AGENT_HISTORY_PATH } from "./features/version-history";
+import { AgentConversationsPage } from "./pages/AgentConversationsPage";
 import { AgentHistoryPage } from "./pages/AgentHistoryPage";
 import { ExecutionLogsPage } from "./pages/ExecutionLogsPage";
 import { FlowPage } from "./pages/FlowPage";
-import { VoiceConversationsPage } from "./pages/VoiceConversationsPage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -46,7 +46,7 @@ const router = createBrowserRouter(
         },
         {
           path: "/agent-conversations",
-          element: <VoiceConversationsPage />,
+          element: <AgentConversationsPage />,
         },
         {
           path: "/page-not-found",
