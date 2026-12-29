@@ -16,7 +16,7 @@ If any command fails, stop at that step and report the exact error.
 
 1. **Check where you are.**
    - The repository root must be a worktree named `wt-<N>` with `<N>` from 1 to 50; the main checkout is the shared baseline and is never deployed to. Otherwise stop. Call `<N>` the slot.
-   - `<n>` is the argument; without one, stop and ask for it. `git branch --show-current` must match `<n>/*`; otherwise stop and name the mismatch.
+   - `<n>` is the argument; without one, stop and ask for it. `git branch --show-current` must match `<n>/*` or be a [shared branch](../BRANCH.md#shared-branch); otherwise stop and name the mismatch.
    - `local-issues/<n>/brief.md` and `local-issues/<n>/e2e-guide.md` must exist in this worktree. A missing guide means `/implement-issue` wrote none: say so and stop.
 
 2. **Pick the services to deploy.** List what the branch changes, committed or not: `git diff --name-only "$(git merge-base origin/main HEAD)"` plus `git ls-files --others --exclude-standard`. Map each path to the `wt-deploy.sh` services below, and union them. Ignore paths outside the table (docs, tests, skills, scripts).
