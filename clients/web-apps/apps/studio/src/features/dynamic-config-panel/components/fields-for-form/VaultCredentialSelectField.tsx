@@ -149,6 +149,11 @@ const VaultCredentialSelectField = ({
                 }}
                 onRefresh={loadOptions}
                 isLoading={isLoading}
+                emptyMessage={
+                  flowId
+                    ? "No credential is available to this agent. In Workspace → Vault, use a credential's Assign agents to add it."
+                    : undefined
+                }
                 disabled={isDisabled}
                 placeholder={placeholder ?? "Select credential"}
                 size={size}

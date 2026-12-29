@@ -349,6 +349,7 @@ build_dotnet() { # src slot service
   envfile="$src/apis/WorcBackend-legacy/$proj/.env.local"
   [ -f "$envfile" ] || die "missing $envfile (run scripts/initial-setup.sh / create-worktree.sh)"
   require_own_databases "$n" "$envfile"
+  [ "$s" != workspace-api ] || build_corsair_configs "$src"
   rm -rf "$stage"
   with_build_lock nice -n 10 dotnet publish "$src/apis/WorcBackend-legacy/$proj/$proj.csproj" -c Release -o "$stage" \
     -p:UseAppHost=false -p:DebugType=None --nologo -v q
@@ -400,6 +401,17 @@ build_corsair() {
   ( cd "$src/apis/corsair"
     stamp_run "npm-corsair" package-lock.json npm ci --force
     with_build_lock nice -n 10 npm run build )
+}
+
+build_corsair_configs() { # src
+  ( cd "$1/apis/corsair"
+    local out="../WorcBackend-legacy/WorkspaceAPIs/Features/CloudConnectors/ConfigFiles/Corsair" want
+    want="$(find package-lock.json src -type f ! -name '*.test.ts' -exec md5sum {} + | sort -k2 | md5sum | cut -d' ' -f1)"
+    [ "$(cat "$out/.generated-from" 2>/dev/null)" != "$want" ] || return 0
+    say "generating the Corsair action configs the Workspace API serves"
+    stamp_run "npm-corsair" package-lock.json npm ci --force
+    with_build_lock nice -n 10 npm run generate:configs >/dev/null
+    echo "$want" >"$out/.generated-from" )
 }
 
 record() { # slot service src
