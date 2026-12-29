@@ -2,64 +2,15 @@
 from __future__ import annotations
 
 import httpx
-from openai import AsyncOpenAI, DefaultAsyncHttpxClient, OpenAIError
+from openai import AsyncOpenAI, OpenAIError
 
 from app.core.config import settings
-from app.features.custom_tools.url_guard import UnsafeUrlError, resolve_public_addresses_async
+from app.features.custom_tools.custom_tool_executor import PublicHostTransport
 from app.features.llm_providers.llm_providers_utils import extract_error_message
-from app.utils.errors import one_line, redact_secrets
+from app.utils.errors import MAX_ERROR_MESSAGE_CHARS, one_line, redact_secrets
 
 GENERATION_TIMEOUT_SECONDS = 600.0
 EMBEDDING_TIMEOUT_SECONDS = 300.0
-
-
-class _PublicAddressBackend:
-    """Wrap a connection backend so every connect resolves and pins a validated public address."""
-
-    def __init__(self, backend) -> None:
-        self._backend = backend
-
-    async def connect_tcp(
-        self,
-        host: str,
-        port: int,
-        timeout: float | None = None,
-        local_address: str | None = None,
-        socket_options=None,
-    ):
-        addresses = await resolve_public_addresses_async(host)
-        last_error: Exception | None = None
-        for address in addresses:
-            try:
-                return await self._backend.connect_tcp(
-                    str(address),
-                    port,
-                    timeout=timeout,
-                    local_address=local_address,
-                    socket_options=socket_options,
-                )
-            except Exception as error:
-                last_error = error
-        raise UnsafeUrlError("The upstream host could not be reached.") from last_error
-
-    def __getattr__(self, name: str):
-        return getattr(self._backend, name)
-
-
-def _pin_public_client(client) -> None:
-    transports = [getattr(client, "_transport", None)]
-    mounts = getattr(client, "_mounts", None)
-    if isinstance(mounts, dict):
-        transports.extend(transport for transport in mounts.values() if transport is not None)
-    seen: set[int] = set()
-    for transport in transports:
-        if transport is None or id(transport) in seen:
-            continue
-        seen.add(id(transport))
-        pool = getattr(transport, "_pool", None)
-        backend = getattr(pool, "_network_backend", None)
-        if backend is not None and not isinstance(backend, _PublicAddressBackend):
-            pool._network_backend = _PublicAddressBackend(backend)
 
 
 def validate_base_url(base_url: str) -> str:
@@ -95,10 +46,13 @@ def build_client(
     # IMPORTANT NOTE: the stored URL receives the customer's key, so a redirect must never forward it to another address.
     # IMPORTANT NOTE: a passed http_client must not follow redirects and must pin public addresses, and closing this OpenAI client closes it, so never close one built on a shared pool.
     # IMPORTANT NOTE: environment proxies are disabled so the public-address guard always validates and connects to the target host, never a proxy that could reach internal hosts.
+    # IMPORTANT NOTE: the guard transport is an `httpx` one, so the client must be `httpx` too, not the library's default `httpx2` client.
     if http_client is None:
-        http_client = DefaultAsyncHttpxClient(follow_redirects=False, trust_env=False)
-        # IMPORTANT NOTE: text/embedding customer URLs use the same public-address guard as discovery so a customer credential cannot reach internal hosts.
-        _pin_public_client(http_client)
+        http_client = httpx.AsyncClient(
+            transport=PublicHostTransport(verify=settings.SSL_VERIFY),
+            follow_redirects=False,
+            trust_env=False,
+        )
     client = AsyncOpenAI(
         api_key=key,
         admin_api_key="",
@@ -133,3 +87,16 @@ def response_dict(response) -> dict:
     if callable(dump):
         return dump(mode="json")
     raise TypeError(f"Unsupported response type: {type(response).__name__}")
+
+
+def raise_if_failed(response_data: dict) -> None:
+    """Raise when OpenRouter reports a failed generation inside an HTTP 200 reply."""
+    choices = response_data.get("choices") or []
+    choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+    error = response_data.get("error") or choice.get("error")
+    if not error and choice.get("finish_reason") != "error":
+        return
+    message = error.get("message") if isinstance(error, dict) else error
+    if not isinstance(message, str) or not message.strip() or len(message) > MAX_ERROR_MESSAGE_CHARS:
+        message = "OpenRouter could not complete the request."
+    raise RuntimeError(message)

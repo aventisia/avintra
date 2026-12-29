@@ -23,16 +23,18 @@ Run from ``apis/llmpipeline``:
 """
 
 import asyncio
+import ipaddress
 import json
 import socket
 import time
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpcore
 import httpx
 import pytest
 
-from app.features.custom_tools import url_guard
+from app.features.custom_tools import custom_tool_executor, url_guard
 from app.features.custom_tools.vault_credential_client import (
     UnsupportedCredentialTypeError,
     apply_credential_auth,
@@ -1086,3 +1088,28 @@ def test_build_langchain_tool_returns_named_invocable_tool():
 
     assert langchain_tool.name == "weather_getWeather"
     assert langchain_tool.description == "Get weather"
+
+
+@pytest.mark.parametrize("working", ["93.184.216.35", None])
+def test_pinned_backend_tries_the_next_address_when_one_cannot_be_connected(monkeypatch, working):
+    tried = []
+
+    async def resolve(_host):
+        return [ipaddress.ip_address("93.184.216.34"), ipaddress.ip_address("93.184.216.35")]
+
+    async def connect(_self, host, _port, **_kwargs):
+        tried.append(host)
+        if host != working:
+            raise httpcore.ConnectError("unreachable")
+        return "stream"
+
+    monkeypatch.setattr(custom_tool_executor, "resolve_public_addresses_async", resolve)
+    monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect)
+    backend = custom_tool_executor._PinnedNetworkBackend()
+
+    if working:
+        assert asyncio.run(backend.connect_tcp("gateway.example.com", 443)) == "stream"
+    else:
+        with pytest.raises(httpcore.ConnectError):
+            asyncio.run(backend.connect_tcp("gateway.example.com", 443))
+    assert tried == ["93.184.216.34", "93.184.216.35"]

@@ -12,7 +12,14 @@ from app.features.litellm.core.credentials import resolve_credentials
 from app.features.litellm.core.schemas import LLMGenerationRequest
 from app.utils.errors import one_line
 
-from .sdk import GENERATION_TIMEOUT_SECONDS, _model_name, build_client, readable_error, response_dict
+from .sdk import (
+    GENERATION_TIMEOUT_SECONDS,
+    _model_name,
+    build_client,
+    raise_if_failed,
+    readable_error,
+    response_dict,
+)
 
 _LITELLM_FILE_KEYS = frozenset({"format", "detail", "video_metadata"})
 _LITELLM_IMAGE_URL_KEYS = frozenset({"format", "video_metadata"})
@@ -165,11 +172,13 @@ async def generate(req: LLMGenerationRequest, messages: list[dict], response_for
             response = await client.chat.completions.create(
                 **_chat_kwargs(req, messages, response_format, stream=False)
             )
+        response_data = response_dict(response)
+        raise_if_failed(response_data)
     except HTTPException:
         raise
     except Exception as error:
         raise _provider_failure(req, error, api_key) from error
-    return _final(response_dict(response))
+    return _final(response_data)
 
 
 async def stream(

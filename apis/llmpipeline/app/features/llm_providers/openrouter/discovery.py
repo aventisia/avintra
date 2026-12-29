@@ -75,6 +75,10 @@ class _CappedTransport(httpx.AsyncBaseTransport):
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         response = await self._transport.handle_async_request(request)
+        if response.status_code >= 300:
+            # IMPORTANT NOTE: the client reads and decompresses an error body in full, past the size cap; only the status is used, so drop the body.
+            await response.aclose()
+            return httpx.Response(response.status_code, request=request)
         if response.stream is not None:
             response.stream = _CappedAsyncByteStream(response.stream)
         return response
