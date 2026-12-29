@@ -26,8 +26,9 @@ type VoiceOpeningFieldsProps = {
 
 /** Who speaks first, and the introduction when the agent does. */
 export const VoiceOpeningFields = ({ renderField }: VoiceOpeningFieldsProps) => {
-  const { watch, setValue } = useFormContext();
+  const { watch, setValue, formState } = useFormContext();
   const firstSpeaker = (watch(VOICE_FIELDS.firstSpeaker) as string | undefined) ?? "human";
+  const readOnly = formState.disabled;
 
   return (
     <>
@@ -35,7 +36,11 @@ export const VoiceOpeningFields = ({ renderField }: VoiceOpeningFieldsProps) => 
         legend={<span className="text-hint font-semibold text-ink-2">Who speaks first</span>}
         value={firstSpeaker}
         options={SPEAKER_OPTIONS}
-        onChange={(value) => setValue(VOICE_FIELDS.firstSpeaker, value, { shouldDirty: true })}
+        disabled={readOnly}
+        onChange={(value) => {
+          if (readOnly) return;
+          setValue(VOICE_FIELDS.firstSpeaker, value, { shouldDirty: true });
+        }}
       />
 
       {firstSpeaker === "ai" && renderField(VOICE_FIELDS.introduction)}

@@ -15,7 +15,7 @@ export const useFetchVersionHistoryList = () => {
   const currVersionId = searchParams.get("v") || "";
 
   // Get flows using react query
-  const { data, isFetching, isLoading, isError, error } = useQuery({
+  const { data, isFetching, isLoading, isError, error, refetch } = useQuery({
     ...agentHistoryQueryOptions(currVersionId),
     enabled: !!currVersionId,
   });
@@ -26,5 +26,5 @@ export const useFetchVersionHistoryList = () => {
   }, [error, isError]);
 
   // Return isFetching and isLoading flag
-  return { data, isFetching, isLoading };
+  return { data, isFetching, isLoading, isError, refetch };
 };

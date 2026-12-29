@@ -14,12 +14,19 @@ interface SkillsConfigFieldProps {
   name: string;
   /** Renders the body without its card, for a host that frames it. */
   hideGroup?: boolean;
+  /** Disables every control (read-only history). */
+  disabled?: boolean;
 }
 
-const SkillsConfigField = ({ name, hideGroup = false }: SkillsConfigFieldProps) => {
+const SkillsConfigField = ({
+  name,
+  hideGroup = false,
+  disabled = false,
+}: SkillsConfigFieldProps) => {
   const skillsFieldName = `${name}.skills` as FieldPath<FieldValues>;
 
-  const { control } = useFormContext();
+  const { control, formState } = useFormContext();
+  const readOnly = disabled || formState.disabled;
   const attached = useWatch({ control, name: skillsFieldName });
   const attachedCount = Array.isArray(attached) ? attached.length : 0;
 
@@ -42,6 +49,7 @@ const SkillsConfigField = ({ name, hideGroup = false }: SkillsConfigFieldProps) 
       tone="teal"
       noun={["skill", "skills"]}
       emptyHint="No skills attached yet."
+      disabled={readOnly}
     />
   );
 

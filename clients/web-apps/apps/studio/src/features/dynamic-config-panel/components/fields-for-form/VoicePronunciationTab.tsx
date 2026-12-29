@@ -76,6 +76,7 @@ export const VoicePronunciationTab = () => {
     name: [PRONUNCIATION_TOGGLE_NAME, PRONUNCIATION_FIELD_NAME],
   });
   const providerNote = usePronunciationProviderNote();
+  const readOnly = formState.disabled;
 
   if (!nodeName || nodeName !== VOICE_AGENT_NODE_NAME) {
     return null;
@@ -120,7 +121,11 @@ export const VoicePronunciationTab = () => {
       }
     >
       <div className={cn("space-y-2", !isEnabled && "hidden")}>
-        <VoicePronunciationField name={PRONUNCIATION_FIELD_NAME} disabled={!isEnabled} size="sm" />
+        <VoicePronunciationField
+          name={PRONUNCIATION_FIELD_NAME}
+          disabled={!isEnabled || readOnly}
+          size="sm"
+        />
         {providerNote && (
           <p className="flex items-center gap-1.5 text-hint text-muted-foreground">
             <InfoIcon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -138,7 +143,11 @@ const PronunciationToggle = () => {
     <Switch
       size="sm"
       checked={field.value === true}
-      onCheckedChange={field.onChange}
+      onCheckedChange={(checked) => {
+        if (field.disabled) return;
+        field.onChange(checked);
+      }}
+      disabled={field.disabled}
       aria-label="Use custom pronunciations"
     />
   );

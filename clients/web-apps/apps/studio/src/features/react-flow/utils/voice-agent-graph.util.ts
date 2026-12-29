@@ -1,4 +1,5 @@
-import { Edge, Node, Position } from "@xyflow/react";
+import { Position } from "@xyflow/react";
+import type { Edge, Node } from "@xyflow/react";
 
 import { FlowVariablesObjectType } from "@/types/flow-variables-object-type";
 import { NodeDataType, NodeInputType, NodeOutputType } from "@/types/node-data-type";

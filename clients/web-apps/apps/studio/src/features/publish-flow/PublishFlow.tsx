@@ -6,7 +6,7 @@ import { Tooltip } from "@avplatform/ui/tooltip";
 import { deepParse } from "@avplatform/ui/utils";
 import { RocketIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Edge, Node, Viewport } from "@xyflow/react";
+import type { Edge, Node, Viewport } from "@xyflow/react";
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 

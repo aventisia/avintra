@@ -142,11 +142,16 @@ public class AgentBuilderHub : Hub
     }
 
     /// <summary>
-    /// Extends the TTL of a lock held by the current user (heartbeat while actively editing).
+    /// Extends the TTL of a lock held by the current user (heartbeat while actively editing)
+    /// and broadcasts the refreshed expiry so collaborators keep showing the live lock.
     /// </summary>
     public async Task<bool> RefreshLock(string lockKey)
     {
-        return await _collaborationStore.RefreshLockAsync(lockKey, HolderId);
+        var refreshed = await _collaborationStore.RefreshLockAsync(lockKey, HolderId);
+        if (refreshed == null) return false;
+
+        await Clients.Group(refreshed.FlowVersionId.ToString()).SendAsync("LockAcquired", refreshed);
+        return true;
     }
 
     /// <summary>

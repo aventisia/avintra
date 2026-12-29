@@ -143,6 +143,7 @@ export const useCollaboration = () => {
   const setPresence = useCollaborationStore((state) => state.setPresence);
   const upsertLock = useCollaborationStore((state) => state.upsertLock);
   const removeLock = useCollaborationStore((state) => state.removeLock);
+  const syncFlowLocks = useCollaborationStore((state) => state.syncFlowLocks);
   const setFlowActionLock = useCollaborationStore((state) => state.setFlowActionLock);
   const clearFlowActionLock = useCollaborationStore((state) => state.clearFlowActionLock);
   const upsertCursor = useCollaborationStore((state) => state.upsertCursor);
@@ -179,7 +180,9 @@ export const useCollaboration = () => {
     connection.on("CollaborationSnapshot", (snapshot: CollaborationSnapshotDto) => {
       if (!isMounted) return;
       setPresence(snapshot.presence ?? []);
-      (snapshot.locks ?? []).forEach((lock) => upsertLock(lock));
+      if (flowVersionIdRef.current) {
+        syncFlowLocks(flowVersionIdRef.current, snapshot.locks ?? []);
+      }
     });
 
     connection.on("LockAcquired", (lock: LockDto) => {
@@ -279,6 +282,16 @@ export const useCollaboration = () => {
 
     return () => {
       isMounted = false;
+      const localEmail = useUserSessionStore.getState().userSession?.email;
+      const heldLocks = Object.values(useCollaborationStore.getState().locks).filter(
+        (lock) =>
+          lock.holderUserId === localEmail && lock.flowVersionId === flowVersionIdRef.current,
+      );
+      // IMPORTANT NOTE: release explicitly before stopping the connection; the server also
+      // releases on disconnect, but this avoids leaving locks until the stop completes or TTL.
+      heldLocks.forEach((lock) => {
+        connection?.invoke("ReleaseLock", lock.lockKey, lock.flowVersionId).catch(() => undefined);
+      });
       if (flowVersionIdRef.current) {
         connection?.invoke("LeaveFlow", flowVersionIdRef.current).catch(() => undefined);
       }
@@ -300,7 +313,7 @@ export const useCollaboration = () => {
   const displayName = userSession ? getUserDisplayName(userSession) : undefined;
 
   const acquireLock = useCallback(
-    async (targetType: LockTargetType, targetId: string) => {
+    async (targetType: LockTargetType, targetId: string, options?: { force?: boolean }) => {
       const connection = connectionRef.current;
       if (!connection || !flowVersionIdRef.current) return null;
 
@@ -309,7 +322,7 @@ export const useCollaboration = () => {
       // Skip if a lock already exists for this key (the store already reflects it,
       // whether held by us or another user). Prevents redundant hub calls + store churn.
       const existing = useCollaborationStore.getState().locks[lockKey];
-      if (existing) {
+      if (existing && !options?.force) {
         return existing;
       }
 
@@ -335,13 +348,13 @@ export const useCollaboration = () => {
     [userSession?.email, displayName, upsertLock],
   );
 
-  const refreshLock = useCallback(async (lockKey: string) => {
+  const refreshLock = useCallback(async (lockKey: string): Promise<boolean> => {
     const connection = connectionRef.current;
-    if (!connection) return;
+    if (!connection) return false;
     try {
-      await connection.invoke("RefreshLock", lockKey);
+      return await connection.invoke<boolean>("RefreshLock", lockKey);
     } catch {
-      // ignore
+      return false;
     }
   }, []);
 

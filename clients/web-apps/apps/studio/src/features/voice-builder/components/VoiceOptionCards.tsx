@@ -21,6 +21,8 @@ type VoiceOptionCardsProps = {
   value: string;
   options: readonly VoiceOption[];
   onChange: (value: string) => void;
+  /** Disables choosing another option (read-only history). */
+  disabled?: boolean;
   /** Extra content at each card's right, such as a glyph of what the option runs. */
   renderTrailing?: (value: string, isSelected: boolean) => ReactNode;
 };
@@ -31,12 +33,13 @@ export const VoiceOptionCards = ({
   value,
   options,
   onChange,
+  disabled,
   renderTrailing,
 }: VoiceOptionCardsProps) => {
   const name = useId();
 
   return (
-    <fieldset className="min-w-0">
+    <fieldset className="min-w-0" disabled={disabled}>
       <legend className="mb-2.5">{legend}</legend>
       <div className="grid gap-3 sm:grid-cols-2">
         {options.map(({ value: optionValue, label, description, Icon }) => {
@@ -49,6 +52,7 @@ export const VoiceOptionCards = ({
                 OPTION_CARD_FOCUS_WITHIN,
                 "flex cursor-pointer items-center gap-3 p-3",
                 isSelected ? OPTION_CARD_SELECTED : OPTION_CARD_IDLE,
+                disabled && "cursor-not-allowed opacity-50",
               )}
             >
               <input
@@ -56,7 +60,11 @@ export const VoiceOptionCards = ({
                 name={name}
                 value={optionValue}
                 checked={isSelected}
-                onChange={() => onChange(optionValue)}
+                disabled={disabled}
+                onChange={() => {
+                  if (disabled) return;
+                  onChange(optionValue);
+                }}
                 className="sr-only"
               />
               <IconTile

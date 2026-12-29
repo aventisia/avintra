@@ -47,7 +47,7 @@ export const useVoiceSelectionReset = ({
   voicesReady,
   isDirty,
 }: VoiceSelectionResetOptions) => {
-  const { setValue } = useFormContext();
+  const { setValue, formState } = useFormContext();
   const [clearedNote, setClearedNote] = useState<string | null>(null);
   const previousRef = useRef<VoiceSelection | null>(null);
   const validatedLanguagesKeyRef = useRef<string | null>(null);
@@ -69,6 +69,7 @@ export const useVoiceSelectionReset = ({
   const voiceField = fields.voice;
 
   useEffect(() => {
+    if (formState.disabled) return;
     const previous = previousRef.current;
     let effective: VoiceSelection = { ...current };
     let nextNote: string | null | undefined;
@@ -212,6 +213,7 @@ export const useVoiceSelectionReset = ({
     voicesReady,
     languageField,
     voiceField,
+    formState.disabled,
     setValue,
     identityKey,
   ]);

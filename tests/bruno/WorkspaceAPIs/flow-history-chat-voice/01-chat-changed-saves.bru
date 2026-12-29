@@ -1,0 +1,144 @@
+meta {
+  name: Chat agent changed saves add history entries
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/flow-version-history/{{CHAT_HISTORY_VERSION_ID}}/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{CHAT_HISTORY_TOKEN}}
+}
+
+script:pre-request {
+  const workspaceBase = bru.getEnvVar("WORKSPACE_API_BASE_URL");
+  const login = await bru.sendRequest({
+    url: `${bru.getEnvVar("ACCOUNTS_API_BASE_URL")}/auth/login`,
+    method: "POST",
+    data: { email: bru.getEnvVar("MY_EMAIL"), pwd: bru.getEnvVar("MY_PWD") },
+  });
+  const token = login?.data?.data?.accessToken;
+  if (!token) throw new Error("Login failed; set MY_EMAIL and MY_PWD");
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+
+  const graph = (prompt) => JSON.stringify({
+    nodes: [
+      {
+        id: "chat-agent-node",
+        type: "aiNode",
+        position: { x: 0, y: 0 },
+        data: {
+          type: "aiNode",
+          category: "AI",
+          name: "CreateConversationAIAgent",
+          label: "Chat Agent",
+          description: "Chat agent history check",
+          inputs: [{ key: "__Prompt__Conversation", value: prompt }],
+          outputs: [],
+        },
+      },
+    ],
+    edges: [],
+    viewport: { x: 0, y: 0, zoom: 1 },
+    defaultActions: [],
+  });
+
+  const flow = await bru.sendRequest({
+    url: `${workspaceBase}/flow`,
+    method: "POST",
+    headers,
+    data: {
+      type: "ChatAgent",
+      name: `History chat ${Date.now()}`,
+      description: "Flow history rule check for a chat agent",
+    },
+  });
+  const flowId = flow?.data?.data?.id;
+  if (!flowId) throw new Error("Could not create the ChatAgent flow: " + JSON.stringify(flow?.data));
+
+  const version = await bru.sendRequest({
+    url: `${workspaceBase}/flow-version/create`,
+    method: "POST",
+    headers,
+    data: { flowId },
+  });
+  const versionId = version?.data?.data?.id;
+  if (!versionId) {
+    throw new Error("Could not create the ChatAgent version: " + JSON.stringify(version?.data));
+  }
+
+  const save = async (reactFlowObject) => {
+    const response = await bru.sendRequest({
+      url: `${workspaceBase}/flow/save`,
+      method: "PUT",
+      headers,
+      data: { id: flowId, versionId, thumbnail: "none", reactFlowObject, inputOutputObject: "" },
+    });
+    if (response?.status !== 200) {
+      throw new Error("ChatAgent save failed: " + JSON.stringify(response?.data ?? response));
+    }
+    return response;
+  };
+
+  await save(graph("first chat prompt"));
+  await save(graph("first chat prompt"));
+  await save(graph("second chat prompt"));
+
+  const list = await bru.sendRequest({
+    url: `${workspaceBase}/flow-version-history/${versionId}/list`,
+    method: "GET",
+    headers,
+  });
+  const entries = list?.data?.data ?? [];
+  if (entries.length !== 2) {
+    throw new Error("Expected 2 ChatAgent history entries, got " + JSON.stringify(entries));
+  }
+
+  const latest = await bru.sendRequest({
+    url: `${workspaceBase}/flow-version-history/${entries[0].id}`,
+    method: "GET",
+    headers,
+  });
+  const older = await bru.sendRequest({
+    url: `${workspaceBase}/flow-version-history/${entries[1].id}`,
+    method: "GET",
+    headers,
+  });
+
+  bru.setVar("CHAT_HISTORY_FLOW_ID", flowId);
+  bru.setVar("CHAT_HISTORY_VERSION_ID", versionId);
+  bru.setVar("CHAT_HISTORY_TOKEN", token);
+  bru.setVar("CHAT_HISTORY_LATEST", latest?.data?.data?.reactFlowObject);
+  bru.setVar("CHAT_HISTORY_OLDER", older?.data?.data?.reactFlowObject);
+}
+
+tests {
+  test("two changed saves add two entries and an unchanged save adds none", function() {
+    const entries = res.getBody()?.data ?? [];
+    expect(entries.length).to.equal(2);
+  });
+
+  test("the newest entry holds the latest changed settings", function() {
+    expect(bru.getVar("CHAT_HISTORY_LATEST")).to.include("second chat prompt");
+    expect(bru.getVar("CHAT_HISTORY_OLDER")).to.include("first chat prompt");
+  });
+}
+
+script:post-response {
+  const flowId = bru.getVar("CHAT_HISTORY_FLOW_ID");
+  if (!flowId) return;
+  await bru.sendRequest({
+    url: `${bru.getEnvVar("WORKSPACE_API_BASE_URL")}/flow/${flowId}`,
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${bru.getVar("CHAT_HISTORY_TOKEN")}` },
+  });
+}
+
+docs {
+  > Saves a first change, the same content again, then a second change, and asserts the ChatAgent
+  > version has two history entries with the newest content first. Removes its flow afterwards.
+}

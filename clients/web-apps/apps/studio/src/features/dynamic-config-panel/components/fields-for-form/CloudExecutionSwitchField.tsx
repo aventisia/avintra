@@ -35,7 +35,7 @@ const CloudExecutionSwitchField = ({
   dependsOn,
   disabled,
 }: CloudExecutionSwitchFieldProps) => {
-  const { control, setValue } = useFormContext<FieldValues>();
+  const { control, setValue, formState } = useFormContext<FieldValues>();
   const watchedDependency = useWatch({
     control,
     name: (dependsOn ?? name) as FieldPath<FieldValues>,
@@ -48,8 +48,9 @@ const CloudExecutionSwitchField = ({
   const isUnsupported = Boolean(flowVersionId) && !supportsCloud;
 
   useEffect(() => {
-    if (!supportsCloud && value) setValue(name, false);
-  }, [supportsCloud, value, name, setValue]);
+    if (formState.disabled || !supportsCloud || !value) return;
+    setValue(name, false);
+  }, [formState.disabled, supportsCloud, value, name, setValue]);
 
   return (
     <SwitchField
@@ -57,7 +58,7 @@ const CloudExecutionSwitchField = ({
       label={label || ""}
       description={isUnsupported ? CLOUD_UNSUPPORTED_DESCRIPTION : description || ""}
       size="sm"
-      disabled={disabled || !supportsCloud}
+      disabled={disabled || formState.disabled || !supportsCloud}
     />
   );
 };
