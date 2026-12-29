@@ -45,13 +45,16 @@ class FakeRuntime:
         self.files: dict[tuple[str, str], bytes] = {}
         self.hang = False
         self.created = 0
+        self.offline: list[str] = []
 
-    async def create(self, session_key):
+    async def create(self, session_key, *, offline=False):
         if self.fail_create:
             raise SandboxUnavailable("docker down")
         self.created += 1
         container_id = f"c{self.created:011d}" + "0" * 52
         self.containers[container_id] = {"session_key": session_key}
+        if offline:
+            self.offline.append(container_id)
         return container_id
 
     async def list_sandboxes(self):

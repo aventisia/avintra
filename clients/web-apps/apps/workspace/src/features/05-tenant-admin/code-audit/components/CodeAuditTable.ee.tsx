@@ -18,6 +18,7 @@ import {
   getOutcomeBadgeVariant,
   getOutcomeLabel,
   getPersonName,
+  getSourceLabel,
 } from "../utils/code-audit.util.ee";
 
 type CodeAuditTableProps = {
@@ -72,7 +73,7 @@ export const CodeAuditTable = ({
           <TableExtRow>
             <TableExtHead>When</TableExtHead>
             <TableExtHead>Person</TableExtHead>
-            <TableExtHead>Conversation</TableExtHead>
+            <TableExtHead>Conversation or automation</TableExtHead>
             <TableExtHead>Outcome</TableExtHead>
             <TableExtHead>Duration</TableExtHead>
             <TableExtHead>Files</TableExtHead>
@@ -95,8 +96,11 @@ export const CodeAuditTable = ({
                 <span title={row.userName ?? undefined}>{getPersonName(row)}</span>
               </TableExtCell>
               <TableExtCell className="max-w-64">
-                <span className="block truncate" title={row.conversationTitle ?? undefined}>
-                  {row.conversationTitle || row.conversationId || "—"}
+                <span
+                  className="block truncate"
+                  title={row.jobId ? `Run ${row.jobId}` : (row.conversationTitle ?? undefined)}
+                >
+                  {getSourceLabel(row)}
                 </span>
               </TableExtCell>
               <TableExtCell>

@@ -63,6 +63,17 @@ export const getPersonName = (
   return row.userId;
 };
 
+/** Names where the code came from: the automation, or else the conversation. */
+export const getSourceLabel = (
+  row: Pick<
+    CodeAuditEntryRowDto | CodeAuditEntryDetailDto,
+    "automationName" | "jobId" | "conversationTitle" | "conversationId"
+  >,
+): string => {
+  if (row.jobId) return `Automation: ${row.automationName || row.jobId}`;
+  return row.conversationTitle || row.conversationId || "—";
+};
+
 /** Returns the human label for a run outcome. */
 export const getOutcomeLabel = (outcome: string): string =>
   CODE_AUDIT_OUTCOME_OPTIONS.find((option) => option.value === outcome)?.label ?? outcome;

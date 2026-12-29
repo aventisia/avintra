@@ -16,6 +16,7 @@ from app.errors_ee import (
     RunsPerMinuteReached,
     SandboxError,
     SandboxLimitReached,
+    SandboxStillWaiting,
     SandboxUnavailable,
     UserSandboxBusy,
     WorkspaceRunsReached,
@@ -33,6 +34,7 @@ WIPE_TIMEOUT_S = 20
 TIMEOUT_EXIT_CODE = 137
 DEPARTED_MEMORY = 256
 ADMISSION_POLL_S = 0.5
+AUTOMATION_WAIT_SLICE_S = 3.0
 # IMPORTANT NOTE: between the sandbox calls of one turn LLM Pipeline downloads and uploads chat files, each with a 60 s
 # timeout; removing a sandbox to make room any sooner than that can lose the files a run just made.
 EVICT_MIN_IDLE_S = 90
@@ -44,6 +46,8 @@ REFUSALS = (
     RunsPerMinuteReached.code,
     WorkspaceRunsReached.code,
     DailyTimeReached.code,
+    "automation_busy",
+    "automation_daily_seconds",
 )
 RUNTIME_NOISE = re.compile(r"^waiting on pid \d+:.*\n?", re.MULTILINE)
 BOOTSTRAP_FRAME = re.compile(
@@ -122,6 +126,10 @@ class SandboxManager:
         self._available_memory = available_memory or ((lambda: None) if remote_docker else host_available_memory)
         self._queue = RunQueue(settings.max_running, settings.workspace_max_running)
         self._limits = UsageLimits(settings.runs_per_minute, settings.workspace_daily_seconds, clock)
+        self._automation_queue = RunQueue(settings.automation_max_running, settings.automation_workspace_max_running)
+        self._automation_limits = UsageLimits(
+            settings.runs_per_minute, settings.automation_workspace_daily_seconds, clock, "automation code"
+        )
         self.swept = False
         self.counters = dict.fromkeys(
             ("creates", "execs", "timeouts", "oom_kills", "reaped", "evictions", "orphans_removed", "errors"), 0
@@ -266,24 +274,85 @@ class SandboxManager:
             self._limits.record_start(session_key)
             session.last_used = started = self._clock()
             try:
-                report = await self._run(session, code, timeout_s)
-            except SandboxError as exc:
-                exc.audit_entry = self._failed_run_entry(audited_context, session, code, exc)
-                raise
-            except Exception as exc:
-                logger.exception("exec failed", extra={"event": "exec_failed", "sandbox_id": session.container_id[:12]})
-                error = SandboxUnavailable("the sandbox failed while running the code")
-                error.audit_entry = self._failed_run_entry(audited_context, session, code, error)
-                raise error from exc
+                report = await self._audited_run(audited_context, session, code, timeout_s)
             finally:
                 self._queue.release(workspace)
                 self._limits.record_seconds(workspace, self._clock() - started)
             session.last_used = self._clock()
+        return report
+
+    async def run_once(
+        self, context: dict, code: str, timeout_s: int, waited_s: float = 0
+    ) -> tuple[ExecReport, int]:
+        """One automation code run in a new offline sandbox, removed when the code ends; also how long this call waited.
+
+        A call waits a few seconds at most and raises SandboxStillWaiting while ``waited_s``, the time the run has
+        already waited, leaves more, so that the caller can check the run is still wanted before asking again.
+        """
+        loop = asyncio.get_running_loop()
+        asked = loop.time()
+        workspace = context["tenant_id"]
+        try:
+            await self._take_automation_slot(workspace, waited_s)
+        except SandboxStillWaiting:
+            raise
+        except DailyTimeReached:
+            self.refusals["automation_daily_seconds"] += 1
+            raise
+        except SandboxLimitReached:
+            self.refusals["automation_busy"] += 1
+            raise
+        try:
+            waited_ms = int((loop.time() - asked) * 1000)
+            # IMPORTANT NOTE: this session is never put in self.sessions, so chat cannot reuse, count or evict it.
+            session_key = secrets.token_hex(32)
+            now = self._clock()
+            session = Session(session_key, await self._runtime.create(session_key, offline=True), now, now, context)
+            try:
+                return await self._audited_run(context, session, code, timeout_s), waited_ms
+            finally:
+                self._automation_limits.record_seconds(workspace, self._clock() - now)
+                await self._drop(session, "finished", announced=True)
+        finally:
+            self._automation_queue.release(workspace)
+
+    async def _take_automation_slot(self, workspace: str, waited_s: float) -> None:
+        loop = asyncio.get_running_loop()
+        asked = loop.time()
+        left = max(0.0, self._settings.automation_queue_wait_s - waited_s)
+        wait_s = min(left, AUTOMATION_WAIT_SLICE_S)
+        self._automation_limits.check_daily(workspace)
+        try:
+            await self._automation_queue.acquire(workspace, wait_s, since=asked - waited_s)
+            try:
+                self._automation_limits.check_daily(workspace)
+                while not self._has_memory():
+                    if loop.time() >= asked + wait_s:
+                        raise SandboxLimitReached(BUSY, "memory")
+                    await asyncio.sleep(min(ADMISSION_POLL_S, asked + wait_s - loop.time()))
+            except BaseException:
+                self._automation_queue.release(workspace)
+                raise
+        except DailyTimeReached:
+            raise
+        except SandboxLimitReached:
+            if left > wait_s:
+                raise SandboxStillWaiting(BUSY) from None
+            raise SandboxLimitReached(BUSY, "max_running") from None
+
+    async def _audited_run(self, context: dict, session: Session, code: str, timeout_s: int) -> ExecReport:
+        try:
+            report = await self._run(session, code, timeout_s)
+        except SandboxError as exc:
+            exc.audit_entry = self._failed_run_entry(context, session, code, exc)
+            raise
+        except Exception as exc:
+            logger.exception("exec failed", extra={"event": "exec_failed", "sandbox_id": session.container_id[:12]})
+            error = SandboxUnavailable("the sandbox failed while running the code")
+            error.audit_entry = self._failed_run_entry(context, session, code, error)
+            raise error from exc
         entry = self._audit.build_entry(
-            context=audited_context,
-            sandbox_id=session.container_id[:12],
-            code=code,
-            result=self._audit_result(report),
+            context=context, sandbox_id=session.container_id[:12], code=code, result=self._audit_result(report)
         )
         return replace(report, audit_entry=entry)
 
@@ -338,6 +407,8 @@ class SandboxManager:
                 "idle": sum(not session.lock.locked() for session in self.sessions.values()),
                 "runs_running": self._queue.running,
                 "runs_waiting": self._queue.waiting + self._admission_waiting,
+                "automation_runs_running": self._automation_queue.running,
+                "automation_runs_waiting": self._automation_queue.waiting,
             },
             counters=self.counters,
             refusals=self.refusals,

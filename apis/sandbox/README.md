@@ -1,6 +1,6 @@
 # Sandbox API
 
-Runs the chat assistant's Python code in one locked-down container per person. Commercial/Enterprise only; off unless
+Runs the chat assistant's Python code in one locked-down container per person, and automations' code in one container per run. Commercial/Enterprise only; off unless
 `SANDBOX_ENABLED=true` and the `sandbox` compose profile is on (see `deploy/docker/HOSTING.md`).
 
 ## Boundary
@@ -38,6 +38,16 @@ Runs the chat assistant's Python code in one locked-down container per person. C
 - Idle for `SANDBOX_IDLE_TTL_S` (3 min; the LLM Pipeline copies the chat's files back into the next sandbox) or older than `SANDBOX_MAX_LIFETIME_S` (4 h): removed by a 30 s reaper.
 - On start, every labelled container is removed; nothing is adopted.
 - `GET /healthz` (no token) checks Docker and that the configured runtime is registered.
+
+## Automation code runs
+
+- `POST /v1/runs` creates a sandbox with no network, runs the code and removes the sandbox. It is never in the session
+  table, so chat cannot reuse, count or evict it, and nothing carries over to another run.
+- Its slots and daily seconds (`SANDBOX_AUTOMATION_*`) are separate from chat's. A call waits at most 3 s for a slot and
+  free memory, then answers `429 still_waiting`; the caller asks again with `waited_s`, the time the run has waited so far,
+  which also keeps its place in the queue. Past `SANDBOX_AUTOMATION_QUEUE_WAIT_S` it is `429 limit_reached`.
+- The caller sends the tenant and user ids of the run. Only LLM Pipeline calls it, after checking that the Workspace API
+  signed the request for a running automation.
 
 ## Capacity
 

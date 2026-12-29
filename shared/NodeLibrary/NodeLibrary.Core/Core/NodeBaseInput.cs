@@ -53,6 +53,32 @@ public class CallerContext
     /// so space-scoped resources resolve. Null means the Central space.
     /// </summary>
     public Guid? SpaceId { get; set; }
+
+    // IMPORTANT NOTE: keep internal; flow templates must not be able to run code.
+    internal Func<string, int, Task<CodeRunResult>>? CodeRunner { get; set; }
 }
 
+/// <summary>
+/// Runs Python in a fresh sandbox for a run, given the code and its time limit in seconds.
+/// Set only for runs on Avintra servers.
+/// </summary>
+public static class CallerCodeRun
+{
+    public static Func<string, int, Task<CodeRunResult>>? GetCodeRunner(this CallerContext caller) => caller.CodeRunner;
 
+    public static void SetCodeRunner(this CallerContext caller, Func<string, int, Task<CodeRunResult>> runner) =>
+        caller.CodeRunner = runner;
+}
+
+/// <summary>
+/// What one code run printed and how it ended. <see cref="Error"/> is set when the code did not run.
+/// </summary>
+public record CodeRunResult(
+    string? Error,
+    string Stdout = "",
+    string Stderr = "",
+    int? ExitCode = null,
+    bool TimedOut = false,
+    bool OomKilled = false,
+    bool OutputLimitHit = false,
+    int WaitedMs = 0);

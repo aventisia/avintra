@@ -35,7 +35,7 @@ public static class CodeAuditHelpers
             return text;
 
         truncated = true;
-        return text[..maxChars];
+        return Cut(text, maxChars);
     }
 
     public static string? NormalizeText(string? text, int maxChars)
@@ -43,8 +43,15 @@ public static class CodeAuditHelpers
         if (string.IsNullOrWhiteSpace(text))
             return null;
 
-        return text.Length > maxChars ? text[..maxChars] : text;
+        text = Storable(text);
+        return text.Length > maxChars ? Cut(text, maxChars) : text;
     }
+
+    // IMPORTANT NOTE: PostgreSQL rejects NUL, and half a surrogate pair cannot be written; either would lose the entry.
+    private static string Storable(string text) => text.Replace("\0", "\\0");
+
+    private static string Cut(string text, int maxChars) =>
+        text[..(char.IsHighSurrogate(text[maxChars - 1]) ? maxChars - 1 : maxChars)];
 
     public static List<string> NormalizeFiles(IEnumerable<string>? files)
     {
@@ -63,6 +70,34 @@ public static class CodeAuditHelpers
         }
 
         return normalized;
+    }
+
+    /// <summary>
+    /// The stored form of one reported run; the caller sets who it belongs to and the normalized outcome.
+    /// </summary>
+    public static CodeAuditEntry ToEntry(InsertCodeAuditEntryDto dto, string outcome)
+    {
+        var codeTruncated = dto.CodeTruncated;
+        var code = Truncate(Storable(dto.Code ?? string.Empty), MaxCodeChars, ref codeTruncated);
+
+        return new CodeAuditEntry
+        {
+            Id = Guid.NewGuid(),
+            SandboxId = NormalizeText(dto.SandboxId, MaxSandboxIdChars),
+            Timestamp = DateTimeOffset.UtcNow,
+            CodeSha256 = ResolveCodeSha256(code),
+            Code = code,
+            CodeTruncated = codeTruncated,
+            Outcome = outcome,
+            ExitCode = dto.ExitCode,
+            TimedOut = dto.TimedOut,
+            OomKilled = dto.OomKilled,
+            OutputLimitHit = dto.OutputLimitHit,
+            DurationMs = dto.DurationMs is >= 0 ? dto.DurationMs : null,
+            WorkspaceReset = dto.WorkspaceReset,
+            Error = NormalizeText(dto.Error, MaxErrorChars),
+            Files = NormalizeFiles(dto.Files),
+        };
     }
 
     public static string ResolveCodeSha256(string code) =>
