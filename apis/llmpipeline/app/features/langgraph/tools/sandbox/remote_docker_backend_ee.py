@@ -12,6 +12,7 @@ from app.features.langgraph.tools.sandbox.backend_ee import (
     ProducedFile,
     SandboxLimitReached,
     SandboxGone,
+    SandboxQuotaReached,
     SandboxRef,
     SandboxSpec,
     SandboxUnavailable,
@@ -21,6 +22,9 @@ from app.features.langgraph.tools.sandbox.session_key_ee import derive_session_k
 
 CONNECT_TIMEOUT_S = 5.0
 WALL_GRACE_S = 30.0
+# IMPORTANT NOTE: the service may hold a run in its queue this long (its MAX_QUEUE_WAIT_S) before running it.
+QUEUE_ALLOWANCE_S = 30.0
+QUOTA_CODES = {"runs_per_minute", "workspace_runs", "workspace_daily_seconds"}
 
 
 class RemoteDockerBackend:
@@ -36,7 +40,8 @@ class RemoteDockerBackend:
                 "tenant_id": spec.tenant_id,
                 "user_id": spec.user_id,
                 "conversation_id": spec.conversation_id,
-            }
+            },
+            "fresh": spec.fresh,
         }
         data = (await self._send("PUT", f"/v1/sessions/{key}", json=body)).json()
         if not data.get("workspace_id"):
@@ -53,7 +58,7 @@ class RemoteDockerBackend:
             "POST",
             f"/v1/sessions/{ref.session_key}/exec",
             json={"code": code, "timeout_s": timeout_s, "workspace_id": ref.workspace_id},
-            timeout=timeout_s + WALL_GRACE_S,
+            timeout=timeout_s + WALL_GRACE_S + QUEUE_ALLOWANCE_S,
         )
         data = response.json()
         return ExecResult(
@@ -109,6 +114,8 @@ def _error_for(response: httpx.Response) -> Exception:
     code = payload.get("code", "")
     if code == "user_busy":
         error = SandboxUserBusy("the user already has a sandbox running code")
+    elif code in QUOTA_CODES:
+        error = SandboxQuotaReached(str(payload.get("message") or "Limit reached: try again later."))
     elif response.status_code == 429 or code == "limit_reached":
         error = SandboxLimitReached("the sandbox limit is reached")
     elif code == "path_not_allowed":

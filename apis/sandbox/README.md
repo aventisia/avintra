@@ -21,9 +21,10 @@ Runs the chat assistant's Python code in one locked-down container per person. C
   (idempotent) and answers a `workspace_id`. When it comes from another conversation than the one the sandbox holds, it is
   refused with `429 user_busy` while code runs. Otherwise leftover processes are killed, `/workspace`, `/tmp` and `/dev/shm`
   are emptied, installed packages (`.pylib`) included, and a new `workspace_id` is issued. A wipe that fails or takes over 20 seconds replaces the container instead. `created` is true when the call started a new
-  workspace, either way. While the workspace has not run code yet the answer also has `previous_end` (`switched`, `reaped` or
-  `lost`) when it replaced an earlier workspace of the same conversation. At most `SANDBOX_MAX_LIVE` (default 2) sandboxes
-  exist; beyond that is `429 limit_reached`. That is a safety limit, not a capacity plan.
+  workspace, either way. With `fresh: true` (Run again) an existing sandbox is wiped the same way even for the same conversation, after the
+  usage limits are checked. While the workspace has not run code yet the answer also has `previous_end` (`switched`, `reaped`, `evicted` or
+  `lost`) when it replaced an earlier workspace of the same conversation. A new sandbox also goes through admission
+  ("Capacity").
 - Exec and the file calls must send the `workspace_id` they were given. After a switch the old one is refused as
   `404 no_such_sandbox`, so a chat that was cleared out never runs in, or reads, the next chat's files. A second exec while
   code runs is refused as `429 user_busy`. Refused calls ran nothing and are not audited. Deploy `sandbox-api` and the LLM
@@ -37,6 +38,20 @@ Runs the chat assistant's Python code in one locked-down container per person. C
 - Idle for `SANDBOX_IDLE_TTL_S` (3 min; the LLM Pipeline copies the chat's files back into the next sandbox) or older than `SANDBOX_MAX_LIFETIME_S` (4 h): removed by a 30 s reaper.
 - On start, every labelled container is removed; nothing is adopted.
 - `GET /healthz` (no token) checks Docker and that the configured runtime is registered.
+
+## Capacity
+
+Settings and defaults are in `deploy/docker/HOSTING.md`, "Capacity and limits". `app/capacity_ee.py` holds the queue and
+limits; all of it is in memory, so there is one `sandbox-api` per Docker host and a restart resets the counts.
+
+- A new sandbox waits its turn (first come, first served) until fewer than `SANDBOX_MAX_LIVE` exist and the host has
+  1 GB free above the reserve. To get there the least recently used sandbox with no call for 90 s, never one holding its
+  lock, is removed (only one per request when memory is what is short). After `SANDBOX_QUEUE_WAIT_S` it is `429 limit_reached`.
+- A run takes one of `SANDBOX_MAX_RUNNING` slots, waiting the same way. A workspace at `SANDBOX_WORKSPACE_MAX_RUNNING` is
+  passed over by the queue and, if it times out, gets `429 workspace_runs`.
+- `429 runs_per_minute` (per person) and `429 workspace_daily_seconds` answer at once, both on a run and before a
+  sandbox is started or cleared. Their `message` names the limit and is shown to people as it is.
+- `GET /metrics` (with the token) is the Prometheus page; it carries no person or workspace.
 
 ## Runtime
 

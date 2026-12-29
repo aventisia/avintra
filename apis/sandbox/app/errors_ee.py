@@ -9,9 +9,25 @@ class SandboxUnavailable(SandboxError):
 class SandboxLimitReached(SandboxError):
     code = "limit_reached"
 
+    def __init__(self, message: str, limit: str | None = None) -> None:
+        super().__init__(message)
+        self.limit = limit or self.code
+
 
 class UserSandboxBusy(SandboxLimitReached):
     code = "user_busy"
+
+
+class RunsPerMinuteReached(SandboxLimitReached):
+    code = "runs_per_minute"
+
+
+class WorkspaceRunsReached(SandboxLimitReached):
+    code = "workspace_runs"
+
+
+class DailyTimeReached(SandboxLimitReached):
+    code = "workspace_daily_seconds"
 
 
 class NoSuchSandbox(SandboxError):
