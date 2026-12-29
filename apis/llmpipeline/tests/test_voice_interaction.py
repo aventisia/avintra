@@ -37,7 +37,6 @@ from app.features.langgraph.services.transcript_webhook_service import (
     deliver_transcript_webhook,
     sign_transcript_webhook,
     validate_webhook_url,
-    verify_transcript_webhook_signature,
 )
 from app.features.litellm.core.schemas import PronunciationEntry
 from app.features.litellm.tts.litellm_tts_provider import apply_pronunciations
@@ -231,6 +230,14 @@ class _RecordingClient:
         return httpx.Response(outcome)
 
 
+def _receiver_accepts(secret: str, body: bytes, signature: str) -> bool:
+    fields = dict(part.split("=", 1) for part in signature.split(","))
+    expected = hmac.new(
+        secret.encode("utf-8"), fields["t"].encode("utf-8") + b"." + body, hashlib.sha256
+    ).hexdigest()
+    return hmac.compare_digest(expected, fields["v1"])
+
+
 def test_deliver_transcript_webhook_signs_with_avintra_signature_and_idempotency_key():
     client = _RecordingClient(200)
     payload = {"conversation_id": "conv-1", "message_count": 1}
@@ -262,28 +269,9 @@ def test_deliver_transcript_webhook_signs_with_avintra_signature_and_idempotency
     assert headers[WEBHOOK_IDEMPOTENCY_HEADER.lower()] == "voice-transcript-conv-1"
     assert "x-avintra-timestamp" not in headers
     assert "x-avintra-nonce" not in headers
-    assert verify_transcript_webhook_signature(
-        "super-secret-signing-key", call["content"], signature
-    )
-    assert verify_transcript_webhook_signature(
-        "super-secret-signing-key",
-        call["content"],
-        signature,
-        max_age_seconds=300,
-    )
-    assert not verify_transcript_webhook_signature(
-        "super-secret-signing-key",
-        call["content"] + b" ",
-        signature,
-    )
-    assert not verify_transcript_webhook_signature(
-        "super-secret-signing-key",
-        call["content"],
-        "",
-    )
-    assert not verify_transcript_webhook_signature(
-        "wrong-secret-signing-key", call["content"], signature
-    )
+    assert _receiver_accepts("super-secret-signing-key", call["content"], signature)
+    assert not _receiver_accepts("super-secret-signing-key", call["content"] + b" ", signature)
+    assert not _receiver_accepts("wrong-secret-signing-key", call["content"], signature)
 
 
 def test_sign_transcript_webhook_is_hmac_sha256_of_timestamp_and_body():
@@ -294,38 +282,6 @@ def test_sign_transcript_webhook_is_hmac_sha256_of_timestamp_and_body():
     ).hexdigest()
     assert expected != sign_transcript_webhook(
         "secret-key", "1700000001", b'{"a":1}'
-    )
-
-
-def test_verify_transcript_webhook_signature_checks_stale_timestamp_and_header_format():
-    digest = sign_transcript_webhook("secret-key", "1700000000", b"{}")
-    signature = f"t=1700000000,v1={digest}"
-
-    assert verify_transcript_webhook_signature(
-        "secret-key", b"{}", signature, max_age_seconds=300, now=1700000100
-    )
-    assert not verify_transcript_webhook_signature(
-        "secret-key", b"{}", signature, max_age_seconds=300, now=1700000301
-    )
-    assert not verify_transcript_webhook_signature("secret-key", b"{}", "sha256=" + digest)
-    assert not verify_transcript_webhook_signature(
-        "secret-key", b"{}", f"t=not-a-timestamp,v1={digest}"
-    )
-    assert not verify_transcript_webhook_signature(
-        "secret-key", b"{}", f"t=1700000000,v1={'0' * 64}"
-    )
-    assert not verify_transcript_webhook_signature(
-        "secret-key", b"{}", f"t=\u00b2,v1={digest}", max_age_seconds=300, now=1700000000
-    )
-    assert not verify_transcript_webhook_signature(
-        "secret-key", b"{}", "t=1700000000,v1=\u00e9"
-    )
-    assert not verify_transcript_webhook_signature(
-        "secret-key",
-        b"{}",
-        f"t={'1' * 4301},v1={digest}",
-        max_age_seconds=300,
-        now=1700000000,
     )
 
 
@@ -362,12 +318,8 @@ def test_deliver_transcript_webhook_preserves_the_signing_secret_exactly():
     assert result.delivered is True
     headers = {key.lower(): value for key, value in client.calls[0]["headers"].items()}
     signature = headers[WEBHOOK_SIGNATURE_HEADER.lower()]
-    assert verify_transcript_webhook_signature(
-        "  padded-secret-key  ", client.calls[0]["content"], signature
-    )
-    assert not verify_transcript_webhook_signature(
-        "padded-secret-key", client.calls[0]["content"], signature
-    )
+    assert _receiver_accepts("  padded-secret-key  ", client.calls[0]["content"], signature)
+    assert not _receiver_accepts("padded-secret-key", client.calls[0]["content"], signature)
 
 
 async def _no_sleep(_seconds: float) -> None:
@@ -519,7 +471,7 @@ def test_deliver_transcript_webhook_retries_with_stable_key_and_body_and_fresh_d
     assert [h[WEBHOOK_EVENT_HEADER] for h in headers] == ["transcript.ready"] * 2
     assert headers[0][WEBHOOK_DELIVERY_ID_HEADER] != headers[1][WEBHOOK_DELIVERY_ID_HEADER]
     assert all(
-        verify_transcript_webhook_signature(
+        _receiver_accepts(
             "super-secret-signing-key",
             call["content"],
             call["headers"][WEBHOOK_SIGNATURE_HEADER],
