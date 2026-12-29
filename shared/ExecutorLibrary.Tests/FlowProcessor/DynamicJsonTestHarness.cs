@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ExecutorLibrary.FlowProcessor;
 using ExecutorLibrary.Tests.Helpers;
+using NodeLibrary.Core;
 using static ExecutorLibrary.Tests.TestHarness;
 
 namespace ExecutorLibrary.Tests.FlowProcessor;
@@ -55,6 +56,30 @@ public static class DynamicJsonTestHarness
             ctx.Set("data", JsonDocument.Parse("""{"name":"Aventisia"}""").RootElement);
             var result = ctx.ResolveTemplate("{{data.name}}");
             AssertEqual("Aventisia", result);
+        });
+
+        failures += RunCase("TemplatesCannotRunCode", () =>
+        {
+            var ran = false;
+            var caller = new CallerContext { UserId = Guid.NewGuid() };
+            caller.SetCodeRunner((_, _) =>
+            {
+                ran = true;
+                return Task.FromResult(new CodeRunResult(null));
+            });
+            var ctx = new FlowExecutionContext();
+            ctx.Set("_caller", caller);
+            foreach (var expression in new[] { "_caller.CodeRunner.Invoke", "_caller.GetCodeRunner().Invoke" })
+            {
+                try
+                {
+                    ctx.ResolveTemplate("run: {{" + expression + "(\"print(1)\", 60).Result.Stdout}}");
+                }
+                catch (Exception)
+                {
+                }
+            }
+            AssertTrue(!ran, "a template expression ran code");
         });
 
         failures += RunCase("StringIndexerOnJsonObject", () =>

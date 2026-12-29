@@ -9,6 +9,7 @@ import {
   getOutcomeBadgeVariant,
   getOutcomeLabel,
   getPersonName,
+  getSourceLabel,
 } from "../utils/code-audit.util.ee";
 
 const CodeBlock = ({ title, code }: { title: string; code: string }) => (
@@ -40,10 +41,14 @@ export const CodeAuditRunDetail = ({ detail }: { detail: CodeAuditEntryDetailDto
     </div>
 
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-md border border-line bg-surface p-3 text-body-sm">
-      <dt className="text-muted-foreground">Conversation</dt>
-      <dd className="min-w-0 truncate">
-        {detail.conversationTitle || detail.conversationId || "—"}
-      </dd>
+      <dt className="text-muted-foreground">{detail.jobId ? "Source" : "Conversation"}</dt>
+      <dd className="min-w-0 truncate">{getSourceLabel(detail)}</dd>
+      {detail.jobId && (
+        <>
+          <dt className="text-muted-foreground">Run id</dt>
+          <dd className="min-w-0 break-all font-mono text-[12px]">{detail.jobId}</dd>
+        </>
+      )}
       <dt className="text-muted-foreground">Sandbox id</dt>
       <dd className="min-w-0 truncate font-mono text-[12px]">{detail.sandboxId || "—"}</dd>
       <dt className="text-muted-foreground">Stored code SHA-256</dt>

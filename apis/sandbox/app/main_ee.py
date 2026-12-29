@@ -24,6 +24,7 @@ logger = logging.getLogger("sandbox")
 STATUS_BY_CODE = {
     "unavailable": 503,
     "limit_reached": 429,
+    "still_waiting": 429,
     "user_busy": 429,
     "runs_per_minute": 429,
     "workspace_runs": 429,
@@ -67,6 +68,18 @@ class ExecBody(BaseModel):
     timeout_s: int = 60
 
 
+class RunContext(BaseModel):
+    tenant_id: str = Field(max_length=100)
+    user_id: str = Field(max_length=100)
+
+
+class RunBody(BaseModel):
+    context: RunContext
+    code: str
+    timeout_s: int = 60
+    waited_s: float = Field(0, ge=0)
+
+
 class WriteFileBody(BaseModel):
     path: str
     data_b64: str
@@ -75,6 +88,7 @@ class WriteFileBody(BaseModel):
 
 SessionKey = Annotated[str, Path(pattern=SESSION_KEY_PATTERN.pattern)]
 router = APIRouter(prefix="/v1/sessions", dependencies=[Depends(require_token)])
+runs_router = APIRouter(prefix="/v1/runs", dependencies=[Depends(require_token)])
 
 
 def manager_of(request: Request) -> SandboxManager:
@@ -96,10 +110,28 @@ async def create_sandbox(session_key: SessionKey, body: CreateBody, request: Req
 async def exec_code(session_key: SessionKey, body: ExecBody, request: Request):
     settings: Settings = request.app.state.settings
     if len(body.code.encode("utf-8")) > settings.max_code_bytes:
-        return JSONResponse(status_code=413, content={"code": "code_too_large", "message": "the code is too large"})
-    timeout_s = max(1, min(body.timeout_s, settings.max_timeout_s))
-    report = await manager_of(request).exec(session_key, body.workspace_id, body.code, timeout_s)
+        return _code_too_large()
+    report = await manager_of(request).exec(session_key, body.workspace_id, body.code, _clamped(body.timeout_s, settings))
     return asdict(report)
+
+
+def _code_too_large() -> JSONResponse:
+    return JSONResponse(status_code=413, content={"code": "code_too_large", "message": "the code is too large"})
+
+
+def _clamped(timeout_s: int, settings: Settings) -> int:
+    return max(1, min(timeout_s, settings.max_timeout_s))
+
+
+@runs_router.post("")
+async def run_once(body: RunBody, request: Request):
+    settings: Settings = request.app.state.settings
+    if len(body.code.encode("utf-8")) > settings.max_code_bytes:
+        return _code_too_large()
+    report, waited_ms = await manager_of(request).run_once(
+        body.context.model_dump(), body.code, _clamped(body.timeout_s, settings), body.waited_s
+    )
+    return {**asdict(report), "waited_ms": waited_ms}
 
 
 @router.put("/{session_key}/files")
@@ -150,6 +182,7 @@ def create_app(settings: Settings | None = None, runtime: DockerRuntime | None =
 
     app = FastAPI(title="Avintra sandbox API", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.include_router(router)
+    app.include_router(runs_router)
 
     @app.exception_handler(SandboxError)
     async def sandbox_error(_: Request, error: SandboxError):

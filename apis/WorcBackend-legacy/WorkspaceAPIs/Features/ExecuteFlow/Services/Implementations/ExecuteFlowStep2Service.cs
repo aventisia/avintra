@@ -14,6 +14,7 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
     private readonly Guid? _userId;
     private readonly IClientContextResolver _clientContextResolver;
     private readonly EnvironmentConfig _environmentConfig;
+    private readonly IAutomationCodeRunService _codeRunService;
 
     // Maximum length allowed for a job remark.
     private const int MaxRemarkLength = 2000;
@@ -23,12 +24,14 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
         ILogger<ExecuteFlowStep2Service> logger,
         IHttpContextAccessor httpContextAccessor,
         IClientContextResolver clientContextResolver,
-        EnvironmentConfig environmentConfig)
+        EnvironmentConfig environmentConfig,
+        IAutomationCodeRunService codeRunService)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
         _clientContextResolver = clientContextResolver;
         _environmentConfig = environmentConfig;
+        _codeRunService = codeRunService;
 
         _userId = Guid.Parse(httpContextAccessor.HttpContext?.User?.FindFirstValue("uid") ?? Guid.Empty.ToString());
     }
@@ -38,6 +41,22 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
     public void StartExecution(FlowExecutionArgs flowExecutionArgs)
     {
         _ = Task.Run(() => ExecuteInBackgroundAsync(flowExecutionArgs));
+    }
+
+    private CallerContext CreateCallerContext(FlowExecutionArgs flowExecutionArgs, Job job)
+    {
+        var caller = new CallerContext
+        {
+            UserId = flowExecutionArgs.UserId,
+            TenantId = flowExecutionArgs.TenantId,
+            SpaceId = job.FlowVersion?.Flow?.SpaceId,
+            AccessToken = flowExecutionArgs.AccessToken ?? string.Empty,
+            AppBaseUrl = _environmentConfig.AppBaseUrl,
+            EnvType = flowExecutionArgs.EnvType
+        };
+        var jobId = job.Id;
+        caller.SetCodeRunner((code, timeoutSeconds) => _codeRunService.RunAsync(jobId, caller, code, timeoutSeconds));
+        return caller;
     }
 
     // This method runs the flow execution in the background and updates the job status in the database accordingly. 
@@ -167,15 +186,7 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
                     Id = flowExecutionArgs.FlowVersionId,
                     Name = flowExecutionArgs.FlowName
                 },
-                ["_caller"] = new CallerContext
-                {
-                    UserId = flowExecutionArgs.UserId,
-                    TenantId = flowExecutionArgs.TenantId,
-                    SpaceId = job.FlowVersion?.Flow?.SpaceId,
-                    AccessToken = flowExecutionArgs.AccessToken ?? string.Empty,
-                    AppBaseUrl = _environmentConfig.AppBaseUrl,
-                    EnvType = flowExecutionArgs.EnvType
-                },
+                ["_caller"] = CreateCallerContext(flowExecutionArgs, job),
                 ["_job"] = new JobContext
                 {
                     Id = job.Id,
@@ -286,15 +297,7 @@ public class ExecuteFlowStep2Service : IExecuteFlowStep2Service
                     Id = flowExecutionArgs.FlowVersionId,
                     Name = flowExecutionArgs.FlowName
                 },
-                ["_caller"] = new CallerContext
-                {
-                    UserId = flowExecutionArgs.UserId,
-                    TenantId = flowExecutionArgs.TenantId,
-                    SpaceId = job.FlowVersion?.Flow?.SpaceId,
-                    AccessToken = flowExecutionArgs.AccessToken ?? string.Empty,
-                    AppBaseUrl = _environmentConfig.AppBaseUrl,
-                    EnvType = flowExecutionArgs.EnvType
-                },
+                ["_caller"] = CreateCallerContext(flowExecutionArgs, job),
                 ["_job"] = new JobContext
                 {
                     Id = job.Id,

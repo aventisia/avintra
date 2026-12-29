@@ -12,8 +12,16 @@ class SandboxUnavailable(SandboxError):
     pass
 
 
+class SandboxReplyLost(SandboxUnavailable):
+    """The request may have reached the sandbox service, so its code may have run."""
+
+
 class SandboxLimitReached(SandboxError):
     pass
+
+
+class SandboxStillWaiting(SandboxLimitReached):
+    """An automation run is still queued; ask again while it is wanted."""
 
 
 class SandboxUserBusy(SandboxLimitReached):
@@ -76,6 +84,7 @@ class ExecResult:
     files: list[ProducedFile] = field(default_factory=list)
     output_limit_hit: bool = False
     audit_entry: dict | None = None
+    waited_ms: int = 0
 
 
 class SandboxBackend(Protocol):
@@ -88,3 +97,7 @@ class SandboxBackend(Protocol):
     async def read_file(self, ref: SandboxRef, path: str, max_bytes: int) -> bytes: ...
 
     async def destroy(self, ref: SandboxRef) -> None: ...
+
+    async def run_once(
+        self, tenant_id: str, user_id: str, code: str, timeout_s: int, waited_s: float = 0
+    ) -> ExecResult: ...

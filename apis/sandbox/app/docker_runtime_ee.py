@@ -3,7 +3,7 @@ import json
 import posixpath
 import uuid
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import aiodocker
 import aiohttp
@@ -178,8 +178,8 @@ class DockerRuntime:
             info = await self._docker.system.info()
         return list((info.get("Runtimes") or {}).keys())
 
-    async def create(self, session_key: str) -> str:
-        config = build_container_args(self._settings)
+    async def create(self, session_key: str, *, offline: bool = False) -> str:
+        config = build_container_args(replace(self._settings, network="none") if offline else self._settings)
         config["Labels"][SESSION_LABEL] = session_key
         with docker_errors():
             container = await self._docker.containers.create(config, name=f"avintra-sbx-{uuid.uuid4().hex[:12]}")

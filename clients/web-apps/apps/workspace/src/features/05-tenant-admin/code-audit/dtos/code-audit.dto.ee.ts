@@ -22,6 +22,9 @@ export interface CodeAuditEntryRowDto {
   lastName?: string | null;
   conversationId?: string | null;
   conversationTitle?: string | null;
+  /** The automation run that asked for the code; absent for chat code. */
+  jobId?: string | null;
+  automationName?: string | null;
   outcome: CodeAuditOutcome;
   exitCode?: number | null;
   timedOut: boolean;
@@ -51,6 +54,9 @@ export interface CodeAuditEntryDetailDto {
   lastName?: string | null;
   conversationId?: string | null;
   conversationTitle?: string | null;
+  /** The automation run that asked for the code; absent for chat code. */
+  jobId?: string | null;
+  automationName?: string | null;
   sandboxId?: string | null;
   codeSha256: string;
   code: string;

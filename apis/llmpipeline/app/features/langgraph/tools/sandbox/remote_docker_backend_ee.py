@@ -13,6 +13,8 @@ from app.features.langgraph.tools.sandbox.backend_ee import (
     SandboxLimitReached,
     SandboxGone,
     SandboxQuotaReached,
+    SandboxReplyLost,
+    SandboxStillWaiting,
     SandboxRef,
     SandboxSpec,
     SandboxUnavailable,
@@ -32,6 +34,8 @@ class RemoteDockerBackend:
         self._base_url = base_url.rstrip("/")
         self._headers = {"Authorization": f"Bearer {token}"}
         self._client = client or httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=CONNECT_TIMEOUT_S))
+        # IMPORTANT NOTE: queued automation runs each hold a connection; a shared pool could leave chat without one.
+        self._runs_client = client or httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=CONNECT_TIMEOUT_S))
 
     async def create(self, spec: SandboxSpec) -> SandboxRef:
         key = derive_session_key(spec.tenant_id, spec.user_id)
@@ -60,21 +64,24 @@ class RemoteDockerBackend:
             json={"code": code, "timeout_s": timeout_s, "workspace_id": ref.workspace_id},
             timeout=timeout_s + WALL_GRACE_S + QUEUE_ALLOWANCE_S,
         )
-        data = response.json()
-        return ExecResult(
-            stdout=data["stdout"],
-            stderr=data["stderr"],
-            exit_code=data["exit_code"],
-            timed_out=data["timed_out"],
-            oom_killed=data["oom_killed"],
-            stdout_truncated=data["stdout_truncated"],
-            stderr_truncated=data["stderr_truncated"],
-            duration_ms=data["duration_ms"],
-            workspace_reset=data["workspace_reset"],
-            files=[ProducedFile(name=item["path"], size_bytes=item["size_bytes"]) for item in data["files"]],
-            output_limit_hit=bool(data.get("output_limit_hit")),
-            audit_entry=data.get("audit_entry"),
+        return _exec_result(response.json())
+
+    async def run_once(
+        self, tenant_id: str, user_id: str, code: str, timeout_s: int, waited_s: float = 0
+    ) -> ExecResult:
+        response = await self._send(
+            "POST",
+            "/v1/runs",
+            client=self._runs_client,
+            json={
+                "context": {"tenant_id": tenant_id, "user_id": user_id},
+                "code": code,
+                "timeout_s": timeout_s,
+                "waited_s": waited_s,
+            },
+            timeout=timeout_s + WALL_GRACE_S + QUEUE_ALLOWANCE_S,
         )
+        return _exec_result(response.json())
 
     async def write_file(self, ref: SandboxRef, path: str, data: bytes) -> None:
         await self._send(
@@ -94,14 +101,36 @@ class RemoteDockerBackend:
     async def destroy(self, ref: SandboxRef) -> None:
         await self._send("DELETE", f"/v1/sessions/{ref.session_key}")
 
-    async def _send(self, method: str, path: str, **kwargs) -> httpx.Response:
+    async def _send(
+        self, method: str, path: str, *, client: httpx.AsyncClient | None = None, **kwargs
+    ) -> httpx.Response:
         try:
-            response = await self._client.request(method, self._base_url + path, headers=self._headers, **kwargs)
-        except httpx.HTTPError as error:
+            response = await (client or self._client).request(method, self._base_url + path, headers=self._headers, **kwargs)
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as error:
             raise SandboxUnavailable("the sandbox service is not reachable") from error
+        except httpx.HTTPError as error:
+            raise SandboxReplyLost("the reply of the sandbox service was lost") from error
         if response.status_code < 400:
             return response
         raise _error_for(response)
+
+
+def _exec_result(data: dict) -> ExecResult:
+    return ExecResult(
+        stdout=data["stdout"],
+        stderr=data["stderr"],
+        exit_code=data["exit_code"],
+        timed_out=data["timed_out"],
+        oom_killed=data["oom_killed"],
+        stdout_truncated=data["stdout_truncated"],
+        stderr_truncated=data["stderr_truncated"],
+        duration_ms=data["duration_ms"],
+        workspace_reset=data["workspace_reset"],
+        files=[ProducedFile(name=item["path"], size_bytes=item["size_bytes"]) for item in data["files"]],
+        output_limit_hit=bool(data.get("output_limit_hit")),
+        audit_entry=data.get("audit_entry"),
+        waited_ms=data.get("waited_ms", 0),
+    )
 
 
 def _error_for(response: httpx.Response) -> Exception:
@@ -114,6 +143,8 @@ def _error_for(response: httpx.Response) -> Exception:
     code = payload.get("code", "")
     if code == "user_busy":
         error = SandboxUserBusy("the user already has a sandbox running code")
+    elif code == "still_waiting":
+        error = SandboxStillWaiting("the run is still queued")
     elif code in QUOTA_CODES:
         error = SandboxQuotaReached(str(payload.get("message") or "Limit reached: try again later."))
     elif response.status_code == 429 or code == "limit_reached":
@@ -126,6 +157,8 @@ def _error_for(response: httpx.Response) -> Exception:
         error = CodeTooLarge("the code is too large")
     elif code == "no_such_sandbox":
         error = SandboxGone("the sandbox was removed")
+    elif response.status_code >= 500 and not code:
+        error = SandboxReplyLost(f"the sandbox service answered {response.status_code}")
     else:
         error = SandboxUnavailable(f"the sandbox service answered {response.status_code}")
     error.audit_entry = payload.get("audit_entry")
