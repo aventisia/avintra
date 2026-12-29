@@ -1,0 +1,44 @@
+meta {
+  name: Get Starter plan for frequency refusal check
+  type: http
+  seq: 16
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/subscription-plans/list
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns a Starter plan", function() {
+    const plans = res.getBody().data || [];
+    const starter = plans.find((plan) => plan.type === "Starter");
+
+    expect(starter).to.be.an("object");
+    expect(starter.id).to.be.a("string");
+  });
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    const starter = (res.getBody().data || []).find((plan) => plan.type === "Starter");
+
+    if (starter) {
+      bru.setVar("FREQ_STARTER_PLAN_ID", starter.id);
+    }
+  }
+}
+
+docs {
+  > Resolves a Starter plan so the frequency endpoint can be checked to refuse non-Pro
+  > targets on a real plan ID rather than a syntax error.
+}

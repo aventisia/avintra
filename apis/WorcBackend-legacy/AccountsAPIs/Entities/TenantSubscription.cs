@@ -82,6 +82,16 @@ public class TenantSubscription : BaseEntity
     public virtual SubscriptionPlan? Plan { get; set; }
 
     /// <summary>
+    /// Gets or sets the ID of the subscription plan scheduled to apply at the next renewal.
+    /// </summary>
+    public Guid? PendingPlanId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the billing frequency scheduled to apply at the next renewal.
+    /// </summary>
+    public SubscriptionFrequenciesEnum? PendingFrequency { get; set; }
+
+    /// <summary>
     /// Gets or sets the collection of billing details associated with the subscription.
     /// </summary>
     public virtual ICollection<BillingDetail>? BillingDetails { get; set; }

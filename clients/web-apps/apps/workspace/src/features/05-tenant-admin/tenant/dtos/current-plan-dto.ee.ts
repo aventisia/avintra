@@ -33,6 +33,16 @@ export interface PlanDto {
   frequency: string;
 
   /**
+   * Gets or sets the ID of the subscription plan scheduled to apply at the next renewal, if any.
+   */
+  pendingPlanId?: string | null;
+
+  /**
+   * Gets or sets the billing frequency scheduled to apply at the next renewal, if any.
+   */
+  pendingFrequency?: string | null;
+
+  /**
    * Gets or sets the price of the subscription plan.
    */
   price: number;

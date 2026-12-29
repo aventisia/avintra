@@ -25,7 +25,7 @@ const BillingFrequency = ({ currentPlan }: { currentPlan: PlanDto | undefined })
     </>
   );
 
-  if (import.meta.env.MODE === "production") {
+  if (currentPlan?.planType !== "Pro") {
     return <span className={CHIP_CLASS}>{label}</span>;
   }
 
