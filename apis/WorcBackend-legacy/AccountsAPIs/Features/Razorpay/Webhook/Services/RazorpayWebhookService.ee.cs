@@ -766,6 +766,8 @@ public class WebhookService : IWebhookService
             return;
         }
 
+        var safeRazorpayPaymentId = razorpayPaymentId.Replace("\r", " ").Replace("\n", " ");
+
         try
         {
             // Extract payment details from the webhook payload
@@ -773,6 +775,7 @@ public class WebhookService : IWebhookService
 
             // If no Razorpay Customer ID, fetch the billing detail using Razorpay Order ID
             var razorpayOrderId = paymentEntity?["order_id"]?.ToString();
+            var safeRazorpayOrderId = (razorpayOrderId ?? string.Empty).Replace("\r", " ").Replace("\n", " ");
 
             // Attempt to fetch the billing detail from the database based on the Razorpay Order ID
             var tenantId = await _unitOfWork.BillingHistoryRepo
@@ -782,7 +785,7 @@ public class WebhookService : IWebhookService
 
             if (!tenantId.HasValue)
             {
-                _logger.LogWarning("Billing history not found for Razorpay Order ID: {RazorpayOrderId}.", razorpayOrderId);
+                _logger.LogWarning("Billing history not found for Razorpay Order ID: {RazorpayOrderId}.", safeRazorpayOrderId);
                 return;
             }
 
@@ -796,7 +799,7 @@ public class WebhookService : IWebhookService
 
                 if (lockedBillingHistory == null)
                 {
-                    _logger.LogWarning("Billing history not found after acquiring the billing lock for Razorpay Order ID: {RazorpayOrderId}.", razorpayOrderId);
+                    _logger.LogWarning("Billing history not found after acquiring the billing lock for Razorpay Order ID: {RazorpayOrderId}.", safeRazorpayOrderId);
                     return;
                 }
 
@@ -805,13 +808,14 @@ public class WebhookService : IWebhookService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error processing payment history for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
+            _logger.LogError(ex, "Error processing payment history for Razorpay Payment ID: {RazorpayPaymentId}", safeRazorpayPaymentId);
             throw;
         }
     }
 
     private async Task ApplyOrderPaidAsync(BillingHistory billingHistory, JToken? paymentEntity, string razorpayPaymentId)
     {
+        var safeRazorpayPaymentId = razorpayPaymentId.Replace("\r", " ").Replace("\n", " ");
         var paymentStatus = (PaymentStatusTypesEnum)Enum.Parse(typeof(PaymentStatusTypesEnum), paymentEntity?["status"]?.ToString(), ignoreCase: true);
         if (billingHistory.PaymentStatus == PaymentStatusTypesEnum.Captured)
             return;
@@ -836,8 +840,8 @@ public class WebhookService : IWebhookService
 
         if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
         {
-            _logger.LogError("Failed to update billing detail for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
-            throw new InvalidOperationException($"Failed to update billing detail for Razorpay Payment ID: {razorpayPaymentId}");
+            _logger.LogError("Failed to update billing detail for Razorpay Payment ID: {RazorpayPaymentId}", safeRazorpayPaymentId);
+            throw new InvalidOperationException($"Failed to update billing detail for Razorpay Payment ID: {safeRazorpayPaymentId}");
         }
 
         // If the billing history has an associated subscription, handle subscription renewal
@@ -939,8 +943,8 @@ public class WebhookService : IWebhookService
                     _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
                     if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
                     {
-                        _logger.LogError("Failed to clear deleted pending plan for subscription {SubscriptionId} for Razorpay Payment ID: {RazorpayPaymentId}", tenantSubscription.Id, razorpayPaymentId);
-                        throw new InvalidOperationException($"Failed to clear deleted pending plan for subscription {tenantSubscription.Id} for Razorpay Payment ID: {razorpayPaymentId}");
+                        _logger.LogError("Failed to clear deleted pending plan for subscription {SubscriptionId} for Razorpay Payment ID: {RazorpayPaymentId}", tenantSubscription.Id, safeRazorpayPaymentId);
+                        throw new InvalidOperationException($"Failed to clear deleted pending plan for subscription {tenantSubscription.Id} for Razorpay Payment ID: {safeRazorpayPaymentId}");
                     }
                 }
 
@@ -1024,8 +1028,8 @@ public class WebhookService : IWebhookService
             // Save changes and log an error if the update fails
             if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
             {
-                _logger.LogError("Failed to update subscription for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
-                throw new InvalidOperationException($"Failed to update subscription for Razorpay Payment ID: {razorpayPaymentId}");
+                _logger.LogError("Failed to update subscription for Razorpay Payment ID: {RazorpayPaymentId}", safeRazorpayPaymentId);
+                throw new InvalidOperationException($"Failed to update subscription for Razorpay Payment ID: {safeRazorpayPaymentId}");
             }
 
             // Calculate total credits available for the tenant
@@ -1050,8 +1054,8 @@ public class WebhookService : IWebhookService
             // Save changes and log an error if saving fails
             if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
             {
-                _logger.LogError("Failed to save tenant credits for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
-                throw new InvalidOperationException($"Failed to save tenant credits for Razorpay Payment ID: {razorpayPaymentId}");
+                _logger.LogError("Failed to save tenant credits for Razorpay Payment ID: {RazorpayPaymentId}", safeRazorpayPaymentId);
+                throw new InvalidOperationException($"Failed to save tenant credits for Razorpay Payment ID: {safeRazorpayPaymentId}");
             }
         }
         else
@@ -1077,8 +1081,8 @@ public class WebhookService : IWebhookService
             // Save changes to the database
             if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
             {
-                _logger.LogError("Failed to save tenant credits for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
-                throw new InvalidOperationException($"Failed to save tenant credits for Razorpay Payment ID: {razorpayPaymentId}");
+                _logger.LogError("Failed to save tenant credits for Razorpay Payment ID: {RazorpayPaymentId}", safeRazorpayPaymentId);
+                throw new InvalidOperationException($"Failed to save tenant credits for Razorpay Payment ID: {safeRazorpayPaymentId}");
             }
         }
     }
