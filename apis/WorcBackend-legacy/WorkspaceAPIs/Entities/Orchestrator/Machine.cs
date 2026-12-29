@@ -58,6 +58,12 @@ public class Machine : IMustHaveTenant
     public DateTime LastCheckedIn { get; set; }
 
     /// <summary>
+    /// Represents the runner version last reported at register or validate check-in.
+    /// </summary>
+    [MaxLength(64)]
+    public string? RunnerVersion { get; set; }
+
+    /// <summary>
     /// Gets or sets the date and time when the record was created.
     /// </summary>
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

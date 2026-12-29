@@ -48,6 +48,19 @@ export const machinesTableColumns: ColumnDef<MachinesTableRowDto>[] = [
     ),
   },
   {
+    accessorKey: "runnerVersion",
+    meta: { label: getColumnName("runnerVersion") },
+    header: renderHeader("runnerVersion"),
+    cell: ({ row }) => {
+      const runnerVersion = row.getValue<string | undefined>("runnerVersion");
+      return runnerVersion ? (
+        <span className="font-mono tabular-nums">{runnerVersion}</span>
+      ) : (
+        FALLBACK_VALUE
+      );
+    },
+  },
+  {
     accessorKey: "flowVersionCount",
     meta: { label: getColumnName("flowVersionCount") },
     header: renderHeader("flowVersionCount"),

@@ -1,0 +1,21 @@
+meta {
+  name: Delete test machine
+  type: http
+  seq: 12
+}
+
+delete {
+  url: {{WORKSPACE_API_BASE_URL}}/machine/{{MACHINE_VERSION_MACHINE_ID}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{MACHINE_VERSION_ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

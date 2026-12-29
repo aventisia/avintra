@@ -43,6 +43,11 @@ export interface MachinesTableRowDto {
   lastCheckedIn: string;
 
   /**
+   * Gets or sets the runner version last reported at check-in (max length 64).
+   */
+  runnerVersion?: string;
+
+  /**
    * Represents the status of the machine.
    */
   status: MachineStatusEnum;
