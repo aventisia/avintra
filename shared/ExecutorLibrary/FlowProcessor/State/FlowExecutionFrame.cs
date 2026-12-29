@@ -39,4 +39,10 @@ public class FlowExecutionFrame
     /// <see cref="SubFlowConditionalStates"/>.
     /// </summary>
     public Dictionary<string, LoopState> SubFlowLoopStates { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Input names seeded by this invocation and their values before seeding, so the pop
+    /// path can restore or remove them.
+    /// </summary>
+    public Dictionary<string, (bool Existed, object? Value)> SeededInputs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }

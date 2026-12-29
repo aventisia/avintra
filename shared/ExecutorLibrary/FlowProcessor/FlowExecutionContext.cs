@@ -49,6 +49,19 @@ public class FlowExecutionContext
         Interpreter.SetVariable(key, JsonToDynamicConverter.ConvertForInterpreter(value));
     }
 
+    public void Remove(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return;
+        }
+
+        if (_variables.Remove(key))
+        {
+            Interpreter.UnsetVariable(key);
+        }
+    }
+
     public T? Get<T>(string key)
     {
         if (!_variables.TryGetValue(key, out var value) || value is null)

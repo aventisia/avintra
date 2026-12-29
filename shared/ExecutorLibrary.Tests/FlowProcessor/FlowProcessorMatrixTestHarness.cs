@@ -77,6 +77,42 @@ public static class FlowProcessorMatrixTestHarness
 
         failures += RunCase("CallAgentInLoopCarriesLoopContext", BuildOuterLoopCallingAgent, AssertCallAgentLoopContext);
 
+        failures += RunCase(
+            "RepeatedCallAgentSeesOnlyOwnInputs",
+            BuildRepeatedCallAgent,
+            AssertRepeatedCallAgent,
+            nodeProcessor: new CaptureNodeProcessor("greeting", "firstOnly"),
+            initialVariables: new Dictionary<string, object?> { ["greeting"] = "parent" });
+
+        failures += RunCase(
+            "LoopCallAgentIterationsSeeOnlyOwnInputs",
+            BuildLoopCallAgentWithBranchingInputs,
+            AssertLoopCallAgentWithBranchingInputs,
+            nodeProcessor: new CaptureNodeProcessor("picked", "firstOnly"),
+            initialVariables: new Dictionary<string, object?> { ["items"] = new[] { 1, 2 } });
+
+        failures += RunCase(
+            "NestedCallAgentsRestoreParentInputs",
+            BuildNestedCallAgentInputs,
+            AssertNestedCallAgentInputs,
+            nodeProcessor: new CaptureNodeProcessor("tag", "outerOnly", "innerOnly"),
+            initialVariables: new Dictionary<string, object?> { ["tag"] = "parent" });
+
+        failures += RunCase(
+            "CallAgentOutputsPersistWhileSeededNamesRestore",
+            BuildCallAgentWritingOutputs,
+            AssertCallAgentWritingOutputs,
+            nodeProcessor: new CaptureNodeProcessor("greeting", "firstOnly")
+            {
+                OutputValues = new Dictionary<string, object?>
+                {
+                    ["summary"] = "from-subflow",
+                    ["greeting"] = "node-write",
+                    ["firstOnly"] = "node-write"
+                }
+            },
+            initialVariables: new Dictionary<string, object?> { ["greeting"] = "parent" });
+
         return failures;
     }
 
@@ -87,7 +123,8 @@ public static class FlowProcessorMatrixTestHarness
         FlowExecutionStatus expectedStatus = FlowExecutionStatus.Completed,
         INodeProcessor? nodeProcessor = null,
         CancellationToken cancellationToken = default,
-        IFlowGraphProvider? providerOverride = null)
+        IFlowGraphProvider? providerOverride = null,
+        Dictionary<string, object?>? initialVariables = null)
     {
         try
         {
@@ -96,7 +133,7 @@ public static class FlowProcessorMatrixTestHarness
             var processor = new ExecutorLibrary.FlowProcessor.FlowProcessor(nodeProcessor ?? new RecordingNodeProcessor(), provider);
             var result = processor.ExecuteAsync(
                 scenario.Main,
-                new Dictionary<string, object?> { ["items"] = new[] { 1, 2, 3 } },
+                initialVariables ?? new Dictionary<string, object?> { ["items"] = new[] { 1, 2, 3 } },
                 cancellationToken)
                 .GetAwaiter()
                 .GetResult();
@@ -655,6 +692,260 @@ public static class FlowProcessorMatrixTestHarness
         }
     }
 
+    private static (ReactFlowDataModel Main, Dictionary<Guid, ReactFlowDataModel> SubFlows) BuildRepeatedCallAgent()
+    {
+        var agentVersion = Guid.NewGuid();
+        var main = new ReactFlowDataModel
+        {
+            Nodes = new List<ReactFlowNodeModel>
+            {
+                Node("repeat-start", "triggerNode", "manualTrigger"),
+                CallAgentNode("call-first", agentVersion,
+                    new ReactFlowNodeInput { Key = "greeting", Value = "hello" },
+                    new ReactFlowNodeInput { Key = "firstOnly", Value = "one" }),
+                CallAgentNode("call-second", agentVersion,
+                    new ReactFlowNodeInput { Key = "greeting", Value = "hi" }),
+                Node("repeat-end", "flowEndNode", "flowEndNode")
+            },
+            Edges = new List<ReactFlowEdgeModel>
+            {
+                Edge("repeat-start", "call-first"),
+                Edge("call-first", "call-second"),
+                Edge("call-second", "repeat-end")
+            }
+        };
+        var agent = CreateCaptureFlow(
+            "repeat-work",
+            """[{"name":"greeting","direction":"Input","defaultValue":"default","required":false}]""");
+        return (main, new Dictionary<Guid, ReactFlowDataModel> { [agentVersion] = agent });
+    }
+
+    private static void AssertRepeatedCallAgent(FlowExecutionResult result)
+    {
+        var first = result.NodeLogs.Single(log => log.NodeId == "repeat-work" && log.CallerReferenceId == "call-first");
+        var second = result.NodeLogs.Single(log => log.NodeId == "repeat-work" && log.CallerReferenceId == "call-second");
+        AssertEqual("hello", first.Outputs["greeting"], "first call greeting");
+        AssertEqual("one", first.Outputs["firstOnly"], "first call ad-hoc input");
+        AssertEqual("hi", second.Outputs["greeting"], "second call greeting");
+        AssertEqual("<missing>", second.Outputs["firstOnly"], "second call must not see the first call's ad-hoc input");
+        AssertEqual("parent", result.OutputVariables!["greeting"]?.ToString(), "parent greeting restored");
+        AssertTrue(!result.OutputVariables.ContainsKey("firstOnly"), "caller-created input removed from parent");
+    }
+
+    private static (ReactFlowDataModel Main, Dictionary<Guid, ReactFlowDataModel> SubFlows) BuildLoopCallAgentWithBranchingInputs()
+    {
+        var agentVersion = Guid.NewGuid();
+        var loopId = "loop-input-loop";
+        var routerId = "loop-input-router";
+        var routerMergeId = "loop-input-router-merge";
+        var loopMergeId = "loop-input-merge";
+
+        var loop = Node(loopId, "forLoopNode", "Loop",
+            inputs: new[]
+            {
+                new ReactFlowNodeInput { Key = "LoopType", Value = "ForEachLoop" },
+                new ReactFlowNodeInput { Key = "ListVariableName", Value = "{{items}}" }
+            },
+            mergeId: loopMergeId);
+        loop.Data.Outputs.Add(new ReactFlowNodeOutput
+        {
+            Key = "ItemVariableName",
+            Value = new ReactFlowNodeOutputValue { Value = "{{CurrentItem}}", Enabled = true }
+        });
+
+        var branchOneConditions = JsonDocument.Parse(
+            """[[{"firstValue":"{{CurrentItem}}","comparisonOperator":"EqualTo","secondValue":"1"}]]""").RootElement;
+
+        var main = new ReactFlowDataModel
+        {
+            Nodes = new List<ReactFlowNodeModel>
+            {
+                Node("loop-input-start", "triggerNode", "manualTrigger"),
+                loop,
+                Node("loop-input-body-start", "branchStartNode", "branchStartNode"),
+                Node(routerId, "conditionalNode", "ConditionalActivity",
+                    branches: new[] { "loop-input-branch-one", "loop-input-branch-default" },
+                    mergeId: routerMergeId),
+                Node("loop-input-branch-one", "branchNode1", "CurrentItemIsOne",
+                    inputs: new[] { new ReactFlowNodeInput { Key = "Conditions", Value = branchOneConditions } }),
+                CallAgentNode("loop-input-call-one", agentVersion,
+                    new ReactFlowNodeInput { Key = "picked", Value = "{{CurrentItem}}" },
+                    new ReactFlowNodeInput { Key = "firstOnly", Value = "one" }),
+                Node("loop-input-branch-one-end", "branchEndNode", "branchEndNode", parentId: routerId),
+                Node("loop-input-branch-default", "branchNode1", "DefaultBranch"),
+                CallAgentNode("loop-input-call-default", agentVersion,
+                    new ReactFlowNodeInput { Key = "picked", Value = "{{CurrentItem}}" }),
+                Node("loop-input-branch-default-end", "branchEndNode", "branchEndNode", parentId: routerId),
+                Node(routerMergeId, "mergeBranchesNode", "mergeBranchesNode"),
+                Node("loop-input-branch-end", "branchEndNode", "branchEndNode", parentId: loopId),
+                Node(loopMergeId, "mergeBranchesNode", "mergeBranchesNode"),
+                Node("loop-input-end", "flowEndNode", "flowEndNode")
+            },
+            Edges = new List<ReactFlowEdgeModel>
+            {
+                Edge("loop-input-start", loopId),
+                Edge(loopId, "loop-input-body-start"),
+                Edge("loop-input-body-start", routerId),
+                Edge(routerId, "loop-input-branch-one"),
+                Edge("loop-input-branch-one", "loop-input-call-one"),
+                Edge("loop-input-call-one", "loop-input-branch-one-end"),
+                Edge("loop-input-branch-one-end", routerMergeId, sourceHandle: "branch-return"),
+                Edge(routerId, "loop-input-branch-default"),
+                Edge("loop-input-branch-default", "loop-input-call-default"),
+                Edge("loop-input-call-default", "loop-input-branch-default-end"),
+                Edge("loop-input-branch-default-end", routerMergeId, sourceHandle: "branch-return"),
+                Edge(routerMergeId, "loop-input-branch-end"),
+                Edge("loop-input-branch-end", loopMergeId, sourceHandle: "branch-return"),
+                Edge(loopMergeId, loopId, type: "loopBack", sourceHandle: "branch-return"),
+                Edge(loopMergeId, "loop-input-end")
+            }
+        };
+        var agent = CreateCaptureFlow("loop-input-work");
+        return (main, new Dictionary<Guid, ReactFlowDataModel> { [agentVersion] = agent });
+    }
+
+    private static void AssertLoopCallAgentWithBranchingInputs(FlowExecutionResult result)
+    {
+        var logs = result.NodeLogs.Where(log => log.NodeId == "loop-input-work").ToList();
+        AssertEqual(2, logs.Count, "both loop iterations must call the subflow");
+        var first = logs.Single(log => log.LoopIterationIndex == 0);
+        var second = logs.Single(log => log.LoopIterationIndex == 1);
+        AssertEqual("1", first.Outputs["picked"], "first iteration input");
+        AssertEqual("one", first.Outputs["firstOnly"], "first iteration ad-hoc input");
+        AssertEqual("2", second.Outputs["picked"], "second iteration input");
+        AssertEqual("<missing>", second.Outputs["firstOnly"], "second iteration must not see the first iteration's ad-hoc input");
+        AssertTrue(!result.OutputVariables!.ContainsKey("firstOnly"), "iteration-only input removed after the loop");
+        AssertTrue(!result.OutputVariables.ContainsKey("picked"), "call-only input removed after the loop");
+    }
+
+    private static (ReactFlowDataModel Main, Dictionary<Guid, ReactFlowDataModel> SubFlows) BuildNestedCallAgentInputs()
+    {
+        var outerVersion = Guid.NewGuid();
+        var innerVersion = Guid.NewGuid();
+
+        var main = new ReactFlowDataModel
+        {
+            Nodes = new List<ReactFlowNodeModel>
+            {
+                Node("nested-input-start", "triggerNode", "manualTrigger"),
+                CallAgentNode("call-outer", outerVersion,
+                    new ReactFlowNodeInput { Key = "tag", Value = "outer" },
+                    new ReactFlowNodeInput { Key = "outerOnly", Value = "o" }),
+                Node("nested-input-end", "flowEndNode", "flowEndNode")
+            },
+            Edges = new List<ReactFlowEdgeModel>
+            {
+                Edge("nested-input-start", "call-outer"),
+                Edge("call-outer", "nested-input-end")
+            }
+        };
+        var outer = CreateCaptureNestedFlow("outer", innerVersion);
+        var inner = CreateCaptureFlow("inner-work");
+        return (main, new Dictionary<Guid, ReactFlowDataModel>
+        {
+            [outerVersion] = outer,
+            [innerVersion] = inner
+        });
+    }
+
+    private static ReactFlowDataModel CreateCaptureNestedFlow(string prefix, Guid innerVersion)
+    {
+        var start = Node($"{prefix}-start", "triggerNode", "manualTrigger");
+        var before = Node("outer-before", "activityNode", "ActivityNode");
+        var callInner = CallAgentNode("call-inner", innerVersion,
+            new ReactFlowNodeInput { Key = "tag", Value = "inner" },
+            new ReactFlowNodeInput { Key = "innerOnly", Value = "i" });
+        var after = Node("outer-after", "activityNode", "ActivityNode");
+        var end = Node($"{prefix}-end", "flowEndNode", "flowEndNode");
+        return new ReactFlowDataModel
+        {
+            Nodes = new List<ReactFlowNodeModel> { start, before, callInner, after, end },
+            Edges = new List<ReactFlowEdgeModel>
+            {
+                Edge(start.Id, before.Id),
+                Edge(before.Id, callInner.Id),
+                Edge(callInner.Id, after.Id),
+                Edge(after.Id, end.Id)
+            }
+        };
+    }
+
+    private static void AssertNestedCallAgentInputs(FlowExecutionResult result)
+    {
+        var before = result.NodeLogs.Single(log => log.NodeId == "outer-before");
+        var inner = result.NodeLogs.Single(log => log.NodeId == "inner-work");
+        var after = result.NodeLogs.Single(log => log.NodeId == "outer-after");
+        AssertEqual("outer", before.Outputs["tag"], "outer subflow input");
+        AssertEqual("o", before.Outputs["outerOnly"], "outer subflow ad-hoc input");
+        AssertEqual("inner", inner.Outputs["tag"], "inner subflow resolves its own input");
+        AssertEqual("i", inner.Outputs["innerOnly"], "inner subflow ad-hoc input");
+        AssertEqual("outer", after.Outputs["tag"], "outer input restored after inner returns");
+        AssertEqual("o", after.Outputs["outerOnly"], "outer ad-hoc input stays inside outer subflow");
+        AssertEqual("<missing>", after.Outputs["innerOnly"], "inner input removed after returning to outer");
+        AssertEqual("parent", result.OutputVariables!["tag"]?.ToString(), "parent variable restored after outer returns");
+        AssertTrue(!result.OutputVariables.ContainsKey("outerOnly"), "outer-only input removed from parent");
+        AssertTrue(!result.OutputVariables.ContainsKey("innerOnly"), "inner-only input removed from parent");
+    }
+
+    private static (ReactFlowDataModel Main, Dictionary<Guid, ReactFlowDataModel> SubFlows) BuildCallAgentWritingOutputs()
+    {
+        var agentVersion = Guid.NewGuid();
+        var main = new ReactFlowDataModel
+        {
+            Nodes = new List<ReactFlowNodeModel>
+            {
+                Node("output-start", "triggerNode", "manualTrigger"),
+                CallAgentNode("call-output", agentVersion,
+                    new ReactFlowNodeInput { Key = "greeting", Value = "hello" },
+                    new ReactFlowNodeInput { Key = "firstOnly", Value = "one" }),
+                Node("output-end", "flowEndNode", "flowEndNode")
+            },
+            Edges = new List<ReactFlowEdgeModel>
+            {
+                Edge("output-start", "call-output"),
+                Edge("call-output", "output-end")
+            }
+        };
+        var agent = CreateCaptureFlow(
+            "output-work",
+            """[{"name":"greeting","direction":"Input","defaultValue":"default","required":false}]""");
+        return (main, new Dictionary<Guid, ReactFlowDataModel> { [agentVersion] = agent });
+    }
+
+    private static void AssertCallAgentWritingOutputs(FlowExecutionResult result)
+    {
+        var work = result.NodeLogs.Single(log => log.NodeId == "output-work");
+        AssertEqual("hello", work.Outputs["greeting"], "subflow sees its seeded input");
+        AssertEqual("one", work.Outputs["firstOnly"], "subflow sees its ad-hoc input");
+        AssertEqual("from-subflow", result.OutputVariables!["summary"]?.ToString(), "node-written output stays visible in parent");
+        AssertEqual("parent", result.OutputVariables["greeting"]?.ToString(), "parent variable restored over node write to seeded input");
+        AssertTrue(!result.OutputVariables.ContainsKey("firstOnly"), "seeded ad-hoc input removed despite node write");
+    }
+
+    private static ReactFlowDataModel CreateCaptureFlow(string activityId, string? inputOutputObject = null)
+    {
+        var start = Node($"{activityId}-start", "triggerNode", "manualTrigger");
+        var activity = Node(activityId, "activityNode", "ActivityNode");
+        var end = Node($"{activityId}-end", "flowEndNode", "flowEndNode");
+        return new ReactFlowDataModel
+        {
+            Nodes = new List<ReactFlowNodeModel> { start, activity, end },
+            Edges = new List<ReactFlowEdgeModel>
+            {
+                Edge(start.Id, activity.Id),
+                Edge(activity.Id, end.Id)
+            },
+            InputOutputObject = inputOutputObject
+        };
+    }
+
+    private static ReactFlowNodeModel CallAgentNode(string id, Guid agentVersion, params ReactFlowNodeInput[] inputs)
+    {
+        var node = Node(id, "callAgentNode", "Call Agent", inputs: inputs);
+        node.Data.SelectedAgent = JsonDocument.Parse($"{{\"id\":\"{agentVersion}\"}}").RootElement;
+        return node;
+    }
+
     private static ReactFlowDataModel CreateLinearLoopFlow(string prefix, string listVariable, string bodyNodeId, Guid? blockVersion)
     {
         var loopId = $"{prefix}-loop";
@@ -809,6 +1100,39 @@ public static class FlowProcessorMatrixTestHarness
                     NodeName = node.Data.Label,
                     NodeUniqueName = node.Data.Name,
                     IsSuccess = true,
+                    CallerReferenceId = context.CallerReferenceId,
+                    LoopReferenceId = context.LoopReferenceId,
+                    LoopIterationIndex = context.LoopIterationIndex
+                }
+            });
+        }
+    }
+
+    private sealed class CaptureNodeProcessor(params string[] keys) : INodeProcessor
+    {
+        public Dictionary<string, object?>? OutputValues { get; init; }
+
+        public Task<NodeExecutionResult> ExecuteAsync(ReactFlowNodeModel node, FlowExecutionContext context, CancellationToken cancellationToken = default)
+        {
+            var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var key in keys)
+            {
+                outputs[key] = context.TryGet(key, out var value)
+                    ? value?.ToString() ?? "<null>"
+                    : "<missing>";
+            }
+
+            return Task.FromResult(new NodeExecutionResult
+            {
+                IsSuccess = true,
+                OutputValues = OutputValues ?? new Dictionary<string, object?>(),
+                NodeLog = new NodeExecutionLog
+                {
+                    NodeId = node.Id,
+                    NodeName = node.Data.Label,
+                    NodeUniqueName = node.Data.Name,
+                    IsSuccess = true,
+                    Outputs = outputs,
                     CallerReferenceId = context.CallerReferenceId,
                     LoopReferenceId = context.LoopReferenceId,
                     LoopIterationIndex = context.LoopIterationIndex

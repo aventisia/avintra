@@ -153,6 +153,7 @@ public class FlowProcessor
                             executionStack.Count > 0 ? executionStack.Peek().CallerNodeId : string.Empty;
                         flowExecutionContext.LoopReferenceId = frame.PreviousLoopReferenceId;
                         flowExecutionContext.LoopIterationIndex = frame.PreviousLoopIterationIndex;
+                        RestoreSubFlowInputs(flowExecutionContext, frame.SeededInputs);
 
                         // Mark the parent sub-flow caller node (block/callAgent) as completed
                         // so the Studio canvas flips its spinner to a success indicator once
@@ -564,6 +565,7 @@ public class FlowProcessor
             ?.Where(i => !string.IsNullOrWhiteSpace(i.Key) && !i.Key.StartsWith('_'))
             .ToDictionary(i => i.Key, i => i.Value, StringComparer.OrdinalIgnoreCase)
             ?? new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+        var seededInputs = new Dictionary<string, (bool Existed, object? Value)>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var declaredInput in declaredTriggerInputs)
         {
@@ -572,14 +574,14 @@ public class FlowProcessor
             if (callerInputMap.TryGetValue(key, out var callerValue) && callerValue is not null)
             {
                 var resolvedValue = flowExecutionContext.ResolveTemplateObject(callerValue);
-                flowExecutionContext.Set(key, resolvedValue);
+                SeedSubFlowInput(flowExecutionContext, seededInputs, key, resolvedValue);
                 continue;
             }
 
             if (declaredInput.DefaultValue is not null)
             {
                 var resolvedDefault = flowExecutionContext.ResolveTemplateObject(declaredInput.DefaultValue);
-                flowExecutionContext.Set(key, resolvedDefault);
+                SeedSubFlowInput(flowExecutionContext, seededInputs, key, resolvedDefault);
                 continue;
             }
 
@@ -600,7 +602,7 @@ public class FlowProcessor
             }
 
             var resolvedValue = flowExecutionContext.ResolveTemplateObject(callerInput.Value);
-            flowExecutionContext.Set(callerInput.Key, resolvedValue);
+            SeedSubFlowInput(flowExecutionContext, seededInputs, callerInput.Key, resolvedValue);
         }
 
         var returnNodeId = FindNextEdgeTarget(flow, node.Id);
@@ -618,7 +620,8 @@ public class FlowProcessor
             ConditionalStates = conditionalStates,
             LoopStates = loopStates,
             SubFlowConditionalStates = new Dictionary<string, ConditionalBranchState>(StringComparer.OrdinalIgnoreCase),
-            SubFlowLoopStates = new Dictionary<string, LoopState>(StringComparer.OrdinalIgnoreCase)
+            SubFlowLoopStates = new Dictionary<string, LoopState>(StringComparer.OrdinalIgnoreCase),
+            SeededInputs = seededInputs
         };
         executionStack.Push(frame);
 
@@ -627,6 +630,39 @@ public class FlowProcessor
         flowExecutionContext.CallerReferenceId = node.Id;
 
         return (subFlow, subFlowTrigger.Id);
+    }
+
+    private static void SeedSubFlowInput(
+        FlowExecutionContext flowExecutionContext,
+        Dictionary<string, (bool Existed, object? Value)> seededInputs,
+        string key,
+        object? value)
+    {
+        if (!seededInputs.ContainsKey(key))
+        {
+            seededInputs[key] = flowExecutionContext.TryGet(key, out var existing)
+                ? (true, existing)
+                : (false, null);
+        }
+
+        flowExecutionContext.Set(key, value);
+    }
+
+    private static void RestoreSubFlowInputs(
+        FlowExecutionContext flowExecutionContext,
+        Dictionary<string, (bool Existed, object? Value)> seededInputs)
+    {
+        foreach (var (key, (existed, value)) in seededInputs)
+        {
+            if (existed)
+            {
+                flowExecutionContext.Set(key, value);
+            }
+            else
+            {
+                flowExecutionContext.Remove(key);
+            }
+        }
     }
 
     private static bool TryParseFlowVersionId(string? raw, out Guid flowVersionId)

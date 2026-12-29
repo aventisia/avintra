@@ -50,3 +50,6 @@ they are stamped and returned by `ExecutedAt`.
 - Every log carries `LoopReferenceId`, `LoopIterationIndex` and `CallerReferenceId`, inherited
   from the enclosing loop and the invoking Call Agent, so a step inside a sub-flow can
   be attributed to the iteration and caller that ran it.
+- Call Agent inputs are scoped per invocation: when the sub-flow returns, each input name the
+  call seeded is restored to its previous parent value or removed if it did not exist before.
+  Values produced by nodes inside the sub-flow stay in the shared context.
