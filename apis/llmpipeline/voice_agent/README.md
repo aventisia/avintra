@@ -220,8 +220,9 @@ the context block per tenant, environment, KB selection and normalized query
 questions skip both the embedding call and the vector query, and a KB edit stays
 stale for at most the TTL. A failed lookup is not cached: the log warning names
 the knowledge base and cause, the realtime tool returns an explicit lookup-failed
-result with an error tool record, and pipeline and chat requests inject a
-model-only failure note instead of silently omitting context. A successful search
+result with an error tool record, and pipeline voice and chat agent requests
+inject a model-only failure note instead of silently omitting context. Flow Text AI
+steps get no note and run without knowledge base context. A successful search
 with no matching chunks still returns `No matching knowledge base content was
 found.` with a successful tool record. The TTS first segment may also cut at a
 clause boundary from 8 characters instead of 12, so audio starts on a short
