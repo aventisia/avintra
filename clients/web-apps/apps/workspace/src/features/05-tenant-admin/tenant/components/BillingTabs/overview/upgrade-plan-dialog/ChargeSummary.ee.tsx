@@ -2,14 +2,16 @@ import { LoadingSpinner } from "@avplatform/ui";
 import { Button } from "@avplatform/ui/buttons";
 import { RecordSection } from "@avplatform/ui/record-sheet";
 import { toast } from "@avplatform/ui/sonner";
-import { LockSimpleIcon } from "@phosphor-icons/react";
+import { CalendarCheckIcon, LockSimpleIcon } from "@phosphor-icons/react";
 
 import { formatCurrency } from "@/features/05-tenant-admin/tenant/constants/currency-symbol-map.ee";
 import { CompanyDetailsDTO } from "@/features/05-tenant-admin/tenant/dtos/company-details-dto.ee";
 import { SubscriptionPlanDTO } from "@/features/05-tenant-admin/tenant/dtos/subscription-plans-dto.ee";
 import { useChargeSummary } from "@/features/05-tenant-admin/tenant/hooks/useChargeSummary.ee";
 import { useCreditTopUpMutation } from "@/features/05-tenant-admin/tenant/hooks/useCreditTopUpMutation.ee";
+import { useFetchCurrentPlan } from "@/features/05-tenant-admin/tenant/hooks/useFetchCurrentPlan.ee";
 import { useInsertSubscriptionMutation } from "@/features/05-tenant-admin/tenant/hooks/useInsertSubscriptionMutation.ee";
+import { useScheduleFrequencyChangeMutation } from "@/features/05-tenant-admin/tenant/hooks/useScheduleFrequencyChangeMutation.ee";
 import { useUpgradePlanDialogStore } from "@/features/05-tenant-admin/tenant/store/overview/upgrade-plan-dialog.store.ee";
 import { PlanFrequency } from "@/features/05-tenant-admin/tenant/types/plan-type.ee";
 
@@ -33,10 +35,16 @@ const ChargeSummary = ({
 
   const { chosenPlan, currency, topUp } = useUpgradePlanDialogStore();
 
+  const { data: currentPlanData } = useFetchCurrentPlan();
+  const currentSubscriptionId = currentPlanData?.data?.currentPlan?.subscriptionId;
+
   const { isPending: isUpgradePending, insertSubscriptionMutation } =
     useInsertSubscriptionMutation();
 
   const { isPending: isTopUpPending, insertCreditTopUpMutation } = useCreditTopUpMutation();
+
+  const { isPending: isSchedulePending, scheduleFrequencyChangeMutation } =
+    useScheduleFrequencyChangeMutation();
 
   const handleSubscription = () => {
     insertSubscriptionMutation({
@@ -75,18 +83,61 @@ const ChargeSummary = ({
     });
   };
 
+  const handleFrequencyChange = () => {
+    if (!currentSubscriptionId || !plan?.id) return;
+    scheduleFrequencyChangeMutation({
+      subscriptionId: currentSubscriptionId,
+      planId: plan.id,
+      frequency: planFrequency === "yearly" ? "Yearly" : "Monthly",
+    });
+  };
+
+  if (isFrequencyChange) {
+    const isScheduleDisabled = isSchedulePending || !plan?.id || !currentSubscriptionId;
+
+    return (
+      <RecordSection title="Frequency change">
+        <div className="rounded-lg bg-surface ring-1 ring-line">
+          <dl className="space-y-2 px-4 pt-4 text-[12.5px]">
+            {plan && (
+              <SummaryRow label="Subscription fee" value={formatCurrency(basePrice, currency)} />
+            )}
+            {isTaxApplicable && <SummaryRow label="Tax" value={formatCurrency(tax, currency)} />}
+            <div className="flex items-center justify-between border-t border-dashed border-line pt-2">
+              <dt className="font-semibold text-ink">At next renewal</dt>
+              <dd className="font-mono text-[15px] font-semibold tabular-nums text-ink">
+                {formatCurrency(total, currency)}
+              </dd>
+            </div>
+          </dl>
+          <div className="p-4">
+            <Button
+              className="w-full gap-1.5"
+              disabled={isScheduleDisabled}
+              aria-busy={isSchedulePending}
+              onClick={handleFrequencyChange}
+            >
+              {isSchedulePending ? (
+                <LoadingSpinner className="size-4" />
+              ) : (
+                <CalendarCheckIcon className="size-4" />
+              )}
+              {isSchedulePending ? "Scheduling change..." : "Schedule change"}
+            </Button>
+          </div>
+        </div>
+      </RecordSection>
+    );
+  }
+
   const isBusy = isTopUpPending || isUpgradePending;
   const payAction = isTopUp
     ? { onClick: handleCreditTopUp, disabled: isTopUpPending || total == 0 }
-    : isFrequencyChange
-      ? { onClick: undefined, disabled: false }
-      : { onClick: handleSubscription, disabled: isUpgradePending || total == 0 };
-  const payLabel = isFrequencyChange && planFrequency == "monthly" ? "Continue" : "Make payment";
+    : { onClick: handleSubscription, disabled: isUpgradePending || total == 0 };
+  const payLabel = "Make payment";
 
   return (
-    <RecordSection
-      title={isFrequencyChange && planFrequency == "monthly" ? "Next charge" : "Charge summary"}
-    >
+    <RecordSection title="Charge summary">
       <div className="rounded-lg bg-surface ring-1 ring-line">
         <dl className="space-y-2 px-4 pt-4 text-[12.5px]">
           {plan && basePrice >= 0 ? (

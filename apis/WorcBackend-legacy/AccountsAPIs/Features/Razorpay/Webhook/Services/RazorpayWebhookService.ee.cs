@@ -775,150 +775,343 @@ public class WebhookService : IWebhookService
             var razorpayOrderId = paymentEntity?["order_id"]?.ToString();
 
             // Attempt to fetch the billing detail from the database based on the Razorpay Order ID
-            var billingHistory = await _unitOfWork.BillingHistoryRepo
+            var tenantId = await _unitOfWork.BillingHistoryRepo
                 .GetByConditionAsync(w => w.RazorpayOrderId == razorpayOrderId)
-                .Include(i => i.BillingDetail)
+                .Select(w => (Guid?)w.TenantId)
                 .FirstOrDefaultAsync();
 
-            if (billingHistory == null)
+            if (!tenantId.HasValue)
             {
-                _logger.LogWarning("Missing or invalid Razorpay Customer ID in the payload.");
+                _logger.LogWarning("Billing history not found for Razorpay Order ID: {RazorpayOrderId}.", razorpayOrderId);
                 return;
             }
 
-            billingHistory.PaymentStatus = (PaymentStatusTypesEnum)Enum.Parse(typeof(PaymentStatusTypesEnum), paymentEntity["status"]?.ToString(), ignoreCase: true);
-            billingHistory.RazorpayPaymentId = razorpayPaymentId;
-            billingHistory.LastModifiedByUserId = billingHistory.LastModifiedByUserId;
-
-            _unitOfWork.BillingHistoryRepo.Update(billingHistory);
-
-            if (!await _unitOfWork.SaveAsync())
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                _logger.LogError("Failed to update billing detail for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
+                await _unitOfWork.AcquireAdvisoryLockAsync($"tenant-billing:{tenantId.Value}");
+                var lockedBillingHistory = await _unitOfWork.BillingHistoryRepo
+                    .GetByConditionAsync(w => w.RazorpayOrderId == razorpayOrderId)
+                    .Include(i => i.BillingDetail)
+                    .FirstOrDefaultAsync();
+
+                if (lockedBillingHistory == null)
+                {
+                    _logger.LogWarning("Billing history not found after acquiring the billing lock for Razorpay Order ID: {RazorpayOrderId}.", razorpayOrderId);
+                    return;
+                }
+
+                await ApplyOrderPaidAsync(lockedBillingHistory, paymentEntity, razorpayPaymentId);
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error processing payment history for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
+            throw;
+        }
+    }
+
+    private async Task ApplyOrderPaidAsync(BillingHistory billingHistory, JToken? paymentEntity, string razorpayPaymentId)
+    {
+        var paymentStatus = (PaymentStatusTypesEnum)Enum.Parse(typeof(PaymentStatusTypesEnum), paymentEntity?["status"]?.ToString(), ignoreCase: true);
+        if (billingHistory.PaymentStatus == PaymentStatusTypesEnum.Captured)
+            return;
+
+        var paidAmountMinor = paymentEntity?["amount"]?.Value<decimal?>();
+        if (paidAmountMinor.HasValue)
+        {
+            billingHistory.Amount = paidAmountMinor.Value / 100m;
+        }
+
+        var paidCurrency = paymentEntity?["currency"]?.ToString();
+        if (!string.IsNullOrWhiteSpace(paidCurrency) && Enum.TryParse<CurrencyTypesEnum>(paidCurrency, ignoreCase: true, out var currency))
+        {
+            billingHistory.Currency = currency;
+        }
+
+        billingHistory.PaymentStatus = paymentStatus;
+        billingHistory.RazorpayPaymentId = razorpayPaymentId;
+        billingHistory.LastModifiedByUserId = billingHistory.LastModifiedByUserId;
+
+        _unitOfWork.BillingHistoryRepo.Update(billingHistory);
+
+        if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
+        {
+            _logger.LogError("Failed to update billing detail for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
+            throw new InvalidOperationException($"Failed to update billing detail for Razorpay Payment ID: {razorpayPaymentId}");
+        }
+
+        // If the billing history has an associated subscription, handle subscription renewal
+        if (billingHistory.SubscriptionId != null)
+        {
+            var tenant = await _unitOfWork.TenantRepo
+                .GetByConditionAsync(w => w.Id == billingHistory.TenantId)
+                .FirstOrDefaultAsync();
+            var appliesIndiaTax = tenant?.Country == CountriesEnum.India;
+
+            // Fetch the tenant subscription to update it
+            var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
+                .GetByConditionAsync(w => w.Id == billingHistory.SubscriptionId)
+                .FirstOrDefaultAsync();
+
+            if (tenantSubscription == null)
+            {
+                _logger.LogWarning(
+                    "Subscription {SubscriptionId} not found for paid order {RazorpayOrderId}; skipping renewal.",
+                    billingHistory.SubscriptionId,
+                    billingHistory.RazorpayOrderId);
+                return;
             }
 
-            // If the billing history has an associated subscription, handle subscription renewal
-            if (billingHistory.SubscriptionId != null)
+            SubscriptionPlan? pendingPlan = null;
+            if (tenantSubscription.PendingPlanId.HasValue)
             {
-                // Find the current active subscription for the tenant
-                var currentTenantSubscription = await _unitOfWork.TenantSubscriptionRepo
-                    .GetByConditionAsync(w => w.TenantId == billingHistory.TenantId && w.IsActive)
-                    .Include(i => i.Plan)
+                pendingPlan = await _unitOfWork.SubscriptionPlanRepo
+                    .GetByConditionAsync(w => w.Id == tenantSubscription.PendingPlanId.Value)
                     .FirstOrDefaultAsync();
+            }
 
-                // If a different active subscription exists, deactivate it
-                if (currentTenantSubscription != null && currentTenantSubscription.Id != billingHistory.SubscriptionId)
-                {
-                    currentTenantSubscription.IsActive = false;
-                    _unitOfWork.TenantSubscriptionRepo.Update(currentTenantSubscription);
+            var currentPlan = await _unitOfWork.SubscriptionPlanRepo
+                .GetByConditionAsync(w => w.Id == tenantSubscription.PlanId)
+                .FirstOrDefaultAsync();
 
-                    // Handle credits for the Starter plan if applicable.
-                    if (currentTenantSubscription.Plan.Type == SubscriptionPlanTypeEnum.Starter)
-                    {
-                        var tenantCredit = await _unitOfWork.TenantCreditRepo
-                            .GetByConditionAsync(c => c.TenantId == currentTenantSubscription.TenantId && c.SubscriptionId == currentTenantSubscription.Id)
-                            .FirstOrDefaultAsync();
+            var hasPricedSnapshot =
+                billingHistory.PricedPlanId.HasValue &&
+                billingHistory.PricedAmount.HasValue &&
+                billingHistory.PricedCurrency.HasValue;
 
-                        // If credits exist, reset them to 0.
-                        if (tenantCredit != null)
-                        {
-                            tenantCredit.AvailableCredits = 0;
-                            tenantCredit.LastModifiedByUserId = currentTenantSubscription.LastModifiedByUserId;
-                            _unitOfWork.TenantCreditRepo.Update(tenantCredit);
-                        }
-                    }
-                }
-
-                // Fetch the tenant subscription to update it
-                var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
-                    .GetByConditionAsync(w => w.Id == billingHistory.SubscriptionId)
-                    .FirstOrDefaultAsync();
-
-                if (tenantSubscription != null)
-                {
-                    // Activate the tenant subscription and calculate the next billing date
-                    tenantSubscription.Status = SubscriptionStatusTypesEnum.Active;
-                    tenantSubscription.IsActive = true;
-
-                    // Determine the base date (either now or the existing NextBillingDate)
-                    DateTimeOffset baseDate = tenantSubscription.NextBillingDate <= DateTime.UtcNow.Date
-                        ? DateTime.UtcNow.Date
-                        : tenantSubscription.NextBillingDate.UtcDateTime.Date;
-
-                    // Adjust the NextBillingDate based on the frequency (monthly or yearly)
-                    tenantSubscription.NextBillingDate = tenantSubscription.Frequency switch
-                    {
-                        SubscriptionFrequenciesEnum.Monthly => baseDate.Date.AddMonths(1),
-                        SubscriptionFrequenciesEnum.Yearly => baseDate.Date.AddYears(1),
-                        _ => tenantSubscription.NextBillingDate.Date // Retain the original date if frequency is not monthly/yearly
-                    };
-
-                    // Update the tenant subscription in the database
-                    _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
-
-                    // Save changes and log an error if the update fails
-                    if (!await _unitOfWork.SaveAsync())
-                    {
-                        _logger.LogError("Failed to update subscription for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
-                    }
-
-                    // Calculate total credits available for the tenant
-                    ulong totalCredits = await GetCalculateTotalCreditsForTenantAsync(tenantSubscription.TenantId, (ulong)tenantSubscription.MaxCredits);
-
-                    // Create a new TenantCredit entry based on subscription
-                    var tenantCredit = new TenantCredit()
-                    {
-                        AvailableCredits = totalCredits,
-                        Type = CreditTypesEnum.Subscription,
-                        CreditedOn = DateTimeOffset.UtcNow,
-                        ExpiredOn = tenantSubscription.NextBillingDate.Date,
-                        SubscriptionId = tenantSubscription.Id,
-                        TenantId = billingHistory.TenantId,
-                        CreatedByUserId = tenantSubscription.CreatedByUserId,
-                        LastModifiedByUserId = tenantSubscription.CreatedByUserId,
-                    };
-
-                    // Insert new TenantCredit record into the database
-                    await _unitOfWork.TenantCreditRepo.InsertAsync(tenantCredit);
-
-                    // Save changes and log an error if saving fails
-                    if (!await _unitOfWork.SaveAsync())
-                    {
-                        _logger.LogError("Failed to save tenant credits for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
-                    }
-                }
+            bool paymentMatchesPendingPlan;
+            bool paymentMatchesCurrentPlan;
+            if (hasPricedSnapshot)
+            {
+                var paymentMatchesPricedSnapshot = PaymentMatchesPricing(
+                    paymentEntity,
+                    billingHistory.PricedAmount!.Value,
+                    billingHistory.PricedCurrency!.Value);
+                paymentMatchesPendingPlan =
+                    paymentMatchesPricedSnapshot &&
+                    pendingPlan != null &&
+                    billingHistory.PricedPlanId == tenantSubscription.PendingPlanId;
+                paymentMatchesCurrentPlan =
+                    paymentMatchesPricedSnapshot &&
+                    currentPlan != null &&
+                    billingHistory.PricedPlanId == tenantSubscription.PlanId;
             }
             else
             {
-                // Get the total credits available for the tenant
-                ulong totalCredits = await GetCalculateTotalCreditsForTenantAsync(billingHistory.TenantId, (ulong)billingHistory.Quantity);
+                paymentMatchesPendingPlan = PaymentMatchesPlan(paymentEntity, pendingPlan, appliesIndiaTax);
+                paymentMatchesCurrentPlan = PaymentMatchesPlan(paymentEntity, currentPlan, appliesIndiaTax);
+            }
 
-                // Create a new TenantCredit entry for the tenant
-                var tenantCredit = new TenantCredit()
+            if (hasPricedSnapshot && (paymentMatchesPendingPlan || paymentMatchesCurrentPlan))
+            {
+                var matchedPlan = paymentMatchesPendingPlan ? pendingPlan : currentPlan;
+                if (matchedPlan != null &&
+                    (matchedPlan.Currency != billingHistory.PricedCurrency!.Value ||
+                     CalculatePlanAmount(matchedPlan, appliesIndiaTax) != billingHistory.PricedAmount!.Value))
                 {
-                    AvailableCredits = totalCredits,
-                    Type = CreditTypesEnum.TopUp,
-                    CreditedOn = DateTimeOffset.UtcNow,
-                    ExpiredOn = DateTime.UtcNow.Date.AddYears(1),
-                    SubscriptionId = billingHistory.BillingDetail.SubscriptionId,
-                    TenantId = billingHistory.TenantId,
-                    CreatedByUserId = billingHistory.CreatedByUserId,
-                    LastModifiedByUserId = billingHistory.CreatedByUserId,
-                };
-
-                await _unitOfWork.TenantCreditRepo.InsertAsync(tenantCredit);
-
-                // Save changes to the database
-                if (!await _unitOfWork.SaveAsync())
-                {
-                    _logger.LogError("Failed to save tenant credits for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
+                    _logger.LogWarning(
+                        "Paid order {RazorpayOrderId} matched its pricing snapshot {PricedAmount} {PricedCurrency}, but plan {PlanId} now prices at {CurrentAmount} {CurrentCurrency}; applying the current plan details.",
+                        billingHistory.RazorpayOrderId,
+                        billingHistory.PricedAmount!.Value,
+                        billingHistory.PricedCurrency!.Value,
+                        matchedPlan.Id,
+                        CalculatePlanAmount(matchedPlan, appliesIndiaTax),
+                        matchedPlan.Currency);
                 }
             }
+
+            var pendingPlanWasDeleted = tenantSubscription.PendingPlanId.HasValue && pendingPlan == null;
+            if (pendingPlanWasDeleted)
+            {
+                tenantSubscription.PendingPlanId = null;
+                tenantSubscription.PendingFrequency = null;
+            }
+
+            if (!paymentMatchesPendingPlan && !paymentMatchesCurrentPlan)
+            {
+                _logger.LogWarning(
+                    "Payment for order {RazorpayOrderId} does not match the pricing of subscription {SubscriptionId}'s current or scheduled plan; skipping renewal and credits.",
+                    billingHistory.RazorpayOrderId,
+                    tenantSubscription.Id);
+
+                if (pendingPlanWasDeleted)
+                {
+                    _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
+                    if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
+                    {
+                        _logger.LogError("Failed to clear deleted pending plan for subscription {SubscriptionId} for Razorpay Payment ID: {RazorpayPaymentId}", tenantSubscription.Id, razorpayPaymentId);
+                        throw new InvalidOperationException($"Failed to clear deleted pending plan for subscription {tenantSubscription.Id} for Razorpay Payment ID: {razorpayPaymentId}");
+                    }
+                }
+
+                return;
+            }
+
+            // Find the current active subscription for the tenant
+            var currentTenantSubscription = await _unitOfWork.TenantSubscriptionRepo
+                .GetByConditionAsync(w => w.TenantId == billingHistory.TenantId && w.IsActive)
+                .Include(i => i.Plan)
+                .FirstOrDefaultAsync();
+
+            // If a different active subscription exists, deactivate it
+            if (currentTenantSubscription != null && currentTenantSubscription.Id != billingHistory.SubscriptionId)
+            {
+                currentTenantSubscription.IsActive = false;
+                currentTenantSubscription.PendingPlanId = null;
+                currentTenantSubscription.PendingFrequency = null;
+                _unitOfWork.TenantSubscriptionRepo.Update(currentTenantSubscription);
+
+                // Handle credits for the Starter plan if applicable.
+                if (currentTenantSubscription.Plan.Type == SubscriptionPlanTypeEnum.Starter)
+                {
+                    var starterTenantCredit = await _unitOfWork.TenantCreditRepo
+                        .GetByConditionAsync(c => c.TenantId == currentTenantSubscription.TenantId && c.SubscriptionId == currentTenantSubscription.Id)
+                        .FirstOrDefaultAsync();
+
+                    // If credits exist, reset them to 0.
+                    if (starterTenantCredit != null)
+                    {
+                        starterTenantCredit.AvailableCredits = 0;
+                        starterTenantCredit.LastModifiedByUserId = currentTenantSubscription.LastModifiedByUserId;
+                        _unitOfWork.TenantCreditRepo.Update(starterTenantCredit);
+                    }
+                }
+            }
+
+            if (paymentMatchesPendingPlan && pendingPlan != null)
+            {
+                tenantSubscription.PlanId = pendingPlan.Id;
+                tenantSubscription.Frequency = pendingPlan.Frequency;
+                tenantSubscription.MaxCredits = pendingPlan.MaxCredits;
+                tenantSubscription.MaxPublishedItems = pendingPlan.MaxPublishedItems;
+                tenantSubscription.HistoryRetentionDays = pendingPlan.HistoryRetentionDays;
+                tenantSubscription.MaxSpaces = pendingPlan.MaxSpaces;
+                tenantSubscription.StorageLimitMB = pendingPlan.StorageLimitMB;
+                tenantSubscription.MaxUsers = pendingPlan.MaxUsers;
+                tenantSubscription.PendingPlanId = null;
+                tenantSubscription.PendingFrequency = null;
+            }
+            else if (pendingPlan != null)
+            {
+                _logger.LogWarning(
+                    "Payment for order {RazorpayOrderId} does not match scheduled plan {PendingPlanId} price/currency; keeping the current plan and scheduled change.",
+                    billingHistory.RazorpayOrderId,
+                    pendingPlan.Id);
+            }
+
+            // Activate the tenant subscription and calculate the next billing date
+            tenantSubscription.Status = SubscriptionStatusTypesEnum.Active;
+            tenantSubscription.IsActive = true;
+
+            // Determine the base date (either now or the existing NextBillingDate)
+            DateTime baseDate = tenantSubscription.NextBillingDate.UtcDateTime.Date <= DateTime.UtcNow.Date
+                ? DateTime.UtcNow.Date
+                : tenantSubscription.NextBillingDate.UtcDateTime.Date;
+
+            // Adjust the NextBillingDate based on the frequency (monthly or yearly)
+            tenantSubscription.NextBillingDate = new DateTimeOffset(
+                tenantSubscription.Frequency switch
+                {
+                    SubscriptionFrequenciesEnum.Monthly => baseDate.AddMonths(1),
+                    SubscriptionFrequenciesEnum.Yearly => baseDate.AddYears(1),
+                    _ => tenantSubscription.NextBillingDate.UtcDateTime.Date // Retain the original date if frequency is not monthly/yearly
+                },
+                TimeSpan.Zero);
+
+            // Update the tenant subscription in the database
+            _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
+
+            // Save changes and log an error if the update fails
+            if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
+            {
+                _logger.LogError("Failed to update subscription for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
+                throw new InvalidOperationException($"Failed to update subscription for Razorpay Payment ID: {razorpayPaymentId}");
+            }
+
+            // Calculate total credits available for the tenant
+            ulong totalCredits = await GetCalculateTotalCreditsForTenantAsync(tenantSubscription.TenantId, (ulong)tenantSubscription.MaxCredits);
+
+            // Create a new TenantCredit entry based on subscription
+            var tenantCredit = new TenantCredit()
+            {
+                AvailableCredits = totalCredits,
+                Type = CreditTypesEnum.Subscription,
+                CreditedOn = DateTimeOffset.UtcNow,
+                ExpiredOn = tenantSubscription.NextBillingDate.UtcDateTime.Date,
+                SubscriptionId = tenantSubscription.Id,
+                TenantId = billingHistory.TenantId,
+                CreatedByUserId = tenantSubscription.CreatedByUserId,
+                LastModifiedByUserId = tenantSubscription.CreatedByUserId,
+            };
+
+            // Insert new TenantCredit record into the database
+            await _unitOfWork.TenantCreditRepo.InsertAsync(tenantCredit);
+
+            // Save changes and log an error if saving fails
+            if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
+            {
+                _logger.LogError("Failed to save tenant credits for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
+                throw new InvalidOperationException($"Failed to save tenant credits for Razorpay Payment ID: {razorpayPaymentId}");
+            }
         }
-        catch (Exception ex) when (ex is not DbUpdateConcurrencyException)
+        else
         {
-            _logger.LogError(ex, "Error processing payment history for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
+            // Get the total credits available for the tenant
+            ulong totalCredits = await GetCalculateTotalCreditsForTenantAsync(billingHistory.TenantId, (ulong)billingHistory.Quantity);
+
+            // Create a new TenantCredit entry for the tenant
+            var tenantCredit = new TenantCredit()
+            {
+                AvailableCredits = totalCredits,
+                Type = CreditTypesEnum.TopUp,
+                CreditedOn = DateTimeOffset.UtcNow,
+                ExpiredOn = DateTime.UtcNow.Date.AddYears(1),
+                SubscriptionId = billingHistory.BillingDetail.SubscriptionId,
+                TenantId = billingHistory.TenantId,
+                CreatedByUserId = billingHistory.CreatedByUserId,
+                LastModifiedByUserId = billingHistory.CreatedByUserId,
+            };
+
+            await _unitOfWork.TenantCreditRepo.InsertAsync(tenantCredit);
+
+            // Save changes to the database
+            if (!await _unitOfWork.SaveAsync(checkHasChanges: true))
+            {
+                _logger.LogError("Failed to save tenant credits for Razorpay Payment ID: {RazorpayPaymentId}", razorpayPaymentId);
+                throw new InvalidOperationException($"Failed to save tenant credits for Razorpay Payment ID: {razorpayPaymentId}");
+            }
         }
+    }
+
+    private static decimal CalculatePlanAmount(SubscriptionPlan plan, bool appliesIndiaTax)
+    {
+        var amount = plan.Price;
+        if (appliesIndiaTax)
+            amount = Math.Round(amount * 1.18m, 2);
+        return amount;
+    }
+
+    private static bool PaymentMatchesPricing(JToken? paymentEntity, decimal expectedAmount, CurrencyTypesEnum expectedCurrency)
+    {
+        var paidAmountMinor = paymentEntity?["amount"]?.Value<decimal?>();
+        var paidCurrency = paymentEntity?["currency"]?.ToString();
+        if (!paidAmountMinor.HasValue ||
+            string.IsNullOrWhiteSpace(paidCurrency) ||
+            !Enum.TryParse<CurrencyTypesEnum>(paidCurrency, ignoreCase: true, out var currency) ||
+            currency != expectedCurrency)
+        {
+            return false;
+        }
+
+        return paidAmountMinor.Value / 100m == expectedAmount;
+    }
+
+    private static bool PaymentMatchesPlan(JToken? paymentEntity, SubscriptionPlan? plan, bool appliesIndiaTax)
+    {
+        if (plan == null || plan.Price <= 0)
+            return false;
+
+        return PaymentMatchesPricing(paymentEntity, CalculatePlanAmount(plan, appliesIndiaTax), plan.Currency);
     }
 
     private async Task ProcessInvoicePaidAsync(JObject json)

@@ -1,17 +1,56 @@
 meta {
   name: Get tenant current subscription
   type: http
-  seq: 5
+  seq: 1
 }
 
 get {
   url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/current-plan
-  body: json
-  auth: none
+  body: none
+  auth: bearer
 }
 
-body:json {
-  {
-    "name": "{{$randomCompanyName}}"
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("returns the active Pro plan and scheduled-change fields", function() {
+    const body = res.getBody().data;
+    const plan = body.currentPlan;
+
+    expect(plan.planType).to.equal("Pro");
+    expect(["Monthly", "Yearly"]).to.include(plan.frequency);
+    expect(plan.subscriptionId).to.be.a("string");
+    expect(plan).to.have.property("pendingPlanId");
+    expect(plan).to.have.property("pendingFrequency");
+    expect(body.nextPayment.subscriptionFee).to.be.a("number");
+    expect(body.nextPayment.dueDate).to.be.a("string");
+  });
+}
+
+script:post-response {
+  if (res.getStatus() == 200) {
+    const body = res.getBody().data;
+    const plan = body.currentPlan;
+
+    bru.setVar("FREQ_SUBSCRIPTION_ID", plan.subscriptionId);
+    bru.setVar("FREQ_CURRENT_PLAN_ID", plan.planId);
+    bru.setVar("FREQ_CURRENT_FREQUENCY", plan.frequency);
+    bru.setVar("FREQ_OPPOSITE_FREQUENCY", plan.frequency === "Monthly" ? "Yearly" : "Monthly");
+    bru.setVar("FREQ_CURRENT_CURRENCY", plan.currency);
+    bru.setVar("FREQ_CURRENT_PLAN_PRICE", plan.price);
+    bru.setVar("FREQ_CURRENT_MAX_CREDITS", plan.feature.maxCredits);
+    bru.setVar("FREQ_INITIAL_DUE_DATE", body.nextPayment.dueDate);
   }
+}
+
+docs {
+  > Requires the tenant admin session from `Login tenant admin for frequency change checks` and a
+  > tenant on an active Pro Monthly or Pro Yearly subscription. Records the current subscription IDs,
+  > frequency, price, limits and due date for the schedule, replace, cancel and scoping checks.
 }

@@ -47,6 +47,16 @@ public class CurrentSubscriptionPlanDto
     public SubscriptionFrequenciesEnum Frequency { get; set; }
 
     /// <summary>
+    /// Gets or sets the ID of the subscription plan scheduled to apply at the next renewal, if any.
+    /// </summary>
+    public Guid? PendingPlanId { get; set; }
+
+    /// <summary>
+    /// Gets or sets the billing frequency scheduled to apply at the next renewal, if any.
+    /// </summary>
+    public SubscriptionFrequenciesEnum? PendingFrequency { get; set; }
+
+    /// <summary>
     /// Gets or sets the base price of the current plan.
     /// </summary>
     public decimal Price { get; set; }

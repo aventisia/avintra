@@ -1,0 +1,38 @@
+meta {
+  name: Get current subscription after replacing frequency change
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{ACCOUNTS_API_BASE_URL}}/tenant-subscriptions/current-plan
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{ACCESS_TOKEN}}
+}
+
+tests {
+  test("responds with 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("keeps one pending target and the current plan unchanged", function() {
+    const body = res.getBody().data;
+    const plan = body.currentPlan;
+
+    expect(plan.frequency).to.equal(bru.getVar("FREQ_CURRENT_FREQUENCY"));
+    expect(plan.planId).to.equal(bru.getVar("FREQ_CURRENT_PLAN_ID"));
+    expect(plan.pendingPlanId).to.equal(bru.getVar("FREQ_TARGET_PLAN_ID"));
+    expect(plan.pendingFrequency).to.equal(bru.getVar("FREQ_OPPOSITE_FREQUENCY"));
+    expect(body.nextPayment.subscriptionFee).to.equal(Number(bru.getVar("FREQ_TARGET_PRICE")));
+    expect(body.nextPayment.dueDate).to.equal(bru.getVar("FREQ_INITIAL_DUE_DATE"));
+  });
+}
+
+docs {
+  > After replacement the subscription still has exactly one scheduled target, the same current
+  > plan, and the same next payment quote and due date.
+}

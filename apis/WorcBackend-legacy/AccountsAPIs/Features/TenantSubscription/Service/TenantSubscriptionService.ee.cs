@@ -427,6 +427,26 @@ public class TenantSubscriptionService : ITenantSubscriptionService
             _logger.LogError("Failed to sync the updated name to other databases. UserId={UserId}", user.Id);
     }
 
+    private async Task<bool> HasPendingSubscriptionPaymentAsync()
+    {
+        var hasPendingBilling = await _unitOfWork.BillingHistoryRepo
+            .GetByConditionAsync(w =>
+                w.TenantId == _tenantId &&
+                w.PaymentStatus == PaymentStatusTypesEnum.Created &&
+                w.Type == CreditTypesEnum.Subscription)
+            .AnyAsync();
+
+        if (hasPendingBilling) return true;
+
+        return await _unitOfWork.TenantSubscriptionRepo
+            .GetByConditionAsync(w =>
+                w.TenantId == _tenantId &&
+                w.Status == SubscriptionStatusTypesEnum.Initiated &&
+                !w.IsActive &&
+                w.Plan!.Type != SubscriptionPlanTypeEnum.Starter)
+            .AnyAsync();
+    }
+
     // Creates a new tenant subscription if it doesn't already exist for the tenant and plan.
     public async Task<ServiceResponse<TenantSubscriptionDto>> PurchaseTenantSubscriptionPlanAsync(TenantSubscriptionPurchaseDto tenantSubscriptionPurchaseDto)
     {
@@ -765,6 +785,13 @@ public class TenantSubscriptionService : ITenantSubscriptionService
 
             // Extract the current subscription plan for easier reference
             var currentPlan = tenantSubscription.Plan;
+            SubscriptionPlan? pendingPlan = null;
+            if (tenantSubscription.PendingPlanId.HasValue)
+            {
+                pendingPlan = await _unitOfWork.SubscriptionPlanRepo
+                    .GetByConditionAsync(w => w.Id == tenantSubscription.PendingPlanId.Value)
+                    .FirstOrDefaultAsync();
+            }
             var sizeInBytes = await _azureBlobStorageService.GetContainerSizeAsync(_currentTenantService.CurrentTenantContainerName);
             var sizeInMB = Math.Ceiling((double)sizeInBytes / (1024 * 1024)); // Apply ceiling first
 
@@ -781,6 +808,8 @@ public class TenantSubscriptionService : ITenantSubscriptionService
                     PlanType = currentPlan.Type,
                     SubscriptionId = tenantSubscription.Id,
                     Frequency = tenantSubscription.Frequency,
+                    PendingPlanId = tenantSubscription.PendingPlanId,
+                    PendingFrequency = tenantSubscription.PendingFrequency,
                     Price = currentPlan.Price,
                     Currency = currentPlan.Currency,
                     AvailableCredits = availableCredits,
@@ -827,8 +856,7 @@ public class TenantSubscriptionService : ITenantSubscriptionService
                 };
             }
 
-            // Calculate the subscription fee based on the plan's frequency. Price in SubscriptionPlan entity is Price per month.
-            var subscriptionFee = currentPlan.Price;
+            var subscriptionFee = pendingPlan?.Price ?? currentPlan.Price;
 
             // Calculate the tax (18% of the subscription fee)
             var tax = subscriptionFee * 0.18m;  // 'm' denotes decimal literal
@@ -1135,42 +1163,54 @@ public class TenantSubscriptionService : ITenantSubscriptionService
 
         try
         {
-
-            // Fetch the existing tenant subscription to be canceled
-            var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(w => w.Id == subscriptionUpdateRequestDto.SubscriptionId && w.IsActive)
-                .SingleOrDefaultAsync();
-
-            // If no active subscription is found, return an appropriate message
-            if (tenantSubscription == null)
+            ServiceResponse<TenantSubscriptionDto>? transactionResponse = null;
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                _logger.LogWarning("No active subscription found for TenantId: {TenantId}, SubscriptionId: {SubscriptionId}.", _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
-                serviceResponse.Message = "No active subscription found to cancel.";
-                return serviceResponse;
-            }
+                await _unitOfWork.AcquireAdvisoryLockAsync($"tenant-billing:{_tenantId}");
 
-            // Deactivate the subscription (mark it as inactive)
-            tenantSubscription.IsActive = false;
-            tenantSubscription.LastModifiedByUserId = _userId;
+                // Fetch the existing tenant subscription to be canceled
+                var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
+                    .GetByConditionAsync(w =>
+                        w.Id == subscriptionUpdateRequestDto.SubscriptionId &&
+                        w.TenantId == _tenantId &&
+                        w.IsActive)
+                    .SingleOrDefaultAsync();
 
-            _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
+                // If no active subscription is found, return an appropriate message
+                if (tenantSubscription == null)
+                {
+                    _logger.LogWarning("No active subscription found for TenantId: {TenantId}, SubscriptionId: {SubscriptionId}.", _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
+                    transactionResponse = ServiceResponse<TenantSubscriptionDto>.Create("No active subscription found to cancel.", 400);
+                    return;
+                }
 
-            // Save changes to the database
-            if (!await _unitOfWork.SaveAsync())
+                // Deactivate the subscription (mark it as inactive)
+                tenantSubscription.IsActive = false;
+                tenantSubscription.PendingPlanId = null;
+                tenantSubscription.PendingFrequency = null;
+                tenantSubscription.LastModifiedByUserId = _userId;
+
+                _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
+
+                // Save changes to the database
+                if (!await _unitOfWork.SaveAsync())
+                {
+                    _logger.LogError("Failed to deactivate tenant subscription. TenantId: {TenantId}, SubscriptionId: {SubscriptionId}", _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
+                    return;
+                }
+
+                _logger.LogInformation("Tenant subscription deactivated. TenantId: {TenantId}, SubscriptionId: {SubscriptionId}", _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
+
+                // Map the tenant subscription entity to a DTO for response (so client gets details of canceled subscription)
+                var tenantSubscriptionDto = tenantSubscription.Adapt<TenantSubscriptionDto>();
+
+                // Set the service response with the DTO and success metadata
+                transactionResponse = ServiceResponse<TenantSubscriptionDto>.Create("Tenant subscription cancelled successfully.", 200, tenantSubscriptionDto);
+            });
+            if (transactionResponse != null)
             {
-                _logger.LogError("Failed to deactivate tenant subscription. TenantId: {TenantId}, SubscriptionId: {SubscriptionId}", _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
-                return serviceResponse;
+                serviceResponse = transactionResponse;
             }
-
-            _logger.LogInformation("Tenant subscription deactivated. TenantId: {TenantId}, SubscriptionId: {SubscriptionId}", _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
-
-            // Map the tenant subscription entity to a DTO for response (so client gets details of canceled subscription)
-            var tenantSubscriptionDto = tenantSubscription.Adapt<TenantSubscriptionDto>();
-
-            // Set the service response with the DTO and success metadata
-            serviceResponse.Data = tenantSubscriptionDto;
-            serviceResponse.StatusCode = 200;
-            serviceResponse.Message = "Tenant subscription cancelled successfully.";
         }
         catch (Exception ex)
         {
@@ -1181,103 +1221,168 @@ public class TenantSubscriptionService : ITenantSubscriptionService
         return serviceResponse;
     }
 
-    // Update the subscription plan for a tenant. If no active subscription exists, the cancellation is skipped.
     public async Task<ServiceResponse<TenantSubscriptionDto>> UpdateSubscriptionAsync(SubscriptionUpdateRequestDto subscriptionUpdateRequestDto)
     {
-        // Initialize the service response with a default failure message
         var serviceResponse = new ServiceResponse<TenantSubscriptionDto>
         {
             Data = null,
-            Message = "Failed to update tenant subscription. Please try again later.",
+            Message = "Failed to schedule tenant subscription frequency change. Please try again later.",
         };
 
         try
         {
-            _logger.LogInformation("Processing subscription updation for TenantId: {TenantId}, SubscriptionId: {SubscriptionId}",
-                                    _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
-
-            // Check if the provided PlanId is empty (invalid)
             if (subscriptionUpdateRequestDto.PlanId == Guid.Empty)
             {
-                _logger.LogWarning("Invalid PlanId provided. PlanId is empty for TenantId: {TenantId}, SubscriptionId: {SubscriptionId}",
-                                    _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
-
-                // Add a message to indicate that the PlanId is invalid
-                serviceResponse.Message = "Invalid PlanId provided. Please provide a valid PlanId.";
-
-                // Return the service response with the error message
-                return serviceResponse;
+                return serviceResponse.Update("Invalid PlanId provided. Please provide a valid PlanId.", 400);
             }
 
-            // Fetch the existing active tenant subscription
-            var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
-                .GetByConditionAsync(w => w.Id == subscriptionUpdateRequestDto.SubscriptionId && w.IsActive)
-                .Include(i => i.Plan)
-                .SingleOrDefaultAsync();
-
-            // Check if no active subscription exists
-            if (tenantSubscription == null)
+            // IMPORTANT NOTE: frequency changes and subscription order creation serialize on the tenant billing lock.
+            ServiceResponse<TenantSubscriptionDto>? transactionResponse = null;
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
             {
-                _logger.LogWarning("No active subscription found for TenantId: {TenantId}, SubscriptionId: {SubscriptionId}.",
-                                    _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
-                serviceResponse.Message = "No active subscription found to update.";
-                return serviceResponse;
-            }
+                await _unitOfWork.AcquireAdvisoryLockAsync($"tenant-billing:{_tenantId}");
 
-            // Fetch the subscription plan based on the provided PlanId and Frequency from the repository
-            var subscriptionPlan = await _unitOfWork.SubscriptionPlanRepo
-                .GetByConditionAsync(w => w.Id == subscriptionUpdateRequestDto.PlanId && w.Frequency == subscriptionUpdateRequestDto.Frequency)
-                .SingleOrDefaultAsync();
+                var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
+                    .GetByConditionAsync(w =>
+                        w.Id == subscriptionUpdateRequestDto.SubscriptionId &&
+                        w.TenantId == _tenantId &&
+                        w.IsActive)
+                    .Include(i => i.Plan)
+                    .SingleOrDefaultAsync();
 
-            // Check if the subscription plan was found and ensure its type matches the expected type
-            if (subscriptionPlan == null || tenantSubscription.Plan.Type != subscriptionPlan.Type)
+                if (tenantSubscription == null)
+                {
+                    transactionResponse = ServiceResponse<TenantSubscriptionDto>.Create("No active subscription found to update.", 400);
+                    return;
+                }
+
+                var currentPlan = tenantSubscription.Plan;
+                if (currentPlan == null || currentPlan.Type != SubscriptionPlanTypeEnum.Pro)
+                {
+                    transactionResponse = ServiceResponse<TenantSubscriptionDto>.Create("Billing frequency changes are available for Pro plans only.", 400);
+                    return;
+                }
+
+                var subscriptionPlan = await _unitOfWork.SubscriptionPlanRepo
+                    .GetByConditionAsync(w => w.Id == subscriptionUpdateRequestDto.PlanId)
+                    .SingleOrDefaultAsync();
+
+                if (subscriptionPlan == null ||
+                    subscriptionPlan.Type != currentPlan.Type ||
+                    subscriptionPlan.Type != SubscriptionPlanTypeEnum.Pro ||
+                    subscriptionPlan.Frequency != subscriptionUpdateRequestDto.Frequency ||
+                    subscriptionPlan.Frequency == tenantSubscription.Frequency ||
+                    subscriptionPlan.Currency != currentPlan.Currency ||
+                    subscriptionPlan.IsDisabled ||
+                    subscriptionPlan.Status != PlanStatusTypesEnum.Current)
+                {
+                    transactionResponse = ServiceResponse<TenantSubscriptionDto>.Create("The requested plan must be the current Pro plan in the opposite frequency and same currency.", 400);
+                    return;
+                }
+
+                if (await HasPendingSubscriptionPaymentAsync())
+                {
+                    transactionResponse = ServiceResponse<TenantSubscriptionDto>.Create("You have a pending subscription payment. Complete it or wait for it to expire before changing your billing frequency.", 409);
+                    return;
+                }
+
+                tenantSubscription.PendingPlanId = subscriptionPlan.Id;
+                tenantSubscription.PendingFrequency = subscriptionPlan.Frequency;
+                tenantSubscription.LastModifiedByUserId = _userId;
+
+                _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
+
+                if (!await _unitOfWork.SaveAsync())
+                {
+                    return;
+                }
+
+                transactionResponse = ServiceResponse<TenantSubscriptionDto>.Create("Billing frequency change scheduled.", 200, tenantSubscription.Adapt<TenantSubscriptionDto>());
+            });
+            if (transactionResponse != null)
             {
-                _logger.LogWarning("No valid subscription plan found for PlanId: {PlanId}, Frequency: {Frequency}. " +
-                                    "TenantId: {TenantId}, SubscriptionId: {SubscriptionId} could not be processed due to an invalid plan type.",
-                                    subscriptionUpdateRequestDto.PlanId, subscriptionUpdateRequestDto.Frequency, _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
-                serviceResponse.Message = "The specified subscription plan is invalid.";
-                return serviceResponse;
+                serviceResponse = transactionResponse;
             }
-
-            // Check if the current subscription already has the requested PlanId
-            if (tenantSubscription.PlanId == subscriptionUpdateRequestDto.PlanId)
-            {
-                _logger.LogWarning("TenantId: {TenantId} already has the requested subscription plan PlanId: {PlanId}. No update needed.",
-                                    _tenantId, subscriptionUpdateRequestDto.PlanId);
-                serviceResponse.Message = "The tenant subscription already uses the requested plan.";
-                return serviceResponse;
-            }
-
-            // Update the subscription (mark it as inactive)
-            tenantSubscription.PlanId = subscriptionUpdateRequestDto.PlanId;
-            tenantSubscription.Plan = subscriptionPlan;
-            tenantSubscription.Frequency = subscriptionUpdateRequestDto.Frequency;
-            tenantSubscription.LastModifiedByUserId = _userId;
-
-            _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
-
-            // Save changes to the database
-            if (!await _unitOfWork.SaveAsync())
-            {
-                _logger.LogError("Failed to update tenant subscription. TenantId: {TenantId}, SubscriptionId: {SubscriptionId}", _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
-                return serviceResponse;
-            }
-
-
-            // Map the tenant subscription entity to a DTO for response
-            var tenantSubscriptionDto = tenantSubscription.Adapt<TenantSubscriptionDto>();
-
-            // Set the service response with the DTO and success metadata
-            serviceResponse.Data = tenantSubscriptionDto;
-            serviceResponse.StatusCode = 200;
-            serviceResponse.Message = "Tenant subscription updated successfully.";
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return serviceResponse.Update("The subscription changed while scheduling the frequency change. Refresh and try again.", 409);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "An error occurred while updating the subscription. TenantId: {TenantId}, SubscriptionId: {SubscriptionId}", _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
+            _logger.LogError(ex, "An error occurred while scheduling the subscription frequency change. TenantId: {TenantId}, SubscriptionId: {SubscriptionId}", _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
         }
 
-        // Return the service response (either success or failure)
+        return serviceResponse;
+    }
+
+    public async Task<ServiceResponse<TenantSubscriptionDto>> CancelFrequencyChangeAsync(SubscriptionUpdateRequestDto subscriptionUpdateRequestDto)
+    {
+        var serviceResponse = new ServiceResponse<TenantSubscriptionDto>
+        {
+            Data = null,
+            Message = "Failed to cancel the scheduled frequency change. Please try again later.",
+        };
+
+        try
+        {
+            ServiceResponse<TenantSubscriptionDto>? transactionResponse = null;
+            await _unitOfWork.ExecuteInTransactionAsync(async () =>
+            {
+                await _unitOfWork.AcquireAdvisoryLockAsync($"tenant-billing:{_tenantId}");
+
+                var tenantSubscription = await _unitOfWork.TenantSubscriptionRepo
+                    .GetByConditionAsync(w =>
+                        w.Id == subscriptionUpdateRequestDto.SubscriptionId &&
+                        w.TenantId == _tenantId &&
+                        w.IsActive)
+                    .SingleOrDefaultAsync();
+
+                if (tenantSubscription == null)
+                {
+                    transactionResponse = ServiceResponse<TenantSubscriptionDto>.Create("No active subscription found to cancel the scheduled frequency change.", 400);
+                    return;
+                }
+
+                if (tenantSubscription.PendingPlanId == null && tenantSubscription.PendingFrequency == null)
+                {
+                    transactionResponse = ServiceResponse<TenantSubscriptionDto>.Create("No scheduled frequency change to cancel.", 400);
+                    return;
+                }
+
+                if (await HasPendingSubscriptionPaymentAsync())
+                {
+                    transactionResponse = ServiceResponse<TenantSubscriptionDto>.Create("You have a pending subscription payment. Complete it or wait for it to expire before cancelling the scheduled frequency change.", 409);
+                    return;
+                }
+
+                tenantSubscription.PendingPlanId = null;
+                tenantSubscription.PendingFrequency = null;
+                tenantSubscription.LastModifiedByUserId = _userId;
+
+                _unitOfWork.TenantSubscriptionRepo.Update(tenantSubscription);
+
+                if (!await _unitOfWork.SaveAsync())
+                {
+                    return;
+                }
+
+                transactionResponse = ServiceResponse<TenantSubscriptionDto>.Create("Scheduled frequency change cancelled.", 200, tenantSubscription.Adapt<TenantSubscriptionDto>());
+            });
+            if (transactionResponse != null)
+            {
+                serviceResponse = transactionResponse;
+            }
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return serviceResponse.Update("The subscription changed while cancelling the scheduled frequency change. Refresh and try again.", 409);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "An error occurred while cancelling the scheduled frequency change. TenantId: {TenantId}, SubscriptionId: {SubscriptionId}", _tenantId, subscriptionUpdateRequestDto.SubscriptionId);
+        }
+
         return serviceResponse;
     }
 
