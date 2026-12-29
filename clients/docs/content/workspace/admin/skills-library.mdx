@@ -26,9 +26,10 @@ person.
   Switching off affects only your tenant.
 - **They apply to the whole tenant.** A library skill belongs to no space and no environment. Switching it on or off
   applies to every space, and to **Dev** and **Prod** alike.
-- **The platform has the last word.** A super administrator can switch a global skill off for every tenant from
-  the [Multi-tenant console](/workspace/multi-tenant/skills-library). Such a skill disappears from your **Platform**
-  tab, and you can't switch it back on.
+- **The platform has the last word.** The team that runs the platform (Aventisia on Avintra Cloud, or the operator
+  of a Commercial License deployment) can switch a global skill off for every tenant from its
+  [Multi-tenant console](/workspace/multi-tenant/skills-library). Such a skill disappears from your **Platform** tab,
+  and you can't switch it back on.
 
 ## What builders see
 
@@ -43,7 +44,7 @@ shared with people one by one, and are assigned to agents. Nothing on this page 
 
 | Where the skill lives                            | Managed by                                      | Available to                              |
 | ------------------------------------------------ | ----------------------------------------------- | ----------------------------------------- |
-| **Platform** tab (global skills)                 | Super administrators                            | Every tenant, unless switched off         |
+| **Platform** tab (global skills)                 | The team that runs the platform                 | Every tenant, unless switched off         |
 | **Tenant** tab (tenant skills)                   | Tenant administrators and Orchestrator managers | Your tenant, unless switched off          |
 | **Configure › Skills** (custom skills)           | Builders                                        | The people and agents they're shared with |
 
@@ -129,7 +130,7 @@ Global skills can only be opened and switched on or off for your tenant; their c
 
 | Problem                                                    | Likely cause                                                             | What to do                                                       |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| A platform skill has disappeared from the **Platform** tab. | A super administrator switched it off for every tenant.                  | Contact your platform administrator or Avintra support.          |
+| A platform skill has disappeared from the **Platform** tab. | The team that runs the platform switched it off for every tenant.        | Contact your platform administrator or Avintra support.          |
 | You can't edit or delete a tenant skill.                    | Another administrator created it.                                        | Ask the person who created it.                                   |
 | "Cannot create skill in the PROD environment."              | The **Prod** environment is selected.                                    | Switch to **Dev** and try again.                                 |
 | A builder can't find a library skill.                       | The skill is switched off for the tenant.                                | Choose **Enable for tenant** on the skill.                       |
@@ -137,5 +138,5 @@ Global skills can only be opened and switched on or off for your tenant; their c
 ## Related
 
 - [Skills](/workspace/configure/skills): builders' own skills, and how to edit skill files.
-- [Skills library](/workspace/multi-tenant/skills-library): the global skills a super administrator manages.
+- [Skills library](/workspace/multi-tenant/skills-library): the global skills, managed by the team that runs the platform.
 - [Tool library](/workspace/admin/tool-library): the same choice for library tools.
