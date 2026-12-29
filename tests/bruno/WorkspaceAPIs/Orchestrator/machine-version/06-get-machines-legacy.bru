@@ -1,0 +1,27 @@
+meta {
+  name: Get machines handles missing runner version
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{WORKSPACE_API_BASE_URL}}/machine/list
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{MACHINE_VERSION_ACCESS_TOKEN}}
+}
+
+tests {
+  test("legacy machine returns a null runner version without breaking the list", function() {
+    expect(res.getStatus()).to.equal(200);
+    const legacy = res
+      .getBody()
+      .data.find((machine) => machine.id === bru.getGlobalEnvVar("MACHINE_VERSION_LEGACY_ID"));
+
+    expect(legacy).to.not.equal(undefined);
+    expect(legacy.runnerVersion ?? null).to.equal(null);
+  });
+}
