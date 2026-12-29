@@ -278,7 +278,7 @@ def _will_think(capabilities: dict[str, bool], effort: str | None, thinking: dic
         return True
     if effort and effort != "none":
         return True
-    if not effort and (capabilities["thinking_always_on"] or capabilities["thinking_on_by_default"]):
+    if not effort and capabilities["thinking_on_by_default"]:
         return True
     return isinstance(thinking, dict) and thinking.get("type") in ("enabled", "adaptive")
 
@@ -303,6 +303,16 @@ def _fit_thinking_to_max_tokens(thinking: dict | None, max_tokens: int) -> dict 
     if budget_tokens >= max_tokens:
         return {**thinking, "budget_tokens": max_tokens - 1}
     return thinking
+
+
+def _native_output_format(model: str, schema: object, effort: str | None) -> dict | None:
+    if not isinstance(schema, dict):
+        return None
+    config = AnthropicConfig()
+    requested = {"reasoning_effort": effort} if effort else {}
+    if not config.uses_native_structured_output_for_schema(model, schema, requested):
+        return None
+    return {"type": "json_schema", "schema": dict(config.native_output_format_schema(schema))}
 
 
 def request_params(
@@ -345,6 +355,10 @@ def request_params(
             params["stop_sequences"] = list(req.stop)
     if response_format and response_format.get("type") == "json_schema":
         schema = (response_format.get("json_schema") or {}).get("schema")
+        native_format = _native_output_format(model, schema, effort)
+        if native_format:
+            params["output_config"] = {**(output_config or {}), "format": native_format}
+            return params
         if isinstance(schema, dict):
             input_schema = {"type": "object", **schema}
         else:
@@ -475,10 +489,10 @@ async def stream(
     user: User,
 ) -> AsyncIterator[AnthropicTextPiece]:
     client, api_key = await _client(req, user)
-    schema_format = bool(response_format and response_format.get("type") == "json_schema")
     try:
         async with client:
             params = request_params(req, messages, response_format)
+            schema_tool = "tools" in params
             params["stream"] = True
             events = await client.messages.create(**params)
             try:
@@ -489,9 +503,10 @@ async def stream(
                 other_tool_called = False
                 raw_stop_reason: str | None = None
                 cumulative_usage: dict = {}
-                emitted_final = False
 
                 async for event in events:
+                    # IMPORTANT NOTE: yield on every event, or Stop is not seen while Claude is thinking.
+                    yield AnthropicTextPiece()
                     payload = event if isinstance(event, dict) else event.model_dump(mode="json")
                     event_type = payload.get("type")
 
@@ -506,7 +521,7 @@ async def stream(
                         if block.get("type") == "tool_use":
                             name = block.get("name")
                             tool_names[index] = name
-                            if schema_format and name == _RESPONSE_FORMAT_TOOL:
+                            if schema_tool and name == _RESPONSE_FORMAT_TOOL:
                                 json_tool_called = True
                                 held_prose.clear()
                             else:
@@ -520,7 +535,7 @@ async def stream(
                         elif block.get("type") == "text":
                             text = block.get("text") or ""
                             if text:
-                                if schema_format:
+                                if schema_tool:
                                     if not json_tool_called:
                                         held_prose.append(text)
                                 else:
@@ -533,7 +548,7 @@ async def stream(
                             text = delta.get("text", "")
                             if not isinstance(text, str) or not text:
                                 continue
-                            if schema_format:
+                            if schema_tool:
                                 if not json_tool_called:
                                     held_prose.append(text)
                             else:
@@ -542,7 +557,7 @@ async def stream(
                         elif kind == "input_json_delta":
                             index = payload.get("index")
                             name = tool_names.get(index, _RESPONSE_FORMAT_TOOL)
-                            if schema_format and name == _RESPONSE_FORMAT_TOOL:
+                            if schema_tool and name == _RESPONSE_FORMAT_TOOL:
                                 if not json_tool_called:
                                     json_tool_called = True
                                     held_prose.clear()
@@ -557,7 +572,7 @@ async def stream(
                         for key, value in usage.items():
                             if value is not None:
                                 cumulative_usage[key] = value
-                        if schema_format:
+                        if schema_tool:
                             if json_tool_called:
                                 held_prose.clear()
                             elif held_prose:
@@ -567,7 +582,7 @@ async def stream(
                                     streamed.append(text)
                                     yield AnthropicTextPiece(text=text)
                     elif event_type == "message_stop":
-                        if schema_format and not json_tool_called and held_prose:
+                        if schema_tool and not json_tool_called and held_prose:
                             text = "".join(held_prose)
                             held_prose.clear()
                             if text:
@@ -575,7 +590,7 @@ async def stream(
                                 yield AnthropicTextPiece(text=text)
                         finish_reason = _map_finish_reason(raw_stop_reason)
                         if (
-                            schema_format
+                            schema_tool
                             and json_tool_called
                             and not other_tool_called
                             and finish_reason == "tool_calls"
@@ -591,34 +606,9 @@ async def stream(
                                 input_cached_tokens=0,
                             )
                         )
-                        emitted_final = True
-                        break
+                        return
 
-                if not emitted_final:
-                    if schema_format and not json_tool_called and held_prose:
-                        text = "".join(held_prose)
-                        held_prose.clear()
-                        if text:
-                            streamed.append(text)
-                            yield AnthropicTextPiece(text=text)
-                    finish_reason = _map_finish_reason(raw_stop_reason)
-                    if (
-                        schema_format
-                        and json_tool_called
-                        and not other_tool_called
-                        and finish_reason == "tool_calls"
-                    ):
-                        finish_reason = "stop"
-                    input_tokens, output_tokens = _fold_usage(cumulative_usage)
-                    yield AnthropicTextPiece(
-                        final=AnthropicText(
-                            output="".join(streamed),
-                            finish_reason=finish_reason,
-                            input_tokens=input_tokens,
-                            output_tokens=output_tokens,
-                            input_cached_tokens=0,
-                        )
-                    )
+                raise ValueError("The answer ended before it was complete.")
             finally:
                 await events.close()
     except (AnthropicError, ValueError) as error:
