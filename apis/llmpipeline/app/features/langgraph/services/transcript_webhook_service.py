@@ -74,8 +74,6 @@ WEBHOOK_IDEMPOTENCY_HEADER = "X-Avintra-Idempotency-Key"
 TRANSCRIPT_READY_EVENT = "transcript.ready"
 TRANSCRIPT_FINAL_PHASE = "final"
 _RETRYABLE_STATUS_CODES = frozenset({408, 429})
-_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
-_MAX_SIGNATURE_TIMESTAMP_DIGITS = 20
 _CALL_TYPE_BY_VOICE_SOURCE = {
     "studio": "studio",
     "phoneinbound": "phone_inbound",
@@ -226,57 +224,6 @@ def sign_transcript_webhook(secret: str, timestamp: str, body: bytes) -> str:
 
 def _signature_header(timestamp: str, digest: str) -> str:
     return f"t={timestamp},v1={digest}"
-
-
-def _parse_signature_header(signature: str) -> tuple[str, list[str]] | None:
-    timestamp: str | None = None
-    digests: list[str] = []
-    for part in (signature or "").split(","):
-        key, separator, value = part.strip().partition("=")
-        if not separator:
-            continue
-        key = key.strip()
-        value = value.strip()
-        if key == "t":
-            if not (value.isascii() and value.isdigit()):
-                return None
-            if len(value) > _MAX_SIGNATURE_TIMESTAMP_DIGITS:
-                return None
-            timestamp = value
-        elif (
-            key == "v1"
-            and value
-            and value.isascii()
-            and all(char in _HEX_DIGITS for char in value)
-        ):
-            digests.append(value)
-    if timestamp is None or not digests:
-        return None
-    return timestamp, digests
-
-
-def verify_transcript_webhook_signature(
-    secret: str,
-    body: bytes,
-    signature: str,
-    *,
-    max_age_seconds: int | None = None,
-    now: float | None = None,
-) -> bool:
-    """Verify an ``X-Avintra-Signature`` header in constant time, optionally rejecting a stale timestamp."""
-
-    if not secret or not signature:
-        return False
-    parsed = _parse_signature_header(signature)
-    if parsed is None:
-        return False
-    timestamp, digests = parsed
-    if max_age_seconds is not None:
-        current = time.time() if now is None else now
-        if abs(current - int(timestamp)) > max_age_seconds:
-            return False
-    expected = sign_transcript_webhook(secret, timestamp, body)
-    return any(hmac.compare_digest(expected, digest) for digest in digests)
 
 
 def _webhook_body(payload: dict[str, Any]) -> bytes:
