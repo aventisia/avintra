@@ -64,9 +64,9 @@ class _PinnedNetworkBackend(httpcore.AnyIOBackend):
                     local_address=local_address,
                     socket_options=socket_options,
                 )
-            except OSError as error:
+            except (httpcore.ConnectError, httpcore.ConnectTimeout) as error:
                 last_error = error
-        raise UnsafeUrlError("The upstream host could not be reached.") from last_error
+        raise last_error or UnsafeUrlError("The upstream host could not be reached.")
 
 
 class PublicHostTransport(httpx.AsyncHTTPTransport):
