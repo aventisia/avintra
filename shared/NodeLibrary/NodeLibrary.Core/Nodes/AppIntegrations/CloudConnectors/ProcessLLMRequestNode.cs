@@ -5,7 +5,9 @@ namespace NodeLibrary.CloudConnectorNodes;
 // This node is not visible in the node selector
 public class ProcessLLMRequestNode : BaseNode
 {
-    private static readonly HttpClient _httpClient = new();
+    // IMPORTANT NOTE: a tool run spans several model rounds and outlasts the 100-second default. Giving up early
+    // fails the step while its tools keep running, so wait as long as the API proxy does (proxy_read_timeout 600s).
+    private static readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromMinutes(10) };
 
     [DisplayName("Model Configuration")]
     public required InArgument<JsonElement> ModelConfig { get; set; }
@@ -171,9 +173,9 @@ public class ProcessLLMRequestNode : BaseNode
             ["is_chat_agent"] = enableDynamicActions != null,
             ["generate_followup_messages"] = enableDynamicActions ?? false,
         };
-        // IMPORTANT NOTE: Chat AI stores a default reasoning_effort that its chat
-        // providers ignore, so omit the field on Chat AI requests to keep them unchanged.
-        if (enableDynamicActions is null)
+        // IMPORTANT NOTE: send reasoning_effort only on Text AI tool runs. Without tools it makes some providers
+        // reserve thinking tokens out of max_output_tokens, and Chat AI stores a default its providers ignore.
+        if (enableDynamicActions is null && toolConfigPayload is not null)
         {
             payload["reasoning_effort"] = GetStringProperty(modelConfig, "reasoning_effort");
         }

@@ -130,7 +130,6 @@ public class ExecuteFlowStep1Service : IExecuteFlowStep1Service
             // Insert a new job for the flow execution.
             // Attribute the job (and the credit usage derived from it) to the space
             // the flow belongs to, since a flow unambiguously lives in one space.
-            // Guid.Empty (CurrentSpaceId) maps to Central (SpaceId == null).
             var resolvedSpaceId = flowVersion.Flow?.SpaceId;
             var newJob = new Job
             {

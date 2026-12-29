@@ -70,7 +70,7 @@ public static class ProcessLLMRequestNodeHarness
                 "a null tools config must be omitted");
         });
 
-        failures += Run("TextAiRequestForwardsReasoningEffort", () =>
+        failures += Run("TextAiToolRequestForwardsReasoningEffort", () =>
         {
             using var modelConfig = JsonDocument.Parse(
                 """
@@ -81,7 +81,7 @@ public static class ProcessLLMRequestNodeHarness
                   "reasoning_effort": "high"
                 }
                 """);
-            using var toolsConfig = JsonDocument.Parse("[]");
+            using var toolsConfig = JsonDocument.Parse("""[{"tool":"translate","actions":[]}]""");
             var payload = ProcessLLMRequestNode.BuildRequestPayload(
                 modelConfig.RootElement,
                 "hello",
@@ -100,6 +100,37 @@ public static class ProcessLLMRequestNodeHarness
             AssertEqual("high", root.GetProperty("reasoning_effort").GetString());
             AssertEqual("o3-mini", root.GetProperty("model").GetString());
             AssertEqual(512L, root.GetProperty("max_output_tokens").GetInt64());
+        });
+
+        failures += Run("TextAiRequestWithoutToolsOmitsReasoningEffort", () =>
+        {
+            using var modelConfig = JsonDocument.Parse(
+                """
+                {
+                  "provider": "anthropic",
+                  "model": "claude-sonnet-4-5-20250929",
+                  "max_output_tokens": 512,
+                  "reasoning_effort": "medium"
+                }
+                """);
+            using var toolsConfig = JsonDocument.Parse("[]");
+            var payload = ProcessLLMRequestNode.BuildRequestPayload(
+                modelConfig.RootElement,
+                "hello",
+                null,
+                null,
+                ProcessLLMRequestNode.BuildToolConfigPayload(toolsConfig.RootElement),
+                Guid.Parse("11111111-1111-1111-1111-111111111111"),
+                "Test Flow",
+                null,
+                null,
+                null,
+                null);
+
+            using var serialized = JsonDocument.Parse(JsonSerializer.Serialize(payload));
+            var root = serialized.RootElement;
+            AssertTrue(!root.TryGetProperty("reasoning_effort", out _),
+                "a Text AI request without tools must omit reasoning_effort");
             AssertTrue(root.GetProperty("tool_config").ValueKind == JsonValueKind.Null,
                 "an empty tools array must serialize as a null tool_config");
         });

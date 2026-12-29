@@ -15,6 +15,11 @@ from langchain_core.tools import tool
 
 from app.features.auth.authenticated_user import User
 from app.features.langgraph.services import model_factory
+from app.features.langgraph.services import (
+    text_ai_finish_reason,
+    text_ai_json_output,
+    text_ai_messages,
+)
 from app.features.langgraph.services import text_ai_tool_runner as runner
 from app.features.langgraph.services.text_ai_tool_runner import (
     MAX_TEXT_AI_TOOL_ROUNDS,
@@ -830,7 +835,7 @@ def test_structured_output_openai_preserves_raw_schema_and_optional_properties(
                 http_async_client=client,
             )
             full_schema = {**schema, "title": "StructuredResponse"}
-            structured = runner._build_structured_model(model, "openai", full_schema)
+            structured = text_ai_json_output.build_structured_model(model, "openai", full_schema)
             return await structured.ainvoke([HumanMessage(content="hi")])
 
     result = asyncio.run(run())
@@ -1046,7 +1051,7 @@ def test_json_output_openai_tools_use_extra_body_and_send_provider_mode():
             http_async_client=client,
             extra_body={"reasoning_effort": "low"},
         )
-        kwargs = runner._json_output_bind_kwargs(
+        kwargs = text_ai_json_output._json_output_bind_kwargs(
             model, "openai", has_tools=True
         )
         bound = model.bind_tools([echo_tool]).bind(**kwargs)
@@ -1067,7 +1072,7 @@ def test_json_output_openai_responses_api_uses_response_format():
     from langchain_openai import ChatOpenAI
 
     model = ChatOpenAI(model="gpt-5-pro", api_key="test-key")
-    kwargs = runner._json_output_bind_kwargs(model, "openai", has_tools=True)
+    kwargs = text_ai_json_output._json_output_bind_kwargs(model, "openai", has_tools=True)
 
     assert kwargs == {"response_format": {"type": "json_object"}}
     payload = model._get_request_payload(
@@ -1085,7 +1090,7 @@ def test_json_output_gemini_and_openrouter_payloads():
     gemini_model = ChatGoogleGenerativeAI(
         model="gemini-2.5-flash", google_api_key="test-key"
     )
-    gemini_kwargs = runner._json_output_bind_kwargs(
+    gemini_kwargs = text_ai_json_output._json_output_bind_kwargs(
         gemini_model, "googlegemini", has_tools=False
     )
     gemini_request = gemini_model._prepare_request(
@@ -1093,7 +1098,7 @@ def test_json_output_gemini_and_openrouter_payloads():
     )
     assert gemini_request.generation_config.response_mime_type == "application/json"
     assert (
-        runner._json_output_bind_kwargs(
+        text_ai_json_output._json_output_bind_kwargs(
             gemini_model, "googlegemini", has_tools=True
         )
         == {}
@@ -1104,7 +1109,7 @@ def test_json_output_gemini_and_openrouter_payloads():
         api_key="test-key",
         base_url="https://example.com/api/v1",
     )
-    openrouter_kwargs = runner._json_output_bind_kwargs(
+    openrouter_kwargs = text_ai_json_output._json_output_bind_kwargs(
         openrouter_model, "openrouter", has_tools=True
     )
     _, params = openrouter_model._create_message_dicts(
@@ -1213,10 +1218,10 @@ def test_finish_reason_normalization_and_status(
 ):
     message = AIMessage(content="x", response_metadata=metadata)
 
-    reason = runner._finish_reason(message)
+    reason = text_ai_finish_reason.finish_reason_of(message)
 
     assert reason == expected_reason
-    assert runner._status_for_finish_reason(reason) == expected_status
+    assert text_ai_finish_reason.status_for_finish_reason(reason) == expected_status
 
 
 def test_json_instruction_is_appended_to_an_existing_system_message():
@@ -1225,7 +1230,7 @@ def test_json_instruction_is_appended_to_an_existing_system_message():
         HumanMessage(content="Hello"),
     ]
 
-    updated = runner._with_json_instruction(messages)
+    updated = text_ai_json_output.with_json_instruction(messages)
 
     assert updated[0].content == "Be helpful.\nReturn your response in valid JSON format."
     assert updated[1].content == "Hello"
@@ -1280,7 +1285,7 @@ def test_v2_kb_integration_maps_gemini_to_legacy_provider():
 
 
 def test_files_are_attached_as_standard_content_blocks(monkeypatch):
-    monkeypatch.setattr(runner, "file_to_base64", lambda value: value)
+    monkeypatch.setattr(text_ai_messages, "file_to_base64", lambda value: value)
     image = "data:image/png;base64,iVBORw0KGgo="
     pdf = "data:application/pdf;base64,JVBERi0xLjQ="
     request = _request(
@@ -2166,8 +2171,11 @@ def test_v2_generation_keeps_unsupported_provider_on_existing_path(monkeypatch):
     monkeypatch.setattr(gen, "_post_credit_usage", lambda *args: None)
     monkeypatch.setattr(gen, "_post_byok_usage", lambda *args: None)
 
+    seen = {}
+
     class FakeLitellm:
         async def chat_completion(self, req, messages, response_format, user):
+            seen["reasoning_effort"] = req.reasoning_effort
             return SimpleNamespace(
                 choices=[
                     SimpleNamespace(
@@ -2184,6 +2192,7 @@ def test_v2_generation_keeps_unsupported_provider_on_existing_path(monkeypatch):
         provider="ollama",
         model="llama3",
         input="hi",
+        reasoning_effort="medium",
         tool_config=[
             {
                 "tool": "outlook",
@@ -2197,3 +2206,4 @@ def test_v2_generation_keeps_unsupported_provider_on_existing_path(monkeypatch):
 
     assert response.output == "ollama output"
     assert response.tools is None
+    assert seen["reasoning_effort"] is None
