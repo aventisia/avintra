@@ -267,7 +267,10 @@ class GeminiProvider(BaseLLMProvider):
                     schema = json.loads(schema)
                 except json.JSONDecodeError:
                     pass
-            config_kwargs["response_schema"] = sanitize_response_schema(schema)
+            dropped: set[str] = set()
+            config_kwargs["response_schema"] = sanitize_response_schema(schema, dropped)
+            if dropped:
+                raise ValueError(f"Gemini does not support these JSON schema rules: {', '.join(sorted(dropped))}")
             config_kwargs["response_mime_type"] = "application/json"
         elif llm_request.is_json_output:
             config_kwargs["response_mime_type"] = "application/json"
