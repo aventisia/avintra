@@ -158,6 +158,8 @@ These keys let every space use AI models without adding a key of its own. Uncomm
 
 When an agent or model is set to use a Vault credential, Avintra uses that key instead of the one in `.env`.
 
+For everything except chat agents and Home chat, Avintra connects to OpenRouter directly: the OpenRouter address (the default, `OPENROUTER_API_URL`, or the one in a credential) must be a public `http(s)` address, and `HTTP_PROXY` and `HTTPS_PROXY` are ignored. A gateway on a private network, or a server that reaches the internet only through a proxy, does not work for these calls.
+
 #### Edition
 
 | Edition | What to set |

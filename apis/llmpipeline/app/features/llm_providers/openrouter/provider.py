@@ -35,6 +35,7 @@ from app.features.llm_providers.openrouter.sdk import (
     EMBEDDING_TIMEOUT_SECONDS,
     GENERATION_TIMEOUT_SECONDS,
     build_client,
+    raise_if_failed,
     readable_error,
     response_dict,
 )
@@ -187,6 +188,7 @@ class OpenRouterProvider(BaseLLMProvider):
                 response_data = response_dict(response)
 
                 logger.debug("OpenRouter response data:\n%s", json.dumps(response_data, indent=2))
+                raise_if_failed(response_data)
 
                 content = self._response_content(response_data)
                 output = extract_json_from_llm_response(content) if llm_request.is_json_output else content
@@ -557,7 +559,7 @@ class OpenRouterProvider(BaseLLMProvider):
                     embeddings=embeddings,
                     created_on=datetime.now(timezone.utc),
                     time_taken=round(end_time - start_time, 2),
-                    input_tokens=response_data.get("usage", {}).get("total_tokens", 0),
+                    input_tokens=(response_data.get("usage") or {}).get("total_tokens") or 0,
                     credential_name=embedding_request.credential_name,
                     status="completed",
                 )

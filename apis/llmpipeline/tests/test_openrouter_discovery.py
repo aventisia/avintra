@@ -267,24 +267,42 @@ def _capped_client(status: int, size: int):
     )
 
 
-def test_oversized_error_body_is_capped_and_is_a_502():
+class _UnreadableStream(httpx.AsyncByteStream):
+    closed = False
+
+    async def __aiter__(self):
+        raise AssertionError("an error body must not be read")
+        yield b""
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.parametrize(("status", "expected"), [(302, 502), (401, 400), (500, 502)])
+def test_compressed_error_body_is_closed_without_being_read(status, expected):
+    stream = _UnreadableStream()
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, headers={"content-encoding": "gzip"}, stream=stream)
+
+    client = httpx.AsyncClient(
+        transport=openrouter_discovery._CappedTransport(httpx.MockTransport(_handler)),
+        follow_redirects=False,
+    )
     resolution = CredentialResolution(
         kwargs={"api_key": "sk-or-test"},
         uses_platform_credentials=False,
         credential_name="my-key",
     )
     with (
-        patch.object(
-            openrouter_discovery,
-            "create_client",
-            lambda: _capped_client(500, MAX_RESPONSE_BYTES + 1),
-        ),
+        patch.object(openrouter_discovery, "create_client", lambda: client),
         patch.object(openrouter_discovery, "resolve_credentials", return_value=resolution),
         pytest.raises(HTTPException) as error,
     ):
         asyncio.run(openrouter_discovery.discover_openrouter_models("my-key", _FakeUser()))
-    assert error.value.status_code == 502
-    assert error.value.detail == "OpenRouter returned a model list that is too large."
+
+    assert error.value.status_code == expected
+    assert stream.closed
 
 
 def test_oversized_model_list_through_the_capped_transport_is_a_502():
